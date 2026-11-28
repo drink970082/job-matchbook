@@ -3,6 +3,7 @@ import { ApplicationsView } from '@/components/ApplicationsView'
 import { JobsView } from '@/components/JobsView'
 import { ActivityTab } from '@/components/ActivityTab'
 import { Onboarding } from '@/components/Onboarding'
+import type { FunnelWindow } from '@/lib/intake-funnel'
 import * as applicationActions from '@/lib/application-actions'
 import * as analyticsActions from '@/lib/analytics-actions'
 import * as jobActions from '@/lib/job-actions'
@@ -20,6 +21,8 @@ jest.mock('@/lib/watchlist-actions')
 jest.mock('@/lib/job-actions')
 jest.mock('@/lib/link-actions')
 jest.mock('@/lib/profile-actions')
+const refresh = jest.fn()
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
 jest.mock('@/lib/category-actions')
 jest.mock('@/lib/activity-actions')
 jest.mock('@/components/QuotaBar', () => ({ QuotaBar: () => <div data-testid="quota" /> }))
@@ -140,6 +143,50 @@ test('a late success leaves the dialog of another job open', async () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('Ops')
 })
 
+test("a late reply does not re-enable another job's button while its own call is in flight", async () => {
+    const late = deferred<any>()
+    const own = deferred<any>()
+    ;(jobActions.markJobApplied as jest.Mock).mockReset().mockReturnValueOnce(late.promise).mockReturnValueOnce(own.promise)
+    const other = { ...applyRow, id: 8, job_title: 'Ops', job_url: 'https://x.test/8' }
+    render(<JobsView {...jobProps} initialJobPostings={[applyRow, other]} totalJobPostings={2} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Mark applied: Eng' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Applied' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark applied: Ops' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Applied' }))
+    await act(async () => { late.resolve({ success: true }) })
+    expect(screen.getByRole('button', { name: 'Mark Applied' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Applied' }))
+    expect(jobActions.markJobApplied).toHaveBeenCalledTimes(2)
+    await act(async () => { own.resolve({ success: true }) })
+})
+
+test("a late success leaves another job's detail open", async () => {
+    const late = deferred<any>()
+    ;(jobActions.markJobApplied as jest.Mock).mockReset().mockReturnValueOnce(late.promise)
+    const other = { ...applyRow, id: 8, job_title: 'Ops', job_url: 'https://x.test/8' }
+    render(<JobsView {...jobProps} initialJobPostings={[applyRow, other]} totalJobPostings={2} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Mark applied: Eng' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Applied' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'View JD: Ops' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('Ops')
+    await act(async () => { late.resolve({ success: true }) })
+    expect(screen.getByRole('dialog')).toHaveTextContent('Ops')
+})
+
+test('Link is disabled while the link call is in flight: a double click links once', async () => {
+    const late = deferred<any>()
+    ;(linkActions.linkApplication as jest.Mock).mockReset().mockReturnValueOnce(late.promise)
+    render(<JobsView {...jobProps} initialJobPostings={[{ ...applyRow, applied_match: MATCH }]} totalJobPostings={1} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Mark applied: Eng' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Link to application #9' }))
+    expect(screen.getByRole('button', { name: 'Link to application #9' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Link to application #9' }))
+    expect(linkActions.linkApplication).toHaveBeenCalledTimes(1)
+    await act(async () => { late.resolve({ success: true }) })
+})
+
 test('cancelling Mark Applied while it is in flight: a late match does not reopen the dialog', async () => {
     const late = deferred<any>()
     ;(jobActions.markJobApplied as jest.Mock).mockReturnValueOnce(late.promise)
@@ -253,11 +300,41 @@ const TEMPLATES = Object.fromEntries(['claude-code.txt', 'claude-desktop.json', 
     'prompt-set-me-up.txt', 'prompt-log-application.txt', 'prompt-update-from-email.txt'].map((f) => [f, `template ${f}`])) as any
 
 test('onboarding ticks done steps and hides their help; open steps link to their page', () => {
-    render(<Onboarding templates={TEMPLATES}
-        steps={{ aiClient: false, requirements: true, sources: false, triage: false, firstFetch: false }} />)
+    render(<Onboarding templates={TEMPLATES} intake={null}
+        steps={{ aiClient: false, requirements: true, sources: false, triage: false, first_fetch: false, confirmed: false }} />)
     expect(screen.getByText('template claude-code.txt')).toBeInTheDocument()
     expect(screen.getByText('template prompt-set-me-up.txt')).toBeInTheDocument()
     expect(screen.getAllByLabelText('done')).toHaveLength(1)
     expect(screen.queryByText(/discarded for free/)).toBeNull()
     expect(screen.getByRole('link', { name: 'Sources' })).toHaveAttribute('href', '/sources')
+    // No confirm button before the first fetch: there is nothing to review yet.
+    expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
+})
+
+test('after the first fetch the checklist shows the intake summary and confirms the profile (#227)', async () => {
+    const profileActions = jest.requireMock('@/lib/profile-actions')
+    profileActions.confirmCandidateProfile.mockResolvedValueOnce({ success: false, error: 'Fill in the candidate profile first' })
+        .mockResolvedValueOnce({ success: true })
+    const window: FunnelWindow = { passes: 2, passes_without_intake: 0, since: 'x', open: 5, stages: [
+        { stage: 'filters', input: 40, removed: 30, reasons: { title: 30 }, output: 10 },
+        { stage: 'evaluated', input: 10, removed: 4, reasons: { pending: 4, not_evaluated: 0 }, output: 6 },
+        { stage: 'requirements', input: 6, removed: 5, reasons: { location: 5 }, output: 1 }] }
+    const steps = { aiClient: true, requirements: true, sources: true, triage: false, first_fetch: true, confirmed: false }
+    // No requirement yet: no button, and the step says why.
+    const { unmount } = render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }}
+        steps={{ ...steps, requirements: false }} />)
+    expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
+    expect(screen.getByText('Set at least one hard requirement before you confirm.')).toBeInTheDocument()
+    unmount()
+    render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }} wouldDiscard={3} steps={steps} />)
+    expect(screen.getByText('Last 7 days, passes: 2')).toBeInTheDocument()
+    expect(screen.getByText('location 5')).toBeInTheDocument()
+    expect(screen.getByText(/let 4 posting\(s\) through so far/)).toHaveTextContent(
+        'Your current requirements would discard 3 of them for free first.')
+    const button = screen.getByRole('button', { name: 'Confirm profile and start evaluating' })
+    fireEvent.click(button)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Fill in the candidate profile first')
+    expect(refresh).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
 })

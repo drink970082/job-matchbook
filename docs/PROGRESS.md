@@ -10,7 +10,8 @@ behavior. Completed work belongs in CHANGELOG, not this queue.
 
 - **One candidate profile; evaluate each posting once** `[WORKER+WEB+MCP · L]` (epic
   #223). [Spec](superpowers/specs/2026-11-20-candidate-profile-design.md). #224 (#270)
-  and #225 (#276) are merged and deployed, and so is #226 (#281); #227 remains.
+  and #225 (#276) and #226 (#281) are merged and deployed; #227 (the confirmation
+  gate, #295) is merged and awaits a deploy.
 
 These references reserve unfinished work; they do not claim the branches are currently
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
@@ -18,8 +19,8 @@ before changing them. No older research authorization schedules new provider cal
 
 ## Do next — the pick order
 
-1. [#229 Sources tell the truth](https://github.com/drink970082/job-matchbook/issues/229): #232.
-2. [#223 One candidate profile](https://github.com/drink970082/job-matchbook/issues/223): #224 -> #225 -> #226, with #227 after #224.
+1. [#229 Sources tell the truth](https://github.com/drink970082/job-matchbook/issues/229): #273's week of passes after a deploy.
+2. [#223 One candidate profile](https://github.com/drink970082/job-matchbook/issues/223): deploy #227.
 3. [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251) (#252 forks decided, one open question: [note](superpowers/specs/2026-11-24-runtime-settings-design.md)), then [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256)
    (#209 decided: option A, [note](superpowers/specs/2026-11-20-mcp-read-path-research.md); next a hosted tunnel check, then #257).
 4. [#240 Applications](https://github.com/drink970082/job-matchbook/issues/240), then [#236 source extensibility](https://github.com/drink970082/job-matchbook/issues/236).
