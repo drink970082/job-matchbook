@@ -7,6 +7,17 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Mark Applied dialog (#241 review)**: a reply from an earlier opening no longer re-enables
+  the next job's buttons while that job's own call is in flight.
+- **A feed no longer overwrites a watchlist unresolved row (#229)**: when the watchlist and a
+  feed recorded the same URL in one pass, the feed's reason replaced the board's
+  `empty_description`, and the row was never cleared. A watchlist record now outranks a
+  feed's, and a board that returns the URL with a body clears any watchlist or
+  `empty_description` row, so a row left wrong by the old upsert heals on its board's next
+  pass if the board still lists the URL.
+
 ### Added
 
 - **Confirmation gate (#227)**: a pass runs no screen or triage call until the candidate
