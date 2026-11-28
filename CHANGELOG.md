@@ -9,6 +9,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ### Fixed
 
+- **Mark Applied dialog (#241 review)**: a reply from an earlier opening no longer re-enables
+  the next job's buttons while that job's own call is in flight.
 - **A feed no longer overwrites a watchlist unresolved row (#229)**: when the watchlist and a
   feed recorded the same URL in one pass, the feed's reason replaced the board's
   `empty_description`, and the row was never cleared. A watchlist record now outranks a
