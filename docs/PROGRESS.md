@@ -19,16 +19,17 @@ before changing them. No older research authorization schedules new provider cal
 
 ## Do next — the pick order
 
-1. [#229 Sources tell the truth](https://github.com/drink970082/job-matchbook/issues/229): #273's week of passes after a deploy.
-2. [#223 One candidate profile](https://github.com/drink970082/job-matchbook/issues/223): deploy #227.
-3. [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251) (#252 forks decided, one open question: [note](superpowers/specs/2026-11-24-runtime-settings-design.md)), then [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256)
-   (#209 decided: option A, [note](superpowers/specs/2026-11-20-mcp-read-path-research.md); next a hosted tunnel check, then #257).
-4. [#240 Applications](https://github.com/drink970082/job-matchbook/issues/240), then [#236 source extensibility](https://github.com/drink970082/job-matchbook/issues/236).
-5. [#94 Scheduled Daily Brief](https://github.com/drink970082/job-matchbook/issues/94): one observed unattended run.
+The target is the next release: a stranger can install it and get the direction's
+promise ([ROADMAP](ROADMAP.md#the-next-release)).
 
-[ROADMAP](ROADMAP.md) holds the full phase table and the research list.
+1. [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251): #252 (forks decided, one open question: [note](superpowers/specs/2026-11-24-runtime-settings-design.md)) -> #253, #254, #255.
+2. [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256): #209 decided (option A, [note](superpowers/specs/2026-11-20-mcp-read-path-research.md)); a hosted tunnel check, then #257; #258.
+3. One state model (no issue yet): one age setting; four posting states in web and MCP.
+4. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239.
+5. Release: the Daily Brief as an example workflow (#94, re-scoped), docs aligned with the direction, tag.
 
-#95 stays conditional.
+Still owed from finished epics: #273's week of passes after a deploy (#229); deploy #227
+(#223).
 
 [ROADMAP](ROADMAP.md) links every issue and dependency. Issues own status; this file
 owns active branch claims. Documentation plans do not launch agents or deploy services.

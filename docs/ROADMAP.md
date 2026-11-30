@@ -1,77 +1,79 @@
 # Roadmap — an elimination filter for job seekers
 
-**Direction ([approved](superpowers/specs/2026-11-20-elimination-filter-positioning.md)):** every open job the candidate can actually get, none they
-can't — for new graduates and international students. Job Matchbook owns collection,
-elimination (with stated, rescuable reasons) and tracking; AI clients over MCP and the
-human analyze and apply downstream. Priority follows the three promises: nothing stale,
-nothing wrongly removed, nothing missed.
+**Direction ([approved](superpowers/specs/2026-11-20-elimination-filter-positioning.md)):**
+Job Matchbook cuts a job seeker's own sources down to the open postings they can get and
+have not ruled out, and shows every cut. It never scores or ranks. The user's AI client
+analyzes the remaining set over MCP; the human applies. The direction's
+[Not doing](superpowers/specs/2026-11-20-elimination-filter-positioning.md#not-doing)
+list is the test for what is out of scope.
 
 This file orders unfinished work. [ARCHITECTURE](ARCHITECTURE.md) defines boundaries;
 [SPEC](SPEC.md) defines current behavior; [PROGRESS](PROGRESS.md) owns branch claims;
 issues own scope and status.
 
+## The next release
+
+The target is the first version a stranger can install and get the direction's promise
+from. `v1.0.0` is already tagged, so this is `v2.0.0`. It is done when a person with
+Docker and an AI client, and no local checkout, can do all of this:
+
+1. Start everything with `docker compose up`.
+2. Finish setup in the web UI: profile, sources, AI provider. No file is edited.
+3. See, after the first pass, what was kept, what was cut and why, and what closed.
+4. Connect their AI client over MCP and read the remaining set with its reasons.
+5. Record an application and see it leave the remaining set.
+
+Steps 3 and 5 work today. Steps 1, 2 and 4 are the delivery order below.
+
 ## Feature readiness
 
 | Feature | Current state | Direction |
 |---|---|---|
-| Board/feed discovery and JD hydration | Shipped | Core; improve coverage and evidence quality |
-| Applications, history, CSV and watchlist UI | Shipped | Core; preserve data and manual workflows |
-| MCP read tools, full-text chunks, write tools (applications, triage override, watchlist, preferences, JEV profile) and workflow prompts | Shipped (writes need `ATS_API_KEY`) | Core; becomes the downstream contract under [#256 MCP epic](https://github.com/drink970082/job-matchbook/issues/256) |
-| All-jobs inventory with advisory screening | Shipped | Preserve the safe inventory and application-action boundaries |
-| Standalone Luna/medium screening | Shipped, operator-selected | Retain as low-cost assistance |
-| JEV keep/skip filter | Deployed (`--jev`, #139) over the last 7 days of postings; `skip` hidden by default in MCP | Accepted; eliminates only (ranking is not a goal) |
-| Loopback write API `/api/v1` | Shipped (#153) | Foundation for MCP writes |
-| Source lifecycle for unscored rows | Closure almost undetected (1 of 11,312 postings expired, 2026-11-20) | [#230 closure from board lists](https://github.com/drink970082/job-matchbook/issues/230) |
-| Daily Brief using ATS plus web | Interactive workflow works; unattended acceptance outstanding | A downstream consumer, not the product's core |
+| Board/feed collection and JD hydration | Shipped | Core |
+| Closure detection | Shipped for greenhouse, lever, ashby, pinpoint and workable (absent from 3 successful lists); phenom, browser, icims and custom boards are never closed by absence | Extend after the release |
+| Board health, pass record, intake funnel | Shipped | Core; the funnel is the main view |
+| One candidate profile, evaluate once, stored verdict, human rescue, confirmation gate | Shipped | Core |
+| Requirements stage (hard-requirements screen) | Shipped | Part of the product, not optional |
+| Triage stage (keep/skip, `--jev`) | Shipped; evaluates postings from the last 7 days, older stored postings are hidden as `not_evaluated` | Part of the product; one age setting, so every stored posting is evaluated |
+| Posting states in web and MCP | `keep`, `skip`, `discarded`, `pending`, `not_evaluated`, `other`, `closed` | Four: in progress, kept, cut (with reason), closed |
+| Applications: posting links, status history, audited writes, CSV | Shipped | Core, kept minimal |
+| MCP read and write tools | Shipped as a separate server (writes need `ATS_API_KEY`) | Moves into the web app and becomes the downstream contract ([#256](https://github.com/drink970082/job-matchbook/issues/256)) |
+| Runtime settings | Design decided ([note](superpowers/specs/2026-11-24-runtime-settings-design.md)); not built | DB only, set in the web only ([#251](https://github.com/drink970082/job-matchbook/issues/251)) |
+| Daily Brief | Interactive workflow works | An example downstream workflow, not a feature |
 
 ## Delivery order
 
-Ordered by the direction's three promises (nothing stale, nothing wrongly removed,
-nothing missed), then the docker-first install, then the rest. Sizes are estimates.
+Ordered by what the next release needs. Sizes are estimates.
 
-| Phase | Order | Epic | Tickets, in order | Depends on | Size |
-|---|---|---|---|---|---|
-| 1. Truthful sources | 1 | [#229 Sources tell the truth](https://github.com/drink970082/job-matchbook/issues/229) | #230 closure first; #231 board health + verify-on-add; #232, #233, #235 | None | ~5 d |
-| | 2 | [#246 Pass record and intake funnel](https://github.com/drink970082/job-matchbook/issues/246) | #247 (write it in the same pass work as #231); #249; #248 after #225 | #231 for shared pass code | ~2 d |
-| 2. One profile, safe removal | 3 | [#223 One candidate profile; evaluate once](https://github.com/drink970082/job-matchbook/issues/223) | #224 -> #225 -> #226; #227 after #224 | None (spec approved) | ~6.5 d |
-| 3. Docker-first | 4 | [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251) | #252 -> #253, #254, #255 | None | ~4.5 d |
-| | 5 | [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256) | #209 decided (option A) -> hosted tunnel check -> #257; #258 after #226 | #225, #226 | ~4.5 d |
-| 4. Tracking and breadth | 6 | [#240 Applications](https://github.com/drink970082/job-matchbook/issues/240) | #242, #243 (independent); #241 -> #244 | None | ~3 d |
-| | 7 | [#236 Sources are easy to extend](https://github.com/drink970082/job-matchbook/issues/236) | #237, #238; #239 after #238 and #231 | #231 | ~2.5 d |
-| 5. Downstream consumers | 8 | [#94 Scheduled Daily Brief](https://github.com/drink970082/job-matchbook/issues/94) | One observed unattended run | Tunnel; #256 shape | - |
-| | Conditional | [#95 Delivery ledger](https://github.com/drink970082/job-matchbook/issues/95) | - | #94; observed repeats | - |
+| Phase | Epic | Tickets, in order | Depends on | Size |
+|---|---|---|---|---|
+| 1. Install | [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251) | #252 -> #253, #254, #255 | None | ~4.5 d |
+| 2. Downstream contract | [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256) | Hosted tunnel check -> #257; #258 | None | ~4.5 d |
+| 3. One state model | No issue yet | One age setting; four posting states in web and MCP (the MCP half belongs with #258) | #258 for the MCP half | ~1-2 d |
+| 4. First run for a new user | [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203), [#236 Sources are easy to extend](https://github.com/drink970082/job-matchbook/issues/236) | #203 decision, then its build; #239 | #203 is undecided | #203 unsized; #239 ~1 d |
+| 5. Release | No issue yet | Daily Brief as an example MCP prompt or skill ([#94](https://github.com/drink970082/job-matchbook/issues/94), re-scoped); README, ARCHITECTURE and PRINCIPLES 4 aligned with the direction; tag | Phases 1-4 | ~1-2 d |
+
+Known build work is roughly 12 working days. #203 is the one unsized item.
 
 **Research and discussion (no build until decided):**
 
 | Issue | Question | State |
 |---|---|---|
-| [#209 MCP read path](https://github.com/drink970082/job-matchbook/issues/209) | Can the tunnel front an HTTP MCP server? Then option A or B | [Note](superpowers/specs/2026-11-20-mcp-read-path-research.md): HTTP yes, recommends A; gates #257 |
+| [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) | Taxonomy from the first fetch; which cold-start option | Q1 and Q4 answered (2026-11-20 comment); gates phase 4 |
 | [#180 Screen as JEV packs](https://github.com/drink970082/job-matchbook/issues/180) (under [#182 provider-neutral epic](https://github.com/drink970082/job-matchbook/issues/182)) | Can typed question packs match the screen's zero-false-disqualification bar? | Needs operator authorization for paid runs |
-| [#222 One criteria model](https://github.com/drink970082/job-matchbook/issues/222) | Is an extension point for new criteria worth a registry? | After #223 |
-| [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) | Taxonomy from the first fetch; which cold-start option | Q1 and Q4 answered (2026-11-20 comment) |
+| [#222 One criteria model](https://github.com/drink970082/job-matchbook/issues/222) | Is an extension point for new criteria worth a registry? | Open |
 
-Total build work in phases 1-4 is roughly 28 working days.
+## After the release
 
-## Daily Brief acceptance (#94)
-
-Use the [Daily Brief task instructions](DAILY_BRIEF.md); interactive runs already cover
-MCP pagination, complete JD chunks and application comparison, not unattended access.
-The ChatGPT Scheduled task must be created in ChatGPT web or desktop, its connection must
-discover the current `list_jobs` schema, and it must reach the private preference and
-résumé files (web tasks use uploaded files or connected sources; desktop tasks a local
-directory). Acceptance needs one observed unattended run with durable private preferences,
-full JD reading, application-history deduplication without posting links, unknown
-sponsorship/pay reporting and source-failure reporting. Company/title similarity is a
-review signal, not verified requisition identity. At 20:00 America/New_York the brief
-must disclose its evidence cutoff; the worker pass starting then is not guaranteed
-complete. If scheduling is unavailable, record the blocker and the manual fallback; do
-not silently introduce paid API orchestration.
+- Closure for the board types absence does not cover.
+- The direction's extension candidates (X1-X7): employer-level sponsorship data, the
+  application form's authorization questions, separate OPT and H-1B verdicts, LinkedIn
+  exploration, single-posting import by URL, more community list feeds, a remaining-set
+  export for non-MCP consumers. None is selected.
 
 ## Pick rule
 
 Take the lowest phase with unblocked work. Within a phase, a ticket whose dependency is
-unmet waits; take the next. #95 stays conditional on observed repeats. Web-job import,
-agent-invoked refresh and a remaining-set export for non-MCP consumers (for example
-Meta's Muse agent) are unselected ideas until a concrete consumer is named. Writes need explicit
-provenance, authorization and lifecycle contracts. Prefer source quality, retrieval and
-verified user workflows; choose further inference only when observations justify it.
+unmet waits; take the next. An extension candidate needs the operator's selection before
+any code; agent-invoked refresh stays an unselected idea. Writes need explicit
+provenance, authorization and lifecycle contracts.
