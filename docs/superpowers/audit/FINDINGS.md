@@ -10,9 +10,12 @@ first decision is made).
   2026-11-30 and gave no correction to the concept map.
 - **Stage 2 (comparison): the document review is complete (section 6). Round 1 of the
   questions is answered: all five as recommended, recorded as DEC-1 to DEC-5 in
-  `DECISIONS.md`.** Round 2 (Q6-Q10, section 7) is put and unanswered.
-- **Stage 3 (classification): drafted in section 8, 70 findings.** Six carry a part that
-  waits on round 2 or on a check. Stage 4 not started.
+  `DECISIONS.md`.** Round 2: Q7-Q10 answered as recommended (DEC-6 to DEC-9). Q6
+  (vocabulary depth) is open: the operator rejected the first recommendation and a revised
+  proposal with one remaining choice is in section 7.
+- **Stage 3 (classification): section 8, 70 findings.** Two need a check (F59, F70); Q6
+  sets the depth of three (F9, F30, F37). Stage 4 not started; it waits on Q6, which decides
+  the glossary's shape and the order of the issue list.
 - **Baseline:** `origin/main` at `fa6db1d`. PR #299 merged 2026-11-30, so the positioning
   revision and the roadmap's "The next release" are read from `main`.
 - **Criteria:** `docs/superpowers/specs/2026-11-20-elimination-filter-positioning.md`
@@ -1003,22 +1006,49 @@ and move `ranking/native.py` under a name that says what it does. If the tooling
 wanted, then at least delete the web panel, the only code in the repo that renders a score,
 rename `ranking/`, and take `preselection/` out of the coverage source.
 
-### Round 2 (put 2026-11-30, unanswered)
+### Round 2 (put 2026-11-30; Q7-Q10 answered as recommended, DEC-6 to DEC-9; Q6 open)
 
 **Q6. How deep does the vocabulary change go?**
 The direction's words are requirements stage, triage stage, in progress, kept, cut, closed,
 scope, remaining set. The code's are `screen` / `screening`, `jev`, `pending`, `keep`,
 `discarded`, `skip`, `verdict`, `pipeline_status` (sections 2 and 3: 28 names with several
 meanings, 20 meanings with several names).
-Recommendation: surface only. Web labels, MCP field names and values (they change in #258
-anyway) and the documents use the direction's words, and a glossary maps them to the code
-identifiers. Database tables, columns and stored values, Python modules and CLI flags keep
-their names; `discarded` and `skip` stay as stored values because they record which stage
-cut, and readers show both as cut. Renamed anyway, because the name states something
-false: `ranking/` (DEC-5), `triage_summary` (it holds the requirements result),
-`ScoreError`, `SCORE_C_*`, `--refresh-unscored`, and the no-op `--screen-only` is removed. A
-deep rename is a schema migration on every instance and rewrites most tests for no change
-in behavior, and #180 and #222 are undecided and could redo it.
+First recommendation, withdrawn: surface-only renames, with a glossary mapping the
+direction's words to code identifiers. The operator objected that this makes drift and
+confusion worse. The objection holds, for three reasons the audit's own findings supply:
+a mapping glossary is one more document to keep in step with the code; an agent works in
+the code and would translate every sentence of every document; and the multiple places
+that translate stored values into shown states are how the web, MCP and the funnel came to
+disagree (D8, D9, D13). The cost argument for it was also wrong: phase 1 (settings in the
+DB) and phase 3 (the state model) already owe a one-time data migration on the one existing
+instance, so a rename adds little to it.
+
+Measured 2026-11-30 over `apps/worker` and `apps/web`, source and tests, without
+`preselection/` `[V2]`: `jev` 750 occurrences in 47 files against `triage` 560 in 61, so the
+triage stage is already half renamed (`run.py` logs under both `[jev]` and `[triage]`);
+`screen` 2,806 occurrences in 118 files against `requirement` 234 in 73, so the
+requirements stage is `screen` almost everywhere; `discarded` 183 in 42; `pipeline_status`
+279 in 53 (it goes with F7).
+
+Revised proposal:
+1. The rule is one word per concept, in code, stored values, MCP, the web and the
+   documents. The glossary is a list of definitions, one term and one meaning each, with
+   no column of synonyms.
+2. Triage: finish the rename. `triage` is the stage everywhere; `jev` names only the
+   provider (the model client), which is what S:954-955 already says.
+3. States: phase 3 picks the words once, and the stored value, the MCP value and the label
+   are the same word. The state is derived in one place.
+4. Retired words are deleted with their code, not renamed (`score`, `fit`, `ranking`,
+   `scored`, `notified`, `expired`, `removed`), and a small check in CI fails when one of
+   them reappears in source or documents, the way the privacy guard works. That check, not
+   a document, is what stops the drift.
+5. The one expensive item is `screen`. The choice left for the operator: rename it to
+   `requirements` in code as one mechanical change (an estimate of about a day, done after
+   #257 has removed the 283 occurrences in the Python MCP source and those in its tests,
+   with the table rename folded into the migration phase 3 already owes), or keep `screen`
+   as the single defined engineering name for the
+   requirements stage and fix only the places where it means something else (S:928 and
+   S:1278 use it for the model call alone).
 
 **Q7. Closure for the board types absence does not cover: before the release or after?**
 The direction's Consequences give it first priority (positioning spec:200-201);
@@ -1115,7 +1145,7 @@ disposition; the evidence column gives one anchor and the section that holds the
 | F9 | `triage_summary` holds the requirements result under the name triage (`candidate` = "retained for fit research"); `screen_summary.outcome`; the label "advisory" | polysemy, off-direction | N8, N12 | steps 3, 4 | M | delete both summaries in favor of state plus reason; rename if any part survives (Q6) | `lib/triage-summary.ts:10-15`; `mcp/server.py:52-57`; D10 |
 | F10 | Funnel: scope drops and cuts share the key `removed`; stage `evaluated`; `open` ignores overrides and applications | off-direction | N11, N13 | step 3 | M | migrate | `mcp/intake_funnel.py:63, 96-125`; D13 |
 | F11 | The setup checklist completes without triage and calls it optional | off-direction | N8 | step 2 | M | migrate (DEC-2a) | `components/Onboarding.tsx:68`; `lib/setup-actions.ts:21`; D11 |
-| F12 | Screen backend `none`; a profile with no hard requirement gets an empty complete screen row | off-direction (weak) | N8 | step 2 | M | pending (Q9); the empty row: keep | `screen_providers.py:75-76`; `pipeline.py:879-892`; lead 13 |
+| F12 | Screen backend `none`; a profile with no hard requirement gets an empty complete screen row | off-direction (weak) | N8 | step 2 | M | migrate (DEC-8: `none` is not offered in the web); the empty row: keep | `screen_providers.py:75-76`; `pipeline.py:879-892`; lead 13 |
 | F13 | The fetch-time requirements gate cuts before the profile is confirmed; S:103-104 says it discards nothing | doc-drift | - | step 2 | H | keep the gate (rescuable after DEC-1); rewrite the sentence | `pipeline.py:160`; `run.py:235-238, 303`; D15 |
 
 ### 8.2 Visibility, rescue and tracking
@@ -1133,8 +1163,8 @@ disposition; the evidence column gives one anchor and the section that holds the
 | ID | Finding | Type | N/X | Blocks | Conf. | Disposition | Evidence |
 |---|---|---|---|---|---|---|---|
 | F19 | The feed drops on the feed's sponsorship label | off-direction | nearest N11 | promise 2 | H | delete (DEC-4) | `feed/prefilter.py:18-37`; D14 |
-| F20 | phenom retries an HTTP 403 and 429; `Retry-After` is capped at 30 s | off-direction (candidate) | N6 | - | H | pending (Q8) | `fetch/phenom.py:34-63` |
-| F21 | Closure: absence on five board types; a per-id recheck on four that is inconclusive 97% of the time; nothing on phenom, icims, custom, browser; SmartRecruiters uses opposite rules on two paths | implicit-invariant | promise 3 | step 3 ("what closed") | H | pending (Q7) | `db.py:127-157`; `pipeline.py:584-642`; Q7 figures |
+| F20 | phenom retries an HTTP 403 and 429; `Retry-After` is capped at 30 s | off-direction (candidate) | N6 | - | H | keep (DEC-7); migrate one rule: a `Retry-After` above the cap stops the board for the pass | `fetch/phenom.py:34-63` |
+| F21 | Closure: absence on five board types; a per-id recheck on four that is inconclusive 97% of the time; nothing on phenom, icims, custom, browser; SmartRecruiters uses opposite rules on two paths | implicit-invariant | promise 3 | step 3 ("what closed") | H | keep for the release (DEC-6); the work is after the release | `db.py:127-157`; `pipeline.py:584-642`; Q7 figures |
 | F22 | Five adapters return no posting date; the scrape day stands in | implicit-invariant | N13 (the age rule runs on the wrong date) | - | M | keep; state it where `max_age_days` is documented | `db.py:86`; lead 28 |
 | F23 | A failed feed download fails the whole pass; the feed's per-board path stores postings unvalidated; SPEC says every item is wrapped | implicit-invariant, doc-drift | - | reliability of an unattended install | M | migrate (wrap and validate) | `pipeline.py:359, 461`; S:1340-1341, 1400-1403 |
 | F24 | The watchlist is re-seeded from `config.yaml` whenever the table is empty; the file must exist; a seeded profile is unconfirmed | new-on-old | - | step 2 | H | delete with #252-#255 (settings are DB-only) | `run.py:216-218, 455`; `config.py:166-176`; lead 36 |
@@ -1183,14 +1213,14 @@ disposition; the evidence column gives one anchor and the section that holds the
 | F47 | SCORING.md describes the world before #225 and puts JEV out of scope, while CLAUDE.md sends JEV work to it | doc-drift, agent-trap | - | agents | M | rewrite sections 2, 4 and 5; say where the triage contract lives | 6.4 |
 | F48 | EVALUATION.md: a policy-hash re-queue, the JEV profile, a self-test on a fresh clone, a Daily Brief check row, preselection rows | doc-drift | N9 | agents | M | rewrite | 6.4 |
 | F49 | ARCHITECTURE.md: the title, the ownership table, "not the product's judgment", the expiry recheck, the default MCP list, the owner of the resume and preferences | doc-drift, off-direction (documents) | N8, N9 | agents | M | rewrite (phase 5 names it) | 6.8 |
-| F50 | PRINCIPLES.md: principle 4, "every filter fails open", the smell at :60-61 that is the opposite of the direction's principle 4, the selected screen model, iCIMS, the retry smell, the topology, LinkedIn, "the alert" | doc-drift, off-direction (documents) | N5, N8, N13, X4 | agents | M | rewrite (phase 5 names principle 4); the retry line waits for Q8 | 6.8 |
+| F50 | PRINCIPLES.md: principle 4, "every filter fails open", the smell at :60-61 that is the opposite of the direction's principle 4, the selected screen model, iCIMS, the retry smell, the topology, LinkedIn, "the alert" | doc-drift, off-direction (documents) | N5, N8, N13, X4 | agents | M | rewrite (phase 5 names principle 4); the retry line per DEC-7 | 6.8 |
 | F51 | README, SETUP and the worker README: `--screen-only`, an All-jobs inventory, `yoe-context.txt`, the JEV profile, a one-shot re-screen, the watchlist as a file, `python` | doc-drift | N8, N9, N13 | steps 1, 2 | M | rewrite at phases 1 and 5 | 6.9 |
 | F52 | PROGRESS, BACKLOG, REJECTED: a merged epic listed as in flight; three backlog entries already fixed; a removed flag as the standing answer; a reopen clause for ranking; JobSpy and import-by-URL | doc-drift | N6, N9, X4, X5 | agents (the claim registry) | M | delete or rewrite each entry | 6.8 |
-| F53 | Design notes: candidate-profile is "approved" with every slice merged and three decisions superseded; runtime-settings defaults triage to `off` and has no age setting; mcp-read-path lists removed tools | doc-drift, agent-trap | N8, N12, N13 | steps 2, 4 (an agent building #252 as written ships N8) | M | runtime-settings: amend before #253 starts (DEC-2a, Q9); candidate-profile: delete; mcp-read-path: refresh the inventory before #257 | 6.8 |
-| F54 | ROADMAP.md: "Steps 3 and 5 work today"; human rescue "shipped"; the size of phase 3; closure order against the direction | doc-drift | - | planning | H | rewrite (DEC-1); closure waits for Q7 | ROADMAP.md:26, 33, 35, 52 |
+| F53 | Design notes: candidate-profile is "approved" with every slice merged and three decisions superseded; runtime-settings defaults triage to `off` and has no age setting; mcp-read-path lists removed tools | doc-drift, agent-trap | N8, N12, N13 | steps 2, 4 (an agent building #252 as written ships N8) | M | rewrite: runtime-settings is amended before #253 starts (DEC-2a, DEC-8); candidate-profile: delete; mcp-read-path: refresh the inventory before #257 | 6.8 |
+| F54 | ROADMAP.md: "Steps 3 and 5 work today"; human rescue "shipped"; the size of phase 3; closure order against the direction | doc-drift | - | planning | H | rewrite (DEC-1); the closure order stands and the direction's sentence is reworded (DEC-6) | ROADMAP.md:26, 33, 35, 52 |
 | F55 | CLAUDE.md and AGENTS.md: six undeclared differences; "an AI client drives over MCP"; "every session reloads"; "real services are wired only in `run.py`"; where enums and open defects live | doc-drift, agent-trap | N8 | agents | M | rewrite (stage 4 drafts both) | 6.8 |
 | F56 | The document system disagrees with itself on the read order, the life of a design note, who may merge, and which document outranks which | agent-trap | - | agents | M | stage 4 proposal | 6.8 |
-| F57 | Skills: `session-boot` says the AI client owns primary judgment; `onboard-me` sets up by editing files, stops before the confirm step and says triage off is fine; `onboard-board` sets a config flag | agent-trap, off-direction | N8 | step 2 | M | session-boot: rewrite; onboard-me: pending (Q10); onboard-board: keep until #239 | 6.8 |
+| F57 | Skills: `session-boot` says the AI client owns primary judgment; `onboard-me` sets up by editing files, stops before the confirm step and says triage off is fine; `onboard-board` sets a config flag | agent-trap, off-direction | N8 | step 2 | M | rewrite session-boot; delete onboard-me when phase 1 lands (DEC-9); onboard-board: keep until #239 | 6.8 |
 | F58 | Comments that state what the code does not do: `schema.prisma:42, 43, 46, 174-184, 192, 208-212`; `apps/web/Dockerfile:47`; `jev.py:7-8`; `config.yaml.example:9-13, 101, 124-125`; the `get_ats_overview` docstring; the MCP text that puts Confirm in Settings | doc-drift | - | agents | M | rewrite | 6.4; `raw/s2-spec-mcp-web-data.md` |
 | F59 | Security statements: "the CLI screen backends run tool-less" is enforced for codex only; "exposes no write tool"; SECURITY.md lists four of six residuals | doc-drift | - | - | M for the documents; L for what the claude CLI exposes | rewrite; the claude-code flag: pending a check | `screening/backends.py:144-152, 180-184`; S:2759-2765 |
 
@@ -1217,9 +1247,9 @@ disposition; the evidence column gives one anchor and the section that holds the
 
 ### 8.10 Totals
 
-70 findings. By leading disposition: migrate 20, rewrite 20 (counting F53, F57 and F65),
-delete 14, keep 6, pending 4, glossary 3, rename 2, and one left to a stage 4 proposal
-(F56). Six findings carry a pending part: F12 (Q9), F20 (Q8), F21 (Q7), F57 (Q10), and two
-that need a check (F59, F70); Q6 sets the depth of F9, F30 and F37. `off-direction` is the
-type of 22 findings, in 8.1-8.3, 8.7 and 8.8; each is live code or current text that
-matched the product before the 2026-11-28 revision.
+70 findings. By leading disposition, after DEC-6 to DEC-9: migrate 21, rewrite 20
+(counting F65), delete 14, keep 8, glossary 3, rename 2, one left to a stage 4 proposal
+(F56), one pending a check (F70). F59 carries a second check. Q6, still open, sets the
+depth of F9, F30 and F37. `off-direction` is the type of 22 findings, in 8.1-8.3, 8.7 and
+8.8; each is live code or current text that matched the product before the 2026-11-28
+revision.

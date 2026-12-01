@@ -93,3 +93,57 @@ question packs and responses). Git keeps the deleted code.
   goes; N3's sentence about `preselection/` in the direction document, EVALUATION.md:17, 40,
   S:775-778, S:1015-1018 and S:1839-1842 have nothing left to describe.
 - Left to the implementing issue: the new name.
+
+## Round 2 (2026-11-30): Q7-Q10 answered "ok"; Q6 is open
+
+### DEC-6. Closure for the uncovered board types comes after the release (Q7)
+
+ROADMAP's order stands (ROADMAP.md:33, 66-68). The sentence in the direction's Consequences
+that gives closure first priority (positioning spec:200-201) is reworded.
+
+- Decided knowing the live figures of 2026-11-30: of 754 postings in the remaining set, 137
+  are on board types that absence closes, 101 on board types with a per-id recheck, 516 on
+  board types that nothing closes (custom 479, phenom 26, icims 11); the per-id recheck
+  closed 4 of 500 postings over ten passes and was inconclusive on 485.
+- Settles F21 and the closure line of F54.
+
+### DEC-7. The phenom retry stays; a long `Retry-After` stops the board (Q8)
+
+A bounded wait on the same identity is compliance with a rate limit, not evasion. Evasion,
+which N6 forbids, is changing identity (user agent, session, address) or ignoring what the
+server asked.
+
+- One code change follows: when `Retry-After` asks for more than the cap
+  (`fetch/phenom.py:48, 63`), the board stops for this pass instead of being retried sooner
+  than asked.
+- PRINCIPLES.md:115-116 is reworded to name unbounded or identity-changing retries, which
+  also removes its conflict with the RETRY row at PRINCIPLES.md:191.
+- Settles F20 and the retry line of F50. The Workday pacer (`fetch/_pacing.py:72-90`) falls
+  under the same rule.
+
+### DEC-8. The screen backend `none` is not offered to the user (Q9)
+
+One provider setting serves both stages, and setup is incomplete without it. `none` remains
+a value for tests and development and is not offered in the web.
+
+- The runtime-settings design is amended before #253 starts: together with DEC-2 (a), no
+  `off` for triage and no `none` for the requirements stage in the web's settings.
+- A profile with no hard requirement still makes no model call in the requirements stage:
+  a stage with nothing to check is not an optional stage.
+- Settles F12 and the runtime-settings part of F53.
+
+### DEC-9. `onboard-me` is deleted when phase 1 lands (Q10)
+
+The web setup checklist is the onboarding. An interview led by the AI client, if wanted, is
+an example workflow like the Daily Brief (an MCP prompt that calls `set_candidate_profile`
+and sends the user to the web to confirm), decided in phase 5. `onboard-board` stays until
+recipe boards can be added without a checkout (#236, #239).
+
+- Settles the `onboard-me` and `onboard-board` parts of F57.
+
+### Open: Q6, how deep the vocabulary change goes
+
+The operator did not accept the recommendation (surface-only renames plus a glossary that
+maps the direction's words to code identifiers), on the ground that it makes drift and
+confusion worse. The audit session withdrew it. The revised proposal and the one remaining
+choice are in `FINDINGS.md` section 7, Q6.
