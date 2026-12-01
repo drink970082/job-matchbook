@@ -141,9 +141,26 @@ recipe boards can be added without a checkout (#236, #239).
 
 - Settles the `onboard-me` and `onboard-board` parts of F57.
 
-### Open: Q6, how deep the vocabulary change goes
+### DEC-10. One word per concept, in code as well; `screen` becomes `requirements` (Q6)
 
-The operator did not accept the recommendation (surface-only renames plus a glossary that
-maps the direction's words to code identifiers), on the ground that it makes drift and
-confusion worse. The audit session withdrew it. The revised proposal and the one remaining
-choice are in `FINDINGS.md` section 7, Q6.
+The operator rejected the first recommendation (surface-only renames plus a glossary that
+maps the direction's words to code identifiers) because it makes drift and confusion
+worse, and chose option A of the revised proposal.
+
+1. One word per concept in code, stored values, MCP, the web and the documents. The
+   glossary is a list of definitions, one term and one meaning each, with no synonyms.
+2. Triage: `triage` is the stage everywhere; `jev` names only the provider (the model
+   client).
+3. Requirements: `screen` is renamed to `requirements` in code as one mechanical change,
+   done after #257 has removed the Python MCP read path, with the table renames folded into
+   the data migration phase 3 already owes. This includes the operator-facing names
+   (`SCREEN_BACKEND`, `make eval-screen`, the wording of SCORING.md).
+4. States: phase 3 picks the words once; the stored value, the MCP value and the label are
+   the same word, and the state is derived in one place.
+5. Retired words (`score`, `fit`, `ranking`, `scored`, `notified`, `expired`, `removed`)
+   are deleted with their code, not renamed. A check in CI fails when one reappears in
+   source or documents.
+
+- Settles the depth of F9, F30, F37, F39.
+- Rejected, and to be recorded in REJECTED.md: surface-only renames with a mapping
+  glossary; keeping `screen` as an engineering alias for the requirements stage.

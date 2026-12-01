@@ -10,12 +10,15 @@ first decision is made).
   2026-11-30 and gave no correction to the concept map.
 - **Stage 2 (comparison): the document review is complete (section 6). Round 1 of the
   questions is answered: all five as recommended, recorded as DEC-1 to DEC-5 in
-  `DECISIONS.md`.** Round 2: Q7-Q10 answered as recommended (DEC-6 to DEC-9). Q6
-  (vocabulary depth) is open: the operator rejected the first recommendation and a revised
-  proposal with one remaining choice is in section 7.
-- **Stage 3 (classification): section 8, 70 findings.** Two need a check (F59, F70); Q6
-  sets the depth of three (F9, F30, F37). Stage 4 not started; it waits on Q6, which decides
-  the glossary's shape and the order of the issue list.
+  `DECISIONS.md`.** Round 2: Q7-Q10 answered as recommended (DEC-6 to DEC-9). Q6: the
+  operator rejected the first recommendation and chose option A of the revised proposal
+  (DEC-10: one word per concept in code too; `screen` becomes `requirements`).
+- **Stage 3 (classification): section 8, 70 findings.** Two need a check (F59, F70).
+- **Stage 4 (drafts and issue list): delivered in `DRAFTS.md` and `ISSUES.md`.** Nothing in
+  them is applied; the audit changed no code and no existing document. Open for the
+  operator: the proposals P1-P9 for the document system, the merge-authority rule (P7), a
+  phase 0 and the reversed dependency of #258 (`ISSUES.md` "Order"), and the size of the
+  plan (about 34 working days against ROADMAP's 12).
 - **Baseline:** `origin/main` at `fa6db1d`. PR #299 merged 2026-11-30, so the positioning
   revision and the roadmap's "The next release" are read from `main`.
 - **Criteria:** `docs/superpowers/specs/2026-11-20-elimination-filter-positioning.md`
@@ -1006,7 +1009,7 @@ and move `ranking/native.py` under a name that says what it does. If the tooling
 wanted, then at least delete the web panel, the only code in the repo that renders a score,
 rename `ranking/`, and take `preselection/` out of the coverage source.
 
-### Round 2 (put 2026-11-30; Q7-Q10 answered as recommended, DEC-6 to DEC-9; Q6 open)
+### Round 2 (put 2026-11-30; Q7-Q10 answered as recommended, DEC-6 to DEC-9; Q6 answered with option A of the revised proposal, DEC-10)
 
 **Q6. How deep does the vocabulary change go?**
 The direction's words are requirements stage, triage stage, in progress, kept, cut, closed,
@@ -1048,7 +1051,7 @@ Revised proposal:
    with the table rename folded into the migration phase 3 already owes), or keep `screen`
    as the single defined engineering name for the
    requirements stage and fix only the places where it means something else (S:928 and
-   S:1278 use it for the model call alone).
+   S:1278 use it for the model call alone). The operator chose the rename (DEC-10).
 
 **Q7. Closure for the board types absence does not cover: before the release or after?**
 The direction's Consequences give it first priority (positioning spec:200-201);
@@ -1142,7 +1145,7 @@ disposition; the evidence column gives one anchor and the section that holds the
 | F6 | MCP: ten state-like fields, five filter vocabularies; `shown` and `status=keep` are not the remaining set | off-direction | N12 | step 4 | H | migrate, with #258 | `mcp/read_repository.py:250, 1174-1183`; D9 |
 | F7 | `pipeline_status`: six of eight values have no writer, `removed` is guarded in seven places, the expiry recheck and the refresh still select `scored` / `notified`; `applied` is the one live use | zombie, new-on-old | N12 | step 3, agents | H | migrate: derive applied from `application_id`, then delete the column | `db.py:621, 628-630`; `schema:43`; 1.1, lead 29 |
 | F8 | `source_state='unknown'`: a column default the worker never writes; shown as "Source state unknown" | zombie | N12 | step 3 | H | migrate: read as not closed, never shown as a state | `schema:55`; `components/JobDetailModal.tsx:139-141` |
-| F9 | `triage_summary` holds the requirements result under the name triage (`candidate` = "retained for fit research"); `screen_summary.outcome`; the label "advisory" | polysemy, off-direction | N8, N12 | steps 3, 4 | M | delete both summaries in favor of state plus reason; rename if any part survives (Q6) | `lib/triage-summary.ts:10-15`; `mcp/server.py:52-57`; D10 |
+| F9 | `triage_summary` holds the requirements result under the name triage (`candidate` = "retained for fit research"); `screen_summary.outcome`; the label "advisory" | polysemy, off-direction | N8, N12 | steps 3, 4 | M | delete both summaries in favor of state plus reason (#258, A18) | `lib/triage-summary.ts:10-15`; `mcp/server.py:52-57`; D10 |
 | F10 | Funnel: scope drops and cuts share the key `removed`; stage `evaluated`; `open` ignores overrides and applications | off-direction | N11, N13 | step 3 | M | migrate | `mcp/intake_funnel.py:63, 96-125`; D13 |
 | F11 | The setup checklist completes without triage and calls it optional | off-direction | N8 | step 2 | M | migrate (DEC-2a) | `components/Onboarding.tsx:68`; `lib/setup-actions.ts:21`; D11 |
 | F12 | Screen backend `none`; a profile with no hard requirement gets an empty complete screen row | off-direction (weak) | N8 | step 2 | M | migrate (DEC-8: `none` is not offered in the web); the empty row: keep | `screen_providers.py:75-76`; `pipeline.py:879-892`; lead 13 |
@@ -1178,7 +1181,7 @@ disposition; the evidence column gives one anchor and the section that holds the
 | F27 | `preselection/`, its three tools, the unmounted web panel | zombie | N1, N3 | agents, CI | H | delete (DEC-5) | 1.6; leads 1, 5, 6 |
 | F28 | The live triage contract sits in `ranking/native.py` | new-on-old, polysemy | N3 | agents | H | rename (DEC-5) | `jev.py:30` |
 | F29 | The pack answer type `score` is accepted and its number stored | zombie | N2 | - | M | delete the type | `ranking/native.py:142, 244`; lead 3 |
-| F30 | Fit-scorer names on live code: `ScoreError`, `SCORE_C_*`, `--refresh-unscored`, the no-op `--screen-only`, `_job_block(include_location=False)`, comments naming `run_score` | zombie, agent-trap | N1 (wording) | agents | M | rename or delete (Q6 sets the depth) | `screening/errors.py:15`; `screening/prompts.py:22-24`; `run.py:738-749` |
+| F30 | Fit-scorer names on live code: `ScoreError`, `SCORE_C_*`, `--refresh-unscored`, the no-op `--screen-only`, `_job_block(include_location=False)`, comments naming `run_score` | zombie, agent-trap | N1 (wording) | agents | M | delete what is retired, rename the rest in code (DEC-10; A04) | `screening/errors.py:15`; `screening/prompts.py:22-24`; `run.py:738-749` |
 | F31 | The `daily_brief` prompt lists `status=shown`, which includes in-progress and unevaluated postings | agent-trap (for an AI client) | - | step 4 | M | migrate with #258 to the remaining set; its "Rank by" line is the client's work and stays | `mcp/server.py:91-97` |
 
 ### 8.5 Legacy and one-shot code
@@ -1195,7 +1198,7 @@ disposition; the evidence column gives one anchor and the section that holds the
 
 | ID | Finding | Type | N/X | Blocks | Conf. | Disposition | Evidence |
 |---|---|---|---|---|---|---|---|
-| F37 | 28 names carry several meanings: triage (three), verdict (six), removed, expired, closed, new, keep, skip, status, gate, window | polysemy | N12 where user-facing | agents | H | glossary in stage 4; renames to the depth Q6 sets | section 2 |
+| F37 | 28 names carry several meanings: triage (three), verdict (six), removed, expired, closed, new, keep, skip, status, gate, window | polysemy | N12 where user-facing | agents | H | glossary (DRAFTS 2); renamed in code as well (DEC-10; A15, A17) | section 2 |
 | F38 | "Profile" is ten things and "preferences" three | polysemy | - | agents | M | glossary; three of the ten go with F27 and F32 | 1.5 |
 | F39 | 20 meanings have several names | polysemy | - | agents | M | glossary: one preferred term each, the direction's | section 3 |
 
@@ -1249,7 +1252,8 @@ disposition; the evidence column gives one anchor and the section that holds the
 
 70 findings. By leading disposition, after DEC-6 to DEC-9: migrate 21, rewrite 20
 (counting F65), delete 14, keep 8, glossary 3, rename 2, one left to a stage 4 proposal
-(F56), one pending a check (F70). F59 carries a second check. Q6, still open, sets the
-depth of F9, F30 and F37. `off-direction` is the type of 22 findings, in 8.1-8.3, 8.7 and
+(F56), one pending a check (F70). F59 carries a second check. DEC-10 settles the depth of
+F9, F30 and F37: one word per concept, in code as well. Each finding's issue is in
+`ISSUES.md`. `off-direction` is the type of 22 findings, in 8.1-8.3, 8.7 and
 8.8; each is live code or current text that matched the product before the 2026-11-28
 revision.
