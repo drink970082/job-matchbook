@@ -14,11 +14,10 @@ first decision is made).
   operator rejected the first recommendation and chose option A of the revised proposal
   (DEC-10: one word per concept in code too; `screen` becomes `requirements`).
 - **Stage 3 (classification): section 8, 70 findings.** Two need a check (F59, F70).
-- **Stage 4 (drafts and issue list): delivered in `DRAFTS.md` and `ISSUES.md`.** Nothing in
-  them is applied; the audit changed no code and no existing document. Open for the
-  operator: the proposals P1-P9 for the document system, the merge-authority rule (P7), a
-  phase 0 and the reversed dependency of #258 (`ISSUES.md` "Order"), and the size of the
-  plan (about 34 working days against ROADMAP's 12).
+- **Stage 4 (drafts and issue list): delivered in `DRAFTS.md` and `ISSUES.md`, and accepted
+  by the operator (DEC-11 to DEC-14).** The audit is closed. Nothing in it is applied: it
+  changed no code and no existing document. `HANDOFF.md` tells the next session how to
+  apply it.
 - **Baseline:** `origin/main` at `fa6db1d`. PR #299 merged 2026-11-30, so the positioning
   revision and the roadmap's "The next release" are read from `main`.
 - **Criteria:** `docs/superpowers/specs/2026-11-20-elimination-filter-positioning.md`

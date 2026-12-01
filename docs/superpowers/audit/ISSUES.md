@@ -1,21 +1,21 @@
 # Codebase audit (Session B): cleanup and refactor issue list
 
-A proposal. No issue here is filed. `Axx` are the audit's own numbers; `#nnn` are existing
-GitHub issues. Findings are `FINDINGS.md` F1-F70, decisions `DECISIONS.md` DEC-1 to DEC-10,
-drafts `DRAFTS.md`.
+The order and phases are accepted by the operator (DEC-11, DEC-12). No issue here is filed
+on GitHub yet. `Axx` are the audit's own numbers; `#nnn` are existing GitHub issues.
+Findings are `FINDINGS.md` F1-F70, decisions `DECISIONS.md` DEC-1 to DEC-14, drafts
+`DRAFTS.md`.
 
 - **Phase:** the ROADMAP phase (1 install, 2 downstream contract, 3 one state model, 4 first
-  run for a new user, 5 release), "after" for after the release, or **0**, a phase the audit
-  proposes ROADMAP adds: work that changes no behavior and that every later session reads or
-  trips over. If phase 0 is not adopted, its document issues belong to phase 5 and its
-  deletions to phase 3.
+  run for a new user, 5 release), "after" for after the release, or **0**, the phase ROADMAP
+  gains by DEC-11: work that changes no behavior and that every later session reads or
+  trips over.
 - **Size:** S is up to half a day, M about a day, L about two days. Estimates by the audit
   session, for one session working with the tests; not measured.
 - **Release:** "needs" means a step of the next release or a Never line of the direction
   depends on it, or the operator decided it; "should" means it protects later work and the
   release can be tagged without it.
 
-## Phase 0 (proposed): clear the ground
+## Phase 0: clear the ground
 
 | ID | Issue | Covers | Size | Depends on | Release |
 |---|---|---|---|---|---|
@@ -25,9 +25,9 @@ drafts `DRAFTS.md`.
 | A04 | Remove the fit scorer's residue: `score_detail`, `fit_freshness` and `legacy_screen_evidence` from MCP and the web; `--refresh-unscored` and the no-op `--screen-only`; the pack answer type `score`; `ScoreError` and `SCORE_C_*`; `score` and `tier` in the link matcher; then drop the columns `score_detail` and `pipeline_error` | F26, F29, F30; N1, N2 | M | - | needs |
 | A05 | Delete finished one-shots and dead code: `migrate_profile.py` with `policy_sha` and `RULE_VERSION`; the three `.mjs` migrations in the web image; `db._update`, `LOW_CONTEXT_MAX_DESCRIPTION_LENGTH`, the web filter keys `sort` and `screenOutcome`, audit text for dropped tables; align the dev seed's categories | F32, F34, F35 | S | - | should |
 | A06 | Vocabulary check in CI, reading the glossary's retired words | DEC-10.5; DRAFTS P3 | S | A01, A03-A05 | should |
-| A07 | Status documents: the stale In-flight entry; three fixed BACKLOG entries; REJECTED's nine new and five changed entries; delete `candidate-profile-design.md`; refresh the inventory of `mcp-read-path-research.md`; one rule each in DEVELOPMENT.md for the read order, the life of a design note and merging | F52, F53, F56; DRAFTS 1 (P7), 6 | S | the operator's choice on merge authority (DRAFTS P7) | should |
-| A08 | SPEC repaired by cutting: section 7 down to responsibilities; narrated history and two finished migrations deleted; the direction paragraph and the section 4 clauses that are true today; the wrong statements in section 9; the traceability table shortened and checked by CI; stale comments in `schema.prisma`, code and `config.yaml.example` | F13, F18, F22, F25, F44-F46, F58, F59; DRAFTS 1 (P4, P6), 5 | L (M if section 7 is cut as proposed rather than corrected row by row) | A03-A05 (less text to repair) | should |
-| A09 | `docs/STAGES.md`: SCORING.md rewritten for the code after #225, with the triage contract moved in from SPEC; EVALUATION.md corrected | F47, F48; DRAFTS 1 (P5) | M | A08 | should |
+| A07 | Status documents: the stale In-flight entry; three fixed BACKLOG entries; REJECTED's nine new and five changed entries; delete `candidate-profile-design.md`; refresh the inventory of `mcp-read-path-research.md`; one rule each in DEVELOPMENT.md for the read order, the life of a design note and merging | F52, F53, F56; DEC-13; DRAFTS 1 (P7), 6 | S | - | should |
+| A08 | SPEC repaired by cutting: section 7 down to responsibilities; narrated history and two finished migrations deleted; the direction paragraph and the section 4 clauses that are true today; the wrong statements in section 9; the traceability table shortened and checked by CI; stale comments in `schema.prisma`, code and `config.yaml.example` | F13, F18, F22, F25, F44-F46, F58, F59; DEC-14; DRAFTS 1 (P4, P6), 5 | M | A03-A05 (less text to repair) | should |
+| A09 | `docs/STAGES.md`: SCORING.md rewritten for the code after #225, with the triage contract moved in from SPEC; EVALUATION.md corrected | F47, F48; DEC-14; DRAFTS 1 (P5) | M | A08 | should |
 | A10 | ARCHITECTURE.md and PRINCIPLES.md aligned with the direction | F49, F50; DEC-7; DRAFTS 4, 7 | S | - | needs (ROADMAP phase 5 already names both) |
 | A11 | Small fixes: `make setup` and the coverage floor disagree about `requirements-mcp.txt`; the documented `UID=$(id -u)` prefix; tests that pin the pass lock and the funnel's `created_at` join | F65-F67 | S | - | should |
 
@@ -100,26 +100,26 @@ SPEC section 9 and its traceability rows change in the same commits as A16-A21 (
 7. Phase 4: #203, #239, A22, A23, A24.
 8. Phase 5: A25, A26, A27, tag.
 
-**One change to ROADMAP's dependencies is proposed.** ROADMAP.md:52 makes phase 3 depend on
-#258 "for the MCP half". The audit proposes the reverse: #258 follows A17. #258 defines the
-contract a downstream client reads; built on today's five verdict values it would be
-shaped once and reshaped when the state model lands. #257, a port, can go first.
+**One dependency of ROADMAP is reversed (DEC-12).** ROADMAP.md:52 makes phase 3 depend on
+#258 "for the MCP half". Instead #258 follows A17. #258 defines the contract a downstream
+client reads; built on today's five verdict values it would be shaped once and reshaped
+when the state model lands. #257, a port, goes first.
 
 ## Totals
 
 | Phase | Audit issues | Existing tickets (ROADMAP's estimate) |
 |---|---|---|
-| 0 | about 8 days (7 if SPEC section 7 is cut rather than corrected) | - |
+| 0 | about 7.5 days | - |
 | 1 | about 2 days | #252-#255, about 4.5 days |
 | 2 | about 1 day added to #258 | #257 and #258, about 4.5 days |
 | 3 | about 9.5 days | replaces ROADMAP's "about 1-2 days" |
 | 4 | about 2 days | #239 about 1 day; #203 not sized |
 | 5 | about 2 days | replaces ROADMAP's "about 1-2 days" |
 
-Counted with S as half a day, M as one, L as two: about 24.5 days of audit issues on top
-of about 10 days of existing tickets, so roughly 34 working days to the tag against
-ROADMAP's "roughly 12", with #203 still unsized. The "needs" rows alone are about 16.5 of
-the 24.5; the "should" rows are about 8. Phase 3 is the largest correction: the roadmap
+Counted with S as half a day, M as one, L as two: about 24 days of audit issues on top of
+about 10 days of existing tickets, so roughly 34 working days to the tag against ROADMAP's
+"roughly 12", with #203 still unsized. The "needs" rows alone are about 16.5 of the 24; the
+"should" rows are about 7.5. Phase 3 is the largest correction: the roadmap
 sized it as a relabelling of states, and the decisions of this audit make it a change to
 how the worker evaluates (DEC-2), a schema change (A17), a web list and control (DEC-1)
 and a rename (DEC-10).

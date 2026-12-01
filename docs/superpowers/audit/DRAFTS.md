@@ -2,7 +2,7 @@
 
 Proposed text and proposed changes to the document system. Nothing here is applied: the
 audit modifies no existing document. Each draft names the issue in `ISSUES.md` that applies
-it. Decisions are `DECISIONS.md` (DEC-1 to DEC-10); findings are `FINDINGS.md` (F1-F70).
+it. Decisions are `DECISIONS.md` (DEC-1 to DEC-14); findings are `FINDINGS.md` (F1-F70).
 
 A draft for a document that states the current state says only what is true of the code
 today. Text that depends on unbuilt work is marked "lands with" and the issue that builds it.
@@ -25,6 +25,10 @@ today. Text that depends on unbuilt work is marked "lands with" and the issue th
   may merge (F56).
 
 ### 1.2 Proposals
+
+Accepted by the operator: P2, P4, P5 (DEC-14), P9 (DEC-11) and the merge rule in P7
+(DEC-13). P1, P3, P6, the rest of P7 and P8 are carried as proposed and can still be
+changed when the issue that applies each is reviewed.
 
 **P1. State the order of authority once, in AGENTS.md.**
 1. The direction (the positioning spec and its Not doing list): what the product must
@@ -78,8 +82,8 @@ caught S:2626. Rows that specify a finished migration go.
   deleted (every slice is merged).
 - Merge: DEVELOPMENT.md:169 (a session merges its own PR after green CI and a
   fresh-subagent review) and DEVELOPMENT.md:222 ("Do not self-merge or deploy") cannot both
-  stand. The audit does not choose; it is the operator's rule. Recommendation: keep :169,
-  and rewrite :222 to "Do not deploy; merge under section 7".
+  stand. Decided (DEC-13): :169 stands, and :222 is rewritten to "Do not deploy; merge under
+  section 7".
 - Defects: PROGRESS holds limitations a user or agent must know today; BACKLOG holds
   unselected work, including defects nobody is fixing. CLAUDE.md:18-19 drops "open defects".
 
@@ -87,7 +91,8 @@ caught S:2626. Rows that specify a finished migration go.
 `docs/examples/daily-brief.md` without its acceptance checklist and run record.
 
 **P9. A phase 0 in ROADMAP.** "Clear the ground": the deletions and document repairs that
-change no behavior and that every later session depends on. Listed in `ISSUES.md`.
+change no behavior and that every later session depends on. Listed in `ISSUES.md`. With it,
+ROADMAP.md:52 changes so that #258 follows the state model (DEC-12).
 
 ## 2. Draft: docs/GLOSSARY.md
 

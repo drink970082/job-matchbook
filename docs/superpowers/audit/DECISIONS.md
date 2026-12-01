@@ -164,3 +164,40 @@ worse, and chose option A of the revised proposal.
 - Settles the depth of F9, F30, F37, F39.
 - Rejected, and to be recorded in REJECTED.md: surface-only renames with a mapping
   glossary; keeping `screen` as an engineering alias for the requirements stage.
+
+## Stage 4 (2026-11-30): the four open items, all answered "ok"
+
+### DEC-11. ROADMAP gains a phase 0
+
+"Clear the ground": the deletions and document repairs that change no behavior, before
+phase 1. Its issues are A01-A11 in `ISSUES.md` (DRAFTS P9).
+
+### DEC-12. #258 follows the state model
+
+#258 (consumer-shaped job reads) depends on A17 (one state, derived in one place), not the
+reverse. ROADMAP.md:52, which makes phase 3 depend on #258 "for the MCP half", is corrected
+by A02. #257 keeps its place in phase 2.
+
+### DEC-13. A session may merge its own PR
+
+DEVELOPMENT.md:169 stands: a session merges its own PR after green CI and a passing
+fresh-subagent review. DEVELOPMENT.md:222 ("Do not self-merge or deploy") is rewritten to
+"Do not deploy; merge under section 7". Everything else in the authority table is unchanged:
+another session's work, force-pushes, tags, and anything that spends money or quota stay
+with the operator.
+
+### DEC-14. Three changes to the document system
+
+- **P2.** AGENTS.md is the single source; CLAUDE.md imports it with `@AGENTS.md` and adds
+  the Claude-Code-only rules. Acceptance when applied: a fresh Claude Code session shows the
+  AGENTS.md text loaded.
+- **P4.** SPEC section 7 is cut down to responsibilities instead of being corrected row by
+  row; narrated history and the two finished migrations are deleted.
+- **P5.** `docs/STAGES.md` replaces SCORING.md and holds the contracts of both stages.
+
+The other proposals in `DRAFTS.md` were not put to the operator one by one: P1 (the order of
+authority), P3 (the glossary and its CI check, which DEC-10 already requires), P6 (the
+shorter, machine-checked traceability table), the rest of P7 (read order, the life of a
+design note, where defects live) and P8 (the Daily Brief as an example, which the direction
+already requires). They are carried as proposed, and the operator can change any of them
+when the issue that applies it is reviewed.
