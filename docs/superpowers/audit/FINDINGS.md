@@ -10,7 +10,9 @@ first decision is made).
   2026-11-30 and gave no correction to the concept map.
 - **Stage 2 (comparison): the document review is complete (section 6). Round 1 of the
   questions is answered: all five as recommended, recorded as DEC-1 to DEC-5 in
-  `DECISIONS.md`.**
+  `DECISIONS.md`.** Round 2 (Q6-Q10, section 7) is put and unanswered.
+- **Stage 3 (classification): drafted in section 8, 70 findings.** Six carry a part that
+  waits on round 2 or on a check. Stage 4 not started.
 - **Baseline:** `origin/main` at `fa6db1d`. PR #299 merged 2026-11-30, so the positioning
   revision and the roadmap's "The next release" are read from `main`.
 - **Criteria:** `docs/superpowers/specs/2026-11-20-elimination-filter-positioning.md`
@@ -763,9 +765,12 @@ superseded by the direction.
 
 **No agent-entry document leads to the direction.** CLAUDE.md, AGENTS.md, the three
 skills, DEVELOPMENT.md and PRINCIPLES.md never name the direction document or its Not doing
-list. An agent that boots as instructed reads "SPEC ... Source of truth" and never meets
-N1-N13. No document ranks the direction against SPEC or ARCHITECTURE, and ARCHITECTURE's
-ownership table disagrees with the direction's (positioning spec:47-53).
+list `[V2]`. The only links to it are SPEC:25, ARCHITECTURE.md:5 and ROADMAP.md:3-8, all
+on-demand reads, and the SPEC paragraph that carries the link also calls the stages
+optional (S:28-30). An agent that boots as instructed reads "SPEC ... Source of truth" and
+is never told that N1-N13 is a test. No document ranks the direction against SPEC or
+ARCHITECTURE, and ARCHITECTURE's ownership table disagrees with the direction's
+(positioning spec:47-53).
 
 **ROADMAP.md, merged with the direction in PR #299.**
 - :26 "Steps 3 and 5 work today." Step 3 does not hold in the web (D6, D7). Step 5 holds
@@ -998,18 +1003,223 @@ and move `ranking/native.py` under a name that says what it does. If the tooling
 wanted, then at least delete the web panel, the only code in the repo that renders a score,
 rename `ranking/`, and take `preselection/` out of the coverage source.
 
-### Held for a later round
+### Round 2 (put 2026-11-30, unanswered)
 
-- Closure for the board types absence does not cover: first priority
-  (positioning spec:200-201) or after the release (ROADMAP.md:33, 66-68)?
-- The phenom retry of an HTTP 403 (`fetch/phenom.py:34-48, 134-174`) against N6 and
-  PRINCIPLES.md:115-116.
-- `--fetch-only` and the unconfirmed pass under "every stored posting is evaluated" (D3):
-  follows from the answer to Q2.
-- REJECTED.md:25 leaves ranking reopenable; N1-N3 say never.
-- BACKLOG.md:158-159 (LinkedIn jobs-guest, JobSpy) against X4 and N6.
-- The `onboard-me` and `onboard-board` skills under "no file is edited".
-- The screen backend `none`, which reduces the requirements stage to its code gates.
-- `source_state='unknown'` on 2,314 legacy rows; removing `score_detail` from MCP and the
-  web (N1; one live row); where the glossary lives; whether the document system is
-  simplified (stage 4).
+**Q6. How deep does the vocabulary change go?**
+The direction's words are requirements stage, triage stage, in progress, kept, cut, closed,
+scope, remaining set. The code's are `screen` / `screening`, `jev`, `pending`, `keep`,
+`discarded`, `skip`, `verdict`, `pipeline_status` (sections 2 and 3: 28 names with several
+meanings, 20 meanings with several names).
+Recommendation: surface only. Web labels, MCP field names and values (they change in #258
+anyway) and the documents use the direction's words, and a glossary maps them to the code
+identifiers. Database tables, columns and stored values, Python modules and CLI flags keep
+their names; `discarded` and `skip` stay as stored values because they record which stage
+cut, and readers show both as cut. Renamed anyway, because the name states something
+false: `ranking/` (DEC-5), `triage_summary` (it holds the requirements result),
+`ScoreError`, `SCORE_C_*`, `--refresh-unscored`, and the no-op `--screen-only` is removed. A
+deep rename is a schema migration on every instance and rewrites most tests for no change
+in behavior, and #180 and #222 are undecided and could redo it.
+
+**Q7. Closure for the board types absence does not cover: before the release or after?**
+The direction's Consequences give it first priority (positioning spec:200-201);
+ROADMAP.md:33, 66-68 puts it after the release. Live figures, 2026-11-30 `[V2]`: of the 754
+postings in the remaining set, 137 are on board types that absence closes, 101 on board
+types with a per-id recheck, and 516 (custom 479, phenom 26, icims 11) on board types that
+nothing closes. The per-id recheck checked 500 postings over the last ten passes, closed 4
+and was inconclusive on 485. Of 440 closed postings, 435 are on greenhouse, ashby, pinpoint
+and lever.
+Recommendation: ROADMAP's order stands and the direction's sentence is reworded. The
+release is defined by install, the downstream contract and the state model; closure is
+open-ended work per board type. The figures are recorded so the choice is made knowing
+that "closed" today covers five of thirteen adapters in practice.
+
+**Q8. Does the phenom retry stay?**
+`fetch/phenom.py:34-63` `[V2]` retries a throttled search page up to three times on the same
+session (2, 4, 8 seconds, or the `Retry-After` value capped at 30 seconds), and since
+2026-07-31 treats an HTTP 403 in mid-pagination as a throttle; a 403 on the first page
+still raises. N6 forbids rate-limit evasion; PRINCIPLES.md:115-116 lists "retry loops
+against a 403/429" as a smell, and PRINCIPLES.md:191 files a 429 under RETRY. Workday has
+the same kind of pacer (`fetch/_pacing.py:72-90`).
+Recommendation: it stays. A bounded wait on the same identity is compliance with a rate
+limit, not evasion; evasion is changing identity (user agent, session, address) or ignoring
+what the server asked. One change follows from that definition: when `Retry-After` asks
+for more than the cap, the board stops for this pass instead of being retried sooner than
+asked. PRINCIPLES.md:115-116 is reworded to name unbounded or identity-changing retries.
+
+**Q9. Is the screen backend `none` a choice the user can make?**
+With `SCREEN_BACKEND=none` the requirements stage runs its code gates (location, title
+gates) and extracts nothing from the posting text, so authorization, degree, clearance and
+years are never checked (`screen_providers.py:75-76`). The runtime-settings design keeps
+`none` in the list and does not discuss it. DEC-2 already makes a triage provider part of
+setup.
+Recommendation: no. One provider setting serves both stages and setup is incomplete
+without it (ROADMAP.md:21 "AI provider"); `none` remains a value for tests and development
+and is not offered in the web. A profile with no hard requirement still needs no model
+call for the requirements stage; that is a stage with nothing to check, not an optional one.
+
+**Q10. What happens to the `onboard-me` skill once setup is in the web?**
+The skill configures the product by editing `config.yaml` and `.env`, writes
+`personal_profile.txt` and `resume.txt` for the AI client, and runs the worker by hand
+(`.claude/skills/onboard-me/SKILL.md:130-170, 206-245`). The next release says setup is
+finished in the web and no file is edited (ROADMAP.md:21), and settings are decided to be
+DB-only (#251). `onboard-board` is a separate case: it is needed until recipe boards can be
+added without a checkout (#236, #239).
+Recommendation: delete `onboard-me` when phase 1 lands; the web setup checklist is the
+onboarding. If an interview led by the AI client is wanted, it is an example workflow like
+the Daily Brief: an MCP prompt that calls `set_candidate_profile` and sends the user to the
+web to confirm, built in phase 5 or not at all.
+
+### Not asked, because the direction or round 1 already settles it
+
+- `--fetch-only`, and age-out before the confirmation gate (D3): gone with DEC-2 and N13.
+- REJECTED.md:25 leaves ranking reopenable: N1-N3 are "Never"; the reopen clause goes.
+- BACKLOG.md:158-159: JobSpy is an aggregator (rejected) behind N6; the LinkedIn line
+  becomes a pointer to X4. BACKLOG.md:152 (import by URL) becomes a pointer to X5.
+- `score_detail` in MCP and the web: N1; removed from both surfaces (one live row).
+- `source_state='unknown'`: 2,314 legacy rows, none kept; shown as not closed, never as a
+  state.
+- Where the glossary lives and whether the document system is simplified: proposals in
+  stage 4.
+
+---
+
+## 8. Stage 3: classification
+
+One row per finding. A finding groups the claims and leads that share one cause and one
+disposition; the evidence column gives one anchor and the section that holds the rest.
+
+- **Type:** the six types of the brief, `zombie` (dead and still present), `new-on-old`
+  (live code that depends on a retired thing), `polysemy`, `doc-drift`,
+  `implicit-invariant`, `agent-trap`; plus one added by the audit, `off-direction`: live,
+  intended, documented behavior that the direction rules out. The six types have no place
+  for it and it is the largest class by consequence.
+- **Blocks:** `step N` is a step of the next release (ROADMAP.md:20-24); `agents` means
+  future development by an agent or a person reading the documents.
+- **Conf.:** H = the synthesizing session read the code, or two independent scans agree;
+  M = one scan read both the document and the code; L = inferred, or the scan stated a limit.
+- **Disposition:** keep, rename, migrate (change the code or data to the decided design),
+  delete, rewrite (documents only), or pending with the open question.
+
+### 8.1 Evaluation and the state model
+
+| ID | Finding | Type | N/X | Blocks | Conf. | Disposition | Evidence |
+|---|---|---|---|---|---|---|---|
+| F1 | Keep without triage; triage is the CLI flag `--jev` | off-direction | N8 | steps 2, 3 | H | delete (DEC-2a) | `run.py:327, 350-353`; D1 |
+| F2 | The 7-day evaluation window, `age_out`, the outcome `not_evaluated`; age-out runs before `--fetch-only` and the confirmation gate | off-direction | N13 | step 3 | H | delete (DEC-2, N13); the stored `not_evaluated` rows: migrate, left to the issue | `db.py:449-459`; `pipeline.py:733`; `run.py:283`; D2, D3 |
+| F3 | `--jev` with no key, a dead endpoint or invalid packs: postings wait `pending`, then are hidden for good | off-direction, agent-trap | N13 | step 3 (a new user without a key loses every posting after 7 days) | H | migrate (DEC-2b) | `run.py:327, 377-380`; D4 |
+| F4 | An oversized triage request is never retried and the posting is hidden | off-direction | N13 | step 3 | M | migrate (DEC-2c: kept, with a reason) | `jev.py:36, 191-192`; D5 |
+| F5 | Five verdict values, seven web stages, the stage `other` | off-direction | N12 | step 3 | H | migrate to four states | `lib/job-stages.ts:15`; D8 |
+| F6 | MCP: ten state-like fields, five filter vocabularies; `shown` and `status=keep` are not the remaining set | off-direction | N12 | step 4 | H | migrate, with #258 | `mcp/read_repository.py:250, 1174-1183`; D9 |
+| F7 | `pipeline_status`: six of eight values have no writer, `removed` is guarded in seven places, the expiry recheck and the refresh still select `scored` / `notified`; `applied` is the one live use | zombie, new-on-old | N12 | step 3, agents | H | migrate: derive applied from `application_id`, then delete the column | `db.py:621, 628-630`; `schema:43`; 1.1, lead 29 |
+| F8 | `source_state='unknown'`: a column default the worker never writes; shown as "Source state unknown" | zombie | N12 | step 3 | H | migrate: read as not closed, never shown as a state | `schema:55`; `components/JobDetailModal.tsx:139-141` |
+| F9 | `triage_summary` holds the requirements result under the name triage (`candidate` = "retained for fit research"); `screen_summary.outcome`; the label "advisory" | polysemy, off-direction | N8, N12 | steps 3, 4 | M | delete both summaries in favor of state plus reason; rename if any part survives (Q6) | `lib/triage-summary.ts:10-15`; `mcp/server.py:52-57`; D10 |
+| F10 | Funnel: scope drops and cuts share the key `removed`; stage `evaluated`; `open` ignores overrides and applications | off-direction | N11, N13 | step 3 | M | migrate | `mcp/intake_funnel.py:63, 96-125`; D13 |
+| F11 | The setup checklist completes without triage and calls it optional | off-direction | N8 | step 2 | M | migrate (DEC-2a) | `components/Onboarding.tsx:68`; `lib/setup-actions.ts:21`; D11 |
+| F12 | Screen backend `none`; a profile with no hard requirement gets an empty complete screen row | off-direction (weak) | N8 | step 2 | M | pending (Q9); the empty row: keep | `screen_providers.py:75-76`; `pipeline.py:879-892`; lead 13 |
+| F13 | The fetch-time requirements gate cuts before the profile is confirmed; S:103-104 says it discards nothing | doc-drift | - | step 2 | H | keep the gate (rescuable after DEC-1); rewrite the sentence | `pipeline.py:160`; `run.py:235-238, 303`; D15 |
+
+### 8.2 Visibility, rescue and tracking
+
+| ID | Finding | Type | N/X | Blocks | Conf. | Disposition | Evidence |
+|---|---|---|---|---|---|---|---|
+| F14 | The web lists kept postings only | off-direction | N12 | step 3 | H | migrate (DEC-1) | `components/JobsView.tsx:46`; D6 |
+| F15 | The web cannot rescue a cut | off-direction | spec:18 | step 3 | H | migrate (DEC-1) | `components/JobsView.tsx:140, 148-150`; D7 |
+| F16 | An applied posting leaves the list only when linked; MCP lists applied postings even then | off-direction | spec:78, 80-81 | step 5 | H | migrate (DEC-3; the MCP half with #258) | `lib/action-helpers.ts:86-87`; D12 |
+| F17 | `pipeline_status='applied'` if and only if `application_id` is set, and one application has at most one posting: held by three functions, by no constraint | implicit-invariant | - | agents | M | migrate with F7; add the constraint | `lib/job-actions.ts:378-385`; `lib/action-helpers.ts:83-87`; `schema:29, 47-48` |
+| F18 | The worker never reads `job_triage_overrides`: a posting the human skipped is still screened and triaged | implicit-invariant | - | - | M | keep; state it in SPEC | `schema:122` |
+
+### 8.3 Scope and sources
+
+| ID | Finding | Type | N/X | Blocks | Conf. | Disposition | Evidence |
+|---|---|---|---|---|---|---|---|
+| F19 | The feed drops on the feed's sponsorship label | off-direction | nearest N11 | promise 2 | H | delete (DEC-4) | `feed/prefilter.py:18-37`; D14 |
+| F20 | phenom retries an HTTP 403 and 429; `Retry-After` is capped at 30 s | off-direction (candidate) | N6 | - | H | pending (Q8) | `fetch/phenom.py:34-63` |
+| F21 | Closure: absence on five board types; a per-id recheck on four that is inconclusive 97% of the time; nothing on phenom, icims, custom, browser; SmartRecruiters uses opposite rules on two paths | implicit-invariant | promise 3 | step 3 ("what closed") | H | pending (Q7) | `db.py:127-157`; `pipeline.py:584-642`; Q7 figures |
+| F22 | Five adapters return no posting date; the scrape day stands in | implicit-invariant | N13 (the age rule runs on the wrong date) | - | M | keep; state it where `max_age_days` is documented | `db.py:86`; lead 28 |
+| F23 | A failed feed download fails the whole pass; the feed's per-board path stores postings unvalidated; SPEC says every item is wrapped | implicit-invariant, doc-drift | - | reliability of an unattended install | M | migrate (wrap and validate) | `pipeline.py:359, 461`; S:1340-1341, 1400-1403 |
+| F24 | The watchlist is re-seeded from `config.yaml` whenever the table is empty; the file must exist; a seeded profile is unconfirmed | new-on-old | - | step 2 | H | delete with #252-#255 (settings are DB-only) | `run.py:216-218, 455`; `config.py:166-176`; lead 36 |
+| F25 | Workday has a pacer; SPEC and BACKLOG say phenom is the only adapter with one | doc-drift | - | agents | M | rewrite | `fetch/_pacing.py:72-90`; S:612-613; BACKLOG.md:58-60 |
+
+### 8.4 Score and ranking residue
+
+| ID | Finding | Type | N/X | Blocks | Conf. | Disposition | Evidence |
+|---|---|---|---|---|---|---|---|
+| F26 | `score_detail`: returned raw and parsed by MCP `get_job`, advertised by `list_ats_records`, `legacy_screen_evidence`, `fit_freshness`, the web modal's legacy block, one writer left in `--refresh-unscored` | zombie | N1 | step 4 | H | delete: the surfaces first, then the refresh path and the column | `mcp/read_repository.py:724-726, 1310`; `db.py:685`; leads 2, 30 |
+| F27 | `preselection/`, its three tools, the unmounted web panel | zombie | N1, N3 | agents, CI | H | delete (DEC-5) | 1.6; leads 1, 5, 6 |
+| F28 | The live triage contract sits in `ranking/native.py` | new-on-old, polysemy | N3 | agents | H | rename (DEC-5) | `jev.py:30` |
+| F29 | The pack answer type `score` is accepted and its number stored | zombie | N2 | - | M | delete the type | `ranking/native.py:142, 244`; lead 3 |
+| F30 | Fit-scorer names on live code: `ScoreError`, `SCORE_C_*`, `--refresh-unscored`, the no-op `--screen-only`, `_job_block(include_location=False)`, comments naming `run_score` | zombie, agent-trap | N1 (wording) | agents | M | rename or delete (Q6 sets the depth) | `screening/errors.py:15`; `screening/prompts.py:22-24`; `run.py:738-749` |
+| F31 | The `daily_brief` prompt lists `status=shown`, which includes in-progress and unevaluated postings | agent-trap (for an AI client) | - | step 4 | M | migrate with #258 to the remaining set; its "Rank by" line is the client's work and stays | `mcp/server.py:91-97` |
+
+### 8.5 Legacy and one-shot code
+
+| ID | Finding | Type | N/X | Blocks | Conf. | Disposition | Evidence |
+|---|---|---|---|---|---|---|---|
+| F32 | `migrate_profile.py` reads two tables that are in no schema; `jev.policy_sha` and `RULE_VERSION` exist only for it | zombie | - | agents | H | delete | `migrate_profile.py:65-68, 110`; `jev.py:37, 69-75` |
+| F33 | Every pass first checks for a finished one-time migration (`needs_evaluate_once_migration`) | new-on-old | - | agents | M | delete with F2 once no instance is on the old shape (the live one is migrated) | `run.py:199-200`; `db.py:433-446` |
+| F34 | Three manual `.mjs` migrations ship in the web image; `seed-dev.mjs` lists categories that differ from `constants.ts` | zombie | - | - | H | delete the three scripts; fix the seed list; `legacy-statuses.json`: keep (the CSV import reads it) | `apps/web/Dockerfile:49`; 1.12 |
+| F35 | Dead code: `db._update`, `_UPDATABLE_COLUMNS`, the column `pipeline_error`, `LOW_CONTEXT_MAX_DESCRIPTION_LENGTH` on both sides, the web filter keys `sort` and `screenOutcome`, audit text for two dropped tables, the unreachable skip reason `no_profile` | zombie | - | agents | M | delete | `db.py:790-803`; 1.12 |
+| F36 | Ten rules are implemented twice, in Python for MCP and TypeScript for the web; one pair is pinned by a shared fixture | implicit-invariant | - | step 4 | M | delete the Python side with #257 | 1.13 |
+
+### 8.6 Vocabulary
+
+| ID | Finding | Type | N/X | Blocks | Conf. | Disposition | Evidence |
+|---|---|---|---|---|---|---|---|
+| F37 | 28 names carry several meanings: triage (three), verdict (six), removed, expired, closed, new, keep, skip, status, gate, window | polysemy | N12 where user-facing | agents | H | glossary in stage 4; renames to the depth Q6 sets | section 2 |
+| F38 | "Profile" is ten things and "preferences" three | polysemy | - | agents | M | glossary; three of the ten go with F27 and F32 | 1.5 |
+| F39 | 20 meanings have several names | polysemy | - | agents | M | glossary: one preferred term each, the direction's | section 3 |
+
+### 8.7 Documents
+
+| ID | Finding | Type | N/X | Blocks | Conf. | Disposition | Evidence |
+|---|---|---|---|---|---|---|---|
+| F40 | No agent-entry document names the direction or its Not doing list | agent-trap | all | agents | H | rewrite CLAUDE.md, AGENTS.md, session-boot (stage 4) | 6.8 |
+| F41 | A stage is called optional, or the AI client the judge, in about 60 paragraphs across SPEC, README, SETUP, ARCHITECTURE, PRINCIPLES, PROGRESS, SECURITY, CLAUDE.md, AGENTS.md, the skills, DAILY_BRIEF and two design notes | off-direction (documents) | N8 | step 2 (a reader sets up without triage) | H | rewrite | 6.8, 6.9 |
+| F42 | The Daily Brief is treated as product work: an acceptance checklist and run record, a delivery-ledger limitation, backlog items | off-direction (documents) | N9 | - | H | rewrite DAILY_BRIEF.md as an example; delete the ledger and acceptance items | DAILY_BRIEF.md:121-168; PROGRESS.md:52-53; BACKLOG.md:148, 152-153 |
+| F43 | "Every open job the candidate can actually get" with no source qualifier | off-direction (documents) | N7 | - | H | rewrite | S:26-27; PROGRESS.md:3-4 |
+| F44 | The traceability table: 10 rows differ or are gone, 17 have an untested clause, the "(no test)" marker is never used, 12 rows pin behavior the direction rules out, 3 specify finished migrations | doc-drift, agent-trap | N8, N11-N13 | agents | M | rewrite the rows; stage 4 proposes whether the table stays hand-kept | 6.2 |
+| F45 | SPEC outside section 9 (sections 1-8 and 10-14): 94 claims differ or are gone; history is narrated in about 30 places; two finished migrations are specified in full | doc-drift | - | agents | M | rewrite; stage 4 proposes how much of section 7 stays | 6.4, 6.9; S:902-918, 939-952 |
+| F46 | SPEC section 9, the contract: 23 claims differ or are gone; rescue is stated three ways; "errs toward KEEP on any provider failure"; "Every outcome is advisory" | doc-drift, agent-trap | N8 | agents | H | rewrite together with the phase 3 code | 6.4, 6.5 |
+| F47 | SCORING.md describes the world before #225 and puts JEV out of scope, while CLAUDE.md sends JEV work to it | doc-drift, agent-trap | - | agents | M | rewrite sections 2, 4 and 5; say where the triage contract lives | 6.4 |
+| F48 | EVALUATION.md: a policy-hash re-queue, the JEV profile, a self-test on a fresh clone, a Daily Brief check row, preselection rows | doc-drift | N9 | agents | M | rewrite | 6.4 |
+| F49 | ARCHITECTURE.md: the title, the ownership table, "not the product's judgment", the expiry recheck, the default MCP list, the owner of the resume and preferences | doc-drift, off-direction (documents) | N8, N9 | agents | M | rewrite (phase 5 names it) | 6.8 |
+| F50 | PRINCIPLES.md: principle 4, "every filter fails open", the smell at :60-61 that is the opposite of the direction's principle 4, the selected screen model, iCIMS, the retry smell, the topology, LinkedIn, "the alert" | doc-drift, off-direction (documents) | N5, N8, N13, X4 | agents | M | rewrite (phase 5 names principle 4); the retry line waits for Q8 | 6.8 |
+| F51 | README, SETUP and the worker README: `--screen-only`, an All-jobs inventory, `yoe-context.txt`, the JEV profile, a one-shot re-screen, the watchlist as a file, `python` | doc-drift | N8, N9, N13 | steps 1, 2 | M | rewrite at phases 1 and 5 | 6.9 |
+| F52 | PROGRESS, BACKLOG, REJECTED: a merged epic listed as in flight; three backlog entries already fixed; a removed flag as the standing answer; a reopen clause for ranking; JobSpy and import-by-URL | doc-drift | N6, N9, X4, X5 | agents (the claim registry) | M | delete or rewrite each entry | 6.8 |
+| F53 | Design notes: candidate-profile is "approved" with every slice merged and three decisions superseded; runtime-settings defaults triage to `off` and has no age setting; mcp-read-path lists removed tools | doc-drift, agent-trap | N8, N12, N13 | steps 2, 4 (an agent building #252 as written ships N8) | M | runtime-settings: amend before #253 starts (DEC-2a, Q9); candidate-profile: delete; mcp-read-path: refresh the inventory before #257 | 6.8 |
+| F54 | ROADMAP.md: "Steps 3 and 5 work today"; human rescue "shipped"; the size of phase 3; closure order against the direction | doc-drift | - | planning | H | rewrite (DEC-1); closure waits for Q7 | ROADMAP.md:26, 33, 35, 52 |
+| F55 | CLAUDE.md and AGENTS.md: six undeclared differences; "an AI client drives over MCP"; "every session reloads"; "real services are wired only in `run.py`"; where enums and open defects live | doc-drift, agent-trap | N8 | agents | M | rewrite (stage 4 drafts both) | 6.8 |
+| F56 | The document system disagrees with itself on the read order, the life of a design note, who may merge, and which document outranks which | agent-trap | - | agents | M | stage 4 proposal | 6.8 |
+| F57 | Skills: `session-boot` says the AI client owns primary judgment; `onboard-me` sets up by editing files, stops before the confirm step and says triage off is fine; `onboard-board` sets a config flag | agent-trap, off-direction | N8 | step 2 | M | session-boot: rewrite; onboard-me: pending (Q10); onboard-board: keep until #239 | 6.8 |
+| F58 | Comments that state what the code does not do: `schema.prisma:42, 43, 46, 174-184, 192, 208-212`; `apps/web/Dockerfile:47`; `jev.py:7-8`; `config.yaml.example:9-13, 101, 124-125`; the `get_ats_overview` docstring; the MCP text that puts Confirm in Settings | doc-drift | - | agents | M | rewrite | 6.4; `raw/s2-spec-mcp-web-data.md` |
+| F59 | Security statements: "the CLI screen backends run tool-less" is enforced for codex only; "exposes no write tool"; SECURITY.md lists four of six residuals | doc-drift | - | - | M for the documents; L for what the claude CLI exposes | rewrite; the claude-code flag: pending a check | `screening/backends.py:144-152, 180-184`; S:2759-2765 |
+
+### 8.8 Install and first run
+
+| ID | Finding | Type | N/X | Blocks | Conf. | Disposition | Evidence |
+|---|---|---|---|---|---|---|---|
+| F60 | Compose has no worker service; SPEC states the native worker as a goal | off-direction (against the release target) | - | step 1 | H | migrate (phase 1) | `docker-compose.yml:129-132`; S:159-160 |
+| F61 | The web container never creates the schema; a clean install needs host Node, `prisma db push` and a `DATABASE_URL` no file supplies; the worker's default DB path is an untracked symlink | implicit-invariant | - | step 1 | M (not executed) | migrate (phase 1) | `apps/web/Dockerfile:62`; `schema.prisma:8-14`; S:2855-2857 |
+| F62 | Settings live in `config.yaml`, `.env` and CLI flags: schedule, feeds, the browser switch, provider, models, keys, `--jev`, the `/api/v1` key | new-on-old | - | step 2 | H | migrate (#251-#255) | 1.9; 6.9 |
+| F63 | MCP is a stdio process started from a checkout with host Python | - | - | step 4 | H | migrate (#256, #257) | `mcp/__main__.py`; 6.9 |
+| F64 | The daemon runs no pass at launch and the documented first command is `--fetch-only` | agent-trap | - | step 3 | M | migrate (phase 4) | 6.9 |
+| F65 | The worker coverage floor fails locally unless `requirements-mcp.txt` is installed, which `make setup` does not do; the documented `UID=$(id -u)` prefix does nothing in bash | implicit-invariant, doc-drift | - | agents | M | fix the Makefile or the text | `apps/worker/pyproject.toml:24-26`; `Makefile:23`; S:2803 |
+
+### 8.9 Other implicit invariants
+
+| ID | Finding | Type | N/X | Blocks | Conf. | Disposition | Evidence |
+|---|---|---|---|---|---|---|---|
+| F66 | Two passes never overlap: the lock is taken in `main()` only, and `start_pass` marks every running row abandoned on that assumption | implicit-invariant | - | agents | M | keep; pin with a test | `run.py:895-896`; `db.py:857-862` |
+| F67 | The funnel join assumes a pass's inserts carry the pass's `started_at` as `created_at` | implicit-invariant | - | agents | M | keep; pin with a test | `run.py:173, 205`; `db.py:87` |
+| F68 | Verdict and status vocabularies are plain strings; "the worker issues no DDL" is a convention | implicit-invariant | - | agents | M | keep | `schema.prisma:43-44` |
+| F69 | "Every pass leaves exactly one `worker_runs` row": a pass that raises before the insert leaves none, so a broken profile is invisible in the pass record | implicit-invariant, doc-drift | principle 5 | step 3 | M | migrate (insert the row first) or rewrite the sentence | `run.py:199-205`; S:2511-2514 |
+| F70 | `backfill_descriptions.py` rewrites `description` without updating the content hash | implicit-invariant | - | - | L (stage 1 scan only) | pending a check | 1.12 |
+
+### 8.10 Totals
+
+70 findings. By leading disposition: migrate 20, rewrite 20 (counting F53, F57 and F65),
+delete 14, keep 6, pending 4, glossary 3, rename 2, and one left to a stage 4 proposal
+(F56). Six findings carry a pending part: F12 (Q9), F20 (Q8), F21 (Q7), F57 (Q10), and two
+that need a check (F59, F70); Q6 sets the depth of F9, F30 and F37. `off-direction` is the
+type of 22 findings, in 8.1-8.3, 8.7 and 8.8; each is live code or current text that
+matched the product before the 2026-11-28 revision.
