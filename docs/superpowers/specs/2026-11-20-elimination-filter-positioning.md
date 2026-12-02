@@ -198,5 +198,5 @@ it):**
   `skip` and `discarded` shown as one cut state; the Daily Brief re-scoped to an example
   workflow (#94), with no delivery ledger (#95).
 - Priority goes to the three promises, in [ROADMAP](../../ROADMAP.md)'s order: the next
-  release closes the gaps in the first two (the state model, then breadth within scope:
+  release works on the first two (the state model, then breadth within scope:
   #236, #203); closure on the board types absence does not cover comes after it.

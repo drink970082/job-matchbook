@@ -22,12 +22,12 @@ before changing them. No older research authorization schedules new provider cal
 The target is the next release: a stranger can install it and get the direction's
 promise ([ROADMAP](ROADMAP.md#the-next-release)).
 
-0. Clear the ground (no issue yet; audit items A01, A03-A11 in [ROADMAP](ROADMAP.md#delivery-order)): agent guidance and a glossary, the deletions, then the document repairs. No behavior changes.
-1. [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251): A12 amends the note, then #252 (forks decided, one open question: [note](superpowers/specs/2026-11-24-runtime-settings-design.md)) -> #253, #254, #255.
+0. Clear the ground (no issue yet; audit items A01, A03-A11 in [ROADMAP](ROADMAP.md#delivery-order)): agent guidance and a glossary, the deletions, then the document repairs.
+1. [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251): A12 amends the note, then #252 (forks decided, one open question: [note](superpowers/specs/2026-11-24-runtime-settings-design.md)) -> #253, #254 with A13, #255, then A14.
 2. [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256): #209 decided (option A, [note](superpowers/specs/2026-11-20-mcp-read-path-research.md)); a hosted tunnel check, then #257. #258 follows phase 3's state model.
 3. One state model (no issue yet; A15-A21): the `screen`/`jev` rename, triage on every pass with one age setting, one posting state derived in one place, then #258 and the web's list of every state.
-4. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239.
-5. Release: the Daily Brief as an example workflow (#94, re-scoped), docs aligned with the direction, tag.
+4. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239; A22-A24.
+5. Release: the Daily Brief as an example workflow (#94, re-scoped; A25), README and setup documents describe v2 as built (A26), A27, tag.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229); deploy #227
 (#223).
