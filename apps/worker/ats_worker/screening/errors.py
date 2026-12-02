@@ -12,7 +12,7 @@ PROVIDER_ERROR_CATEGORIES = frozenset({
 })
 
 
-class ScoreError(RuntimeError):
+class ModelResponseError(RuntimeError):
     """A model provider returned output that cannot be used safely. `category`, when
     the raiser knows the cause, is one of PROVIDER_ERROR_CATEGORIES."""
 
@@ -22,16 +22,13 @@ class ScoreError(RuntimeError):
         self.category = category
 
 
-# Keep the legacy exception's runtime name while exposing its neutral ownership.
-ModelResponseError = ScoreError
-
 _UNREACHABLE_NAMES = {"ConnectionError", "ConnectTimeout", "NewConnectionError",
                       "MaxRetryError"}
 _TIMEOUT_NAMES = {"TimeoutError", "TimeoutExpired", "ReadTimeout", "Timeout"}
 
 
 def _one(exc: BaseException) -> str | None:
-    if isinstance(exc, ScoreError) and exc.category:
+    if isinstance(exc, ModelResponseError) and exc.category:
         return exc.category
     status = getattr(getattr(exc, "response", None), "status_code", None)
     if status in (401, 403):

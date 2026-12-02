@@ -5,7 +5,7 @@ import types
 import pytest
 
 from ats_worker.screening import backends as backends_screen
-from ats_worker.screening.errors import ModelResponseError as ScoreError
+from ats_worker.screening.errors import ModelResponseError
 
 
 class _FakeResp:
@@ -103,7 +103,7 @@ def test_api_extract_tolerates_think_tags_and_fences():
 @pytest.mark.parametrize("payload", [{"choices": []},
                                      {"choices": [{"message": {"content": "no {{"}}]}])
 def test_api_extract_raises_score_error_on_unusable_reply(payload):
-    with pytest.raises(ScoreError):
+    with pytest.raises(ModelResponseError):
         _api(_FakeHttp((payload, 200)))("p", {})
 
 
@@ -151,7 +151,7 @@ def test_codex_extract_pins_reasoning_effort_only_when_selected():
 
 def test_codex_extract_raises_on_nonzero_exit():
     extract = backends_screen.make_codex_extract(runner=_fake_runner(returncode=1))
-    with pytest.raises(ScoreError, match="codex"):
+    with pytest.raises(ModelResponseError, match="codex"):
         extract("p", {})
 
 
@@ -160,7 +160,7 @@ def test_codex_extract_raises_when_no_output_written():
     # out file, exercising the "err toward keep, don't swallow" guard around the
     # --output-last-message read.
     extract = backends_screen.make_codex_extract(runner=_fake_runner(returncode=0))
-    with pytest.raises(ScoreError, match="codex screen wrote no output"):
+    with pytest.raises(ModelResponseError, match="codex screen wrote no output"):
         extract("p", {})
 
 

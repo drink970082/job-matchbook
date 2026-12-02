@@ -559,14 +559,14 @@ def test_assess_extract_asks_each_pack_in_its_own_call():
     assert "Synthetic MS" in y_prompt and '{"profile":"synthetic"}' not in y_prompt
 
 
-def test_answer_schema_covers_score_and_noul():
+def test_answer_schema_covers_choice_and_noul():
     pack = {"version": "v", "questions": [
-        {"id": "s", "type": "score", "instructions": "i", "criteria": ["lo", "hi"]},
+        {"id": "c", "type": "choice", "instructions": "i", "criteria": {"lo": "x", "hi": "y"}},
         {"id": "n", "type": "noul", "instructions": "i"}]}
     props = jev.answer_schema(pack)["properties"]
-    assert props == {"s": {"type": "integer", "enum": [0, 1]}, "n": {"type": "number"}}
-    assert jev._checked_answers({"s": 1, "n": 0.5}, pack) == {"s": 1, "n": 0.5}
-    for bad in ({"s": 2, "n": 0.5}, {"s": True, "n": 0.5}, {"s": 1, "n": 1.5}):
+    assert props == {"c": {"type": "string", "enum": ["lo", "hi"]}, "n": {"type": "number"}}
+    assert jev._checked_answers({"c": "hi", "n": 0.5}, pack) == {"c": "hi", "n": 0.5}
+    for bad in ({"c": "mid", "n": 0.5}, {"c": 1, "n": 0.5}, {"c": "hi", "n": 1.5}):
         with pytest.raises(jev.JevError):
             jev._checked_answers(bad, pack)
 
@@ -619,12 +619,12 @@ def test_cli_validates_jev_backend(tmp_path, capsys, extra, message):
     assert message in capsys.readouterr().err
 
 
-def test_extract_prompt_renders_score_and_noul_questions():
+def test_extract_prompt_renders_choice_and_noul_questions():
     pack = {"version": "v", "questions": [
-        {"id": "s", "type": "score", "instructions": "Rate.", "criteria": ["lo", "hi"]},
+        {"id": "c", "type": "choice", "instructions": "Pick.", "criteria": {"lo": "x", "hi": "y"}},
         {"id": "n", "type": "noul", "instructions": "Odds."}]}
     prompt = jev.extract_prompt(make_posting("a"), pack, "ctx")
-    assert "    0: lo\n    1: hi" in prompt and "between 0 and 1" in prompt
+    assert "    lo: x\n    hi: y" in prompt and "between 0 and 1" in prompt
 
 
 @pytest.mark.parametrize("backend,stage", [("extract", "_run_jev_extract"),

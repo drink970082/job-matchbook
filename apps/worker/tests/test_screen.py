@@ -73,10 +73,7 @@ CLEARED_POSTING = {
 RESUME = "Experienced Python and Django developer."
 
 
-def test_screen_posting_disqualifies_without_calling_fit():
-    # screen_posting is the standalone SCREEN half: no score_fit parameter exists on
-    # it at all, so it structurally cannot pay for a fit call — pipeline.run_score is
-    # what gates on `disqualified` before ever calling the injected fit_fn.
+def test_screen_posting_disqualifies_on_a_clearance_requirement():
     http = FakeHttp(json.dumps({"screen": {"clearance": {"requires_clearance": True}}}))
     out = screen_engine.screen_posting(CLEARED_POSTING, extract=_ollama(http),
                                candidate={"security_clearance": "none"}, num_ctx=8192)
@@ -270,8 +267,8 @@ def test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor():
     # sponsorship" inside *"or are eligible to work without sponsorship, we encourage you
     # to apply"* — an invitation. On a working backend the model's labels overrule it; on
     # a dead one nothing does, so an Ollama outage would TERMINALLY discard exactly the
-    # postings retrieve-then-classify was built to stop discarding (`run_score` honours a
-    # disqualification even on the provider_error path, writing status `discarded`).
+    # postings retrieve-then-classify was built to stop discarding (a disqualification
+    # is honoured even on the provider_error path, and stored as `discarded`).
     # The docstring's "a failure errs toward KEEP, never toward discard" and SPEC §7.1
     # both say so; the code did not.
     def extract(prompt, schema):
@@ -681,7 +678,7 @@ def _raw_http(envelope=None, *, raise_exc=None):
 def test_screen_transport_failure_errs_toward_keep():
     # A transport-level failure on the real Ollama-backed extract (e.g. Ollama
     # unreachable) must ALSO err toward keep, same as a parse failure — screen_posting
-    # catches ANY extract failure, not just ScoreError (see
+    # catches ANY extract failure, not just ModelResponseError (see
     # test_extract_failure_errs_toward_keep for the same invariant via a hand-rolled
     # extract). Before the extract seam this propagated instead; now the backend
     # contract is "extract raised", full stop — screen_posting doesn't distinguish
@@ -1120,13 +1117,10 @@ def test_truncate_boundary_and_disabled():
     assert screen_prompts._truncate("abcdef", 0) == "abcdef"        # max_chars<=0: disabled
 
 
-def test_job_block_omits_location_for_the_fit_score_call():
-    # D5: the fit SCORE call drops the Location line so geography can't leak into the
-    # fit number (location is decided by the screen gate, not the score); the SCREEN
-    # call keeps it (default).
+def test_job_block_carries_the_location_line():
     posting = {**POSTING, "location": "Chicago, IL"}
-    assert "Location: Chicago, IL" in screen_prompts._job_block(posting, 0)                 # screen (default)
-    assert "Location:" not in screen_prompts._job_block(posting, 0, include_location=False)  # score
+    assert "Location: Chicago, IL" in screen_prompts._job_block(posting, 0)
+    assert "Location: (not specified)" in screen_prompts._job_block({**POSTING, "location": None}, 0)
 
 
 def test_blind_screen_entry_still_leaves_a_gap_for_the_fallback():

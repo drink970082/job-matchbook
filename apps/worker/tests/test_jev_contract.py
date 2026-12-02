@@ -25,12 +25,6 @@ QUESTIONS = {
             "criteria": {"expanded": "More scope.", "stable": "Same scope.", "unknown": "Unclear."},
         },
         {"id": "certainty", "type": "noul", "instructions": "Estimate a bounded chance."},
-        {
-            "id": "risk",
-            "type": "score",
-            "instructions": "Rate synthetic risk.",
-            "criteria": ["Low", "Moderate", "High"],
-        },
     ],
 }
 MODEL = "fake-jev-test-v1"
@@ -48,12 +42,6 @@ def native_reply():
                 "confidence": 0.7,
             },
             "certainty": {"type": "noul", "noul": 0.35},
-            "risk": {
-                "type": "score", "score": 1.25,
-                "legend": {"0": "Low", "1": "Moderate", "2": "High"},
-                "probabilities": {"0": 0.2, "1": 0.6, "2": 0.2},
-                "confidence": 0.6,
-            },
         },
         "usage": {
             "input_tokens": 123, "output_tokens": 41, "cached_input_tokens": 5,
@@ -67,7 +55,7 @@ def native_reply():
     }
 
 
-def test_native_choice_noul_score_contract():
+def test_native_choice_and_noul_contract():
     question_set = jev_question_set_from_value(QUESTIONS)
     assert isinstance(question_set, NativeJevQuestionSet)
     assert question_set.sha256 == jev_question_set_from_value(json.loads(json.dumps(QUESTIONS))).sha256
@@ -76,8 +64,6 @@ def test_native_choice_noul_score_contract():
     assert answers["role"].choice == "stable"
     assert dict(answers["role"].probabilities) == {"expanded": 0.2, "stable": 0.7, "unknown": 0.1}
     assert answers["certainty"].noul == 0.35
-    assert answers["risk"].score == 1.25
-    assert dict(answers["risk"].legend) == {"0": "Low", "1": "Moderate", "2": "High"}
     assert question_set.wire_map()["certainty"]["type"] == "noul"
 
 
@@ -94,8 +80,7 @@ def test_native_choice_noul_score_contract():
         lambda value: value["questions"][0].update(criteria={"long" * 40: "text"}),
         lambda value: value["questions"][0].update(criteria={"stable": "line\nbreak"}),
         lambda value: value["questions"][1].update(extra="field"),
-        lambda value: value["questions"][2].update(criteria=[]),
-        lambda value: value["questions"][2].update(criteria=["same", "same"]),
+        lambda value: value["questions"][1].update(criteria={"a": "noul takes none"}),
     ],
 )
 def test_question_set_rejects_invalid_shapes_and_criteria(mutate):
@@ -132,7 +117,7 @@ def test_question_set_rejects_duplicate_ids_and_extra_noul_criteria():
         lambda payload: payload.update(model="wrong-model"),
         lambda payload: payload.update(id=" padded "),
         lambda payload: payload.update(answers=[]),
-        lambda payload: payload["answers"]["role"].update(type="score"),
+        lambda payload: payload["answers"]["role"].update(type="noul"),
         lambda payload: payload["answers"]["role"].update(confidence=1.01),
         lambda payload: payload["answers"]["role"].update(probabilities={"stable": 1.0}),
         lambda payload: payload["answers"]["role"].update(
@@ -140,10 +125,7 @@ def test_question_set_rejects_duplicate_ids_and_extra_noul_criteria():
         lambda payload: payload["answers"]["role"].update(choice="not-allowed"),
         lambda payload: payload["answers"]["certainty"].update(extra="field"),
         lambda payload: payload["answers"]["certainty"].update(noul=1.1),
-        lambda payload: payload["answers"]["risk"].update(score=2.1),
-        lambda payload: payload["answers"]["risk"].update(legend={"0": "wrong", "1": "Moderate", "2": "High"}),
-        lambda payload: payload["answers"]["risk"].update(probabilities={"0": 1.0}),
-        lambda payload: payload["answers"].pop("risk"),
+        lambda payload: payload["answers"].pop("certainty"),
     ],
 )
 def test_native_response_rejects_malformed_or_unbound_answers(mutate):
@@ -183,6 +165,15 @@ def test_native_usage_rejects_malformed_accounting(usage):
 def test_question_set_rejects_non_object_empty_or_unknown_shape(value):
     with pytest.raises(JevContractError):
         jev_question_set_from_value(value)
+
+
+def test_a_pack_cannot_ask_for_a_score():
+    # Direction N2: a model stage stores a verdict and its reasons, never a number to
+    # order postings by. The question type that asked for one is refused at load.
+    pack = {"version": "v1", "questions": [
+        {"id": "risk", "type": "score", "instructions": "Rate.", "criteria": ["Low", "High"]}]}
+    with pytest.raises(JevContractError, match="type is unsupported"):
+        jev_question_set_from_value(pack)
 
 
 def test_native_response_rejects_oversized_integer():
