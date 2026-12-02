@@ -29,8 +29,8 @@ human analyze and apply downstream. **Hard-requirements screening is supported o
 assistance; the fit scorer is removed.** The opt-in JEV keep/skip
 filter (`--jev`, §7.1) runs after the screen and narrows a reported approximately
 200-posting daily load; MCP `list_jobs` hides its current `skip` verdicts by default.
-Ranking within `keep` is not a product goal. Epic #152 makes MCP the main channel: the key-scoped loopback
-write API (`/api/v1`, §7.2), the MCP write tools over it, the MCP workflow prompts (#159)
+Ranking within `keep` is not a product goal. Epic #152 makes MCP the main channel: the
+key-scoped loopback write API (`/api/v1`, §7.2), the MCP write tools over it, the MCP workflow prompts (#159)
 and a web dashboard read-only except Applications, Settings (#158), the Discovered
 Jobs "Not interested" override (#207) and Sources add/remove (#208) are shipped. #94
 still needs actual unattended evidence.
