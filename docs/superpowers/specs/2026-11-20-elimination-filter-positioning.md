@@ -1,6 +1,6 @@
 # Product direction: an elimination filter, not a recommender
 
-**Status:** approved product direction (operator, 2026-11-20; revised 2026-11-28).
+**Status:** approved product direction (operator, 2026-11-20; revised 2026-11-30).
 Implementation slices need their own scoped designs. This document governs future work.
 
 ## Decision
@@ -196,5 +196,6 @@ it):**
 - New work this direction adds: one age setting, so every stored posting is evaluated;
   `skip` and `discarded` shown as one cut state; the Daily Brief re-scoped to an example
   workflow (#94), with no delivery ledger (#95).
-- Priority goes to the three promises: closure on the board types absence does not
-  cover, then breadth within scope (#236, #203).
+- Priority goes to the three promises, in [ROADMAP](../../ROADMAP.md)'s order: the next
+  release works on the first two (the state model, then breadth within scope:
+  #236, #203); closure on the board types absence does not cover comes after it.
