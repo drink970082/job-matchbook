@@ -92,7 +92,7 @@ login, and the default screen is pinned to the host by Ollama's GPU). See
 ## The screen pass
 
 Every pass fetches as usual, runs the hard-requirements screen and records the result in
-`job_screenings` (`--screen-only` is an accepted alias). It needs no résumé. Successful
+`job_screenings`. It needs no résumé. Successful
 results are cached until an explicit one-shot re-screen; provider errors can retry on a
 later pass. Codex selection defaults to Luna at medium:
 

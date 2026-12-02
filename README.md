@@ -70,7 +70,7 @@ expiry/retry flow.
 To opt into standalone subscription-backed screening:
 
 ```bash
-python -m ats_worker.run --screen-only --screen-backend codex \
+python -m ats_worker.run --screen-backend codex \
   --screen-model gpt-5.6-luna --screen-effort medium --screen-limit 40 --once
 ```
 

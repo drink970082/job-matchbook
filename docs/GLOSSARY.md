@@ -66,8 +66,8 @@ A stored posting with no application is in exactly one state.
 ## Retired words
 
 Each names something the product no longer does: the fit scorer, ranking, notifications,
-and posting states nothing writes any more. Write no new use of one. A04, A05 and A17
-remove the uses that remain.
+and posting states nothing writes any more. Write no new use of one. A05 and A17 remove
+the uses that remain.
 
 - `score_detail`, `scored`, `notified`, `fit_freshness`, `fit score`, `match score`
 - `ranking`, `preselection`

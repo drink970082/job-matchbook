@@ -130,6 +130,26 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ### Removed
 
+- **The fit scorer's residue**. Two operator steps before deploying: remove
+  `--screen-only` from the worker's service file (the flag is now refused, so the service
+  would not start), and after a backup push the schema (`make db-push`), which drops two
+  columns.
+  - Columns `job_postings.score_detail` and `pipeline_error`.
+  - MCP: `get_job` no longer returns `score_detail`, `score_detail_parsed` or
+    `score_detail_parse_status`; `list_jobs` and `get_job` drop `legacy_screen_evidence`
+    and `pipeline_error`; `source_lifecycle` drops `fit_freshness` and
+    `combined_screen_freshness`.
+  - Web: the job modal's "Legacy screen evidence in fit record" block and its legacy
+    disqualification banner.
+  - Worker: `--refresh-unscored` with `--refresh-source` and `--refresh-limit` (the
+    SmartRecruiters source-refresh mode, the last writer of `score_detail` and the only
+    path that advanced a stored posting's content revision), and the no-op
+    `--screen-only`.
+  - `migrate_evaluate_once.py`, which read `score_detail`. A database still in the shape
+    that predates evaluate-once (#225) is refused by every pass, as before; migrate it
+    from a checkout of commit `5250125` before upgrading.
+  - The triage pack question type `score`: a pack question is a `choice` or a `noul`.
+  - Names: `ScoreError` is `ModelResponseError`, `SCORE_C_*` are `SCREEN_C_*`.
 - **Offline preselection and ranking tooling**: `ats_worker/preselection/`, its tests and
   fixtures, the three `tools/preselection_*.py` entry points, and the web's assessment
   panel (`components/preselection/AssessmentPanel.tsx`, `lib/assessment-view.ts`), which no
