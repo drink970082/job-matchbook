@@ -42,6 +42,72 @@ describe('JobDetailModal', () => {
         expect(screen.queryByRole('button', { name: /reopen|discard|remove/i })).not.toBeInTheDocument()
     })
 
+    it('shows standalone outcome provenance', () => {
+        const screened = {
+            ...props,
+            job: {
+                ...workerShapedJob,
+                screen_summary: {
+                    outcome: 'provider_error',
+                    is_advisory: true,
+                    reason: 'Screening provider failed.',
+                    assessment_time: null,
+                    backend: 'codex',
+                    model: null,
+                    effort: 'medium',
+                    evaluator_version: 'v1',
+                    origin: 'job_screenings',
+                },
+            },
+        }
+        render(<JobDetailModal {...screened} />)
+        expect(screen.getByText('Advisory · Provider error')).toBeInTheDocument()
+        expect(screen.getByText(/codex · medium/)).toBeInTheDocument()
+        expect(screen.queryByText(/assessed/)).not.toBeInTheDocument()
+    })
+
+    it('shows triage status independently and explains candidate means retained, not qualified', () => {
+        const candidate = {
+            ...props,
+            job: {
+                ...workerShapedJob,
+                screen_summary: {
+                    outcome: 'not_screened',
+                    is_advisory: true,
+                    reason: null,
+                    assessment_time: null,
+                    backend: null,
+                    model: null,
+                    effort: null,
+                    evaluator_version: null,
+                    origin: 'none',
+                },
+                triage_summary: {
+                    status: 'candidate',
+                    reason: 'Standalone screening found no disqualifier; retained for fit research, not qualified.',
+                    provenance: 'job_screenings',
+                },
+            },
+        }
+        render(<JobDetailModal {...candidate} />)
+        expect(screen.getByText('Job triage')).toBeInTheDocument()
+        expect(screen.getByText('Candidate · retained for fit research')).toBeInTheDocument()
+        expect(screen.getByText(/Candidate status means retained for fit research, not qualified/i)).toBeInTheDocument()
+        expect(screen.getByText(/Advisory · No standalone record/)).toBeInTheDocument()
+    })
+
+    it('shows a stale standalone screen as stale', () => {
+        render(<JobDetailModal {...props} job={{
+            ...workerShapedJob,
+            source_lifecycle: {
+                state: 'available', last_seen_at: null, last_check_attempted_at: null,
+                last_checked_at: null, last_check_outcome: 'not_checked',
+                last_check_error_category: null, content_revision: 2, screen_freshness: 'stale',
+            },
+        }} />)
+        expect(screen.getByText(/Standalone screen: Stale: assessment uses older source content/)).toBeInTheDocument()
+    })
+
     it('distinguishes missing and empty descriptions', () => {
         const { rerender } = render(<JobDetailModal {...props} job={{ ...workerShapedJob, description: null }} />)
         expect(screen.getByText('Description unavailable.')).toBeInTheDocument()
