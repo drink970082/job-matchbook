@@ -161,6 +161,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ### Changed
 
+- **Agent guidance leads to the direction**: `AGENTS.md` is the single source and
+  `CLAUDE.md` imports it (`@AGENTS.md`) and adds three Claude-Code-only rules, instead of
+  two files kept in step by hand. The read order opens with the direction's "Not doing"
+  list and a new `docs/GLOSSARY.md`: one word per concept, the retired words, and the code
+  words not yet renamed. "What this is" says the product owns elimination and the AI
+  client analyzes the remaining set; `session-boot` follows.
 - **onboard-board adds go through `/api/v1` (#235)**: `add_watched.py` calls
   `POST /api/v1/watchlist` with the MCP write key (`ATS_API_KEY`, else
   `~/.config/ats-mcp/api-key`) instead of inserting into `watched_companies`, so a skill

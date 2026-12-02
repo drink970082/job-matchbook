@@ -1,44 +1,46 @@
 # AGENTS.md
 
-Instructions for any coding agent working in this repo. Claude Code reads
-[`CLAUDE.md`](./CLAUDE.md), which carries the same rules plus Claude-Code-specific
-conduct (subagent policy) that will not apply to you.
-
-This is a real file, not a symlink to `CLAUDE.md`, on purpose: a symlinked `AGENTS.md`
-is served as its 9-byte target path over `raw.githubusercontent.com`, and degrades into
-a plain text file containing `CLAUDE.md` on a Windows checkout without
-`core.symlinks=true` — an agent would find a file, read nine characters, and stop
-looking. Keep the two in sync by hand; there is little here to drift.
+Instructions for any coding agent working in this repo. `CLAUDE.md` imports this file and
+adds the rules that apply to Claude Code only.
 
 ## Read before you touch code
 
-**`docs/PROGRESS.md`'s "In flight" section is unconditional** — it is the claim
-registry, and skipping it is how two sessions collide on one branch. Pull in the rest as
-the task needs:
+Three things are unconditional:
 
-- **`docs/SPEC.md`** — what the system *is*: capability map, data model, behaviors and
-  invariants. Source of truth.
-- **`docs/PROGRESS.md`** — the *delta* only: in flight, the pick order, branch claims,
-  current limitations and open defects. Completed work lives in SPEC, history in `CHANGELOG.md`. Two files hang off
-  it and are loaded on demand, not by default: **`docs/BACKLOG.md`** (unselected work
-  — residual defects, unverified behavior and optional extensions) and **`docs/REJECTED.md`** (proposals
-  evaluated and turned down — read your block's entry before proposing a redesign).
-- **`docs/PRINCIPLES.md`** — the design DNA, for design forks. The four-way uncertainty
-  policy (keep / fail loud / circuit break / retry) is the part most often misread:
-  "err toward keep" is one row of four.
-- **`docs/DEVELOPMENT.md`** — the session rail: task classification, the verify gate,
-  definition of done, and the branch/PR/merge protocol (§7).
-- **`docs/ARCHITECTURE.md`** and **`docs/ROADMAP.md`** — ownership boundaries (an AI
-  client orchestrates over MCP; epic #152) and product order. Targets are not shipped
-  capabilities.
-- **`docs/EVALUATION.md`** — which check a change owes, and private-corpus limits.
-  Unrelated source/MCP/UI/docs work owes no live model eval; provider runs need scoped
-  authorization.
-- **`docs/SCORING.md`** — the screen subsystem contracts and the measured constraints on
-  LLM judges. Read before touching a screen prompt, JEV, or an eval.
+- **The direction's "Not doing" list**
+  (`docs/superpowers/specs/2026-11-20-elimination-filter-positioning.md`, N1-N13 and
+  X1-X7). Each line is a test: code, UI, MCP surface or text that does the thing is out of
+  date. The direction outranks every document below. Where SPEC describes behavior the
+  direction rules out, the code is behind and ROADMAP lists the gap.
+- **`docs/GLOSSARY.md`**: one word per concept. Read it before you name anything.
+- **`docs/PROGRESS.md`, "In flight"**: the claim registry. Skipping it is how two sessions
+  collide on one branch.
 
-When you change behavior, update the matching section of `SPEC.md`, `PROGRESS.md` and
-`CHANGELOG.md` **in the same commit**. Conventions in `CONTRIBUTING.md`.
+Pull in the rest as the task needs:
+
+- **`docs/SPEC.md`**: what the code does today: capability map, data model, behaviors and
+  invariants. It is large; read the sections the change touches.
+- **`docs/PROGRESS.md`**: the delta only: in flight, the pick order, branch claims, current
+  limitations. `docs/BACKLOG.md` holds unselected work, including defects nobody is fixing;
+  `docs/REJECTED.md` holds proposals evaluated and turned down. Read your block's entry in
+  REJECTED before proposing a redesign.
+- **`docs/PRINCIPLES.md`**: the design DNA, for design forks. The four-way uncertainty
+  policy (keep, fail loud, circuit break, retry) is the part most often misread: "err
+  toward keep" is one row of four.
+- **`docs/DEVELOPMENT.md`**: task classification, the verify gate, definition of done, and
+  the branch, PR and merge protocol (section 7).
+- **`docs/ARCHITECTURE.md`** and **`docs/ROADMAP.md`**: who owns what (the product owns
+  collection, elimination and tracking; the AI client analyzes the remaining set over MCP)
+  and the order of unfinished work. A target is not a shipped capability.
+- **`docs/SCORING.md`**: the contract of the requirements stage and the measured
+  constraints on LLM judges; the triage stage's contract is SPEC section 7.1. Read before
+  touching a stage prompt, a provider or an eval.
+- **`docs/EVALUATION.md`**: which check a change owes, and the limits of the private
+  corpora. Provider runs need scoped authorization.
+
+When you change behavior, update, **in the same commit**, whichever of these the change
+touches: `SPEC.md` (behavior), `PROGRESS.md` (close the gap or open an in-flight entry),
+`CHANGELOG.md` (history). Conventions in `CONTRIBUTING.md`.
 
 **Every doc except `CHANGELOG.md` states the CURRENT state, never the history of how it
 got there.** `CHANGELOG.md` is the one file that is a record of *when*; git is the record
@@ -65,7 +67,7 @@ of *what happened*. So, everywhere else:
 ## Working rules
 
 - **Doc length matches substance.** `SPEC.md`/`PROGRESS.md`/`CHANGELOG.md` are
-  already large and every session reloads them. Write the clause the change needs —
+  large, and a session pays for every line it loads. Write the clause the change needs —
   no padded sections, restated summaries, or boilerplate. Same for specs and plans
   under `docs/superpowers/`.
 - **The verify gate is the verification.** `docs/DEVELOPMENT.md` §5 means run the
@@ -90,20 +92,20 @@ watchlist).
 
 ## What this is
 
-A self-hosted job-source, evidence and tracking system that an AI client (ChatGPT,
-Claude, Codex) drives over MCP. **Two services and an MCP server, one shared SQLite
-database:**
+Job Matchbook cuts a job seeker's own sources down to the open postings they can get and
+have not ruled out, and shows every cut. It never scores or ranks. **Two services and an
+MCP server, one shared SQLite database:**
 
-- **`apps/worker`** — Python 3.11 pipeline: fetch (board adapters + generic
-  custom/browser recipe executors) -> screen hard requirements (Ollama default, or a
-  CLI/API backend) -> optional `--jev` keep/skip filter (metered OpenRouter by default, or the screen
-  backend). Also hosts
-  the MCP server (`ats_worker/mcp/`).
-- **`apps/web`** — Next.js 14 + Prisma tracker UI, plus the key-scoped loopback
-  `/api/v1` write API the MCP server calls. A dashboard, read-only except Applications,
-  Settings, Sources add/remove and the Discovered Jobs "Not interested" override.
+- **`apps/worker`**: Python 3.11. Each pass collects postings (board adapters, recipe
+  executors, a feed), then runs the requirements stage and the triage stage. Both stages
+  are the product's own judgment and store a verdict with its reasons. Today triage runs
+  only when `--jev` is passed; the direction rules that out and ROADMAP phase 3 removes
+  it. The worker schedules itself. It also hosts the MCP server (`ats_worker/mcp/`).
+- **`apps/web`**: Next.js 14 and Prisma. Setup, the kept postings, applications, sources,
+  the pass record, and the key-scoped loopback `/api/v1` write API the MCP server calls.
 
-A human applies by hand. The old fit scorer and Telegram alerts are removed.
+The user's AI client reads the remaining set over MCP and analyzes it; it does not own
+elimination and cannot start a pass. A human applies by hand.
 
 ## Run / test / build
 
@@ -113,9 +115,12 @@ A human applies by hand. The old fit scorer and Telegram alerts are removed.
 
 - **Prisma owns the schema** (`apps/web/prisma/schema.prisma`). The worker reads and
   writes rows but issues **no DDL**. Change the schema there, then `make db-push`.
-  Status/category enums live in `apps/web/src/lib/constants.ts`.
-- **Worker modules are pure and dependency-injected.** Real services are wired only in
-  `ats_worker/run.py`; tests mock everything, with no network and no keys.
+  Status/category enums live in `apps/web/src/lib/constants.ts`. The web's posting states
+  (`JOB_STAGES`) live in `apps/web/src/lib/job-stages.ts`; MCP derives its own in
+  `ats_worker/mcp/read_repository.py`, and one shared fixture pins the two.
+- **Worker modules are pure and dependency-injected.** Real services are wired in
+  `ats_worker/run.py` and in the MCP server's entry point (`ats_worker/mcp/server.py`);
+  tests mock everything, with no network and no keys.
 - **Web:** mutations go through Server Actions (`lib/*-actions.ts`, one file per
   domain); the `/api/v1` route handlers are thin wrappers over them. Run `make lint` before pushing.
 - **Never force-push `main`.**
