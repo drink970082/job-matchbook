@@ -80,13 +80,12 @@ def test_refetch_does_not_clobber_scored_posting(db_path):
     conn = db.connect(db_path)
     db.upsert_postings(conn, [posting("1", job_title="Original")], now=NOW)
     pid = _one(conn)["id"]
-    set_scored(conn, pid, score_detail={"k": 1}, now=LATER)  # -> scored
+    set_scored(conn, pid, now=LATER)  # -> scored
     # The fetcher sees the same (source, external_id) again next run.
     inserted = db.upsert_postings(conn, [posting("1", job_title="Changed")], now=EVEN_LATER)
     row = _one(conn)
     assert inserted == 0
     assert row["pipeline_status"] == "scored"   # not reset to 'new'
-    assert row["score_detail"] == '{"k": 1}'      # assessment survives
     assert row["job_title"] == "Original"        # not overwritten
     assert row["created_at"] == NOW              # original insert time kept
 
@@ -113,7 +112,7 @@ def test_null_location_round_trips(db_path):
 
 def test_get_by_status_orders_by_id(db_path):
     conn = db.connect(db_path)
-    seed_scored(conn, ["a", "b", "c"], detail={})
+    seed_scored(conn, ["a", "b", "c"])
     rows = db.get_by_status(conn, "scored")
     assert [r["external_id"] for r in rows] == ["a", "b", "c"]
 
@@ -156,9 +155,8 @@ def test_upsert_stores_a_requirements_discard_only_on_insert(db_path):
     assert conn.execute("SELECT COUNT(*) FROM job_screenings").fetchone()[0] == 1
 
 
-def test_upsert_defaults_status_new_and_null_detail(db_path):
+def test_upsert_defaults_status_new(db_path):
     conn = db.connect(db_path)
     db.upsert_postings(conn, [posting("2")], now=NOW)
     row = db.get_by_status(conn, "new")[0]
     assert row["external_id"] == "2"
-    assert row["score_detail"] is None

@@ -648,7 +648,7 @@ def _stored(conn):
     """Everything a reader sees of a stored posting and its requirements result, minus
     the row ids."""
     return [tuple(r) for r in conn.execute(
-        "SELECT p.pipeline_status, p.verdict, p.verdict_at, p.score_detail, s.state, "
+        "SELECT p.pipeline_status, p.verdict, p.verdict_at, s.state, "
         "s.result_json, s.backend, s.model, s.effort, s.evaluator_version, s.profile_version, "
         "s.completed_at FROM job_postings p LEFT JOIN job_screenings s "
         "ON s.job_posting_id=p.id")]

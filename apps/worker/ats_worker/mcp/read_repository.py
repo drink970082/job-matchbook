@@ -16,8 +16,7 @@ from typing import Any, Callable, Iterator
 from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunsplit
 
 from .intake_funnel import intake_funnel
-from ..source_lifecycle import (SOURCE_ERROR_CATEGORIES, assessment_freshness,
-                                has_embedded_screen, has_fit_assessment)
+from ..source_lifecycle import SOURCE_ERROR_CATEGORIES, assessment_freshness
 
 
 DEFAULT_BUSY_TIMEOUT_MS = 5_000
@@ -68,7 +67,7 @@ ENTITY_KEYS: dict[str, tuple[str, str, str]] = {
 
 LIST_OMIT_FIELDS = {
     "applications": frozenset({"notes"}),
-    "job_postings": frozenset({"description", "score_detail"}),
+    "job_postings": frozenset({"description"}),
     "job_screenings": frozenset({"result_json"}),
 }
 
@@ -412,7 +411,7 @@ def _positive_revision(value: Any) -> int | None:
 
 def _source_lifecycle_summary(row: dict[str, Any], screening: dict[str, Any] | None = None
                               ) -> dict[str, Any]:
-    """Return bounded source-state and separate fit/screen freshness metadata."""
+    """Return bounded source-state and screen freshness metadata."""
     state = row.get("source_state")
     if state not in {"unknown", "available", "closed"}:
         state = "unknown"
@@ -421,24 +420,11 @@ def _source_lifecycle_summary(row: dict[str, Any], screening: dict[str, Any] | N
         outcome = "not_checked"
     current = _positive_revision(row.get("source_content_revision"))
 
-    detail = row.get("score_detail_parsed")
-    fit_assessed = (bool(row.get("fit_assessment_available"))
-                    if "fit_assessment_available" in row
-                    else has_fit_assessment(row.get("score_detail")))
-    fit_revision = row.get("fit_content_revision")
-    if fit_revision is None and isinstance(detail, dict):
-        fit_revision = detail.get("source_content_revision")
-    fit_revision = _positive_revision(fit_revision)
-
     screen_state = ((screening or {}).get("state") or row.get("screening_state"))
     screen_revision = ((screening or {}).get("source_content_revision")
                        if screening is not None else row.get("screening_source_content_revision"))
     screen_revision = _positive_revision(screen_revision)
     standalone_exists = screening is not None or row.get("screening_id") is not None
-    legacy_screen = (bool(row.get("legacy_screen_evidence_available"))
-                     or has_embedded_screen(row.get("score_detail"))
-                     or (isinstance(detail, dict)
-                         and isinstance(detail.get("screen"), dict)))
     if standalone_exists:
         if screen_state == "provider_error":
             screen_freshness = "provider_error"
@@ -470,13 +456,7 @@ def _source_lifecycle_summary(row: dict[str, Any], screening: dict[str, Any] | N
         "last_check_outcome": outcome,
         "last_check_error_category": category,
         "content_revision": current,
-        "fit_freshness": assessment_freshness(
-            assessed=fit_assessed, captured_revision=fit_revision,
-            current_revision=current),
         "screen_freshness": screen_freshness,
-        "combined_screen_freshness": assessment_freshness(
-            assessed=legacy_screen, captured_revision=fit_revision,
-            current_revision=current),
     }
 _SOURCE_LIFECYCLE_FIELDS = (
     "source_state", "source_last_seen_at", "source_last_check_attempted_at",
@@ -721,11 +701,6 @@ def _safe_full_record(entity: str, raw: dict[str, Any]) -> dict[str, Any]:
         record["description_is_null"] = description is None
         record["description_chars"] = None if description is None else len(description)
         record["description_read_tool"] = "get_job_description"
-        score_detail_info = _json_info(record.get("score_detail"))
-        record["score_detail_parsed"] = score_detail_info["parsed"]
-        record["score_detail_parse_status"] = score_detail_info["parse_status"]
-        if record.get("pipeline_error"):
-            record["pipeline_error"] = redact_url(record["pipeline_error"])
     elif entity == "applications":
         notes = record.pop("notes", None)
         record["notes_is_null"] = notes is None
@@ -766,9 +741,6 @@ def _list_record(entity: str, raw: dict[str, Any]) -> dict[str, Any]:
         record["notes_is_null"] = raw["notes"] is None
         record["notes_chars"] = None if raw["notes"] is None else len(raw["notes"])
         record["notes_read_tool"] = "get_application_notes"
-    if "score_detail" in raw:
-        record["score_detail_chars"] = None if raw["score_detail"] is None else len(raw["score_detail"])
-        record["score_detail_read_tool"] = "get_ats_record"
     if "result_json" in raw:
         record["result_json_chars"] = None if raw["result_json"] is None else len(raw["result_json"])
         record["result_json_read_tool"] = "get_ats_record"
@@ -1203,21 +1175,12 @@ class ReadOnlyATSRepository:
             where = " WHERE " + " AND ".join(clauses) if clauses else ""
             sql = (
                 "SELECT p.id,p.source,p.external_id,p.company_slug,p.company_name,p.job_title,"
-                "p.location,p.job_url,p.pipeline_status,p.pipeline_error,p.verdict,p.verdict_at,"
+                "p.location,p.job_url,p.pipeline_status,p.verdict,p.verdict_at,"
                 "p.application_id,p.created_at,p.updated_at,p.posted_at,"
                 "length(p.description) AS description_chars,"
                 "p.source_state,p.source_last_seen_at,p.source_last_check_attempted_at,"
                 "p.source_last_checked_at,p.source_last_check_outcome,"
                 "p.source_last_check_error_category,p.source_content_revision,"
-                "p.score_detail,"
-                "CASE WHEN json_valid(p.score_detail) AND "
-                "json_type(p.score_detail,'$.assessment')='object' AND "
-                "length(json_extract(p.score_detail,'$.assessment'))>2 THEN 1 ELSE 0 END "
-                "AS fit_assessment_available,"
-                "CASE WHEN json_valid(p.score_detail) AND "
-                "json_type(p.score_detail,'$.source_content_revision')='integer' "
-                "THEN json_extract(p.score_detail,'$.source_content_revision') ELSE NULL END "
-                "AS fit_content_revision,"
                 "s.id AS screening_id,s.state AS screening_state,s.backend AS screening_backend,"
                 "s.result_json AS screening_result_json,"
                 "s.model AS screening_model,s.effort AS screening_effort,"
@@ -1231,9 +1194,6 @@ class ReadOnlyATSRepository:
                 f"WHEN json_type(s.result_json,'$.disqualification_reason')='text' "
                 f"THEN substr(json_extract(s.result_json,'$.disqualification_reason'),1,"
                 f"{MAX_SCREEN_REASON_CHARS + 1}) ELSE NULL END ELSE NULL END AS screening_reason,"
-                "CASE WHEN json_valid(p.score_detail) THEN CASE "
-                "WHEN json_type(p.score_detail,'$.screen')='object' THEN 1 ELSE 0 END "
-                "ELSE 0 END AS legacy_screen_evidence_available,"
                 f"{_STATUS_SQL} AS status,{_PROFILE_VERSION_SQL} AS profile_version,"
                 "j.state AS jev_state,j.reasons_json AS jev_reasons_json,"
                 f"{_OVERRIDE_COLUMNS} "
@@ -1244,7 +1204,6 @@ class ReadOnlyATSRepository:
             rows = [dict(row) for row in conn.execute(sql, params).fetchall()]
         for row in rows:
             row["job_url"] = redact_url(row["job_url"])
-            row["pipeline_error"] = redact_url(row["pipeline_error"]) if row["pipeline_error"] else None
             row["description_is_null"] = row["description_chars"] is None
             row["screen_summary"] = _screen_summary(row)
             screening = ({"id": row.get("screening_id"),
@@ -1254,21 +1213,11 @@ class ReadOnlyATSRepository:
             row["triage_summary"] = job_triage_summary(row.get("pipeline_status"), screening)
             row["source_lifecycle"] = _source_lifecycle_summary(row)
             _strip_source_lifecycle_fields(row)
-            legacy_available = bool(row.pop("legacy_screen_evidence_available"))
-            row["legacy_screen_evidence"] = {
-                "available": legacy_available,
-                "origin": "job_postings.score_detail.screen"
-                if legacy_available else None,
-                "read_tool": "get_job" if legacy_available else None,
-            }
             row.pop("screening_updated_at", None)
             row.pop("screening_result_json", None)
             row.pop("screening_reason", None)
             row.pop("screening_error_message", None)
             row.pop("screening_source_content_revision", None)
-            row.pop("fit_assessment_available", None)
-            row.pop("fit_content_revision", None)
-            row.pop("score_detail", None)
             reasons = _jev_reasons(row.pop("jev_reasons_json"))
             row["jev"] = {"reasons": reasons if row.pop("jev_state") == "complete" else [],
                           "override": _jev_override(row)}
@@ -1336,13 +1285,6 @@ class ReadOnlyATSRepository:
                 triage_screening = None
                 lifecycle_screen = None
             result["triage_summary"] = job_triage_summary(result.get("pipeline_status"), triage_screening)
-            legacy_available = isinstance(result.get("score_detail_parsed"), dict) and isinstance(
-                result["score_detail_parsed"].get("screen"), dict)
-            result["legacy_screen_evidence"] = {
-                "available": legacy_available,
-                "origin": "job_postings.score_detail.screen" if legacy_available else None,
-                "read_tool": "get_job" if legacy_available else None,
-            }
             result["source_lifecycle"] = _source_lifecycle_summary(result, lifecycle_screen)
             _strip_source_lifecycle_fields(result)
             jev_row = dict(conn.execute(

@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { type Actor } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
-import { legacyScreenEvidence, SCREEN_OUTCOMES, standaloneScreenSummary, type ScreenOutcome } from '@/lib/screen-summary'
+import { SCREEN_OUTCOMES, standaloneScreenSummary, type ScreenOutcome } from '@/lib/screen-summary'
 import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { jobTriageSummary } from '@/lib/triage-summary'
 import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, unlinkedApplications, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
@@ -265,7 +265,7 @@ export async function getJobPostings(params: JobPostingsFilter = {}) {
             screening_updated_at, screening_source_content_revision,
             profile_version, jev_state, jev_reasons_json,
             override_decision, override_reason, override_actor, override_set_at,
-            score_detail, ...posting
+            ...posting
         } = row
         const screening = screening_id == null ? null : {
             id: screening_id,
@@ -281,11 +281,9 @@ export async function getJobPostings(params: JobPostingsFilter = {}) {
         }
         return {
             ...posting,
-            score_detail,
             screen_summary: standaloneScreenSummary(screening),
-            legacy_screen_evidence: legacyScreenEvidence(score_detail),
             triage_summary: jobTriageSummary(posting.pipeline_status, screening),
-            source_lifecycle: sourceLifecycleSummary({ ...posting, score_detail }, screening),
+            source_lifecycle: sourceLifecycleSummary(posting, screening),
             profile_version: profile_version == null ? null : Number(profile_version),
             applied_match: row.application_id == null ? bestApplication(row, open) : null,
             jev: {

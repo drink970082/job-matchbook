@@ -56,44 +56,26 @@ def seed_new(conn, ids, *, description=None):
     db.upsert_postings(conn, [make_posting(i, **over) for i in ids], now=NOW)
 
 
-def seed_scored(conn, scores, *, detail=None, description=None):
+def seed_scored(conn, scores, *, description=None):
     """scores: the external ids to seed (a dict's values are ignored). Leaves those
-    rows in 'scored'.
+    rows in the legacy status 'scored'.
 
     Only touches the rows it seeds (matched by external_id), so it composes with
-    other seed helpers in the same db without clobbering their rows. Rows inherit
-    make_posting's realistic (>=200-char) description so a match/match row is
-    notifiable; pass a shorter `description` to exercise the thin-JD hold-back.
+    other seed helpers in the same db without clobbering their rows.
     """
-    # `detail is not None` (not `detail or ...`) so a caller can pass an
-    # intentionally-empty {} without silently getting the default.
-    detail = detail if detail is not None else {"missing_keywords": ["aws"]}
     seed_new(conn, list(scores), description=description)
     for r in conn.execute("SELECT id, external_id FROM job_postings").fetchall():
         if r["external_id"] not in scores:
             continue
-        set_scored(conn, r["id"], score_detail=detail, now=NOW)
+        set_scored(conn, r["id"], now=NOW)
 
 
-
-
-def set_scored(conn, posting_id: int, *, score_detail, now: str,
-               status: str = "scored") -> None:
-    """Seed a row as the retired fit scorer left it (score_detail with its
-    source-revision stamp, status). The web and MCP still read these historical rows."""
-    import json
-    from ats_worker.source_lifecycle import has_fit_assessment
-    detail = dict(score_detail)
-    row = conn.execute("SELECT source_content_revision FROM job_postings WHERE id=?",
-                       (posting_id,)).fetchone()
-    if ((has_fit_assessment(json.dumps(detail)) or isinstance(detail.get("screen"), dict))
-            and row is not None and row["source_content_revision"] is not None):
-        detail["source_content_revision"] = row["source_content_revision"]
-    conn.execute(
-        "UPDATE job_postings SET score_detail=?, pipeline_status=?, "
-        "pipeline_error=NULL, updated_at=? WHERE id=?",
-        (json.dumps(detail, ensure_ascii=False), status, now, posting_id))
+def set_scored(conn, posting_id: int, *, now: str, status: str = "scored") -> None:
+    """Put a row in a legacy pipeline status, as the retired fit scorer left some rows."""
+    conn.execute("UPDATE job_postings SET pipeline_status=?, updated_at=? WHERE id=?",
+                 (status, now, posting_id))
     conn.commit()
+
 
 # --- requests-style HTTP fakes (for adapter fetch() wrappers) -------------
 

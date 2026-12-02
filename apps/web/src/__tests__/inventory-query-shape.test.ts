@@ -27,7 +27,6 @@ describe('Discovered Jobs query', () => {
         for (const [query] of mockPrisma.$queryRaw.mock.calls) {
             const sql = (query as any).sql as string
             expect(sql).toContain("p.pipeline_status <> 'removed'")
-            expect(sql).not.toContain('json_extract(score_detail')
             expect(sql).not.toContain('matchedIds')
             expect(sql).not.toContain('belowBarIds')
             expect(sql).not.toContain('lowContextIds')
@@ -76,7 +75,6 @@ describe('Discovered Jobs query', () => {
             const sql = (query as any).sql as string
             const values = (query as any).values as unknown[]
             expect(sql).toContain("CASE WHEN o.decision IN ('keep','skip') THEN o.decision ELSE p.verdict END")
-            expect(sql).not.toContain('p.score_detail')
             expect(sql).not.toContain('app_settings')
             expect(sql).toContain('LEFT JOIN job_jev_assessments j')
             expect(sql).toContain('LEFT JOIN job_triage_overrides o')

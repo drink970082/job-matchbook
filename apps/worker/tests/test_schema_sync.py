@@ -19,7 +19,7 @@ PRISMA = Path(__file__).parents[3] / "apps" / "web" / "prisma" / "schema.prisma"
 
 def _prisma_models() -> dict[str, dict[str, bool]]:
     """Map model name -> {scalar field: is_nullable} (relation fields excluded)."""
-    # Strip // comments first: some contain { } (e.g. the score_detail JSON shape)
+    # Strip // comments first: some contain { }
     # that would otherwise prematurely close the brace-matched model body.
     text = re.sub(r"//.*", "", PRISMA.read_text())
     models = dict(re.findall(r"model\s+(\w+)\s*\{(.*?)\}", text, re.S))

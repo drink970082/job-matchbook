@@ -344,8 +344,10 @@ def run_once(cfg, *, db_path, env,
 GATE_SKIPPED = "profile not confirmed"
 
 _LEGACY_DISCARDS = (
-    "this DB awaits the one-time evaluate-once migration (legacy discards or unsettled "
-    "screen/triage verdicts): with the worker stopped, run `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>`")
+    "this DB predates evaluate-once (#225): it holds legacy discards or unsettled "
+    "screen/triage verdicts. The one-time migration has been removed: with "
+    "the worker stopped, run `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>` "
+    "from a checkout of commit 5250125, then upgrade")
 
 
 def _run_jev(conn, prof, *, env, limit: int, max_usd: Decimal, now: str) -> dict:

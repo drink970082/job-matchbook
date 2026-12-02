@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Pagination } from './Pagination'
 import { safeHref } from '@/lib/utils'
 import type { JobStage, JobViewScope } from '@/lib/job-actions'
-import type { ScreenSummary, LegacyScreenEvidence } from '@/lib/screen-summary'
+import type { ScreenSummary } from '@/lib/screen-summary'
 import type { JobTriageSummary } from '@/lib/triage-summary'
 import type { SourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { ExternalLink, FileText, CheckCircle2, EyeOff } from 'lucide-react'
@@ -29,9 +29,7 @@ export interface JobPosting {
     location?: string | null
     job_url: string
     description?: string | null
-    score_detail?: string | null
     pipeline_status?: string
-    pipeline_error?: string | null
     posted_at?: string | null
     created_at?: string | null
     stage?: JobStage
@@ -41,7 +39,6 @@ export interface JobPosting {
     jev?: JobJev
     applied_match?: AppliedMatch | null
     screen_summary?: ScreenSummary
-    legacy_screen_evidence?: LegacyScreenEvidence
     triage_summary?: JobTriageSummary
     source_lifecycle?: SourceLifecycleSummary
 }

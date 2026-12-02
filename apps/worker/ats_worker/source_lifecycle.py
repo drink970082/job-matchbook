@@ -29,33 +29,6 @@ def assessment_input_hash(posting: dict) -> str | None:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def has_fit_assessment(score_detail: str | None) -> bool:
-    """Treat only a non-empty assessment object as a fit assessment.
-
-    Null, malformed JSON, legacy screen-only JSON, and malformed/empty assessment
-    values do not block the unscored refresh queue.
-    """
-    if not score_detail:
-        return False
-    try:
-        parsed = json.loads(score_detail)
-    except (TypeError, json.JSONDecodeError):
-        return False
-    return (isinstance(parsed, dict) and isinstance(parsed.get("assessment"), dict)
-            and bool(parsed["assessment"]))
-
-
-def has_embedded_screen(score_detail: str | None) -> bool:
-    """Whether legacy/combined score_detail carries a screen evidence object."""
-    if not score_detail:
-        return False
-    try:
-        parsed = json.loads(score_detail)
-    except (TypeError, json.JSONDecodeError):
-        return False
-    return isinstance(parsed, dict) and isinstance(parsed.get("screen"), dict)
-
-
 def assessment_freshness(*, assessed: bool, captured_revision: int | None,
                          current_revision: int | None) -> str:
     if not assessed:

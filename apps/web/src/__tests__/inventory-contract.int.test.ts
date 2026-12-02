@@ -22,7 +22,6 @@ async function createScreenedPosting(name: string, state: string | null, resultJ
             external_id: name,
             job_title: name,
             pipeline_status: 'new',
-            score_detail: null,
             ...extra,
         }),
     })
@@ -55,7 +54,6 @@ test('All stage: puts a recent unscored row ahead of more than one page of older
                 external_id: `old-${index}`,
                 job_title: `Older scored ${index}`,
                 pipeline_status: 'scored',
-                score_detail: index === 0 ? '{malformed legacy JSON' : null,
                 created_at: '2026-01-01T00:00:00.000Z',
             }),
         })
@@ -65,7 +63,6 @@ test('All stage: puts a recent unscored row ahead of more than one page of older
             external_id: 'recent-new',
             job_title: 'Recent unscored role',
             pipeline_status: 'new',
-            score_detail: '{malformed legacy JSON',
             created_at: '2026-10-22T12:00:00.000Z',
         }),
     })
@@ -75,7 +72,6 @@ test('All stage: puts a recent unscored row ahead of more than one page of older
     expect(firstPage.total).toBe(31)
     expect(firstPage.data[0].id).toBe(recent.id)
     expect(firstPage.data[0].screen_summary.outcome).toBe('not_screened')
-    expect(firstPage.data[0].legacy_screen_evidence.available).toBe(false)
     expect(firstPage.data).toHaveLength(25)
 })
 
@@ -88,7 +84,6 @@ test('All stage: includes every non-removed status and uses id as a stable recen
                 external_id: `state-${status}`,
                 pipeline_status: status,
                 created_at: '2026-10-22T12:00:00.000Z',
-                score_detail: status === 'future_state' ? '{bad json' : null,
             }),
         })
         ids.push(posting.id)
@@ -107,7 +102,6 @@ test('standalone filters keep large matches in SQL without binding one ID per po
     const postings = Array.from({ length: 1_050 }, (_, index) => makeJobPosting({
         external_id: `large-unscored-${index}`,
         pipeline_status: 'new',
-        score_detail: null,
     }))
     await prisma.job_postings.createMany({ data: postings })
 
@@ -123,13 +117,6 @@ test('web standalone summaries and filters match the shared worker contract fixt
         const posting = await createScreenedPosting(item.name, item.state, item.result_json_raw)
         expectedIds.set(item.name, posting.id)
     }
-    await createScreenedPosting(
-        'legacy-only',
-        null,
-        null,
-        { score_detail: sharedFixture.legacy_evidence.score_detail_raw },
-    )
-
     const all = await getJobPostings({ stage: 'all', size: 100 })
     const byName = new Map(all.data.map((item) => [item.job_title, item]))
     for (const item of sharedFixture.cases) {
@@ -141,11 +128,6 @@ test('web standalone summaries and filters match the shared worker contract fixt
         const filtered = await getJobPostings({ stage: 'all', screenOutcome: item.expected_outcome, size: 100 })
         expect(filtered.data.map((match) => match.id)).toContain(expectedIds.get(item.name))
     }
-    expect(byName.get('legacy-only')!.screen_summary.outcome).toBe('not_screened')
-    expect(byName.get('legacy-only')!.legacy_screen_evidence).toEqual({
-        available: true,
-        origin: 'job_postings.score_detail.screen',
-    })
 })
 
 test('web triage summaries match the shared worker fixture', async () => {

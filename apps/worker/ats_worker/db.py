@@ -430,11 +430,11 @@ def _settle(conn: sqlite3.Connection, posting_id: int, verdict: str, *, now: str
 
 
 def needs_evaluate_once_migration(conn: sqlite3.Connection) -> bool:
-    """True until ats_worker.migrate_evaluate_once has run: a row is still in the retired
-    `pipeline_status='discarded'` shape, or a pending posting carries a finished screen
+    """True while the DB is in the shape that predates evaluate-once (#225): a row is
+    still in the retired `pipeline_status='discarded'` shape, or a pending posting carries a finished screen
     discard or triage verdict. The worker settles both the moment it writes them, so
-    neither exists after the migration; before it, a pass would age them out as
-    `not_evaluated`. run_once, the daemon and the migration all read this one test."""
+    neither exists in a current DB; a pass over the old shape would age them out as
+    `not_evaluated`. run_once and the daemon both read this one test."""
     return conn.execute(
         "SELECT EXISTS (SELECT 1 FROM job_postings WHERE pipeline_status='discarded') "
         "OR EXISTS (SELECT 1 FROM job_postings p WHERE p.verdict='pending' AND ("

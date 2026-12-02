@@ -37,17 +37,13 @@ def test_provider_preflight_matches_screening_gates():
         candidate={"highest_degree": "bachelor", "exclude_internships": True})
 
 
-def test_screen_results_cache_and_leave_fit_lifecycle_unchanged(tmp_path):
+def test_screen_results_cache_and_leave_the_posting_row_unchanged(tmp_path):
     path = bootstrap_db(tmp_path / "screen.db")
     conn = db.connect(path)
     try:
         db.upsert_postings(conn, [make_posting("old"), make_posting("new")], now=NOW)
-        conn.execute(
-            "UPDATE job_postings SET score_detail='legacy bytes' WHERE external_id='new'"
-        )
-        conn.commit()
         before = tuple(conn.execute(
-            "SELECT pipeline_status, score_detail, application_id FROM job_postings "
+            "SELECT pipeline_status, application_id FROM job_postings "
             "WHERE external_id='new'"
         ).fetchone())
         calls = []
@@ -59,7 +55,7 @@ def test_screen_results_cache_and_leave_fit_lifecycle_unchanged(tmp_path):
         _run(conn, screen_fn, candidate={"highest_degree": "bachelor"}, limit=1)
         assert calls == ["new"]
         after = tuple(conn.execute(
-            "SELECT pipeline_status, score_detail, application_id FROM job_postings "
+            "SELECT pipeline_status, application_id FROM job_postings "
             "WHERE external_id='new'"
         ).fetchone())
         assert after == before

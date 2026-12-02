@@ -32,11 +32,6 @@ export interface ScreenSummary {
     origin: 'job_screenings' | 'none'
 }
 
-export interface LegacyScreenEvidence {
-    available: boolean
-    origin: 'job_postings.score_detail.screen' | null
-}
-
 const MAX_REASON_CHARS = 300
 const MAX_PROVENANCE_CHARS = 120
 const MAX_TIMESTAMP_CHARS = 40
@@ -187,19 +182,5 @@ export function standaloneScreenSummary(record: StandaloneScreenRecord | null | 
         effort: bounded(record?.effort),
         evaluator_version: bounded(record?.evaluator_version),
         origin: record ? 'job_screenings' : 'none',
-    }
-}
-
-export function legacyScreenEvidence(scoreDetail: string | null | undefined): LegacyScreenEvidence {
-    if (!scoreDetail) return { available: false, origin: null }
-    try {
-        const parsed: unknown = JSON.parse(scoreDetail)
-        const available = isRecord(parsed) && isRecord(parsed.screen)
-        return {
-            available,
-            origin: available ? 'job_postings.score_detail.screen' : null,
-        }
-    } catch {
-        return { available: false, origin: null }
     }
 }
