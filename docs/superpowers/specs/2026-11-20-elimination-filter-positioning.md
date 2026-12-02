@@ -158,8 +158,7 @@ described is out of date with this direction.
 - **N2.** A model stage's stored output is a verdict and its reasons. No field of it is
   used to order postings.
 - **N3.** Web and MCP sort and filter the remaining set only by stored facts (dates,
-  company, location, a stated requirement). `preselection/` is offline evaluation
-  tooling; no runtime path depends on a ranking it produces.
+  company, location, a stated requirement).
 - **N4.** Job Matchbook does not submit applications or fill application forms.
 - **N5.** The worker does not send job recommendations or job notifications.
 - **N6.** No source is fetched through a login, CAPTCHA solving, proxies or IP

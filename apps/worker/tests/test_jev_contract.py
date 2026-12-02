@@ -1,4 +1,4 @@
-"""Hermetic tests for the native JEV contract used by the P3 prototype."""
+"""Hermetic tests for the native JEV question-pack and response contract."""
 
 from __future__ import annotations
 
@@ -7,14 +7,11 @@ import json
 
 import pytest
 
-from ats_worker.ranking.native import (
-    NATIVE_JEV_CONTRACT,
+from ats_worker.jev_contract import (
     JevContractError,
     NativeJevQuestionSet,
     jev_question_set_from_value,
-    native_jev_journal_payload,
     validate_jev_response,
-    validate_native_jev_journal_payload,
 )
 
 
@@ -70,7 +67,7 @@ def native_reply():
     }
 
 
-def test_native_choice_noul_score_contract_and_journal_roundtrip():
+def test_native_choice_noul_score_contract():
     question_set = jev_question_set_from_value(QUESTIONS)
     assert isinstance(question_set, NativeJevQuestionSet)
     assert question_set.sha256 == jev_question_set_from_value(json.loads(json.dumps(QUESTIONS))).sha256
@@ -82,13 +79,6 @@ def test_native_choice_noul_score_contract_and_journal_roundtrip():
     assert answers["risk"].score == 1.25
     assert dict(answers["risk"].legend) == {"0": "Low", "1": "Moderate", "2": "High"}
     assert question_set.wire_map()["certainty"]["type"] == "noul"
-
-    wrapper = native_jev_journal_payload(question_set, native_reply())
-    replayed = validate_native_jev_journal_payload(
-        json.loads(json.dumps(wrapper)), expected_question_set=question_set, expected_model=MODEL,
-    )
-    assert {answer.question_id for answer in replayed.answers} == {"role", "certainty", "risk"}
-    assert wrapper["native_contract"] == NATIVE_JEV_CONTRACT
 
 
 @pytest.mark.parametrize(
@@ -195,40 +185,8 @@ def test_question_set_rejects_non_object_empty_or_unknown_shape(value):
         jev_question_set_from_value(value)
 
 
-@pytest.mark.parametrize("mutation", ["wrapper", "contract", "qset_hash", "invocation", "frozen", "response_type", "response_hash", "response_content"])
-def test_native_journal_rejects_changed_or_unbound_payload(mutation):
-    question_set = jev_question_set_from_value(QUESTIONS)
-    wrapper = native_jev_journal_payload(question_set, native_reply())
-    if mutation == "wrapper":
-        wrapper["extra"] = "field"
-    elif mutation == "contract":
-        wrapper["native_contract"] = "generic-answer-v1"
-    elif mutation == "qset_hash":
-        wrapper["question_set"]["questions"][0]["criteria"]["stable"] = "Changed."
-    elif mutation == "invocation":
-        changed = deepcopy(QUESTIONS)
-        changed["questions"][0]["criteria"]["stable"] = "Changed."
-        with pytest.raises(JevContractError, match="invocation"):
-            validate_native_jev_journal_payload(wrapper, expected_question_set=jev_question_set_from_value(changed))
-        return
-    elif mutation == "frozen":
-        with pytest.raises(JevContractError, match="frozen evaluation"):
-            validate_native_jev_journal_payload(wrapper, expected_question_set_sha256="0" * 64)
-        return
-    elif mutation == "response_type":
-        wrapper["response"] = []
-    elif mutation == "response_hash":
-        wrapper["response_sha256"] = "invalid"
-    else:
-        wrapper["response"]["answers"]["role"]["choice"] = "expanded"
-    with pytest.raises(JevContractError):
-        validate_native_jev_journal_payload(wrapper, expected_model=MODEL)
-
-
-def test_native_response_rejects_oversized_integer_and_journal_unhashable_response():
+def test_native_response_rejects_oversized_integer():
     payload = native_reply()
     payload["answers"]["certainty"]["noul"] = 10**400
     with pytest.raises(JevContractError, match="numeric size"):
         validate_jev_response(payload, jev_question_set_from_value(QUESTIONS), expected_model=MODEL)
-    with pytest.raises(JevContractError, match="cannot be canonically hashed"):
-        native_jev_journal_payload(jev_question_set_from_value(QUESTIONS), {"bad": object()})

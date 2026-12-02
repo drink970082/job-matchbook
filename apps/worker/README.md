@@ -132,15 +132,13 @@ in [SPEC §7.1](../../docs/SPEC.md#71-worker-appsworkerats_worker).
   `mcp/` (`python -m ats_worker.mcp`, the MCP server).
 - **Pipeline stages:** `fetch/` (board adapters + recipe executors), `feed/`
   (discovery feeds), `screening/` (hard-requirement screen + backends), `jev.py`
-  (triage, the keep/skip stage, via `ranking/`), orchestrated by `pipeline.py`.
+  (triage, the keep/skip stage; `jev_contract.py` validates its packs and replies),
+  orchestrated by `pipeline.py`.
 - **Candidate profile:** `profile.py` (the one row every stage reads, derived fields,
   the one-time seed; default packs in `triage_packs/`) and `migrate_profile.py` (the
   operator migration from the legacy tables).
 - **Shared infrastructure:** `config.py`, `db.py`, `util.py`, `usage.py` (quota
   telemetry), `source_lifecycle.py`, `prompts/`.
-- **Offline, provider-free:** `preselection/` (profile, replay, review batches,
-  assessment view, rehearsal and their `*_cli.py` entry points). Nothing on the
-  production path imports it.
 
 ## Tests
 

@@ -29,10 +29,8 @@ human analyze and apply downstream. **Hard-requirements screening is supported o
 assistance; the fit scorer is removed.** The opt-in JEV keep/skip
 filter (`--jev`, §7.1) runs after the screen and narrows a reported approximately
 200-posting daily load; MCP `list_jobs` hides its current `skip` verdicts by default.
-Ranking within `keep` is not a product goal; the offline
-[preselection tooling](../apps/worker/ats_worker/preselection/README.md) remains as
-evaluation tooling. Epic #152 makes MCP the main channel: the key-scoped loopback
-write API (`/api/v1`, §7.2), the MCP write tools over it, the MCP workflow prompts (#159)
+Ranking within `keep` is not a product goal. Epic #152 makes MCP the main channel: the
+key-scoped loopback write API (`/api/v1`, §7.2), the MCP write tools over it, the MCP workflow prompts (#159)
 and a web dashboard read-only except Applications, Settings (#158), the Discovered
 Jobs "Not interested" override (#207) and Sources add/remove (#208) are shipped. #94
 still needs actual unattended evidence.
@@ -772,10 +770,6 @@ worker modules are pure and dependency-injected; real services are wired only in
     to an internal target is refused mid-chain (→ unresolvable/`None`). Same
     `get_redirect_safe` guards the `custom` recipe fetch; the `browser` executor validates
     each navigation URL and discards a render whose post-redirect `page.url` is non-public.
-- **`preselection/` — offline, provider-free tooling.** Synthetic review batches,
-  assessment view, rehearsal, candidate profile, frozen replay and shadow evaluation for
-  offline evaluation; nothing on the production path imports it. Contracts
-  and tests: [`apps/worker/ats_worker/preselection/README.md`](../apps/worker/ats_worker/preselection/README.md).
 - **`db.py` — SQLite layer.** WAL pragmas + `busy_timeout`; `upsert_postings`
   (dedup on `(source, external_id)`; persists `company_slug`; new complete source
   records start at content revision 1, while repeated exact identities update only
@@ -1002,7 +996,7 @@ worker modules are pure and dependency-injected; real services are wired only in
   and `yoe-pack.json`; `custom_packs` holds the same two texts (the operator's measured
   packs). A pack is `{"version": str, "questions": [...]}`; each question is `{"id",
   "type", "instructions"}` plus `criteria` — an object of `key: description` for
-  `choice`, an ordered list of labels for `score`, none for `noul` (`ranking/native.py`
+  `choice`, an ordered list of labels for `score`, none for `noul` (`jev_contract.py`
   validates). The preference pack must hold a `choice` question `preference` whose keys
   include `weak`; the YOE pack must hold `required_yoe_for_candidate` whose keys include
   `three_plus` or `above_candidate` (`jev._pack` refuses a pack without them; invalid
@@ -1011,11 +1005,6 @@ worker modules are pure and dependency-injected; real services are wired only in
   Other questions are answered and stored but do not change the verdict. The legacy
   `jev_dir` layout (`profile-binding.json`, `question-pack.json`, `yoe-pack.json`,
   `yoe-context.txt`; `jev.read_files`) is read only to seed.
-
-  **Import boundary.** No fit module exists to import, and no résumé is loaded.
-  Provider-free review-batch, rehearsal, profile, and replay imports are guarded in fresh
-  processes: legacy fit/profile/runtime module names and `.txt` resource reads fail
-  immediately.
 
   Each standalone result's persistence timestamp is sampled after its provider call on
   the DB thread through the clock injected by `run.py`. This records when the worker is
@@ -1835,11 +1824,6 @@ worker modules are pure and dependency-injected; real services are wired only in
   `JobDetailModal` (JD + score detail), and
   the four charts `TimelineHeatmap` /
   `CategoryDonut` / `SankeyChart` (the heatmap scales to its card, so a full year fits), plus Radix-based `ui/` primitives.
-
-- **Offline assessment panel** (`lib/assessment-view.ts`,
-  `components/preselection/AssessmentPanel.tsx`) renders only the bounded synthetic
-  projection of the [preselection tooling](../apps/worker/ats_worker/preselection/README.md);
-  it is exercised by an isolated component test and is not routed into the deployed UI.
 
 ---
 
@@ -2882,7 +2866,7 @@ wrap all of this — see §[13](#13-testing-and-quality) and `make help`.
   seeded throwaway DB and is gated in CI.
 - **Worker:** pytest, **fully dependency-injected** — no network / Ollama / Claude
   needed. `integration` marker runs `run_once` end-to-end over
-  a temp SQLite. Coverage floor `fail_under = 84` (single source of truth in
+  a temp SQLite. Coverage floor `fail_under` (single source of truth in
   `pyproject.toml`, read by both `make test-coverage` and CI).
 - **CI** (`.github/workflows/ci.yml`): runs both suites on push / PR / nightly, with
   coverage gates, web lint + `prisma generate`, the schema-drift and privacy guards,
