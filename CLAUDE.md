@@ -123,7 +123,7 @@ Run `make help` from the repo root — every target is self-documenting.
 - **SQLite is mounted as a directory** (`./db` → `/data`), not a single file, so
   WAL `-wal`/`-shm` sidecars are shared between the web container and the native
   worker. A single-file mount silently breaks WAL across the two processes.
-- **Coverage gates:** worker `fail_under = 84` (`apps/worker/pyproject.toml`); web
+- **Coverage gates:** worker `fail_under` in `apps/worker/pyproject.toml`; web
   gated via `jest.all.config.ts`. CI also runs the schema-drift guard.
 - Default screen model: local `qwen3.5:4b` (Ollama); the Codex screen defaults to `gpt-5.6-luna`.
   Override via env / CLI — see SPEC §7.1.

@@ -23,8 +23,8 @@ branch = true
 # ratchet lives in one place. Bump as coverage grows. (run.main()/cron + the lazy
 # real-adapter bodies are legitimately uncovered by the hermetic suite.) The total
 # assumes requirements-mcp.txt is installed, as CI does: without it the two MCP
-# protocol test files skip and the total drops about 1.5 points, below the floor.
-fail_under = 84
+# protocol test files skip and the total drops about 3 points, below the floor.
+fail_under = 92
 show_missing = true
 exclude_lines = [
     "pragma: no cover",

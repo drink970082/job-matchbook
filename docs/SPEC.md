@@ -2866,7 +2866,7 @@ wrap all of this — see §[13](#13-testing-and-quality) and `make help`.
   seeded throwaway DB and is gated in CI.
 - **Worker:** pytest, **fully dependency-injected** — no network / Ollama / Claude
   needed. `integration` marker runs `run_once` end-to-end over
-  a temp SQLite. Coverage floor `fail_under = 84` (single source of truth in
+  a temp SQLite. Coverage floor `fail_under` (single source of truth in
   `pyproject.toml`, read by both `make test-coverage` and CI).
 - **CI** (`.github/workflows/ci.yml`): runs both suites on push / PR / nightly, with
   coverage gates, web lint + `prisma generate`, the schema-drift and privacy guards,

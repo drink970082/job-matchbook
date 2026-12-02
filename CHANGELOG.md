@@ -135,7 +135,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   (`components/preselection/AssessmentPanel.tsx`, `lib/assessment-view.ts`), which no page
   mounted. Nothing on the production path imported any of it. The JEV pack and reply
   validator moves from `ranking/native.py` to `jev_contract.py`, without the journal
-  wrapper only that tooling called.
+  wrapper only that tooling called. With about half the worker's statements gone, CI
+  measures 94.88% coverage, up from 86.89%, and the floor rises from 84 to 92.
 - **Re-evaluation (#225)**: `--rescreen-screened`, the JEV policy hash re-queue (the
   worker no longer writes `policy_sha256` or `jev_current_policy_sha256`) and the
   source-revision re-queue. A profile edit, a JD change or a model change re-evaluates
