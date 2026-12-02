@@ -27,7 +27,7 @@ import requests
 
 from . import config as config_mod
 from . import db, jev, pipeline, profile
-from .fetch import fetch_company, fetch_one_company, smartrecruiters
+from .fetch import fetch_company, fetch_one_company
 from .feed import embedded_gh, simplify
 from .screen_providers import PROVIDERS, RETIRED
 from .screening import screen_posting
@@ -137,8 +137,6 @@ def run_once(cfg, *, db_path, env,
              screen_effort=None,
              screen_limit: int | None = 40,
              fetch_only: bool = False, screen_workers: int = 0,
-             refresh_unscored: bool = False,
-             refresh_source: str | None = None, refresh_limit: int = 25,
              jev_enabled: bool = False, jev_limit: int = 300,
              jev_max_usd: Decimal = Decimal("0.10"),
              jev_backend: str = "openrouter-native") -> None:
@@ -154,32 +152,12 @@ def run_once(cfg, *, db_path, env,
         raise ValueError(f"unknown jev backend: {jev_backend!r}")
     if jev_enabled and jev_backend == "extract" and screen_backend == "none":
         raise ValueError("jev backend extract needs a screen backend other than none")
-    if fetch_only and refresh_unscored:
-        raise ValueError("fetch-only and refresh-unscored are mutually exclusive")
     if not fetch_only and screen_limit is not None and screen_limit <= 0:
         raise ValueError("the screen pass requires a positive --screen-limit")
-    if refresh_unscored:
-        if fetch_only:
-            raise ValueError("unscored refresh is a standalone worker mode")
-        if refresh_source != "smartrecruiters":
-            raise ValueError("unscored refresh requires --refresh-source smartrecruiters")
-        if not 1 <= refresh_limit <= pipeline.UNSCORED_REFRESH_MAX:
-            raise ValueError("unscored refresh limit must be between 1 and 25")
-    elif refresh_source is not None:
-        raise ValueError("--refresh-source requires --refresh-unscored")
     conn = db.connect(db_path)
     run_id = None
     try:
         now = _now()
-        if refresh_unscored:
-            pipeline.run_unscored_refresh(
-                conn, source=refresh_source, limit=refresh_limit, now=now,
-                observation_fn=lambda source, slug, external_id, company_name:
-                    smartrecruiters.fetch_one_observation(
-                        slug, external_id, company_name,
-                        session=_feed_session(), timeout=_FEED_TIMEOUT),
-            )
-            return
         # The pass record (#247). run_once runs under pass_lock, so start_pass may mark
         # any row still `running` abandoned (a killed pass). A raise marks it crashed.
         provider = PROVIDERS[screen_backend]
@@ -735,18 +713,6 @@ def main(argv=None) -> None:
     parser.add_argument("--fetch-only", action="store_true",
                         help="run fetch/feed/expire then stop, before any screen call "
                              "(quota-free board refresh)")
-    # ponytail: no-op alias since the fit scorer was removed; existing service files pass it.
-    parser.add_argument("--screen-only", action="store_true",
-                        help="accepted for compatibility: a pass is always "
-                             "fetch/feed/expire plus the hard-requirements screen")
-    parser.add_argument("--refresh-unscored", action="store_true",
-                        help="one-shot source-only refresh for existing unscored jobs; "
-                             "requires --once and an explicit --refresh-source")
-    parser.add_argument("--refresh-source", choices=("smartrecruiters",),
-                        help="source adapter for --refresh-unscored (currently "
-                             "SmartRecruiters only)")
-    parser.add_argument("--refresh-limit", type=int, default=25,
-                        help="maximum source requests for --refresh-unscored (1-25)")
     parser.add_argument("--import-companies", action="store_true",
                         help="seed config.yaml companies into the DB watchlist and exit")
     parser.add_argument("--config", default="config.yaml")
@@ -813,18 +779,6 @@ def main(argv=None) -> None:
         parser.error("--run-now is for daemon mode: it runs one pass and then STAYS on "
                      "the schedule. For a single pass that exits, use --once alone.")
 
-    if sum((args.fetch_only, args.screen_only, args.refresh_unscored)) > 1:
-        parser.error("--fetch-only, --screen-only and --refresh-unscored are mutually "
-                     "exclusive")
-    if args.refresh_unscored:
-        if not args.once:
-            parser.error("--refresh-unscored is one-shot: pass --once")
-        if args.refresh_source is None:
-            parser.error("--refresh-unscored requires --refresh-source smartrecruiters")
-        if not 1 <= args.refresh_limit <= pipeline.UNSCORED_REFRESH_MAX:
-            parser.error("--refresh-limit must be between 1 and 25")
-    elif args.refresh_source is not None:
-        parser.error("--refresh-source requires --refresh-unscored")
     if args.screen_unlimited:
         if args.fetch_only:
             parser.error("--screen-unlimited has no effect with --fetch-only")
@@ -843,9 +797,8 @@ def main(argv=None) -> None:
 
     cfg = config_mod.load_config(args.config)
     if args.jev:
-        if args.fetch_only or args.refresh_unscored:
-            parser.error("--jev runs after the screen; it cannot combine with "
-                         "--fetch-only or --refresh-unscored")
+        if args.fetch_only:
+            parser.error("--jev runs after the screen; it cannot combine with --fetch-only")
         if args.jev_backend not in JEV_BACKENDS:
             parser.error(f"--jev-backend/JEV_BACKEND must be one of {', '.join(JEV_BACKENDS)}")
         if args.jev_backend == "extract" and args.screen_backend == "none":
@@ -901,9 +854,6 @@ def main(argv=None) -> None:
                          screen_limit=args.screen_limit,
                          fetch_only=args.fetch_only,
                          screen_workers=args.screen_workers,
-                         refresh_unscored=args.refresh_unscored,
-                         refresh_source=args.refresh_source,
-                         refresh_limit=args.refresh_limit,
                          jev_enabled=args.jev, jev_limit=args.jev_limit,
                          jev_max_usd=Decimal(str(args.jev_max_usd)),
                          jev_backend=args.jev_backend)

@@ -91,24 +91,6 @@ def test_run_once_fetch_only_stops_before_the_screen(monkeypatch):
     assert order == ["run_fetch", "run_expire"]  # no screen
 
 
-def test_run_once_unscored_refresh_runs_as_an_isolated_source_only_mode(db_path, monkeypatch):
-    calls = []
-    monkeypatch.setattr(run.pipeline, "run_unscored_refresh",
-                        lambda conn, **kwargs: calls.append(kwargs) or {})
-    for stage in ("run_fetch", "run_expire", "run_screen"):
-        monkeypatch.setattr(run.pipeline, stage,
-                            lambda *a, _stage=stage, **k: pytest.fail(f"unexpected {_stage}"))
-    cfg = cfgmod.load_config("companies: []\n")
-    run.run_once(
-        cfg, db_path=db_path, env={}, refresh_unscored=True,
-        refresh_source="smartrecruiters", refresh_limit=3,
-    )
-    assert len(calls) == 1
-    assert calls[0]["source"] == "smartrecruiters"
-    assert calls[0]["limit"] == 3
-    assert callable(calls[0]["observation_fn"])
-
-
 def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
     cfg = cfgmod.load_config("companies: []\n")
     dbfile = bootstrap_db(tmp_path / "screen-only-codex.db")
@@ -390,35 +372,21 @@ def test_make_screener_codex_wires_reasoning_effort(monkeypatch):
         "codex", "gpt-5.6-luna", "medium")
 
 
-def test_screen_only_is_an_accepted_alias_for_the_default_pass(tmp_path, monkeypatch):
-    env_file = tmp_path / ".env"
-    env_file.write_text("")
-    captured = {}
-    def load_screen_config(_path, **kwargs):
-        captured["config_options"] = kwargs
-        return object()
-    monkeypatch.setattr(run.config_mod, "load_config", load_screen_config)
-    monkeypatch.setattr(run, "run_once",
-                        lambda _cfg, **kwargs: captured.update(kwargs))
-
-    run.main([
-        "--once", "--screen-only", "--screen-backend", "none",
-        "--config", "unused.yaml", "--env", str(env_file),
-        "--db", str(tmp_path / "applications.db"),
-    ])
-
-    assert captured["config_options"] == {}
-    assert captured["fetch_only"] is False
-    assert captured["screen_limit"] == 40
+@pytest.mark.parametrize("flag", ["--screen-only", "--refresh-unscored"])
+def test_retired_mode_flags_are_gone(flag, tmp_path, capsys):
+    # A service file that still passes one must fail loudly, not run a different pass.
+    with pytest.raises(SystemExit):
+        run.main(["--once", flag, "--config", "unused.yaml",
+                  "--db", str(tmp_path / "db.sqlite")])
+    assert f"unrecognized arguments: {flag}" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("mode_args", [
-    ["--screen-only", "--fetch-only"],
-    ["--screen-only", "--screen-limit", "0"],
+    ["--screen-limit", "0"],
     ["--fetch-only", "--screen-unlimited"],
-    ["--screen-only", "--screen-unlimited", "--screen-limit", "1"],
+    ["--screen-unlimited", "--screen-limit", "1"],
 ])
-def test_screen_only_invalid_combinations_fail_before_config_or_db(
+def test_invalid_screen_combinations_fail_before_config_or_db(
         mode_args, tmp_path, monkeypatch):
     env_file = tmp_path / ".env"
     env_file.write_text("")
@@ -435,25 +403,6 @@ def test_rescreen_screened_is_gone(tmp_path, capsys):
         run.main(["--once", "--rescreen-screened", "--config", "unused.yaml",
                   "--db", str(tmp_path / "db.sqlite")])
     assert "unrecognized arguments: --rescreen-screened" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("mode_args", [
-    ["--refresh-unscored", "--refresh-source", "smartrecruiters"],
-    ["--once", "--refresh-unscored"],
-    ["--once", "--refresh-unscored", "--refresh-source", "smartrecruiters",
-     "--refresh-limit", "26"],
-    ["--once", "--refresh-unscored", "--refresh-source", "smartrecruiters",
-     "--fetch-only"],
-])
-def test_unscored_refresh_invalid_combinations_fail_before_config_or_db(
-        mode_args, tmp_path, monkeypatch):
-    env_file = tmp_path / ".env"
-    env_file.write_text("")
-    monkeypatch.setattr(run.config_mod, "load_config",
-                        lambda _path: pytest.fail("config must not load"))
-    with pytest.raises(SystemExit):
-        run.main([*mode_args, "--config", "unused.yaml", "--env", str(env_file),
-                  "--db", str(tmp_path / "db.sqlite")])
 
 
 def test_make_screener_claude_code_wires_model(monkeypatch):
@@ -1140,10 +1089,7 @@ def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
 
 
 @pytest.mark.parametrize('modes', [
-    {'fetch_only': True, 'refresh_unscored': True},
     {'screen_limit': 0},
-    {'refresh_unscored': True, 'fetch_only': True,
-     'refresh_source': 'smartrecruiters'},
 ])
 def test_run_once_invalid_modes_fail_before_opening_database(tmp_path, monkeypatch, modes):
     def unexpected_connect(*args, **kwargs):

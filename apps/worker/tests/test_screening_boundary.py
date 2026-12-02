@@ -90,7 +90,7 @@ def test_screen_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
             connection = sqlite3.connect(db)
             connection.executescript(schema)
             connection.close()
-            run.main(["--once", "--screen-only", "--screen-backend", "codex",
+            run.main(["--once", "--screen-backend", "codex",
                       "--screen-limit", "2", "--config", str(cfg), "--db", str(db)])
 
             connection = sqlite3.connect(db)

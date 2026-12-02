@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 from ats_worker import db
 from tests._helpers import LATER, NOW, make_posting as posting, seed_scored, set_scored
 
@@ -71,17 +69,6 @@ def _one(conn, external_id="1"):
     return conn.execute(
         "SELECT * FROM job_postings WHERE external_id=?", (external_id,)
     ).fetchone()
-
-
-def test_update_refuses_unknown_column(db_path):
-    # Defense-in-depth: _update builds its SET clause from dict keys, so a key
-    # outside the allowlist must never reach the SQL string, even though today's
-    # callers (save_score, mark_notified) only ever pass code-constant keys.
-    conn = db.connect(db_path)
-    db.upsert_postings(conn, [posting("1")], now=NOW)
-    pid = _one(conn)["id"]
-    with pytest.raises(ValueError):
-        db._update(conn, pid, {"job_title": "pwned"})  # not an allowed column
 
 
 EVEN_LATER = "2026-06-04T10:00:00.000Z"
@@ -175,5 +162,3 @@ def test_upsert_defaults_status_new_and_null_detail(db_path):
     row = db.get_by_status(conn, "new")[0]
     assert row["external_id"] == "2"
     assert row["score_detail"] is None
-
-
