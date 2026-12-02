@@ -24,7 +24,6 @@ branch = true
 # real-adapter bodies are legitimately uncovered by the hermetic suite.) The total
 # assumes requirements-mcp.txt is installed, as CI does: without it the two MCP
 # protocol test files skip and the total drops about 1.5 points, below the floor.
-# The uncovered remainder is mostly preselection/shadow.py and mcp/server.py.
 fail_under = 84
 show_missing = true
 exclude_lines = [

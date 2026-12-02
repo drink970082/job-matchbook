@@ -14,7 +14,6 @@ verification for code changes.
 | Fetch/MCP/UI/write API with unchanged judgment | Applicable hermetic worker/web/integration tests and runtime behavior; no model run |
 | Screen model, effort, prompt or verdict policy | Representative screen facts, repeated draws, false-disqualification and recall report, explicit backend/model/effort/version |
 | JEV profile, question packs, model or verdict rule | Hermetic `tests/test_jev.py` plus a fresh proxy measurement on real candidates: skip rate, real applications skipped (must stay 0), required-experience agreement against a blind review, observed cost. A policy-hash change re-queues every verdict; budget the re-drain |
-| Offline preselection/ranking tooling | Exact allowlisted rendering, synthetic payloads bound to profile/context hashes, split integrity, inconclusive unknown labels and aggregate-only reports; no provider calls |
 | Daily Brief workflow | Real tool traversal, full JD retrieval, application deduplication, citations/unknowns, source failure and unattended delivery verification |
 
 Unit/integration tests, parser/identity checks, isolation, privacy, circuit breaking and
@@ -37,7 +36,6 @@ private data. Ranking within `keep` is not a product goal.
 |---|---|---|
 | `make eval-screen` / `tools/screen_eval.py` | Screen fact/verdict accuracy; zero false disqualification in any draw, recall reported | Manual, provider-using; needs the private `apps/worker/eval/` corpus |
 | `--selftest` on that tool | Gate/parser/rule checks without model calls | Does not certify model quality |
-| `preselection_profile.py`, `preselection_replay.py`, `preselection_evaluation.py` | Allowlisted profile rendering, provider-free grouped replay and aggregate shadow reports ([module README](../apps/worker/ats_worker/preselection/README.md)) | Offline tooling; synthetic fixtures; no quality claim |
 | `backfill_descriptions.py` | Explicit JD hydration maintenance | Data-quality tool |
 
 Tool paths are relative to `apps/worker/tools`. The eval corpora are gitignored, so a

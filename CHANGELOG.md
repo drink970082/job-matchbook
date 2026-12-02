@@ -130,6 +130,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ### Removed
 
+- **Offline preselection and ranking tooling**: `ats_worker/preselection/`, its tests and
+  fixture, the three `tools/preselection_*.py` entry points, and the web's assessment panel
+  (`components/preselection/AssessmentPanel.tsx`, `lib/assessment-view.ts`), which no page
+  mounted. Nothing on the production path imported any of it. The JEV pack and reply
+  validator moves from `ranking/native.py` to `jev_contract.py`, without the journal
+  wrapper only that tooling called.
 - **Re-evaluation (#225)**: `--rescreen-screened`, the JEV policy hash re-queue (the
   worker no longer writes `policy_sha256` or `jev_current_policy_sha256`) and the
   source-revision re-queue. A profile edit, a JD change or a model change re-evaluates

@@ -1,7 +1,7 @@
 """Native OpenRouter System One JEV question and response contracts.
 
-This module keeps JEV's Choice, Noul and Score values intact. It does not adapt them
-to the generic explanation/evidence contract used by other shadow transports.
+Validates a triage question pack and the provider's reply to it, keeping JEV's Choice,
+Noul and Score values intact.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ class JevContractError(ValueError):
 _ID_RE = re.compile(r"[a-z][a-z0-9_-]{0,63}\Z")
 _SET_KEYS = {"version", "questions"}
 _COMMON_QUESTION_KEYS = {"id", "type", "instructions"}
-NATIVE_JEV_CONTRACT = "openrouter-systemone-native-v1"
 
 
 @dataclass(frozen=True)
@@ -262,66 +261,6 @@ def validate_jev_response(
 
     _validate_native_usage(payload.get("usage"))
     return ValidatedNativeAssessment(tuple(validated))
-
-
-def native_jev_journal_payload(
-    question_set: NativeJevQuestionSet, response: dict[str, Any]
-) -> dict[str, Any]:
-    """Attach frozen contract provenance while retaining the raw provider response."""
-    try:
-        canonical_response = json.dumps(
-            response, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-        ).encode("utf-8")
-    except (TypeError, ValueError, UnicodeError, RecursionError) as exc:
-        raise JevContractError("native JEV response cannot be canonically hashed") from exc
-    return {
-        "native_contract": NATIVE_JEV_CONTRACT,
-        "question_set": question_set.as_dict(),
-        "question_set_sha256": question_set.sha256,
-        "response_sha256": hashlib.sha256(canonical_response).hexdigest(),
-        "response": response,
-    }
-
-
-def validate_native_jev_journal_payload(
-    value: Any,
-    *,
-    expected_question_set: NativeJevQuestionSet | None = None,
-    expected_question_set_sha256: str | None = None,
-    expected_model: str | None = None,
-) -> ValidatedNativeAssessment:
-    """Verify wrapper provenance and revalidate the complete nested native response."""
-    if not isinstance(value, dict) or set(value) != {
-        "native_contract", "question_set", "question_set_sha256", "response_sha256", "response"
-    }:
-        raise JevContractError("native JEV journal payload has an invalid wrapper shape")
-    if value["native_contract"] != NATIVE_JEV_CONTRACT:
-        raise JevContractError("native JEV journal payload has an unknown contract")
-    question_set = jev_question_set_from_value(value["question_set"])
-    if value["question_set_sha256"] != question_set.sha256:
-        raise JevContractError("native JEV journal question-set hash differs from its content")
-    if expected_question_set is not None and question_set.sha256 != expected_question_set.sha256:
-        raise JevContractError("native JEV journal question set differs from the invocation")
-    if (
-        expected_question_set_sha256 is not None
-        and question_set.sha256 != expected_question_set_sha256
-    ):
-        raise JevContractError("native JEV journal question set differs from the frozen evaluation")
-    response = value["response"]
-    if not isinstance(response, dict):
-        raise JevContractError("native JEV journal response must be an object")
-    try:
-        canonical_response = json.dumps(
-            response, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-        ).encode("utf-8")
-    except (TypeError, ValueError, UnicodeError, RecursionError) as exc:
-        raise JevContractError("native JEV journal response cannot be canonically hashed") from exc
-    response_sha256 = value["response_sha256"]
-    if not isinstance(response_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", response_sha256):
-        raise JevContractError("native JEV journal response hash is invalid")
-    if hashlib.sha256(canonical_response).hexdigest() != response_sha256:
-        raise JevContractError("native JEV journal response differs from its retained hash")
-    return validate_jev_response(response, question_set, expected_model=expected_model)
 
 
 def _validate_native_usage(value: Any) -> None:

@@ -27,7 +27,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
-from .ranking.native import JevContractError, jev_question_set_from_value, validate_jev_response
+from .jev_contract import JevContractError, jev_question_set_from_value, validate_jev_response
 from .screening.prompts import _truncate
 
 REQUESTED_MODEL = "typesafe/jev-1.13"
