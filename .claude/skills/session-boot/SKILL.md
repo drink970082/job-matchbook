@@ -60,7 +60,8 @@ analyzes the remaining set over MCP. Read `docs/EVALUATION.md` for the checks re
 model work; deferred corpus experiments do not block unrelated source/MCP/UI changes.
 
 `SPEC.md` is a capability map with numbered sections — grep for the component
-(`§7.1` worker + screen backends, `§9` behaviors & invariants, `§12` setup and deployment)
+(`§6` architecture and topology, `§7.1` worker + screen backends, `§9` behaviors &
+invariants, `§12` setup and deployment)
 rather than reading front to back. A change to a §9 behavior/invariant must update that clause
 *and* its invariant→test traceability row in the same commit.
 

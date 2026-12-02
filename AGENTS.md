@@ -115,8 +115,8 @@ elimination and cannot start a pass. A human applies by hand.
 
 - **Prisma owns the schema** (`apps/web/prisma/schema.prisma`). The worker reads and
   writes rows but issues **no DDL**. Change the schema there, then `make db-push`.
-  Status/category enums live in `apps/web/src/lib/constants.ts`. The web's posting stages
-  live in `apps/web/src/lib/job-stages.ts`; MCP derives its own in
+  Status/category enums live in `apps/web/src/lib/constants.ts`. The web's posting states
+  (`JOB_STAGES`) live in `apps/web/src/lib/job-stages.ts`; MCP derives its own in
   `ats_worker/mcp/read_repository.py`, and one shared fixture pins the two.
 - **Worker modules are pure and dependency-injected.** Real services are wired in
   `ats_worker/run.py` and in the MCP server's entry point (`ats_worker/mcp/server.py`);

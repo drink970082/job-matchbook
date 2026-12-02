@@ -42,17 +42,17 @@ it, or list it under "Not yet renamed" with the issue that will.
 
 ## State
 
-A stored posting is in exactly one state.
+A stored posting with no application is in exactly one state.
 
 - **in progress**: evaluation has not finished.
-- **kept**: both stages passed it, or the human rescued it.
+- **kept**: evaluation finished and nothing cut it, or the human rescued it.
 - **cut**: see above.
 - **closed**: the source no longer lists it.
 
 - **application**: a record that the user applied, with its status history. A posting with
   an application leaves the four lists.
 - **link**: the tie between an application and its posting.
-- **remaining set**: the kept postings that are not closed and have no application.
+- **remaining set**: the kept postings. What the AI client reads.
 
 ## Operation
 
@@ -66,8 +66,8 @@ A stored posting is in exactly one state.
 ## Retired words
 
 Each names something the product no longer does: the fit scorer, ranking, notifications,
-and posting states nothing writes any more. Write no new use of one. What is left of them
-in the code is deleted, not renamed.
+and posting states nothing writes any more. Write no new use of one. A03-A05 and A17
+remove the uses that remain.
 
 - `score_detail`, `scored`, `notified`, `fit_freshness`, `fit score`, `match score`
 - `ranking`, `preselection`
@@ -76,15 +76,17 @@ in the code is deleted, not renamed.
 ## Not yet renamed
 
 Deleted by the issue named ([ROADMAP](ROADMAP.md#delivery-order) lists them). While a row
-is here, the code word means exactly the glossary word beside it and nothing else.
+is here, the code word stands for the glossary word beside it; the row says where it means
+more.
 
 | In code today | Glossary word | Removed by |
 |---|---|---|
 | `screen`, `screening`, `job_screenings` | requirements stage | A15, A17 |
 | `jev` as a stage name (`run_jev`, `--jev`, `job_jev_assessments`) | triage stage | A15, A17 |
 | verdict `pending` | in progress | A17 |
-| verdict `keep` | kept | A17 |
+| verdict `keep` | kept; also written when a pass runs without triage | A16, A17 |
 | verdicts `skip` (triage or the human) and `discarded` (requirements stage) | cut | A17 |
 | verdict `not_evaluated` | none: a stored posting that was never evaluated | A16 |
+| `stage` for a posting's state (`JOB_STAGES`, `job-stages.ts`) and its value `other` | state | A17 |
 | `pipeline_status='applied'` | has an application | A17 |
 | `job_triage_overrides`, `override_triage` | override | A17, #258 |
