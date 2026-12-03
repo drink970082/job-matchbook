@@ -5,9 +5,10 @@ services:
       dockerfile: Dockerfile
       args:
         # Match the host user that owns ./db so bind-mount writes
-        # work without chmod 777.
-        UID: ${UID:-1000}
-        GID: ${GID:-1000}
+        # work without chmod 777. HOST_UID, not UID: bash's UID is read-only,
+        # so a `UID=$(id -u)` prefix never reaches compose.
+        UID: ${HOST_UID:-1000}
+        GID: ${HOST_GID:-1000}
     image: ats-web:local
     container_name: ats-web
     ports:

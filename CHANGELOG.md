@@ -34,6 +34,13 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Fixed
 
+- **Compose reads the host user from `HOST_UID`/`HOST_GID` (#310)**: bash's `UID` is
+  read-only. Typed in bash, SPEC's `UID=$(id -u) GID=$(id -g) docker compose up` built the
+  image for UID 1000 without a word beyond the shell's error; where `/bin/sh` is bash
+  (macOS, Fedora) `make up` aborted. Where `/bin/sh` is dash (Debian, Ubuntu) `make up`
+  already worked. **Upgrading:** rename any `UID`/`GID` you set for compose, in the shell
+  or a compose `.env` file, to `HOST_UID`/`HOST_GID`. Until you do, both fall back to
+  1000, including a `GID`-only override that used to work.
 - **The `claude-code` screen runs without tools (#328)**: `claude --print` kept its default
   tool set and the MCP servers in config, so a posting's text could ask the model to read
   files in the working directory. It now passes `--tools ""`, `--strict-mcp-config` and
@@ -257,6 +264,19 @@ this release's push drops `score_detail`, which step 4 reads.
   wording; principles 1, 3, 8, 11, 13 and the decision procedure drop "the alert", "every
   filter fails open", the selected screen model, iCIMS and ByteDance as deferred, the
   LinkedIn line, two containers and one `docker compose up`, and state the retry rule.
+- **Status documents (A07, #308)**: `DEVELOPMENT.md` defers the read order to `AGENTS.md`,
+  deletes a design note in the PR that lands its last slice (the "move its Status to
+  shipped" step is gone), lets a session merge its own PR under §7 instead of "Do not
+  self-merge", and puts limitations a reader must know today in PROGRESS and unselected
+  work, unfixed defects included, in BACKLOG. REJECTED gains the direction's rejected
+  alternatives (an optional stage, the evaluation window, calendar finalization, the
+  feed's sponsorship label, read-time applied matching, the brief as a feature, a
+  surface-only vocabulary, the offline tooling, a mass-apply tool, a broad-market
+  aggregator, identity-changing retries) and the candidate-profile note's; its ranking
+  entry is no longer reopenable. BACKLOG's three fixed entries shrink to their
+  residuals, and JobSpy and import-by-URL leave it. The candidate-profile design note is deleted (epic #223 is merged), and
+  the MCP read-path note's inventory lists today's 13 read and 10 write-key tools against
+  their web counterparts.
 - **The feed prefilter no longer drops on the feed's sponsorship label (#322)**: a listing
   the feed labels "Does Not Offer Sponsorship" or "U.S. Citizenship is Required" is
   resolved and stored like any other, and the requirements stage judges sponsorship from

@@ -1,17 +1,12 @@
 # Job Matchbook — active work
 
-Job Matchbook is an elimination filter for job seekers: every open job the candidate can
-actually get, none they can't; AI clients analyze downstream over MCP. Optional hard-requirements screening is supported; the fit scorer is removed.
+Job Matchbook cuts a job seeker's own sources down to the open postings they can get and
+have not ruled out, and shows every cut; the AI client analyzes the remaining set over MCP.
 [ROADMAP](ROADMAP.md) owns product order; [ARCHITECTURE](ARCHITECTURE.md) separates
 current implementation from target responsibilities; [SPEC](SPEC.md) describes shipped
 behavior. Completed work belongs in CHANGELOG, not this queue.
 
 ## In flight
-
-- **One candidate profile; evaluate each posting once** `[WORKER+WEB+MCP · L]` (epic
-  #223). [Spec](superpowers/specs/2026-11-20-candidate-profile-design.md). #224 (#270)
-  and #225 (#276) and #226 (#281) are merged and deployed; #227 (the confirmation
-  gate, #295) is merged and awaits a deploy.
 
 These references reserve unfinished work; they do not claim the branches are currently
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
@@ -22,7 +17,7 @@ before changing them. No older research authorization schedules new provider cal
 The target is the next release: a stranger can install it and get the direction's
 promise ([ROADMAP](ROADMAP.md#the-next-release)).
 
-0. Clear the ground ([#304](https://github.com/drink970082/job-matchbook/issues/304); audit items A07-A09 and A11 in [ROADMAP](ROADMAP.md#delivery-order)): the document repairs.
+0. Clear the ground ([#304](https://github.com/drink970082/job-matchbook/issues/304); audit items A08 and A09 in [ROADMAP](ROADMAP.md#delivery-order)): the document repairs.
 1. [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251): A12 amends the note, then #252 (forks decided, one open question: [note](superpowers/specs/2026-11-24-runtime-settings-design.md)) -> #253, #254 with A13, #255, then A14.
 2. [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256): #209 decided (option A, [note](superpowers/specs/2026-11-20-mcp-read-path-research.md)); a hosted tunnel check, then #257. #258 follows phase 3's state model.
 3. One state model ([#304](https://github.com/drink970082/job-matchbook/issues/304); A15-A20): the `screen`/`jev` rename, triage on every pass with one age setting, one posting state derived in one place, then #258 and the web's list of every state.
@@ -55,7 +50,7 @@ owns active branch claims. Documentation plans do not launch agents or deploy se
 - `--jev-backend extract` is unmeasured and has no shadow mode: every posting triaged
   while it runs keeps that verdict for good (nothing re-evaluates). Do not switch
   production to it before a measurement path exists.
-- Optional model quality remains bounded by corpus provenance. Luna/medium screening
+- Model-stage quality remains bounded by corpus provenance. Luna/medium screening
   lacks an effort-identified accuracy run.
   These limitations matter for judgment changes, not as blockers for unrelated work.
 
