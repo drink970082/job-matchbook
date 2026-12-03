@@ -20,13 +20,16 @@ talks to external services (board APIs, Ollama, an optional CLI/API screen
 backend, OpenRouter for the optional JEV filter) using operator-supplied
 credentials in a gitignored `.env` / `config.yaml`. It is not a network-facing service.
 
-A job description is untrusted text, so no screen backend gives the model a tool. The
-`ollama` and `api` backends send a plain chat request that declares no tool. The `codex`
-backend passes `--disable shell_tool`, `web_search="disabled"` and `--sandbox
-read-only`. The `claude-code` backend passes `--tools ""`, `--strict-mcp-config` and
-`--disallowedTools "mcp__*"`, read from `claude --help` and the CLI reference; whether
-structured output still works with no tools has not been checked with a live call. A test
-pins each CLI command line ([`docs/SPEC.md`](./docs/SPEC.md) §7.1).
+A job description is untrusted text, so no screen backend gives the model a tool that
+reads files, runs commands or fetches. The `ollama` and `api` backends send a plain chat
+request that declares no tool. The `codex` backend passes `--disable shell_tool`,
+`web_search="disabled"` and `--sandbox read-only`, and `--ephemeral` so the posting is
+not written to disk. The `claude-code` backend passes `--tools ""`,
+`--strict-mcp-config` and `--disallowedTools "mcp__*"`, which leave only the
+`StructuredOutput` tool Claude Code adds for `--json-schema`, and
+`--no-session-persistence` so no session transcript is saved under `~/.claude`. These
+flags are read from `claude --help` and the CLI reference; no live call has run with
+them. A test pins each CLI command line ([`docs/SPEC.md`](./docs/SPEC.md) §7.1).
 
 An optional ATS MCP process is launched locally over stdio and reads the shared
 database through SQLite `mode=ro` plus `query_only`; it does not bind a listener.

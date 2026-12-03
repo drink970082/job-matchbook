@@ -830,10 +830,14 @@ worker modules are pure and dependency-injected; real services are wired only in
     runs **tool-less** — `--tools ""` removes the built-in tools, `--strict-mcp-config`
     with no `--mcp-config` loads no MCP server, `--disallowedTools "mcp__*"` removes
     any MCP tool left; without them `--print` keeps the default tool set, reads files
-    in the working directory without approval and applies the operator's allow rules.
-    The flags come from `claude --help` and the CLI reference (v2.1.332) and are pinned
-    by a test on the built command line; no live call has run with them, so whether
-    `--json-schema` output survives `--tools ""` is unverified;
+    in the working directory without approval and applies the operator's allow rules;
+    `--no-session-persistence` keeps the posting out of a session transcript under
+    `~/.claude`. The flags come from `claude --help` and the CLI reference (v2.1.332)
+    and are pinned by a test on the built command line. No live call has run with
+    them: one live screen on this backend settles both whether `--json-schema` output
+    survives `--tools ""` (Claude Code returns it through an added `StructuredOutput`
+    tool) and which envelope field carries it (the CLI docs name `structured_output`;
+    the adapter reads `result`);
     **no** hard-coded default model, so an unset `--screen-model` takes whatever the
     CLI itself defaults to; the schema goes in **inline** as JSON text —
     `--json-schema <json>`, **not** a file path, despite the flag name — verified
@@ -2713,9 +2717,10 @@ automated coverage — those rely on code review or the human in the loop, not a
     default; the feed/custom paths re-validate every redirect hop before it is
     requested (`util.get_redirect_safe`, §7.1).
   - **JD prompt-injection can skew a screen verdict, not leak a secret** — no screen
-    backend gives the model a tool (§7.1; the `claude-code` flags are read from the CLI's
-    documentation and not checked by a live call), so a hostile JD can't read or
-    exfiltrate anything; it could still talk the model into a wrong extraction, and code decides
+    backend gives the model a tool that reads files, runs commands or fetches (§7.1;
+    `claude-code` keeps only the `StructuredOutput` tool Claude Code adds for
+    `--json-schema`, and its flags are read from the CLI's documentation and not checked
+    by a live call), so a hostile JD can't read or exfiltrate anything; it could still talk the model into a wrong extraction, and code decides
     pass/fail from it.
   - **The optional ATS MCP deliberately sends selected business data to the connected
     model through Secure MCP Tunnel.** Its local process is stdio-only and exposes no

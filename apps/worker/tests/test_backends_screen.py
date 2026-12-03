@@ -189,4 +189,6 @@ def test_claude_code_extract_removes_every_tool():
     assert cmd[cmd.index("--tools") + 1] == ""
     assert "--strict-mcp-config" in cmd and "--mcp-config" not in cmd
     assert cmd[cmd.index("--disallowedTools") + 1] == "mcp__*"
+    # Parity with codex's --ephemeral: the JD is not saved as a session transcript.
+    assert "--no-session-persistence" in cmd
     assert cmd[cmd.index("--model") + 1] == "sonnet"

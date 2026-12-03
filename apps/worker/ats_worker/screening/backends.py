@@ -170,9 +170,10 @@ def make_claude_code_extract(model: str | None = None, *, claude_bin: str = "cla
     servers its config names. `--tools ""` removes the built-in tools,
     `--strict-mcp-config` with no `--mcp-config` loads no MCP server, and
     `--disallowedTools "mcp__*"` removes any MCP tool that still arrives (the CLI
-    documents that `--tools` leaves MCP tools alone). Taken from `claude --help` and the
-    CLI reference (v2.1.332); no live call has run with these flags, so whether
-    `--json-schema` output survives `--tools ""` is unverified.
+    documents that `--tools` leaves MCP tools alone). `--no-session-persistence` keeps
+    the JD out of a session transcript on disk, as `--ephemeral` does for codex. Taken
+    from `claude --help` and the CLI reference (v2.1.332); no live call has run with
+    these flags, so whether `--json-schema` output survives `--tools ""` is unverified.
 
     `--json-schema` constrains the structured output and `--output-format json` wraps
     the result; both require `--print`. The wrapper's `result` field carries the model's
@@ -191,6 +192,7 @@ def make_claude_code_extract(model: str | None = None, *, claude_bin: str = "cla
                "--tools", "",
                "--strict-mcp-config",
                "--disallowedTools", "mcp__*",
+               "--no-session-persistence",
                "--json-schema", json.dumps(schema),
                "--output-format", "json"]
         if model:
