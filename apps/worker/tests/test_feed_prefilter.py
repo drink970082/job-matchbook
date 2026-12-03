@@ -1,4 +1,4 @@
-"""Unit tests for feed/prefilter.py — the cheap active/category/sponsorship gate."""
+"""Unit tests for feed/prefilter.py — the cheap active/category gate."""
 from __future__ import annotations
 
 from ats_worker.feed.prefilter import prefilter
@@ -12,7 +12,7 @@ def _listing(**over):
     return base
 
 
-def test_keeps_active_in_category_without_explicit_no_sponsorship():
+def test_keeps_active_in_category():
     kept = prefilter([_listing()], KEEP)
     assert len(kept) == 1
 
@@ -30,15 +30,11 @@ def test_drops_category_not_in_keeplist():
     assert prefilter([_listing(category="Product")], KEEP) == []
 
 
-def test_drops_explicit_no_sponsorship():
-    assert prefilter([_listing(sponsorship="Does Not Offer Sponsorship")], KEEP) == []
-    assert prefilter([_listing(sponsorship="U.S. Citizenship is Required")], KEEP) == []
-
-
-def test_keeps_blank_and_offered_sponsorship():
-    # blanks ("Other") and explicit offers are kept — the LLM screen decides.
-    assert len(prefilter([_listing(sponsorship="Other")], KEEP)) == 1
-    assert len(prefilter([_listing(sponsorship="Offers Sponsorship")], KEEP)) == 1
+def test_keeps_every_sponsorship_label():
+    # The feed's label is not a cut: the requirements stage decides from the JD.
+    for label in ("Other", "Offers Sponsorship", "Does Not Offer Sponsorship",
+                  "U.S. Citizenship is Required"):
+        assert len(prefilter([_listing(sponsorship=label)], KEEP)) == 1, label
 
 
 def test_keeps_each_category_in_list():
