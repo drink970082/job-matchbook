@@ -12,6 +12,9 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- `docs/a08-spec-by-cutting`: A08 ([#311](https://github.com/drink970082/job-matchbook/issues/311)),
+  SPEC repaired by cutting and a machine-checked traceability table.
+
 ## Do next — the pick order
 
 The target is the next release: a stranger can install it and get the direction's
