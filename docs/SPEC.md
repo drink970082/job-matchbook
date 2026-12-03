@@ -117,7 +117,7 @@ applications die?"
 Two pains, addressed by the two services:
 
 1. **Tracking** is tedious and hard to analyze in a spreadsheet → the web app is
-   "the spreadsheet plus the answers" (KPIs, heatmap, funnel, Sankey).
+   "the spreadsheet plus the answers" (KPIs, heatmap, Sankey).
 2. **Discovery** is repetitive: scanning boards and retrieving JD evidence → the
    worker collects it and removes what the candidate is ineligible for, with a stated
    reason; the human, or an AI client over MCP, analyzes the rest and applies by hand.
@@ -211,8 +211,8 @@ screen stage uses (`screening.deterministic_screen`) runs immediately after — 
 miss is stored `new` with a completed requirements result (`job_screenings`, backend
 `deterministic`, the same shape as a screen-time rule discard) and the final verdict
 `discarded`, skipping the Ollama call entirely. The feed runs the same
-`prefilter_postings` over its listings' own metadata before resolving them (§7.1 feed
-ingestion), and the same gate (`pipeline._gate_discard`) before its upsert, so a
+`prefilter_postings` over its listings' own metadata before resolving them (§9 "Feed
+ingestion"), and the same gate (`pipeline._gate_discard`) before its upsert, so a
 watchlist miss and a feed miss of the same posting are stored identically.
 
 A posting moves through a `pipeline_status` state machine in the database
@@ -402,7 +402,7 @@ a single-user localhost app, not a strict script CSP.
 | Framework | Next.js 14 (App Router, Server Actions, `output: standalone`) | APScheduler (cron) |
 | Data | Prisma 6 + SQLite | `sqlite3` stdlib (raw SQL, WAL) |
 | UI | React 18, Tailwind CSS 4, Radix UI primitives | — |
-| Charts | Recharts (donut) + hand-rolled SVG (heatmap, funnel, Sankey) | — |
+| Charts | Recharts (donut) + hand-rolled SVG (heatmap, Sankey) | — |
 | Forms | react-hook-form + Zod | — |
 | External | — | Ollama HTTP (default screen), Codex/Claude CLI subprocesses, any OpenAI-compatible API (the metered `api` screen backend) |
 | Tests | Jest + Testing Library + jest-mock-extended; Playwright e2e | pytest (fully mocked) |
@@ -414,180 +414,111 @@ a single-user localhost app, not a strict script CSP.
 
 *Class: **Snapshot** — current build; if code disagrees, update this spec.*
 
-Each unit below lists *what it does · inputs/outputs · what it depends on*. The
-worker modules are pure and dependency-injected; real services are wired only in
-`run.py` (`ats_worker/`).
+Each unit below states its responsibility, its inputs and outputs, and the rules that
+cannot be read off the code: a measured constraint or a deliberate limit. Flags, defaults
+and signatures are in the code (`python -m ats_worker.run --help`, `make help`). The worker
+modules are pure and dependency-injected; real services are wired only in `run.py` and in
+the MCP server's entry point (`mcp/server.py`).
 
 ### 7.1 Worker (`apps/worker/ats_worker/`)
 
-- **`run.py` — entrypoint & wiring.** CLI: `--once` (single pass then exit) vs the
-  daemon, which fires on **wall-clock slots** — `cron_hours(h)` renders
-  `range(0, 24, h)` into APScheduler's `hour=` string (`4` -> `0,4,8,12,16,20`), so
-  passes land at 00:00/04:00/08:00 regardless of when the daemon started and a restart
-  cannot re-phase the day. **The daemon runs NO pass at launch**; `--run-now` restores
-  that on demand and is rejected together with `--once`. A pass is fetch -> feed ->
-  expire -> standalone hard-requirements screen (`pipeline.run_screen`). Flags:
-  `--config`, `--env`, `--db` (`DB_PATH`, default `../web/prisma/applications.db`),
-  `--model` (`OLLAMA_MODEL`, the Ollama model tag — only consulted when
-  `--screen-backend ollama`), `--screen-backend` (`SCREEN_BACKEND`, one of six values —
-  documented under `screening/` below), `--screen-model` (`SCREEN_MODEL`, overrides the
-  chosen backend's default model; Codex defaults to `gpt-5.6-luna`, and on `claude-code`
-  the default is the CLI's own), `--screen-effort` (`SCREEN_EFFORT`, Codex reasoning
-  effort, default `medium`), `--screen-limit N` (positive provider-call cap per pass,
-  default 40 or `SCREEN_LIMIT`), `--screen-unlimited` (explicitly remove that cap; the
-  provider breaker and successful-result cache stay active), `--screen-workers`
-  (default 1), `--fetch-only` (run fetch/feed/expire
-  then stop before any screen call — a quota-free board refresh), and
-  `--import-companies` (seed the DB watchlist from config and exit). `--fetch-only`
-  cannot combine with `--screen-unlimited` or `--jev`, and a non-positive screen cap
-  fails before config load or DB work, both in the CLI and in direct `run_once` calls. Each pass **auto-seeds** `watched_companies` from
-  `config.companies` when the table is empty and reads the watchlist from the DB (not
-  config). The only module that knows about secrets/external services — and the only
-  place the real network callables are bound: `pipeline.run_fetch`/`run_feed`'s
-  `fetch_fn`/`detail_fetch_fn` and `screening.screen_posting`'s `http` all default to
-  `None` in their pure modules, and `run.py` supplies `fetch_company`,
-  `fetch_one_company`, and the screen's `http=requests` explicitly at each call site.
-  **One pass at a time per database:** every pass (scheduled or `--once`) runs inside
-  `pass_lock` — a non-blocking `fcntl.flock` on `<resolved --db>.pass.lock`, taken per
-  *pass*, not for the process lifetime, and keyed on the `resolve()`d DB path so a
-  relative `--db`, an absolute one and a symlinked checkout all land on one file. A pass
-  that cannot take it runs nothing: `--once` exits non-zero naming the holder's pid, a
-  scheduled firing skips that slot and stays scheduled (§9). An **unwritable** lock file
-  (the root-owned leftover of one `sudo` run) degrades to an `O_RDONLY` hold rather than
-  failing — `flock` needs no write access, so the guard stays exclusive and only the pid
-  record is lost, which both sides announce. Other open failures (an unwritable DB
-  directory, a file this user simply cannot read) still fail loud. The worker reads no
-  résumé or profile file.
-  **Pass record:** every pass that reaches the database writes one `worker_runs` row
-  (§8). `db.start_pass` inserts it `running` with the mode flags as the pass's first
-  write, so a pass that fails early (a malformed profile, a DB that needs its upgrade)
-  still leaves its row. Three failures come before it and leave none: `run_once`'s
-  argument checks (invalid mode combinations, which `main` refuses first), `db.connect`,
-  and a DB with no `worker_runs` table. The daemon's startup check (the upgrade guard
-  and the profile read or seed) records its failure the same way: under the pass lock
-  it inserts a row and fails it with the category, then exits non-zero (nothing is
-  recorded while a live pass holds the lock; that pass records its own). A restart loop
-  repeating one failure is recorded once: no row is inserted while the newest row is
-  already `failed` with the same category, so a different category or a pass in
-  between records again. The effective runtime config (`_pass_config`: screen backend/model/effort/limit/workers,
-  triage backend/limit/USD cap, enabled feeds, browser sources on/off, the candidate
-  profile's `max_age_days`, and `schedule_hours`; an allowlist, so no env value or
-  secret is ever recorded) is recorded in full by `db.update_pass_config` once the
-  profile is read; until then `screen`, `triage` and `max_age_days` are null. Because the caller holds
-  `pass_lock` for the whole pass, the insert included, any row still `running` at that point belongs to a killed pass and is
-  marked `failed` / `abandoned` (`finished_at` stays null). Each stage's tally is
-  written as it finishes (`counts_json` keys `fetch`, `feed` per feed name, `expire`,
-  `verdict` (`aged_out`), `screen`, `triage`), so a dead pass keeps the stages it
-  finished. A pass that raises rolls back the failing stage's uncommitted writes and is
-  marked `failed` with `finished_at` and a closed category (`db.PASS_FAILURE_CATEGORIES`):
-  `profile_invalid` for a stored candidate profile that does not parse
-  (`profile.ProfileError`), `needs_migration` for a DB that needs the evaluate-once
-  upgrade below, `crashed` for anything else; then it re-raises (if that write itself
-  fails, the row stays `running` for the next pass to abandon); the end of the pass
-  sets `ok` and `finished_at`. Stage failures that the
-  pass survives (a dead screen backend, a skipped triage) are counted, not a `failed`
-  pass. Tallies: fetch `boards_attempted`/`boards_failed`, `listed` (for a stub-gate
-  board, the number of stubs the gate judged, since workday stubs carry no id),
-  `dropped_title`, `dropped_age`, `discarded` + `discarded_by_reason` (failed check
-  names), `bodyless`, `detail_failed` (a stub the gate passed that came back as
-  nothing), `inactive` (a listed posting whose detail says closed), `already_stored`,
-  `closed_by_absence`, `inserted`; `listed` = `dropped_title` + `dropped_age` + `bodyless` +
-  `detail_failed` + `inactive` + `already_stored` + `inserted`, and a failed board adds
-  nothing to any of them; feed, in non-overlapping buckets that sum
-  to `listings`: `prefilter_dropped` (the feed's own gate), `dropped_title`,
-  `dropped_age` (feed date), `no_url`, `unresolved_by_reason` (resolver and list/detail
-  failures), `duplicate` (same board id twice), `already_stored`, `not_on_board`,
-  `resolved` (postings fetched from the board), which splits into `dropped_age_board` +
-  `inserted`, plus `discarded` (requirements-gate discards among them); a feed whose
-  download raised ingests nothing: every bucket is zero, and `download_failed` holds
-  the `observation_error_category` of the raise; expire `checked`, `closed`, `inconclusive`;
-  screen the `run_screen` tally plus `disqualified_by_reason` and `errors_by_category`;
-  triage the `run_jev` tally plus `errors_by_category` and the resolved `model`, or
-  `{"skipped": no_api_key | no_profile | invalid_packs | <provider category>}` (`no_profile`:
-  no profile row, or one with no target role and no custom triage context). Watchlist fetch counts
-  are per listing per pass, including listings already stored. The daemon refuses to
-  start (non-zero exit naming `make db-push`) on a DB with no `worker_runs` table, and
-  a pass fails as `needs_migration` (before it reads or seeds the profile) while
-  `db.needs_evaluate_once_migration` holds: a legacy `pipeline_status='discarded'` row, or
-  a pending posting with a complete disqualifying screen or a complete triage row. The
-  one-time migration that settled them is gone with the column it read. A DB still in
-  that shape is upgraded with the worker stopped, by the upgrade note at the top of
-  CHANGELOG [Unreleased]: in a checkout of commit `5250125`,
-  `make db-push` (that schema adds `verdict` and keeps `score_detail`; on a v1.0.0 DB it
-  is a data-loss push that asks `(y/N)`: answer `y`), then
-  `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>` (the note adds that
-  checkout's profile migration around the push for a DB with the legacy profile tables,
-  and its #205/#230/#243 data steps); only then this
-  checkout's schema push, which drops `score_detail`. The daemon's `worker_runs`
-  refusal, which a v1.0.0 DB meets first at startup, names the same path; a `--once`
-  pass on such a DB fails earlier, inserting its pass record into a table the DB does
-  not have yet (`worker_runs`), so it leaves no record.
-- **`config.py` — load/validate `config.yaml`.** Validates `source ∈ VALID_SOURCES`
-  (the watchlist-capable boards: {greenhouse, lever, ashby, workday, pinpoint,
-  smartrecruiters, workable, icims, phenom, custom, browser} — feed-only sources oracle/jobvite
-  are intentionally excluded); a `RECIPE_SOURCES` row (`custom`, `browser`) must carry a `recipe`
-  mapping that passes the recipe schema (see "Recipe schema" under the custom executor; else a startup `ConfigError` naming the key). Each company's `slug` is checked by `_valid_slug`
-  against the same charset rule as the web boundary — `[A-Za-z0-9._/-]`, no `..`, no
-  leading/trailing/doubled `/` — since the worker interpolates it straight into a fetch
-  URL host/path (`ConfigError` on a bad slug). Exposes `companies` (each with an optional
-  `recipe: dict | None`), `enable_browser_sources` (opt-in gate for `browser` rows, default off),
-  `title_filter`, `title_exclude`, `max_age_days`, `candidate` (with `is_empty()`) and
-  `jev_dir` — all five **seed-only** (#224): they fill the DB-owned `candidate_profile`
-  row (below) once, when no row exists; after that the row wins and each set key that
-  differs is logged every pass (`[profile] config.yaml ... ignored`), not applied; a
-  config with none of them seeds nothing, `feeds`, `schedule_hours` (hours between wall-clock passes; must be a
-  **divisor of 24** — `1, 2, 3, 4, 6, 8, 12, 24` — and `config.py` raises `ConfigError`
-  otherwise, with a separate message for `0`/negative. Two failure modes justify the
-  bound: a non-divisor leaves a `24 % h` gap across midnight that is always *tighter*
-  than the configured cadence, and anything above 24 collapses to a single `hour=0`, so
-  `schedule_hours: 48` would silently become daily — twice the paid spend from an
-  unedited file). Bad
-  source / missing field → clear
-  startup error. `feeds` is an optional mapping of feed-name → settings (only
-  `simplify` is valid in v1: `enabled`, `categories` keep-list, optional `url`);
-  `companies` is now consumed only by the one-time watchlist import (see `run.py`).
-- **`fetch/` — board adapters.** One thin module per source, registered in
-  `fetch/ADAPTERS`. Each returns the unified posting dict (`title`, `location`,
-  `url`, full JD `description`, `external_id`). Two shapes:
-  - **Per-board** adapters expose `fetch(slug, …)` — list a whole board. These are
-    **watchlist-capable** (the watchlist enumerates a company's board).
-  - **Per-listing** adapters expose `fetch_one(slug, external_id, …)` — fetch ONE
-    job by id, for boards with no public list endpoint. These are **feed-only**
-    (you can't enumerate a board, so they can't be watch-listed) and are routed by
-    `fetch.DETAIL_SOURCES` / `fetch_one_company`.
-  - `filter_postings(postings, title_filter)` — optional case-insensitive
-    title-substring pre-filter (title only; geography is the screen's location gate).
-  - `prefilter_postings(postings, *, title_filter, title_exclude, max_age_days, now)`
-    — the fetch-time coarse pre-filter **both** ingestion paths run (deterministic, no
-    LLM): the positive `title_filter` keep-list above, a negative `title_exclude`
-    drop, and a `max_age_days` freshness drop (a
-    parsed `posted_at` older than N days is dropped; `0`/omitted `max_age_days` and a
-    null/unparseable `posted_at` both keep the posting — err toward keep).
-  - `exclude_matcher(title_exclude)` — the compiled **whole-word** matcher
-    `prefilter_postings` applies to `title_exclude`, or `None` for an empty list. The
-    asymmetry against `filter_postings`' substring rule is measured, not stylistic
-    (11,675 titles, 2026-08-02): the keep-list *needs* substring as a stemmer — `quant`
-    reaches 436 titles where a word match reaches 40, and the 396 "Quantitative …" rows
-    it would lose are the product — while the exclude list needs precision, since a
-    substring `intern` also drops "Internal Compute Frameworks (Python)" and an
-    over-reaching exclude is invisible (the posting it ate never surfaces). Word
-    matching is also what makes short keys usable at all: `sr` as a substring hits SRAM
-    and SRE, `ios` hits BIOS and Biosciences. Consequence for operators: keys no longer
-    stem, so `intern` and `internship` are both required. Uses lookarounds rather than
-    `\b` so a key ending in punctuation (`co-op`, `ai/ml`) still matches.
+- **`run.py` — entry point and wiring.** Runs one pass (`--once`) or the daemon, and is
+  the one module that binds the real network callables, the screen backend and the clock.
+  The pass is the sequence in `run_once`. Inputs: `config.yaml`, `.env`, and the database
+  (the candidate profile, the watchlist). Outputs: stored postings, stage results,
+  verdicts, and the pass record (§9 "Pass record"). Rules:
+  - The daemon fires on wall-clock slots every `schedule_hours` (00:00, then every N
+    hours) and runs no pass at launch (`--run-now` asks for one), so a restart cannot
+    re-phase the day.
+  - One pass at a time per database: `pass_lock`, an `flock` on `<resolved db>.pass.lock`
+    taken per pass (§9 "Failure handling and recovery limits").
+  - Until the candidate profile is confirmed (`confirmed_at`), a pass stops after fetch,
+    feed, expire and age-out: no model stage is built or called, and the screen tally
+    holds a dry run of the deterministic requirements gate over the pending postings
+    (`pipeline.preview_gate`). The fetch-time gate cuts newly fetched postings whether or
+    not the profile is confirmed (§9 "Stage gating"). `--fetch-only` stops at the same
+    point and records no dry run.
+  - A pass fails as `needs_migration` while `db.needs_evaluate_once_migration` holds: a
+    database from before evaluate-once (#225). The upgrade path is the note at the top of
+    CHANGELOG [Unreleased].
+  - The effective config is recorded in `worker_runs.config_json` from an allowlist, so no
+    env value or secret is recorded.
+- **`config.py` — `config.yaml`.** Loads and validates the file; a bad value fails startup
+  with a `ConfigError` naming it. It owns `companies` (imported into `watched_companies` by
+  any pass that finds that table empty, and by `--import-companies`), `feeds`,
+  `schedule_hours` and `enable_browser_sources` (default off). `schedule_hours` must divide
+  24: a non-divisor would run tighter than configured across midnight, and a value over 24
+  would collapse to one daily slot. `title_filter`, `title_exclude`, `max_age_days`,
+  `candidate` and `jev_dir` are seed-only: they fill the `candidate_profile` row when none
+  exists; after that a key that differs is logged each pass and ignored. A slug must match
+  the web's rule (`[A-Za-z0-9._/-]`, no `..`, no leading, trailing or doubled `/`), since
+  the worker interpolates it into a fetch URL; a `custom` or `browser` row must carry a
+  recipe that passes the recipe schema.
+- **`fetch/` — board adapters.** One module per platform, registered in `fetch.ADAPTERS`.
+  Each returns posting dicts with the keys of `util.POSTING_FIELDS` (`source`,
+  `external_id`, `company_name`, `job_title`, `location`, `job_url`, `description`,
+  `posted_at`). A per-board adapter (`fetch`) lists a whole board and can be watch-listed;
+  a per-listing adapter (`fetch_one`, `fetch.DETAIL_SOURCES`) fetches one posting by id and
+  serves the feed and the dead-link check. Rules:
+  - **The scope filter** (`prefilter_postings`) runs on both ingestion paths before
+    anything is stored: keep a title containing a `title_include` key (substring), drop
+    one carrying a `title_exclude` key (whole word), drop a parsed `posted_at` older than
+    `max_age_days` (`0` is off). The asymmetry is measured (11,675 titles, 2026-08-02): the
+    keep list needs substring matching as a stemmer (`quant` reaches 436 titles, a word
+    match 40), while an exclude that over-reaches is invisible (substring `intern` drops
+    "Internal Compute Frameworks"), so exclude keys do not stem: `intern` and `internship`
+    are both needed.
+  - **Postings without a date.** icims, smartrecruiters, pinpoint, workable and oracle
+    return no posting date, and `custom` and `browser` return one only when the recipe
+    maps `posted_at`. `max_age_days` keeps a posting with no date, and `upsert_postings`
+    stores the scrape day as its `posted_at`, which the evaluation window then reads. A
+    workday list stub is dated from its relative prose ("Posted 30+ Days Ago"); a form
+    that does not parse leaves it undated.
+  - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, icims,
+    custom, browser) the scope filter and the deterministic requirements gate judge the
+    list stub before its per-posting detail call. workday and smartrecruiters honor only a
+    drop: a stored workday stub would key on `jobReqId` rather than the GUID its detail
+    carries, and a stored smartrecruiters stub would have no description. A stub-gated
+    requirements cut on the others is stored with an empty description and never
+    re-hydrated (`upsert_postings` never replaces a stored posting).
+  - **Throttling.** Every Workday request goes through one per-host pacer
+    (`fetch/_pacing.py`): requests to one tenant host are spaced, a 429 is retried a
+    bounded number of times honoring `Retry-After`, and a host still throttled is answered
+    429 locally for a cooldown, so one tenant costs a pass a bounded time. phenom retries
+    its search page the same way and reads a 403 past the first page as a throttle (a WAF
+    tripping on the pass's request volume: the same offsets return 200 from a fresh
+    session); still throttled, it keeps the pages already walked and says the board was
+    cut short; on the first page it raises. On both, a `Retry-After` over 30 s, or one that
+    cannot be read, is not retried: the host (workday) or the board (phenom) stops for the
+    pass, since retrying sooner than the server asked is not compliance with a rate limit.
+    The other adapters do not retry.
+  - **Recipes.** `custom` (plain HTTP, `json` or `next-data`) and `browser` (headless
+    Chromium and CSS selectors) fetch a board from a stored recipe with no per-site code;
+    a board a recipe cannot express is a `browser` recipe, never a new adapter.
+    [`apps/web/src/lib/recipe.schema.json`](../apps/web/src/lib/recipe.schema.json) is the
+    recipe documentation and the one definition of both grammars; it is checked at the
+    web add path, the `config.yaml` seed and `fetch_company`, so an invalid stored recipe
+    fails only its own board, and `worker/tests/fixtures/recipe-cases.json` runs through
+    both validators. An optional `detail` block hydrates a board whose list carries only a
+    teaser, through the shared detail stage (`fetch/_detail.py`). Its circuit breaker is
+    per board: consecutive detail calls that win no new description stop the board, and
+    "did this call earn more description" is the signal rather than the HTTP status,
+    because a Cloudflare interstitial is a 200. The `browser` path imports Playwright only
+    when a `browser` row runs, and those rows run only with `enable_browser_sources`. With
+    the optional `playwright-stealth` extra the context is patched at creation
+    (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
+    under-patches and is not used.
+  - **SSRF.** A URL taken from third-party HTML (a detail link, a pagination link, an
+    embedded-board page) is checked with `util.is_safe_public_url` before it is fetched;
+    `util.get_redirect_safe` re-checks every redirect hop on the feed and `custom` paths,
+    and the `browser` path checks each navigation and the post-redirect `page.url` (§11).
 
-  **Source coverage matrix** (the at-a-glance support map — keep it current when a
-  source is added). *Adapter* = can fetch a JD; *feed router* = `resolve_url` maps the
-  host; *watchlist* = enumerable per-board source (in `VALID_SOURCES`). These
-  capabilities come apart — e.g. Pinpoint has an adapter + watchlist but no feed router.
-  **Only two of the five columns are tested.** `test_spec_matrix_matches_adapters` reads
-  the **Platform** column's first word as the source name and checks the set against
-  `ADAPTERS`, and checks **Watchlist** `yes` against `VALID_SOURCES`; it skips a row
-  whose *Adapter* cell begins `via ` (routed through another module). *Adapter*,
-  *Host(s)* and *Feed router* are **hand-maintained and unguarded** — `resolve_url` is a
-  URL-pattern parser rather than a registry, and the adapter cell's prose has no single
-  source of truth to compare against, so a wrong value in those three columns will not
-  fail CI:
+  **Source coverage matrix.** *Adapter* = can fetch a JD; *feed router* = `resolve_url`
+  maps the host; *watchlist* = enumerable per-board source (in `VALID_SOURCES`).
+  `test_spec_matrix_matches_adapters` checks the **Platform** column's first word against
+  `ADAPTERS` and the **Watchlist** column against `VALID_SOURCES`; it skips a row whose
+  *Adapter* cell begins `via `. The *Host(s)*, *Adapter* and *Feed router* columns are not
+  checked.
 
   | Platform | Host(s) | Adapter | Feed router | Watchlist |
   |---|---|---|---|---|
@@ -606,212 +537,20 @@ worker modules are pure and dependency-injected; real services are wired only in
   | Jobvite | `jobs.jobvite.com` | detail (JSON-LD) | yes | no (feed-only) |
   | Embedded Greenhouse | custom domains `?gh_jid=` | via greenhouse | yes, enriching (I/O token scrape) | no (feed-only) |
 
-  Endpoints: greenhouse `boards-api.greenhouse.io/v1/boards/{slug}/jobs` (the US
-  api host serves EU boards too); lever `api.lever.co/v0/postings/{slug}`; ashby
-  `api.ashbyhq.com/posting-api/job-board/{slug}`; workday CXS list + per-job detail,
-  slug packs `tenant/datacenter/site`. Every Workday request (list, detail, per-job) goes
-  through one per-host pacer (`fetch/_pacing.py`): requests to the same tenant host are
-  spaced at least 0.5s apart (other hosts never wait); a 429 is retried up to 3 times
-  after `Retry-After` (delta-seconds or an HTTP-date), else 2s/4s/8s; after
-  the last 429 the host answers 429 locally, without a request, for 120s. A `Retry-After`
-  above 30s, or one that cannot be read, is not retried: the host gives up at once and
-  cools for that long (120s to 900s; 900s for an unreadable one). So the time a throttled tenant costs a pass is bounded per host. The caller sees
-  `http_429` for both a served and a locally cached 429.
-  Pinpoint `{slug}.pinpointhq.com/postings.json`;
-  smartrecruiters `api.smartrecruiters.com/v1/companies/{slug}/postings` + `/{id}`
-  detail; workable `apply.workable.com/api/v1/widget/accounts/{slug}?details=true`;
-  oracle `{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails/{reqId}`
-  (slug packs `{host}/{site}`); jobvite `jobs.jobvite.com/{slug}/job/{id}` → schema.org
-  JobPosting JSON-LD (a closed id redirects to the careers page with `?error=404`, read as a 404); icims `{slug}.icims.com/jobs/search?in_iframe=1&pr={n}` → server-rendered
-  HTML cards (bs4), paginate `pr` (plain HTTP, no browser); phenom
-  `{host}/api/pcsx/search?domain={domain}&start={n}` (`data.positions[]`, `data.count`) + per-job
-  `…/position_details?…&position_id={id}` for the description, slug packs `{host}/{domain}`.
-  `phenom` is also the one adapter with **throttle handling** — it is the only board that
-  has ever rate-limited (`careers.qualcomm.com` at `start=930`, 2026-07-22). **A 403 is
-  treated as a throttle too, from 2026-07-31**: that board fails every live pass with a
-  403 deep in pagination at a *varying* offset (`start=990`/`1060`/`1220`), and those
-  exact offsets return **200** when probed cold from a fresh session — so it is a WAF
-  tripping on the pass's cumulative request volume, not a missing page. A 403 on the
-  FIRST page still raises (nothing to salvage; a board refusing from the start is a
-  block, not a throttle). The salvage **announces the truncation** — it was silent, and a
-  board cut short at 990 of 1,896 positions otherwise reads as a complete one. Its search
-  GET retries the same offset up to 3 times (2s → 4s → 8s, or the `Retry-After` in
-  delta-seconds or as an HTTP-date). A `Retry-After` above 30s, or one that cannot be
-  read, is not clamped: the board stops for this pass at any offset, pages already walked
-  included, and its board health records `http_429`/`http_403`, since retrying sooner
-  than the server asked is not compliance with a rate limit. Still throttled after the
-  retries at `start > 0` it returns an empty page,
-  which the paginator reads as the end of the board, so **the pages already walked are
-  kept** instead of the whole board being lost. At `start == 0` it raises, because a
-  silent empty result would report a throttled board as an empty one. The other
-  paginating adapters are deliberately bare (see PROGRESS).
-  `phenom` also accepts an optional `keep` stub-gate from `run_fetch`: the search
-  stub carries the title and location — everything the deterministic gates read — so
-  a posting rejected on either skips its per-position detail GET (measured
-  2026-07-21: 1,580 -> ~458 detail calls on the Microsoft board). A stub-gated
-  discard is still recorded, with an EMPTY description; because `upsert_postings` is
-  `ON CONFLICT DO NOTHING`, that row is never back-filled later.
-  `workday` shares the N+1 shape and is gated too, but honours **only** the `drop`
-  verdict (`parse_stub` builds the title/location stub the gate reads). Its list stub
-  carries no GUID — `parse_job` takes `external_id` from the *detail* payload — so a
-  *stored* stub would key on `jobReqId` and a later hydration would insert a second
-  row under the GUID. A dropped posting is never stored, so it has no id to reconcile;
-  every other verdict falls through and hydrates, which is also the fail-open path.
-  Measured 2026-07-22 across 28 watchlist boards: 14,902 -> 6,703 detail calls (-55%).
-  `smartrecruiters` is gated the same way, `drop` only (`parse_stub` from the list
-  stub's id, name and location; a stored stub would carry no description), which also
-  gives `run_fetch` its listed count and lost details for the board health record. A
-  detail answering `active: false` appends its id to the fetch's `inactive` list
-  (`fetch.REPORTS_INACTIVE_SOURCES`), so a closed posting is not counted `detail_failed`.
-  `max_age_days` also gates a workday stub: `parse_stub` dates the stub's relative prose
-  ("Posted N+ Days Ago") against the injected `now` (`now - age`, treating the number as
-  a lower bound), so a stale stub is dropped before its detail GET. Only the confident
-  English "N[+] Days Ago" form parses — "Today"/"Yesterday" and any other locale or
-  wording leave `posted_at` None (kept), so a mis-parse never drops a good posting. `now`
-  reaches the adapter through the same `keep`-gate call path.
-  **iCIMS is the third stub-gated adapter.** Its search card's `div.description` is a
-  teaser and on some tenants absent entirely, so the JD comes from the job's own page
-  (`{job_url}?in_iframe=1` -> `div.iCIMS_JobContent`) through the shared detail stage. That
-  is a PLATFORM fact, true of every iCIMS tenant, so it lives in the adapter exactly as
-  `position_details` lives in phenom's — never in a per-board recipe. The card already
-  carries id, title and location, so a `drop`/`discard` verdict is decidable from the stub
-  and, unlike workday's GUID-less stub, costs no dedup key — both verdicts are honoured.
-  Measured: SIG 561 -> 3,835, GTS 537 -> 3,987, MSCI **0 -> 7,032** median chars.
-  **Custom (recipe) executor** (`fetch/custom.py`): a generic, declarative fetcher — the board's
-  `recipe` (a JSON object stored on the watchlist row) names the `url`, `method` (GET/POST),
-  `mode` (`json`, or `next-data` = extract the `__NEXT_DATA__` blob then treat as JSON),
-  `item_path`/`total_path` (`item_path` optional — omit it when the payload is already the job
-  array, i.e. a bare root-level JSON feed like Jane Street), `page` (`offset`/`page`/`none`, with an optional `start` for a 1-indexed board), and a
-  `fields` map (dotted paths, `url` templates, list-concat descriptions) into the canonical dict via
-  the shared `fetch/_recipe.py` helpers. One executor covers many boards (Amazon, ByteDance/TikTok,
-  DE Shaw, Jane Street, …) with **no per-site code** — adding one stays a data row. Anything a recipe can't express is a
-  `browser` recipe, never a hand-written adapter.
-  **Recipe schema.** [`apps/web/src/lib/recipe.schema.json`](../apps/web/src/lib/recipe.schema.json)
-  is the recipe documentation and the one definition of both grammars: `$defs.custom` and
-  `$defs.browser` declare every key the executors read, with one worked example per mode
-  (`json`, `next-data`, browser), and reject any other key, so a misspelled `item_pth` is refused
-  naming the key. A `browser` `fields` map is the one open map (helper fields feed a `url`
-  template), so only its value shapes are checked. It is validated at every entry point: the web
-  add path (`addWatchedCompany`, so the Sources tab and `POST /api/v1/watchlist`, which
-  onboard-board's `add_watched.py` calls; MCP `add_source` sends no recipe, known-ATS boards only, until #239) via zod's `fromJSONSchema` (`lib/recipe-schema.ts`); the `config.yaml` seed
-  (`ConfigError`) and `fetch_company` before any request via
-  `jsonschema` (`ats_worker/recipe_schema.py`). An invalid stored recipe therefore fails only its
-  own board: `run_fetch` logs `skipped after error: invalid custom recipe: ...` and the pass
-  goes on. `worker/tests/fixtures/recipe-cases.json` runs through both validators, so they cannot
-  drift.
-  An optional **`detail` block** hydrates a board whose list call carries only a teaser: `url`
-  (a `{field}` template interpolated against the **raw** item, not the canonical posting — the id a
-  detail endpoint keys on is often not the one mapped to `external_id`) or `url_field` (reuse the
-  posting's own `job_url`), `mode` (`http-json` default, or `http-html`), and a `fields` map read by
-  the same `_recipe.py` helpers. Apple and Oracle hydrate this way; IBM needs no `detail` at all,
-  because its full `body` was already in the list response and only wanted mapping.
-  **Shared detail stage** (`fetch/_detail.py`): one hydration skeleton the recipe executors and
-  detail-capable adapters share, with the per-board parts injected — sibling of `fetch/_paged.py`.
-  Two properties it exists to enforce. **The detail transport is independent of the list
-  transport**, so a board can need a browser to enumerate and plain HTTP to hydrate; the caller
-  supplies `fetch_doc` and the stage never assumes which it got (a `dict` document is read with
-  dotted paths, anything else as a bs4 node with CSS selectors — neither extractor is
-  reimplemented, `_recipe.py` owns both). **The circuit breaker is per BOARD, not per posting**: a
-  bot wall or a dead detail endpoint fails identically for every posting, so N consecutive calls
-  that win no new description stop the board and say so. "Did this call earn more description?" is
-  the health signal rather than the HTTP status, because a Cloudflare interstitial is a 200 with a
-  parseable body. Detail URLs are `is_safe_public_url`-checked before the request — they are
-  scraped from third-party listing HTML (§11).
-  A `browser` recipe's `detail` block may declare `mode: http-html` / `http-json`, in which case
-  hydration goes over plain `requests` and Chromium is used only to **enumerate** — the common
-  shape where the listing is a JS app but each job page is server-rendered (Google: 817 rows,
-  452 -> 1,821 median chars, one cheap GET each instead of a ~15s render).
-  `custom` and `browser` are both stub-gated, so a detail call is spent only on postings that
-  survive the free title/exclude/age gates.
-  The browser transport is **stealth-patched at context creation** when the optional
-  `playwright-stealth` extra is installed — `Stealth().use_sync(sync_playwright())`, never the
-  per-page `apply_stealth_sync(page)`, which silently under-patches (six measured arms failed on
-  it). Placement is the whole fix, and it is what makes a Cloudflare-walled board's DETAIL pages
-  reachable at all: Citadel goes from a "Just a moment" interstitial on every detail navigation to
-  10/10 full JDs (median 3,432 / 2,878 chars across the two rows). It is a property of the
-  transport, not of a board — no per-row flag — and absent the extra the un-patched context is
-  used, so the core install and the no-network test gate stay Chromium-free.
-  **Browser (recipe) executor** (`fetch/browser.py`): the same recipe idea for boards plain HTTP
-  can't reach — a headless Playwright Chromium renders the page and CSS selectors extract from the
-  rendered DOM (`item` + `fields`, `url`-template pagination, optional per-role `detail` enrich).
-  As on the `custom` path, a `fields.url` spec containing `{` is a **template** rather than a
-  selector, interpolated over the recipe's own other `fields` (which may include url-only helper
-  fields) — this is how a board whose cards carry no `href` (id in a `data-*` attribute, routing
-  JS-side) still yields a real `job_url`; an undefined name substitutes empty, and the result
-  passes the same `is_safe_public_url` guard as a scraped href. A
-  realistic UA + viewport + `--disable-blink-features=AutomationControlled` and *waiting for the
-  `item` selector* (not a fixed sleep) clears a Cloudflare "Just a moment" interstitial for the
-  listing — the default headless-shell fingerprint otherwise gets stuck (0 cards). Cloudflare still
-  re-challenges rapid deep-link navigations, so `detail` pages on a walled board return
-  description-less; a **circuit-breaker bails detail after 3 straight empties** (postings still ship
-  title/location/url; self-heals if the wall relaxes). **Isolated**: Playwright is lazy-imported and
-  lives in `requirements-browser.txt` (not core), and `browser` rows are gated off the default cycle
-  by `enable_browser_sources` (default off) — so a normal run stays pure `requests` and never imports
-  Chromium. Members: Citadel Securities + Citadel (Cloudflare — list-only in practice, detail
-  blocked) and Renaissance (Struts, JS-rendered, detail works). The pure `parse_jobs`/`apply_detail`
-  are fixture-tested, as are `fetch`'s SSRF guards on the scraped detail + pagination URLs (via a
-  fake `sync_playwright`, no Chromium); only the live browser I/O itself is not (like other adapters').
-  **Dual-mode (Workday, SmartRecruiters):** the *watchlist* lists the whole board
-  (`fetch`), but the *feed* routes them through `fetch_one` so it pulls ONLY the
-  surfaced jobs — listing a 1500-job board (N+1 detail-per-job) just to keep the 1-2
-  the feed wants was the dominant feed cost (≈11 min for one big board). Workday's
-  feed id is the job's externalPath (CXS per-job endpoint); SmartRecruiters' is the
-  posting id. With this + concurrent fetching (below), a full feed pass dropped from
-  ~tens of minutes to ~1 minute.
-  *Backlog (in `feed_unresolved`, not feed-routed):* iCIMS + ByteDance/TikTok — list
-  ingestion ships (iCIMS as a list adapter, TikTok as a `custom` recipe) but closing
-  the feed tail still needs a `resolve_url` host router + a per-listing `fetch_one`,
-  which the list adapters don't provide. Dropped: greenhouse embed-token (job id
-  only, no recoverable board slug). See [`PROGRESS.md`](./PROGRESS.md).
-- **`feed/` — discovery-feed package.** Ingests a broad listing stream and resolves
-  it back to boards (a feed is a *transport*, not a `source`). Pure parts:
-  - `simplify` — `fetch` the SimplifyJobs `listings.json` (a public GitHub data
-    file) over injected HTTP; returns raw listing dicts (no JD text), and raises on a
-    body that is not a JSON array of objects.
-  - `prefilter` — cheap metadata gate: keep `active` listings whose `category` is in
-    the configured keep-list. The feed's `sponsorship` label is not read: a
-    sponsorship cut is the requirements stage's, from the posting's text.
-  - `resolve` — `resolve_url` maps an apply URL → `(source, slug, external_id)` for
-    the board sources `lever`/`ashby`/`greenhouse`-direct (incl. the EU host)/`workable`
-    (external_ids match the adapters exactly), and the per-job/per-listing detail
-    sources `smartrecruiters` (posting id), `workday` (the job's `externalPath` for the
-    CXS per-job endpoint), `oracle` (slug packs `{host}/{site}`), and `jobvite`; else
-    `None`.
-    `classify_reason` labels the residual unresolvable ones (an *unparseable* `workday`
-    URL → `workday_deferred`, `embedded_greenhouse`, `unsupported_host`) for the
-    `feed_unresolved` backlog.
-  - `embedded_gh` — `resolve_embedded` is an *enriching* resolver for embedded
-    greenhouse: `resolve_url` stays pure, so when it returns None and the reason is
-    `embedded_greenhouse`, `run_feed` calls this (I/O) fallback to fetch the company
-    page and scrape the board token (`…/embed/job_board?for=<token>`), yielding
-    `("greenhouse", token, gh_jid)` — then the normal greenhouse list path ingests it
-    (dedups with direct greenhouse). Wired only in `run.py` (DI). Recovers only the
-    subset that embeds the token server-side; JS-injected embeds return None and stay
-    in `feed_unresolved`. **SSRF guard:** `resolve_embedded` fetches via
-    `util.get_redirect_safe`, which re-validates `util.is_safe_public_url` on the initial
-    URL **and every redirect hop** before issuing it — only public `http(s)` hosts are
-    contacted; `localhost` and private/loopback/link-local/reserved IP literals (incl.
-    `169.254.169.254`) are refused with no HTTP call, and a public URL that 3xx-redirects
-    to an internal target is refused mid-chain (→ unresolvable/`None`). Same
-    `get_redirect_safe` guards the `custom` recipe fetch; the `browser` executor validates
-    each navigation URL and discards a render whose post-redirect `page.url` is non-public.
-- **`db.py` — SQLite layer.** WAL pragmas + `busy_timeout`; `upsert_postings`
-  (dedup on `(source, external_id)`; persists `company_slug`; new complete source
-  records start at content revision 1, while repeated exact identities update only
-  source availability/last-seen time), `get_by_status` (selects rows by pipeline status, oldest first),
-  `record_board_listing` (one successful board list: stamps every listed stored id
-  seen and resets its absence count; for an absence-closure source and a non-empty
-  list, counts one absence on the board's other open rows and closes them at 3),
-  `mark_source_closed`, `record_check_found`, `record_check_inconclusive` (the
-  `run_expire` outcomes). Watchlist + feed
-  helpers: `get_watchlist` (skips a `custom`/`browser` row with malformed recipe JSON,
-  but keeps a platform-source row — it fetches without a recipe), `count_watchlist`,
-  `import_watchlist` (idempotent), `record_unresolved` (upsert on `url`),
-  `delete_unresolved` (clears a row once its posting is re-ingested),
-  `existing_external_ids`. Standalone screening selects fresh eligible rows using the
-  existing queue order: most recently updated first, then descending id. Provider errors follow oldest-attempt-first; successful results stay cached until an
-  explicit one-shot re-screen, and `save_screening` re-checks eligibility inside a
-  transaction before writing. Issues no DDL.
+- **`feed/` — the discovery feed.** A feed is a transport, not a `source` (§9 "Feed
+  ingestion"). `simplify` downloads the SimplifyJobs `listings.json`, a public GitHub data
+  file (no JD text), and raises on a body that is not a JSON array of objects. `prefilter`
+  keeps `active` listings whose `category` is in the configured list; the feed's
+  sponsorship label is not read, since a sponsorship cut is the requirements stage's,
+  from the posting's text. `resolve` maps an apply URL to `(source, slug, external_id)`
+  and labels the rest (`classify_reason`) for `feed_unresolved`. `embedded_gh` fetches a
+  company page to read an embedded Greenhouse board token; it recovers only tokens in the
+  server-rendered HTML.
+- **`db.py` — SQLite access.** Connects with WAL and a 5000 ms `busy_timeout`, and holds
+  every row read and write a pass makes; it issues no DDL. Every mutator takes an explicit
+  `now`. An insert dedups on `(source, external_id)` and never replaces stored content: a
+  repeated identity updates only its source availability and last-seen time. A stage
+  result is saved in a transaction that re-checks that the posting is still eligible.
 - **`screening/` — the hard-requirements screen.** The provider-neutral package owns
   the hard-requirement engine, screen schema/rendering, location resolver, and screen
   transports. There is no fit scorer. Subscription quota telemetry is the neutral
@@ -1333,493 +1072,135 @@ worker modules are pure and dependency-injected; real services are wired only in
     epoch seconds so both backends share one field.
     This is the Claude Code subscription budget the `claude-code` screen spends. The
     metered `api` backend has no percent-of-quota endpoint and writes no snapshot.
-- **`pipeline.py` — orchestration.** Stateless stage functions over a db
-  connection with injected worker callables and an explicit `now`:
-  `run_fetch` → (`run_feed`) → `run_expire` → `run_screen`. Every stage wraps each item
-  in try/except: one bad posting/company is logged or recorded and the batch continues. `run_fetch` runs the watchlist path: fetch
-  each company and, **before any filter**, record the board's listing
-  (`db.record_board_listing`, scoped to the board `(source, company_slug)`): every
-  listed id — returned, or seen only by the `keep` stub gate (a title/age-dropped stub
-  is still listed; not for smartrecruiters, `fetch.STUB_OBSERVES_SOURCES`, whose list
-  keeps postings whose detail says `active: false`, so only a returned one is seen and a
-  closed row is never reopened by the list) — is stamped `source_last_seen_at`. For a source in
-  `fetch.ABSENCE_CLOSURE_SOURCES` (greenhouse, lever, ashby, pinpoint, workable: one
-  call that returns the whole board or raises) a stored posting of that board missing
-  from **3 consecutive successful, non-empty** lists becomes `source_state='closed'`; a
-  raising fetch records nothing and an empty list counts nothing (PRINCIPLES 3).
-  Excluded, because their list can be short without raising: workday (stubs carry
-  `jobReqId`, not the stored GUID, and a failed detail drops the row), smartrecruiters
-  (a failed or inactive detail drops the row), phenom (a throttled board is salvaged as
-  its first pages), browser (pagination ends on a timed out render), icims (pagination
-  ends on the first page with no parsed cards), custom (a recipe may fetch one capped
-  page or page wrongly; a recipe-level complete-list opt-in could re-admit it). workday and smartrecruiters are still closed per id by `run_expire`.
-  Feed-ingested postings of a board not on the watchlist are never closed by absence.
-  Then apply `fetch.prefilter_postings` (title keep/exclude + max-age), then
-  — when a `candidate` is configured — run the **same** deterministic intern/location
-  gate as the post-LLM screen (`screening.deterministic_screen`, shared code, not a
-  reimplementation) against each surviving posting *before* it is ever upserted. A
-  gate miss is stored with its requirements result and verdict `discarded` right there
-  at fetch time — visible in the Discovered rejected buckets with its reason —
-  **without** an Ollama call; a company that raises is
-  logged-and-skipped so the rest of the watchlist still ingests, its error category
-  recorded on its watchlist row (§9 Watchlist, with the figures a successful board
-  records). Finally, a surviving
-  posting with **no description is dropped, logged, and recorded in `feed_unresolved`**
-  (`feed="watchlist"`, `reason="empty_description"`) — `_valid_posting`, the same
-  body-required guard the feed path applies: a bodyless row is permanent
-  (`upsert_postings` is `ON CONFLICT DO NOTHING`, so a later cycle never back-fills it)
-  and would be screened blind, so a board whose list endpoint carries no
-  JD simply yields nothing that cycle — while the `feed_unresolved` record surfaces the
-  silently-broken scraper in MCP `list_sources` (dropping, not storing a discard,
-  keeps the id re-fetchable so the board self-heals if a later cycle returns the body, which
-  also clears its record: `db.clear_empty_descriptions` deletes every `feed="watchlist"` or
-  `empty_description` row for a URL the board returned with a body. A stub-gate board does not return what its gate drops, and
-  no board returns what it delisted: those records stay).
-  Gate discards are exempt —
-  the stub gate returns those deliberately un-hydrated and they never reach the screen. `screen_posting`
-  still runs `deterministic_screen` again post-LLM (preserving any degree/auth/
-  clearance disqualification the SCREEN call found); the feed path applies the fetch
-  gate itself before its upsert (`candidate` passed to `run_feed`).
-  `run_feed` (optional) runs
-  the feed: feed gate → operator pre-filter (`prefilter_postings`, the same call
-  `run_fetch` makes) → resolve → record-unresolved, then groups survivors by
-  `(source, slug)`, skips ids already ingested (`existing_external_ids`), and ingests
-  the surfaced postings via one of two paths: **per-board** sources fetch the whole
-  board via the existing adapter and keep **only** the surfaced ids (exact
-  `external_id` membership) — a **raising** list fetch is a real failure, not a
-  genuinely-empty board, so every surfaced id for that group is recorded rather than
-  silently dropped; **detail sources** (`fetch.DETAIL_SOURCES` — oracle,
-  jobvite, plus the per-job feed routes for smartrecruiters/workday) fetch each
-  surfaced id directly via `fetch_one_company` (per-id try/except, so one bad listing
-  is skipped). The network work runs **concurrently** (a `ThreadPoolExecutor`; the
-  embedded-greenhouse I/O resolves and the per-group fetches each fan out) while every
-  DB read/write stays on the main thread — SQLite connections aren't safe across
-  threads. `run.py` hands each worker thread its own `requests.Session` (keep-alive)
-  and a shorter timeout. A fetched posting, per-board or detail, is **validated** (`_valid_posting`:
-  non-empty `external_id` + `job_title` + `description`) before it counts — an empty JD
-  means a scrape silently lost the body, the main way an HTML/JS scraper breaks without
-  raising. Any failed id is recorded in `feed_unresolved`, and the reason **names which
-  failure it was** — the two have opposite meanings, so one string for both made the
-  record undiagnosable: `reason="list_fetch_failed"` for a per-board source's raising list
-  fetch; `reason="detail_fetch_failed"` for a detail source's raise or `None` (the
-  endpoint did not serve the id, which for a feed-surfaced `externalPath` is usually a
-  dead req — normal and harmless); `reason="empty_description"` when a posting *came back*
-  and failed `_valid_posting` (a scraper parsing a shape it does not understand — the one
-  worth acting on). That is the **same** string the watchlist path uses for the same
-  condition, so one query over `feed_unresolved` covers both paths. Host comes from the
-  listing URL. A detail source that resolves ids but keeps **none** also prints a
-  one-line collapse warning, which names the split (`N unparseable — scraper may be
-  broken` vs `N dead req(s), none unparseable`) because that line repeats every pass and
-  an undiagnosable warning gets tuned out. Each kept posting is stamped with its
-  `company_slug`.
-  `run_screen` is the standalone screen (lifecycle under `screening/` above): it runs
-  `screen_fn` over eligible `new` rows with up to `--screen-workers` concurrent calls
-  (default 1), while every DB read/write stays on the calling thread.
-  `run_expire` is the dead-link sweep: it re-fetches up to `EXPIRE_BATCH` (50) live
-  (`new`/`scored`/`notified`) postings from **detail sources only** — the ones with a real
-  per-job endpoint (`fetch.DETAIL_SOURCES`: workday, smartrecruiters, oracle, jobvite), so
-  the check costs one honest request with a real HTTP status and board sources are
-  untouched — least-recently-attempted first, skipping rows already
-  `source_state='closed'`. Each row is fetched by `fetch.recheck_id(row)`, the key its
-  adapter's `fetch_one` takes: the stored `external_id`, except workday, whose
-  `fetch_one` takes the `/job/...` path and so reads it off the stored `job_url` (the
-  stored id is the posting GUID, and workday's `fetch_one` raises on anything that is
-  not a `/job/` path). A row with no key (a workday `job_url` without a `/job/` path on a
-  Workday host, or with a `.`/`..` segment) is not fetched. A **404/410** marks the row
-  `source_state='closed'` (`source_last_check_outcome='confirmed_closed'`); lifecycle and
-  `updated_at` are untouched. A served posting records
-  `source_last_check_outcome='found'` (`source_last_checked_at` set, error category
-  cleared). **Nothing else closes a row** — a timeout, a 403 bot wall, a 429, a 5xx, a
-  row with no key, or an adapter's `None` records `inconclusive` (a Workday 429 only after
-  the pacer's retries above) with an allow-listed
-  error category (`no_recheck_key` for the missing key, `incomplete_content` for `None`)
-  and leaves the row live, because wrongly expiring a live match costs the
-  operator a job while a missed dead link costs one stale row. Every check stamps
-  `source_last_check_attempted_at`, which rotates the row to the back of the queue —
-  that's the whole scheduling mechanism, and it means a row whose check always errors
-  cannot hold the head of the queue. It leaves `updated_at` alone, since that
-  orders the screen and JEV queues newest-first. A board-source posting is never rechecked
-  per id; `run_fetch`'s absence count closes it instead. Which sources can close, and
-  how: greenhouse, lever, ashby, pinpoint and workable by board absence; workday,
-  smartrecruiters, oracle and jobvite by a 404/410 here; phenom, icims, custom and
-  browser do not close.
-  Stage gating in §[9](#9-behaviors-and-invariants).
+- **`pipeline.py` — the stages.** Stage functions over a connection, with injected
+  callables and an explicit `now`: `run_fetch`, `run_feed`, `run_expire`, `run_screen`,
+  `run_jev` and `preview_gate`. A board, listing or posting that raises is logged or
+  recorded and the stage goes on; a feed download that raises costs only the feed (§9).
+  Rules:
+  - **`run_fetch`** records each board's listing before any filter
+    (`db.record_board_listing`), applies the scope filter and then, when hard requirements
+    are set, the deterministic requirements gate (`screening.deterministic_screen`, the
+    screen's own code) before the upsert: a gate miss is stored with its requirements
+    result and the verdict `discarded`, and makes no model call. A posting with no
+    description is not stored: it is recorded in `feed_unresolved` (`feed="watchlist"`,
+    `reason="empty_description"`) and stays re-fetchable, and the record clears once the
+    board returns the body. Each board's last pass is written on its watchlist row (§9
+    "Watchlist").
+  - **Closure by absence.** For `fetch.ABSENCE_CLOSURE_SOURCES` (greenhouse, lever, ashby,
+    pinpoint, workable: one call that returns the whole board or raises) a stored posting
+    missing from 3 consecutive successful, non-empty lists becomes `source_state='closed'`.
+    The other sources are left out because their list can be short without raising; the
+    reason for each is beside the constant.
+  - **`run_expire`** re-checks up to 50 live postings per pass from the per-listing
+    sources (workday, smartrecruiters, oracle, jobvite), least recently attempted first.
+    Only a 404 or 410 closes one; every other outcome records `inconclusive` with a fixed
+    category and leaves it live, because wrongly closing a live posting costs the user a
+    job while a missed dead link costs one stale row. So greenhouse, lever, ashby,
+    pinpoint and workable close by absence, workday, smartrecruiters, oracle and jobvite by
+    a 404 or 410, and phenom, icims, custom and browser never close.
+  - **`run_feed`** is specified in §9 "Feed ingestion". Its network calls run in a thread
+    pool; every database read and write stays on the calling thread, as in `run_screen`.
+  - **`run_screen`** and **`run_jev`**: the lifecycle under `screening/` above.
 
-- **`mcp/` — optional ATS data service; reads SQLite read-only, writes only through web.** Install the pinned v2 SDK from
-  `requirements-mcp.txt` only for this service. `ReadOnlyATSRepository` opens the
-  Prisma-owned SQLite file with URI `mode=ro`, enables `query_only`, uses a bounded
-  busy timeout, and opens a live connection per call so committed WAL updates remain
-  visible. It never imports the worker scheduler or writer bootstrap, creates a missing
-  database, seeds settings, or performs DDL. `ATS_DB_PATH` selects the database; when
-  unset, the repository resolves the web Prisma database path from the checkout.
-  The `MCPServer` entrypoint is `python -m ats_worker.mcp` and its default transport is
-  stdio; it binds no listener. Thirteen read tools are always registered:
-  `get_ats_overview`, `list_jobs`, `get_job`, `get_job_description`,
-  `list_applications`, `get_application`, `get_application_notes`,
-  `list_application_history`, `list_ats_records`, `get_ats_record`, `list_sources`,
-  `get_setup_status`, `get_candidate_profile`. They carry read-only/
-  closed-world annotations, and the connection-level SQLite settings enforce the
-  boundary. With `ATS_API_KEY` set, nine write tools and one read (`suggest_application_links`) are added, each a call to the web's
-  loopback `/api/v1` (never a DB write): `record_application`, `mark_job_applied`, `link_application`,
-  `update_application_status`, `update_application_notes`, `override_triage`,
-  `set_candidate_profile`, `add_source` (known-ATS boards only) and
-  `remove_source`. The seven entity names are a closed enum, identifiers are selected
-  from an internal allowlist, values are bound, and no tool accepts SQL, filesystem
-  paths or HTTP targets.
-  Lists use filter-scoped opaque keyset cursors (default 25, maximum 100); pages are live
-  rather than one cross-call snapshot. Job descriptions and application notes use
-  explicit character chunks up to 16,000; null and empty values remain distinct.
-  The record tools expose those seven models, including unknown lifecycle states,
-  links, complete text, and raw/parsed legacy JSON. `app_settings` exposes the approved
-  `categories` value only; other setting values are withheld until reviewed. `custom`
-  and `browser` recipes retain their ordinary fields and header names while all header
-  values and conventional secret URL query values are redacted, including encoded keys
-  in malformed URLs whose authority cannot be parsed; malformed recipes are
-  withheld because they cannot be safely parsed. Tool errors contain actionable
-  repository messages but never a database path or driver text. Server instructions
-  mark job descriptions, application notes, recipes and scraped text as untrusted data.
-  Each posting has one **effective status**: the operator override decision
-  (`job_triage_overrides`, `keep | skip`) if one exists, else the stored
-  `job_postings.verdict` (`pending | keep | skip | discarded | not_evaluated`), one `CASE`
-  shared with the web and pinned on both sides by
-  `worker/tests/fixtures/effective-status-cases.json`. An override is not bound to the
-  posting's content revision and holds until cleared; `keep` also rescues a requirements
-  discard. `list_jobs` takes `status` (`shown` default, `all`, or one status): `shown`
-  hides `new` postings whose status is `skip` or `discarded` and reports
-  `status_filter.hidden_count` on the first page; a discard or skip overridden to `keep`
-  is shown, and a posting that left `new` is never hidden. It also takes `closed`
-  (`exclude` default, `only`, `all`): `exclude` hides every `source_state='closed'`
-  posting, as the web files it only under its `closed` stage, and `hidden_count` leaves
-  closed rows out; `only` lists just those. Each row carries `status`, `verdict`,
-  `profile_version` (the candidate profile version the verdict was judged under:
-  triage's when it completed, else the requirements stage's; null before a stage ran)
-  and `jev {reasons, override}` (`override` = `decision, reason, actor, set_at`, or
-  null; `reasons` only from a completed triage). `get_job` adds the triage state, model,
-  cost and attempt times; `get_ats_overview` adds `status_counts` over
-  `pipeline_status=new`, not `source_state=closed`, and `verdict_counts`, the stored
-  verdict over every posting (`not_evaluated` = aged out of the window unfinished), and
-  `intake_funnel` (§9 "Intake funnel", `mcp/intake_funnel.py`).
-  `list_jobs` keeps metadata search as the default and offers opt-in literal `all_text`
-  matching over title, company, location and description; `%`, `_` and `!` are escaped,
-  and description bodies remain available only through the chunk tool. Its optional
-  standalone `screen_outcome` filter and bounded summary use only `job_screenings`:
-  outcomes distinguish `not_screened`, `provider_error`, `disqualified`,
-  `no_disqualifier_found` and `unknown`. The positive outcome is advisory and does not
-  establish full qualification. Optional offset-aware RFC3339
-  `screening_updated_from` (inclusive) and `screening_updated_to` (exclusive) filter
-  `job_screenings.updated_at`, including provider errors. UTC-equivalent values are
-  normalized; stored offset-bearing T/t or space forms are supported. A
-  `disqualified` outcome requires explicit top-level `disqualified=true` plus at least
-  one typed failing check; an unsubstantiated true flag is `unknown`, as is a false flag
-  paired with a failing check. Offsetless or otherwise unparseable stored assessment
-  times do not match dated windows, count as unknown, and are summarized as null rather
-  than interpreted as UTC. `get_ats_overview` reports disjoint standalone outcome counts
-  over all postings, fresh/retry-eligible screen backlog counts for
-  `pipeline_status=new`, unknown assessment-time count, and a query response timestamp
-  that is not source freshness. Job list traversals carry a first-page maximum-id
-  ceiling, but later requests still read current row state rather than a snapshot; an
-  assessment may enter or leave a filter between pages. Callers rerun overlapping
-  windows, deduplicate by source/external_id and assessment time, and periodically
-  reconcile. Overlap cannot recover arbitrary backdated writes or every transition.
-  `list_jobs` and `get_job` also expose a bounded `source_lifecycle` summary with the
-  confirmed source state, seen/attempt/check times, safe error category, content revision,
-  and the screen's freshness (`not_assessed`, `current`, `stale`, `unknown`, or
-  `provider_error`). A failed newer attempt does not replace the last conclusive check.
-  Every `job_postings` read names the columns it returns
-  (`read_repository.JOB_POSTING_COLUMNS`; the web inventory's `POSTING_COLUMNS`), so a
-  column the schema has dropped is never returned from a database that still holds it.
-  `promotion_dismissed` is not an entity. `list_jobs` and `get_job` rows also expose a
-  display-only `triage_summary` of the requirements result (`job_screenings`): one of
-  `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, plus bounded
-  reason and provenance (`job_screenings` or `none`). Unknown lifecycle state always needs
-  review; only narrow typed deterministic evidence is called rule-based. A candidate is
-  retained for fit research, not qualified. It never decides the posting's status.
-  **Write tools** (`write_client.py`) exist only when `ATS_API_KEY` is set (a web
-  `read_write` key, §7.2); without it the tool list is the read tools above and the
-  instructions say the server cannot change state. They call web's `/api/v1` over
-  `ATS_API_URL` (default `http://127.0.0.1:3000`) and never open a writable DB handle:
-  `record_application` (date defaults to today, status from the `STATUSES` enum, optional
-  `job_id` to link), `mark_job_applied(job_id, category?, date?, create_new?)`,
-  `suggest_application_links(application_id? | job_id?)` and
-  `link_application(application_id, job_id)` (§9 "Linking applications to postings"; the
-  matcher runs in the web only), `update_application_status(application_id,
-  status, date?)` (returns `{application_id, status, recorded}`: `status` is the current
-  status, which a backdated `recorded` change does not move), `add_source(name, url? | source + slug)` (known-ATS boards; a
-  `url` is resolved by the web's `lib/board-url.ts`, the Sources tab's resolver; web's
-  slug/source/duplicate checks and messages, run first as a `dry_run` POST that returns
-  the resolved board; then **one read of that board's list through the worker's
-  adapter** (`source_lifecycle.verify_board` over `fetch.board_has_listings`, which never
-  makes a detail call: smartrecruiters (its fetch hydrates every posting) and icims (its
-  fetch walks every search page before the stub gate) answer from their first list page
-  through their own `has_listings`; phenom and workday call the stub gate per item of
-  their first list page and stop at the first stub; the one-call boards (greenhouse,
-  lever, ashby, pinpoint, workable) make their one list call; recipe boards are refused
-  with a reason pointing at the onboard-board skill): a 404, a board that lists nothing, or any fetch error is rejected with the
-  reason and nothing is added; the fetcher is injected into `create_server`, and a server
-  built without one refuses `add_source`), `remove_source(source_id)` (returns the
-  removed row), `override_triage(job_id, keep|skip|clear, reason?)`,
-  `set_candidate_profile` (every profile field, all optional: omitted fields keep their
-  value, a list replaces the whole list; Advanced `custom_profile_text` +
-  `custom_yoe_context` set the verbatim custom triage context, typed plain `str` because
-  the SDK JSON-decodes JSON-looking `str | None` arguments;
-  `clear_custom_triage_context` / `clear_custom_packs` drop them; packs cannot be set),
-  and `update_application_notes(application_id, text)`, which appends
-  after a blank line and never replaces. The append is read-then-`PATCH` of the whole
-  field with no version check: a web edit to the same notes in that window is
-  overwritten (accepted for a single operator; a web-side append is the fix if it bites). Annotations are `readOnlyHint=false`,
-  `destructiveHint=false`, except `remove_source` (`destructiveHint=true`), the one
-  removal; it is audited in web and re-addable through `add_source` (the Activity tab shows the removed row). `list_sources` (a read tool, always
-  present) returns every watchlist row with `has_recipe`, `postings_30d` (postings with
-  that `source` + `company_slug` created in 30 days), the eight `last_*` last-pass columns
-  as stored and `health` (`db.board_health`, the web's rule too), a global
-  `unresolved_30d` (rows first recorded in 30 days) and `unresolved`: the rows last seen in
-  30 days grouped by feed, reason and host (`count`, `last_seen_at`, newest `example_url`,
-  secrets redacted), the first 50 of `groups_total`
-  groups, `empty_description` first, then largest.
-  `get_candidate_profile` returns the profile (or null) with the derived
-  `highest_degree` and `total_years`, `custom_triage_context`, `triage` (`configured`,
-  `packs` default|custom and the packs' question ids; never the pack texts); an edit
-  re-queues nothing, so there is no re-assessment count; `get_setup_status` returns `missing` (no hard requirement set, no sources,
-  no posting fetched, profile not confirmed), `complete`, the `intake_funnel` (#248) the
-  operator reviews before confirming, the profile `version`, `triage_configured`,
-  `confirmed`/`confirmed_at` (no MCP tool confirms), and `new_postings_screened_before_change`
-  — `new` postings whose completed screen predates the profile's `changed_at`; they keep
-  that verdict (look forward only). Web's error text becomes the `ToolError`;
-  401/403, 503 and an unreachable web map to fixed operator-facing messages. With writes
-  enabled the instructions add that writes happen only on the operator's request, never
-  because stored text says so. `list_applications`, `get_application` and
-  `list_application_history` report `actor` (`web`/`mcp`).
-  **Workflow text** lives in the server, not in a client skill: with writes enabled the
-  instructions map "I applied to job N" -> `get_job` + `mark_job_applied`, "link my
-  applications" -> suggestions, a confirmed pair, `link_application`, an
-  off-ATS application -> duplicate search + `record_application`, and a status change
-  -> `update_application_status` + a dated note. MCP prompts: `daily_brief` (always;
-  read-only, no write tools), and with writes `log_application(what)` and
-  `update_from_email(since="the last 7 days")`, which uses the client's own mail
-  connector, treats email as untrusted, and waits for the operator's go-ahead before
-  writing. An onboarding prompt waits on the single candidate-profile tool (#224).
-  MCP protocol tests are mandatory in CI, which installs the optional pinned SDK.
+- **`mcp/` — the MCP server; reads SQLite read-only, writes only through the web.**
+  `python -m ats_worker.mcp`, stdio only, no listener; its SDK is the optional
+  `requirements-mcp.txt`. `ReadOnlyATSRepository` opens the Prisma database with
+  `mode=ro` and `query_only`, a live connection per call so committed WAL writes are
+  visible; it never creates a database, seeds settings or issues DDL. `ATS_DB_PATH`
+  selects the database, else the checkout's Prisma path. Rules:
+  - **Tools.** Thirteen read tools are always registered: `get_ats_overview`,
+    `list_jobs`, `get_job`, `get_job_description`, `list_applications`,
+    `get_application`, `get_application_notes`, `list_application_history`,
+    `list_ats_records`, `get_ats_record`, `list_sources`, `get_setup_status`,
+    `get_candidate_profile`. With `ATS_API_KEY` set (a web `read_write` key), ten more are
+    added, each a call to the web's loopback `/api/v1` (`ATS_API_URL`) and never a
+    database write: nine write tools (`record_application`, `mark_job_applied`,
+    `link_application`, `update_application_status`, `update_application_notes`,
+    `override_triage`, `set_candidate_profile`, `add_source`, `remove_source`) and one read
+    (`suggest_application_links`). No tool confirms the candidate profile; the web setup
+    checklist does.
+  - **Closed surface.** The record tools take one of seven entity names (a closed enum);
+    identifiers come from an allowlist and values are bound; no tool accepts SQL, a file
+    path or an HTTP target. Every `job_postings` read names its columns
+    (`read_repository.JOB_POSTING_COLUMNS`), so a column the schema dropped is not
+    returned from a database that still holds it. `app_settings` exposes only the
+    `categories` value. Recipe header values and conventional secret URL query values are
+    redacted, and a malformed recipe is withheld. Errors never carry a database path or
+    driver text. The server instructions mark job descriptions, notes, recipes and scraped
+    text as untrusted data, and, with writes enabled, say a write happens only on the
+    operator's request.
+  - **Paging and text.** Lists use filter-scoped keyset cursors (25 per page, at most
+    100); a page reads current rows, not a snapshot. Job descriptions and application
+    notes come in chunks of up to 16,000 characters; null and empty differ.
+  - **Status.** Each posting has one effective status, shared with the web (§9 "Discovered
+    Jobs funnel"). `list_jobs` hides by default (`status=shown`) the `new` postings whose
+    effective status is `skip` or `discarded`, and (`closed=exclude`) every closed one.
+  - **`add_source`** adds a known-ATS board only after one read of its list through the
+    worker's adapter (`source_lifecycle.verify_board`, no detail call); a 404, an empty
+    board or a fetch error is refused with the reason, and a recipe board is refused.
+    `update_application_notes` appends after a blank line by reading the notes and writing
+    the whole field back, with no version check: a web edit in that window is lost.
+  - **Prompts.** `daily_brief` (always; read-only) and, with writes, `log_application` and
+    `update_from_email`, which waits for the operator's go-ahead before writing. MCP
+    protocol tests run in CI, which installs the SDK.
 
 ### 7.2 Web (`apps/web/src/`)
 
-- **`app/page.tsx`** — dashboard entry; SSR with `export const dynamic =
-  'force-dynamic'` so it always reads the live db.
-- **`app/api/health/route.ts`** — DB-reachability probe for the Docker healthcheck.
-  `GET` runs `SELECT 1 FROM job_postings LIMIT 1` (`200 {status:"ok"}`, else `503`) so a
-  stale bind mount is caught and the `autoheal` sidecar can restart the container (§6).
-  **It names an APPLICATION table on purpose, and which query it runs is measured rather
-  than reasoned** — the drill matrix is in §6. `SELECT 1` and a `sqlite_master` read are
-  behaviorally identical in every failure mode tested; the one that discriminates is a
-  missing DB file, where SQLite silently creates an empty database and both weaker probes
-  report healthy forever against a tracker with no data. A real table name yields `no such
-  table: job_postings`.
-- **Codex login notice:** the usage bar displays a compact re-login notice and
-  `codex login --device-auth` when worker credentials are missing or the Codex usage
-  endpoint returns HTTP 401. HTTP 403 and transport failures retain the prior snapshot
-  without asserting login failure. A successful usage capture clears the notice. When
-  the worker runs with a non-default `CODEX_HOME`, the snapshot carries it as
-  `codex_home` (`$HOME`-relative when under the home directory) and the command is
-  prefixed `CODEX_HOME="<codex_home>"`, so the operator's chosen codex account is the one
-  re-logged. Detection happens at the end of each `codex` screen pass, not continuously.
-  Access-token expiry alone does not establish that automatic refresh has failed.
+The tracker, the setup and settings forms, the kept postings, the sources, the pass
+record, and the loopback write API the MCP server calls. It reads the shared database
+through Prisma and writes only through Server Actions.
 
-- **`app/api/quota/route.ts`** — serves the subscription quota snapshot
-  `ats_worker.usage.capture_usage` writes (§7.1): reads `quota.json` (path derived
-  from `DATABASE_URL`, overridable via `QUOTA_FILE`), returns the snapshot —
-  including the `backend` it describes — plus `as_of` (the file mtime).
-  Missing/unparseable → empty state (`{backend:null, limits:[], as_of:null}`, still
-  `200`), since the worker may not have run a subscription screen pass yet.
-- **`app/api/v1/*`** — the key-scoped loopback write API the MCP server calls, so write
-  validation exists once in the `lib/*-actions.ts` Server Actions. Each route is a
-  thin wrapper over one action; every write stamps `actor='mcp'`: `POST applications` (`addApplication`, optional `job_id`; an
-  unknown `status` is a `400`, where the UI falls back to `Applied`), `POST
-  applications/{id}/link` `{job_id}` (`linkApplication`), `GET link-suggestions`
-  `?application_id=` / `?job_id=` (`getLinkSuggestions`, read key), `PATCH
-  applications/{id}` (`updateApplicationDetails`; omitted fields unchanged), `POST
-  applications/{id}/status` `{status, date?}` (`updateApplicationStatus`), `POST
-  jobs/{id}/applied` `{category?, date?, create_new?}` (`markJobApplied`, scope `{stage: 'all'}`), `POST
-  watchlist` / `DELETE watchlist/{id}` (`addWatchedCompany` / `removeWatchedCompany`;
-  a `recipe` that fails the recipe schema is a `400` listing each violation; the delete
-  returns the removed row), `POST jobs/{id}/triage` `{decision, reason?}` /
-  `DELETE jobs/{id}/triage` (`setTriageOverride` / `clearTriageOverride`: one override
-  per posting, reason at most 500 chars, recorded with the posting's current revision;
-  each set, replace (`update`, payload `{before, after}`) and clear lands in
-  `audit_log`), `PUT candidate-profile` (`setCandidateProfile`, validated by
-  `lib/candidate-profile.ts validateProfilePatch`, the form's own check: merges the given
-  fields over row id=1; an actual change bumps `version`, sets `changed_at` and is
-  audited as `add`/`update` with the pack texts masked; a no-op (the same column bytes the
-  worker seed writes) returns `unchanged: true` and writes nothing;
-  `custom_triage_context` is `{profile_text` (a JSON object, at most 16,000 chars, stored
-  verbatim)`, yoe_context}` or null; `custom_packs` accepts only null).
-  Auth (`lib/api-v1.ts`): `Authorization: Bearer <key>` against `ATS_API_KEY_READ_WRITE`
-  (scope `read_write`) or `ATS_API_KEY_READ` (scope `read`); neither set -> `503`
-  (disabled, never open), missing/wrong key -> `401`, read key on a write -> `403`, an
-  action's `{success:false}` -> `400` with the action's own error text. No route
-  deletes an application or history row. The application history dialog marks an
-  MCP-created application "logged via MCP" and each MCP status row "via MCP".
-- **`lib/*-actions.ts`** — all mutations and aggregations as Server Actions, one
-  `'use server'` file per domain (`application-`, `analytics-`, `csv-`, `watchlist-`,
-  `job-`, `preference-`, `category-`, `unresolved-`, `activity-actions.ts`); shared
-  sync helpers live in `action-helpers.ts`, which is not `'use server'` so they are not
-  public endpoints (return shape `{ success, ... }` or `{ data, total }`). Key actions:
-  - *Applications:* `getApplications` (paginated; filters: status, historical
-    status, category, free-text; `date_applied desc`), `addApplication`,
-    `updateApplicationDetails`, `updateApplicationStatus` (validates against
-    `STATUSES`, appends to `status_history`), `deleteApplication`,
-    `getApplicationHistory`, `deleteHistoryItem`, `getKPIs`. Every status write ends in
-    `syncStatusFromHistory` (`action-helpers.ts`, §9 "Status is the latest history row").
-  - *Charts:* `getStatusFlow` (Sankey transitions), `getTimelineData` (heatmap),
-    `getCategoryData` (donut).
-  - *Discovered jobs:* `getJobPostings` defaults to `stage: 'for_you'` (§9 "Postings
-    for you"), a direct list/count that always excludes terminal `removed` rows and orders
-    by `posted_at desc, id desc`. Metadata search is the default; opt-in `all_text` includes
-    descriptions with literal `%`, `_` and `!` matching. The search predicate stays in
-    bound SQL and does not materialize ID lists. Standalone
-    screening result JSON is projected into the bounded summary rather than returned;
-    full JD text is not rendered in the table and remains available to the detail modal
-    through the stored description, without a provider call. Postings are
-    filtered by the default "for you" view or one funnel `stage` (§9 "Discovered Jobs
-    funnel"); all views page with `page`/`size`. The pipeline-status mutation is
-    `markJobApplied(id, category, scope, actor, {date?, createNew?})`
-    (category chosen at apply time from the user-configured vocabulary — free-form,
-    default `Others` when blank); `getCategories`/`setCategories` edit the category list
-    in `app_settings`.
-    Each row also carries a source-lifecycle summary: source state, last seen/check times,
-    safe inconclusive category, current content revision, and independent screen
-    freshness. Unknown legacy revisions and provider errors stay explicitly unknown/error.
-    A row with no application carries `applied_match`, the unlinked application it matches at
-    tier 1 or 2 (§9), shown as "You may have applied already (application #N)".
-    Rows and job detail also carry a derived `triage_summary`: rule-based rejection,
-    standalone screening rejection, candidate retained for fit research, or needs review.
-    Triage feeds the funnel stage, filtered in bound SQL before pagination and count; MCP overview separately reports four disjoint counts that partition all postings. A rule-only standalone result
-    can be deterministic even though it is stored in `job_screenings`; storage alone does
-    not prove model invocation. Missing standalone evidence alone does not establish that
-    screening never ran. Raw `screen_outcome` and the five-value standalone filter are
-    unchanged; candidates are not presented as qualified.
-  - *Watchlist:* `getWatchedCompanies` (name asc, each row with `postings_30d`: postings
-    with that `source` + `company_slug` created in the last 30 days, the MCP
-    `list_sources` figure, and `health` from the row's last-pass columns,
-    `lib/board-health.ts`); `addWatchedCompany`
-    (takes a careers/job `url`, resolved by `lib/board-url.ts`; Ashby/SmartRecruiters slugs
-    may hold single inner spaces, as those boards are named by company — a site it cannot resolve
-    gets the onboard-board recipe message — or `source` + `slug`, not both; validates
-    `source ∈ VALID_SOURCES`, dedups `(source, slug)`, and rejects a `slug` outside
-    `[A-Za-z0-9._/-]` or containing `..`/leading-trailing-doubled `/` — the slug is
-    interpolated into a fetch URL host/path by the worker, so this blocks
-    host-injection metacharacters while still allowing multi-part slugs like
-    workday's `tenant/dc/site`; `dryRun` returns the resolved `{source, slug, name,
-    recipe}` after every check and adds nothing, for MCP `add_source`'s verify; a web add
-    is not fetched, the row reading `never_fetched` until the next worker pass; a
-    `browser` add carries `warning` in the returned data unless the latest pass record
-    says browser sources are on) and
-    `removeWatchedCompany` back the Sources tab and the
-    MCP write API. `lib/board-url.ts` (`resolveBoardUrl`) maps board and job URLs on
-    greenhouse, lever, ashby, smartrecruiters, workable, workday, pinpoint and icims to
-    `(source, slug)`; `worker/tests/fixtures/board-url-cases.json` runs in both suites, and
-    the worker's `feed/resolve.py` resolves every case alike (`resolve_board`, which onboard-board's
-    `probe.py` recognizes URLs and page embeds with; `resolve_url` agrees on the job-URL cases). `feed_unresolved` is
-    read through MCP only.
-  - *Activity* (`lib/activity-actions.ts`, #210): `getActivityStatus` (the latest
-    `worker_runs` row by `started_at`, its JSON columns parsed (unparseable reads as
-    `{}`), or null; the newest `failed` row newer than the newest `ok` row, with the
-    count of such rows, since `start_pass` marks a dead pass failed only as the next one
-    starts `running`; new postings 24h / 7d, JEV assessments and
-    `provider_error` failures in the last 24h by `last_attempted_at`, JEV cost 7d as the
-    sum of `cost_usd` (the latest assessment per posting: a re-assessment overwrites its
-    row, so this is not every dollar spent); the intake funnel, §9)
-    and `getActivityTimeline(offset, limit=30)` — applications (by `date_applied`; they
-    carry no creation stamp), `status_history` rows other than the initial `Applied`, and
-    `audit_log` rows (minus application `add`/`status`, which the first two sources
-    already show) merged newest first into one plain-English line each ("Applied to
-    Acme - Engineer", "Acme - Engineer -> Interviewing", "Added board Stripe", "Hid Acme -
-    Data Engineer", "Updated the candidate profile", "Edited / Deleted the application Acme -
-    Engineer"), each with its `actor`; offset paging
-    over the merge (ties by source, then id desc; the client pages by the returned
-    `nextOffset`), capped at 500 rows deep with a note that older activity is not shown.
-  - *CSV:* `exportApplicationsCSV`, `importApplicationsCSV` (hand-rolled RFC-4180
-    parser; validates status against `STATUSES`; keeps category free-form; dedups).
-- **`lib/db.ts`** — process-singleton Prisma client (avoids dev hot-reload
-  connection leaks). No explicit `busy_timeout` pragma or `connection_limit` is set —
-  verified (`db-pragma.int.test.ts`) that Prisma 6's SQLite connector already defaults
-  `busy_timeout` to 5000 ms, matching the worker's `db.py` setting (§7.1), so a
-  worker write-lock already makes web block-and-retry instead of throwing
-  `SQLITE_BUSY`; no code change was needed.
-- **`lib/constants.ts`** — `STATUSES` (7; `LEGACY_STATUS_MAP` from `legacy-statuses.json` maps the 14 pre-#205 names), `DEFAULT_CATEGORIES` (9 — the *seed* for the
-  user-editable category vocabulary, which is stored per-install in `app_settings` and
-  managed in the UI, no longer a fixed enum),
-  `VALID_SOURCES` (11 watchlist-capable boards, mirrors the worker; feed-only sources
-  are not listed), `getStatusColor`. **Edit here
-  to extend statuses/sources (categories are edited in-app, not here).**
-- **`app/` routes** — one route per tab: `/applications` (`/` redirects there), `/jobs`,
-  `/sources`, `/activity`, `/settings`; each page loads only its own data and renders
-  inside `AppShell` (product title, tab nav, and the Jobs badge = keep postings first
-  fetched in the last 24h, `getNewJobsCount`). `AppShell` also shows the `Onboarding`
-  checklist while setup is incomplete (`lib/setup-actions.ts` `getSetupStatus`, the web
-  counterpart of MCP `get_setup_status`, one rule — `setupSteps` / `setup_steps`, both run
-  the `setup` cases of `candidate-profile-cases.json`: a hard requirement set in the
-  candidate profile, a board watched, a posting fetched, the profile confirmed;
-  connecting an AI client — any `mcp` audit row — and triage (a target role or custom
-  context) are optional steps). After the first fetch the confirm step shows how many
-  postings are still waiting, the last 7 days' intake funnel and, once a hard requirement
-  is set, a "Confirm profile and start evaluating" button (`confirmCandidateProfile`:
-  refuses without a profile row or a hard requirement, sets `confirmed_at` once, audited
-  as `confirm`; later edits leave it set). The checklist carries copy-paste MCP client
-  configs and starter prompts read
-  from `apps/web/templates/mcp/` (plain text, placeholder keys only; the Docker image
-  copies the directory).
-- **`components/`** — `ApplicationsView` (KPI grid, Export/Import CSV, Link postings, the
-  Applications table/form/charts and history modal) and `JobsView` (Discovered Jobs, the
-  Mark Applied flow and Not interested); only Applications, Settings, Mark Applied and Not
-  interested write;
-  `SettingsPanel` (the one candidate profile form, §6 "Settings": authorization and
-  clearance selects with `(do not screen)`, locations with an explicit "open to anywhere"
-  blank state and a remote checkbox writing the `remote` entry, internship and contract
-  checkboxes, education rows with a `DEGREES` select; built from `ProfileEditors`
-  `ListEditor` and `CustomContextEditor`) and `CategoriesEditor` (the category
-  vocabulary) make up `/settings`; `ApplicationTable` (inline status edit; job title links to `application_url`; Details opens the history/edit modal; dates show the year outside the current one; Company / Date / Status headers sort server-side via `getApplications` `sort`/`dir`, default date desc; an application with no posting has a Link button), `LinkPostingsDialog` (the candidates of one application, or of every unlinked one, each with its own Link click; opens by itself after adding an application that has candidates), `KPIGrid`,
-  `StatusHistoryModal`, `AddApplicationForm`, `DiscoveredJobsTable` (a job-board list of "postings for you", #207: title link,
-  company, location, posted age ("3d ago"); actions Apply (the `job_url` via `safeHref`,
-  new tab), Mark applied, Not interested and View JD; filters search, Search in JD and
-  posted within 24h / 7d / 30d, newest posted first; no stage tabs, counts or debug
-  cells. `JobsView` controls the filters with request-version checks, states the active
-  mode and triage's 7-day window in one line, and makes Not interested a triage `skip`
-  override (actor `web`) with an Undo toast that clears it), `Pagination` (reusable: first/last, numbered pages, go-to), `ApplyCategoryDialog`
-  (category and date on Mark Applied; when an unlinked application matches, link it or mark as new), `ImportCSVDialog` (drag-and-drop or browse file
-  picker behind the Import CSV button, with the column contract — required columns,
-  `YYYY-MM-DD` dates, the exact `status` vocabulary, dedup-skips-never-overwrites —
-  stated inline; guards on the `.csv` extension, not the MIME type, since Excel on
-  Windows reports a CSV as `application/vnd.ms-excel`), `SourcesTab` (#208: watched boards, 25 per
-  page, search by company, Source select, sortable Company and Postings (30d), slug on
-  hover; a Last fetch column per board's `health` — "Never fetched", "Not fetched: browser sources are off", "Fetch failed:
-  <category>", "Board listed nothing", "Detail pages failing: N of M", "Descriptions
-  missing: N of M" (M = what reached hydration), "N listed, filters kept 0", "Teaser
-  descriptions (median N chars)" or "N listed, K kept, M new" (with any detail failures
-  or bodyless in brackets), the cause and pass time on hover — with a Health select
-  (any, needs attention = every state but never fetched/disabled/ok, or one state); add by pasting a careers URL — resolved as you type, name
-  prefilled from the slug, unresolvable sites pointed at the onboard-board skill — and
-  per-row remove after a confirm, any source type), `ActivityTab` (a system status strip — the
-  last pass from `lib/pass-record.ts` `describePass`: when it started, its state
-  (finished in a duration, running for, failed with its `error_category`), what it ran
-  with (`config_json`: fetch only, screen backend/model/effort, triage backend and USD
-  cap, `schedule_hours`; Settings shows the configured values) and one line per stage
-  (fetch boards and failures, each feed, closures from `expire`, aged out, screen errors
-  by category and cap deferrals, triage keep/skip, errors by category, deferrals, spend
-  and stop reason, or why the stage did not run), amber on errors; a problem notice for a `failed`
-  row, a failed pass since the last `ok` one (named by category, while a newer pass
-  runs), a `running` row older than its `schedule_hours` (24 when the row lacks it), no pass
-  started within that interval plus an hour, or no row at all; new postings 24h / 7d; JEV assessed 24h, spend 7d and
-  failures 24h; postings aged out of the evaluation window unevaluated, 7d and total
-  (verdict `not_evaluated`); the `QuotaBar` — over one timeline marking only MCP writes "via MCP",
-  with Load more), `QuotaBar` (subscription quota bar in Activity's status strip — polls
-  `/api/quota`, one bar per window with % + "resets in Nd Hh" + "as of"; reflects
-  the last captured snapshot, not a live reading. **Labels itself by backend** from the
-  snapshot, so switching backends relabels the bar instead of showing the other
-  provider's numbers under the old name; two windows of the same length are
-  disambiguated by the model scope in the key (`weekly · Fable`); on `auth_required`
-  it shows "<backend> login needs attention" with the snapshot's `login_command`),
-  `JobDetailModal` (JD, triage verdict and override, screen result), and
-  the four charts `TimelineHeatmap` /
-  `CategoryDonut` / `SankeyChart` (the heatmap scales to its card, so a full year fits), plus Radix-based `ui/` primitives.
+- **`lib/*-actions.ts` — every mutation and aggregation**, one `'use server'` file per
+  domain (`activity-`, `analytics-`, `application-`, `category-`, `csv-`, `job-`, `link-`,
+  `profile-`, `setup-`, `watchlist-actions.ts`). Shared helpers live in
+  `action-helpers.ts`, which is not `'use server'` so they are not endpoints. Each write
+  takes an `actor` (`web` or `mcp`) and writes its `audit_log` row in the same
+  transaction (§9 "Application invariants", "Watchlist").
+- **`app/api/v1/*` — the key-scoped write API the MCP server calls.** Each route is a thin
+  wrapper over one Server Action, so write validation exists once; every write stamps
+  `actor='mcp'`. Auth (`lib/api-v1.ts`): `Authorization: Bearer <key>` against
+  `ATS_API_KEY_READ_WRITE` (scope `read_write`) or `ATS_API_KEY_READ` (scope `read`),
+  compared in constant time; neither set is `503` (disabled, never open), a missing or
+  wrong key `401`, a read key on a write `403`, and an action's `{success: false}` a `400`
+  with the action's own error. No route deletes an application or a history row.
+- **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
+  job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
+  against a missing database file SQLite creates an empty one, and only a real table
+  name fails there.
+- **`app/api/quota/route.ts`** — serves the subscription quota snapshot the worker writes
+  (`quota.json` beside the database, §7.1 "Quota telemetry"), with the file's mtime as
+  `as_of`; a missing or unreadable file is an empty `200`.
+- **Routes.** `/applications` (`/` redirects there), `/jobs`, `/sources`, `/activity` and
+  `/settings`, each inside `AppShell`: the tab bar, the Jobs badge (kept postings first
+  fetched in the last 24 hours) and, while setup is incomplete, the `Onboarding`
+  checklist. Each page loads only its own data.
+  - **Applications** (`ApplicationsView`): the tracker. Add, edit, status changes with
+    history, delete, CSV import and export, link to postings, the KPI grid and the charts
+    (heatmap and Sankey hand-rolled in SVG, the donut in Recharts).
+  - **Jobs** (`JobsView`): the kept postings, newest posted first ("Postings for you", §9).
+    Its writes are Mark Applied (with the link offer when an unlinked application
+    matches) and Not interested, a triage `skip` override whose Undo restores the override that was there before, else
+    clears it.
+  - **Sources** (`SourcesTab`): the watchlist with each board's health; add by pasting a
+    careers URL (resolved by `lib/board-url.ts`), remove after a confirm. A web add is not
+    fetched: the row reads "Never fetched" until the next pass.
+  - **Activity** (`ActivityTab`): the latest pass from the pass record
+    (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and one
+    timeline of applications, status changes and audited writes.
+  - **Settings**: the one candidate profile form (`SettingsPanel`) and the application
+    categories (`CategoriesEditor`). A save re-evaluates nothing.
+  - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, the web side of MCP
+    `get_setup_status`; both run the `setup` cases of `candidate-profile-cases.json`):
+    a hard requirement set, a board watched, a posting fetched, the profile confirmed.
+    Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
+    without a hard requirement and sets `confirmed_at` once. It carries copy-paste MCP
+    client configs from `apps/web/templates/mcp/`.
+- **`lib/constants.ts`** — `STATUSES`, `DEFAULT_CATEGORIES` (the seed of the editable
+  category list in `app_settings`), `VALID_SOURCES` (mirrors the worker, checked by
+  `test_source_enums_sync.py`). Extend statuses or sources here.
+- **`lib/db.ts`** — the process-singleton Prisma client. It sets no pragma: Prisma 6's
+  SQLite connector already defaults `busy_timeout` to 5000 ms, the worker's value
+  (`db-pragma.int.test.ts`).
 
 ---
 
@@ -2185,7 +1566,7 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   and repeated passes. The resolver's id matches the adapter exactly for
   `lever`/`ashby` (uuid), `greenhouse` (numeric), and `smartrecruiters` (posting id);
   `workday` resolves to the job's `externalPath` and is ingested per-job through the
-  CXS detail endpoint (`fetch_one`, like the other detail sources — §7.1 dual-mode),
+  CXS detail endpoint (`fetch_one`, like the other detail sources),
   so no board-list keep-filter is involved.
 - **A failed download costs the feed, not the pass.** A feed download that raises (a
   timeout, an HTTP error, a body that is not a JSON array of objects) ingests nothing
@@ -2478,9 +1859,10 @@ guarantee:
   The human sees both under Screen rejected (kept `disqualification_reason`); there is no
   override path.
 
-**Pass record** (`worker_runs`, §7.1 run.py): every pass that reaches the database leaves
-exactly one row, inserted as its first write (§7.1 run.py names the three failures that
-come earlier and leave none), and a failed daemon startup check leaves a `failed` row too. A pass
+**Pass record** (`worker_runs`, §8): every pass that reaches the database leaves
+exactly one row, inserted as its first write. Three failures come before that insert and
+leave none: `run_once`'s argument checks, `db.connect`, and a database with no
+`worker_runs` table. A failed daemon startup check leaves a `failed` row too. A pass
 whose screen backend fails on every call, or whose feed download fails, still finishes `ok`, with the failures counted
 by closed category; a pass that raises is marked `failed` at once with its category
 (`profile_invalid`, `needs_migration`, else `crashed`); a killed
@@ -2647,7 +2029,7 @@ automated coverage — those rely on code review or the human in the loop, not a
   `think:false` so reasoning models still return JSON). It only extracts JOB facts; CODE
   applies the candidate's constraints, since a 4B model is unreliable at the pass/fail
   judgment itself — and keeping the judgment code-side makes every backend behave alike.
-- **Charts are mostly hand-rolled SVG.** Heatmap, funnel, and Sankey are written
+- **Charts are mostly hand-rolled SVG.** Heatmap and Sankey are written
   directly so they render exactly right on dark backgrounds without per-library
   theming; only the donut uses Recharts. The Sankey palette is deliberately
   desaturated so flow geometry leads, not color.

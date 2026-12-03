@@ -57,7 +57,6 @@ const PENDING = [
         'apps/worker/ats_worker/run.py', 'apps/worker/tests/test_mcp_repository.py',
         'apps/web/src/__tests__/inventory-contract.int.test.ts',
     ]],
-    ['score_detail', 'A08', ['docs/SPEC.md']], // the upgrade path A08 cuts from SPEC
 ]
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
