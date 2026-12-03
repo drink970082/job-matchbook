@@ -402,7 +402,7 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
     the same ones `run_fetch` applies and through the same `prefilter_postings`, so
     the rule cannot drift apart between the two paths. They run before the resolve,
     the earliest point that saves anything. The feed's own `prefilter_fn` gate is a
-    different thing and still runs first: it covers active/category/sponsorship,
+    different thing and still runs first: it covers active/category,
     which the board path has no equivalent for.
 
     `candidate` drives the same fetch-time requirements gate as `run_fetch`
