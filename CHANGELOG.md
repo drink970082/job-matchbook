@@ -34,6 +34,17 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Fixed
 
+- **An unattended pass survives its inputs (#323)**: a feed download that fails (a
+  timeout, an HTTP error, a body that is not a JSON array of objects) no longer fails the
+  whole pass: the feed ingests nothing, its tally records `download_failed` with a
+  category, the Activity strip shows it as a warning, and the rest of the pass runs. The
+  feed's per-board path now validates postings with the board path's validator, so a
+  bodyless posting is recorded as `empty_description` instead of stored. The pass record
+  is inserted before anything that can raise, so a malformed candidate profile or a
+  database that needs its upgrade leaves a `failed` row named `profile_invalid` or
+  `needs_migration` (any other raise is still `crashed`). The daemon's startup check
+  records its failure the same way before it exits, once while it keeps failing the
+  same way (a restart loop adds no row).
 - **Compose reads the host user from `HOST_UID`/`HOST_GID` (#310)**: bash's `UID` is
   read-only. Typed in bash, SPEC's `UID=$(id -u) GID=$(id -g) docker compose up` built the
   image for UID 1000 without a word beyond the shell's error; where `/bin/sh` is bash

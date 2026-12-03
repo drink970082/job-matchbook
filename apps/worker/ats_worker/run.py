@@ -158,8 +158,13 @@ def run_once(cfg, *, db_path, env,
     run_id = None
     try:
         now = _now()
-        # The pass record (#247). run_once runs under pass_lock, so start_pass may mark
-        # any row still `running` abandoned (a killed pass). A raise marks it crashed.
+        # The pass record (#247), inserted before anything that can raise, so a pass that
+        # fails early (a malformed profile, a database that needs its upgrade) still
+        # leaves a `failed` row with its category. run_once runs under pass_lock, so
+        # start_pass may mark any row still `running` abandoned (a killed pass). The
+        # config is recorded in full once the profile and the screen model are resolved.
+        run_id = db.start_pass(conn, now=now, fetch_only=fetch_only, jev_enabled=jev_enabled,
+                               config=_pass_config(cfg, None, screen=None, triage=None))
         provider = PROVIDERS[screen_backend]
         effective_model = screen_model_for(screen_backend, screen_model=screen_model,
                                            ollama_model=ollama_model)
@@ -170,19 +175,18 @@ def run_once(cfg, *, db_path, env,
         triage_cfg = None if not jev_enabled else {
             "backend": jev_backend, "limit": jev_limit,
             "max_usd": None if jev_backend == "extract" else str(jev_max_usd)}
-        # The candidate profile, read once up front (before the pass record, which
-        # records its scope): its search scope filters fetch, its hard requirements drive
-        # the deterministic pre-screen gate and the screen, and triage reads it below. No
-        # row or no requirement => no gate, no SCREEN call. A malformed row raises here.
+        # The candidate profile, read once up front: its search scope filters fetch, its
+        # hard requirements drive the deterministic pre-screen gate and the screen, and
+        # triage reads it below. No row or no requirement => no gate, no SCREEN call. A
+        # malformed row raises here and fails the pass as `profile_invalid`.
         if db.needs_evaluate_once_migration(conn):
-            raise RuntimeError(_LEGACY_DISCARDS)
+            raise LegacyDatabase(_LEGACY_DISCARDS)
         prof = _profile_for_pass(conn, cfg, now=now)
         candidate = prof.screen_candidate() if prof else None
         scope = prof or profile.CandidateProfile()
         version = prof.version if prof else None
-        run_id = db.start_pass(conn, now=now, fetch_only=fetch_only, jev_enabled=jev_enabled,
-                               config=_pass_config(cfg, scope, screen=screen_cfg,
-                                                   triage=triage_cfg))
+        db.update_pass_config(conn, run_id, _pass_config(cfg, scope, screen=screen_cfg,
+                                                         triage=triage_cfg))
         counts: dict = {}
 
         def record(stage: str, tally) -> None:
@@ -330,10 +334,10 @@ def run_once(cfg, *, db_path, env,
             print("[triage] passing the requirements is the final keep this pass")
             record("triage", {"skipped": _triage_skip_reason(prof)})
         db.finish_pass(conn, run_id, now=_now(), counts=counts)
-    except BaseException:
+    except BaseException as exc:
         if run_id is not None:
             try:
-                db.fail_pass(conn, run_id, now=_now())
+                db.fail_pass(conn, run_id, now=_now(), category=_pass_failure_category(exc))
             except Exception:  # noqa: BLE001 - the original error matters more
                 pass  # the row stays `running`; the next pass marks it abandoned
         raise
@@ -342,6 +346,21 @@ def run_once(cfg, *, db_path, env,
 
 
 GATE_SKIPPED = "profile not confirmed"
+
+
+class LegacyDatabase(RuntimeError):
+    """The database predates evaluate-once (#225) and needs its one-time upgrade."""
+
+
+def _pass_failure_category(exc: BaseException) -> str:
+    """The pass record's category for a pass that raised (db.PASS_FAILURE_CATEGORIES):
+    the two failures the operator fixes without a traceback are named; any other raise
+    is `crashed`."""
+    if isinstance(exc, profile.ProfileError):
+        return "profile_invalid"
+    if isinstance(exc, LegacyDatabase):
+        return "needs_migration"
+    return "crashed"
 
 # The one upgrade path for a database from before evaluate-once (#225). The migration
 # left with the score_detail column it reads, so it runs from the last checkout that has
@@ -453,15 +472,39 @@ def _profile_for_pass(conn, cfg, *, now: str):
     return stored
 
 
+def _record_startup_failure(conn, args, cfg, exc: BaseException) -> None:
+    """The daemon's startup check failed: write a pass record and fail it with the
+    category, under the pass lock (so start_pass may abandon a killed pass's row, as a
+    pass does). Best effort: a held lock means a live pass, which records its own.
+
+    A restart loop (systemd `Restart=always`) repeats the same failure every few
+    seconds, so it is recorded once: nothing is written while the newest row is
+    already `failed` with this category. A different category, or a pass in between,
+    records again."""
+    category = _pass_failure_category(exc)
+    try:
+        with pass_lock(db_path=args.db):
+            if db.latest_pass_failure(conn) == category:
+                print(f"[startup] failed again ({category}); already in the pass record",
+                      flush=True)
+                return
+            run_id = db.start_pass(conn, now=_now(), fetch_only=args.fetch_only,
+                                   jev_enabled=args.jev,
+                                   config=_pass_config(cfg, None, screen=None, triage=None))
+            db.fail_pass(conn, run_id, now=_now(), category=category)
+    except Exception as rec:  # noqa: BLE001 - the startup error is the one to raise
+        print(f"[startup] the failure was not recorded in the pass record: {rec}", flush=True)
+
+
 def _pass_config(cfg, scope, *, screen: dict | None, triage: dict | None) -> dict:
     """The effective runtime config a pass records (worker_runs.config_json). Built
     from an explicit allowlist of non-secret values: no env value ever lands here.
     `scope` is the candidate profile the pass runs under (max_age_days is its value,
-    not config.yaml's seed)."""
+    not config.yaml's seed), or None before the profile is read."""
     return {"screen": screen, "triage": triage,
             "feeds": [f.name for f in cfg.feeds if f.enabled],
             "browser_sources": bool(cfg.enable_browser_sources),
-            "max_age_days": scope.max_age_days,
+            "max_age_days": scope.max_age_days if scope is not None else None,
             # The pass interval: the web judges an overlong `running` row against it.
             "schedule_hours": cfg.schedule_hours}
 
@@ -899,9 +942,17 @@ def main(argv=None) -> None:
                              "(a database from before evaluate-once, #225), first "
                              f"{_EVALUATE_ONCE_UPGRADE}. Otherwise run `make db-push`, "
                              "then restart.")
-        if db.needs_evaluate_once_migration(conn):
-            raise SystemExit(f"{args.db}: {_LEGACY_DISCARDS}, then restart.")
-        _profile_for_pass(conn, cfg, now=_now())
+        try:
+            if db.needs_evaluate_once_migration(conn):
+                raise LegacyDatabase(_LEGACY_DISCARDS)
+            _profile_for_pass(conn, cfg, now=_now())
+        except Exception as exc:
+            # An unattended daemon that dies here would otherwise leave only "no pass
+            # started": record it as a failed pass with its category first.
+            _record_startup_failure(conn, args, cfg, exc)
+            if isinstance(exc, LegacyDatabase):
+                raise SystemExit(f"{args.db}: {_LEGACY_DISCARDS}, then restart.") from None
+            raise
     finally:
         conn.close()
 

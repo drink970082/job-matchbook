@@ -687,6 +687,22 @@ def start_pass(conn: sqlite3.Connection, *, now: str, fetch_only: bool,
     return int(cur.lastrowid)
 
 
+def latest_pass_failure(conn: sqlite3.Connection) -> str | None:
+    """The error category of the newest pass row when that row is `failed`, else None
+    (no row, or the newest one is `running` or `ok`)."""
+    row = conn.execute("SELECT status, error_category FROM worker_runs "
+                       "ORDER BY id DESC LIMIT 1").fetchone()
+    return row[1] if row and row[0] == "failed" else None
+
+
+def update_pass_config(conn: sqlite3.Connection, run_id: int, config: dict) -> None:
+    """Replace the recorded config once the pass has resolved it (the profile's scope,
+    the screen model): the row is inserted before anything that can raise, so it starts
+    with what is known without reading the database."""
+    conn.execute("UPDATE worker_runs SET config_json=? WHERE id=?", (_json(config), run_id))
+    conn.commit()
+
+
 def update_pass_counts(conn: sqlite3.Connection, run_id: int, counts: dict) -> None:
     """Store the stage tallies so far, so a pass that dies keeps what it finished."""
     conn.execute("UPDATE worker_runs SET counts_json=? WHERE id=?", (_json(counts), run_id))
@@ -699,12 +715,20 @@ def finish_pass(conn: sqlite3.Connection, run_id: int, *, now: str, counts: dict
     conn.commit()
 
 
-def fail_pass(conn: sqlite3.Connection, run_id: int, *, now: str) -> None:
-    """Mark a pass that raised `failed`/`crashed`. The stage's uncommitted writes are
-    rolled back first; the tallies already stored stay."""
+PASS_FAILURE_CATEGORIES = frozenset({"abandoned", "crashed", "profile_invalid",
+                                     "needs_migration"})
+
+
+def fail_pass(conn: sqlite3.Connection, run_id: int, *, now: str,
+              category: str = "crashed") -> None:
+    """Mark a pass that raised `failed` with its category (`crashed` unless the caller
+    names a closed one). The stage's uncommitted writes are rolled back first; the
+    tallies already stored stay."""
+    if category not in PASS_FAILURE_CATEGORIES:
+        category = "crashed"
     conn.rollback()
-    conn.execute("UPDATE worker_runs SET status='failed', error_category='crashed', "
-                 "finished_at=? WHERE id=? AND status='running'", (now, run_id))
+    conn.execute("UPDATE worker_runs SET status='failed', error_category=?, "
+                 "finished_at=? WHERE id=? AND status='running'", (category, now, run_id))
     conn.commit()
 
 
