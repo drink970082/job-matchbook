@@ -472,6 +472,20 @@ def _profile_for_pass(conn, cfg, *, now: str):
     return stored
 
 
+def _record_startup_failure(conn, args, cfg, exc: BaseException) -> None:
+    """The daemon's startup check failed: write a pass record and fail it with the
+    category, under the pass lock (so start_pass may abandon a killed pass's row, as a
+    pass does). Best effort: a held lock means a live pass, which records its own."""
+    try:
+        with pass_lock(db_path=args.db):
+            run_id = db.start_pass(conn, now=_now(), fetch_only=args.fetch_only,
+                                   jev_enabled=args.jev,
+                                   config=_pass_config(cfg, None, screen=None, triage=None))
+            db.fail_pass(conn, run_id, now=_now(), category=_pass_failure_category(exc))
+    except Exception as rec:  # noqa: BLE001 - the startup error is the one to raise
+        print(f"[startup] the failure was not recorded in the pass record: {rec}", flush=True)
+
+
 def _pass_config(cfg, scope, *, screen: dict | None, triage: dict | None) -> dict:
     """The effective runtime config a pass records (worker_runs.config_json). Built
     from an explicit allowlist of non-secret values: no env value ever lands here.
@@ -918,9 +932,17 @@ def main(argv=None) -> None:
                              "(a database from before evaluate-once, #225), first "
                              f"{_EVALUATE_ONCE_UPGRADE}. Otherwise run `make db-push`, "
                              "then restart.")
-        if db.needs_evaluate_once_migration(conn):
-            raise SystemExit(f"{args.db}: {_LEGACY_DISCARDS}, then restart.")
-        _profile_for_pass(conn, cfg, now=_now())
+        try:
+            if db.needs_evaluate_once_migration(conn):
+                raise LegacyDatabase(_LEGACY_DISCARDS)
+            _profile_for_pass(conn, cfg, now=_now())
+        except Exception as exc:
+            # An unattended daemon that dies here would otherwise leave only "no pass
+            # started": record it as a failed pass with its category first.
+            _record_startup_failure(conn, args, cfg, exc)
+            if isinstance(exc, LegacyDatabase):
+                raise SystemExit(f"{args.db}: {_LEGACY_DISCARDS}, then restart.") from None
+            raise
     finally:
         conn.close()
 

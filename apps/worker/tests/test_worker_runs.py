@@ -204,6 +204,50 @@ def test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration(
     assert (row["status"], row["error_category"]) == ("failed", "needs_migration")
 
 
+def _start_daemon(monkeypatch, dbfile, tmp_path):
+    cfg = cfgmod.load_config(CFG)
+    monkeypatch.setattr(run.config_mod, "load_config", lambda path: cfg)
+    monkeypatch.setattr(run, "_run_scheduler",
+                        lambda *_a, **_k: pytest.fail("the daemon must not schedule"))
+    run.main(["--db", dbfile, "--env", str(tmp_path / "none.env")])
+
+
+def test_a_daemon_that_cannot_read_its_profile_at_startup_leaves_a_failed_row(
+        monkeypatch, tmp_path):
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    conn = db.connect(dbfile)
+    killed = db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False, config={})
+    conn.close()
+    _store_profile(dbfile, title_include="[1]")
+    with pytest.raises(run.profile.ProfileError):
+        _start_daemon(monkeypatch, dbfile, tmp_path)
+    old, new = _runs(dbfile)
+    assert old["id"] == killed and old["error_category"] == "abandoned"
+    assert (new["status"], new["error_category"]) == ("failed", "profile_invalid")
+    assert new["finished_at"] is not None
+
+
+def test_a_daemon_on_a_database_that_needs_its_upgrade_leaves_a_failed_row(
+        monkeypatch, tmp_path):
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
+    with pytest.raises(SystemExit, match="predates evaluate-once"):
+        _start_daemon(monkeypatch, dbfile, tmp_path)
+    [row] = _runs(dbfile)
+    assert (row["status"], row["error_category"]) == ("failed", "needs_migration")
+
+
+def test_a_daemon_startup_failure_is_not_recorded_while_a_pass_holds_the_lock(
+        monkeypatch, tmp_path):
+    # The live pass owns the record; the daemon still exits with its own error.
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    _store_profile(dbfile, title_include="[1]")
+    with run.pass_lock(db_path=dbfile):
+        with pytest.raises(run.profile.ProfileError):
+            _start_daemon(monkeypatch, dbfile, tmp_path)
+    assert _runs(dbfile) == []
+
+
 def test_an_unknown_failure_category_is_stored_as_crashed(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     run_id = db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False, config={})

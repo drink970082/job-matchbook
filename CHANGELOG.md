@@ -42,7 +42,8 @@ this release's push drops `score_detail`, which step 4 reads.
   bodyless posting is recorded as `empty_description` instead of stored. The pass record
   is inserted before anything that can raise, so a malformed candidate profile or a
   database that needs its upgrade leaves a `failed` row named `profile_invalid` or
-  `needs_migration` (any other raise is still `crashed`).
+  `needs_migration` (any other raise is still `crashed`). The daemon's startup check
+  records its failure the same way before it exits.
 - **Mark Applied dialog (#241 review)**: a reply from an earlier opening no longer re-enables
   the next job's buttons while that job's own call is in flight.
 - **A feed no longer overwrites a watchlist unresolved row (#229)**: when the watchlist and a
