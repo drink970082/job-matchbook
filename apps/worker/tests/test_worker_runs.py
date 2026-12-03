@@ -163,6 +163,176 @@ def test_start_pass_abandons_only_running_rows(tmp_path):
                     third: ("running", None)}
 
 
+# --- an early raise leaves a record (#323) -----------------------------------
+
+def _store_profile(dbfile, **columns):
+    conn = db.connect(dbfile)
+    cols = {"id": 1, "actor": "web", "updated_at": "2026-11-20T00:00:00Z", **columns}
+    conn.execute(f"INSERT INTO candidate_profile ({','.join(cols)}) "
+                 f"VALUES ({','.join('?' * len(cols))})", tuple(cols.values()))
+    conn.commit()
+    conn.close()
+
+
+def test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons(
+        monkeypatch, tmp_path, offline):
+    # The profile is read before anything is fetched. The row is inserted before it, so a
+    # broken profile is a `failed` row with its category, not a pass that left no trace;
+    # start_pass still marks a killed pass's `running` row abandoned on the way.
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    conn = db.connect(dbfile)
+    killed = db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False, config={})
+    conn.close()
+    _store_profile(dbfile, title_include="[1]")
+    with pytest.raises(run.profile.ProfileError, match="title_include"):
+        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={})
+    old, new = _runs(dbfile)
+    assert old["id"] == killed and (old["status"], old["error_category"]) == (
+        "failed", "abandoned")
+    assert (new["status"], new["error_category"]) == ("failed", "profile_invalid")
+    assert new["finished_at"] is not None and new["counts"] == {}
+    assert new["config"]["screen"] is None and new["config"]["max_age_days"] is None
+
+
+def test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration(
+        monkeypatch, tmp_path, offline):
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
+    with pytest.raises(run.LegacyDatabase):
+        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={})
+    [row] = _runs(dbfile)
+    assert (row["status"], row["error_category"]) == ("failed", "needs_migration")
+
+
+def _start_daemon(monkeypatch, dbfile, tmp_path):
+    cfg = cfgmod.load_config(CFG)
+    monkeypatch.setattr(run.config_mod, "load_config", lambda path: cfg)
+    monkeypatch.setattr(run, "_run_scheduler",
+                        lambda *_a, **_k: pytest.fail("the daemon must not schedule"))
+    run.main(["--db", dbfile, "--env", str(tmp_path / "none.env")])
+
+
+def test_a_daemon_that_cannot_read_its_profile_at_startup_leaves_a_failed_row(
+        monkeypatch, tmp_path):
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    conn = db.connect(dbfile)
+    killed = db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False, config={})
+    conn.close()
+    _store_profile(dbfile, title_include="[1]")
+    with pytest.raises(run.profile.ProfileError):
+        _start_daemon(monkeypatch, dbfile, tmp_path)
+    old, new = _runs(dbfile)
+    assert old["id"] == killed and old["error_category"] == "abandoned"
+    assert (new["status"], new["error_category"]) == ("failed", "profile_invalid")
+    assert new["finished_at"] is not None
+
+
+def test_a_daemon_on_a_database_that_needs_its_upgrade_leaves_a_failed_row(
+        monkeypatch, tmp_path):
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
+    with pytest.raises(SystemExit, match="predates evaluate-once"):
+        _start_daemon(monkeypatch, dbfile, tmp_path)
+    [row] = _runs(dbfile)
+    assert (row["status"], row["error_category"]) == ("failed", "needs_migration")
+
+
+def test_a_daemon_restart_loop_records_its_startup_failure_once(monkeypatch, tmp_path):
+    # systemd Restart=always repeats the same failure every 30 s: one row, not thousands.
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    _store_profile(dbfile, title_include="[1]")
+    for _ in range(3):
+        with pytest.raises(run.profile.ProfileError):
+            _start_daemon(monkeypatch, dbfile, tmp_path)
+    assert [(r["status"], r["error_category"]) for r in _runs(dbfile)] == [
+        ("failed", "profile_invalid")]
+
+
+def test_a_different_startup_failure_or_a_pass_in_between_records_again(
+        monkeypatch, tmp_path):
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    _store_profile(dbfile, title_include="[1]")
+    with pytest.raises(run.profile.ProfileError):
+        _start_daemon(monkeypatch, dbfile, tmp_path)
+    with monkeypatch.context() as m:
+        m.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
+        with pytest.raises(SystemExit):
+            _start_daemon(m, dbfile, tmp_path)
+    conn = db.connect(dbfile)
+    db.finish_pass(conn, db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False,
+                                       config={}), now=NOW, counts={})
+    conn.close()
+    with pytest.raises(run.profile.ProfileError):
+        _start_daemon(monkeypatch, dbfile, tmp_path)
+    assert [(r["status"], r["error_category"]) for r in _runs(dbfile)] == [
+        ("failed", "profile_invalid"), ("failed", "needs_migration"), ("ok", None),
+        ("failed", "profile_invalid")]
+
+
+def test_a_daemon_startup_failure_is_not_recorded_while_a_pass_holds_the_lock(
+        monkeypatch, tmp_path):
+    # The live pass owns the record; the daemon still exits with its own error.
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    _store_profile(dbfile, title_include="[1]")
+    with run.pass_lock(db_path=dbfile):
+        with pytest.raises(run.profile.ProfileError):
+            _start_daemon(monkeypatch, dbfile, tmp_path)
+    assert _runs(dbfile) == []
+
+
+def test_an_unknown_failure_category_is_stored_as_crashed(tmp_path):
+    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
+    run_id = db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False, config={})
+    db.fail_pass(conn, run_id, now=NOW, category="something else")
+    assert conn.execute("SELECT error_category FROM worker_runs").fetchone()[0] == "crashed"
+
+
+def test_the_pass_record_is_written_under_the_pass_lock(monkeypatch, tmp_path, offline):
+    # Moving the insert earlier keeps it inside the lock main() holds for the whole
+    # pass: a second pass started while the row is written is refused.
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    real_start = db.start_pass
+    seen: list = []
+
+    def start_pass(conn, **kw):
+        with pytest.raises(run.PassInProgress):
+            with run.pass_lock(db_path=dbfile):
+                pass
+        seen.append(True)
+        return real_start(conn, **kw)
+
+    monkeypatch.setattr(run.db, "start_pass", start_pass)
+    cfg = cfgmod.load_config(CFG)
+    monkeypatch.setattr(run.config_mod, "load_config", lambda path: cfg)
+    run.main(["--once", "--fetch-only", "--db", dbfile, "--env", str(tmp_path / "none.env")])
+    assert seen == [True]
+    [row] = _runs(dbfile)
+    assert row["status"] == "ok"
+
+
+# --- the feed download is wrapped (#323) -------------------------------------
+
+def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
+        monkeypatch, tmp_path, offline):
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    monkeypatch.setattr(run, "make_screener", _dead_backend)
+
+    class ReadTimeout(Exception):
+        pass
+
+    def dead_feed(**_):
+        raise ReadTimeout("raw.githubusercontent.com timed out")
+
+    monkeypatch.setattr(run.simplify, "fetch", dead_feed)
+    cfg = cfgmod.load_config(CFG + "feeds:\n  simplify:\n    enabled: true\n")
+    run.run_once(cfg, db_path=dbfile, env={})
+    [row] = _runs(dbfile)
+    assert (row["status"], row["error_category"]) == ("ok", None)
+    assert row["counts"]["feed"]["simplify"]["download_failed"] == "timeout"
+    assert row["counts"]["fetch"]["inserted"] == 2          # the boards ran
+    assert {"expire", "verdict", "screen"} <= set(row["counts"])  # and the rest of the pass
+
+
 def test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass(
         monkeypatch, tmp_path, offline):
     # Two passes never overlap (F66): the lock is taken in main() only, and start_pass
@@ -399,6 +569,36 @@ def test_run_feed_counts_listings_drops_resolution_and_inserts(tmp_path):
                "already_stored", "not_on_board", "resolved")
     assert counts["listings"] == sum(counts[k] for k in buckets) + \
         sum(counts["unresolved_by_reason"].values())
+
+
+def test_a_bodyless_feed_posting_is_rejected_like_a_board_one(tmp_path):
+    # One validator on every insert path (#323): the feed's per-board fetch used to keep
+    # every surfaced id it found, body or not, and store it to be screened blind.
+    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
+    blank = {**make_posting("1", description="  "),
+             "job_url": "https://boards.greenhouse.io/acme/jobs/1"}
+    fetch_fn = lambda *_a, **_k: [dict(blank), make_posting("2")]  # noqa: E731
+
+    board: dict = {}
+    pipeline.run_fetch(conn, [{"source": "greenhouse", "slug": "acme", "name": "Acme"}],
+                       [], now=NOW, fetch_fn=fetch_fn, counts=board)
+    conn.execute("DELETE FROM job_postings")
+    conn.execute("DELETE FROM feed_unresolved")
+    feed: dict = {}
+    gh = "https://boards.greenhouse.io/acme/jobs/"
+    pipeline.run_feed(
+        conn, now=NOW, keep_categories=[], prefilter_fn=lambda xs, _c: xs,
+        feed_fn=lambda: [{"url": gh + "1", "title": "Engineer", "company_name": "Acme"},
+                         {"url": gh + "2", "title": "Engineer", "company_name": "Acme"}],
+        resolve_fn=lambda url: ("greenhouse", "acme", url.rsplit("/", 1)[1]),
+        fetch_fn=fetch_fn, counts=feed)
+
+    assert (board["bodyless"], board["inserted"]) == (1, 1)
+    assert (feed["unresolved_by_reason"], feed["resolved"], feed["inserted"]) == (
+        {"empty_description": 1}, 1, 1)
+    assert [r[0] for r in conn.execute("SELECT external_id FROM job_postings")] == ["2"]
+    assert [tuple(r) for r in conn.execute("SELECT url, reason FROM feed_unresolved")] == [
+        (gh + "1", "empty_description")]
 
 
 def test_run_expire_counts_checked_and_closed(tmp_path):

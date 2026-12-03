@@ -243,9 +243,9 @@ def _count_failed_checks(by_reason: dict, verdict: dict) -> None:
 
 # A scraped posting is only usable if it carries an id, a title, AND a body. An
 # empty description means the scrape silently lost the JD (a moved selector) —
-# the #1 way a detail/scraping adapter breaks without raising. Applied on BOTH
-# insert paths: the feed's detail fetch (records the id as failed) and run_fetch's
-# board path (logs and drops).
+# the #1 way a detail/scraping adapter breaks without raising. Applied on EVERY
+# insert path: the feed's detail fetch and its per-board fetch (each records the id as
+# failed) and run_fetch's board path (logs, drops and records the URL).
 _REQUIRED_FIELDS = ("external_id", "job_title", "description")
 
 
@@ -355,7 +355,12 @@ def _fetch_group(source, slug, name, missing, *, detail_fetch_fn, fetch_fn,
     postings = _safe_call(fetch_fn, source, slug, name)
     if postings is None:
         return [], [(m, "list_fetch_failed") for m in missing]
-    return [p for p in postings if p.get("external_id") in missing], []
+    surfaced = [p for p in postings if p.get("external_id") in missing]
+    # The same validator as run_fetch's board path and the detail path: a surfaced
+    # posting the board returned without a body is not stored, and is recorded.
+    return ([p for p in surfaced if _valid_posting(p)],
+            [(p["external_id"], "empty_description") for p in surfaced
+             if not _valid_posting(p)])
 
 
 def _feed_posting_view(listing: dict) -> dict:
@@ -396,7 +401,10 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
     board's (source, external_id), so they dedup against the watchlist and across
     feeds. Listings we can't resolve are recorded (feed_unresolved) as a
     next-step backlog, never silently dropped. Mirrors run_fetch's resilience:
-    one bad board never aborts the batch.
+    one bad board never aborts the batch. A feed download that raises ingests nothing
+    and records its category (`observation_error_category`, the closed set a failed
+    board records) as `download_failed`
+    in `counts`; the pass goes on.
 
     `title_filter`/`title_exclude`/`max_age_days` are the operator's coarse filters,
     the same ones `run_fetch` applies and through the same `prefilter_postings`, so
@@ -457,7 +465,14 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
             company_name=listing.get("company_name") or "",
             job_title=listing.get("title") or "", host=host, reason=reason, now=now)
 
-    listings = list(feed_fn())
+    try:
+        listings = list(feed_fn())
+    except Exception as exc:  # noqa: BLE001 — a dead feed must not cost the pass
+        # Recorded on the pass record under the closed board categories; the next pass
+        # downloads it again. The rest of the pass (boards, expiry, screen) goes on.
+        tally["download_failed"] = observation_error_category(exc)
+        print(f"[feed] {feed_name}: download failed ({tally['download_failed']}): {exc}")
+        return 0
     gated = list(prefilter_fn(listings, keep_categories))
     tally["listings"] = len(listings)
     tally["prefilter_dropped"] = len(listings) - len(gated)

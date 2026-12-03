@@ -36,6 +36,8 @@ const SLACK_MS = HOUR
 
 const FAILURE_HINT: Record<string, string> = {
     abandoned: 'it died before finishing and the next pass marked it',
+    profile_invalid: 'the stored candidate profile could not be read; the worker log names the field',
+    needs_migration: 'the database predates evaluate-once; the worker log gives the upgrade steps',
 }
 
 // The worker writes both JSON columns (`config_json`, `counts_json`); a value it could not have written reads as empty.
@@ -108,8 +110,11 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
             text: `Fetch: ${n(c.fetch.boards_attempted)} boards, ${n(c.fetch.boards_failed)} failed; ${n(c.fetch.inserted)} new postings` })
     }
     for (const [name, f] of Object.entries<Record<string, any>>(c.feed ?? {})) {
-        lines.push({ stage: 'feed', warn: false,
-            text: `Feed ${name}: ${n(f.listings)} listings, ${n(f.resolved)} resolved; ${n(f.inserted)} new postings` })
+        // A failed download ingests nothing and the pass goes on (the worker's run_feed).
+        lines.push(f.download_failed
+            ? { stage: 'feed', warn: true, text: `Feed ${name}: download failed (${f.download_failed})` }
+            : { stage: 'feed', warn: false,
+                text: `Feed ${name}: ${n(f.listings)} listings, ${n(f.resolved)} resolved; ${n(f.inserted)} new postings` })
     }
     if (c.expire) {
         lines.push({ stage: 'expire', warn: false,

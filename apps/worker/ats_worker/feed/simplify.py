@@ -22,9 +22,13 @@ DEFAULT_URL = (
 def fetch(url: str = DEFAULT_URL, session: requests.Session | None = None,
           timeout: int = 30) -> list[dict]:
     """Return the raw feed listings (a JSON array). Prefilter/resolve read the
-    individual fields downstream, so no per-listing transformation here."""
+    individual fields downstream, so no per-listing transformation here. A body that
+    is not a JSON array of objects raises ValueError: an empty feed would hide the
+    break, and a non-object listing would raise later, inside the prefilter."""
     http = session or requests
     resp = http.get(url, timeout=timeout)
     resp.raise_for_status()
     data = resp.json()
-    return data if isinstance(data, list) else []
+    if not isinstance(data, list) or not all(isinstance(x, dict) for x in data):
+        raise ValueError("the feed is not a JSON array of objects")
+    return data
