@@ -28,7 +28,7 @@ def _truncate(text: str, max_chars: int, label: str = "description") -> str:
     """Cap a blob so it can't blow the context window.
 
     Ollama silently drops tokens past num_ctx; a visible marker is better than a
-    half-read JD (or résumé) scored as if complete. `label` names what was cut so a
+    half-read JD (or résumé) judged as if complete. `label` names what was cut so a
     truncated résumé and a truncated JD are distinguishable in the prompt.
     """
     if max_chars > 0 and len(text) > max_chars:

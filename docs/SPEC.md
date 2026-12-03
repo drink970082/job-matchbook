@@ -29,7 +29,7 @@ human analyze and apply downstream. **Hard-requirements screening is supported o
 assistance; the fit scorer is removed.** The opt-in JEV keep/skip
 filter (`--jev`, §7.1) runs after the screen and narrows a reported approximately
 200-posting daily load; MCP `list_jobs` hides its current `skip` verdicts by default.
-Ranking within `keep` is not a product goal. Epic #152 makes MCP the main channel: the
+Ordering the kept postings is not a product goal. Epic #152 makes MCP the main channel: the
 key-scoped loopback write API (`/api/v1`, §7.2), the MCP write tools over it, the MCP workflow prompts (#159)
 and a web dashboard read-only except Applications, Settings (#158), the Discovered
 Jobs "Not interested" override (#207) and Sources add/remove (#208) are shipped. #94
@@ -137,7 +137,7 @@ Two pains, addressed by the two services:
 - **Cheap optional assistance; eliminate, don't recommend.** The worker supports
   multiple screen providers; no GPU is required for discovery or subscription-backed
   screening. Luna/medium is currently selected for the standalone screen. Personal-fit
-  ranking and delivery
+  ordering and delivery
   are not prerequisites for reading source evidence. See PRINCIPLES 4 and ROADMAP.
 
 ---
@@ -957,7 +957,7 @@ worker modules are pure and dependency-injected; real services are wired only in
   setup. Measured basis (2026-11, model-proxy, not human truth):
   preference skips 57-69% of screened candidates per day with 0 of 7 real applications
   skipped; the experience question agreed with a blind review on 50 of 52; together they
-  leave about a quarter of screened candidates. Ranking within `keep` was measured and
+  leave about a quarter of screened candidates. Ordering within `keep` was measured and
   rejected (it tied publication-time order).
 
   **`--jev-backend` / `JEV_BACKEND`** (#178): `openrouter-native` (default; everything
@@ -2269,7 +2269,7 @@ Triage evidence with duplicate object members at its root, screen map, or check 
 **Web ↔ pipeline seam** (`lib/job-actions.ts`):
 
 - **Discovered-jobs views** (`getJobPostings`, `stage` ∈ `for_you` (default), the funnel
-  stages or `all`; `getJobsMode`). The retired fit score and verdicts
+  stages or `all`; `getJobsMode`). The fit scorer's retired scores and verdicts
   gate nothing and are not shown; `bucket`, `minScore`, `cause`, `triageStatus` and the
   `score` sort are rejected filter keys. Every row carries `stage`, `status` (effective),
   `verdict` (stored), `profile_version` and `jev {reasons, override}`.
@@ -2582,6 +2582,7 @@ automated coverage — those rely on code review or the human in the loop, not a
 | JEV: skip only on weak preference or a YOE skip key (`three_plus` / `above_candidate`); caps, no re-queue, unknown charge stops the pass; MCP default hides `new` skips and discards | `test_jev.py`, `test_mcp_repository.py::test_hidden_count_composes_with_filters_and_the_cursor_is_bound_to_the_status` |
 | Candidate profile (#224): one row drives the fetch scope, the screen and triage; config.yaml seeds it once, then set keys are ignored and logged; a fresh install is configured by the row alone; highest degree and total years derive from the background rows identically on web and worker (one fixture); a malformed row fails the pass; the form, the route and MCP share one validation | `test_profile.py`, `test_run.py` (`test_run_once_seeds_the_profile_once_then_reads_the_db`, `test_fresh_install_without_config_is_configured_by_the_row_alone`, `test_run_once_rejects_an_off_vocabulary_stored_value`), `test_jev.py` (`test_triage_reads_the_structured_profile_with_the_default_packs`, `test_jev_dir_seeds_the_profile_and_keeps_the_inputs_of_the_files`), `test_mcp_repository.py::test_get_candidate_profile_*`, `test_mcp_write.py::test_set_candidate_profile_*`, `web/src/lib/__tests__/candidate-profile.test.ts`, `web/src/__tests__/api-v1.int.test.ts`, `web/src/components/__tests__/SettingsPanel.test.tsx` |
 | No private file (`.env` / résumé / db / `config.yaml`) tracked by git | `tools/check_privacy.mjs` (+ `--self-test`; CI) |
+| No retired word (`docs/GLOSSARY.md`) outside the pending list; no stale pending entry | `tools/check_vocabulary.mjs` (CI) |
 
 ---
 
@@ -2834,6 +2835,12 @@ wrap all of this — see §[13](#13-testing-and-quality) and `make help`.
   a loosened ignore rule, or a pre-existing commit. Path deny-list only (no content
   scan); `--self-test` asserts the allow/deny regexes still discriminate, and CI runs
   both.
+- **Vocabulary guard:** `tools/check_vocabulary.mjs` (`make check-vocabulary`, CI) fails
+  when a term of `docs/GLOSSARY.md` "Retired words" appears in a tracked file, matched
+  case-insensitive on word boundaries. It skips the files and sections that must name
+  retired things (each with its reason in the script), and allows the uses in its pending
+  list, each with the issue that removes it; an entry whose path no longer holds the word
+  also fails, so the list only shrinks.
 
 ---
 

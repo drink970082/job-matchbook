@@ -58,7 +58,7 @@ or returns a different shape.
 
 | MCP tool | Web counterpart | Gap |
 |---|---|---|
-| `list_jobs` | `getJobPostings({stage:'all'})` partial | Web pages by offset, MCP by filter-scoped keyset cursor. Web has no `source`, `pipeline_status`, `screen_state`, `triage_status`, `jev` keep/skip/all, created/posted/screening-updated windows or `application_id` filters, and no `hidden_skip_count`. Web returns `p.*` including `description` and `score_detail`; MCP omits them. The JEV/screen-outcome/stage SQL is already a TS port "kept identical". |
+| `list_jobs` | `getJobPostings({stage:'all'})` partial | Web pages by offset, MCP by filter-scoped keyset cursor. Web has no `source`, `pipeline_status`, `screen_state`, `triage_status`, `jev` keep/skip/all, created/posted/screening-updated windows or `application_id` filters, and no `hidden_skip_count`. Web returns `p.*` including `description`; MCP omits it. The JEV/screen-outcome/stage SQL is already a TS port "kept identical". |
 | `get_job` | none (detail is a list row) | Single-row read plus model, policy hash and attempt times. Small. |
 | `get_job_description` | none | 16k character chunking. Trivial (`substr` plus offset and null/empty handling). |
 | `get_ats_overview` | none | Disjoint counts: screen state, screen outcome, triage, JEV filter, backlog, unknown timestamps. JEV and outcome SQL exist in TS. **Triage status is SQL in Python but per-row JS in `triage-summary.ts`**, so counting needs a SQL port or a full scan. |

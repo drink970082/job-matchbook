@@ -51,7 +51,7 @@ access independent of any model verdict. Model stages remove provably ineligible
 explicitly excluded postings; analysis and prioritization of what remains belong to the
 human or a downstream AI client. Subscription inclusion is not unlimited allowance.
 - *Why:* source quality, retrieval and durable tracking are useful before any model
-  verdict. A fit score promises a precision nobody delivers (measured here as rubric
+  verdict. A score promises a precision nobody delivers (measured here as rubric
   noise); a stated, rescuable removal is checkable.
 - *In this repo:* a worker pass is fetch -> screen, plus the optional JEV keep/skip filter
   (`--jev`, capped per pass by `--jev-max-usd`); fetch-only stops before the screen. Codex
@@ -59,7 +59,7 @@ human or a downstream AI client. Subscription inclusion is not unlimited allowan
   separate assessment state.
 - *Smell:* deleting useful assistance just to claim zero cost; making every job buy a
   model call before it is visible; a ranked "best match" list; treating a screen
-  measurement as validation of a ranking model;
+  measurement as validation of a model that orders postings;
   adding a metered provider or rerunning a large eval without a concrete need.
 
 **5. Fail loud into a visible queue.** Breakage surfaces on a board a human reviews;
