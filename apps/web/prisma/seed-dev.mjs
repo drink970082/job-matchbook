@@ -8,14 +8,19 @@
 // Usage (from anywhere):
 //   node apps/web/prisma/seed-dev.mjs [file:/abs/path/to.db] [count]
 // Defaults: url = $DATABASE_URL (or file:./applications.db), count = 40.
+import { readFileSync } from 'node:fs'
 import { PrismaClient } from '@prisma/client'
 
 const url = process.argv[2] || process.env.DATABASE_URL || 'file:./applications.db'
 const count = Number(process.argv[3] || 40)
 
-// Mirrors apps/web/src/lib/constants.ts (can't import the .ts at runtime).
-const CATEGORIES = ['SWE', 'MLE', 'DS', 'DA', 'Quant Dev', 'Quant Analyst', 'Quant Trader', 'AI Engineer', 'Others']
-const CATEGORY_WEIGHTS = [6, 4, 2, 1, 2, 1, 1, 2, 1] // SWE/MLE most common
+// DEFAULT_CATEGORIES, read from lib/constants.ts (Node cannot import the .ts), so the
+// seed and the web share one list.
+const constantsTs = readFileSync(new URL('../src/lib/constants.ts', import.meta.url), 'utf8')
+const categoriesBlock = constantsTs.match(/export const DEFAULT_CATEGORIES = \[([\s\S]*?)\]/)
+if (!categoriesBlock) throw new Error('DEFAULT_CATEGORIES not found in lib/constants.ts')
+const CATEGORIES = [...categoriesBlock[1].matchAll(/'([^']+)'/g)].map((m) => m[1])
+const CATEGORY_WEIGHTS = CATEGORIES.map((c) => ({ 'Software Engineering': 6, 'Data & Analytics': 3 })[c] ?? 1)
 
 const COMPANIES = [
     'Hooli', 'Pied Piper', 'Initech', 'Globex', 'Soylent', 'Umbrella', 'Stark Industries',

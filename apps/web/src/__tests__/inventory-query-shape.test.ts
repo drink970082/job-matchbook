@@ -33,7 +33,7 @@ describe('Discovered Jobs query', () => {
         }
     })
 
-    it('keeps search and screen outcome predicates in SQL instead of materializing ID lists', async () => {
+    it('keeps the search predicate in SQL instead of materializing ID lists', async () => {
         mockPrisma.$queryRaw
             .mockResolvedValueOnce([] as any)
             .mockResolvedValueOnce([{ total: 0 }] as any)
@@ -42,7 +42,6 @@ describe('Discovered Jobs query', () => {
             stage: 'all',
             search: '100%_! complete',
             searchScope: 'all_text',
-            screenOutcome: 'unknown',
             page: 2,
             size: 10,
         })
@@ -53,11 +52,8 @@ describe('Discovered Jobs query', () => {
             const sql = (query as any).sql as string
             const values = (query as any).values as unknown[]
             expect(sql).toContain("p.description LIKE ? ESCAPE '!'")
-            expect(sql).toContain('json_each')
-            expect(sql).toContain('json_valid(s.result_json)')
             expect(sql).not.toContain('id IN (')
             expect(values).toContain('%100!%!_!! complete%')
-            expect(values).toContain('unknown')
         }
         expect(calls[0][0]).toMatchObject({ values: expect.arrayContaining([20, 10]) })
     })

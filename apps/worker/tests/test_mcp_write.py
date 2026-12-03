@@ -446,7 +446,7 @@ async def test_set_candidate_profile_sends_only_given_fields_through_the_api(tmp
             "locations": ["remote"], "exclude_internships": False, "title_include": ["engineer"],
             "education": [{"degree": "master's", "field": "CS"}],
             "experience": [{"title": "SWE", "company": "Acme", "years": 2}]}),
-        # The text goes verbatim (the policy hash covers its bytes).
+        # The text goes verbatim (triage sends its exact bytes).
         ("PUT", "/api/v1/candidate-profile", {
             "custom_triage_context": {"profile_text": text, "yoe_context": "MS."}}),
         ("PUT", "/api/v1/candidate-profile", {"custom_triage_context": None, "custom_packs": None}),

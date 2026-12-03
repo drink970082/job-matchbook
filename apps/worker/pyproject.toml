@@ -25,7 +25,7 @@ branch = true
 # the total measured WITHOUT requirements-mcp.txt, rounded down: `make setup` does not
 # install it, the two MCP protocol test files then skip, and the total is about 3
 # points under CI's. The gate has to hold in both environments.
-fail_under = 91
+fail_under = 92
 show_missing = true
 exclude_lines = [
     "pragma: no cover",

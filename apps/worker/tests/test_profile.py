@@ -102,35 +102,27 @@ def _form_texts(**over):
             "yoe_pack": defaults["yoe_pack"]}
 
 
-def test_a_form_written_jev_profile_migrates_to_fields_with_the_same_policy():
+def test_a_form_written_jev_profile_seeds_fields_with_the_same_inputs():
     texts = _form_texts()
-    values = profile.seed_values(cfgmod.Config(), preferences={
-        "highest_degree": "Master's", "work_authorization": "", "security_clearance": "",
-        "locations": "[]", "exclude_internships": 0, "exclude_contract": 0}, jev_texts=texts)
-    p = profile.from_row(values)
+    cfg = cfgmod.load_config("candidate: {highest_degree: \"Master's\"}\n")
+    p = profile.from_row(profile.seed_values(cfg, jev_texts=texts))
     assert p.custom_triage_context is None and p.custom_packs is None
     assert p.target_roles == ("Backend",) and p.total_years == 2
-    assert (jev.inputs_from_texts(p.triage_texts()).policy_sha("m")
-            == jev.inputs_from_texts(texts).policy_sha("m"))
+    assert jev.inputs_from_texts(p.triage_texts()) == jev.inputs_from_texts(texts)
 
 
 def test_a_form_profile_whose_degree_disagrees_keeps_the_screen_degree_and_verbatim_text():
     texts = _form_texts(education=[{"degree": "phd", "field": ""}])
-    values = profile.seed_values(cfgmod.Config(), preferences={
-        "highest_degree": "Bachelor's", "work_authorization": "", "security_clearance": "",
-        "locations": "[]", "exclude_internships": 0, "exclude_contract": 0}, jev_texts=texts)
-    p = profile.from_row(values)
+    cfg = cfgmod.load_config("candidate: {highest_degree: \"Bachelor's\"}\n")
+    p = profile.from_row(profile.seed_values(cfg, jev_texts=texts))
     assert p.highest_degree == "bachelor's"            # the screen decides as before
     assert p.custom_triage_context == {"profile_text": texts["profile_text"],
                                        "yoe_context": texts["yoe_context"]}
 
 
-def test_a_blank_legacy_degree_leaves_degree_unscreened():
-    values = profile.seed_values(cfgmod.Config(), preferences={
-        "highest_degree": "", "work_authorization": "citizen", "security_clearance": "",
-        "locations": '["USA"]', "exclude_internships": 0, "exclude_contract": 0},
-        jev_texts=_form_texts())
-    p = profile.from_row(values)
+def test_a_blank_configured_degree_leaves_degree_unscreened():
+    cfg = cfgmod.load_config("candidate: {work_authorization: citizen, locations: [USA]}\n")
+    p = profile.from_row(profile.seed_values(cfg, jev_texts=_form_texts()))
     assert p.education == () and p.screen_candidate()["highest_degree"] == ""
 
 

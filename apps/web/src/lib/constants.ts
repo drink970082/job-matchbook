@@ -11,8 +11,7 @@ export const STATUSES = [
 ] as const
 
 // The 14 statuses before #205, mapped onto the 7 above: an old CSV export re-imports
-// correctly. One JSON file so the one-off data migration (prisma/migrate-statuses-205.mjs)
-// reads the same map.
+// correctly.
 export const LEGACY_STATUS_MAP: Record<string, (typeof STATUSES)[number]> = legacyStatuses as any
 
 // Who made a write: the web UI or the MCP server (through /api/v1). Stamped on
@@ -81,10 +80,6 @@ export const VALID_SOURCES = [
 // A watchlist row for one of these MUST carry a recipe. Mirrors the worker's
 // config.RECIPE_SOURCES.
 export const RECIPE_SOURCES = ['custom', 'browser'] as const
-
-// Below this trimmed JD length the Discovered Jobs table labels a row "Short JD" (too
-// thin to judge with confidence). Hand-synced with the worker's db.py constant.
-export const LOW_CONTEXT_MAX_DESCRIPTION_LENGTH = 200
 
 /** Map status to a display color class */
 export function getStatusColor(status: string) {

@@ -133,8 +133,7 @@ def test_upsert_falls_back_to_scrape_date_when_no_posted_at(db_path):
 
 # --- get_notifiable (verdict-based notify gate) ---------------------------
 
-# >= 200 chars so the description-length low-context gate (mirrors the web's
-# LOW_CONTEXT_MAX_DESCRIPTION_LENGTH) does NOT hold these rows back.
+# A realistic-length JD.
 LONG_DESC = "Build backend services in Python and Go across data pipelines. " * 4
 
 

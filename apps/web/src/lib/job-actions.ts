@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { type Actor } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
-import { SCREEN_OUTCOMES, standaloneScreenSummary, type ScreenOutcome } from '@/lib/screen-summary'
+import { standaloneScreenSummary } from '@/lib/screen-summary'
 import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { jobTriageSummary } from '@/lib/triage-summary'
 import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, unlinkedApplications, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
@@ -14,7 +14,6 @@ import { JOB_STAGES, type JobStage, type JobStageFilter } from '@/lib/job-stages
 export type { JobStage, JobStageFilter }
 
 // The funnel stages and their meaning: lib/job-stages.ts.
-export type JobSort = 'posted' // newest posted only (#207); no fit or fetched order
 export type JobSearchScope = 'metadata' | 'all_text'
 
 // 'for_you' (the default) is the Discovered Jobs view (#207); the funnel stages stay for
@@ -25,18 +24,15 @@ export interface JobPostingsFilter {
     stage?: JobView
     search?: string
     searchScope?: JobSearchScope
-    screenOutcome?: ScreenOutcome
     postedSince?: string // YYYY-MM-DD, the viewer's local cutoff date (inclusive)
     page?: number
     size?: number
-    sort?: JobSort
 }
 
 export type JobViewScope = Omit<JobPostingsFilter, 'page' | 'size'>
 
-const JOB_SORTS: readonly JobSort[] = ['posted']
 const JOB_SEARCH_SCOPES: readonly JobSearchScope[] = ['metadata', 'all_text']
-const JOB_FILTER_KEYS = new Set(['stage', 'search', 'searchScope', 'screenOutcome', 'postedSince', 'page', 'size', 'sort'])
+const JOB_FILTER_KEYS = new Set(['stage', 'search', 'searchScope', 'postedSince', 'page', 'size'])
 const MAX_JOB_SEARCH_CHARS = 200
 
 function validateJobPostingsFilter(filter: unknown, allowPaging = true): asserts filter is JobPostingsFilter {
@@ -57,17 +53,11 @@ function validateJobPostingsFilter(filter: unknown, allowPaging = true): asserts
     if (value.postedSince !== undefined && (typeof value.postedSince !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.postedSince))) {
         throw new Error('postedSince must be a YYYY-MM-DD date')
     }
-    if (value.sort !== undefined && (typeof value.sort !== 'string' || !JOB_SORTS.includes(value.sort as JobSort))) {
-        throw new Error('Unsupported job sort')
-    }
     if (value.searchScope !== undefined && (typeof value.searchScope !== 'string' || !JOB_SEARCH_SCOPES.includes(value.searchScope as JobSearchScope))) {
         throw new Error('Search scope must be metadata or all_text')
     }
     if (value.search !== undefined && typeof value.search !== 'string') throw new Error('Search must be text')
     checkedSearch(value.search as string | undefined)
-    if (value.screenOutcome !== undefined && !(SCREEN_OUTCOMES as readonly unknown[]).includes(value.screenOutcome)) {
-        throw new Error('Unsupported standalone screen outcome')
-    }
     if (value.page !== undefined && (typeof value.page !== 'number' || !Number.isFinite(value.page))) {
         throw new Error('Page must be a finite number')
     }
@@ -75,36 +65,6 @@ function validateJobPostingsFilter(filter: unknown, allowPaging = true): asserts
         throw new Error('Page size must be a finite number')
     }
 }
-
-// Mirrors the approved Batch 1 summary predicate. Guard every JSON access with a safe
-// JSON value so malformed stored output classifies as unknown rather than breaking the
-// inventory query. Keep this expression in lockstep with worker/mcp/read_repository.py.
-const SAFE_SCREEN_JSON_SQL = "CASE WHEN json_valid(s.result_json) THEN s.result_json ELSE '{}' END"
-const SCREEN_OUTCOME_SQL = `CASE
-    WHEN s.id IS NULL THEN 'not_screened'
-    WHEN s.state='provider_error' THEN 'provider_error'
-    WHEN s.state!='complete' OR json_valid(s.result_json)=0 THEN 'unknown'
-    WHEN json_type(${SAFE_SCREEN_JSON_SQL}, '$')!='object' THEN 'unknown'
-    WHEN json_type(${SAFE_SCREEN_JSON_SQL}, '$.disqualified')='true'
-         AND json_type(${SAFE_SCREEN_JSON_SQL}, '$.screen')='object'
-         AND EXISTS (SELECT 1 FROM json_each(${SAFE_SCREEN_JSON_SQL}, '$.screen') AS screen_check
-             WHERE screen_check.type='object'
-               AND CASE WHEN screen_check.type='object'
-                   THEN json_type(screen_check.value, '$.pass')='false' ELSE 0 END)
-        THEN 'disqualified'
-    WHEN json_type(${SAFE_SCREEN_JSON_SQL}, '$.disqualified')='false'
-         AND json_type(${SAFE_SCREEN_JSON_SQL}, '$.screen')='object'
-         AND EXISTS (SELECT 1 FROM json_each(${SAFE_SCREEN_JSON_SQL}, '$.screen') AS screen_check
-             WHERE screen_check.type='object'
-               AND CASE WHEN screen_check.type='object'
-                   THEN json_type(screen_check.value, '$.pass')='true' ELSE 0 END)
-         AND NOT EXISTS (SELECT 1 FROM json_each(${SAFE_SCREEN_JSON_SQL}, '$.screen') AS screen_check
-             WHERE screen_check.type='object'
-               AND CASE WHEN screen_check.type='object'
-                   THEN json_type(screen_check.value, '$.pass')='false' ELSE 0 END)
-        THEN 'no_disqualifier_found'
-    ELSE 'unknown'
-END`
 
 function escapeLikeLiteral(value: string): string {
     return `%${value.replace(/[!%_]/g, (char) => `!${char}`)}%`
@@ -116,13 +76,6 @@ function checkedSearch(value: string | undefined): string {
         throw new Error(`Search must be ${MAX_JOB_SEARCH_CHARS} characters or fewer`)
     }
     return search
-}
-
-function checkedScreenOutcome(value: ScreenOutcome | undefined): ScreenOutcome | undefined {
-    if (value !== undefined && !(SCREEN_OUTCOMES as readonly string[]).includes(value)) {
-        throw new Error('Unsupported standalone screen outcome')
-    }
-    return value
 }
 
 // --- Effective status (#226): one CASE, the same as worker/mcp/read_repository.py's
@@ -193,7 +146,6 @@ function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
     validateJobPostingsFilter(filter)
     const search = checkedSearch(filter.search)
     const searchScope = filter.searchScope ?? 'metadata'
-    const screenOutcome = checkedScreenOutcome(filter.screenOutcome)
     const stage = filter.stage ?? 'for_you'
     const clauses: Prisma.Sql[] = [Prisma.sql`p.pipeline_status <> 'removed'`]
     if (stage === 'for_you') clauses.push(Prisma.raw(FOR_YOU_SQL))
@@ -210,9 +162,6 @@ function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
             OR COALESCE(p.location, '') LIKE ${pattern} ESCAPE '!'
             ${bodyClause}
         )`)
-    }
-    if (screenOutcome) {
-        clauses.push(Prisma.sql`(${Prisma.raw(SCREEN_OUTCOME_SQL)}) = ${screenOutcome}`)
     }
     return Prisma.join(clauses, ' AND ')
 }

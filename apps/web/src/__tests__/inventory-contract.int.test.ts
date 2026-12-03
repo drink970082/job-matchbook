@@ -98,24 +98,22 @@ test('All stage: includes every non-removed status and uses id as a stable recen
     expect(result.total).toBe(8)
 })
 
-test('standalone filters keep large matches in SQL without binding one ID per posting', async () => {
+test('a large view counts in SQL without binding one ID per posting', async () => {
     const postings = Array.from({ length: 1_050 }, (_, index) => makeJobPosting({
         external_id: `large-unscored-${index}`,
         pipeline_status: 'new',
     }))
     await prisma.job_postings.createMany({ data: postings })
 
-    const result = await getJobPostings({ stage: 'all', screenOutcome: 'not_screened', size: 25 })
+    const result = await getJobPostings({ stage: 'all', size: 25 })
 
     expect(result.total).toBe(1_050)
     expect(result.data).toHaveLength(25)
 })
 
-test('web standalone summaries and filters match the shared worker contract fixture', async () => {
-    const expectedIds = new Map<string, number>()
+test('web standalone summaries match the shared worker contract fixture', async () => {
     for (const item of sharedFixture.cases) {
-        const posting = await createScreenedPosting(item.name, item.state, item.result_json_raw)
-        expectedIds.set(item.name, posting.id)
+        await createScreenedPosting(item.name, item.state, item.result_json_raw)
     }
     const all = await getJobPostings({ stage: 'all', size: 100 })
     const byName = new Map(all.data.map((item) => [item.job_title, item]))
@@ -124,9 +122,6 @@ test('web standalone summaries and filters match the shared worker contract fixt
         expect(row.screen_summary.outcome).toBe(item.expected_outcome)
         expect(row.screen_summary.is_advisory).toBe(true)
         expect(row.screen_summary.origin).toBe(item.state === null ? 'none' : 'job_screenings')
-
-        const filtered = await getJobPostings({ stage: 'all', screenOutcome: item.expected_outcome, size: 100 })
-        expect(filtered.data.map((match) => match.id)).toContain(expectedIds.get(item.name))
     }
 })
 
@@ -230,7 +225,6 @@ test('server actions reject unknown or retired filters instead of falling throug
     await expect(getJobPostings({ bucket: 'all' } as any)).rejects.toThrow(/unsupported job filter: bucket/i)
     await expect(getJobPostings({ stage: 'future-stage' as any })).rejects.toThrow(/stage/i)
     await expect(getJobPostings({ stage: 'all', searchScope: 'everything' as any })).rejects.toThrow(/search scope/i)
-    await expect(getJobPostings({ stage: 'all', screenOutcome: '' as any })).rejects.toThrow(/screen outcome/i)
     await expect(getJobPostings({ triageStatus: 'candidate' } as any)).rejects.toThrow(/unsupported job filter: triageStatus/i)
 })
 
