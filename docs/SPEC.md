@@ -827,6 +827,13 @@ worker modules are pure and dependency-injected; real services are wired only in
     `web_search="disabled"`, since a JD is untrusted scraped text; the schema goes in as a **file**,
     `--output-schema`; an explicit `screen_effort` is forwarded as
     `model_reasoning_effort`), `claude-code` (the operator's Claude Code CLI subscription;
+    runs **tool-less** — `--tools ""` removes the built-in tools, `--strict-mcp-config`
+    with no `--mcp-config` loads no MCP server, `--disallowedTools "mcp__*"` removes
+    any MCP tool left; without them `--print` keeps the default tool set, reads files
+    in the working directory without approval and applies the operator's allow rules.
+    The flags come from `claude --help` and the CLI reference (v2.1.332) and are pinned
+    by a test on the built command line; no live call has run with them, so whether
+    `--json-schema` output survives `--tools ""` is unverified;
     **no** hard-coded default model, so an unset `--screen-model` takes whatever the
     CLI itself defaults to; the schema goes in **inline** as JSON text —
     `--json-schema <json>`, **not** a file path, despite the flag name — verified
@@ -2036,9 +2043,10 @@ the conclusive-check time advances only for a verified `found` or `confirmed_clo
 result. Inconclusive errors preserve the last confirmed state/time and use a fixed safe
 error category. `source_content_hash` is SHA-256 over stable JSON containing only
 company, title, location, and description. A complete new posting starts at revision 1;
-an incomplete JD has no revision. No worker stage rewrites a stored posting's content,
-so the revision does not advance after ingest (`tools/backfill_descriptions.py` rewrites
-`description` alone and leaves the hash and revision as they were). The completed
+an incomplete JD has no revision. No worker stage rewrites a stored posting's content.
+The one writer that does, `tools/backfill_descriptions.py --apply`, sets the new hash and
+advances the revision in the same statement as the description, so a screening captured
+on the old text reads `stale`; it re-evaluates nothing. The completed
 standalone screening's revision lives in `job_screenings.source_content_revision`.
 Freshness is derived per assessment: no assessment → `not_assessed`, matching revision
 → `current`, older revision → `stale`, and a missing, non-positive, non-integer, boolean, or JavaScript-unsafe
@@ -2704,9 +2712,10 @@ automated coverage — those rely on code review or the human in the loop, not a
     worker fetching a curated board list with `browser` sources gated off by
     default; the feed/custom paths re-validate every redirect hop before it is
     requested (`util.get_redirect_safe`, §7.1).
-  - **JD prompt-injection can skew a screen verdict, not leak a secret** — the CLI
-    screen backends run tool-less (§7.1), so a hostile JD can't read or exfiltrate
-    anything; it could still talk the model into a wrong extraction, and code decides
+  - **JD prompt-injection can skew a screen verdict, not leak a secret** — no screen
+    backend gives the model a tool (§7.1; the `claude-code` flags are read from the CLI's
+    documentation and not checked by a live call), so a hostile JD can't read or
+    exfiltrate anything; it could still talk the model into a wrong extraction, and code decides
     pass/fail from it.
   - **The optional ATS MCP deliberately sends selected business data to the connected
     model through Secure MCP Tunnel.** Its local process is stdio-only and exposes no

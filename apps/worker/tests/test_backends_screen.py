@@ -177,3 +177,16 @@ def test_claude_code_extract_parses_stdout_json():
     # error) — so the argument right after the flag must be the JSON text itself.
     schema_arg = cmd[cmd.index("--json-schema") + 1]
     assert json.loads(schema_arg) == {"type": "object"}
+
+
+def test_claude_code_extract_removes_every_tool():
+    # A security boundary, as for codex: `claude --print` otherwise keeps its default
+    # tool set (file reads in the working directory need no approval, the operator's
+    # allow rules apply) and connects the MCP servers it finds in config.
+    runner = _fake_runner(stdout=json.dumps({"result": '{"screen": {}}'}))
+    backends_screen.make_claude_code_extract("sonnet", runner=runner)("p", {})
+    cmd = runner.calls[0]["cmd"]
+    assert cmd[cmd.index("--tools") + 1] == ""
+    assert "--strict-mcp-config" in cmd and "--mcp-config" not in cmd
+    assert cmd[cmd.index("--disallowedTools") + 1] == "mcp__*"
+    assert cmd[cmd.index("--model") + 1] == "sonnet"

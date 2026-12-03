@@ -164,6 +164,16 @@ def make_claude_code_extract(model: str | None = None, *, claude_bin: str = "cla
                              timeout: int = 180, runner=None):
     """Screen via the Claude Code CLI on the operator's subscription.
 
+    Runs TOOL-LESS, for the reason the codex adapter does: a JD is untrusted text, and
+    `claude --print` otherwise keeps its default tool set (file reads in the working
+    directory need no approval; the operator's allow rules apply) and connects the MCP
+    servers its config names. `--tools ""` removes the built-in tools,
+    `--strict-mcp-config` with no `--mcp-config` loads no MCP server, and
+    `--disallowedTools "mcp__*"` removes any MCP tool that still arrives (the CLI
+    documents that `--tools` leaves MCP tools alone). Taken from `claude --help` and the
+    CLI reference (v2.1.332); no live call has run with these flags, so whether
+    `--json-schema` output survives `--tools ""` is unverified.
+
     `--json-schema` constrains the structured output and `--output-format json` wraps
     the result; both require `--print`. The wrapper's `result` field carries the model's
     text, which is the schema-constrained JSON we want.
@@ -178,6 +188,9 @@ def make_claude_code_extract(model: str | None = None, *, claude_bin: str = "cla
 
     def extract(prompt: str, schema: dict) -> dict:
         cmd = [claude_bin, "--print",
+               "--tools", "",
+               "--strict-mcp-config",
+               "--disallowedTools", "mcp__*",
                "--json-schema", json.dumps(schema),
                "--output-format", "json"]
         if model:
