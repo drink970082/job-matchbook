@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import requests
 
+from ats_worker import db, pipeline
 from ats_worker.fetch import phenom
 from ats_worker.util import POSTING_FIELDS
 
@@ -322,16 +323,71 @@ def test_retry_after_header_is_honored_over_the_default_backoff():
     assert len(out) == 3
 
 
-@pytest.mark.parametrize("header", ["3600", "Fri, 24 Jul 2026 00:00:00 GMT", "", "-5"])
-def test_unusable_or_absurd_retry_after_falls_back_to_the_capped_backoff(header):
-    # A board must not be able to stall the SERIAL fetch loop with a huge or
-    # unparseable Retry-After: honor it only as a sane delta-seconds value.
+@pytest.mark.parametrize("header", ["", "-5"])
+def test_an_empty_or_past_retry_after_falls_back_to_the_backoff(header):
+    # Nothing to honor: no wait was stated, or its time has passed.
     waits: list[float] = []
     sess = _ThrottledSearchSession(throttles=1, retry_after=header)
-    phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append)
+    out = phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append)
 
-    assert len(waits) == 1
-    assert 0 < waits[0] <= phenom.RETRY_MAX_WAIT
+    assert waits == [phenom.RETRY_BASE_WAIT]
+    assert len(out) == 3
+
+
+# Wall clock 2026-07-24T00:00:00Z; the HTTP-date form is read against it.
+_WALL = 1784851200.0
+
+
+def test_a_date_form_retry_after_within_the_cap_is_waited_and_retried():
+    waits: list[float] = []
+    sess = _ThrottledSearchSession(throttles=1, retry_after="Fri, 24 Jul 2026 00:00:20 GMT")
+    out = phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append,
+                       clock=lambda: _WALL)
+
+    assert waits == [20.0]
+    assert len(out) == 3
+
+
+@pytest.mark.parametrize("header", ["3600", "Fri, 24 Jul 2026 01:00:00 GMT", "soon", "nan"])
+@pytest.mark.parametrize("throttle_first_page", [False, True])
+def test_a_retry_after_over_the_cap_or_unreadable_stops_the_board(header, throttle_first_page):
+    # Retrying sooner than the server asked is not compliance (DEC-7): no clamped
+    # retry, and no salvage either - the board stops for this pass, loudly, and the
+    # raise carries the status the board-health record categorizes.
+    waits: list[float] = []
+    sess = _ThrottledSearchSession(throttles=99, retry_after=header,
+                                   throttle_first_page=throttle_first_page)
+    with pytest.raises(requests.HTTPError) as err:
+        phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append,
+                     clock=lambda: _WALL)
+
+    assert waits == []
+    assert sess.rate_limited == 1
+    assert err.value.response.status_code == 429
+
+
+def test_a_long_retry_after_stops_the_board_and_the_pass_goes_on(db_path):
+    conn = db.connect(db_path)
+    for source, slug in (("phenom", SLUG), ("greenhouse", "fine")):
+        conn.execute("INSERT INTO watched_companies (source, slug, name, created_at) "
+                     "VALUES (?, ?, ?, ?)", (source, slug, slug, "2026-07-24T00:00:00Z"))
+    conn.commit()
+    sess = _ThrottledSearchSession(throttles=99, retry_after="3600")
+    fine = {**phenom.parse_position(SEARCH["data"]["positions"][0], "Fine", "body " * 50,
+                                    base_url="https://x"),
+            "source": "greenhouse", "external_id": "g1"}
+
+    def fetch_fn(source, slug, name, **kw):
+        if source == "phenom":
+            return phenom.fetch(slug, name, session=sess, sleep=lambda _s: None)
+        return [fine]
+
+    pipeline.run_fetch(conn, [{"source": "phenom", "slug": SLUG, "name": "Microsoft"},
+                              {"source": "greenhouse", "slug": "fine", "name": "Fine"}],
+                       None, now="2026-07-24T00:00:00Z", fetch_fn=fetch_fn)
+    status = dict(conn.execute("SELECT source, last_fetch_status FROM watched_companies"))
+    assert status == {"phenom": "http_429", "greenhouse": "ok"}
+    assert [r[0] for r in conn.execute("SELECT external_id FROM job_postings")] == ["g1"]
 
 
 def test_persistent_429_on_the_very_first_page_raises_and_terminates():

@@ -5,15 +5,16 @@ fetch stage spends the budget, then expire's re-checks get 429 for nearly every 
 So every Workday request goes through one `HostPacer`, which
 
 - spaces requests to the same host by MIN_INTERVAL (other hosts are not held back),
-- on 429 waits Retry-After (delta-seconds) when given, else BACKOFF * 2**attempt
-  (capped at MAX_DELAY), and retries up to RETRIES times (delivery uncertainty:
-  RETRY, PRINCIPLES),
+- on 429 waits Retry-After (delta-seconds or an HTTP-date) when given, else
+  BACKOFF * 2**attempt (capped at MAX_DELAY), and retries up to RETRIES times
+  (delivery uncertainty: RETRY, PRINCIPLES),
 - after the last 429 returns that response, so the caller's raise_for_status reports
   http_429 and the row stays alive and inconclusive (KEEP), and answers every request
   to that host with the same 429, without sending it, for COOLDOWN seconds. A
-  Retry-After above MAX_DELAY is not clamped and retried: the host gives up at once
-  and cools for that long (at least COOLDOWN, at most MAX_COOLDOWN). So the time one
-  throttled tenant costs a pass is bounded per host.
+  Retry-After above MAX_DELAY, or one that cannot be read, is not clamped and retried:
+  retrying sooner than the server asked is not compliance (DEC-7). The host gives up at
+  once and cools for that long (at least COOLDOWN, at most MAX_COOLDOWN). So the time
+  one throttled tenant costs a pass is bounded per host.
 
 Thread-safe: the feed calls fetch_one from a thread pool. A slot is reserved under
 the lock and slept for outside it; the cooldown is re-checked after the sleep.
@@ -23,6 +24,8 @@ from __future__ import annotations
 import math
 import threading
 import time
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlparse
 
 # Workday publishes no rate limit. 0.5s caps one tenant at 2 req/s, about what a
@@ -35,17 +38,34 @@ COOLDOWN = 120.0   # a host that exhausted its retries is answered 429 locally t
 MAX_COOLDOWN = 900.0  # ceiling on a cooldown taken from a long Retry-After
 
 
-def _retry_after(resp) -> float | None:
+def retry_after(resp, now: float) -> float | None:
+    """Seconds the server asked to wait before the next request: None when it sent no
+    `Retry-After`; the delta-seconds value; or the time from wall-clock `now` (epoch
+    seconds) to an HTTP-date. Anything else (garbage, nan, inf) is math.inf, so a value
+    that cannot be read counts as longer than any cap, never as zero. Shared by the
+    Workday pacer and phenom."""
+    raw = (getattr(resp, "headers", None) or {}).get("Retry-After")
+    text = "" if raw is None else str(raw).strip()
+    if not text:
+        return None
     try:
-        value = float(resp.headers.get("Retry-After"))
-    except (AttributeError, TypeError, ValueError):
-        return None   # absent, or an HTTP-date: fall back to exponential backoff
-    return value if math.isfinite(value) else None   # nan/inf: same fallback
+        value = float(text)
+    except ValueError:
+        try:
+            when = parsedate_to_datetime(text)
+        except (TypeError, ValueError, IndexError):
+            return math.inf
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return when.timestamp() - now
+    return value if math.isfinite(value) else math.inf
 
 
 class HostPacer:
-    def __init__(self, clock=time.monotonic, sleep=time.sleep):
-        self._clock, self._sleep = clock, sleep
+    def __init__(self, clock=time.monotonic, sleep=time.sleep, wall=time.time):
+        """`clock` paces and times cooldowns; `wall` (epoch seconds) reads an HTTP-date
+        Retry-After."""
+        self._clock, self._sleep, self._wall = clock, sleep, wall
         self._lock = threading.Lock()
         self._next: dict[str, float] = {}        # host -> earliest next send
         self._cooling: dict[str, tuple[float, object]] = {}  # host -> (until, 429 resp)
@@ -79,7 +99,7 @@ class HostPacer:
             resp = getattr(http, method)(url, **kwargs)
             if getattr(resp, "status_code", None) != 429:
                 return resp
-            wait = _retry_after(resp)
+            wait = retry_after(resp, self._wall())
             if wait is not None and wait > MAX_DELAY:
                 cool = max(COOLDOWN, min(wait, MAX_COOLDOWN))
                 break   # the server asked for longer than a pass should wait

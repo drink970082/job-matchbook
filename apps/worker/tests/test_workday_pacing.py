@@ -175,11 +175,41 @@ def test_huge_retry_after_cools_for_at_most_the_ceiling(clock):
 
 
 @pytest.mark.parametrize("value", ["nan", "inf", "-inf", "soon"])
-def test_a_non_finite_retry_after_falls_back_to_backoff(clock, value):
+def test_an_unreadable_retry_after_counts_as_over_the_cap(clock, value):
+    # Read as zero or as absent, it would be retried sooner than the server asked.
     sess = Session(clock, {"acme": [Resp(429, headers={"Retry-After": value}), Resp()]})
+    with pytest.raises(requests.HTTPError):
+        _one(A, sess)
+    assert len(sess.sent) == 1
+    clock.t += _pacing.MAX_COOLDOWN - 1
+    with pytest.raises(requests.HTTPError):
+        _one(A, sess)
+    assert len(sess.sent) == 1
+
+
+# The pacer's wall clock for an HTTP-date Retry-After: 2026-07-24T00:00:00Z.
+_WALL = 1784851200.0
+
+
+def test_a_date_form_retry_after_within_the_cap_is_waited_and_retried(clock):
+    workday._PACER._wall = lambda: _WALL
+    sess = Session(clock, {"acme": [
+        Resp(429, headers={"Retry-After": "Fri, 24 Jul 2026 00:00:07 GMT"}), Resp()]})
     assert _one(A, sess) is not None
     (t1, _), (t2, _) = sess.sent
-    assert t2 - t1 == _pacing.BACKOFF
+    assert t2 - t1 == 7
+
+
+def test_a_date_form_retry_after_over_the_cap_gives_up_and_cools(clock):
+    workday._PACER._wall = lambda: _WALL
+    sess = Session(clock, {"acme": [
+        Resp(429, headers={"Retry-After": "Fri, 24 Jul 2026 00:10:00 GMT"}), Resp()]})
+    with pytest.raises(requests.HTTPError):
+        _one(A, sess)
+    clock.t += 599
+    with pytest.raises(requests.HTTPError):
+        _one(A, sess)
+    assert len(sess.sent) == 1
 
 
 def test_a_host_that_cools_while_a_request_waits_is_not_sent(clock):
