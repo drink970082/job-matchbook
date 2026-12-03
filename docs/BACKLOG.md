@@ -105,7 +105,7 @@ data before selecting it.
   screen outcomes and a SPEC §9 clause. A free model fallback for the ~3% of strings the
   gazetteer cannot resolve (location tiers 2-3) is unbuilt.
 - Blind/empty answer handling and local-model degree/clearance limitations remain
-  relevant when changing the screen; the blind-backend fork is SCORING §3.7. Read SCORING
+  relevant when changing the screen; the blind-backend fork is STAGES section 3.9. Read STAGES
   and REJECTED before revisiting them.
 - More screen providers and cache experiments require a demonstrated need and a specific
   evaluation question.

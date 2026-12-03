@@ -32,9 +32,9 @@ Pull in the rest as the task needs:
 - **`docs/ARCHITECTURE.md`** and **`docs/ROADMAP.md`**: who owns what (the product owns
   collection, elimination and tracking; the AI client analyzes the remaining set over MCP)
   and the order of unfinished work. A target is not a shipped capability.
-- **`docs/SCORING.md`**: the contract of the requirements stage and the measured
-  constraints on LLM judges; the triage stage's contract is SPEC section 7.1. Read before
-  touching a stage prompt, a provider or an eval.
+- **`docs/STAGES.md`**: the contracts of the requirements stage and the triage stage, and
+  the measured constraints on LLM judges. Read before touching a stage prompt, a provider
+  or an eval.
 - **`docs/EVALUATION.md`**: which check a change owes, and the limits of the private
   corpora. Provider runs need scoped authorization.
 
@@ -59,7 +59,7 @@ of *what happened*. So, everywhere else:
   staleness matters, a decision whose window is open. Not to timestamp completion.
 - **The exception is a negative result**: what was tried and failed, and why, is not
   recoverable from git (a failed experiment usually leaves no commit at all). Write it as a
-  present-tense constraint — "batching is dead at every size above 1" — in `SCORING.md`
+  present-tense constraint — "batching is dead at every size above 1" — in `STAGES.md`
   §"Measured history" or `REJECTED.md`, not as a dated log entry. Same for anything whose
   only record is a **gitignored** artifact, like the eval corpora: state what the corpus
   contains and why, since git cannot.
@@ -137,4 +137,4 @@ elimination and cannot start a pass. A human applies by hand.
 - **Coverage gates:** worker `fail_under` in `apps/worker/pyproject.toml`; web gated
   via `jest.all.config.ts`. CI also runs the schema-drift guard.
 - Default screen model: local `qwen3.5:4b` (Ollama); the Codex screen defaults to `gpt-5.6-luna`.
-  Override via env / CLI — see SPEC §7.1.
+  Override via env / CLI — see `docs/STAGES.md` section 3.4.

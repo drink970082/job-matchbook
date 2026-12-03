@@ -51,8 +51,8 @@ _QUALIFIER_AFTER_COMMA = re.compile(
 _QUALIFIER_LEADING = re.compile(r"^(?:part[\s-]?time|contract[\s-]to[\s-]hire)\b", re.IGNORECASE)
 
 def deterministic_screen(screen: dict, posting: dict, candidate: dict | None) -> dict:
-    """Apply the two CODE-only screen gates — intern/co-op title, and location string
-    (resolve_location off posting['location']) — merging their verdicts into `screen`
+    """Apply the three CODE-only screen gates — intern/co-op title, contract/part-time
+    title, and location string (resolve_location off posting['location']) — merging their verdicts into `screen`
     in place. Shared by screen_posting (after the LLM screen, preserving prior
     degree/auth/clearance reasons) and the fetch-time gate (fresh empty screen). No
     LLM. Returns `screen`."""
@@ -198,7 +198,7 @@ def screen_posting(posting: dict, *, extract=None, candidate: dict | None = None
     # outage would terminally discard exactly the postings this check was rebuilt to
     # stop discarding. Keeping the key ABSENT here costs nothing: a provider_error row
     # stays `new`, and the next pass screens it properly. The docstring's "a failure errs toward KEEP, never toward discard" and
-    # SPEC §7.1 both say this out loud.
+    # docs/STAGES.md section 3.8 both say this out loud.
     if candidate and str(candidate.get("work_authorization") or "").strip() \
             and not provider_error \
             and "authorization" not in out.get("screen", {}):

@@ -121,6 +121,6 @@ See [current and target architecture](docs/ARCHITECTURE.md) and the detailed
 | [Roadmap](docs/ROADMAP.md) | Feature readiness and delivery order |
 | [Progress](docs/PROGRESS.md) | Branch claims, next work and current limitations |
 | [Backlog](docs/BACKLOG.md) / [Rejected](docs/REJECTED.md) | Unselected work; negative findings to consult before a redesign |
-| [Evaluation](docs/EVALUATION.md) / [Scoring](docs/SCORING.md) | Which checks apply; screen contracts and measured failure modes |
+| [Evaluation](docs/EVALUATION.md) / [Stages](docs/STAGES.md) | Which checks apply; the stage contracts and measured failure modes |
 
 [MIT license](LICENSE) · [Code of conduct](CODE_OF_CONDUCT.md)

@@ -23,7 +23,6 @@ const SKIP = new Map([
 ])
 // Sections skipped inside a file: the negative results name what was tried and failed.
 const SKIP_SECTION = new Map([
-    ['docs/SCORING.md', /^## .*Measured history/],
     ['docs/STAGES.md', /^## .*Measured history/],
 ])
 

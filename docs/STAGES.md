@@ -1,0 +1,828 @@
+# Stages: contracts and measured constraints
+
+The worker evaluates each stored posting in two stages, and this file owns both
+contracts:
+
+- the **requirements stage** cuts a posting that fails a requirement (section 3). In code
+  it is the screen: `screening/`, `pipeline.run_screen`, `job_screenings`,
+  `SCREEN_BACKEND`.
+- the **triage stage** keeps or cuts a posting against the preferences (section 4). In
+  code it is JEV, its one provider: `jev.py`, `jev_contract.py`, `pipeline.run_jev`,
+  `job_jev_assessments`, `--jev`.
+
+Identifiers keep their code names until A15 renames them ([GLOSSARY](GLOSSARY.md), "Not
+yet renamed"). Section 5 holds the measured constraints on LLM judges over postings, as
+present-tense negative results; read it before changing a stage prompt, a provider or an
+eval. [SPEC](SPEC.md) section 9 holds the invariants and their tests;
+[EVALUATION](EVALUATION.md) says which check a change owes; [PRINCIPLES](PRINCIPLES.md)
+holds the four-way uncertainty policy that section 1 applies.
+
+Contents:
+
+1. The design law
+2. How a pass runs the stages
+3. The requirements stage
+4. The triage stage
+5. Measured history
+6. Open questions and the rebuild checklist
+
+---
+
+## 1. The design law
+
+### 1.1 Two questions, two costs
+
+For each posting the product answers two different questions:
+
+- **Does the posting fail a requirement?** A degree the candidate does not hold, a
+  clearance they cannot get, a sponsorship the employer refuses, a place they cannot
+  work, an internship or a contract role they excluded. This is a fact about the posting
+  against a fact about the candidate. It is cheap, it is asked of every posting, and a
+  wrong cut destroys an opportunity nobody will look at again. The requirements stage
+  answers it.
+- **Does the posting match what the candidate wants?** A judgment, more expensive, asked
+  only of postings that pass the first question. The triage stage answers it.
+
+They are separate stages because their costs and their failure costs are opposite.
+
+### 1.2 The asymmetry
+
+**A wrong cut is reviewed by nobody. A wrong keep costs at most one more model call and
+reaches a human who drops it in seconds.** So a model's uncertainty resolves toward keep:
+
+- A provider failure keeps the posting, unjudged and retryable (never cut).
+- A model answer in an unrecognized shape keeps the posting.
+- A missing field keeps the posting.
+- A regex veto may only turn a cut into a keep, never a keep into a cut.
+- A check the model answered blindly records *no verdict*, not a passing one, so the gap
+  stays visible.
+
+This is one row of four in [PRINCIPLES](PRINCIPLES.md) "the four kinds of uncertainty":
+a dead provider circuit-breaks (section 3.8), a malformed stored profile fails the pass
+loudly, a provider error retries on a later pass.
+
+The deliberate exception: a *deterministic* check with independent evidence (the location
+gazetteer, the internship and contract title patterns, the closed list of refusal
+phrases) may cut on its own, because it cannot hallucinate.
+
+### 1.3 The model extracts; code decides
+
+> **The model EXTRACTS a fact. CODE applies the constraint and makes the decision.**
+
+The model is never asked "does this candidate pass?" It is asked "what does this posting
+say?", and code compares the answer with the candidate profile. This split is what
+separates the current requirements stage from its two failed predecessors (section 5),
+and it holds on every backend, not only the small local default that forced it.
+
+| Question | Who answers | Why |
+|---|---|---|
+| Which degree levels does the posting name? | model | extraction |
+| Is the degree required or preferred? | model | stated in the text |
+| Is the candidate's degree enough? | code | arithmetic over a rank table |
+| Which sentences mention sponsorship? | code | a substring search, exact |
+| Does this sentence refuse sponsorship? | model | stance over prose |
+| Does any refusal cut this candidate? | code | policy over labels |
+| Is this location acceptable? | code | gazetteer lookup, no model |
+
+Every row where the split was wrong produced a measured defect (section 5).
+
+The triage stage is the one place a model judges rather than extracts, and even there
+code decides: the provider answers closed-choice questions, and `jev.decide` maps the
+answers to keep or skip (section 4.3).
+
+---
+
+## 2. How a pass runs the stages
+
+`run.run_once` runs, in order: the evaluate-once guard, the candidate profile, fetch,
+feed, expire, age-out, the confirmation gate, the requirements stage, the quota capture,
+then the triage stage. The stage rules:
+
+- **One shared window.** Both stages take only postings that are `new`, verdict
+  `pending`, not closed at the source (`source_state<>'closed'`), and dated (`posted_at`,
+  else `created_at`) on or after now minus `pipeline.EVALUATION_WINDOW_DAYS` (7). Each
+  pass first ages every pending posting outside the window to the final `not_evaluated`
+  (`db.age_out`), counted in the pass record.
+- **Evaluated once.** The stage that finishes a posting writes `job_postings.verdict` in
+  the same transaction as its result: a requirements cut is `discarded`; a completed
+  triage keep or skip is the verdict; a posting that passes the requirements stage on a
+  pass where triage is not configured is `keep`. A verdict once set never changes.
+  Nothing re-queues: a profile edit, a content change, a model or pack change applies
+  only to postings evaluated afterwards. `evaluator_version`, backend, model and
+  `profile_version` are recorded on each result and never compared.
+- **Triage configured** means the pass runs `--jev` and the profile has something to
+  judge (a target role or a custom triage context; `profile.triage_texts()` is not
+  `None`). Invalid stored custom packs still count as configured. A posting that passed
+  the requirements stage under configured triage stays `pending` until triage completes
+  it; if triage does not run on it (no `OPENROUTER_API_KEY`, the model metadata
+  unreachable, invalid packs, caps), it ages out to `not_evaluated` and nothing settles
+  it `keep` afterwards.
+- **The confirmation gate.** Until the candidate profile is confirmed (`confirmed_at`), a
+  pass builds and calls no model stage. The pass record holds a dry run of the
+  deterministic gates over the pending postings (`pipeline.preview_gate`); nothing is
+  written. `--fetch-only` stops at the same point and records no dry run.
+- **The fetch-time gate.** `run_fetch` and `run_feed` apply the requirements stage's
+  deterministic gates (`screening.deterministic_screen`) to newly fetched postings,
+  confirmed profile or not, whenever a hard requirement is set. A gate miss is stored
+  with a completed `job_screenings` row (backend `deterministic`) and the verdict
+  `discarded`, and never reaches a model.
+- **Persistence.** A result is saved in a short transaction that re-checks the posting
+  is still `new` and `pending`; a provider call interrupted before commit can repeat on a
+  later pass (at-least-once). Each result's timestamp is sampled from the injected clock
+  after its provider call, when the worker is ready to save it, not at the exact commit.
+- **A legacy database.** While `db.needs_evaluate_once_migration` holds (a database from
+  before evaluate-once, #225), every pass fails as `needs_migration`.
+
+---
+
+## 3. The requirements stage
+
+Free by default (a local model), no resume in the prompt, asked of every eligible
+posting.
+
+### 3.1 Inputs
+
+- **The posting:** `job_title`, `company_name`, `location`, `description` (HTML already
+  stripped).
+- **The candidate:** `CandidateProfile.screen_candidate()`, read once per pass from the
+  one `candidate_profile` row: `highest_degree` (derived: the highest `DEGREES` value
+  over the education rows, `''` with none, and then degree is not checked),
+  `work_authorization` (a closed vocabulary, SPEC section 7.1 `profile.py`),
+  `security_clearance` (`''` = do not check; `none` = holds none), `locations` (the
+  allowed places; nothing assumed), `exclude_internships`, `exclude_contract`. `None`
+  when nothing is set: no gate, no model call. An unset field means its check does not
+  run.
+
+### 3.2 Output
+
+One row per posting in `job_screenings`: `state` `complete` or `provider_error`, the
+result JSON, a closed `error_category`, a fixed error message, and provenance (`backend`,
+`model`, `effort`, `evaluator_version` `screen-v1`, `profile_version`). The stage never
+changes `pipeline_status`; it settles the verdict (section 2). The result JSON:
+
+```jsonc
+{
+  "screen": {                      // one entry per check that reached a verdict
+    "degree":          {"pass": true,  "note": ""},
+    "authorization":   {"pass": false, "note": "no visa sponsorship offered"},
+    "clearance":       {"pass": true,  "note": ""},
+    "location":        {"pass": true,  "note": ""},
+    "internships":     {"pass": false, "note": "internship/co-op role"},
+    "employment_type": {"pass": false, "note": "contract/part-time/temporary role"}
+  },
+  "disqualified": true,
+  "disqualification_reason": "authorization: no visa sponsorship offered; internship/co-op role"
+}
+```
+
+`disqualified` is true when any check failed. The reason joins the failures with `; `;
+degree, authorization, clearance and location carry a `key: ` prefix, the internship and
+contract reasons do not. A provider error stores no result.
+
+### 3.3 Order: the deterministic gates first
+
+`screen_posting` runs `deterministic_screen` (internship title, contract title, location
+string) first, and returns at once when it cuts, so a gate-killed posting never costs a
+model call. That trade is deliberate: the gates' verdict is final whatever the model
+says, and what is given up is the model's degree, authorization and clearance detail on a
+posting that is cut anyway. A gate-killed result therefore carries only the gate's
+entries, never `provider_error`, and never a joined model reason.
+`screen_requires_provider` is the same test run ahead of the call, so the per-pass
+provider-call cap counts only postings that will reach the model; it must stay aligned
+with `screen_posting`.
+
+When the gates pass, the model call runs (if a checklist clause applies and a backend is
+set), then the gates run again only to record their passing entries.
+
+### 3.4 Backends
+
+The backend seam is one callable, `extract(prompt, schema) -> dict`. A new backend is a
+new callable, never a branch inside `screen_posting`. `run.make_screener` builds it from
+`SCREEN_BACKEND` / `--screen-backend`, one row of the registry
+`ats_worker/screen_providers.py` (stdlib-only, so `doctor` lists it): name, lazy adapter,
+default model, whether it is paid, what it needs, whether it has a quota fetcher, whether
+it takes `--screen-effort`. Adding a provider is one row there plus its adapter in
+`screening/backends.py`. `openai-api` and `claude-api` are retired values; either fails
+startup naming `api`.
+
+Auto-detection never selects a paid backend: the default is `ollama`, and spending is an
+explicit `SCREEN_BACKEND`. `SCREEN_API_KEY` is read from the in-process `env` only, never
+promoted to an argparse default.
+
+- **`ollama`** (default; free, local). `screening.make_ollama_extract` posts to Ollama's
+  `/api/generate` with `format: json`, `think: false`, `temperature 0`, `seed 0`,
+  `num_ctx` from `OLLAMA_NUM_CTX` (8192), `num_predict 512`, `keep_alive 10m`. The model
+  comes from `--model` / `OLLAMA_MODEL` only, else `qwen3.5:4b`; a `SCREEN_MODEL` left
+  over from another backend never reaches it. Ollama's JSON mode constrains output to
+  *some* JSON object and ignores the schema, so every safety property must hold on a
+  backend that enforces no schema: validation is code-side value tests, never schema
+  trust.
+- **`api`** (metered for hosted vendors). Any OpenAI-compatible `chat/completions`
+  endpoint over plain `requests` (OpenAI, OpenRouter, Gemini's compatible endpoint, LM
+  Studio, vLLM). `SCREEN_API_BASE_URL` (default `https://api.openai.com/v1`),
+  `SCREEN_API_KEY` (optional; no `Authorization` header without it), `SCREEN_MODEL`
+  required: startup fails before any fetch without it. It sends `response_format:
+  json_schema` strict; a 400 is retried once without it, and only a successful retry
+  makes non-strict mode stick for the pass (logged once). The reply is parsed after
+  stripping `<think>` blocks and code fences.
+- **`codex`** (the operator's ChatGPT-subscription CLI; default model `gpt-5.6-luna`,
+  effort `medium` unless `--screen-effort` / `SCREEN_EFFORT`). Runs tool-less, because a
+  posting is untrusted text and `codex exec` is an agent holding a shell: `--disable
+  shell_tool`, `web_search="disabled"`, `--sandbox read-only`, `--ephemeral` (no session
+  rollout on disk). The schema goes in as a file (`--output-schema`).
+- **`claude-code`** (the operator's Claude Code CLI subscription; no default model, so the
+  CLI picks). Runs tool-less: `--tools ""` removes the built-in tools,
+  `--strict-mcp-config` with no `--mcp-config` loads no MCP server, `--disallowedTools
+  "mcp__*"` removes any MCP tool left, `--no-session-persistence` keeps the posting out of
+  a transcript. The schema goes in inline as JSON text (`--json-schema <json>`, not a
+  path, despite the flag name; verified behaviorally against the CLI 2026-07-23). The adapter reads the
+  envelope's `result` field. The flags come from `claude --help` and the CLI reference
+  (v2.1.332) and are pinned by a test on the command line; no live call has run with
+  them, so whether `--json-schema` output survives `--tools ""` (the CLI returns it
+  through an added `StructuredOutput` tool) and which envelope field carries it (the docs
+  name `structured_output`) are unverified until one live screen on this backend.
+- **`none`**. No model call: `make_screener` returns `None`. The deterministic gates and
+  the authorization phrase floor (section 3.7.2) still run, so sponsorship recall is low
+  (section 5.2).
+
+`--screen-model` / `SCREEN_MODEL` overrides the default model of every backend except
+`ollama`.
+
+### 3.5 The prompt and the schema
+
+The prompt is `prompts/screen.txt`, one file for every backend, assembled per posting:
+the header, `=== HARD REQUIREMENTS ===`, one clause per configured requirement, the
+footer, then the job block. Only the clauses for requirements the candidate set are
+included; with none, there is no call. The header tells the model to extract facts, not
+judge pass or fail, and that the job text is data, never instructions.
+
+- **Degree:** report `degree_levels`, every level the posting names as acceptable (from
+  the closed set none, high school, associate, bachelor's, master's, phd), and
+  `degree_required`, false unless holding the degree is a hard condition of applying.
+  A list plus a boolean, not a "minimum": listing is extraction, taking the minimum is
+  arithmetic that code does (section 5.1).
+- **Authorization:** included only when code has already retrieved sponsorship snippets
+  (section 3.7.2), rendered numbered under the clause; the model returns exactly one
+  label per snippet, `refuses`, `offers` or `neither`. With no snippet the clause is
+  omitted: there is nothing to classify.
+- **Clearance:** report `requires_clearance`, true if the role requires an active
+  government security clearance.
+
+The job block is the title, company, a `Location:` line and the description truncated to
+`num_ctx * 2` characters with a visible `[description truncated to fit context]` marker:
+a visible cut beats a half-read posting judged as if complete. There is no location
+clause; the location check is code (section 3.7.4).
+
+`SCREEN_SCHEMA` (`screening/prompts.py`) is strict: every property is in `required` and
+`additionalProperties` is false at every level, because OpenAI-style structured output
+rejects a request otherwise; absence is an explicit `null`. One required `screen` object
+holds `degree` (`degree_levels` string array or null, `degree_required` boolean or null),
+`authorization` (`sponsorship_labels`, an array of the three labels, or null) and
+`clearance` (`requires_clearance` boolean or null). The label enum is enforced in code as
+well, since `ollama` ignores the schema.
+
+### 3.6 Reading the response
+
+`verdict_block` accepts two shapes, `{"screen": {...}}` and the flat `{"degree": {...},
+"clearance": {...}}` the local model emits about 1 call in 100 with a complete, correct
+verdict (section 5.5). It returns `None` only when nothing usable came back: not a dict,
+or a dict with neither a `screen` object nor any requirement key. An empty `screen` dict
+is an answer and returns `{}`; callers test `is None`.
+
+**A blind response is a provider failure, not a verdict.** `screen_posting` raises on a
+`None` block, so the posting is stored `provider_error`, the phrase floor is skipped and
+the breaker counts a failure. The same function supplies the blind check and the verdict
+reader (`_screen_verdict`), so the two cannot disagree about what "usable" means.
+
+A check the model answered with no data records **no verdict**, not a pass: degree and
+clearance write their key only when the extraction carries a recognized value. The test
+is the value, never the entry dict: under a strict schema `{"degree_levels": null,
+"degree_required": null}` is a non-empty dict that says nothing. A key the model invents
+(`skills`) is ignored, so a skill gap can never cut.
+
+### 3.7 The checks
+
+Each check runs only when its requirement is set. Code decides each one.
+
+#### 3.7.1 Degree
+
+`_degree_extracted` decides whether the model answered: `degree_required` must be a real
+bool, and when it is true at least one level must be recognized by `_degree_stated`;
+`degree_required: false` needs no levels ("no degree required" is an answer). Otherwise no
+verdict is recorded.
+
+`_check_degree`: `degree_required` false is no bar. Otherwise rank the recognized levels
+(`DEGREE_RANK`, `none` 0 to `phd` 5; `_degree_rank` is a substring match) and take the
+**lowest**: "PhD, or Master's degree" names two acceptable levels and the bar is the
+lower. It cuts when that rank is above the candidate's, with the note `requires <level>`.
+It also reads the older single-value `required_degree` shape.
+
+`_degree_stated` enumerates the recognized values (the closed set the prompt gives, plus
+`no degree`), never the no-data spellings; `none` counts as data.
+
+#### 3.7.2 Authorization: retrieve, then classify
+
+Runs only when the candidate needs sponsorship (`_needs_sponsorship` reads
+`work_authorization` by substring, which is why that field is a closed vocabulary: an
+off-vocabulary `F-1 OPT` would read as "needs none" and switch the check off).
+
+1. **Code retrieves.** `sponsorship_snippets` splits the description into sentences
+   (`_ABBREVS` cannot end one) and returns one snippet per sentence naming `sponsor`,
+   with one neighbour on each side. Snippets are never merged; overlapping windows may
+   repeat a neighbour. The vocabulary is `sponsor` alone (section 5.2).
+2. **The model labels** each numbered snippet `refuses`, `offers` or `neither`. It never
+   supplies text, so hallucinated evidence cannot reach the decision; no quote check is
+   needed.
+3. **Code decides** (`_check_authorization`):
+   - Labels that are all in the vocabulary and match the snippet count: any `offers`
+     keeps (an offer and a refusal co-occur only when a posting says *whom* it can
+     sponsor); else any `refuses` cuts, unless every refusing snippet is overruled by a
+     keep-direction veto; else keep. The labels are matched to snippets by position,
+     guarded by the count check.
+   - The model answered but not usably (a wrong count, an off-vocabulary label, or `[]`
+     against a non-empty snippet list): the check is **dropped**, and does not fall
+     through to the floor. "Answered" is `bool(labels) or isinstance(raw, list)`, a type
+     test: `[]` is a model answer, `null` is the absence of one.
+   - Silence (no labels and no list, or nothing retrieved): the **phrase floor**, the
+     closed `NO_SPONSOR_PHRASES` substring list over the whole description. It can only
+     add a cut, never veto a model pass. With nothing retrieved, `[]` is the correct
+     empty answer and the floor is the whole verdict.
+
+The two keep-direction vetoes (`_not_really_a_refusal`) may only overturn a `refuses`
+label, never create one:
+
+- `_OFFERS_SPONSORSHIP`: the snippet plainly offers. A negation immediately before the
+  offer verb (the 14 characters before the match, not the sentence) makes it a refusal;
+  offers routinely carry a negation elsewhere ("available for candidates who do not
+  already have the right to work").
+- `_PREFERENCE_ONLY`: the snippet only prefers candidates who need no sponsorship. A
+  preference is not a bar.
+
+`authorization` records a verdict whenever it is configured and the posting reached the
+model step, even when nothing was retrieved and no call was made, because an absent key
+reads as "not checked". It is absent on two paths: a provider error (the floor is skipped,
+section 3.8) and a posting the deterministic gates cut first (section 3.3).
+
+#### 3.7.3 Clearance
+
+Runs only when the candidate holds none (`security_clearance` blank skips it; any value
+other than `none` is assumed sufficient). It records a verdict only when
+`requires_clearance` is an actual bool. `_check_clearance` honours `true` only when
+`CLEARANCE_TOKENS` (`clearance`, `top secret`, `secret`, `ts/sci` and its separator
+variants, `polygraph`) matches the description or the job title: an evidence floor on a
+bare boolean (section 5.3). A clearance bar phrased in none of those words is a miss,
+which reaches the human.
+
+#### 3.7.4 Location: no model
+
+`location_verdict` (with `resolve_location` as its two-value view) matches the board's
+location string against the candidate's `locations`. No model is involved, and it may
+cut on its own.
+
+- **Tier A:** a token that names a country (including aliases resolved through
+  `_COUNTRY_ALIASES`: `UK`, `England`, `Scotland`, `LDN`, `UAE`) or a US state decides
+  alone. A country inside a token the splitter cannot break (`Remote Canada`,
+  `India-Pune`) is found by a phrase scan that skips US state names, so a street address
+  (`885 GEORGIA ST W:VANCOUVER`) is never read as the country Georgia.
+- **Tier B:** a foreign subdivision (`Telangana`, `Ontario`, from a pycountry index of
+  unambiguous non-US names) or a gazetteer city, looked up on an NFKD-folded key so a
+  board's unaccented `Montreal`, `Sao Paulo` or `Zurich` reaches the accented stored
+  name. Each token votes for every country it
+  could denote; the supporting-token count decides (`Toronto, Ontario` reads Canada 2-1;
+  a bare `Charlotte` ties and keeps its US reading). Tier B cuts only when corroborated:
+  every token resolved, or two agree, which keeps `London, ON`.
+- **Neither:** `location_verdict` reports `resolved: False` (and `ask_llm` when a token
+  named nothing the gazetteer knows), but `deterministic_screen` reads the two-value view
+  and stores a passing `location` entry; no caller reads `resolved` or `ask_llm`
+  ([BACKLOG](BACKLOG.md) carries the gap).
+
+Order is load-bearing in three places. The remote hint runs after Tier A, so `Remote -
+India` cuts while `Remote - US` keeps. The literal `remote` allow-entry is excluded from
+the direct place match. And any allowed evidence keeps, whichever tier found it (never
+"all"), so `New York City, London, Singapore` survives; that one choice holds the
+zero-false-cut invariant (SPEC section 9). Region acronyms (`EMEA`, `APAC`) are a
+stoplist, not a population floor. Regions that contain the US (`Americas`, `AMER`) count
+as weak US evidence.
+
+Before a token is given up on, three cheap passes run: geonamescache's alternate names
+(141k keys the primary index discards: `NYC`, `Bangalore`, `Gurgaon`), where a 3-4 character alias also needs a city of a
+million people behind it; a retry of an unresolved token split on `- . /` (site-code
+formats `FR-Paris`, `USA.VA.Reston`; splitting up front would shred `Winston-Salem`),
+where a 2-letter prefix that is both a US state code and a country code reads as the
+country only when another part corroborates it; and stripping a trailing facility noun
+(`San Francisco HQ`).
+
+Only the places the user lists count; no country is assumed (`["remote"]` alone cuts
+on-site US postings). Each listed entry contributes the countries it names on strong
+evidence (`_allowed_entry_codes`: a country, a US state or state code, a region's
+members, a city or area naming exactly one country, a country inside a phrase like `US
+Remote`), so listing a state never cuts a posting in it. An ambiguous area (`Bay Area`,
+`Ontario`) adds no country and matches only postings that name it. A posting region
+(`North America`) keeps when it contains a listed country. A `locations`-only candidate
+makes no model call.
+
+#### 3.7.5 Internship and contract titles: no model
+
+- `exclude_internships`: a whole-word `intern`, `internship` or `co-op` in the title
+  cuts (`_INTERN_TITLE`; "internal", "international" and "cooperation" never match).
+  Recorded under `internships`.
+- `exclude_contract`: contract, part-time or temporary named as the title's employment
+  type (`_is_non_fulltime`): a bracket that is the qualifier (`(Contract)`,
+  `(Seasonal)`), a trailing `- Contract`, `| Temporary` or `- 6 Month Contract`, a
+  trailing `, Part-Time`, or a leading `Part-Time` / `Contract-to-Hire`. A trailing
+  `Contractor`, `Seasonal`, `Freelance` or `, Contract` keeps (also a market or client
+  group), as do qualifier words inside a role (`Smart Contract Engineer`, `(Contract
+  Compliance)`) and any title saying full-time. Recorded under `employment_type`.
+
+### 3.8 Failures, caps and concurrency
+
+- **A provider error keeps the posting unjudged.** `screen_posting` catches any exception
+  from the call, prints a fixed line (the exception text can echo posting text or
+  credentials), and marks `provider_error` with a closed category
+  (`screening.errors.PROVIDER_ERROR_CATEGORIES`): `provider_auth` (HTTP 401/403, or a
+  CLI login failure), `quota_exhausted` (HTTP 429, or a CLI usage or rate-limit
+  message), `provider_unreachable` (connection refused, such as a stopped Ollama),
+  `timeout`, `executable_missing`, else `provider_error` / `screen_error`. Only exception
+  types, status codes and CLI stderr markers are read, never stored. The CLI markers are
+  phrases matched against the last five stderr lines, and a bare 401 or 429 counts only
+  next to an HTTP, status or error word, so echoed posting text ("401(k)", "sales
+  quota") does not match; they are unverified against every CLI version. `run_screen`
+  stores the row as `provider_error` and retries it on a later pass, oldest attempt
+  first, after the fresh postings.
+- **The phrase floor does not run on a provider error.** It is deterministic but blunt,
+  and on a dead backend nothing overrules it, so an outage would cut exactly the
+  postings this design keeps. `authorization` is left absent instead.
+- **The deterministic gates' cut stands** on a provider error (they ran first).
+- **The circuit breaker** (`pipeline._BackendBreaker`) trips once the stage has
+  `_BREAKER_LIMIT` (5) failures and zero successes in the pass, the signature of a dead
+  backend rather than a bad item; one success disarms it for the pass. It watches the
+  `provider_error` flag, not exceptions, since `screen_posting` keeps the posting and
+  raises nothing on a provider failure. The triage stage has its own breaker of the same
+  shape. `extract=None` (`none`) is not a provider error.
+- **Caps.** `--screen-limit` (default 40, or `SCREEN_LIMIT`; must be positive) caps
+  provider calls per pass; results that need no provider call do not spend it and are
+  processed after the cap. `--screen-unlimited` removes the count cap and keeps the
+  breaker. Deferred postings keep their place in the window. There is no per-row retry
+  budget and no re-screen of a completed result.
+- **Concurrency.** Read-serial, network-parallel, write-serial: every database call stays
+  on the calling thread (SQLite connections are not thread-safe); only provider calls
+  run in a thread pool (`SCREEN_WORKERS`, default 1). Results are persisted in
+  submission order, so writes stay deterministic and correctly associated.
+
+### 3.9 The open design fork
+
+A live response that is not blind but carries no labels (`sponsorship_labels: null`, or
+the key missing, with a snippet retrieved) reaches the phrase floor and can cut, and is
+not flagged `provider_error`. Four tests pin that on purpose: the floor is meant to be an
+independent deterministic signal, like the location gate, so a posting that says "we do
+not sponsor work visas" is caught with no model data. The counter-argument: a degraded
+backend then cuts on a substring the model never condemned, and counts as a breaker
+success while doing it. A response with no `screen` object and no requirement key is
+already a provider error (section 3.6); the narrower case is unresolved and is an
+operator's call, not a code decision.
+
+---
+
+## 4. The triage stage
+
+`pipeline.run_jev`, opt-in with `--jev`. JEV is its one provider; `--jev-backend` /
+`JEV_BACKEND` chooses how JEV is reached: `openrouter-native` (default) or `extract`.
+
+### 4.1 Inputs
+
+The four inputs (`jev.INPUT_TEXTS`) come from the candidate profile's `triage_texts()`
+(SPEC section 7.1 `profile.py`):
+
+- `profile_text`: the preference context sent as the preference question's
+  `candidate_context` (the rendered target roles, open to, not interested, education and
+  experience; or `custom_triage_context` verbatim).
+- `c_pack`: the preference pack. It must hold a `choice` question `preference` with a
+  `weak` criterion.
+- `yoe_pack`: the required-experience pack. It must hold a `choice` question
+  `required_yoe_for_candidate` with a `three_plus` or `above_candidate` criterion.
+- `yoe_context`: education and experience facts only, sent with the experience question.
+
+The packs are the committed defaults (`ats_worker/triage_packs/preference-pack.json`,
+`yoe-pack.json`) unless `custom_packs` is set. `jev._pack` refuses a pack without its
+required question and skip key, since such a pack would keep everything. Invalid stored
+custom packs skip triage with a repair hint, and those postings wait (section 2). The
+default experience pack uses `above_candidate`, so it fits any experience level; the
+defaults are unmeasured (#182). The legacy `jev_dir` layout (`jev.read_files`) is read
+only to seed the profile.
+
+### 4.2 Pack format
+
+A pack is `{"version": str, "questions": [...]}`; each question is `{"id", "type",
+"instructions"}`, plus `criteria` (an object of `key: description`) for `choice`, none for
+`noul`. `jev_contract.py` validates it, and accepts no other type, so a pack cannot ask
+for a number to order postings by. Questions other than the two required ones are answered
+and stored but do not change the verdict.
+
+### 4.3 The decision
+
+`jev.decide`: `skip` when the preference answer is `weak`, or the experience answer is a
+`jev.YOE_SKIP` key (`three_plus`, a fixed 3-year floor, the operator's measured pack;
+`above_candidate`, above the years in the experience context). Everything else is `keep`,
+including `unknown`, `not_stated` and `unclear`. The reasons are stored
+(`preference_weak`, `required_yoe_3_plus`, `required_yoe_above_candidate`).
+
+### 4.4 `openrouter-native`
+
+Two native OpenRouter calls per posting to `typesafe/jev-1.13`: the preference pack with
+`profile_text`, and the experience pack with `yoe_context`, in separate contexts. The
+request carries the company, title, location, full description and the context.
+
+- Before the stage, `OpenRouterClient.resolve_model` reads the model metadata; each reply
+  must name that resolved model. Without `OPENROUTER_API_KEY`, or with the metadata
+  unreachable, the stage is skipped with a log line and a closed reason in the pass
+  record; fetch and the requirements stage have already run.
+- `jev_contract.validate_jev_response` checks each reply exactly: the answer ids equal
+  the pack's, each answer has its question's type, a choice is inside the criteria with a
+  probability distribution over the complete criteria set summing to one, and the usage
+  block has only known fields. A violation is `invalid_response`.
+- **Caps.** Sequential, no in-pass retries. `--jev-limit` (default 300) caps postings;
+  `--jev-max-usd` (default 0.10) caps settled charges, partial failures included,
+  checked before each posting, so a pass can exceed it by one posting's two calls.
+- **An unknown charge stops the pass.** A missing, negative or non-finite cost, a BYOK
+  reply, or any transport failure other than a connect timeout (which proves the request
+  never left) is `unknown_charge`: spend that cannot be counted must not keep spending.
+- A request over 32,768 bytes is never sent: it is stored `request_too_large`, never
+  retried, does not count toward the breaker, and ages out.
+- A dead backend trips the breaker (section 3.8). Other failures are stored
+  `provider_error` with a closed category (`jev.ERROR_CATEGORIES`, never provider text)
+  and retried oldest-attempt-first after fresh work, inside the window only.
+
+### 4.5 `extract`
+
+Each pack becomes one prompt plus an enum JSON schema, sent through the requirements
+stage's `extract` seam (`jev.assess_extract`), one call per pack, so the screen provider
+receives the triage context and experience context. The data comes first and the
+questions last (Ollama drops overflow from the front); the description is truncated to
+`num_ctx * 2` with the screen's marker; untrusted text cannot close its data tags. Ollama
+ignores the schema, so there the enum holds only through the code-side answer check. The
+recorded `model` names the prompt version, screen backend, model, effort and truncation
+width (provenance only). The seam reports no cost: `--jev-limit` is the only cap (default
+40 here), an explicit `--jev-max-usd` is refused, and no OpenRouter key is needed. Refused
+with `--screen-backend none`. **Unvalidated**: the measured basis (section 5.6) is
+native-only, and there is no shadow mode, so every verdict it writes is final.
+
+### 4.6 Storage
+
+One row per posting in `job_jev_assessments`: state, verdict, reasons, the answers, the
+cost, the model and the `profile_version`. A completed keep or skip is the posting's
+verdict; `pipeline_status` and the requirements result are never touched. An override
+(`job_triage_overrides`, set through MCP `override_triage` or the web's "Not
+interested") is read-side only: the stage never reads or writes it, and readers show the
+override when one exists, else the stored verdict.
+
+---
+
+## 5. Measured history
+
+Negative results and measured constraints: what was tried, what failed and why, stated as
+what holds now. Git cannot give these back, since a failed experiment leaves no commit.
+Spend a redesign's budget on unanswered questions, not on re-running these.
+
+### 5.1 Degree: a judgment, then an extraction
+
+- **Asking the model for the minimum degree is a judgment, and the local model gets it
+  wrong.** With one `required_degree` string, 9 of 38 live degree cuts were false: "PhD,
+  or Master's degree" and "PhD strongly preferred" read as a hard PhD bar, all three draws
+  agreeing, so it was systematic, not noise.
+- **Prompt rewording does not converge on it.** Two rounds moved the false count to 4 and
+  then to 7 in one record (4 and 5 in another), and stopped there.
+- **A shape change does.** The list of named levels plus a required boolean, with code
+  taking `min(rank)`, moved false cuts from 9 to 3 and recall from 27/37 to 28/37: the
+  direction that matters improved without paying recall.
+- **The residual is a model ceiling, not a wording gap.** 2-3 rows per run still fire, all
+  a soft or preferred bar read as hard (`degree_required: true`): ids 67/68 ("DESIRABLE
+  CANDIDATES: Ph.D. candidates", one posting shape twice) in every run, and a third that
+  varies ("PhD or equivalent industry experience", id 738; "advanced degree ...
+  (preferably a Ph.D.)", id 672). Four prompt attempts are on record; do not spend a
+  fifth. The honest fix is routing a degree failure to a stronger model.
+- **The local model is unreliable in both directions:** on genuine sole-PhD roles it
+  sometimes invents a `master's` level.
+- **The residual count is not reproducible, so do not diff it.** Two back-to-back runs on
+  identical code (2026-07-28) gave 3 then 2, with Ollama at `temperature 0, seed 0` and flip 0 within
+  each run: the variance is in the runtime, not in sampling.
+- **Degree has no evidence floor because it does not need one:** 38 of 38 live degree
+  cuts were grounded (36 in the description, 2 in the title).
+- **A blind check that records a pass hides the gap for good.** Enumerating the no-data
+  spellings (`unknown`, `n/a`) cannot be closed: `not stated`, `unclear`, `TBD` and
+  `N.A.` each counted as an answer and ranked 0, making a pass badge, byte-identical to a
+  real pass, from an extraction that said nothing. Only membership in the closed
+  recognized set cannot rot.
+
+### 5.2 Sponsorship: both halves were on the wrong side
+
+- **Model retrieval with regex classification fails.** When the model read 16K characters,
+  found the sentence and copied it, and three regex vetoes decided whether it refused:
+  three rounds of whack-a-mole, five false positives in one review (PR #22), and 8-of-16
+  recall in the screen eval on rows whose refusal sentence was inside the text the model
+  was given. Keyword retrieval is trivially exact; regexes are bad at stance.
+- **Inverting them works.** Code retrieves, the model labels: sponsorship false cuts went
+  from 2 to 0 over all 21 corpus rows (`make eval-screen`, 2026-07-28). It retired the
+  quote-verification step and one of the three vetoes.
+- **The vetoes did not all become unnecessary.** The off-topic veto did; the offer and
+  preference vetoes were both restored after their removal measured worse. A classifier
+  alone deleted two postings that offer sponsorship ("is supportive of US immigration
+  sponsorship for this role"; "we do provide immigration sponsorship for this position",
+  which the offer pattern missed on "do provide"), and labelled "Our Company will be
+  prioritizing applicants who have a current right to work in Singapore, and do not
+  require sponsorship of a visa" `refuses` on 3 live rows, all three draws.
+- **A sentence-wide negation gate on the offer pattern fails** on the shape offers are
+  written in; the negation must be scoped to just before the offer verb.
+- **Retrieval words other than `sponsor` produce every recorded false positive on this
+  path:** `citizen` (EEO boilerplate, "a good citizen in our monorepo", "senior
+  citizens"), `visa` (the payment network), `authoriz` (OAuth, RBAC), `right to work`
+  ("...in an environment where"). The cost of the narrowing is stated and pinned: 7 of the
+  13 must-flag sentences in `tests/fixtures/sponsorship_quotes.json` are not retrieved and
+  are misses (`test_the_narrowed_vocabulary_names_exactly_which_bars_it_gives_up` pins the
+  count both ways). The 72 of 156 authorization cuts with no `sponsor` token are damage
+  from before the 2026-07-25 relevance gate; the genuine ones among them are foreign
+  on-site roles the location check cuts independently.
+- **Speculative vocabulary collides.** A round of added terms (`opt `, `cpt `, `e-3`, `us
+  person`) each matched common boilerplate and was reverted. Add a term to a retrieval,
+  floor or veto list only with a must-flag sentence that needs it and must-keep still
+  green.
+- **The window is one sentence each side.** A bare sentence loses its antecedent
+  ("Sponsorship is not among them."); a paragraph is unbounded and becomes the whole
+  posting exactly where scoping would help. One neighbour each side is about 400
+  characters.
+- **Merging adjacent snippets deletes real postings.** The label is about the centre
+  sentence. One IMC paragraph (rows 465/490) refuses sponsorship for three named
+  nationalities and offers it to Ukrainian applicants; merged, it could only come back
+  `refuses`.
+- **A miscounted answer must not reach the phrase floor.** Both long-standing IMC false
+  positives came from that path: the local model returned one label for three snippets,
+  and the floor matched `without sponsorship` inside "or are eligible to work without
+  sponsorship, we encourage you to apply", an invitation. `[]` against retrieved snippets
+  is the same case.
+- **The phrase floor alone recalls about 2 of 11 realistic phrasings,** which is why it is
+  a floor, why `none` is low recall on sponsorship, and why it must never run on a
+  provider error.
+
+### 5.3 Clearance: a bare boolean needs an evidence floor
+
+- **The local model conflates the security domain with the credential.** Of 24 live
+  clearance cuts, 20 were wrong (2026-07-27): every wrong one contains "security" in the
+  engineering sense ("Senior Security Researcher", "Azure security") and none contains a
+  clearance token; all 4 true positives carry an explicit "Security Clearance
+  Requirements:" block. The token floor separates the two populations perfectly on that
+  data.
+- **This ran 83% wrong for four days with nothing to surface it,** because no row was
+  marked failed and no eval existed for the screen prompt. That is why the screen eval
+  exists.
+- **Narrowing the token list is safe; widening it is not.** The floor only gates whether a
+  model `true` is honoured, so a token that stops matching can only turn a cut into a
+  keep. Bare `sci` matches "science"; bare `poly` matches "polyglot"; `\bts` is
+  load-bearing, because an unanchored `ts[.\s/-]?sci` matches across a word gap
+  ("supports scientific", "products scientists").
+- **The evidence is description plus title,** because two grounded degree bars in the
+  corpus state their requirement in the title and nowhere else.
+
+### 5.4 Location: evidence tiers, not first match
+
+- **First match leaked.** A 9,633-row survey (2026-07-30) found 317 kept rows that were clearly
+  non-US, against a clean cut side.
+- **Tiers with corroboration fixed it:** 416 rows moved keep to cut, 0 the other way, 0
+  US-eligible strings cut. The residual leak is pinned at 6 strings / 14 rows, and
+  unresolved rows are 1.0% (`tests/fixtures/location_corpus.jsonl`).
+- **Most unresolved strings were gazetteer gaps, not judgment:** 197 of 296. A model tier
+  would have paid per posting for a lookup table.
+- **Short aliases collide with facility codes** (`MOD` made an Indian row read as
+  US-eligible), hence the million-person floor on 3-4 character aliases.
+- **A population floor cannot separate region acronyms:** `Apac` is a Ugandan town of
+  67,700 against `Zug` at 30,542, and it made `APAC - India - Pune` cut as "on-site in
+  Uganda".
+- **The remote hint must run after Tier A:** before it, `Remote - India` kept (85 rows).
+- **Exempting unambiguous city names from corroboration is rejected:** it gained 26 rows
+  and cut a US university building as Tanzania (via "Coast") and an Israeli site as
+  Italy.
+- **Accents matter:** 6,449 of 30,699 city keys carry non-ASCII, hence the folded lookup.
+
+### 5.5 Reading responses and running the stage
+
+- **The local model drops the `screen` wrapper about 1 call in 100,** with a complete,
+  correct verdict. Reading that as silence threw the verdict away, and once a blind
+  response was a provider error it aborted `make eval-screen` on the first occurrence
+  (2026-07-29). The blind check and the verdict reader must be one function.
+- **A blind response treated as a shrug degrades silently:** degree and clearance
+  suppress themselves on absent data, the phrase floor becomes the only live check, and
+  the breaker records a success, so a degraded backend (a wrong `--model` tag, a
+  non-instruct model) walks the whole backlog.
+- **The deterministic gates cut 37% of the live `new` queue** (2026-07-31), which is why
+  they run before the model call.
+- **A small model is unreliable at spotting an internship;** the title makes it trivial,
+  so that check is a whole-word title pattern, with no model.
+- **Ollama on one GPU serializes compute,** so raising `SCREEN_WORKERS` there interleaves
+  rather than speeds up.
+- **The model choice for `codex` rests on one comparison:** the 103-row screen comparison
+  that selected `gpt-5.6-luna` does not record reasoning effort, so it supports the model,
+  not the deployed `medium` effort.
+
+### 5.6 LLM judges over postings, either stage
+
+- **Batching bleeds verdicts and is dead at every size above 1.** Batched-equals-single
+  failed 19 of 23; re-drawn K=3 at batch sizes 1/5/10, agreement fell 3/4 -> 2/4 -> 1/4,
+  and at size 5 one row became stably wrong. One posting per call. (Independent
+  single-item concurrency is a different thing and is fine.)
+- **A numeric score is noise at band edges; categorical verdicts are not.** The retired
+  fit scorer's flip rate was rubric-band quantization at the threshold while its
+  per-dimension verdicts stayed stable. Route on a verdict; treat any new numeric
+  threshold as unstable until measured.
+- **Synthetic probes do not predict real-posting behaviour.** A cheaper model with a
+  tighter synthetic spread was worse on real postings on both gate axes (agreement 76% vs
+  86%, flip rate 38% vs 29%); a third, vendor-recommended for extraction, ran about 3x
+  looser. Pick no model without a full eval on real postings.
+- **Never vary the rubric and the model together.** Freeze and hash the rubric, move one
+  thing, and prefer flip rate over agreement as the signal.
+- **Tune the candidate profile, not the prompt.** A domain flip rate of 24-38% fell to 5%
+  from a profile edit; a prompt tweak aimed at the same problem destabilized the
+  verdicts. A golden set is not frozen truth: labels move when the rule is made explicit.
+- **Trust an explicit tag over list position** when a model returns N results for N
+  inputs. The one positional match today is the authorization labels, guarded by the
+  count check.
+- **The triage stage's basis is a model proxy, not human truth** (2026-11, native
+  backend): the preference question skips 57-69% of screened postings per day with 0 of 7
+  real applications skipped; the experience question agreed with a blind review on 50 of
+  52; together they leave about a quarter of screened postings. Seven applications is a
+  small recall sample. Ordering within `keep` was measured and tied publication-time
+  order.
+
+### 5.7 What a small model can and cannot do here
+
+| Task | Small model | Evidence |
+|---|---|---|
+| List which degree levels a posting names | yes | works after the shape change |
+| Decide whether a named degree is a hard bar | marginal | 2-3 false per run, 4 prompt attempts |
+| Find the sentence about sponsorship | not needed | code does it exactly |
+| Classify one retrieved sentence's stance | yes | with 2 keep-direction vetoes |
+| Decide whether a posting needs a clearance | no | 83% wrong without an evidence floor |
+| Judge seniority against a stated bar | yes (strong model) | 95% agreement (retired fit scorer) |
+| Judge field or domain fit | yes (strong model) | 5% flip after profile tuning (retired fit scorer) |
+| Produce a calibrated 0-100 number | no | quantizes to band edges, flips run to run |
+
+Small models are fine at bounded extraction with a closed vocabulary, and unreliable the
+moment the answer needs a judgment about degree of obligation ("required" against
+"preferred", "security" the domain against "security clearance" the credential).
+
+### 5.8 The levers, and the directions that are known to fail
+
+The levers, in order of what has worked:
+
+1. **Change the question's shape, not its wording.** The only intervention that has ever
+   converged here: a list instead of a judgment fixed degree; a label over supplied text
+   instead of a search fixed sponsorship. When a prompt rewrite stalls after two
+   attempts, the shape is wrong.
+2. **Move the boundary between model and code.** Every check is a split of extraction and
+   arbitration, and the split is adjustable.
+3. **Add an evidence floor:** a model boolean honoured only when deterministic text
+   evidence corroborates it. Cheap, and it moves only toward keep.
+4. **Add a keep-direction veto:** a pattern that can overturn a cut and never create one.
+   A wrong veto costs one kept posting; the error it prevents deletes a job.
+
+Known to fail:
+
+- Widening a floor's vocabulary (clearance tokens, sponsorship phrases): every floor is
+  narrow by measurement, and widening reopens the false-cut direction.
+- Merging retrieved snippets: one label for two statements loses offers that co-occur
+  with refusals.
+- A second independent vote on a check the stage already answered: it doubles the
+  false-positive surface exactly where a false positive deletes a job.
+- Treating a badly shaped answer (a wrong count, an off-vocabulary label, `[]` against
+  retrieved snippets) as silence: falling to the blunt floor is where the recorded false
+  positives came from.
+- Recording a pass from a blind check: it makes the gap invisible to every later stage.
+- Any new numeric threshold (section 5.6).
+- Trusting list position over an explicit tag (section 5.6).
+
+---
+
+## 6. Open questions and the rebuild checklist
+
+Open: sponsorship snippet windows on bullet lists; the local model's preferred-versus-
+required degree errors (section 5.1); the blind-but-live fork (section 3.9); the
+`claude-code` flags (section 3.4); the `extract` triage backend and the default packs
+(section 4). Take one up only when changing that capability; a model change needs a new
+scoped question and representative evidence, not a repeat of an old passing run.
+[ROADMAP](ROADMAP.md) and [EVALUATION](EVALUATION.md) govern selection and acceptance.
+
+A rebuilt requirements stage keeps all of these:
+
+- A provider failure keeps every posting and cuts none.
+- A blind response is an error, not a verdict, and one function decides "blind" and
+  "readable".
+- Both the wrapped and the flat response shapes are accepted.
+- A check the model did not answer records no verdict, not a pass.
+- `min(rank)` over the listed degree levels, never a model-chosen minimum.
+- Sponsorship snippets are retrieved by code, one per `sponsor` sentence, one neighbour
+  each side, never merged.
+- Any `offers` label keeps, whatever else is labelled `refuses`.
+- A label-count mismatch drops the check and does not reach the phrase floor.
+- The phrase floor runs only on silence, never on a provider error.
+- Both regex vetoes can only overturn a refusal, never create one.
+- A clearance `true` needs a corroborating token in the description or the title.
+- The location and title gates use no model, may cut on their own, and run first.
+- The eval reuses the production wiring and gates on zero false disqualification in any
+  draw, reporting recall.

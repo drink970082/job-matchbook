@@ -47,7 +47,7 @@ early as context insurance produces exactly such drafts).
   `docs/superpowers/plans/`.
 - **A spec or plan is deleted in the PR that lands its last slice.** Until then its
   `**Status:**` stays `approved`. What shipped moves to `SPEC.md` and `CHANGELOG.md`,
-  negative results to `REJECTED.md` or `SCORING.md`; an open question with no work behind
+  negative results to `REJECTED.md` or `STAGES.md`; an open question with no work behind
   it becomes an issue. Only an approved direction that still governs future work (the
   product-direction spec) stays.
 

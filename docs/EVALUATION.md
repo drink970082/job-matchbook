@@ -1,9 +1,9 @@
 # Evaluation policy
 
 Evaluation protects the capability being changed; it is not a requirement to assess the
-whole database. The model-backed stages are the hard-requirements screen and the JEV
-keep/skip filter. [SCORING](SCORING.md) documents the screen contracts and measured
-failure modes. [DEVELOPMENT](DEVELOPMENT.md#5-verify-gate--evidence-not-assertion) owns
+whole database. The model-backed stages are the requirements stage (the screen) and the
+triage stage (JEV). [STAGES](STAGES.md) holds their contracts and the measured constraints
+on LLM judges. [DEVELOPMENT](DEVELOPMENT.md#5-verify-gate--evidence-not-assertion) owns
 verification for code changes.
 
 ## Which checks apply
@@ -12,34 +12,34 @@ verification for code changes.
 |---|---|
 | Documentation/roadmap only | Relative links, accurate current/target distinctions and privacy/diff checks; no model run |
 | Fetch/MCP/UI/write API with unchanged judgment | Applicable hermetic worker/web/integration tests and runtime behavior; no model run |
-| Screen model, effort, prompt or verdict policy | Representative screen facts, repeated draws, false-disqualification and recall report, explicit backend/model/effort/version |
-| JEV profile, question packs, model or verdict rule | Hermetic `tests/test_jev.py` plus a fresh proxy measurement on real candidates: skip rate, real applications skipped (must stay 0), required-experience agreement against a blind review, observed cost. A policy-hash change re-queues every verdict; budget the re-drain |
-| Daily Brief workflow | Real tool traversal, full JD retrieval, application deduplication, citations/unknowns, source failure and unattended delivery verification |
+| Requirements stage: model, effort, prompt or verdict policy | Representative screen facts, repeated draws, false-disqualification and recall report, explicit backend/model/effort/version |
+| Triage stage: question packs, the triage context rendering, model or verdict rule | Hermetic `tests/test_jev.py` plus a fresh proxy measurement on real candidates: skip rate, real applications skipped (must stay 0), required-experience agreement against a blind review, observed cost. Nothing re-queues: the change applies only to postings evaluated afterwards, and stored verdicts stay under the old rule |
 
 Unit/integration tests, parser/identity checks, isolation, privacy, circuit breaking and
 schema checks remain required where applicable. A model evaluation is not a substitute.
 No eval run is implied by this policy: obtain the operator's workload/budget authorization
 before spending subscription allowance or money. Hermetic checks need no provider or key.
 
-## The JEV filter's evidence
+## The triage stage's evidence
 
-The deployed filter (SPEC §7.1, "JEV keep/skip filter") rests on a model-proxy
-measurement, not human truth: preference skips 57-69% of screened candidates per day
-with 0 of 7 real applications skipped, and the required-experience question agreed with
-a blind review on 50 of 52. Seven applications is a small recall sample. There is no
-committed corpus and no `make` target for it; a re-measurement uses the operator's
-private data. Ordering the kept postings is not a product goal.
+The native triage backend rests on a model-proxy measurement, not human truth
+([STAGES](STAGES.md) section 5.6): 0 of 7 real applications skipped is a small recall
+sample. There is no committed corpus and no `make` target for it; a re-measurement uses
+the operator's private data. The `extract` backend and the default packs are unmeasured.
+Ordering the kept postings is not a product goal.
 
 ## Tools and their scope
 
 | Tool / target | Use | Status |
 |---|---|---|
 | `make eval-screen` / `tools/screen_eval.py` | Screen fact/verdict accuracy; zero false disqualification in any draw, recall reported | Manual, provider-using; needs the private `apps/worker/eval/` corpus |
-| `--selftest` on that tool | Gate/parser/rule checks without model calls | Does not certify model quality |
+| `--selftest` on that tool | Gate/parser/rule checks without model calls | Does not certify model quality; reads the same private corpus |
 | `backfill_descriptions.py` | Explicit JD hydration maintenance | Data-quality tool |
 
 Tool paths are relative to `apps/worker/tools`. The eval corpora are gitignored, so a
-fresh clone cannot run `eval-screen` beyond `--selftest`.
+fresh clone can run neither `eval-screen` nor `--selftest`, and CI runs neither. The tool
+builds the screen with the production `make_screener` and `screen_posting`, but passes no
+reasoning effort: a `codex` run uses the CLI's default effort, not the deployed `medium`.
 
 ## Corpus inventory and interpretation
 
@@ -71,18 +71,17 @@ proposing or spending on a run. Never repair ID-only labels by fuzzy title remap
 - **Machine-labelled frames and seniority sets:** useful for sampling, agreement and flip
   rate, not unbiased accuracy claims.
 
-## Negative results to preserve
+## Negative results about measuring
 
-- Multi-posting batches change per-posting verdicts; token savings do not justify the
-  shape. This is distinct from independent single-item concurrency.
-- Small local models confuse preferred degrees, clearance boilerplate and refusal
-  language. Preserve evidence floors and unknown states.
+The negative results about the stages themselves (batching, small-model limits, numeric
+noise, model selection) are [STAGES](STAGES.md) section 5. These are about measuring:
+
 - A model-labelled comparison favors the labelling model; self-disagreement needs its own
   report.
-- Numeric scores fluctuate at band edges; verdict agreement is not calibrated fit.
+- Verdict agreement is not calibrated fit.
 - A JD-shape rate measured on the oldest rows (`ORDER BY id LIMIT n`) or on corpus
   excerpts misleads: the bullet-list sentence-window defect read 27%/14% that way and
   13%/5% on a random 3,000 live descriptions. Randomize over the id range and name the
   sample with the figure.
 
-Detailed evidence stays in [SCORING](SCORING.md) and [REJECTED](REJECTED.md).
+Detailed evidence stays in [STAGES](STAGES.md) and [REJECTED](REJECTED.md).
