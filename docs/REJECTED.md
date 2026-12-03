@@ -132,8 +132,8 @@
   One bit changes an outcome — *currently authorized but needs future sponsorship* —
   and the actual bug is the silent off-vocabulary fallthrough, a validation fix.
 - **Cross-service drift — guarding the rest was declined (orchestration)**. `test_source_enums_sync.py`
-  guards the cheaply-comparable duplicated items (source enums + the low-context
-  length literal). **Still unguarded (deliberate scope call — fragile, low value):**
+  guards the cheaply-comparable duplicated items (the source enums and SPEC's
+  source-coverage matrix). **Still unguarded (deliberate scope call — fragile, low value):**
   the `pipeline_status` string literals (scattered across worker + web) — documented,
   not guarded, hand-duplicated with "must match" comments only.
 - **`requirements-dev.txt` duplicates base pins** — accepted (no include mechanism

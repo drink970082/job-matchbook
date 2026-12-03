@@ -128,22 +128,21 @@ this release's push drops `score_detail`, which step 4 reads.
   (`posted_at`, else `created_at`, within 7 days) and run at most once per posting; each
   result records the `candidate_profile.version` it ran under. The worker writes the new
   stored verdict `job_postings.verdict` (`pending | keep | skip | discarded |
-  not_evaluated`, plus `verdict_at`) when the last configured stage finishes (passing
-  the requirements is `keep` without triage), and ages a pending posting that leaves the
+  not_evaluated`, plus `verdict_at`) when the last configured stage finishes (passing the
+  requirements is `keep` without triage), and ages a pending posting that leaves the
   window to `not_evaluated`, counted in the pass record (`verdict.aged_out`), MCP
   `get_ats_overview` (`verdict_counts`) and the Activity strip. Fetch-time
   location/internship/contract discards are stored as a requirements result
-  (`job_screenings`, backend `deterministic`) on a `new` posting, and the feed applies
-  the same gate, so both paths store a miss identically. **Operator step:** the
-  migration in the upgrade note at the top of [Unreleased] (`5250125`'s
-  `migrate_evaluate_once`, gone after that commit): it backs the DB up, moves the legacy `pipeline_status='discarded'`
+  (`job_screenings`, backend `deterministic`) on a `new` posting, and the feed applies the
+  same gate, so both paths store a miss identically. **Operator step:** the migration in
+  the upgrade note at the top of [Unreleased] (`5250125`'s `migrate_evaluate_once`, gone
+  after that commit): it backs the DB up, moves the legacy `pipeline_status='discarded'`
   rows into the new shape, backfills every verdict once from today's status rules and
   drops the `jev_current_policy_sha256` setting, in one transaction that also records
   `evaluate_once_migrated_at`; it refuses triage rows without a `candidate_profile` row
-  (steps 1-3 of that note come first). A pass and the
-  daemon refuse while a legacy discard or a pending posting with a finished screen
-  discard or triage verdict remains. MCP `jev_filter_counts` leaves out discarded
-  postings.
+  (steps 1-3 of that note come first). A pass and the daemon refuse while a legacy discard
+  or a pending posting with a finished screen discard or triage verdict remains. MCP
+  `jev_filter_counts` leaves out discarded postings.
 - **Pass record (#247)**: a new `worker_runs` table holds one row per worker pass:
   start/finish time, `running | ok | failed` (`abandoned` when a pass died and the next
   one found it still `running`), the fetch-only/JEV mode flags, the effective runtime
@@ -169,7 +168,7 @@ this release's push drops `score_detail`, which step 4 reads.
     `<action> <table>`).
   - `seed-dev.mjs` reads `DEFAULT_CATEGORIES` from `lib/constants.ts` instead of its own,
     different list.
-  - The worker coverage floor rises from 91 to 92 (92.14% without the MCP SDK).
+  - The worker coverage floor rises from 91 to 92 (92.13% without the MCP SDK).
 - **The fit scorer's residue**. Before deploying: stop the worker and any MCP client,
   remove `--screen-only` from the worker's service file (the flag is now refused, so the
   service would not start), back up the database, take the upgrade note at the top of
@@ -289,12 +288,12 @@ this release's push drops `score_detail`, which step 4 reads.
   are committed defaults (`ats_worker/triage_packs/`, formerly `jev.example/`), with
   optional custom packs. One Settings form, one MCP pair (`get_candidate_profile` /
   `set_candidate_profile`, replacing `get/set_preferences` and `get/set_jev_profile`) and
-  one `PUT /api/v1/candidate-profile` (replacing `/preferences` and `/jev-profile`).
-  The config keys only seed the row once and are then ignored (logged). The keep/skip
-  stage is named **triage** in the UI and MCP; JEV is its provider. An existing install
-  with the legacy tables migrates once with `5250125`'s `migrate_profile`: steps 1-3 of
-  the upgrade note at the top of [Unreleased]. The migration refuses unless the screen and the triage inputs are
-  unchanged. Triage mode for "postings for you" now requires triage to be
+  one `PUT /api/v1/candidate-profile` (replacing `/preferences` and `/jev-profile`). The
+  config keys only seed the row once and are then ignored (logged). The keep/skip stage is
+  named **triage** in the UI and MCP; JEV is its provider. An existing install with the
+  legacy tables migrates once with `5250125`'s `migrate_profile`: steps 1-3 of the upgrade
+  note at the top of [Unreleased]. The migration refuses unless the screen and the triage
+  inputs are unchanged. Triage mode for "postings for you" now requires triage to be
   configured (a target role or a custom context), not just a past assessment.
 - **Closed postings leave every Discovered Jobs stage** (#265): `source_state='closed'`
   files a posting under a new `closed` funnel stage, ahead of every other stage, so a
@@ -303,20 +302,22 @@ this release's push drops `score_detail`, which step 4 reads.
   rows out; both sides are pinned by `worker/tests/fixtures/closed-stage-cases.json`.
 
 - **Application status is the latest history row** (#243): `applications.status` is the
-  status of the latest `status_history` row by timestamp (ties by id) on every write,
-  so a backdated status change no longer becomes current because it was written last.
-  Creating an application (add, Mark Applied, CSV import) writes its initial `Applied`
-  row dated `date_applied`; `getStatusFlow` reads the chain from history alone.
-  Existing applications get the row, and their status recomputed, from `5250125`'s
-  `prisma/backfill-applied-history-243.mjs` (step 5 of the upgrade note at the top of [Unreleased]). A status change
-  dated today is stamped now, not noon, and no change is stamped later than now. `updateApplicationStatus`, `/api/v1` and MCP
-  `update_application_status` return the current status and the recorded one, and the
-  UI says when a backdated change did not become current.
+  status of the latest `status_history` row by timestamp (ties by id) on every write, so a
+  backdated status change no longer becomes current because it was written last. Creating
+  an application (add, Mark Applied, CSV import) writes its initial `Applied` row dated
+  `date_applied`; `getStatusFlow` reads the chain from history alone. Existing
+  applications get the row, and their status recomputed, from `5250125`'s
+  `prisma/backfill-applied-history-243.mjs` (step 5 of the upgrade note at the top of
+  [Unreleased]). A status change dated today is stamped now, not noon, and no change is
+  stamped later than now. `updateApplicationStatus`, `/api/v1` and MCP
+  `update_application_status` return the current status and the recorded one, and the UI
+  says when a backdated change did not become current.
 
 - **`run_expire` writes `source_state='closed'`** (#230) on a 404/410 instead of
   `pipeline_status='expired'`; lifecycle and `updated_at` stay untouched. `expired` is a
   legacy status nothing writes; `5250125`'s `prisma/migrate-expired-230.mjs` (step 5 of
-  the upgrade note at the top of [Unreleased]) turns stored `expired` rows into `new` + `closed`.
+  the upgrade note at the top of [Unreleased]) turns stored `expired` rows into `new` +
+  `closed`.
 
 - **Product direction**: Job Matchbook is an elimination filter, not a recommender, for
   new graduates and international students
@@ -359,13 +360,13 @@ this release's push drops `score_detail`, which step 4 reads.
 - **Applications: 7 statuses** (#205): `Applied / Screening / Interviewing / Offer /
   Accepted / Rejected / Withdrew` replace the 14. Online Assessment and Phone Screen
   become Screening, the interview rounds and Final Round become Interviewing, Ghosted
-  becomes Rejected — in `5250125`'s `prisma/migrate-statuses-205.mjs` (step 5 of
-  the upgrade note at the top of [Unreleased]) and on CSV import of an older export. MCP `update_application_status`
-  accepts only the new names. KPIs read Total / Active / Screening / ...; Active now
-  excludes applications with no status change or application date in 60 days. The Status Funnel is gone (the Sankey
-  shows the same flow); the timeline fits a year without scrolling; the table links job
-  titles to their URL, renames History to Details, shows the year on older dates and
-  sorts by Company / Date / Status.
+  becomes Rejected — in `5250125`'s `prisma/migrate-statuses-205.mjs` (step 5 of the
+  upgrade note at the top of [Unreleased]) and on CSV import of an older export. MCP
+  `update_application_status` accepts only the new names. KPIs read Total / Active /
+  Screening / ...; Active now excludes applications with no status change or application
+  date in 60 days. The Status Funnel is gone (the Sankey shows the same flow); the
+  timeline fits a year without scrolling; the table links job titles to their URL, renames
+  History to Details, shows the year on older dates and sorts by Company / Date / Status.
 
 - **Web shell: one route per tab** (#211): `/applications` (`/` redirects there), `/jobs`,
   `/sources`, `/activity` and `/settings` replace the single-page tab state, so refresh,

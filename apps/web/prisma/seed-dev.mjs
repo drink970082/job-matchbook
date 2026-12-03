@@ -20,6 +20,7 @@ const constantsTs = readFileSync(new URL('../src/lib/constants.ts', import.meta.
 const categoriesBlock = constantsTs.match(/export const DEFAULT_CATEGORIES = \[([\s\S]*?)\]/)
 if (!categoriesBlock) throw new Error('DEFAULT_CATEGORIES not found in lib/constants.ts')
 const CATEGORIES = [...categoriesBlock[1].matchAll(/'([^']+)'/g)].map((m) => m[1])
+if (CATEGORIES.length === 0) throw new Error('DEFAULT_CATEGORIES in lib/constants.ts parsed as empty')
 const CATEGORY_WEIGHTS = CATEGORIES.map((c) => ({ 'Software Engineering': 6, 'Data & Analytics': 3 })[c] ?? 1)
 
 const COMPANIES = [
