@@ -214,6 +214,14 @@ drops `score_detail`, which that migration reads.
   the posting's text, with a stored reason. The feed gate keeps `active` and `category`
   only, so a pass stores and screens more feed postings; its `prefilter_dropped` count and
   the funnel's feed gate fall by the same number.
+- **A long `Retry-After` stops the board for the pass (A24, #325)**: phenom clamped a
+  `Retry-After` to 30s and retried sooner than the server asked. A value above 30s now
+  stops the board for this pass, pages already walked included, with `http_429` (or
+  `http_403`) in its board health; the next board still runs. Phenom and the Workday
+  pacer both read `Retry-After` as delta-seconds or an HTTP-date, and a value that cannot
+  be read counts as over the cap, where before both fell back to the 2s/4s/8s backoff.
+  Within the cap nothing changes. PRINCIPLES' smell now names unbounded, early or
+  identity-changing retries instead of any retry against a 403/429.
 - **Agent guidance leads to the direction**: `AGENTS.md` is the single source and
   `CLAUDE.md` imports it (`@AGENTS.md`) and adds three Claude-Code-only rules, instead of
   two files kept in step by hand. The read order opens with the direction's "Not doing"

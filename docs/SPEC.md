@@ -594,10 +594,10 @@ worker modules are pure and dependency-injected; real services are wired only in
   slug packs `tenant/datacenter/site`. Every Workday request (list, detail, per-job) goes
   through one per-host pacer (`fetch/_pacing.py`): requests to the same tenant host are
   spaced at least 0.5s apart (other hosts never wait); a 429 is retried up to 3 times
-  after `Retry-After` delta-seconds (a non-finite value is ignored), else 2s/4s/8s; after
+  after `Retry-After` (delta-seconds or an HTTP-date), else 2s/4s/8s; after
   the last 429 the host answers 429 locally, without a request, for 120s. A `Retry-After`
-  above 30s is not retried: the host gives up at once and cools for that long (120s to
-  900s). So the time a throttled tenant costs a pass is bounded per host. The caller sees
+  above 30s, or one that cannot be read, is not retried: the host gives up at once and
+  cools for that long (120s to 900s; 900s for an unreadable one). So the time a throttled tenant costs a pass is bounded per host. The caller sees
   `http_429` for both a served and a locally cached 429.
   Pinpoint `{slug}.pinpointhq.com/postings.json`;
   smartrecruiters `api.smartrecruiters.com/v1/companies/{slug}/postings` + `/{id}`
@@ -617,8 +617,12 @@ worker modules are pure and dependency-injected; real services are wired only in
   FIRST page still raises (nothing to salvage; a board refusing from the start is a
   block, not a throttle). The salvage **announces the truncation** — it was silent, and a
   board cut short at 990 of 1,896 positions otherwise reads as a complete one. Its search
-  GET retries the same offset up to 3 times (2s → 4s → 8s, honoring a delta-seconds
-  `Retry-After` clamped to 30s); still throttled at `start > 0` it returns an empty page,
+  GET retries the same offset up to 3 times (2s → 4s → 8s, or the `Retry-After` in
+  delta-seconds or as an HTTP-date). A `Retry-After` above 30s, or one that cannot be
+  read, is not clamped: the board stops for this pass at any offset, pages already walked
+  included, and its board health records `http_429`/`http_403`, since retrying sooner
+  than the server asked is not compliance with a rate limit. Still throttled after the
+  retries at `start > 0` it returns an empty page,
   which the paginator reads as the end of the board, so **the pages already walked are
   kept** instead of the whole board being lost. At `start == 0` it raises, because a
   silent empty result would report a throttled board as an empty one. The other
@@ -2552,7 +2556,8 @@ automated coverage — those rely on code review or the human in the loop, not a
 | The workday gate stub carries no `external_id` (unstorable by construction) | `test_fetch_new.py::test_workday_parse_stub_carries_no_external_id` |
 | The gate never changes a row's status | `test_pipeline.py::test_run_fetch_gated_batch_matches_the_ungated_statuses` |
 | Pinpoint + Workday board adapters | `test_fetch_new.py` |
-| Workday requests are spaced per host; a 429 retries (Retry-After, else bounded backoff), and a persistent one ends `inconclusive`/`http_429` without holding back other hosts | `test_workday_pacing.py` |
+| Workday requests are spaced per host; a 429 retries (Retry-After in either form, else bounded backoff), and a persistent one ends `inconclusive`/`http_429` without holding back other hosts; a Retry-After over the cap or unreadable gives up at once and cools the host | `test_workday_pacing.py` |
+| A phenom `Retry-After` over 30s, or unreadable, stops the board for the pass with `http_429` in its board health, and the next board runs; within the cap, either form is waited and retried | `test_phenom.py` (`test_a_retry_after_over_the_cap_or_unreadable_stops_the_board`, `test_a_long_retry_after_stops_the_board_and_the_pass_goes_on`, `test_a_date_form_retry_after_within_the_cap_is_waited_and_retried`) |
 | Custom-recipe executor (`json`/`next-data` modes, paging, fields map, `detail` hydration) | `test_custom.py` |
 | Shared detail stage (extractor picked by document type, stub gate, board-level breaker, unsafe-URL skip) | `test_detail.py` |
 | Browser-recipe executor (CSS extraction, detail circuit-breaker, SSRF guards on scraped URLs) | `test_browser.py` |
