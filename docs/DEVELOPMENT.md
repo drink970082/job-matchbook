@@ -14,9 +14,9 @@ share the repo (claiming work, branches, PRs, and what a session may merge alone
 
 ## 1. Boot
 
-Read `docs/SPEC.md` (the capability map — note the contract-vs-snapshot rule in its
-header), `docs/PROGRESS.md` (the live delta), and `docs/PRINCIPLES.md` (the decision
-DNA). Do this before touching anything; the rest of the rail assumes it.
+Follow the read order in `AGENTS.md` ("Read before you touch code"): the direction's
+Not doing list, `docs/GLOSSARY.md` and `docs/PROGRESS.md` "In flight" always, the rest as
+the task needs. Do this before touching anything; the rest of the rail assumes it.
 
 ## 2. Classify the task
 
@@ -45,10 +45,11 @@ early as context insurance produces exactly such drafts).
   alternatives + reasons included) and commit it. Its `**Status:**` header becomes
   `approved` only after the user signs off. Multi-step work also gets a plan in
   `docs/superpowers/plans/`.
-- **A spec or plan is deleted in the PR that lands its work.** What shipped moves to
-  `SPEC.md` and `CHANGELOG.md`, negative results to `REJECTED.md` or `SCORING.md`; an
-  open question with no work behind it becomes an issue. Only an approved direction
-  that still governs future work (the product-direction spec) stays.
+- **A spec or plan is deleted in the PR that lands its last slice.** Until then its
+  `**Status:**` stays `approved`. What shipped moves to `SPEC.md` and `CHANGELOG.md`,
+  negative results to `REJECTED.md` or `SCORING.md`; an open question with no work behind
+  it becomes an issue. Only an approved direction that still governs future work (the
+  product-direction spec) stays.
 
 ## 4. Implement
 
@@ -97,10 +98,6 @@ review is a separate gate on *merging*, not a second verification of the change.
   when starting; the line *leaves* when the work lands), and `CHANGELOG.md`
   (Unreleased section). Write the clause the change needs and stop — these three
   files are reloaded every session, so padding costs the next one's context.
-- **Close the spec you built from.** If the work came from a `docs/superpowers/`
-  spec, move its `**Status:**` header to `shipped <date>` in the same commit. §2
-  treats that line as the license to build, so a stale one misleads the next
-  session about what is and isn't already live.
 - Commit style: short imperative subject, `type(scope):` prefix. Keep each commit
   green.
 - **Branch discipline:** see [§7](#7-working-as-a-team-of-sessions) — `main` is the
@@ -205,9 +202,10 @@ tests, not about whether the change is right.
 
 GitHub issues own deliverable scope, dependencies, acceptance checklists and open/closed
 status. ROADMAP owns product order and links issues; PROGRESS owns active branch claims
-and current implementation limitations; BACKLOG owns unselected ideas, linking a ticket
-rather than duplicating its status. Plans own execution detail. Shipped behavior belongs
-in SPEC and completion history in CHANGELOG.
+and the limitations a user or agent must know today; BACKLOG owns unselected work,
+including defects nobody is fixing, linking a ticket rather than duplicating its status.
+Plans own execution detail. Shipped behavior belongs in SPEC and completion history in
+CHANGELOG.
 
 Only assign an issue when its dependencies and scoped plan are ready. `enhancement` and
 `documentation` classify issues; neither label means ready to execute. Conditional issues
@@ -219,7 +217,7 @@ Planning/documentation PRs must not auto-close future implementation tickets.
 
 - Implement from current `main` in an isolated branch/worktree, one selected issue and
   its approved plan at a time; run the relevant checks, update shipped-behavior docs and
-  open a PR. Do not self-merge or deploy.
+  open a PR. Do not deploy; merge under §7.
 - The author is not its own reviewer: a fresh session checks the exact PR head against
   the issue's contract and evidence. Green CI plus that review allows merge under §7.
   Deployments and live model workloads need separately established scope.
@@ -231,8 +229,8 @@ Planning/documentation PRs must not auto-close future implementation tickets.
 Start a development session with this prompt (fill the angle brackets):
 
 ```text
-Read docs/SPEC.md, docs/PROGRESS.md, docs/PRINCIPLES.md, then follow
-docs/DEVELOPMENT.md as the working protocol.
+Read AGENTS.md and follow its read order, then follow docs/DEVELOPMENT.md as the
+working protocol.
 
 Task: <one line — what and why now>
 Type: <design-shaped | execution-shaped | maintenance> — self-check against

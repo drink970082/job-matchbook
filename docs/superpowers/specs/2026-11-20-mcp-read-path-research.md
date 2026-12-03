@@ -38,7 +38,7 @@ the proxy's ingress URL:
 | `list_jobs` | 3.2 ms | 4.5 ms |
 | `get_job_description` 16k chunk (x3, last 8k) | 2.5-2.7 ms | 4.1-4.2 ms |
 
-`tools/list` returned all 14 tools, and each chunk had the right length. The tunnel
+`tools/list` returned all 14 read tools of that build, and each chunk had the right length. The tunnel
 added about 1.5 ms per call on loopback.
 
 **Not tested:**
@@ -51,26 +51,46 @@ added about 1.5 ms per call on loopback.
 The dev proxy is the vendor's own local integration harness, so it is good evidence
 that the transport works. It does not stand in for the hosted path.
 
-## 2. Inventory: MCP read tool -> web action
+## 2. Inventory: MCP tool -> web action
 
-"Partial" means the web action computes the same rule but is missing filters or fields,
-or returns a different shape.
+Read from `ats_worker/mcp/server.py` and `read_repository.py` against `apps/web/src/lib/*-actions.ts`
+and `app/api/v1`. "Partial" means the web action computes the same rule but is missing
+filters or fields, or returns a different shape.
 
-| MCP tool | Web counterpart | Gap |
+**Read tools (13; registered with or without a write key):**
+
+| MCP tool | Web counterpart | Differences |
 |---|---|---|
-| `list_jobs` | `getJobPostings({stage:'all'})` partial | Web pages by offset, MCP by filter-scoped keyset cursor. Web has no `source`, `pipeline_status`, `screen_state`, `triage_status`, `jev` keep/skip/all, created/posted/screening-updated windows or `application_id` filters, and no `hidden_skip_count`. Web returns `p.*` including `description` and `score_detail`; MCP omits them. The JEV/screen-outcome/stage SQL is already a TS port "kept identical". |
-| `get_job` | none (detail is a list row) | Single-row read plus model, policy hash and attempt times. Small. |
-| `get_job_description` | none | 16k character chunking. Trivial (`substr` plus offset and null/empty handling). |
-| `get_ats_overview` | none | Disjoint counts: screen state, screen outcome, triage, JEV filter, backlog, unknown timestamps. JEV and outcome SQL exist in TS. **Triage status is SQL in Python but per-row JS in `triage-summary.ts`**, so counting needs a SQL port or a full scan. |
-| `list_applications` | `getApplications` partial | Offset vs cursor; no `applied_from/to` filter; `actor` field. |
-| `get_application` | none | Small. |
-| `get_application_notes` | none | Chunking, same as the description chunk tool. |
-| `list_application_history` | `getApplicationHistory` partial | Unpaginated in web. |
-| `list_ats_records` / `get_ats_record` | none | Seven entities with an identifier allowlist, `redact_url` / `_redact_recipe` (header values, secret query keys, malformed-URL keys), the withheld-setting policy and raw/parsed legacy JSON. About 250 lines of Python, and the most security-sensitive code to port. |
-| `list_sources` | `getWatchedCompanies` partial | Same `postings_30d` rule. No `has_recipe` (web returns the raw recipe; MCP must not) and no `unresolved_30d`. |
-| `get_setup_status` | `getSetupStatus` partial | Same "requirements configured" rule, different shape. Web has `steps`; MCP has `missing`, `version` and `new_postings_screened_before_change`. |
-| `get_jev_profile` | `getSettings().jev` partial | Same `reassessOnChange` rule. No pack question ids. |
-| `get_preferences` | `getSettings().preferences` | Equivalent. |
+| `get_ats_overview` | `getActivityStatus` partial | Different counts. MCP: table counts; `pipeline_status` and application status counts with unknown values flagged; screen state per posting; screen outcome counts; effective-status counts (`new`, not closed); verdict counts; the screen backlog; unparseable assessment times; the intake funnel; response time. Web: the last pass and last failure, 24h/7d counts, 7-day spend, aged-out counts, the intake funnel. Shared and pinned by fixtures: the effective-status SQL (`effective-status-cases.json`) and the intake funnel (`lib/intake-funnel.ts`, `intake-funnel-cases.json`). The rest of the overview SQL is Python-only. |
+| `list_jobs` | `getJobPostings` partial | Paging: web by offset with a total; MCP by a keyset cursor bound to the filter set, under a first-page id ceiling. Order: web `posted_at DESC, id DESC`; MCP `id DESC`. State: web takes one `stage` (`for_you` = keep, `all`, or one of `JOB_STAGES`: closed first, `other` once a posting left `new`, else the effective status); MCP takes `status` (`shown` hides `new` postings whose effective status is skip or discarded and reports `hidden_count`; `all`; or one status) and a separate `closed` (exclude, only, all). Web has `search`, `searchScope` and `postedSince` (lower bound) only; it has no `source`, `pipeline_status`, `screen_state`, `screen_outcome`, created window, `posted_to`, assessment-time window or `application_id`. Fields: web returns every `job_postings` column by name, `description` and the raw `job_url` included, plus `applied_match` (an unlinked application that matches); MCP omits the description (`description_chars`, `description_is_null`), redacts `job_url`, folds the `source_*` columns into `source_lifecycle`, and adds `status_filter`, `closed_filter` and `traversal`. Both return `screen_summary`, `triage_summary`, `source_lifecycle`, `profile_version` and triage reasons with the override. |
+| `get_job` | none (the list row is the detail) | One posting without its description, plus the stored screening row and triage state, model, completion and attempt times, error category and cost. |
+| `get_job_description` | none | 16k character chunks (`substr` plus offset, null and empty preserved). |
+| `list_applications` | `getApplications` partial | Offset and sort (field, direction) against a keyset cursor. Web has `historicalStatus`; MCP has `applied_from` / `applied_to`. Web returns whole rows, notes included, with linked posting ids; MCP omits notes (`notes_chars`, `notes_is_null`), redacts `application_url` and returns `linked_job_count`. |
+| `get_application` | none | One application without its notes, URL redacted, with `linked_job_ids`. |
+| `get_application_notes` | none | Chunking, as for the description. |
+| `list_application_history` | `getApplicationHistory` partial | Web is unpaginated, newest first; MCP is keyset-paged, oldest first. |
+| `list_ats_records` / `get_ats_record` | none | Seven entities with an identifier allowlist, `redact_url` / `_redact_recipe` (header values, secret query keys, malformed-URL keys), the withheld-setting policy and raw/parsed legacy JSON. About 250 lines of Python, and the most security-sensitive code to port. Deferred (section 6, decision 2). |
+| `list_sources` | `getWatchedCompanies` partial | Same `postings_30d` and `health` rules (`board-health-cases.json`). Web returns the raw recipe (MCP must not; it returns `has_recipe`), sorts by name and has a total; MCP sorts by id and adds `unresolved_30d` and the unresolved groups with redacted example URLs. |
+| `get_setup_status` | `getSetupStatus` partial | Same `setupSteps` rule (`candidate-profile-cases.json`), different shape. Web: `steps` (with `aiClient`, true once MCP has written), the intake funnel only between the first fetch and confirmation, `wouldDiscard`. MCP: `missing` (the next tools to call), profile version and times, `new_postings_screened_before_change`, the source count, `categories_customized`, and the intake funnel always. |
+| `get_candidate_profile` | `getCandidateProfile` partial | Same fields and derivations (`highest_degree`, `total_years`). MCP adds the pack question ids and `triage.configured`; web has `triage_configured` and `packs`. |
+
+**Write-key tools (10; registered only when the server has `ATS_API_KEY`).** Each already
+calls an action through `/api/v1`, so under option A it becomes a direct call:
+
+| MCP tool | Route | Action |
+|---|---|---|
+| `record_application` | `POST /api/v1/applications` | `addApplication` |
+| `mark_job_applied` | `POST /api/v1/jobs/{id}/applied` | `markJobApplied` (scope `all`) |
+| `suggest_application_links` | `GET /api/v1/link-suggestions` (read scope) | `getLinkSuggestions` |
+| `link_application` | `POST /api/v1/applications/{id}/link` | `linkApplication` |
+| `update_application_status` | `POST /api/v1/applications/{id}/status` | `updateApplicationStatus` |
+| `override_triage` | `POST` / `DELETE /api/v1/jobs/{id}/triage` | `setTriageOverride` / `clearTriageOverride` |
+| `set_candidate_profile` | `PUT /api/v1/candidate-profile` | `setCandidateProfile` |
+| `add_source` | `POST /api/v1/watchlist`, twice | `addWatchedCompany`: a dry run, then the worker's adapter fetches the board in Python (`fetch_board`), then the add. The web cannot fetch a board, so option A needs another home for that check. |
+| `remove_source` | `DELETE /api/v1/watchlist/{id}` | `removeWatchedCompany` |
+| `update_application_notes` | `PATCH /api/v1/applications/{id}` | `updateApplicationDetails`, after reading the current notes through the read path to append |
+
+**Prompts:** `daily_brief` always; `log_application` and `update_from_email` with a write key.
 
 **Bounding and sanitizing that would move to TS:**
 - Already ported: `bounded_provenance`, `safe_time`, the reason/provenance/timestamp caps
@@ -89,11 +109,11 @@ or returns a different shape.
 
 ## 3. Security: does a read-scope key give the guarantee `mode=ro` gives?
 
-- **Today:** all nine `/api/v1` handlers go through `write()`, which calls
-  `authorize(req, 'read_write')`. A read key gets `403` on every route, and there is no
-  GET route. The read key reaches no write path, but it also reaches nothing at all.
-  Integration tests cover the 403 on three routes (`api-v1.int.test.ts`); the others are
-  covered by construction.
+- **Today:** the ten `/api/v1` write handlers go through `write()`, which calls
+  `authorize(req, 'read_write')`; the one GET route, `/api/v1/link-suggestions`, goes
+  through `read()` at `read` scope. A read key gets `403` on every write route and reaches
+  only link suggestions. Integration tests cover the 403 on two routes
+  (`api-v1.int.test.ts`); the others are covered by construction.
 - **Both A and B weaken the guarantee in kind.** Today it is enforced by the SQLite
   connection (`mode=ro` plus `query_only`). Under A or B it is enforced by code: the read
   path runs on the read-write Prisma client, and scope decides which tools or routes
@@ -134,7 +154,7 @@ or returns a different shape.
 | Work | Days |
 |---|---|
 | Transport on its own loopback port (a second listener in the web container that imports the same action modules and Prisma client; compose port; templates), bearer auth, per-scope tool set, error mapping | 1.0-1.5 |
-| Nine write tools as direct action calls, plus instructions and prompts | 0.25 |
+| Ten write-key tools as direct action calls, plus instructions and prompts | 0.25 |
 | Close the partial gaps (list filters, cursors or a deliberate switch to offset, field omission, sources/setup/profile shapes) by extending the existing actions | 1.0 |
 | New reads: `get_job`, `get_application`, both chunk tools, overview counts (triage SQL port) | 0.75 |
 | `list/get_ats_record` with redaction | 0.5 |
