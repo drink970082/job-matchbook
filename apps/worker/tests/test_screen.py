@@ -230,7 +230,7 @@ def test_an_empty_screen_object_is_a_verdict_and_keeps_the_floor():
 
 def test_screen_backend_none_is_not_a_provider_error():
     # SCREEN_BACKEND=none has no provider to fail: the deterministic gates run alone
-    # and the row is legitimately scored, exactly as documented. It must not be
+    # and the row is legitimately screened, exactly as documented. It must not be
     # mistaken for an outage.
     out = screen_engine.screen_posting(POSTING, extract=None,
                                candidate={"highest_degree": "Master's"})
