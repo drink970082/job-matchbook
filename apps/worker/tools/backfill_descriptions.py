@@ -6,7 +6,8 @@ stored with — 1,615 of them, 14% of the corpus, at 250-850 chars against the 1
 that a healthy board produces.
 
 This re-runs the now-capable fetch for a board and UPDATEs `description` where the fresh
-one is materially longer. Dry-run by default.
+one is materially longer, with the content hash and revision that cover it. Dry-run by
+default.
 
 **It never re-evaluates, and never touches `pipeline_status` or the stored verdict.** A
 row evaluated before the backfill keeps the verdict computed from its teaser; this reports
@@ -33,6 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ats_worker.fetch import fetch_company  # noqa: E402
+from ats_worker.source_lifecycle import assessment_input_hash  # noqa: E402
 
 DEFAULT_DB = str(Path(__file__).resolve().parents[2] / "web" / "prisma" / "applications.db")
 # Below this, a stored description is a teaser rather than a JD — the same threshold
@@ -72,7 +74,8 @@ def backfill(conn, board, *, apply_changes, min_gain, only_ids=None):
         where += f" AND id IN ({','.join('?' * len(only_ids))})"
         params += list(only_ids)
     stored = conn.execute(
-        "SELECT id, source, external_id, LENGTH(COALESCE(description,'')) n "
+        "SELECT id, source, external_id, company_name, job_title, location, "
+        "LENGTH(COALESCE(description,'')) n "
         "FROM job_postings " + where, params).fetchall()
     if not stored:
         return 0, 0, [], []
@@ -108,10 +111,17 @@ def backfill(conn, board, *, apply_changes, min_gain, only_ids=None):
         before.append(row["n"])
         after.append(len(new))
         if apply_changes:
-            # description ONLY. pipeline_status and the stored verdict are deliberately
-            # untouched: a stale verdict is a quota decision, not this tool's call.
-            conn.execute("UPDATE job_postings SET description = ? WHERE id = ?",
-                         (new, row["id"]))
+            # The content hash covers the description, so it and the revision move with
+            # it; a screen captured on the teaser then reads `stale`. pipeline_status and
+            # the stored verdict are deliberately untouched: re-evaluating is a quota
+            # decision, not this tool's call.
+            content_hash = assessment_input_hash({**row, "description": new})
+            conn.execute(
+                "UPDATE job_postings SET description = ?, source_content_hash = ?, "
+                "source_content_revision = CASE WHEN ? IS NULL "
+                "THEN source_content_revision "
+                "ELSE COALESCE(source_content_revision, 0) + 1 END WHERE id = ?",
+                (new, content_hash, content_hash, row["id"]))
     if apply_changes:
         conn.commit()
     return examined, improved, before, after

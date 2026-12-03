@@ -34,6 +34,15 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Fixed
 
+- **The `claude-code` screen runs without tools (#328)**: `claude --print` kept its default
+  tool set and the MCP servers in config, so a posting's text could ask the model to read
+  files in the working directory. It now passes `--tools ""`, `--strict-mcp-config` and
+  `--disallowedTools "mcp__*"`, plus `--no-session-persistence` so the posting is not
+  saved as a session transcript; no live call has run with them yet.
+- **A description backfill updates the content hash (#328)**:
+  `tools/backfill_descriptions.py --apply` rewrote `description` and left
+  `source_content_hash` and the revision as they were, so a screening captured on the
+  teaser still read `current`. It now sets the new hash and advances the revision.
 - **Mark Applied dialog (#241 review)**: a reply from an earlier opening no longer re-enables
   the next job's buttons while that job's own call is in flight.
 - **A feed no longer overwrites a watchlist unresolved row (#229)**: when the watchlist and a
