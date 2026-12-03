@@ -502,8 +502,8 @@ worker modules are pure and dependency-injected; real services are wired only in
   `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>`; only then this
   checkout's schema push, which drops `score_detail`. The daemon's `worker_runs`
   refusal, which a v1.0.0 DB meets first at startup, names the same path; a `--once`
-  pass on such a DB fails earlier, in `needs_evaluate_once_migration`, on the missing
-  `verdict` column.
+  pass on such a DB fails earlier, in `needs_evaluate_once_migration`, on a table or
+  column the DB does not have yet (`job_screenings`, `verdict`).
 - **`config.py` — load/validate `config.yaml`.** Validates `source ∈ VALID_SOURCES`
   (the watchlist-capable boards: {greenhouse, lever, ashby, workday, pinpoint,
   smartrecruiters, workable, icims, phenom, custom, browser} — feed-only sources oracle/jobvite

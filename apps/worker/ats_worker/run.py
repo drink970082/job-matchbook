@@ -348,7 +348,7 @@ GATE_SKIPPED = "profile not confirmed"
 # both, and this checkout's push (which drops the column) comes after it.
 _EVALUATE_ONCE_UPGRADE = (
     "with the worker stopped, in a checkout of commit 5250125 run `make db-push` (it asks "
-    "to accept dropping v1.0.0's retired columns: answer y), then "
+    "to accept dropping v1.0.0's retired columns and table: answer y), then "
     "`python3 -m ats_worker.migrate_evaluate_once migrate --db <db>` from apps/worker; "
     "only then push this checkout's schema (it drops job_postings.score_detail, which "
     "that migration reads; if it was already pushed, restore the backup first)")
