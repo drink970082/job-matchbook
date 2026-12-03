@@ -1,7 +1,8 @@
 # Runtime settings store (#252): design note
 
-Status: forks decided by the operator on 2026-11-25, and by the audit's DEC-2 (a) and DEC-8
-(items 6-9 below); nothing built. One question stays open ("Open" at the end).
+Status: forks decided by the operator on 2026-11-25, by the audit's DEC-2 (a) and DEC-8
+(items 6-8 below) and by the direction's N13 (item 9); nothing built. Three questions stay
+open ("Open" at the end).
 Parent: epic #251 (write-only keys; precedence DB > flag > default, which replaces the
 epic's DB > env > default).
 Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
@@ -122,7 +123,7 @@ base URL query string. This is what #253 reads to show what the last pass used.
 | provider (both stages): backend, model, effort | `SCREEN_BACKEND`, `SCREEN_MODEL` / `OLLAMA_MODEL`, `SCREEN_EFFORT` | `ollama`, per provider |
 | provider base URL | `SCREEN_API_BASE_URL`, `OLLAMA_HOST` | per provider |
 | screen call cap, workers | `SCREEN_LIMIT` / `--screen-limit`, `SCREEN_WORKERS` | 40, 1 |
-| triage backend (no `off`) | `JEV_BACKEND` | `openrouter-native` |
+| triage backend (no `off`) | `JEV_BACKEND` | unset until setup (see "Open") |
 | triage limit, spend cap | `--jev-limit`, `--jev-max-usd` | 300 (40 `extract`), 0.10 |
 | Simplify feed on/off, categories | `config.yaml` | off |
 | browser sources | `config.yaml` | off |
@@ -164,3 +165,11 @@ migration: an empty table changes nothing for an existing install.
   sources, interval) fall back to defaults on the first pass after the change, unless
   they are entered in the web first. Whether env vars stay a fallback during that
   cutover, or the operator re-enters them before deploying, is the operator's call.
+- **Triage's backend under one provider.** `openrouter-native` calls OpenRouter with its
+  own key (`OPENROUTER_API_KEY`); `extract` goes through the provider. Whether
+  `openrouter-native` is offered only when the provider is OpenRouter, or keeps a second
+  key, is the operator's call. The secrets row lists both keys until it is decided.
+- **Defaults before setup.** Setup is not complete without the provider (Decided 8), yet
+  the provider row falls back to `ollama` and the triage backend has no default. Whether
+  an unset provider or triage backend falls back to a default, or fails the pass as
+  `settings_invalid`, is the operator's call.
