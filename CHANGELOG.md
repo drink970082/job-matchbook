@@ -34,6 +34,11 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Fixed
 
+- **`make up` passes the host user to compose (#310)**: bash's `UID` is read-only, so the
+  documented `UID=$(id -u)` prefix never reached compose and the image was built for UID
+  1000 (a bash `/bin/sh` aborted `make up` outright). Compose now reads `HOST_UID` and
+  `HOST_GID`; a `UID`/`GID` set for compose, in the shell or a compose `.env` file, is
+  no longer read.
 - **The `claude-code` screen runs without tools (#328)**: `claude --print` kept its default
   tool set and the MCP servers in config, so a posting's text could ask the model to read
   files in the working directory. It now passes `--tools ""`, `--strict-mcp-config` and
