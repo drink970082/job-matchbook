@@ -79,8 +79,7 @@ are explanatory. Each section is tagged with its class under its heading.
 Job Matchbook collects official job evidence and tracks applications in a shared
 SQLite database. Its Next.js web UI, native Python worker and host stdio MCP process
 provide complementary access to that data. The MCP is used by an AI assistant
-for research; the web app retains manual tracking and fit-oriented discovered-job views,
-and serves a key-scoped loopback write API (`/api/v1`).
+for research; the web app holds tracking, setup and the kept postings, and serves a key-scoped loopback write API (`/api/v1`).
 
 A worker pass fetches postings and screens them against the candidate's hard
 requirements (`--fetch-only` stops before the screen), then, with `--jev`, runs the
@@ -89,9 +88,10 @@ confirmed (`confirmed_at`, set once in the web checklist after the intake summar
 pass also stops before the screen: no model stage is built or called and the postings
 stay `pending`. The pass record shows screen (and triage) `skipped: profile not
 confirmed`, plus a dry run of the free deterministic gate over the pending in-window
-postings (`preview_gate`: `would_discard` by reason; nothing is written, so a
-requirement tried out during the review discards nothing). A `--fetch-only` pass
-records no preview. The first confirmed pass evaluates the pending postings still in the window.
+postings (`preview_gate`: `would_discard` by reason; the dry run writes nothing). The
+requirements gate at fetch time does write: a posting fetched before confirmation that
+fails a hard requirement already set is stored as a cut (§9 "Stage gating"). A
+`--fetch-only` pass records no preview. The first confirmed pass evaluates the pending postings still in the window.
 There is no fit scorer and no notification stage.
 
 ---
@@ -1445,6 +1445,10 @@ not change other adapters.
 
 **Enums** (single source: `apps/web/src/lib/constants.ts`):
 
+Every status, verdict and state column is a plain `String`: the database checks no
+vocabulary, and the code that writes a value owns it. That the worker issues no DDL is
+a convention held by review and by the schema-drift guard, not by the database.
+
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
   `Accepted`; terminals `Rejected`, `Withdrew`. The worker's MCP list
   (`read_repository.APPLICATION_STATUS_ORDER`) is pinned to it by
@@ -1518,7 +1522,7 @@ to other adapters.
   sort is newest posted. The web never lists filtered-out postings; MCP keeps the full
   picture.
 
-- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265; MCP `list_jobs` `closed`), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, the MCP's too, pinned for both sides by `worker/tests/fixtures/effective-status-cases.json`. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome summaries use only `job_screenings`: no row is `not_screened`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. The outcome summary is for display; a screen disqualification is the posting's verdict `discarded`. The display-only triage summary of the requirements result is `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, with the same typed evidence rules in Web and MCP (`worker/tests/fixtures/job_triage_contract.json`); unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and screen freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time, matching the MCP summary contract. Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown in Web and MCP. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
+- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265; MCP `list_jobs` `closed`), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, the MCP's too, pinned for both sides by `worker/tests/fixtures/effective-status-cases.json`. The worker never reads `job_triage_overrides`: a posting the human skipped is still screened and triaged, and its stored verdict sits under the override. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome summaries use only `job_screenings`: no row is `not_screened`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. The outcome summary is for display; a screen disqualification is the posting's verdict `discarded`. The display-only triage summary of the requirements result is `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, with the same typed evidence rules in Web and MCP (`worker/tests/fixtures/job_triage_contract.json`); unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and screen freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time, matching the MCP summary contract. Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown in Web and MCP. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
 
 Triage evidence with duplicate object members at its root, screen map, or check object is ambiguous and maps to `needs_review`.
 
@@ -1537,7 +1541,14 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   run. Provider calls default to a positive cap of 40; explicit `--screen-unlimited`
   removes only the count cap, retaining success caching and the provider breaker. An
   ingest-gate discard stores its requirements result (including
-  `disqualification_reason`) in `job_screenings` so the UI can explain *why*.
+  `disqualification_reason`) in `job_screenings`, so the cut has its reason.
+- **The fetch-time requirements gate runs before confirmation.** `run_fetch` and
+  `run_feed` apply the deterministic gate (location, intern, contract) whenever a hard
+  requirement is set, whether or not `confirmed_at` is set; the confirmation gate holds
+  back only the model stages. A cut made this way is rescued like any other.
+- **A posting with no date passes `max_age_days`** and is stored with the scrape day as
+  its `posted_at` (§7.1 `fetch/`), so its age and its evaluation window count from the
+  first pass that saw it.
 - **Each posting is evaluated at most once, inside the window.** A stored verdict never
   leaves its value; a profile edit, a content change or a model change re-queues
   nothing; a pending posting outside the window becomes `not_evaluated`.
