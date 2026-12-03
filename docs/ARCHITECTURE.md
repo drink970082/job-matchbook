@@ -60,8 +60,12 @@ assessments. A cut posting is never deleted: it stays stored with its reason, is
 listable, and can be rescued. Fetch-time candidate/title filters run before any model
 sees a posting, so changing the screen does not restore jobs excluded during intake.
 
-**The stages are the product's judgment.** Both run on every stored posting and neither
-is optional (the triage stage still waits for `--jev`, above). A stage's stored output is
+**The stages are the product's judgment.** The target: neither is optional, and both
+run on every stored posting. Today they evaluate only postings dated within the last 7
+days (one shared evaluation window, on the posting date or else the stored date): a
+posting that leaves it unfinished ends `not_evaluated`, a posting closed at its source
+is not evaluated, and the triage stage runs only under `--jev`. ROADMAP phase 3 removes
+these gaps. A stage's stored output is
 a verdict and its reasons, never a score or an order. Changing a model, effort or pack
 needs a scoped evaluation ([EVALUATION](EVALUATION.md)). Subscription or metered
 inference consumes allowance; no zero-cost guarantee is made.

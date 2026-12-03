@@ -37,8 +37,8 @@ but those are assessments, not deterministic source facts.
 **3. Err toward keep.** Missing facts keep a posting: ambiguous or unparseable input is
 kept, not cut. Scope: *opportunity* uncertainty only — see
 [the four kinds of uncertainty](#the-four-kinds-of-uncertainty). One exception stands
-today: a posting the triage window leaves unfinished ends `not_evaluated`, not kept
-(ROADMAP phase 3 removes it).
+today: a posting that leaves the evaluation window unfinished (its requirements stage
+or its triage stage never ran) ends `not_evaluated`, not kept (ROADMAP phase 3 removes it).
 - *Why:* a lost job is unrecoverable and invisible; a wrong cut costs one rescue
   (`override_triage` over MCP), because every cut is stored with its reason.
 - *In this repo:* screen parse failure → keep; a location string that resolves to no
