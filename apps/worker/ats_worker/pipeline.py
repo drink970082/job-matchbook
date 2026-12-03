@@ -881,7 +881,7 @@ def run_screen(conn, *, now: str, screen_fn, extract, candidate=None, backend: s
                 persist(row, result, category, provider_attempted=provider_attempted)
 
     remaining = len(db.get_screen_candidates(conn, since))
-    print(f"[screen-only] {tally['attempted']} provider call(s), {cached} cached, "
+    print(f"[screen] {tally['attempted']} provider call(s), {cached} cached, "
           f"{tally['passed']} pass, {tally['disqualified']} disqualified, "
           f"{tally['unknown']} unknown, {tally['errors']} error(s), "
           f"{tally['uncalled']} provider call(s) deferred, {remaining} still eligible")

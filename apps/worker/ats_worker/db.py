@@ -17,7 +17,7 @@ from .config import RECIPE_SOURCES
 from .screening.errors import PROVIDER_ERROR_CATEGORIES
 from .source_lifecycle import assessment_input_hash
 
-# A JD shorter than this is "low-context": too thin to trust a fit verdict on.
+# A JD shorter than this is "low-context": too thin to judge a posting on.
 # Hand-synced with apps/web/src/lib/constants.ts (LOW_CONTEXT_MAX_DESCRIPTION_LENGTH).
 LOW_CONTEXT_MAX_DESCRIPTION_LENGTH = 200
 
@@ -97,8 +97,8 @@ def upsert_postings(conn: sqlite3.Connection, postings, *, now: str) -> int:
             conn.execute("UPDATE job_postings SET verdict='discarded',verdict_at=? WHERE id=?",
                          (now, cur.lastrowid))
         if cur.rowcount == 0:
-            # A repeated exact identity is a positive source observation, but its
-            # content remains immutable here; refresh owns content replacement.
+            # A repeated exact identity is a positive source observation; its stored
+            # content is never replaced.
             conn.execute(
                 "UPDATE job_postings SET source_state='available',source_last_seen_at=?,"
                 "source_absent_count=CASE WHEN company_slug IS ? THEN 0 "
@@ -656,7 +656,7 @@ def record_check_found(conn, posting_id: int, *, now: str) -> None:
     clearing any earlier inconclusive category, and the row rotates to the back of
     get_recheck_candidates' queue. source_state, the content and updated_at are left
     alone — bumping updated_at would move a `new` row to the front of the screen/JEV
-    queues; refreshing content is run_unscored_refresh's job."""
+    queues."""
     conn.execute(
         "UPDATE job_postings SET source_last_check_attempted_at=?,source_last_checked_at=?,"
         "source_last_check_outcome='found',source_last_check_error_category=NULL "

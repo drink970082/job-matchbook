@@ -30,7 +30,7 @@ def test_screen_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
         prompt_reads = []
         def reject_candidate_text_read(path, mode):
             if "r" in mode and path.suffix == ".txt" and path.name != "screen.txt":
-                raise AssertionError("screen-only read non-screen text resource: " + str(path))
+                raise AssertionError("the screen read a non-screen text resource: " + str(path))
 
         real_open = builtins.open
         def guarded_open(file, *args, **kwargs):

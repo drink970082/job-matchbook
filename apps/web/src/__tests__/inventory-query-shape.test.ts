@@ -13,7 +13,7 @@ const mockPrisma = prisma as unknown as ReturnType<typeof mockDeep<PrismaClient>
 beforeEach(() => mockReset(mockPrisma))
 
 describe('Discovered Jobs query', () => {
-    it('uses one bounded SQL list/count predicate and bypasses every fit-derived ID scan', async () => {
+    it('uses one bounded SQL list/count predicate and never materializes an ID list', async () => {
         mockPrisma.$queryRaw
             .mockResolvedValueOnce([] as any)
             .mockResolvedValueOnce([{ total: 0 }] as any)

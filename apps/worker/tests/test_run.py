@@ -93,7 +93,7 @@ def test_run_once_fetch_only_stops_before_the_screen(monkeypatch):
 
 def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
     cfg = cfgmod.load_config("companies: []\n")
-    dbfile = bootstrap_db(tmp_path / "screen-only-codex.db")
+    dbfile = bootstrap_db(tmp_path / "codex-screen.db")
     captured = {}
     extract = lambda *_args: {"screen": {}}
     monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_args, **_kwargs: 0)

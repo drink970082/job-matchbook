@@ -347,7 +347,8 @@ _LEGACY_DISCARDS = (
     "this DB predates evaluate-once (#225): it holds legacy discards or unsettled "
     "screen/triage verdicts. The one-time migration has been removed: with "
     "the worker stopped, run `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>` "
-    "from a checkout of commit 5250125, then upgrade")
+    "from a checkout of commit 5250125 BEFORE `make db-push` (the migration reads "
+    "job_postings.score_detail, which the push drops), then upgrade")
 
 
 def _run_jev(conn, prof, *, env, limit: int, max_usd: Decimal, now: str) -> dict:

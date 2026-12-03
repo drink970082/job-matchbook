@@ -87,7 +87,7 @@ def deterministic_screen(screen: dict, posting: dict, candidate: dict | None) ->
 def screen_requires_provider(posting: dict, *, extract, candidate: dict | None) -> bool:
     """Return whether ``screen_posting`` will invoke its extraction provider.
 
-    The screen-only queue uses this pure preflight to reserve its per-pass provider-call
+    The screen queue uses this pure preflight to reserve its per-pass provider-call
     budget. Keep it aligned with the deterministic short-circuit and checklist gate in
     ``screen_posting``; rows that need only code checks remain eligible after the hosted
     call cap is reached.

@@ -90,3 +90,4 @@ more.
 | `stage` for a posting's state (`JOB_STAGES`, `job-stages.ts`) and its value `other` | state | A17 |
 | `pipeline_status='applied'` | has an application | A17 |
 | `job_triage_overrides`, `override_triage` | override | A17, #258 |
+| `MatchTier`, and the `tier` field (1 to 3) of MCP `list_link_suggestions` and `/api/v1/link-suggestions` | none yet: how strongly an application matches a posting, not how well a posting fits; the operator names it | A20 |

@@ -115,7 +115,7 @@ describe('JobDetailModal', () => {
         expect(screen.getByText('Description is empty.')).toBeInTheDocument()
     })
 
-    it('shows confirmed source state, failed retry, and separate assessment freshness', () => {
+    it('shows confirmed source state, failed retry, and screen freshness', () => {
         render(<JobDetailModal {...props} job={{
             ...workerShapedJob,
             source_lifecycle: {

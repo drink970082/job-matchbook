@@ -51,7 +51,7 @@
       "expected_provenance": "job_screenings"
     },
     {
-      "name": "standalone_candidate_scored_with_fit_record",
+      "name": "standalone_candidate_scored_status",
       "pipeline_status": "scored",
       "screening": {
         "state": "complete",

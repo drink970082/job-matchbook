@@ -2,8 +2,7 @@
 
 `upsert_postings` is ON CONFLICT DO NOTHING, so the fetch-layer work helps only postings
 fetched after it; these are the rows already in the table. The property worth pinning is
-what the tool must NOT do: 665 of those rows hold a paid fit verdict computed from the
-teaser, and re-scoring them is a quota decision the operator makes, not this script.
+what the tool must NOT do: it never re-evaluates a row or touches its stored verdict.
 """
 from __future__ import annotations
 
