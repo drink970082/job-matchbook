@@ -34,6 +34,13 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Fixed
 
+- **Compose reads the host user from `HOST_UID`/`HOST_GID` (#310)**: bash's `UID` is
+  read-only. Typed in bash, SPEC's `UID=$(id -u) GID=$(id -g) docker compose up` built the
+  image for UID 1000 without a word beyond the shell's error; where `/bin/sh` is bash
+  (macOS, Fedora) `make up` aborted. Where `/bin/sh` is dash (Debian, Ubuntu) `make up`
+  already worked. **Upgrading:** rename any `UID`/`GID` you set for compose, in the shell
+  or a compose `.env` file, to `HOST_UID`/`HOST_GID`. Until you do, both fall back to
+  1000, including a `GID`-only override that used to work.
 - **The `claude-code` screen runs without tools (#328)**: `claude --print` kept its default
   tool set and the MCP servers in config, so a posting's text could ask the model to read
   files in the working directory. It now passes `--tools ""`, `--strict-mcp-config` and
