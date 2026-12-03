@@ -267,6 +267,19 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Changed
 
+- **`docs/STAGES.md` replaces `docs/SCORING.md` (#312, A09)**: one document holds the
+  contracts of the requirements stage and the triage stage, written from the code after
+  #225 (the shared window, evaluate once, the verdict each stage settles, the
+  confirmation gate, the deterministic gates first, a blind response as a provider error,
+  the six screen keys, `/api/generate`, both triage backends and their caps), and the
+  measured constraints on LLM judges as present-tense negative results, every one of
+  SCORING's kept. SPEC section 7.1's `screening/` bullet and triage contract move there;
+  SPEC keeps one-line `screening/` and `jev.py` bullets and the `profile.py` and
+  `usage.py` bullets. EVALUATION drops the policy-hash re-queue, the "JEV profile", the
+  Daily Brief check row and `--selftest` on a fresh clone (it reads the private corpus),
+  and says the screen eval passes no reasoning effort. AGENTS.md, REJECTED.md, README,
+  the session-boot skill, the direction document and the vocabulary check point at
+  STAGES.
 - **SPEC repaired by cutting (#311, A08)**: 2,901 lines to 2,284. Section 7 states each
   module's responsibility, inputs and outputs, and the rules the code cannot show; flag
   lists, defaults, endpoints, pass-order prose, narrated history and the evaluate-once

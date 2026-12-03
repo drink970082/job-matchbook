@@ -160,7 +160,7 @@ Two pains, addressed by the two services:
   board** (direction N10).
 - **No required provider or GPU for the core tracker/discovery path.** Optional
   model stages require a supported configured backend; current adapters and defaults
-  are specified in §7.1.
+  are specified in [STAGES](STAGES.md) section 3.4.
 - **The worker issues no schema DDL** — Prisma owns the schema.
 
 ---
@@ -541,125 +541,15 @@ the MCP server's entry point (`mcp/server.py`).
   `now`. An insert dedups on `(source, external_id)` and never replaces stored content: a
   repeated identity updates only its source availability and last-seen time. A stage
   result is saved in a transaction that re-checks that the posting is still eligible.
-- **`screening/` — the hard-requirements screen.** The provider-neutral package owns
-  the hard-requirement engine, screen schema/rendering, location resolver, and screen
-  transports. There is no fit scorer. Subscription quota telemetry is the neutral
-  `ats_worker.usage` (§7.2's quota bar reads its snapshot); seniority is JEV's
-  `required_yoe_for_candidate` question.
-
-  (1) The hard-requirements **SCREEN** is injected as one seam — `extract(prompt,
-  schema) -> dict` (`screen_posting`'s `extract` kwarg) — so swapping backends is a
-  new callable, never a new branch inside `screen_posting`. `run.make_screener(backend,
-  *, env, http=None, model=None, screen_model=None, screen_effort=None,
-  num_ctx=8192)` builds that
-  callable from **`SCREEN_BACKEND`/`--screen-backend`**, one of **five** values. Each
-  is one row of the registry **`ats_worker/screen_providers.py`** (stdlib-only, so
-  `doctor` lists it): name, lazy adapter factory, default model, whether it is
-  metered, what it needs, whether it has a subscription quota fetcher, whether it
-  takes `--screen-effort`. Adding a provider is one row there plus its adapter in
-  `screening/backends.py`. `openai-api` and `claude-api` are retired: either value
-  fails startup naming `api`.
-  - **HTTP** — `ollama` (**default**; free, local, native `/api/chat` via
-    `screening.make_ollama_extract`, `think: false`, `num_ctx` from
-    `OLLAMA_NUM_CTX`, model from `--model`/`OLLAMA_MODEL` only — a leftover
-    `SCREEN_MODEL` never reaches it — else `qwen3.5:4b`), `api` (metered for hosted vendors; any OpenAI-compatible
-    `chat/completions` endpoint over plain `requests` — OpenAI, OpenRouter, Gemini's
-    compatible endpoint, LM Studio, vLLM. `SCREEN_API_BASE_URL` (default
-    `https://api.openai.com/v1`), `SCREEN_API_KEY` (optional; no `Authorization` header
-    without it), `SCREEN_MODEL` **required** — `run.main` fails before any fetch
-    without it. Sends `response_format: json_schema` strict; a **400** is retried once
-    without `response_format`, and only a successful retry makes that mode stick for
-    the pass (logged once); a retry that also fails raises and keeps strict mode. The reply is parsed
-    after stripping `<think>` blocks and code fences; any other HTTP error raises).
-  - **CLI subprocess + schema** — `codex` (the operator's ChatGPT-subscription CLI,
-    default `gpt-5.6-luna`; runs **tool-less** — `--disable shell_tool`,
-    `web_search="disabled"`, since a JD is untrusted scraped text; the schema goes in as a **file**,
-    `--output-schema`; an explicit `screen_effort` is forwarded as
-    `model_reasoning_effort`), `claude-code` (the operator's Claude Code CLI subscription;
-    runs **tool-less** — `--tools ""` removes the built-in tools, `--strict-mcp-config`
-    with no `--mcp-config` loads no MCP server, `--disallowedTools "mcp__*"` removes
-    any MCP tool left; without them `--print` keeps the default tool set, reads files
-    in the working directory without approval and applies the operator's allow rules;
-    `--no-session-persistence` keeps the posting out of a session transcript under
-    `~/.claude`. The flags come from `claude --help` and the CLI reference (v2.1.332)
-    and are pinned by a test on the built command line. No live call has run with
-    them: one live screen on this backend settles both whether `--json-schema` output
-    survives `--tools ""` (Claude Code returns it through an added `StructuredOutput`
-    tool) and which envelope field carries it (the CLI docs name `structured_output`;
-    the adapter reads `result`);
-    **no** hard-coded default model, so an unset `--screen-model` takes whatever the
-    CLI itself defaults to; the schema goes in **inline** as JSON text —
-    `--json-schema <json>`, **not** a file path, despite the flag name — verified
-    behaviorally against the CLI 2026-07-23, so it is **not** symmetric with codex's
-    `--output-schema`).
-  - **Deterministic-only** — `none`: no LLM call at all, `make_screener` returns
-    `None` and `screen_posting` runs only the code-side location + intern gates.
-    **LOW RECALL on sponsorship** — with no per-JD extraction to ground it, the
-    work-authorization check falls all the way back to the closed
-    `NO_SPONSOR_PHRASES` substring list (~2/11 recall — see below).
-
-  **The code-side gates run BEFORE the model call and short-circuit it** (changed
-  2026-07-31). `screen_posting` applies `deterministic_screen` (intern title +
-  location string) first and returns immediately when it disqualifies, so a row those
-  gates kill never costs a backend round trip — 37% of the live `new` queue on
-  2026-07-31. The verdict is unchanged (the gates' answer was already terminal
-  whatever the model said); what is given up is the model's degree/authorization/
-  clearance detail on a row that is being discarded anyway, the same trade `run_fetch`
-  makes when it drops bodyless rows before any call. Two consequences worth naming: a
-  deterministically-killed row no longer carries `provider_error` (nothing was
-  attempted), and a reason string no longer joins a model-derived reason to a
-  deterministic one — which the web's Discarded-bucket cause facet reads
-  (`DISQUALIFY_CAUSE_PATTERNS` in `apps/web/src/lib/job-actions.ts` matches
-  `disqualification_reason LIKE '%degree:%'` and friends), so a row failing location
-  *and* degree now appears under `location` only.
-
-  `--screen-model`/`SCREEN_MODEL` overrides whichever backend's default model.
-  **Auto-detection never selects a paid backend** — the default is always `ollama`
-  and `make_screener` never guesses from what happens to be installed; spending
-  money is explicit opt-in via `SCREEN_BACKEND` (`make doctor` reports what is
-  actually available, and the operator — or `onboard-me` Step 0 — chooses from
-  that). `SCREEN_API_KEY` is read from the in-process `env` dict only, never promoted
-  to an argparse default (§12).
-
-  **Screen lifecycle.** `pipeline.run_screen` applies `screen_posting` and the
-  deterministic hard-requirement rules to pending in-window `new` postings (evaluation
-  lifecycle below). It stores one result per posting in `job_screenings`, with the
-  `profile_version` it ran under, leaving `job_postings.pipeline_status` and
-  application links untouched. A completed result is final and never
-  re-run. Provider errors remain retryable and are selected oldest-attempt-first
-  after fresh rows, under the configured positive per-pass provider-call cap (default
-  40), or without a call-count cap when `--screen-unlimited` is explicit. The existing
-  circuit-breaker policy remains active in either mode; there is no per-row retry budget or automatic input-hash
-  invalidation. Deterministic-only outcomes do not spend provider-call capacity and are
-  still processed after the cap. A provider error stores only a closed safe category and
-  fixed summary, never raw exception text. A per-result transaction re-checks that the
-  posting is still `new` and pending; a provider call interrupted before commit can be
-  repeated on a later pass (at-least-once external execution).
-
-  **Evaluation lifecycle** (#225). A `new` posting is evaluated once: fetch ->
-  requirements -> triage (when configured) -> a stored verdict
-  (`job_postings.verdict`, `pending | keep | skip | discarded | not_evaluated`, plus
-  `verdict_at`). Both stages take only `pending` postings inside one shared window:
-  `posted_at`, else `created_at`, on or after now minus
-  `pipeline.EVALUATION_WINDOW_DAYS` (7). Inside it, deferred work (a cap, the breaker, a
-  retryable provider error) keeps its place; each pass first ages every pending posting
-  outside it to the final `not_evaluated` (`db.age_out`), counted in the pass record and
-  on Activity. The stage that finishes a posting writes the verdict in the same
-  transaction as its result: a requirements disqualification (fetch gate or screen) is
-  `discarded`; a completed triage keep/skip is the verdict; a posting that passes a screen
-  run while triage is not configured for the pass (no `--jev`, or a profile with no target
-  role and no custom context; invalid custom packs count as configured and wait) is
-  `keep`. A posting that passed under triage and was left untriaged (triage later
-  unconfigured or failing) stays `pending` and ages out to `not_evaluated`; nothing
-  settles it `keep` afterwards. Nothing re-queues:
-  a profile edit or a model change never
-  re-evaluates; `evaluator_version`, backend, model and `profile_version` are recorded,
-  never compared. A DB whose rows predate this model (legacy
-  `pipeline_status='discarded'` rows, or unsettled verdicts) is refused by every pass:
-  it is upgraded as the `run.py` entry above says (`5250125`'s push and migration first,
-  then this checkout's push).
-
-  **Candidate profile** (`profile.py`, #224). One `candidate_profile` row (§8), the only
+- **`screening/` — the requirements stage.** The engine (`screen_posting`,
+  `deterministic_screen`), the prompt and schema (`prompts/screen.txt`,
+  `screening/prompts.py`), the location resolver, the closed provider-error categories,
+  and the backend adapters behind one `extract(prompt, schema) -> dict` seam;
+  `screen_providers.py` is the registry of the five `SCREEN_BACKEND` values. Inputs: a
+  posting and the profile's `screen_candidate()`. Output: one `job_screenings` row per
+  posting, and the verdict on a cut or a final pass. The contract, every check's rule and
+  the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3.
+- **`profile.py` — the candidate profile** (#224). One `candidate_profile` row (§8), the only
   candidate input; `run._profile_for_pass` reads it once per pass. Fetch reads the search
   scope: `title_include` (keep a title containing any keyword, substring), `title_exclude`
   (drop a title carrying any keyword **as a whole word**; the deliberate asymmetry) and
@@ -683,344 +573,18 @@ the MCP server's entry point (`mcp/server.py`).
   at the same `_degree_rank` (none when it was blank); the triage context is rendered
   from the fields only when that reproduces the `jev_dir` bytes, else carried verbatim;
   packs equal to the defaults are dropped, others carried.
-
-  **JEV keep/skip filter** (`jev.py`, `pipeline.run_jev`, opt-in `--jev`). User-facing
-  this is **triage**, the keep/skip stage; JEV is its one provider. After the
-  screen, each pending, screened, not-disqualified in-window `new` posting gets two native OpenRouter JEV
-  calls (`typesafe/jev-1.13`): the preference question pack with the approved profile,
-  and a one-question required-experience pack with education/experience facts only. The
-  verdict is `skip` when preference is `weak` or the applicable mandatory experience
-  floor (the route matching the candidate's degree; ranges use the lower bound) answers
-  a `jev.YOE_SKIP` key: `three_plus` (a fixed 3-year floor, the operator's measured
-  pack) or `above_candidate` (above the years stated in the experience context, the
-  example pack); everything else, including `unknown`, is `keep`. One row per
-  posting lives in `job_jev_assessments` with the `profile_version` it ran under; a
-  completed keep/skip is the posting's final verdict; `pipeline_status` and screen state
-  are never touched. An operator override (`job_triage_overrides`, set through MCP
-  `override_triage` or web "Not interested") is read-side only: JEV never reads or
-  writes it, and the readers' effective status is the override if one exists, else the
-  stored verdict. A completed verdict is never re-queued; provider errors retry
-  oldest-first after fresh work, inside the shared window only. A pass is
-  sequential with no in-pass retries, capped by `--jev-limit` (default 300) and
-  `--jev-max-usd` (default 0.10, settled charges including partial failures, checked
-  before each posting, so a pass can exceed it by one posting's two calls). An unknown
-  charge (missing/negative/non-finite cost, BYOK, or any transport failure other than a
-  connect timeout) stops the
-  pass; a dead backend trips the shared breaker. A request over 32,768 bytes is never
-  sent, is stored as `request_too_large`, and is never retried (it ages out). Without
-  `OPENROUTER_API_KEY` or model metadata the stage is skipped with a log line; fetch and
-  screen have already run. The four inputs (`profile_text`, both packs, `yoe_context`)
-  come from the candidate profile (`triage_texts()` above); `--jev` needs no other
-  setup. Measured basis (2026-11, model-proxy, not human truth):
-  preference skips 57-69% of screened candidates per day with 0 of 7 real applications
-  skipped; the experience question agreed with a blind review on 50 of 52; together they
-  leave about a quarter of screened candidates. Ordering within `keep` was measured and
-  rejected (it tied publication-time order).
-
-  **`--jev-backend` / `JEV_BACKEND`** (#178): `openrouter-native` (default; everything
-  above) or `extract`, which renders each pack as a prompt plus an enum JSON schema and
-  sends it through the screen backend's `extract` seam (`jev.assess_extract`), one call
-  per pack, so the screen provider receives the JEV profile and experience context.
-  The JD is truncated to `num_ctx * 2` characters with the screen's marker, and the
-  questions come after the data. Ollama ignores the schema (`format="json"`), so there
-  the enum is enforced only by post-validation. The recorded `model` names the prompt
-  version, screen backend, model, effort and truncation width (provenance; a change
-  re-queues nothing). The seam reports no cost: `--jev-limit` is the only cap
-  (default 40 postings here, not 300), an explicit `--jev-max-usd` is refused, and no
-  OpenRouter key is needed. Refused with `--screen-backend none`. **UNVALIDATED**: the
-  measured basis above is native-only.
-
-  **Pack format.** The committed defaults are `ats_worker/triage_packs/preference-pack.json`
-  and `yoe-pack.json`; `custom_packs` holds the same two texts (the operator's measured
-  packs). A pack is `{"version": str, "questions": [...]}`; each question is `{"id",
-  "type", "instructions"}` plus `criteria` — an object of `key: description` for
-  `choice`, none for `noul` (`jev_contract.py` validates; no other type is accepted, so
-  a pack cannot ask for a number to order postings by). The preference pack must hold a `choice` question `preference` whose keys
-  include `weak`; the YOE pack must hold `required_yoe_for_candidate` whose keys include
-  `three_plus` or `above_candidate` (`jev._pack` refuses a pack without them; invalid
-  stored custom packs skip triage with a repair hint). The default YOE pack uses
-  `above_candidate`, so it fits any experience level; the defaults are unmeasured (#182).
-  Other questions are answered and stored but do not change the verdict. The legacy
-  `jev_dir` layout (`profile-binding.json`, `question-pack.json`, `yoe-pack.json`,
-  `yoe-context.txt`; `jev.read_files`) is read only to seed.
-
-  Each standalone result's persistence timestamp is sampled after its provider call on
-  the DB thread through the clock injected by `run.py`. This records when the worker is
-  ready to save the result, not an exact transaction commit time; existing rows are not
-  backfilled.
-
-  Whichever backend is picked, the call only fires when a non-empty `candidate` is
-  supplied, and — with **no résumé in the prompt** — extracts each requirement
-  (degree, work authorization, clearance) as a JOB fact *semantically*.
-  CODE then decides pass/fail — on every backend, not just the free 4B `ollama`
-  default that motivated it (a small local model is unreliable at the pass/fail
-  judgment itself, and keeping it code-side means the check behaves the same
-  regardless of which backend did the extracting): for **degree** by taking the LOWEST
-  of the levels the model listed and comparing that rank (see the degree paragraph
-  below); for clearance by applying the candidate's configured constraint to the
-  extracted fact; for **work
-  authorization by RETRIEVE-THEN-CLASSIFY** (`sponsorship_snippets` /
-  `_check_authorization`) — CODE pulls every sentence naming `sponsor` plus one
-  neighbour each side, the prompt numbers them, the MODEL returns one label per snippet
-  (`refuses` / `offers` / `neither`), and CODE decides: any `offers` keeps, else any
-  `refuses` discards, else keep.
-
-  **Hallucination is structurally impossible rather than checked for.** The model
-  labels text the code handed it and never supplies text, so there is no channel for
-  invented evidence to reach the decision. That is strictly stronger than the
-  quote verification a model-retrieval design needs, and free rather than a second
-  step. It also retires the "anticipate every innocent English sentence"
-  problem: an EEO line is simply `neither` to a classifier.
-
-  **Why this way round.** The reverse split — the MODEL retrieves (reads 16K chars,
-  finds the sentence, copies it verbatim) and CODE classifies (regex vetoes deciding
-  whether that sentence is a refusal) — fails.
-  Retrieval on a keyword is trivially deterministic; regexes are bad at stance. Three
-  rounds of whack-a-mole, PR #22's five false positives, and the screen eval's 8-of-16
-  sponsorship recall — on rows whose refusal sentence was *inside the text handed to the
-  model* — were all measuring that mismatch. **Measured effect (`make eval-screen`,
-  2026-07-28): sponsorship false disqualifications 2 → 0 over all 21 corpus rows**,
-  including the IMC 465/490 rows.
-
-  **Window: one snippet per `sponsor` sentence, +/-1 neighbour, NOT merged.** A bare
-  sentence loses its antecedent ("Sponsorship is not among them."); "paragraph" is
-  unbounded and degenerates to the whole JD on exactly the postings where scoping would
-  help. Adjacent hits are **not** merged and may repeat a shared neighbour: the label is
-  about the CENTRE sentence, and merging forces one answer for two. Live rows 465/490 are
-  the proof — one IMC paragraph refuses sponsorship for three named nationalities *and*
-  offers it to Ukrainian applicants, and merged it could only return `refuses`.
-
-  **Two regex vetoes survive, DEMOTED to keep-direction only** (`_not_really_a_refusal`):
-  a `refuses` label on a snippet that plainly OFFERS (`_OFFERS_SPONSORSHIP`) or that is
-  only a PREFERENCE (`_PREFERENCE_ONLY`) is overruled. Neither can create a
-  disqualification. The design expected a classifier to make all three old vetoes
-  unnecessary; two did, and `_PREFERENCE_ONLY` did not — the 4B labelled *"prioritizing
-  applicants who … do not require sponsorship of a visa"* as `refuses` on 3 live TikTok
-  rows, all three draws. Measured, not assumed.
-
-  **Every uncertainty resolves toward KEEP**, because a discarded row is reviewed by
-  nobody while a miss reaches the human. A label count that
-  does not match the snippet count means the model answered a different question, so the
-  check is dropped — and crucially it does **not** fall through to the floor. That path
-  is where both IMC false positives came from: the 4B returned one label for three
-  snippets, and `NO_SPONSOR_PHRASES` then matched `without sponsorship` inside *"or are
-  eligible to work without sponsorship, we encourage you to apply"*. **Silence still
-  reaches the floor; a bad count does not** — and `[]` is a bad count, not silence,
-  whenever a snippet was retrieved: `sponsorship_labels` is `["array", "null"]` in the
-  schema, so an empty *array* is a model answer while `null` is the absence of one.
-  "Answered" is therefore `bool(labels) or isinstance(raw, list)` — a **type** test, not
-  a was-a-question-asked test. With nothing retrieved there was no question, so `[]` is
-  the correct empty answer and the floor is the whole verdict.
-  **A BLIND response is a provider failure, not a verdict.** A live backend that returns
-  nothing usable — not a dict, or a dict carrying neither a `screen` object nor any
-  requirement key — is flagged `provider_error` — the row is
-  left `new`, the floor is skipped, and the breaker counts a failure. Without that,
-  degree and clearance suppress themselves on absent data and the floor is the *only*
-  surviving check: a blunt substring scan disqualifying on a JD the model never
-  condemned, while the pass records a breaker **success**, so the degraded backend
-  never trips it and walks the whole backlog. Realistic trigger is a wrong `--model` tag or a non-instruct model: `_post`
-  only checks that a dict came back and no hosted backend validates shape either.
-  **Two response shapes are accepted, and the second is not hypothetical.** `verdict_block`
-  reads `{"screen": {...}}` *and* the flat `{"degree": {...}, "clearance": {...}}` the local
-  4B emits about 1 call in 100 — a complete, correct verdict with the wrapper missing.
-  Reading it as silence threw that verdict away, and once a blind response became a
-  `provider_error` it aborted `make eval-screen` on the first occurrence (observed
-  2026-07-29). The **same** function supplies both the blind check and `_screen_verdict`'s
-  reader, so the two cannot drift apart about what "usable" means.
-  **The scope is narrow, and the residual is deliberate:** `sponsorship_labels: null`,
-  `[]`, a missing key and an empty `screen` dict are all *answers* and still reach the
-  floor, so a JD that says *"we do not sponsor work visas"* is caught with no model data.
-  The floor is an independent deterministic signal by design (four tests pin it, all
-  handing back a well-formed `screen` dict).
-  **The floor is also skipped outright on a `provider_error`**, leaving `authorization`
-  absent rather than recording a verdict. It is deterministic but blunt — a substring
-  scan of the whole description — and on a working backend the model's labels overrule
-  it while on a dead one nothing does, so running it during an outage discards precisely
-  the postings this design keeps. `run_screen` stores a `provider_error` result as
-  retryable, so the next pass screens the row properly. Its `error_category` is closed
-  (`screening.errors.PROVIDER_ERROR_CATEGORIES`) and names the cause where it is known:
-  `provider_auth` (HTTP 401/403, or a CLI exit whose stderr reads as a login failure),
-  `quota_exhausted` (HTTP 429, or a CLI usage/rate-limit message), `provider_unreachable`
-  (connection refused, e.g. a stopped Ollama), `timeout`, `executable_missing`, else
-  `provider_error`/`screen_error`. Only exception types, status codes and CLI stderr
-  markers are read, never stored. The CLI markers are phrases matched against the last
-  five stderr lines, and a bare 401/429 counts only next to an HTTP/status/error word, so
-  echoed JD text ("401(k)", "sales quota") does not match. They are unverified against
-  every CLI version.
-
-  **The retrieval vocabulary is `sponsor` alone, and the cost is stated rather than
-  hidden.** Every false positive ever recorded on this path came from a word that is not
-  "sponsor" — `citizen` (EEO boilerplate, "a good citizen in our monorepo"), `visa` (the
-  payment network), `authoriz` (OAuth/RBAC), `right to work` ("…in an environment
-  where"). The narrowing gives up the bars that never say "sponsor": 7 of the 13
-  must-flag sentences in `tests/fixtures/sponsorship_quotes.json` are no longer
-  retrieved and become MISSES. `test_the_narrowed_vocabulary_names_exactly_which_bars_it_gives_up`
-  pins that count in both directions so the trade cannot drift silently. The 72-of-156
-  authorization discards with no `sponsor` token looked like bars this would lose; they
-  are historical damage predating the 2026-07-25 relevance gate, and the genuine ones
-  among them are foreign on-site roles `resolve_location` rejects independently.
-
-  **`NO_SPONSOR_PHRASES` is the floor for SILENCE only** — `SCREEN_BACKEND=none`
-  or a provider error. It can only *add* a
-  disqualification, never veto a model pass. And `authorization` **always records a
-  verdict** when the candidate configured it, even when nothing was retrieved and no
-  clause was asked and no LLM call was made.
-
-  **The vocabulary is measured, not guessed** (applies to the veto patterns too)
-  — a round of speculative terms (`opt `, `cpt `, `e-3`, `us person`) each collided with
-  common boilerplate and was reverted, because on a disqualification path a collision
-  costs a real job. Add a term only with a must-flag sentence that needs it and must-keep
-  still green.
-
-  `candidate.work_authorization` is a **closed vocabulary** validated at config load
-  (`citizen` | `permanent resident` | `authorized-no-sponsorship` | `needs visa
-  sponsorship`, case-insensitive; blank = don't screen on it), enforced again by the web
-  API on `set_candidate_profile` and by the worker when it reads the stored row. It has to be closed
-  because `_needs_sponsorship` reads the value by substring — an off-vocabulary string
-  like `F-1 OPT` would read as "needs no sponsorship" and silently disable the whole
-  authorization check, so `config.py` raises `ConfigError` instead.
-  `disqualified` is derived from those per-requirement verdicts, and a check the model
-  returned **no data** for records no verdict at all rather than a pass — `degree` and
-  `clearance` only materialize their key when the extraction carried a recognized
-  **value**, so a ran-but-blind check stays distinguishable from a genuinely cleared one.
-  The test is the value, never the entry dict: under a strict schema the model must emit
-  every key, so `{"degree_levels": null, "degree_required": null}` is a non-empty dict
-  that says nothing. And it enumerates the **recognized** values (`_degree_extracted`
-  wants a real bool for `degree_required`, plus at least one level `_degree_stated`
-  recognizes whenever it says a degree *is* required; clearance must be an actual `bool`)
-  rather than the no-data spellings — that set is open-ended ("unknown", "not stated",
-  "TBD", "unclear", …) and cannot be closed, so listing it would let a shrug through as a
-  pass. `none` counts as data, and `degree_required: false` needs no levels at all — "no
-  degree required" is a real answer.
-  (`authorization` always records, even when nothing was retrieved and no clause was
-  asked — see the sponsorship paragraph below for why that key must never be absent.)
-
-  **Degree is an EXTRACTION plus arithmetic, not a model judgment.** The model returns
-  `degree_levels` — *every* level the posting names as acceptable — and `degree_required`,
-  a bool separating a hard condition from a preference; CODE takes `min(rank)` and
-  compares it to `highest_degree`, and `degree_required: false` is no bar at all.
-  It used to ask for one `required_degree`, "the MINIMUM", which is a judgment: `make
-  eval-screen` measured the 4B answering it wrong on **9 of 38 live discards**, reading
-  *"PhD, or Master's degree"* and *"PhD strongly preferred"* as a hard PhD bar with all
-  three draws agreeing. Listing what a posting says is extraction; picking the smallest
-  number out of the list is arithmetic. **Measured effect: 9 false disqualifications → 3,
-  recall 27/37 → 28/37** — the direction that matters improved without paying recall for
-  it. Two rounds of pure prompt rewording had reached 4 and 5 and stopped converging.
-  **Residual, and it is a 4B limit rather than a wording gap** (`[SCREEN · XS]`): 2-3
-  rows still fire, all of them a soft or preferred degree bar read as hard, where
-  `degree_required` comes back `true`. Ids 67/68 (*"DESIRABLE CANDIDATES: Ph.D.
-  candidates"*, one JD shape twice) fire in every run observed; a third row joins them in
-  some runs and not others — *"PhD or equivalent industry experience"* (id 738) or
-  *"advanced degree … (preferably a Ph.D.)"* (id 672). **The exact count is not
-  reproducible and must not be treated as a diffable number:** two back-to-back runs on
-  2026-07-28 gave 3 then 2 on identical code, and the screen calls Ollama at
-  `temperature: 0, seed: 0`, so the variance is in the runtime rather than in sampling
-  (`flip` is 0 in both — all three draws agree *within* a run). On genuine sole-PhD roles
-  the same model sometimes *invents* a `master's` level, so it is unreliable in both
-  directions; the honest fix for the remainder is routing a degree fail to the strong
-  model rather than a fifth prompt rewrite (see PROGRESS).
-  `_check_degree` also reads the older single `required_degree` shape.
-
-  **Clearance carries an EVIDENCE FLOOR, the same shape D1 gave sponsorship.**
-  `_check_clearance` honours `requires_clearance: true` only when `CLEARANCE_TOKENS`
-  (`clearance` · `top secret` · `secret` · `ts/sci` · `polygraph`, case-insensitive)
-  matches the JD **description or the job title** — evidence the code can see, not the
-  model's say-so. Measured 2026-07-27 over 24 live clearance discards: **20 were wrong**,
-  every one of them containing "security" (the engineering domain — "Senior Security
-  Researcher", "Azure security") and **no** clearance token, while all 4 true positives
-  carried an explicit *"Other Requirements: Security Clearance Requirements:"* block. The
-  token list is the measured one and stays that way: widening it re-opens the
-  false-discard direction, which is why bare `sci` (matches "science"/"scientist") and
-  bare `poly` are deliberately absent — the abbreviation is spelled `ts/sci`. A clearance
-  bar phrased with none of these words is a **miss**, which reaches the human; a false discard is reviewed by nobody. The floor is keep-direction
-  only — it can turn a discard into a keep, never the reverse. `degree` is **not** guarded this way: 38 of 38 live degree discards
-  are grounded (36 in the description, 2 in the title), so the same guard there would be
-  speculative.
-
-  **Location is a deterministic code gate** (`location_verdict`, with
-  `resolve_location` as its two-value shim) matched against the board's
-  `posting["location"]` string — not the LLM. **Evidence tiers, not first match**
-  (rebuilt 2026-07-30 after a 9,633-row survey measured 317 rows kept that were clearly
-  non-US, against a clean discard side):
-
-  - **TIER A** — a token that NAMES a country, including informal spellings resolved
-    through `_COUNTRY_ALIASES` (`UK`, `England`, `Scotland`, `LDN`, `UAE`), or a US
-    state. Self-corroborating: one such token decides. A country named inside a token the
-    splitter cannot break (`Remote Canada`, `India-Pune`) is found by a phrase-level scan,
-    which skips US state names so a street address (`885 GEORGIA ST W:VANCOUVER`) is never
-    read as the country Georgia.
-  - **TIER B** — a foreign subdivision (`Telangana`, `Ontario`, from a pycountry index
-    admitting only unambiguous non-US names) or a gazetteer city, both looked up on an
-    NFKD-**folded** key so a board's ASCII `Montreal`/`Sao Paulo`/`Zurich` reaches the
-    stored `Montréal`/`São Paulo`/`Zürich` (6,449 of 30,699 city keys carry non-ASCII).
-    Each token votes for *every* country it could denote and the supporting-token count
-    settles it: `Toronto, Ontario` reads Canada 2-1, while a bare `Charlotte` ties and
-    keeps its US reading (it is also a parish of Saint Vincent). Tier B *discards* only
-    when **corroborated** — every token resolved, or two agree — which is what still
-    keeps `London, ON`.
-  - **neither** — no verdict is recorded at all (`resolved: False`), so the gate stays
-    silent rather than blessing the row, and sets `ask_llm` when a token named something
-    the gazetteer does not know.
-
-  Ordering is load-bearing in three places. The **remote hint runs after Tier A**, so
-  `Remote - India` discards while `Remote - US` keeps (85 rows). The literal `remote`
-  allow-entry is excluded from the direct allowed-list match, because matching it as a
-  *place* was the other half of that bug. And **any allowed evidence keeps, whatever tier
-  found it** — never `all` — so `New York City, London, Singapore` survives; that single
-  choice is what preserves the zero-false-discard invariant. Region acronyms are a
-  stoplist (`EMEA`, `APAC`), not a population floor: `Apac` is a Ugandan town of 67,700
-  against `Zug` CH at 30,542, so no floor separates them, and the acronym used to make
-  `APAC - India - Pune` discard as "on-site in **Uganda**". Regions that *contain* the US
-  (`Americas`, `AMER`) count as weak US evidence rather than noise (err toward keep).
-  Three cheap passes run before a token is given up on, added once measurement showed
-  that **197 of the 296 unresolved rows were gazetteer gaps rather than judgement** — a
-  model tier would have been paying per posting for a lookup table. (1) geonamescache's
-  `alternatenames` (141k keys the primary index discards) resolve `NYC`, `Bangalore`,
-  `Gurgaon`, `Frankfurt`; a 3-4 character alias additionally needs a million-person city
-  behind it, or facility codes collide (`MOD` made an Indian row read as US-eligible).
-  (2) A token that resolved to nothing is retried split on `- . /` — the site-code
-  formats (`FR-Paris`, `PL-Warsaw-Lixa C`, `USA.VA.Reston`); splitting on those up front
-  would shred `Winston-Salem`, so it only ever runs on a failure. A 2-letter prefix that
-  is both a US state code and a country code reads as the COUNTRY only when another part
-  corroborates it (`DE-Germany`, `CA-Toronto`), and stays the state otherwise
-  (`USA.VA.Reston` is Virginia, not the Holy See). (3) A trailing facility noun is
-  stripped last (`San Francisco HQ`).
-
-  Measured on the live corpus: **416 rows moved keep -> discard, 0 moved the other way,
-  0 US-eligible strings discarded**; the residual leak is pinned at 6 strings / 14 rows
-  and unresolved rows are down to **1.0%** (`tests/fixtures/location_corpus.jsonl`).
-  Exempting *unambiguous* city names from corroboration was measured (+26 rows) and
-  **rejected**: it discarded a US university building as Tanzania (via "Coast") and an
-  Israeli site as Italy. Only the places the user lists count — no country is assumed
-  (a user who will work in the US lists it; `["remote"]` alone discards on-site US
-  postings). Each listed entry contributes the countries it names on strong evidence
-  (`_allowed_entry_codes`, classified as posting tokens are: a country, a US state or
-  code — `California`, `Boston, MA` (not Morocco), and `Georgia` as both — a region's
-  members, else a city/area reading naming exactly one country (`Washington D.C.`,
-  `Toronto`), else a country inside a phrase like `US Remote`), so listing a state never
-  discards a posting in it. An ambiguous area (`Bay Area`, `Ontario`) adds no country and
-  matches only postings that name it. A
-  posting region (`North America`, `Americas`) keeps when it contains a listed
-  country. The location gate is code-only, so a
-  `locations`-only candidate makes no SCREEN call (any backend). The screen prompt
-  carries no location clause. The screen prompt is
-  `prompts/screen.txt`, shared by every backend. Separately, when
-  `candidate.exclude_internships` is set,
-  intern/co-op roles are disqualified by a whole-word match on the job title (no LLM
-  call — runs even when no other screen clause is configured); `exclude_contract` does
-  the same for contract / part-time / temporary titles (`_is_non_fulltime`: only a bracket that is
-  the qualifier — `(Contract)`, `(Seasonal)` — a trailing `- Contract` / `| Temporary` /
-  `- 6 Month Contract`, a trailing `, Part-Time`, or a leading `Part-Time` /
-  `Contract-to-Hire`; a trailing `Contractor`/`Seasonal`/`Freelance` or `, Contract` keeps
-  (also a market or client group), qualifier words inside a
-  role (`Smart Contract Engineer`, `(Contract Compliance)`, `Seasonal Forecasting
-  Scientist`) and any title saying full-time keep),
-  recorded under the screen key `employment_type`. A SCREEN **provider**
-  failure errs toward keep (not disqualified) and stamps `provider_error` on the
-  verdict; `run_screen` stores it as a retryable error, and a run of them
-  circuit-breaks the pass (§9).
-
-  **Quota telemetry (`ats_worker/usage.py`, free).** `capture_usage(path, backend)`
+  `work_authorization` is a **closed vocabulary** (`citizen` | `permanent resident` |
+  `authorized-no-sponsorship` | `needs visa sponsorship`, case-insensitive; blank = do
+  not screen on it), validated at config load, by the web API on
+  `set_candidate_profile` and by the worker when it reads the stored row. It is closed
+  because the requirements stage reads it by substring: an off-vocabulary `F-1 OPT`
+  would read as "needs no sponsorship" and switch the sponsorship check off.
+- **`jev.py`, `jev_contract.py` — the triage stage**, opt-in with `--jev`. JEV is its one
+  provider: `jev.py` builds the requests, decides keep or skip and holds the two
+  transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question
+  packs and the native replies. The contract and the measured basis are
+  [STAGES](STAGES.md) sections 2, 4 and 5.6.
+- **`usage.py` — quota telemetry (free).** `capture_usage(path, backend)`
   makes **one** HTTP GET against a subscription backend's own usage endpoint and writes
   a snapshot to `quota.json` in the shared db dir
   (`{backend, plan_type, as_of, limits:[{key, used_percent, window_minutes, resets_at}]}`).
@@ -1090,7 +654,8 @@ the MCP server's entry point (`mcp/server.py`).
     a 404 or 410, and phenom, icims, custom and browser never close.
   - **`run_feed`** is specified in §9 "Feed ingestion". Its network calls run in a thread
     pool; every database read and write stays on the calling thread, as in `run_screen`.
-  - **`run_screen`** and **`run_jev`**: the lifecycle under `screening/` above.
+  - **`run_screen`** and **`run_jev`**: the evaluation lifecycle in
+    [STAGES](STAGES.md) section 2.
 
 - **`mcp/` — the MCP server; reads SQLite read-only, writes only through the web.**
   `python -m ats_worker.mcp`, stdio only, no listener; its SDK is the optional
@@ -1158,7 +723,7 @@ through Prisma and writes only through Server Actions.
   against a missing database file SQLite creates an empty one, and only a real table
   name fails there.
 - **`app/api/quota/route.ts`** — serves the subscription quota snapshot the worker writes
-  (`quota.json` beside the database, §7.1 "Quota telemetry"), with the file's mtime as
+  (`quota.json` beside the database, §7.1 `usage.py`), with the file's mtime as
   `as_of`; a missing or unreadable file is an empty `200`.
 - **Routes.** `/applications` (`/` redirects there), `/jobs`, `/sources`, `/activity` and
   `/settings`, each inside `AppShell`: the tab bar, the Jobs badge (kept postings first
@@ -1376,7 +941,7 @@ model app_settings {             // web key-value prefs ('categories'); a worker
   updated_at  String?
 }
 
-model candidate_profile {        // the one candidate input (§7.1 "Candidate profile"); one row, id=1
+model candidate_profile {        // the one candidate input (§7.1 `profile.py`); one row, id=1
   id                    Int     @id
   title_include         String  @default("[]") // search scope (fetch): JSON string arrays
   title_exclude         String  @default("[]")
@@ -1798,7 +1363,7 @@ CI guard (`tools/check_schema_drift.mjs`, `make check-schema`).
   stands. A `_BackendBreaker` (`_BREAKER_LIMIT` provider errors with zero successes)
   stops the screen's provider calls for the pass; one success disarms it. **A backend that fails by answering blindly counts the
   same as one that raises** — a non-dict, or a dict with no `screen` object, is a
-  provider error (§7.1). `extract=None` (`SCREEN_BACKEND=none`) is **not** a provider
+  provider error ([STAGES](STAGES.md) section 3.6). `extract=None` (`SCREEN_BACKEND=none`) is **not** a provider
   error — there is no provider, and the deterministic gates run alone. (PRINCIPLES
   "the four kinds of uncertainty" — circuit break.)
 
@@ -1842,18 +1407,18 @@ deterministic gate; treat it as an *intention backed by the human in the loop*, 
 guarantee:
 
 - **Hard-constraint screening**: work authorization is **retrieve-then-classify**
-  (**D1**, §7.1) — CODE retrieves the `sponsor` sentences, the model only labels them,
+  (**D1**, [STAGES](STAGES.md) section 3.7.2) — CODE retrieves the `sponsor` sentences, the model only labels them,
   so it cannot supply text and hallucination cannot disqualify by construction. It is
   **gated** by hand: `make eval-screen` measures 0 false disqualifications over 21 labeled
   live rows (2026-07-28). What stays unenforced is **recall** — the `sponsor`-only
   vocabulary gives up bars phrased without that word, deliberately, and each is a miss
   that keeps the posting for JEV or the human; **clearance** remains an LLM *semantic* extraction with a
   code check, floored on JD evidence (`CLEARANCE_TOKENS` over description + title,
-  §7.1) so an ungrounded `requires_clearance` cannot discard — the residual is a
+  [STAGES](STAGES.md) section 3.7.3) so an ungrounded `requires_clearance` cannot discard — the residual is a
   **miss**: a clearance bar phrased in none of those words keeps the posting.
   The stored `disqualification_reason` says why; a wrong discard is rescued by an
   override ("Failure handling and recovery limits").
-- **Location** (`location_verdict`, **D2**, §7.1) errs toward keep. It is **gated** in CI:
+- **Location** (`location_verdict`, **D2**, [STAGES](STAGES.md) section 3.7.4) errs toward keep. It is **gated** in CI:
   `test_location.py` measures **0 false discards** across all 1,611 distinct location
   strings in the live DB, in CI, against a committed corpus whose labels come from an
   independent oracle rather than the code under test. What stays unenforced is the
@@ -2143,7 +1708,7 @@ form, the tracker-only vs. full-pipeline decision, and which settings live in
 3.11+ for local non-Docker dev/tests **and to run the worker**, which is native,
 not containerized (§6); for the hard-requirements screen, Ollama reachable — a
 local GPU, or a remote/cloud instance via `OLLAMA_HOST` — **or** one of the other
-`SCREEN_BACKEND` values (`codex`, `claude-code`, `api`, `none`; §7.1) if there is no
+`SCREEN_BACKEND` values (`codex`, `claude-code`, `api`, `none`; [STAGES](STAGES.md) section 3.4) if there is no
 GPU and no Ollama at all.
 
 `make setup` bootstraps a checkout in one command (web + worker deps, `db-push`,
@@ -2178,7 +1743,7 @@ copies (only when the target is absent); then fill in the copied files. Longhand
    backends authenticate from the CLI's own login, not from `.env`.
 3. On the host: `ollama pull qwen3.5:4b && ollama serve` — only needed for the
    default `SCREEN_BACKEND=ollama`; skip it entirely on one of the four other
-   screen backends (§7.1).
+   screen backends ([STAGES](STAGES.md) section 3.4).
 4. From the repo root: `HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up --build -d`
    (or `make up`) starts the **web app + autoheal only** — the worker is **not**
    containerized (§6). Run it natively on the same host:
@@ -2280,6 +1845,8 @@ wrap all of this — see §[13](#13-testing-and-quality) and `make help`.
 - **Release history:** [`../CHANGELOG.md`](../CHANGELOG.md)
 - **Contributor conventions:** [`../CONTRIBUTING.md`](../CONTRIBUTING.md)
 - **Design principles (decision DNA):** [`PRINCIPLES.md`](./PRINCIPLES.md)
+- **Stage contracts and measured constraints:** [`STAGES.md`](./STAGES.md); which check a
+  change owes: [`EVALUATION.md`](./EVALUATION.md)
 - **Session protocol & definition of done:** [`DEVELOPMENT.md`](./DEVELOPMENT.md)
 - **Setup front door:** [`SETUP.md`](./SETUP.md)
 - **Service READMEs:** [`../apps/web`](../apps/web), [`../apps/worker/README.md`](../apps/worker/README.md)

@@ -198,7 +198,7 @@ def screen_posting(posting: dict, *, extract=None, candidate: dict | None = None
     # outage would terminally discard exactly the postings this check was rebuilt to
     # stop discarding. Keeping the key ABSENT here costs nothing: a provider_error row
     # stays `new`, and the next pass screens it properly. The docstring's "a failure errs toward KEEP, never toward discard" and
-    # SPEC §7.1 both say this out loud.
+    # docs/STAGES.md section 3.8 both say this out loud.
     if candidate and str(candidate.get("work_authorization") or "").strip() \
             and not provider_error \
             and "authorization" not in out.get("screen", {}):

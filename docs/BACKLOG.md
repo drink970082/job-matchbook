@@ -21,7 +21,11 @@ data before selecting it.
   match a model budget is not the product priority.
 - **Usage telemetry:** after a `codex` screen the pass takes one best-effort HTTP usage
   snapshot (`quota.json`), which has failed intermittently with 403. It is a
-  display, not a spend limit; JEV's limit is `--jev-max-usd`.
+  display, not a spend limit; JEV's limit is `--jev-max-usd`. SPEC section 7.1 `usage.py`
+  is out of step with `usage.py` and `run.py`: a capture makes up to four attempts with
+  sleeps, not one GET; it runs after the screen and before triage, not at the end of the
+  pass; only a logged-out `codex` publishes a `login_command`; the default backend is
+  `ollama`, not `codex`.
 - **Infrastructure:** retain SQLite directory/WAL mounts, health/autoheal verification,
   schema ownership and privacy boundaries.
 - **Data integrity:** application uniqueness/identity (no DB
@@ -105,7 +109,7 @@ data before selecting it.
   screen outcomes and a SPEC §9 clause. A free model fallback for the ~3% of strings the
   gazetteer cannot resolve (location tiers 2-3) is unbuilt.
 - Blind/empty answer handling and local-model degree/clearance limitations remain
-  relevant when changing the screen; the blind-backend fork is SCORING §3.7. Read SCORING
+  relevant when changing the screen; the blind-backend fork is STAGES section 3.9. Read STAGES
   and REJECTED before revisiting them.
 - More screen providers and cache experiments require a demonstrated need and a specific
   evaluation question.

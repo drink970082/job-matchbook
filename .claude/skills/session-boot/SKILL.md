@@ -56,11 +56,11 @@ gate, which means the fork goes to the user before you build.
 
 For product/architecture work, also read `docs/ARCHITECTURE.md` and `docs/ROADMAP.md`.
 The product owns elimination: the requirements stage and the triage stage. The AI client
-analyzes the remaining set over MCP. Read `docs/EVALUATION.md` for the checks relevant to
-model work; deferred corpus experiments do not block unrelated source/MCP/UI changes.
+analyzes the remaining set over MCP. Read `docs/STAGES.md` for the stage contracts and
+`docs/EVALUATION.md` for the checks relevant to model work; deferred corpus experiments do not block unrelated source/MCP/UI changes.
 
 `SPEC.md` is a capability map with numbered sections — grep for the component
-(`§6` architecture and topology, `§7.1` worker + screen backends, `§9` behaviors &
+(`§6` architecture and topology, `§7.1` worker modules, `§9` behaviors &
 invariants, `§12` setup and deployment)
 rather than reading front to back. A change to a §9 behavior/invariant must update that clause
 *and* its invariant→test traceability row in the same commit.

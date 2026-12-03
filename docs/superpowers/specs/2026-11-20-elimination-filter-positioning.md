@@ -24,8 +24,8 @@ and have not ruled out**, and shows every cut.
 
 The promise is **recall with checkable cuts**, not precision at the top of a list. Match
 scores are not a product goal. In this repo, fit scores were measured as rubric-band
-noise, and ranking within `keep` tied publication-time order (SCORING.md, SPEC section
-7.1).
+noise, and ranking within `keep` tied publication-time order (STAGES.md section
+5).
 
 **Audience:** one person running their own instance. They can run `docker compose up`
 and finish setup in the web UI; they need no local checkout and edit no files. The need

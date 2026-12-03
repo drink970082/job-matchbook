@@ -267,7 +267,7 @@ def test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor():
     # a dead one nothing does, so an Ollama outage would TERMINALLY discard exactly the
     # postings retrieve-then-classify was built to stop discarding (a disqualification
     # is honoured even on the provider_error path, and stored as `discarded`).
-    # The docstring's "a failure errs toward KEEP, never toward discard" and SPEC §7.1
+    # The docstring's "a failure errs toward KEEP, never toward discard" and docs/STAGES.md
     # both say so; the code did not.
     def extract(prompt, schema):
         raise ModelResponseError("provider down")
@@ -914,7 +914,7 @@ def test_an_empty_label_array_with_nothing_retrieved_still_reaches_the_floor():
     # The other side of the same line, and why the guard is `answered AND snippets`
     # rather than bare `answered`. With no snippet there was no question to answer, so
     # `[]` is the correct empty answer and the floor is the whole verdict — the
-    # documented silence path (SPEC §7.1), not a bad count.
+    # documented silence path (docs/STAGES.md section 3.7.2), not a bad count.
     # This pins a CONTRACT, not a currently-live path: every NO_SPONSOR_PHRASES entry
     # contains "sponsor", so retrieval always yields a snippet for any JD the floor could
     # match, and the two branches agree today. It stops mattering the moment the closed

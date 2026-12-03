@@ -6,7 +6,7 @@ required-YOE side question answers `three_plus` or `above_candidate` (YOE_SKIP);
 everything else is `keep`, including
 `unknown`. A completed verdict is the posting's stored verdict (`job_postings.verdict`),
 which the web and MCP read under any operator override; it never changes
-`pipeline_status`. Measured basis: docs/SPEC.md §7.1 "JEV keep/skip filter".
+`pipeline_status`. Contract and measured basis: docs/STAGES.md sections 4 and 5.6.
 
 The four inputs (INPUT_TEXTS) come from the candidate profile
 (`profile.CandidateProfile.triage_texts`):

@@ -9,7 +9,7 @@
 > by block rather than tagged (`Fetch capability registry…`, `Screen shape changes…`,
 > `Orchestration-layer shapes…`). Negative results about LLM judgment over postings
 > (batching, numeric-score noise, model selection) are in
-> [SCORING §6.4](./SCORING.md#64-constraints-carried-over-from-the-retired-fit-scorer).
+> [STAGES section 5](./STAGES.md#5-measured-history).
 > A rejection here is not permanent — several name the trigger that would reopen them
 > (usually a counted instance).
 > What it forecloses is re-deriving the same argument from scratch.
