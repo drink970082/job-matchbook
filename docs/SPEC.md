@@ -284,7 +284,7 @@ sets it explicitly (`db.py:connect`, 5000 ms); the web Prisma client (`lib/db.ts
 same 5000 ms, verified by `db-pragma.int.test.ts` — no `connection_limit` tuning or
 pragma call was required on the web side.
 
-The `web` container runs as the host user (UID/GID build args) so bind-mount writes
+The `web` container runs as the host user (UID/GID build args, from `HOST_UID`/`HOST_GID`) so bind-mount writes
 work without `chmod 777`. The database is mounted as a **directory** (not a single
 file) so SQLite's WAL `-wal`/`-shm` sidecars are visible to both processes — a
 single-file mount silently breaks cross-container WAL. Ollama runs on the host
@@ -2515,9 +2515,9 @@ automated coverage — those rely on code review or the human in the loop, not a
 | Pipeline stage gating + per-item failure isolation | `worker/tests/test_pipeline.py`, `integration/test_pipeline_e2e.py` |
 | The screen stage stores result/provenance separately, preserves the posting's lifecycle fields, caches completed rows, retries provider errors oldest-first under the provider-call cap, and re-checks eligibility before commit | `test_screen_pipeline.py` (`test_screen_results_cache_and_leave_the_posting_row_unchanged`, `test_provider_cap_counts_failures_and_errors_retry_oldest_first`, `test_screen_result_is_not_saved_if_lifecycle_changes_during_provider_call`, `test_provider_exception_text_is_not_persisted`) |
 | A pass is fetch then screen; the retired `--screen-only` and `--refresh-unscored` flags are refused; invalid mode combinations are rejected; Codex defaults to Luna/medium when no overrides are set | `test_run.py` (`test_run_once_defaults_codex_to_luna_medium`, `test_retired_mode_flags_are_gone`, `test_invalid_screen_combinations_fail_before_config_or_db`, `test_rescreen_screened_is_gone`), `test_backends_screen.py` |
-| Pass record: one `worker_runs` row per pass; a failing screen backend still records `ok` with errors by category; a raising pass is marked `failed`/`crashed`; a killed one stays `running` and the next marks it `failed`/`abandoned`; no secret in the recorded config; stage tallies | `test_worker_runs.py` |
+| Pass record: one `worker_runs` row per pass; a failing screen backend still records `ok` with errors by category; a raising pass is marked `failed`/`crashed`; a killed one stays `running` and the next marks it `failed`/`abandoned`, which is safe because `start_pass` runs only under the pass lock; no secret in the recorded config; stage tallies | `test_worker_runs.py` (`test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass`) |
 | An unattended pass survives its inputs: the row is inserted under the pass lock before anything that can raise, so a malformed profile or a DB that needs its upgrade fails as `profile_invalid` / `needs_migration` and still abandons a killed pass's row, and the daemon's startup check records the same, once per repeated failure; a failed feed download is recorded and the pass finishes `ok`; a bodyless feed posting is rejected like a board one | `test_worker_runs.py` (`test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons`, `test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration`, `test_the_pass_record_is_written_under_the_pass_lock`, `test_a_daemon_that_cannot_read_its_profile_at_startup_leaves_a_failed_row`, `test_a_daemon_on_a_database_that_needs_its_upgrade_leaves_a_failed_row`, `test_a_daemon_startup_failure_is_not_recorded_while_a_pass_holds_the_lock`, `test_a_daemon_restart_loop_records_its_startup_failure_once`, `test_a_different_startup_failure_or_a_pass_in_between_records_again`, `test_a_failed_feed_download_is_recorded_and_the_pass_goes_on`, `test_a_bodyless_feed_posting_is_rejected_like_a_board_one`), `test_feed_simplify.py` (`test_fetch_refuses_a_payload_that_is_not_an_array_of_listings`), `pass-record.test.ts` |
-| Intake funnel: every stage's input is the previous stage's output, in web and MCP for the shared case; a recorded pass leaves nothing unaccounted; a board that fails mid-fetch leaves no partial tally | `test_intake_funnel.py`, `test_worker_runs.py` (`test_run_fetch_counts_every_drop_by_cause`, `test_a_board_that_fails_after_gating_stubs_leaves_no_partial_tally`), `intake-funnel.int.test.ts` |
+| Intake funnel: every stage's input is the previous stage's output, in web and MCP for the shared case; a recorded pass leaves nothing unaccounted; a board that fails mid-fetch leaves no partial tally; every posting a pass inserts, from a board or a feed, carries the pass's `started_at` as its `created_at` (the funnel's join) | `test_intake_funnel.py`, `test_worker_runs.py` (`test_every_posting_a_pass_inserts_carries_the_pass_started_at`, `test_run_fetch_counts_every_drop_by_cause`, `test_a_board_that_fails_after_gating_stubs_leaves_no_partial_tally`), `intake-funnel.int.test.ts` |
 | Activity strip from the pass record: a `failed` row since the last `ok` one names its category, also behind a newer `running` row; an overlong `running` row and a missed pass are problems | `pass-record.test.ts`, `activity.int.test.ts`, `Views.test.tsx` |
 | Dedup `(source, external_id)` on ingest | `test_db.py`, `test_pipeline.py` |
 | WAL + `busy_timeout` pragmas on connect | `test_db.py` |
@@ -2776,7 +2776,7 @@ report `ok`/`no` without failing the exit code.
 cd apps/web && npm install && npx prisma generate && npm run dev   # :3000
 npx prisma db push          # if db/applications.db doesn't exist yet
 # Docker, web service only
-UID=$(id -u) GID=$(id -g) docker compose up web --build -d
+HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up web --build -d
 ```
 
 **Full pipeline:** `make setup` does deps, `db-push`, and steps 1 and 2's **config**
@@ -2796,7 +2796,7 @@ copies (only when the target is absent); then fill in the copied files. Longhand
 3. On the host: `ollama pull qwen3.5:4b && ollama serve` — only needed for the
    default `SCREEN_BACKEND=ollama`; skip it entirely on one of the four other
    screen backends (§7.1).
-4. From the repo root: `UID=$(id -u) GID=$(id -g) docker compose up --build -d`
+4. From the repo root: `HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up --build -d`
    (or `make up`) starts the **web app + autoheal only** — the worker is **not**
    containerized (§6). Run it natively on the same host:
    `cd apps/worker && python -m ats_worker.run` — but for anything unattended install the

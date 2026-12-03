@@ -333,6 +333,73 @@ def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
     assert {"expire", "verdict", "screen"} <= set(row["counts"])  # and the rest of the pass
 
 
+def test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass(
+        monkeypatch, tmp_path, offline):
+    # Two passes never overlap (F66): the lock is taken in main() only, and start_pass
+    # marks every `running` row abandoned on that assumption. Drive a real pass through
+    # main(): start_pass must find the lock for this db already held, and the row a
+    # killed pass left `running` must come out abandoned.
+    dbfile = bootstrap_db(tmp_path / "applications.db")
+    conn = db.connect(dbfile)
+    dead = db.start_pass(conn, now=NOW, fetch_only=True, jev_enabled=False, config={})
+    conn.close()
+    real_load_config = cfgmod.load_config
+    monkeypatch.setattr(run.config_mod, "load_config", lambda path: real_load_config(CFG))
+    real_start_pass = db.start_pass
+    held: list = []
+
+    def start_pass_under_the_lock(conn, **kw):
+        with pytest.raises(run.PassInProgress):
+            with run.pass_lock(db_path=dbfile):
+                pass
+        held.append(True)
+        return real_start_pass(conn, **kw)
+
+    monkeypatch.setattr(run.db, "start_pass", start_pass_under_the_lock)
+    run.main(["--once", "--fetch-only", "--db", dbfile, "--env", str(tmp_path / "none.env")])
+    assert held == [True]
+    rows = {r["id"]: (r["status"], r["error_category"]) for r in _runs(dbfile)}
+    assert rows[dead] == ("failed", "abandoned")
+    assert [v for k, v in rows.items() if k != dead] == [("ok", None)]
+
+
+def test_every_posting_a_pass_inserts_carries_the_pass_started_at(
+        monkeypatch, tmp_path, offline):
+    # The intake funnel joins a pass to its postings on created_at = started_at (F67;
+    # intake-funnel.ts, mcp/intake_funnel.py). A clock that ticks on every read makes
+    # any insert that takes its own timestamp land outside the join. Both insert paths
+    # run: the watchlist board and the feed.
+    ticks = iter(range(1, 3600))
+
+    def tick() -> str:
+        n = next(ticks)
+        return f"2026-12-01T00:{n // 60:02d}:{n % 60:02d}.000Z"
+
+    monkeypatch.setattr(run, "_now", tick)
+    boards = {"a": ["1", "2"], "feedco": ["3"]}
+    monkeypatch.setattr(run, "fetch_company", lambda source, slug, name, **_: [
+        make_posting(i) for i in boards.get(slug, [])])
+    listing = {"url": "https://boards.greenhouse.io/feedco/jobs/3",
+               "title": "Software Engineer", "active": True, "category": "Software"}
+    monkeypatch.setattr(run.simplify, "fetch", lambda **_: [listing])
+    cfg = cfgmod.load_config(CFG + "feeds:\n  simplify:\n    enabled: true\n"
+                                   "    categories: [Software]\n")
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    run.run_once(cfg, db_path=dbfile, env={}, fetch_only=True)
+    boards["a"].append("4")                       # a second pass inserts one more
+    run.run_once(cfg, db_path=dbfile, env={}, fetch_only=True)
+
+    conn = db.connect(dbfile)
+    created = [r[0] for r in conn.execute("SELECT created_at FROM job_postings")]
+    conn.close()
+    runs = _runs(dbfile)
+    inserted = [r["counts"]["fetch"]["inserted"] + r["counts"]["feed"]["simplify"]["inserted"]
+                for r in runs]
+    assert inserted == [3, 1]                     # both paths inserted in pass one
+    assert [created.count(r["started_at"]) for r in runs] == inserted
+    assert len(created) == sum(inserted)
+
+
 # --- stage tallies ---------------------------------------------------------
 
 def test_run_fetch_counts_every_drop_by_cause(tmp_path):
