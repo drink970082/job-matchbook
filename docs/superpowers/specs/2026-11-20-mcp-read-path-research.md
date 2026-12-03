@@ -156,7 +156,7 @@ calls an action through `/api/v1`, so under option A it becomes a direct call:
 | Transport on its own loopback port (a second listener in the web container that imports the same action modules and Prisma client; compose port; templates), bearer auth, per-scope tool set, error mapping | 1.0-1.5 |
 | Ten write-key tools as direct action calls, plus instructions and prompts | 0.25 |
 | Close the partial gaps (list filters, cursors or a deliberate switch to offset, field omission, sources/setup/profile shapes) by extending the existing actions | 1.0 |
-| New reads: `get_job`, `get_application`, both chunk tools, overview counts (triage SQL port) | 0.75 |
+| New reads: `get_job`, `get_application`, both chunk tools, overview counts (the Python-only overview SQL) | 0.75 |
 | `list/get_ats_record` with redaction | 0.5 |
 | Port about 68 Python tests (repository 42, protocol 4, write 22; ~1,760 lines) to jest | 1.0 |
 | Templates, SETUP, tunnel profile change, delete `ats_worker/mcp/` | 0.5 |

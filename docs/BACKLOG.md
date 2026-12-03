@@ -66,9 +66,10 @@ data before selecting it.
 - **Boards blocked on an executor primitive:** Meta (page-then-POST with a per-session
   `lsd` token, plus a virtualized scroller); Balyasny's Salesforce Aura endpoint (a
   `fwuid` that rotates each release). Jacobs Levy and Balyasny's static listing are
-  reachable with the `{field}` URL template and await an `onboard-board` run; so do Uber,
-  Netflix, Morgan Stanley, Brevan Howard and Campbell, whose list JSON carries no body
-  (a `custom` recipe's `detail:` call fetches it per posting).
+  reachable with the `{field}` URL template and await an `onboard-board` run.
+- **Boards awaiting an `onboard-board` run:** Uber, Netflix, Morgan Stanley, Brevan Howard
+  and Campbell, whose list JSON carries no body (a `custom` recipe's `detail:` call
+  fetches it per posting).
 - **Un-hydrated stub discards have no way back:** a stub-gate discard is stored with an
   empty description, and `upsert_postings` never re-hydrates, so a later
   `candidate.locations` edit cannot reclaim it. `run_fetch` already drops bodyless rows

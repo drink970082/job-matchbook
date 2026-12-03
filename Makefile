@@ -81,7 +81,7 @@ seed-dev: ## Append realistic sample applications to the local db (vars: DB, COU
 	node apps/web/prisma/seed-dev.mjs "$(DB)" $(COUNT)
 
 up: ## Build + start the web stack (web + autoheal) via Docker Compose — the worker runs natively, see SPEC §6
-	UID=$$(id -u) GID=$$(id -g) docker compose up --build -d
+	HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose up --build -d
 	$(MAKE) health
 
 health: ## Wait for ats-web + ats-autoheal to report healthy (polls; treats a missing healthcheck as failure)
