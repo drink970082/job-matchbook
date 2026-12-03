@@ -34,6 +34,15 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Fixed
 
+- **The `claude-code` screen runs without tools (#328)**: `claude --print` kept its default
+  tool set and the MCP servers in config, so a posting's text could ask the model to read
+  files in the working directory. It now passes `--tools ""`, `--strict-mcp-config` and
+  `--disallowedTools "mcp__*"`, plus `--no-session-persistence` so the posting is not
+  saved as a session transcript; no live call has run with them yet.
+- **A description backfill updates the content hash (#328)**:
+  `tools/backfill_descriptions.py --apply` rewrote `description` and left
+  `source_content_hash` and the revision as they were, so a screening captured on the
+  teaser still read `current`. It now sets the new hash and advances the revision.
 - **Mark Applied dialog (#241 review)**: a reply from an earlier opening no longer re-enables
   the next job's buttons while that job's own call is in flight.
 - **A feed no longer overwrites a watchlist unresolved row (#229)**: when the watchlist and a
@@ -240,6 +249,12 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Changed
 
+- **The feed prefilter no longer drops on the feed's sponsorship label (#322)**: a listing
+  the feed labels "Does Not Offer Sponsorship" or "U.S. Citizenship is Required" is
+  resolved and stored like any other, and the requirements stage judges sponsorship from
+  the posting's text, with a stored reason. The feed gate keeps `active` and `category`
+  only, so a pass stores and screens more feed postings; its `prefilter_dropped` count and
+  the funnel's feed gate fall by the same number.
 - **A long `Retry-After` stops the board for the pass (A24, #325)**: phenom clamped a
   `Retry-After` to 30s and retried sooner than the server asked. A value above 30s now
   stops the board for this pass, pages already walked included, with `http_429` (or

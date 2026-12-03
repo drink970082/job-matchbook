@@ -753,7 +753,8 @@ worker modules are pure and dependency-injected; real services are wired only in
   - `simplify` — `fetch` the SimplifyJobs `listings.json` (a public GitHub data
     file) over injected HTTP; returns raw listing dicts (no JD text).
   - `prefilter` — cheap metadata gate: keep `active` listings whose `category` is in
-    the configured keep-list and whose `sponsorship` is not an explicit "no".
+    the configured keep-list. The feed's `sponsorship` label is not read: a
+    sponsorship cut is the requirements stage's, from the posting's text.
   - `resolve` — `resolve_url` maps an apply URL → `(source, slug, external_id)` for
     the board sources `lever`/`ashby`/`greenhouse`-direct (incl. the EU host)/`workable`
     (external_ids match the adapters exactly), and the per-job/per-listing detail
@@ -830,6 +831,17 @@ worker modules are pure and dependency-injected; real services are wired only in
     `web_search="disabled"`, since a JD is untrusted scraped text; the schema goes in as a **file**,
     `--output-schema`; an explicit `screen_effort` is forwarded as
     `model_reasoning_effort`), `claude-code` (the operator's Claude Code CLI subscription;
+    runs **tool-less** — `--tools ""` removes the built-in tools, `--strict-mcp-config`
+    with no `--mcp-config` loads no MCP server, `--disallowedTools "mcp__*"` removes
+    any MCP tool left; without them `--print` keeps the default tool set, reads files
+    in the working directory without approval and applies the operator's allow rules;
+    `--no-session-persistence` keeps the posting out of a session transcript under
+    `~/.claude`. The flags come from `claude --help` and the CLI reference (v2.1.332)
+    and are pinned by a test on the built command line. No live call has run with
+    them: one live screen on this backend settles both whether `--json-schema` output
+    survives `--tools ""` (Claude Code returns it through an added `StructuredOutput`
+    tool) and which envelope field carries it (the CLI docs name `structured_output`;
+    the adapter reads `result`);
     **no** hard-coded default model, so an unset `--screen-model` takes whatever the
     CLI itself defaults to; the schema goes in **inline** as JSON text —
     `--json-schema <json>`, **not** a file path, despite the flag name — verified
@@ -2027,9 +2039,10 @@ the conclusive-check time advances only for a verified `found` or `confirmed_clo
 result. Inconclusive errors preserve the last confirmed state/time and use a fixed safe
 error category. `source_content_hash` is SHA-256 over stable JSON containing only
 company, title, location, and description. A complete new posting starts at revision 1;
-an incomplete JD has no revision. No worker stage rewrites a stored posting's content,
-so the revision does not advance after ingest (`tools/backfill_descriptions.py` rewrites
-`description` alone and leaves the hash and revision as they were). The completed
+an incomplete JD has no revision. No worker stage rewrites a stored posting's content.
+The one writer that does, `tools/backfill_descriptions.py --apply`, sets the new hash and
+advances the revision in the same statement as the description, so a screening captured
+on the old text reads `stale`; it re-evaluates nothing. The completed
 standalone screening's revision lives in `job_screenings.source_content_revision`.
 Freshness is derived per assessment: no assessment → `not_assessed`, matching revision
 → `current`, older revision → `stale`, and a missing, non-positive, non-integer, boolean, or JavaScript-unsafe
@@ -2159,7 +2172,7 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   CXS detail endpoint (`fetch_one`, like the other detail sources — §7.1 dual-mode),
   so no board-list keep-filter is involved.
 - **Pre-filter then resolve then keep-only-surfaced.** Listings are gated on
-  `active` + `category` keep-list + non-explicit-`sponsorship` *before* any fetch,
+  `active` + `category` keep-list *before* any fetch,
   then by the operator's own `title_filter` / `title_exclude` / `max_age_days`
   through the **same** `fetch.prefilter_postings` `run_fetch` uses — one ingest rule
   for both paths, so they cannot drift apart. Both gates run *before* the resolve,
@@ -2456,7 +2469,7 @@ pass still reads `running` until the next pass starts or the interval elapses.
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
 `worker/tests/fixtures/intake-funnel-cases.json`): for the latest pass and the passes
 started in the last 7 days, stages `filters` (`title`, `age`, `feed_gate` = the
-feed's own inactive/category/sponsorship gate), `new` (`already_stored`, `duplicate` in the feed, `unreadable`, `closed`, `unaccounted`), `evaluated` (`pending`,
+feed's own inactive/category gate), `new` (`already_stored`, `duplicate` in the feed, `unreadable`, `closed`, `unaccounted`), `evaluated` (`pending`,
 `not_evaluated`), `requirements` (per failed check; a posting can fail several), `triage`
 (`skip`), `closed`, then `open`. Each stage's input is the previous stage's output. The
 first two come from the pass record; the rest are the current stored verdicts (overrides
@@ -2521,7 +2534,7 @@ automated coverage — those rely on code review or the human in the loop, not a
 | Oracle adapter (per-listing `fetch_one`) + Jobvite adapter (JSON-LD `fetch_one`) | `test_oracle.py`, `test_jobvite.py` |
 | `fetch_one_company` dispatcher (detail source / unknown / non-detail) | `test_fetch.py` |
 | `run_feed` detail-fetch path (per-id fetch, bad-listing isolation, slug stamp) | `test_feed_pipeline.py` |
-| Feed prefilter (active / category / sponsorship) | `test_feed_prefilter.py` |
+| Feed prefilter (active / category; every sponsorship label kept), and a labelled listing is stored and reaches the requirements stage | `test_feed_prefilter.py`, `test_feed_pipeline.py` (`test_a_listing_labelled_no_sponsorship_is_stored_and_reaches_the_requirements_stage`) |
 | Feed inherits `title_filter`/`title_exclude`/`max_age_days` before the resolve; epoch-date and `title`->`job_title` translation | `test_feed_pipeline.py` |
 | The feed re-runs the age gate on the BOARD's `posted_at` before upsert, so a fresh-per-feed evergreen req is not stored older than `max_age_days` | `test_feed_pipeline.py` (`test_run_feed_re_gates_on_the_boards_date_not_the_feeds`) |
 | An unreadable lock fails loud; a contender never names a dead pid as the holder, but does name a live one | `test_run.py` (`test_an_unreadable_lock_fails_loud_instead_of_degrading`, `test_a_contender_never_names_a_dead_pid_as_the_holder`, `test_a_contender_names_the_holder_when_the_pid_is_live`) |
@@ -2691,9 +2704,11 @@ automated coverage — those rely on code review or the human in the loop, not a
     worker fetching a curated board list with `browser` sources gated off by
     default; the feed/custom paths re-validate every redirect hop before it is
     requested (`util.get_redirect_safe`, §7.1).
-  - **JD prompt-injection can skew a screen verdict, not leak a secret** — the CLI
-    screen backends run tool-less (§7.1), so a hostile JD can't read or exfiltrate
-    anything; it could still talk the model into a wrong extraction, and code decides
+  - **JD prompt-injection can skew a screen verdict, not leak a secret** — no screen
+    backend gives the model a tool that reads files, runs commands or fetches (§7.1;
+    `claude-code` keeps only the `StructuredOutput` tool Claude Code adds for
+    `--json-schema`, and its flags are read from the CLI's documentation and not checked
+    by a live call), so a hostile JD can't read or exfiltrate anything; it could still talk the model into a wrong extraction, and code decides
     pass/fail from it.
   - **The optional ATS MCP deliberately sends selected business data to the connected
     model through Secure MCP Tunnel.** Its local process is stdio-only and exposes no
