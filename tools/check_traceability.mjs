@@ -2,8 +2,9 @@
 // Fail if SPEC's invariant -> test traceability table names a test that does not exist.
 // The table is docs/SPEC.md section 9, "Invariant → test traceability": one row per
 // section 9 invariant, one test per row. A Test cell is exactly one of
-//   `path::name`  a test in a tracked file: a pytest `def name(` or a jest
-//                 `test('name'` / `it('name'` (exact string, any quote)
+//   `path::name`  a test that runs, in a tracked file: a pytest `def name(` with no
+//                 `@pytest.mark.skip` decorator, or a jest `test('name'` / `it('name'`
+//                 (exact string, any quote; test.skip, it.skip, xit and test.todo do not count)
 //   `tools/x.mjs` a tracked CI guard script under tools/
 //   (no test)     no automated check; the row says so instead of naming a near miss
 // Same shape as check_privacy.mjs: Node only, no deps, `git ls-files`.
@@ -55,10 +56,24 @@ function problem(cells, files, read) {
         return path.startsWith('tools/') ? null : `${path} names no test (\`path::name\`)`
     }
     const text = read(path)
-    const found = path.endsWith('.py')
-        ? new RegExp(`^\\s*(?:async\\s+)?def\\s+${escape(name)}\\s*\\(`, 'm').test(text)
-        : new RegExp(`\\b(?:test|it)(?:\\.\\w+)?\\(\\s*(['"\`])${escape(name)}\\1`).test(text)
-    return found ? null : `${path} has no test named "${name}"`
+    const found = path.endsWith('.py') ? pytestRuns(text, name)
+        // Plain test( / it( only: no modifier, so .skip, .todo and xit never match.
+        // ponytail: a describe.skip around a test is not seen; read the block if that appears.
+        : new RegExp(`(?<![.\\w])(?:test|it)\\(\\s*(['"\`])${escape(name)}\\1`).test(text)
+    return found ? null : `${path} has no running test named "${name}"`
+}
+
+// The pytest function exists and no decorator directly above it is @pytest.mark.skip
+// (skipif is a condition, so it counts as running).
+// ponytail: a module-level `pytestmark = pytest.mark.skip` is not seen.
+function pytestRuns(text, name) {
+    const lines = text.split('\n')
+    const at = lines.findIndex((l) => new RegExp(`^\\s*(?:async\\s+)?def\\s+${escape(name)}\\s*\\(`).test(l))
+    if (at < 0) return false
+    for (let i = at - 1; i >= 0 && /^\s*@/.test(lines[i]); i--) {
+        if (/^\s*@pytest\.mark\.skip\b(?!if)/.test(lines[i])) return false
+    }
+    return true
 }
 
 function check(text, files, read) {
@@ -72,8 +87,12 @@ function check(text, files, read) {
 
 if (process.argv.includes('--self-test')) {
     const fake = new Map([
-        ['a/test_x.py', 'def test_real(tmp_path):\n    pass\n'],
-        ['a/x.test.ts', "it('does the thing', () => {})\n"],
+        ['a/test_x.py', 'def test_real(tmp_path):\n    pass\n'
+            + '@pytest.mark.skip(reason="x")\ndef test_skipped():\n    pass\n'
+            + '@pytest.mark.skipif(True, reason="x")\n@pytest.mark.slow\ndef test_conditional():\n    pass\n'
+            + '@pytest.mark.slow\n@pytest.mark.skip\ndef test_skipped_under_another():\n    pass\n'],
+        ['a/x.test.ts', "it('does the thing', () => {})\ntest.skip('skipped one', () => {})\n"
+            + "it.skip('skipped two', () => {})\nxit('skipped three', () => {})\ntest.todo('todo one')\n"],
         ['tools/guard.mjs', ''],
     ])
     const table = (cell) => `### Invariant → test traceability\n\n${HEADER}\n|---|---|\n| x | ${cell} |\n`
@@ -83,6 +102,10 @@ if (process.argv.includes('--self-test')) {
         ['`tools/guard.mjs`', 0], [NO_TEST, 0],
         ['`a/test_x.py::test_made_up`', 1], ['`a/x.test.ts::does another thing`', 1],
         ['`a/missing.py::test_real`', 1], ['`a/test_x.py`', 1], ['test_real', 1],
+        ['`a/test_x.py::test_skipped`', 1], ['`a/test_x.py::test_conditional`', 0],
+        ['`a/test_x.py::test_skipped_under_another`', 1],
+        ['`a/x.test.ts::skipped one`', 1], ['`a/x.test.ts::skipped two`', 1],
+        ['`a/x.test.ts::skipped three`', 1], ['`a/x.test.ts::todo one`', 1],
     ]
     const wrong = cases.filter(([cell, want]) => run(cell) !== want)
     if (wrong.length) {

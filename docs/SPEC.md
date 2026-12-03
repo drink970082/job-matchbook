@@ -125,8 +125,10 @@ Two pains, addressed by the two services:
 - **Privacy first.** Resume, secrets, target-company list, and the database are all
   gitignored; the repo ships only `*.example` templates so a clean clone runs
   without exposing personal data.
-- **Cheap judgment on every stored posting; eliminate, don't recommend.** Both stages
-  run on the cheapest adequate provider. See PRINCIPLES 4 and ROADMAP.
+- **Cheap judgment; eliminate, don't recommend.** The requirements stage runs on every
+  pass and triage only under `--jev`, each on the cheapest adequate provider, and both
+  take only postings inside the 7-day evaluation window. The direction has both stages
+  judge every stored posting; ROADMAP phase 3 closes that gap. See PRINCIPLES 4.
 
 ---
 
@@ -1354,7 +1356,7 @@ model audit_log {                // append-only record of web writes: watchlist,
   @@index([entity, id])
 }
 
-model feed_unresolved {          // listings not ingested: unresolvable, failed fetch, or no description
+model feed_unresolved {          // listings not ingested; read through MCP, not the web
   id           Int     @id @default(autoincrement())
   feed         String  // e.g. "simplify"
   url          String
@@ -1801,8 +1803,8 @@ CI guard (`tools/check_schema_drift.mjs`, `make check-schema`).
   "the four kinds of uncertainty" — circuit break.)
 
 - **Wall-clock slots systematically collide with the operator's habits, and the lock
-  skips rather than queues.** Passes used to fire at launch time + N, which scattered
-  them across the hour; they now land on 00:00/04:00/08:00. An operator who habitually
+  skips rather than queues.** Passes land on fixed wall-clock slots
+  (every `schedule_hours` from 00:00: 00:00/04:00/08:00... at 4), not at launch time + N. An operator who habitually
   runs `--once` at 08:00 will therefore kill the 08:00 *scheduled* pass every single day
   — `pass_lock` refuses the second one outright, and a skipped slot is not made up. This
   is accepted, not a defect: jitter would reintroduce exactly the drift wall-clock slots
@@ -1842,16 +1844,16 @@ guarantee:
 - **Hard-constraint screening**: work authorization is **retrieve-then-classify**
   (**D1**, §7.1) — CODE retrieves the `sponsor` sentences, the model only labels them,
   so it cannot supply text and hallucination cannot disqualify by construction. It is
-  now **gated**: `make eval-screen` measures 0 false disqualifications over 21 labeled
+  **gated** by hand: `make eval-screen` measures 0 false disqualifications over 21 labeled
   live rows (2026-07-28). What stays unenforced is **recall** — the `sponsor`-only
   vocabulary gives up bars phrased without that word, deliberately, and each is a miss
   that keeps the posting for JEV or the human; **clearance** remains an LLM *semantic* extraction with a
-  code check, now floored on JD evidence (`CLEARANCE_TOKENS` over description + title,
-  §7.1) so an ungrounded `requires_clearance` can no longer discard — the residual is a
+  code check, floored on JD evidence (`CLEARANCE_TOKENS` over description + title,
+  §7.1) so an ungrounded `requires_clearance` cannot discard — the residual is a
   **miss**: a clearance bar phrased in none of those words keeps the posting.
   The stored `disqualification_reason` says why; a wrong discard is rescued by an
   override ("Failure handling and recovery limits").
-- **Location** (`location_verdict`, **D2**, §7.1) errs toward keep. It is **now gated**:
+- **Location** (`location_verdict`, **D2**, §7.1) errs toward keep. It is **gated** in CI:
   `test_location.py` measures **0 false discards** across all 1,611 distinct location
   strings in the live DB, in CI, against a committed corpus whose labels come from an
   independent oracle rather than the code under test. What stays unenforced is the
@@ -1893,8 +1895,9 @@ record leaves unexplained; records without the `already_stored` tally have one.
 One row per section 9 invariant and one test per row: `path::name` is a pytest
 function or a jest test title. **(no test)** marks an invariant no automated check
 covers; it rests on review or on the human in the loop. `make check-traceability`
-(CI) fails when a named test does not exist, so a renamed or deleted test fails here.
-A row whose invariant changes is rewritten in the commit that changes it.
+(CI) fails when a named test does not exist or is skipped, so a renamed, deleted or
+skipped test fails here. A row whose invariant changes is rewritten in the commit that
+changes it.
 
 | Invariant | Test |
 |---|---|
@@ -2264,7 +2267,8 @@ wrap all of this — see §[13](#13-testing-and-quality) and `make help`.
   also fails, so the list only shrinks.
 - **Traceability guard:** `tools/check_traceability.mjs` (`make check-traceability`, CI)
   fails when a row of §9's invariant -> test table names a file that is not tracked or a
-  test that file does not define; `--self-test` checks the parser first.
+  test that file does not define or skips (`@pytest.mark.skip`, `test.skip`, `it.skip`,
+  `xit`, `test.todo`); `--self-test` checks the parser first.
 
 ---
 

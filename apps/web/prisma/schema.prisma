@@ -187,7 +187,7 @@ model audit_log {
 // Listings the worker could not ingest: a feed apply URL the resolver could not map to a
 // supported board+slug, a board or detail fetch that failed, or a posting that came back
 // with no description (feed="watchlist" for the board path). Written by the worker; read
-// through MCP list_sources only.
+// through MCP (list_sources, list_ats_records, get_ats_record), not by the web.
 model feed_unresolved {
   id           Int     @id @default(autoincrement())
   feed         String // which feed surfaced it, e.g. "simplify"
