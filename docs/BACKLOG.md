@@ -21,11 +21,7 @@ data before selecting it.
   match a model budget is not the product priority.
 - **Usage telemetry:** after a `codex` screen the pass takes one best-effort HTTP usage
   snapshot (`quota.json`), which has failed intermittently with 403. It is a
-  display, not a spend limit; JEV's limit is `--jev-max-usd`. SPEC section 7.1 `usage.py`
-  is out of step with `usage.py` and `run.py`: a capture makes up to four attempts with
-  sleeps, not one GET; it runs after the screen and before triage, not at the end of the
-  pass; only a logged-out `codex` publishes a `login_command`; the default backend is
-  `ollama`, not `codex`.
+  display, not a spend limit; JEV's limit is `--jev-max-usd`.
 - **Infrastructure:** retain SQLite directory/WAL mounts, health/autoheal verification,
   schema ownership and privacy boundaries.
 - **Data integrity:** application uniqueness/identity (no DB

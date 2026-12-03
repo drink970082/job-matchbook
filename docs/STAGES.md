@@ -235,7 +235,7 @@ promoted to an argparse default.
   `--strict-mcp-config` with no `--mcp-config` loads no MCP server, `--disallowedTools
   "mcp__*"` removes any MCP tool left, `--no-session-persistence` keeps the posting out of
   a transcript. The schema goes in inline as JSON text (`--json-schema <json>`, not a
-  path, despite the flag name; verified against the CLI). The adapter reads the
+  path, despite the flag name; verified behaviorally against the CLI 2026-07-23). The adapter reads the
   envelope's `result` field. The flags come from `claude --help` and the CLI reference
   (v2.1.332) and are pinned by a test on the command line; no live call has run with
   them, so whether `--json-schema` output survives `--tools ""` (the CLI returns it
@@ -405,7 +405,7 @@ stoplist, not a population floor. Regions that contain the US (`Americas`, `AMER
 as weak US evidence.
 
 Before a token is given up on, three cheap passes run: geonamescache's alternate names
-(`NYC`, `Bangalore`, `Gurgaon`), where a 3-4 character alias also needs a city of a
+(141k keys the primary index discards: `NYC`, `Bangalore`, `Gurgaon`), where a 3-4 character alias also needs a city of a
 million people behind it; a retry of an unresolved token split on `- . /` (site-code
 formats `FR-Paris`, `USA.VA.Reston`; splitting up front would shred `Winston-Salem`),
 where a 2-letter prefix that is both a US state code and a country code reads as the
@@ -603,7 +603,7 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
 - **The local model is unreliable in both directions:** on genuine sole-PhD roles it
   sometimes invents a `master's` level.
 - **The residual count is not reproducible, so do not diff it.** Two back-to-back runs on
-  identical code gave 3 then 2, with Ollama at `temperature 0, seed 0` and flip 0 within
+  identical code (2026-07-28) gave 3 then 2, with Ollama at `temperature 0, seed 0` and flip 0 within
   each run: the variance is in the runtime, not in sampling.
 - **Degree has no evidence floor because it does not need one:** 38 of 38 live degree
   cuts were grounded (36 in the description, 2 in the title).
@@ -683,7 +683,7 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
 
 ### 5.4 Location: evidence tiers, not first match
 
-- **First match leaked.** A 9,633-row survey found 317 kept rows that were clearly
+- **First match leaked.** A 9,633-row survey (2026-07-30) found 317 kept rows that were clearly
   non-US, against a clean cut side.
 - **Tiers with corroboration fixed it:** 416 rows moved keep to cut, 0 the other way, 0
   US-eligible strings cut. The residual leak is pinned at 6 strings / 14 rows, and

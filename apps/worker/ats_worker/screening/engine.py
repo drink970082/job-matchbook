@@ -51,8 +51,8 @@ _QUALIFIER_AFTER_COMMA = re.compile(
 _QUALIFIER_LEADING = re.compile(r"^(?:part[\s-]?time|contract[\s-]to[\s-]hire)\b", re.IGNORECASE)
 
 def deterministic_screen(screen: dict, posting: dict, candidate: dict | None) -> dict:
-    """Apply the two CODE-only screen gates — intern/co-op title, and location string
-    (resolve_location off posting['location']) — merging their verdicts into `screen`
+    """Apply the three CODE-only screen gates — intern/co-op title, contract/part-time
+    title, and location string (resolve_location off posting['location']) — merging their verdicts into `screen`
     in place. Shared by screen_posting (after the LLM screen, preserving prior
     degree/auth/clearance reasons) and the fetch-time gate (fresh empty screen). No
     LLM. Returns `screen`."""

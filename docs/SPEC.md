@@ -585,7 +585,8 @@ the MCP server's entry point (`mcp/server.py`).
   packs and the native replies. The contract and the measured basis are
   [STAGES](STAGES.md) sections 2, 4 and 5.6.
 - **`usage.py` — quota telemetry (free).** `capture_usage(path, backend)`
-  makes **one** HTTP GET against a subscription backend's own usage endpoint and writes
+  GETs a subscription backend's own usage endpoint (up to four attempts, 2 / 8 / 20 s
+  apart, when a failure is retryable) and writes
   a snapshot to `quota.json` in the shared db dir
   (`{backend, plan_type, as_of, limits:[{key, used_percent, window_minutes, resets_at}]}`).
   Best-effort by contract: `capture_usage` never raises, and a failed fetch leaves the
@@ -598,18 +599,18 @@ the MCP server's entry point (`mcp/server.py`).
   failure with its exception type, "not logged in", a 200 whose body is not an object at all, a 200
   whose payload has no `rate_limit`, a 200 whose windows carry a null `used_percent`, an
   unknown backend, and the blanket catch that covers the file write. The claude fetcher
-  carries the same prints, so the guarantee is not codex-only even though codex is the
-  default. The narrow `_get_json` catch
+  carries the same prints, so the guarantee is not codex-only. The narrow `_get_json` catch
   is only defensible because that blanket one speaks: `http.client.HTTPException`
   (`IncompleteRead`, `BadStatusLine`) subclasses neither `OSError` nor `ValueError`, so it
   is named in the tuple rather than left to fall through silently. **Why this much:** with a
   bare `False`, a 403, an expired token, a DNS blip and a malformed body are
   indistinguishable. The write also stamps an offset-aware `as_of` into the snapshot itself — a stale
   reading and a fresh one are otherwise indistinguishable to anything but `ls -la`. A
-  pass on a registry row with `quota=True` (`codex`, `claude-code`) calls it at the end
-  of the pass; the web quota bar (§7.2) shows the last snapshot written. A logged-out
-  backend publishes `auth_required` plus a ready-to-paste `login_command` (codex:
-  `codex login --device-auth`, prefixed with a non-default `CODEX_HOME`).
+  pass on a registry row with `quota=True` (`codex`, `claude-code`) calls it after the
+  requirements stage and before triage (never on a `--fetch-only` or unconfirmed pass); the web quota bar (§7.2) shows the last snapshot written. A logged-out
+  codex publishes `auth_required` plus a ready-to-paste `login_command` (codex:
+  `codex login --device-auth`, prefixed with a non-default `CODEX_HOME`); a logged-out
+  claude publishes nothing.
   Endpoints:
   - **codex** — `GET https://chatgpt.com/backend-api/codex/usage`, bearer token +
     `chatgpt-account-id` from `$CODEX_HOME/auth.json`. Yields `plan_type` and
