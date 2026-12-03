@@ -17,11 +17,6 @@ from .config import RECIPE_SOURCES
 from .screening.errors import PROVIDER_ERROR_CATEGORIES
 from .source_lifecycle import assessment_input_hash
 
-# A JD shorter than this is "low-context": too thin to judge a posting on.
-# Hand-synced with apps/web/src/lib/constants.ts (LOW_CONTEXT_MAX_DESCRIPTION_LENGTH).
-LOW_CONTEXT_MAX_DESCRIPTION_LENGTH = 200
-
-
 def connect(path: str, *, timeout: float = 5.0) -> sqlite3.Connection:
     """Open a connection configured for cross-process co-writing.
 

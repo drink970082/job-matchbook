@@ -22,7 +22,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-import hashlib
 import json
 from pathlib import Path
 from typing import Any, Callable
@@ -34,7 +33,6 @@ REQUESTED_MODEL = "typesafe/jev-1.13"
 CALL_URL = "https://openrouter.ai/api/v1/systemone"
 META_URL = "https://openrouter.ai/api/v1/model/typesafe/jev-1.13"
 MAX_REQUEST_BYTES = 32768
-RULE_VERSION = "jev-keep-skip-v1"
 PREFERENCE_Q = "preference"
 YOE_Q = "required_yoe_for_candidate"
 ERROR_CATEGORIES = frozenset({"provider_error", "request_too_large",
@@ -55,24 +53,12 @@ def enc(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
 
 
-def sha(raw: bytes) -> str:
-    return hashlib.sha256(raw).hexdigest()
-
-
 @dataclass(frozen=True)
 class JevInputs:
     profile_text: str
     c_pack: dict
     yoe_pack: dict
     yoe_context: str
-
-    def policy_sha(self, resolved_model: str) -> str:
-        """A hash of everything a verdict depends on. Never stored or compared by a pass
-        (#225: nothing re-queues); migrate_profile uses it to prove inputs unchanged."""
-        return sha(enc({"rule": RULE_VERSION, "model": resolved_model,
-                        "profile": sha(self.profile_text.encode()),
-                        "c_pack": sha(enc(self.c_pack)), "yoe_pack": sha(enc(self.yoe_pack)),
-                        "yoe_context": sha(self.yoe_context.encode())}))
 
 
 def _pack(text: str, name: str, required_question: str, skip_keys: set[str]) -> dict:
@@ -86,16 +72,15 @@ def _pack(text: str, name: str, required_question: str, skip_keys: set[str]) -> 
     return value
 
 
-# The inputs as texts (what the candidate profile yields, and what `read_files` reads):
-# the policy hash covers these exact profile/context bytes.
+# The inputs as texts (what the candidate profile yields, and what `read_files` reads).
 INPUT_TEXTS = ("profile_text", "c_pack", "yoe_pack", "yoe_context")
 
 
 def read_files(directory: str | Path) -> dict[str, str]:
     d = Path(directory)
     return {"profile_text": (d / "profile-binding.json").read_text(encoding="utf-8"),
-            # Packs hash as parsed JSON, so a BOM may go (json.loads of bytes accepted one);
-            # the profile keeps its exact text because the hash covers it.
+            # Packs are read as parsed JSON, so a BOM may go (json.loads of bytes accepted
+            # one); the profile keeps its exact text, which is sent verbatim.
             "c_pack": (d / "question-pack.json").read_bytes().decode("utf-8-sig"),
             "yoe_pack": (d / "yoe-pack.json").read_bytes().decode("utf-8-sig"),
             "yoe_context": (d / "yoe-context.txt").read_text(encoding="utf-8").strip()}
@@ -129,8 +114,7 @@ def request_body(posting: dict, pack: dict, candidate_context: str) -> bytes:
 
 # The YOE skip criteria: `three_plus` is the measured fixed 3-year floor (the operator's
 # pack); `above_candidate` compares the posting against the years in yoe-context.txt, so
-# the filter fits any experience level. Adding a key moves no existing verdict, so
-# RULE_VERSION (and every stored policy hash) stays.
+# the filter fits any experience level.
 YOE_SKIP = {"three_plus": "required_yoe_3_plus", "above_candidate": "required_yoe_above_candidate"}
 
 
@@ -218,7 +202,8 @@ def assess(posting: dict, *, inputs: JevInputs, post: Callable[[bytes], tuple[di
 # Ollama ignores the schema (format="json"): there the enum lives in the prompt only.
 
 
-# Bump on any change to extract_prompt/answer_schema: it joins the extract policy hash.
+# Bump on any change to extract_prompt/answer_schema: it is recorded in each extract
+# verdict's model (provenance).
 EXTRACT_PROMPT_VERSION = "jev-extract-v1"
 
 

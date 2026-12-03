@@ -136,8 +136,7 @@ in [SPEC §7.1](../../docs/SPEC.md#71-worker-appsworkerats_worker).
   (triage, the keep/skip stage; `jev_contract.py` validates its packs and replies),
   orchestrated by `pipeline.py`.
 - **Candidate profile:** `profile.py` (the one row every stage reads, derived fields,
-  the one-time seed; default packs in `triage_packs/`) and `migrate_profile.py` (the
-  operator migration from the legacy tables).
+  the one-time seed; default packs in `triage_packs/`).
 - **Shared infrastructure:** `config.py`, `db.py`, `util.py`, `usage.py` (quota
   telemetry), `source_lifecycle.py`, `prompts/`.
 

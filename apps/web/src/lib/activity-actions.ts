@@ -129,8 +129,6 @@ function auditText(c: { entity: string; action: string; entity_id: number; paylo
             if (c.action === 'remove_history') return `Removed ${p.removed?.status} from the history of ${app}`
             return `Edited ${app}`
         }
-        case 'candidate_preferences': return 'Updated hard requirements'
-        case 'jev_profile': return 'Updated the JEV profile'
         case 'candidate_profile': return c.action === 'confirm' ? 'Confirmed the candidate profile' : 'Updated the candidate profile'
         default: return `${c.action} ${c.entity}`
     }

@@ -12,11 +12,10 @@ Highest degree and total years are DERIVED from the background rows
 (apps/web/src/lib/candidate-profile.ts), and both sides run
 tests/fixtures/candidate-profile-cases.json.
 
-`seed_values` builds the one-time row: from config.yaml on a fresh install, and from
-the legacy `candidate_preferences` / `jev_profile` rows in the operator migration
-(ats_worker/migrate_profile.py). It is built so that nothing a stored verdict depends on
-moves: the derived degree keeps the legacy degree's rank, and the triage texts keep
-their bytes (a free-text JEV profile is carried verbatim as the custom context).
+`seed_values` builds the one-time row from config.yaml (and the `jev_dir` files) on an
+install without one. It is built so that nothing a verdict depends on moves: the
+derived degree keeps the configured degree's rank, and the triage texts keep their
+bytes (a free-text JEV profile is carried verbatim as the custom context).
 
 Pure: no DB access here except `load`, which only reads the row via `db`.
 """
@@ -149,7 +148,7 @@ def default_packs() -> dict:
 def render_triage_context(p: CandidateProfile) -> dict:
     """The triage context from the structured fields. Byte-for-byte the rendering of the
     #206 JEV form (JSON.stringify(_, null, 2) and three yoe lines), so a profile that
-    form wrote migrates to the same bytes and keeps its policy hash."""
+    form wrote seeds to the same bytes."""
     education = [{"degree": e["degree"], "field": e.get("field", "")} for e in p.education]
     experience = [{"title": e.get("title", ""), "company": e.get("company", ""),
                    "years": _js_number(e.get("years") or 0)} for e in p.experience]
@@ -248,7 +247,7 @@ def _dumps(value) -> str:
 
 
 def _same_pack(a: str, b: str) -> bool:
-    """Packs hash as parsed JSON (jev.JevInputs.policy_sha), so compare them that way."""
+    """Packs are compared as parsed JSON (jev.enc), not as text."""
     from . import jev
     return jev.enc(json.loads(a)) == jev.enc(json.loads(b))
 
@@ -270,31 +269,23 @@ def _legacy_form(profile_text: str) -> dict | None:
         return None
 
 
-def seed_values(cfg, *, preferences: dict | None = None, jev_texts: dict | None = None) -> dict | None:
+def seed_values(cfg, *, jev_texts: dict | None = None) -> dict | None:
     """The column values of the one-time row, or None when there is nothing to seed.
 
     `cfg` supplies the search scope (title_filter -> title_include, title_exclude,
-    max_age_days) and, when no legacy `preferences` row is given, the `candidate:`
-    block. `jev_texts` is a legacy `jev_profile` row or the `jev_dir` files
-    (jev.INPUT_TEXTS). Nothing a stored verdict depends on moves:
+    max_age_days) and the `candidate:` block. `jev_texts` is the `jev_dir` files
+    (jev.INPUT_TEXTS). Nothing a verdict depends on moves:
 
-    - education: one row at the legacy degree's rank (or the #206 form's rows when
+    - education: one row at the configured degree's rank (or the #206 form's rows when
       their highest equals it); none when no degree was set, so degree stays unchecked;
     - the triage context: rendered from the fields when that reproduces the stored
       bytes, else carried verbatim (custom_triage_context);
     - packs: null when equal to the committed defaults, else carried (custom_packs).
     """
-    if preferences is not None:
-        req = {k: preferences.get(k) for k in ("highest_degree", "work_authorization",
-                                                "security_clearance", "locations",
-                                                "exclude_internships", "exclude_contract")}
-        locs = req["locations"]
-        req["locations"] = json.loads(locs) if isinstance(locs, str) else list(locs or [])
-    else:
-        c = cfg.candidate
-        req = {"highest_degree": c.highest_degree, "work_authorization": c.work_authorization,
-               "security_clearance": c.security_clearance, "locations": list(c.locations),
-               "exclude_internships": c.exclude_internships, "exclude_contract": c.exclude_contract}
+    c = cfg.candidate
+    req = {"highest_degree": c.highest_degree, "work_authorization": c.work_authorization,
+           "security_clearance": c.security_clearance, "locations": list(c.locations),
+           "exclude_internships": c.exclude_internships, "exclude_contract": c.exclude_contract}
     degree = canonical_degree(req["highest_degree"])
     education = [{"degree": degree, "field": ""}] if degree else []
     fields: dict[str, Any] = {"experience": [], "target_roles": [], "open_to": [],
@@ -342,7 +333,7 @@ def seed_values(cfg, *, preferences: dict | None = None, jev_texts: dict | None 
         "custom_triage_context": fields["custom_triage_context"],
     }
     empty = from_row(values) == CandidateProfile()
-    return None if empty and preferences is None and jev_texts is None else values
+    return None if empty and jev_texts is None else values
 
 
 def config_drift(cfg, p: CandidateProfile) -> list[str]:
