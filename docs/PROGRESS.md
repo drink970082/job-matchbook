@@ -12,6 +12,8 @@ behavior. Completed work belongs in CHANGELOG, not this queue.
   #223). [Spec](superpowers/specs/2026-11-20-candidate-profile-design.md). #224 (#270)
   and #225 (#276) and #226 (#281) are merged and deployed; #227 (the confirmation
   gate, #295) is merged and awaits a deploy.
+- **A21: the feed prefilter stops dropping on the sponsorship label** `[WORKER · S]`
+  (#322), branch `fix/a21-feed-sponsorship-prefilter`.
 
 These references reserve unfinished work; they do not claim the branches are currently
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
