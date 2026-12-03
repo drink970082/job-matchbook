@@ -177,6 +177,11 @@ const POSTING_COLUMNS = [
     'source_last_check_outcome', 'source_last_check_error_category', 'source_content_hash',
     'source_content_revision', 'source_content_changed_at',
 ] as const satisfies readonly (keyof Prisma.job_postingsGetPayload<{}>)[]
+// And every schema column is listed: a column added to the schema fails the build here
+// until it is named above, instead of silently missing from the inventory.
+type UnlistedPostingColumn = Exclude<keyof Prisma.job_postingsGetPayload<{}>, (typeof POSTING_COLUMNS)[number]>
+const allPostingColumnsListed: [UnlistedPostingColumn] extends [never] ? true : UnlistedPostingColumn = true
+void allPostingColumnsListed
 const POSTING_COLUMNS_SQL = POSTING_COLUMNS.map((column) => `p.${column}`).join(', ')
 
 const FROM_SQL = `FROM job_postings p

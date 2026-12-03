@@ -158,8 +158,8 @@ def test_run_fetch_drops_stale_by_max_age(db_path):
 
 
 def test_run_fetch_drops_bodyless_postings(db_path, capsys):
-    # A title-only row is permanent (ON CONFLICT DO NOTHING) and would reach the paid
-    # fit scorer with no JD. It must be dropped at the board insert path, logged, and
+    # A title-only row is permanent (ON CONFLICT DO NOTHING) and would reach the
+    # screen and triage with no JD. It must be dropped at the board insert path, logged, and
     # recorded in feed_unresolved so the broken scraper surfaces (not just a log line).
     conn = db.connect(db_path)
 

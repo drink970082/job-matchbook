@@ -478,3 +478,4 @@ def test_the_daemon_refuses_to_start_on_a_db_without_worker_runs(
         with pytest.raises(SystemExit) as info:
             run.main(argv)
         assert "make db-push" in str(info.value.code) and started == []
+        assert "5250125" in str(info.value.code)

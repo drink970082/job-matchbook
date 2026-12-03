@@ -780,7 +780,7 @@ def test_a_filesystem_without_flock_is_not_reported_as_contention(monkeypatch, t
 def test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir(tmp_path, monkeypatch):
     # THE MONEY CASE. A systemd unit with PrivateTmp=yes, or a cron job with a sanitized
     # env, resolves a different temp dir than an interactive shell that exports TMPDIR.
-    # Keyed on the temp dir, both passes acquired and both fit-scored the same rows on
+    # Keyed on the temp dir, both passes acquired and both screened the same rows on
     # the paid backend. Keyed on the db, the second one is refused however TMPDIR moves.
     db = tmp_path / "applications.db"
     db.touch()
@@ -964,7 +964,7 @@ def test_starting_the_daemon_runs_no_pass_at_launch(monkeypatch, tmp_path):
 
 def test_run_now_runs_exactly_one_pass_before_the_scheduler_takes_over(monkeypatch, tmp_path):
     # The opt-in restoration of the old behavior. Exactly one, and BEFORE the scheduler
-    # blocks — a second pass here would double the startup cost of the paid fit scorer,
+    # blocks — a second pass here would double the startup cost of the paid stages,
     # and running it after `_run_scheduler` would never happen at all, since that call
     # blocks for the life of the daemon.
     started, passes, order = _daemon_harness(monkeypatch)

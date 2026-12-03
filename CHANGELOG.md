@@ -110,8 +110,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   location/internship/contract discards are stored as a requirements result
   (`job_screenings`, backend `deterministic`) on a `new` posting, and the feed applies
   the same gate, so both paths store a miss identically. **Operator step:** with the
-  worker stopped, `make db-push`, then `python3 -m ats_worker.migrate_evaluate_once
-  migrate --db <db>`: it backs the DB up, moves the legacy `pipeline_status='discarded'`
+  worker stopped, in a checkout of commit `5250125`, `make db-push`, then
+  `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>` (the module is gone
+  after that commit; see "The fit scorer's residue" below): it backs the DB up, moves the legacy `pipeline_status='discarded'`
   rows into the new shape, backfills every verdict once from today's status rules and
   drops the `jev_current_policy_sha256` setting, in one transaction that also records
   `evaluate_once_migrated_at`; it refuses triage rows without a `candidate_profile` row
@@ -143,16 +144,18 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     `score_detail_parse_status`; `list_jobs` and `get_job` drop `legacy_screen_evidence`
     and `pipeline_error`; `source_lifecycle` drops `fit_freshness` and
     `combined_screen_freshness`.
-  - Web: the job modal's "Legacy screen evidence in fit record" block and its legacy
-    disqualification banner.
+  - Web: the job modal's "Legacy screen evidence in fit record" block, its legacy
+    disqualification banner, and its "Fit-pipeline screen" freshness line.
   - Worker: `--refresh-unscored` with `--refresh-source` and `--refresh-limit` (the
     SmartRecruiters source-refresh mode, the last writer of `score_detail` and the only
     path that advanced a stored posting's content revision), and the no-op
     `--screen-only`.
   - `migrate_evaluate_once.py`, which read `score_detail`. A database still in the shape
-    that predates evaluate-once (#225) is refused by every pass, as before; migrate it
-    from a checkout of commit `5250125` before `make db-push`, which drops the column the
-    migration reads.
+    that predates evaluate-once (#225) is refused by every pass, as before. Upgrade it
+    with the worker stopped: in a checkout of commit `5250125`, `make db-push` (that
+    schema adds `verdict` and keeps `score_detail`), then
+    `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>`; only then this
+    checkout's schema push, which drops `score_detail`.
   - The triage pack question type `score`: a pack question is a `choice` or a `noul`.
   - Code with no remaining caller: `db._update`, `db.save_source_observation` and
     SmartRecruiters `fetch_one_observation` (the refresh mode's), `source_lifecycle`'s

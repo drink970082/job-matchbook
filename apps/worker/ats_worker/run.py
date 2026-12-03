@@ -343,12 +343,18 @@ def run_once(cfg, *, db_path, env,
 
 GATE_SKIPPED = "profile not confirmed"
 
+# The one upgrade path for a database from before evaluate-once (#225). The migration
+# left with the score_detail column it reads, so it runs from the last checkout that has
+# both, and this checkout's push (which drops the column) comes after it.
+_EVALUATE_ONCE_UPGRADE = (
+    "with the worker stopped, in a checkout of commit 5250125 run `make db-push`, then "
+    "`python3 -m ats_worker.migrate_evaluate_once migrate --db <db>` from apps/worker; "
+    "only then push this checkout's schema (it drops job_postings.score_detail, which "
+    "that migration reads; if it was already pushed, restore the backup first)")
 _LEGACY_DISCARDS = (
     "this DB predates evaluate-once (#225): it holds legacy discards or unsettled "
-    "screen/triage verdicts. The one-time migration has been removed: with "
-    "the worker stopped, run `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>` "
-    "from a checkout of commit 5250125 BEFORE `make db-push` (the migration reads "
-    "job_postings.score_detail, which the push drops), then upgrade")
+    "screen/triage verdicts. The one-time migration has been removed: "
+    + _EVALUATE_ONCE_UPGRADE)
 
 
 def _run_jev(conn, prof, *, env, limit: int, max_usd: Decimal, now: str) -> dict:
@@ -885,7 +891,10 @@ def main(argv=None) -> None:
         # while the daemon looked alive. Refuse to start instead.
         if not db.has_table(conn, "worker_runs"):
             raise SystemExit(f"{args.db} has no worker_runs table: the schema is older "
-                             "than this worker. Run `make db-push`, then restart.")
+                             "than this worker. If job_postings has no `verdict` column "
+                             "(a database from before evaluate-once, #225), first "
+                             f"{_EVALUATE_ONCE_UPGRADE}. Otherwise run `make db-push`, "
+                             "then restart.")
         if db.needs_evaluate_once_migration(conn):
             raise SystemExit(f"{args.db}: {_LEGACY_DISCARDS}, then restart.")
         _profile_for_pass(conn, cfg, now=_now())

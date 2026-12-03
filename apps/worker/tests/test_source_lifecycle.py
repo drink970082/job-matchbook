@@ -32,6 +32,40 @@ def test_ingest_versions_complete_content_and_duplicate_only_refreshes_seen(db_p
     assert row["source_last_seen_at"] == LATER
 
 
+def test_list_observation_reopens_source_without_relabeling_detail_check(db_path):
+    conn = db.connect(db_path)
+    row = _insert(conn, "list-reopen", source="greenhouse")
+    conn.execute("UPDATE job_postings SET company_slug='acme' WHERE id=?", (row["id"],))
+    db.mark_source_closed(conn, row["id"], now=LATER)
+
+    def current():
+        return conn.execute("SELECT * FROM job_postings WHERE id=?", (row["id"],)).fetchone()
+
+    seen_at = "2026-06-04T10:30:00.000Z"
+    db.upsert_postings(conn, [make_posting("list-reopen", source="greenhouse")], now=seen_at)
+    listed = current()
+    assert (listed["source_state"], listed["source_last_seen_at"]) == ("available", seen_at)
+    assert listed["source_last_checked_at"] == LATER
+    assert listed["source_last_check_outcome"] == "confirmed_closed"
+
+    db.mark_source_closed(conn, row["id"], now=LATER)
+    relisted_at = "2026-06-04T10:45:00.000Z"
+    db.record_board_listing(conn, "greenhouse", "acme", ["list-reopen"], now=relisted_at,
+                            count_absence=True)
+    relisted = current()
+    assert (relisted["source_state"], relisted["source_last_seen_at"]) == ("available", relisted_at)
+    assert relisted["source_last_checked_at"] == LATER
+    assert relisted["source_last_check_outcome"] == "confirmed_closed"
+
+    retry = "2026-06-04T11:00:00.000Z"
+    db.record_check_inconclusive(conn, row["id"], now=retry, category="timeout")
+    after = current()
+    assert after["source_state"] == "available"
+    assert after["source_last_checked_at"] == LATER
+    assert after["source_last_check_attempted_at"] == retry
+    assert after["source_last_check_outcome"] == "inconclusive"
+
+
 def test_completed_screening_captures_posting_revision(db_path):
     conn = db.connect(db_path)
     row = _insert(conn, "versioned")

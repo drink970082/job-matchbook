@@ -28,9 +28,7 @@ class FakeHttp:
     """Records each POST and returns canned Ollama envelopes, in order.
 
     screen_posting makes at most ONE Ollama call per posting: SCREEN (only
-    when a candidate is configured) — the fit SCORE is a separate concern,
-    scored by an injected backend adapter and normalized by
-    `score._normalize_score`, never exercised via this fake. Pass one
+    when a candidate is configured). Pass one
     response (reused for every call) or several if a test drives more than
     one call.
     """
@@ -133,8 +131,8 @@ def test_extract_failure_errs_toward_keep():
 
 
 def test_extract_failure_is_flagged_provider_error():
-    # Keeping the posting is right for ONE flaky call; it is wrong to then pay to
-    # fit-score it as though it had been screened. The verdict carries the fact, so
+    # Keeping the posting is right for ONE flaky call; it is wrong to then treat it
+    # as though it had been screened. The verdict carries the fact, so
     # the caller can tell "screened and clean" from "never actually screened".
     def extract(prompt, schema):
         raise ModelResponseError("provider down")
@@ -411,7 +409,7 @@ def test_deterministic_screen_noop_without_candidate():
 
 # degree: the LLM extracts which levels the posting NAMES plus a required/preferred
 # bool; CODE takes the lowest rank and compares. The legacy single-`required_degree`
-# shape below is the fit scorer's Stage 4 block, still read for the fallback path.
+# shape below is an older extraction shape, still read.
 def test_higher_required_degree_disqualifies():
     http = FakeHttp(_screen_resp({"degree": {"required_degree": "phd"}}))
     out = screen_engine.screen_posting(POSTING, extract=_ollama(http),
@@ -937,7 +935,7 @@ def test_hallucination_cannot_disqualify_because_the_model_supplies_no_text():
 
 
 def test_the_phrase_floor_runs_only_when_no_labels_arrived():
-    # SCREEN_BACKEND=none, a garbled response, or the fit scorer's Stage 4 shape.
+    # SCREEN_BACKEND=none or a garbled response.
     jd = "This employer does not sponsor applicants for work visas."
     assert _screen_labels(None, jd)["disqualified"] is True
 
@@ -965,8 +963,8 @@ def test_candidate_not_needing_sponsorship_is_never_gated():
 
 def test_the_authorization_clause_is_omitted_when_nothing_was_retrieved():
     # No snippets -> no clause -> the model is never asked a question about text that is
-    # not there. But the VERDICT is still recorded, so merge_fallback_screen sees no gap
-    # and the fit scorer never gets a second vote on a disqualification (SPEC §7.1).
+    # not there. But the VERDICT is still recorded, so the check is never left without
+    # one.
     http = FakeHttp(_screen_resp({}))
     posting = dict(POSTING, description="A normal JD with no mention of immigration.")
     out = screen_engine.screen_posting(posting, extract=_ollama(http),
@@ -980,9 +978,7 @@ def test_the_authorization_clause_is_omitted_when_nothing_was_retrieved():
 
 def test_authorization_records_a_verdict_even_with_no_llm_call_at_all():
     # Sponsorship is the ONLY configured requirement and the JD never says "sponsor", so
-    # the checklist is empty and no call is made. The verdict must still be recorded:
-    # merge_fallback_screen fills only ABSENT keys, and letting the fit scorer supply a
-    # second opinion on a disqualification is what SPEC §7.1 forbids.
+    # the checklist is empty and no call is made. The verdict must still be recorded.
     posting = dict(POSTING, description="A normal JD with no mention of immigration.")
     out = screen_engine.screen_posting(posting, extract=lambda p, s: pytest.fail("no call"),
                                candidate=_NEEDS_VISA)

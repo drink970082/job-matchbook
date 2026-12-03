@@ -161,7 +161,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                     _count_failed_checks(tally["discarded_by_reason"],
                                          p["requirements"]["result"])
             # A bodyless row is permanent (upsert is ON CONFLICT DO NOTHING) and would
-            # be fit-scored blind on the PAID backend. Drop it instead: a board whose
+            # be screened and triaged blind. Drop it instead: a board whose
             # list endpoint carries no JD simply yields nothing this cycle. Dropping
             # (not storing as 'discarded') keeps the id re-fetchable, so the board
             # self-heals if a later cycle returns the body. Each drop is recorded in
