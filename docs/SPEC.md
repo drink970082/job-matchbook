@@ -496,10 +496,14 @@ worker modules are pure and dependency-injected; real services are wired only in
   `db.needs_evaluate_once_migration` holds: a legacy `pipeline_status='discarded'` row, or
   a pending posting with a complete disqualifying screen or a complete triage row. The
   one-time migration that settled them is gone with the column it read. A DB still in
-  that shape is upgraded with the worker stopped: in a checkout of commit `5250125`, `make db-push` (that schema adds `verdict` and
-  keeps `score_detail`), then `python3 -m ats_worker.migrate_evaluate_once migrate
-  --db <db>`; only then this checkout's schema push, which drops `score_detail`.
-  The `worker_runs` refusal, which a v1.0.0 DB meets first, names the same path.
+  that shape is upgraded with the worker stopped: in a checkout of commit `5250125`,
+  `make db-push` (that schema adds `verdict` and keeps `score_detail`; on a v1.0.0 DB it
+  is a data-loss push that asks `(y/N)`: answer `y`), then
+  `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>`; only then this
+  checkout's schema push, which drops `score_detail`. The daemon's `worker_runs`
+  refusal, which a v1.0.0 DB meets first at startup, names the same path; a `--once`
+  pass on such a DB fails earlier, in `needs_evaluate_once_migration`, on the missing
+  `verdict` column.
 - **`config.py` — load/validate `config.yaml`.** Validates `source ∈ VALID_SOURCES`
   (the watchlist-capable boards: {greenhouse, lever, ashby, workday, pinpoint,
   smartrecruiters, workable, icims, phenom, custom, browser} — feed-only sources oracle/jobvite
