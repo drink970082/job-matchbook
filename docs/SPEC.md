@@ -2282,8 +2282,7 @@ Triage evidence with duplicate object members at its root, screen map, or check 
 **Web ↔ pipeline seam** (`lib/job-actions.ts`):
 
 - **Discovered-jobs views** (`getJobPostings`, `stage` ∈ `for_you` (default), the funnel
-  stages or `all`; `getJobsMode`). The fit scorer's retired scores and verdicts
-  gate nothing and are not shown; `bucket`, `minScore`, `cause`, `triageStatus` and the
+  stages or `all`; `getJobsMode`). `bucket`, `minScore`, `cause`, `triageStatus` and the
   `score` sort are rejected filter keys. Every row carries `stage`, `status` (effective),
   `verdict` (stored), `profile_version` and `jev {reasons, override}`.
 - **`markJobApplied(id, category?)`** runs in a `$transaction`: when an unlinked application

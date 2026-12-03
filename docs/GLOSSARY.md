@@ -68,7 +68,8 @@ A stored posting with no application is in exactly one state.
 Each names something the product no longer does: the fit scorer, ranking, notifications,
 and posting states nothing writes any more. Write no new use of one. `make
 check-vocabulary` fails CI on every term in the list below, outside the pending list in
-`tools/check_vocabulary.mjs` that names the issue removing each remaining use.
+`tools/check_vocabulary.mjs` that names the issue removing each remaining use. Each bullet
+is one line of backticked terms separated by commas; the check fails on any other bullet.
 
 - `score_detail`, `scored`, `notified`, `fit_freshness`, `fit score`, `match score`
 - `ranking`, `preselection`

@@ -55,7 +55,7 @@ on the branch `docs/audit-session-b`.
 
 | Phase | Epic | Tickets, in order | Depends on | Size |
 |---|---|---|---|---|
-| 0. Clear the ground | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A07, A10, A11, then A08, A09 (status documents, ARCHITECTURE, PRINCIPLES, SPEC and the stage contracts repaired) | None | ~4 d |
+| 0. Clear the ground | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A07, A10, A11, then A08, A09 (status documents, ARCHITECTURE, PRINCIPLES, SPEC and the stage contracts repaired) | None | ~3.5 d |
 | 1. Install | [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251) | A12 (the settings design: no `off` for triage, no `none` for the requirements stage, one age setting) -> #252 -> #253, #254 with A13 (no `config.yaml` seed paths), #255 -> A14 (delete `onboard-me`) | None | ~6.5 d |
 | 2. Downstream contract | [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256) | Hosted tunnel check -> #257. #258 follows phase 3's state model and returns four states with a reason, the remaining set by default, and no applied posting | #257: A07; #258: A17 | ~5.5 d |
 | 3. One state model | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A15 (rename `screen` to `requirements` and finish `jev` to `triage`) -> A16 (triage on every pass, one age setting, no evaluation window) -> A17 (one state, derived in one place, with the data migration) -> #258, A18 (the web lists every state, shows the reason on a cut and rescues it), A19 (the funnel), A20 (exact-URL application links) | A15: #257; A16: #253 and A12 | ~9 d |

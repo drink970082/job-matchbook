@@ -67,24 +67,39 @@ function retiredWords() {
     const start = lines.findIndex((l) => /^## Retired words/.test(l))
     if (start < 0) throw new Error(`${GLOSSARY} has no "## Retired words" section`)
     const words = []
+    // A bullet is one line of backticked terms separated by commas; anything else under
+    // the heading that starts with "- " is a bullet this parser cannot read, and fails.
+    const BULLET = /^- `[^`]+`(, `[^`]+`)*$/
     for (const line of lines.slice(start + 1)) {
         if (line.startsWith('## ')) break
-        if (line.startsWith('- ')) for (const m of line.matchAll(/`([^`]+)`/g)) words.push(m[1])
+        if (!line.startsWith('- ')) continue
+        if (!BULLET.test(line.trimEnd())) {
+            throw new Error(`${GLOSSARY} "Retired words": unreadable bullet (want \`term\`, \`term\`): ${line}`)
+        }
+        for (const m of line.matchAll(/`([^`]+)`/g)) words.push(m[1])
     }
     if (!words.length) throw new Error(`${GLOSSARY} "Retired words" lists no word`)
     return words
 }
 
 // The checked text of a file, with skipped sections blanked so line numbers hold.
+// A `## ` line inside a code fence is not a heading. A skip whose heading matches
+// nothing fails: a renamed heading must not silently unskip the section.
 function checkedText(path) {
     const text = readFileSync(join(root, path), 'utf8')
     const heading = SKIP_SECTION.get(path)
     if (!heading) return text
-    let skipping = false
-    return text.split('\n').map((l) => {
-        if (l.startsWith('## ')) skipping = heading.test(l)
+    let skipping = false, fenced = false, matched = false
+    const out = text.split('\n').map((l) => {
+        if (/^\s*(```|~~~)/.test(l)) fenced = !fenced
+        else if (!fenced && l.startsWith('## ')) {
+            skipping = heading.test(l)
+            matched ||= skipping
+        }
         return skipping ? '' : l
     }).join('\n')
+    if (!matched) throw new Error(`SKIP_SECTION: no heading in ${path} matches ${heading}`)
+    return out
 }
 
 const words = retiredWords()
@@ -98,7 +113,13 @@ const present = new Set()
 for (const path of tracked) {
     if (SKIP.has(path)) continue
     let text
-    try { text = checkedText(path) } catch { continue } // a tracked symlink to a directory
+    try {
+        text = checkedText(path)
+    } catch (e) {
+        if (e.code === 'EISDIR') continue // a tracked symlink to a directory
+        errors.push(`UNREADABLE: ${path}: ${e.message}`)
+        continue
+    }
     if (text.includes('\0')) continue // binary
     for (const [word, re] of patterns) {
         for (const m of text.matchAll(re)) {
