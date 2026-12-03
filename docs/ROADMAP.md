@@ -56,14 +56,14 @@ on the branch `docs/audit-session-b`.
 | Phase | Epic | Tickets, in order | Depends on | Size |
 |---|---|---|---|---|
 | 0. Clear the ground | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A09 (the stage contracts repaired) | None | ~2 d |
-| 1. Install | [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251) | A12 (the settings design: no `off` for triage, no `none` for the requirements stage, one age setting) -> #252 -> #253, #254 with A13 (no `config.yaml` seed paths), #255 -> A14 (delete `onboard-me`) | None | ~6.5 d |
+| 1. Install | [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251) | #252 -> #253, #254 with A13 (no `config.yaml` seed paths), #255 -> A14 (delete `onboard-me`) | None | ~6 d |
 | 2. Downstream contract | [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256) | Hosted tunnel check -> #257. #258 follows phase 3's state model and returns four states with a reason, the remaining set by default, and no applied posting | #258: A17 | ~5.5 d |
-| 3. One state model | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A15 (rename `screen` to `requirements` and finish `jev` to `triage`) -> A16 (triage on every pass, one age setting, no evaluation window) -> A17 (one state, derived in one place, with the data migration) -> #258, A18 (the web lists every state, shows the reason on a cut and rescues it), A19 (the funnel), A20 (exact-URL application links) | A15: #257; A16: #253 and A12 | ~9 d |
+| 3. One state model | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A15 (rename `screen` to `requirements` and finish `jev` to `triage`) -> A16 (triage on every pass, one age setting, no evaluation window) -> A17 (one state, derived in one place, with the data migration) -> #258, A18 (the web lists every state, shows the reason on a cut and rescues it), A19 (the funnel), A20 (exact-URL application links) | A15: #257; A16: #253 | ~9 d |
 | 4. First run for a new user | [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203), [#236 Sources are easy to extend](https://github.com/drink970082/job-matchbook/issues/236) | #203 decision, then its build; #239; A23 (the first pass runs at launch) | #203 is undecided; A23: #255 | #203 unsized; the rest ~1.5 d |
 | 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A25 (the Daily Brief as an example workflow, [#94](https://github.com/drink970082/job-matchbook/issues/94) re-scoped); A26 (README, SETUP, SECURITY and the worker README describe v2 as built); tag | Phases 1-4 | ~2 d |
 
 Phase 0 adds no behavior: it is the document repairs that every later
-session reads or trips over. Known build work is roughly 26.5 working days. #203 is the one
+session reads or trips over. Known build work is roughly 26 working days. #203 is the one
 unsized item.
 
 **Research and discussion (no build until decided):**

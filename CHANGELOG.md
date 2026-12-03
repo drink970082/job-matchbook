@@ -281,6 +281,12 @@ this release's push drops `score_detail`, which step 4 reads.
   `schema.prisma`, `jev.py`, `db.py`, `config.yaml.example` and the MCP text that said
   what the code does not do are corrected, and SPEC section 11 and SECURITY.md say what
   the screen backends and MCP expose as verified.
+- **Runtime-settings design (A12, #313)**: the note for #252 drops triage's `off` value (a
+  posting that passed the requirements stage waits in progress until triage runs), keeps
+  the requirements stage's `none` out of the web's settings (a flag value for tests and
+  development), makes one provider setting serve both stages with setup incomplete
+  without it, and names the maximum posting age as the one age setting, with no
+  evaluation window. #252 and #253 are amended to match.
 - **ARCHITECTURE and PRINCIPLES follow the direction (#309, A10)**: ARCHITECTURE's
   ownership table gives elimination to the two stages and nothing to the AI client, no
   sentence calls a stage optional, and its current-implementation lines match the code
