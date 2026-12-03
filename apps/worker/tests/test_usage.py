@@ -116,7 +116,7 @@ def test_which_statuses_are_worth_retrying(code, retryable, monkeypatch):
 
 
 def test_a_retryable_failure_is_retried_and_the_recovery_is_kept(monkeypatch):
-    # MEASURED 2026-07-31: the 12:00 pass fit-scored 26 rows and the usage fetch returned
+    # MEASURED 2026-07-31: the 12:00 pass made 26 fit calls and the usage fetch returned
     # 403; hand-calling straight after gave 403 / 200 / 403 within forty seconds. Without
     # a retry the snapshot silently goes stale and every downstream quota decision reads
     # an old number.

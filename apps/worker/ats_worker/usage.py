@@ -38,7 +38,7 @@ import urllib.request
 from datetime import datetime
 
 _TIMEOUT = 10
-# WHAT IS MEASURED: the 12:00 pass on 2026-07-31 fit-scored 26 rows and the usage fetch
+# WHAT IS MEASURED: the 12:00 pass on 2026-07-31 made 26 fit calls and the usage fetch
 # returned HTTP 403 (named by the diagnostics #60 shipped that morning). Hand-calling the
 # same endpoint straight after gave 403, then 200, then 403 inside forty seconds.
 #
@@ -144,7 +144,7 @@ def _get_json_once(url: str, headers: dict):
     investigation had nothing but a `False` to go on, so an HTTP 403, an expired token, a
     DNS blip and a malformed body were indistinguishable; it was closed as "the passes
     had stopped fit-scoring, so the guarded call never ran", which was true of that
-    window and NOT the whole story. On 2026-07-31 the 08:00 pass fit-scored 34 rows and
+    window and NOT the whole story. On 2026-07-31 the 08:00 pass made 34 fit calls and
     still wrote no snapshot, while the same call from a shell 20 seconds later returned
     200 — real, intermittent, undiagnosed. One line naming the cause is what closed it,
     and a diagnostic on the failure path costs nothing on the happy one.

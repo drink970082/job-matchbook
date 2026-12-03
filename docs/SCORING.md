@@ -205,7 +205,7 @@ use null / "unknown" / false as appropriate - do not guess.
 
 Then the job block: title, company, location, and the description truncated to
 `num_ctx * 2` characters with a visible `...[description truncated to fit context]`
-marker. A visible marker beats a silently half-read JD scored as if complete.
+marker. A visible marker beats a silently half-read JD judged as if complete.
 
 #### 3.2.1 Degree clause
 

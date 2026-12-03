@@ -9,7 +9,7 @@ DB     := file:$(CURDIR)/db/applications.db  # local shared SQLite (override: ma
 COUNT  := 40                                 # rows for seed-dev
 
 .PHONY: help install setup doctor dev build lint test test-web test-worker \
-        test-integration test-e2e test-coverage check-schema check-privacy up down health db-push seed-dev \
+        test-integration test-e2e test-coverage check-schema check-privacy check-vocabulary up down health db-push seed-dev \
         eval-screen
 
 help: ## Show this help
@@ -70,6 +70,9 @@ check-schema: ## Fail if worker schema.sql drifts from prisma/schema.prisma
 
 check-privacy: ## Fail if a private file (.env, resume, db, config.yaml) is tracked by git
 	node tools/check_privacy.mjs
+
+check-vocabulary: ## Fail if a retired word (docs/GLOSSARY.md) appears in a tracked file
+	node tools/check_vocabulary.mjs
 
 db-push: ## Sync the Prisma schema into the SQLite db
 	cd $(WEB) && npx prisma db push

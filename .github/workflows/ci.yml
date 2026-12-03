@@ -39,6 +39,8 @@ jobs:
       - run: node ../../tools/check_schema_drift.mjs
       # Guard: no private file (.env / resume / db / config.yaml) may be tracked.
       - run: node ../../tools/check_privacy.mjs --self-test && node ../../tools/check_privacy.mjs
+      # Guard: no retired word (docs/GLOSSARY.md "Retired words") outside its pending list.
+      - run: node ../../tools/check_vocabulary.mjs
       - run: npm run lint
       # Unit + integration with the merged coverage gate (jest.all.config.ts).
       - run: npm run test:coverage
