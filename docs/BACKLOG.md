@@ -16,10 +16,9 @@ data before selecting it.
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
   date fallbacks need per-source observation. Full-JD quality feeds the screen, JEV and
   the MCP reader alike. Large legacy backfill counts require fresh dry-runs.
-- **Intake policy:** inspect title/location/age gates before moving preferences into the
-  DB (#157). Cutting discovery to match a model budget is not the product priority.
-  Onboarding a new user's free filters is an open design discussion in
-  [#203](https://github.com/drink970082/job-matchbook/issues/203).
+- **Intake policy:** onboarding a new user's free filters is an open design discussion in
+  [#203](https://github.com/drink970082/job-matchbook/issues/203). Cutting discovery to
+  match a model budget is not the product priority.
 - **Usage telemetry:** after a `codex` screen the pass takes one best-effort HTTP usage
   snapshot (`quota.json`), which has failed intermittently with 403. It is a
   display, not a spend limit; JEV's limit is `--jev-max-usd`.
@@ -52,17 +51,14 @@ data before selecting it.
   feed listings refused as stale were still being refreshed. Cheap fix if wanted:
   `max(date_posted, date_updated)`. `max_age_days` governs both watchlist and feed, with
   no per-feed override.
-- **Rate limits:** bounded retry + salvage exists only in `phenom`; port it when a second
-  board 429s. Whether it survives a live phenom WAF trip (a 403 deep in pagination) is
-  unmeasured.
+- **Phenom salvage is unmeasured live:** whether it survives a WAF trip (a 403 deep in
+  pagination) has not been observed.
 - **A well-formed recipe can still miss the live payload:** the recipe schema rejects
   bad keys and values at write time, but an `item_path` or field path that matches
   nothing in the real response only shows at fetch time, as an empty board or
   `feed_unresolved` rows. A dry run before add is #239.
-- **`custom` has no chained detail call.** It is what Uber/Netflix/Morgan Stanley need
-  (list JSON without a body), and what makes an `html` mode useful: an `html` recipe can
-  only produce a description if the listing card carries the full JD, so without it
-  every row is dropped as bodyless. An `html` executor must accept a list-form
+- **`custom` has no `html` list mode** (its list `mode` is `json` or `next-data`). Citi and
+  Barclays, held off the watchlist for browser render cost, would use it. An `html` executor must accept a list-form
   `description`, raise on `page: {type: url}` (silently returning page 1 looks like
   success), let `type: page` start at 1 (most server-rendered pagers are 1-indexed),
   decode `resp.content` rather than `resp.text` (bodies without a `charset` mojibake),
@@ -71,6 +67,9 @@ data before selecting it.
   `lsd` token, plus a virtualized scroller); Balyasny's Salesforce Aura endpoint (a
   `fwuid` that rotates each release). Jacobs Levy and Balyasny's static listing are
   reachable with the `{field}` URL template and await an `onboard-board` run.
+- **Boards awaiting an `onboard-board` run:** Uber, Netflix, Morgan Stanley, Brevan Howard
+  and Campbell, whose list JSON carries no body (a `custom` recipe's `detail:` call
+  fetches it per posting).
 - **Un-hydrated stub discards have no way back:** a stub-gate discard is stored with an
   empty description, and `upsert_postings` never re-hydrates, so a later
   `candidate.locations` edit cannot reclaim it. `run_fetch` already drops bodyless rows
@@ -146,14 +145,12 @@ ideas. Recommendation history (#95) is conditional on observed repeats.
 
 ## Deferred extensions
 
-- MCP writes beyond epic #152's scope: external-job import, saved assessments or Brief
-  delivery history.
+- MCP writes beyond epic #152's scope: saved assessments or Brief delivery history.
 - Agent-invoked official-page refresh and existing-fetch interaction, with bounded inputs
   and explicit mutation/authorization semantics.
 - Standard search/fetch compatibility for clients that require it.
 - New boards and bulk onboarding after choosing actual coverage gaps. Follow onboard-board;
-  do not add an adapter when a reviewed recipe suffices. Unexplored sources: LinkedIn's
-  public `jobs-guest` endpoint (ToS caveat, low volume) and JobSpy as an aggregator.
+  do not add an adapter when a reviewed recipe suffices.
 
 ## Cleanup policy
 

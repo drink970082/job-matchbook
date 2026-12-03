@@ -256,6 +256,19 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Changed
 
+- **Status documents (A07, #308)**: `DEVELOPMENT.md` defers the read order to `AGENTS.md`,
+  deletes a design note in the PR that lands its last slice (the "move its Status to
+  shipped" step is gone), lets a session merge its own PR under §7 instead of "Do not
+  self-merge", and puts limitations a reader must know today in PROGRESS and unselected
+  work, unfixed defects included, in BACKLOG. REJECTED gains the direction's rejected
+  alternatives (an optional stage, the evaluation window, calendar finalization, the
+  feed's sponsorship label, read-time applied matching, the brief as a feature, a
+  surface-only vocabulary, the offline tooling, a mass-apply tool, a broad-market
+  aggregator, identity-changing retries) and the candidate-profile note's; its ranking
+  entry is no longer reopenable. BACKLOG's three fixed entries shrink to their
+  residuals, and JobSpy and import-by-URL leave it. The candidate-profile design note is deleted (epic #223 is merged), and
+  the MCP read-path note's inventory lists today's 13 read and 10 write-key tools against
+  their web counterparts.
 - **The feed prefilter no longer drops on the feed's sponsorship label (#322)**: a listing
   the feed labels "Does Not Offer Sponsorship" or "U.S. Citizenship is Required" is
   resolved and stored like any other, and the requirements stage judges sponsorship from
