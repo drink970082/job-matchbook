@@ -8,10 +8,9 @@ that a healthy board produces.
 This re-runs the now-capable fetch for a board and UPDATEs `description` where the fresh
 one is materially longer. Dry-run by default.
 
-**It never re-scores, and never touches `score_detail` or `pipeline_status`.**
-665 of these rows already hold a paid fit verdict computed from a teaser. Re-scoring them
-is a quota decision, and quota is the standing priority — so this reports what changed and
-stops. Deciding what to do about the stale verdicts is the operator's.
+**It never re-evaluates, and never touches `pipeline_status` or the stored verdict.** A
+row evaluated before the backfill keeps the verdict computed from its teaser; this reports
+what changed and stops.
 
     python3 tools/backfill_descriptions.py --slug ibm
     python3 tools/backfill_descriptions.py --slug ibm --apply
@@ -109,7 +108,7 @@ def backfill(conn, board, *, apply_changes, min_gain, only_ids=None):
         before.append(row["n"])
         after.append(len(new))
         if apply_changes:
-            # description ONLY. score/score_detail/pipeline_status are deliberately
+            # description ONLY. pipeline_status and the stored verdict are deliberately
             # untouched: a stale verdict is a quota decision, not this tool's call.
             conn.execute("UPDATE job_postings SET description = ? WHERE id = ?",
                          (new, row["id"]))
@@ -173,9 +172,8 @@ def main() -> int:
     if total and not args.apply:
         print("Re-run with --apply to write.")
     if total and args.apply:
-        print("\nNOTE: `score_detail` and `pipeline_status` were NOT touched.\n"
-              "Rows already scored still hold the verdict computed from the teaser.\n"
-              "Re-scoring them costs quota and is your call.")
+        print("\nNOTE: `pipeline_status` and stored verdicts were NOT touched.\n"
+              "Rows already evaluated keep the verdict computed from the teaser.")
     return 0
 
 

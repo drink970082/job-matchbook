@@ -115,7 +115,7 @@ def _verdicts(conn) -> dict:
 def _requirements(conn, external_id):
     return conn.execute(
         "SELECT s.state, s.result_json, s.backend, s.model, s.effort, s.evaluator_version, "
-        "s.profile_version, p.score_detail, p.verdict_at FROM job_screenings s "
+        "s.profile_version, p.verdict_at FROM job_screenings s "
         "JOIN job_postings p ON p.id=s.job_posting_id WHERE p.external_id=?",
         (external_id,)).fetchone()
 
@@ -139,7 +139,7 @@ def test_run_fetch_stores_a_location_miss_as_a_requirements_discard(db_path):
     assert result["screen"]["location"]["pass"] is False
     assert tuple(req)[0:1] + tuple(req)[2:] == (
         "complete", "deterministic", None, None, pipeline.SCREEN_EVALUATOR_VERSION, 3,
-        None, NOW)
+        NOW)
     assert _requirements(conn, "2") is None
 
 
@@ -158,8 +158,8 @@ def test_run_fetch_drops_stale_by_max_age(db_path):
 
 
 def test_run_fetch_drops_bodyless_postings(db_path, capsys):
-    # A title-only row is permanent (ON CONFLICT DO NOTHING) and would reach the paid
-    # fit scorer with no JD. It must be dropped at the board insert path, logged, and
+    # A title-only row is permanent (ON CONFLICT DO NOTHING) and would reach the
+    # screen and triage with no JD. It must be dropped at the board insert path, logged, and
     # recorded in feed_unresolved so the broken scraper surfaces (not just a log line).
     conn = db.connect(db_path)
 
@@ -311,8 +311,7 @@ def _seed_live(conn, ids, *, source=DETAIL_SRC, status="scored"):
     db.upsert_postings(conn, [_posting(i, source=source) for i in ids], now=NOW)
     for r in conn.execute("SELECT id, external_id FROM job_postings").fetchall():
         if r["external_id"] in ids:
-            set_scored(conn, r["id"], score_detail={}, now=NOW,
-                          status=status)
+            set_scored(conn, r["id"], now=NOW, status=status)
 
 
 def _statuses(conn):

@@ -235,7 +235,6 @@ test('overlapping inventory requests never show stale rows under newer filters',
         description: 'Old synthetic description', pipeline_status: 'new', created_at: '2026-10-22T10:00:00Z',
         screen_summary: { outcome: 'not_screened', is_advisory: true, reason: null, assessment_time: null,
             backend: null, model: null, effort: null, evaluator_version: null, origin: 'none' },
-        legacy_screen_evidence: { available: false, origin: null },
     }
     render(<JobsView {...jobProps} initialJobPostings={[initialRow]} totalJobPostings={1} />)
     expect(screen.getByText('Old page row')).toBeInTheDocument()

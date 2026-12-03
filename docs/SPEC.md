@@ -101,9 +101,7 @@ confirmed`, plus a dry run of the free deterministic gate over the pending in-wi
 postings (`preview_gate`: `would_discard` by reason; nothing is written, so a
 requirement tried out during the review discards nothing). A `--fetch-only` pass
 records no preview. The first confirmed pass evaluates the pending postings still in the window.
-There is no fit scorer and no
-notification stage; the stored fit verdicts in `score_detail` are history the web and
-MCP still read.
+There is no fit scorer and no notification stage.
 
 ---
 
@@ -138,7 +136,7 @@ Two pains, addressed by the two services:
   without exposing personal data.
 - **Cheap optional assistance; eliminate, don't recommend.** The worker supports
   multiple screen providers; no GPU is required for discovery or subscription-backed
-  screening. Luna/medium is currently selected for standalone screen-only. Personal-fit
+  screening. Luna/medium is currently selected for the standalone screen. Personal-fit
   ranking and delivery
   are not prerequisites for reading source evidence. See PRINCIPLES 4 and ROADMAP.
 
@@ -262,7 +260,7 @@ phases: it promotes a `job_postings` row into an `applications` row.
 | Ollama | **host** (GPU) — not containerized | — |
 | SQLite db | `./db` directory, bind-mounted into the `web` container | — |
 
-**Operator runtime:** the native worker service uses `--screen-only` with explicit
+**Operator runtime:** the native worker service uses explicit
 Codex `gpt-5.6-luna`, medium effort, explicit `--screen-unlimited` and one screen worker,
 plus `--jev --jev-limit 300 --jev-max-usd 0.10`. Quota refresh is disabled in this mode.
 It runs from a separate persistent deployment checkout with the existing private
@@ -439,15 +437,10 @@ worker modules are pure and dependency-injected; real services are wired only in
   default 40 or `SCREEN_LIMIT`), `--screen-unlimited` (explicitly remove that cap; the
   provider breaker and successful-result cache stay active), `--screen-workers`
   (default 1), `--fetch-only` (run fetch/feed/expire
-  then stop before any screen call — a quota-free board refresh), `--screen-only`
-  (accepted no-op alias for the default pass, kept for existing service files),
-  `--refresh-unscored --refresh-source smartrecruiters --refresh-limit N` (standalone,
-  source-only refresh of eligible existing unscored rows; requires `--once`, an explicit
-  adapter, and a limit from 1 through 25; runs no intake or screening), and
-  `--import-companies` (seed the DB watchlist from config and exit). `--fetch-only`,
-  `--screen-only` and `--refresh-unscored` are mutually exclusive; invalid combinations
-  and a non-positive screen cap fail before config load or DB work, both in the CLI and
-  in direct `run_once` calls. Each pass **auto-seeds** `watched_companies` from
+  then stop before any screen call — a quota-free board refresh), and
+  `--import-companies` (seed the DB watchlist from config and exit). `--fetch-only`
+  cannot combine with `--screen-unlimited` or `--jev`, and a non-positive screen cap
+  fails before config load or DB work, both in the CLI and in direct `run_once` calls. Each pass **auto-seeds** `watched_companies` from
   `config.companies` when the table is empty and reads the watchlist from the DB (not
   config). The only module that knows about secrets/external services — and the only
   place the real network callables are bound: `pipeline.run_fetch`/`run_feed`'s
@@ -465,7 +458,7 @@ worker modules are pure and dependency-injected; real services are wired only in
   record is lost, which both sides announce. Other open failures (an unwritable DB
   directory, a file this user simply cannot read) still fail loud. The worker reads no
   résumé or profile file.
-  **Pass record:** every pass except `--refresh-unscored` writes one `worker_runs` row
+  **Pass record:** every pass writes one `worker_runs` row
   (§8). `db.start_pass` inserts it `running` with the mode flags and the effective
   runtime config (`_pass_config`: screen backend/model/effort/limit/workers,
   triage backend/limit/USD cap, enabled feeds, browser sources on/off, and the candidate
@@ -501,8 +494,16 @@ worker modules are pure and dependency-injected; real services are wired only in
   start (non-zero exit naming `make db-push`) on a DB with no `worker_runs` table, and
   a pass raises (before it reads or seeds the profile) while
   `db.needs_evaluate_once_migration` holds: a legacy `pipeline_status='discarded'` row, or
-  a pending posting with a complete disqualifying screen or a complete triage row, which
-  `ats_worker.migrate_evaluate_once` (below) settles.
+  a pending posting with a complete disqualifying screen or a complete triage row. The
+  one-time migration that settled them is gone with the column it read. A DB still in
+  that shape is upgraded with the worker stopped: in a checkout of commit `5250125`,
+  `make db-push` (that schema adds `verdict` and keeps `score_detail`; on a v1.0.0 DB it
+  is a data-loss push that asks `(y/N)`: answer `y`), then
+  `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>`; only then this
+  checkout's schema push, which drops `score_detail`. The daemon's `worker_runs`
+  refusal, which a v1.0.0 DB meets first at startup, names the same path; a `--once`
+  pass on such a DB fails earlier, in `needs_evaluate_once_migration`, on a table or
+  column the DB does not have yet (`job_screenings`, `verdict`).
 - **`config.py` — load/validate `config.yaml`.** Validates `source ∈ VALID_SOURCES`
   (the watchlist-capable boards: {greenhouse, lever, ashby, workday, pinpoint,
   smartrecruiters, workable, icims, phenom, custom, browser} — feed-only sources oracle/jobvite
@@ -773,11 +774,7 @@ worker modules are pure and dependency-injected; real services are wired only in
 - **`db.py` — SQLite layer.** WAL pragmas + `busy_timeout`; `upsert_postings`
   (dedup on `(source, external_id)`; persists `company_slug`; new complete source
   records start at content revision 1, while repeated exact identities update only
-  source availability/last-seen time), `get_unscored_refresh_candidates` (known
-  unscored states, no fit assessment or application link, oldest attempted first),
-  `save_source_observation` (transactionally rechecks eligibility and exact identity;
-  records inconclusive/closed/available outcomes; changes assessment inputs only after
-  validation), `get_by_status` (selects rows by pipeline status, oldest first),
+  source availability/last-seen time), `get_by_status` (selects rows by pipeline status, oldest first),
   `record_board_listing` (one successful board list: stamps every listed stored id
   seen and resets its absence count; for an absence-closure source and a non-empty
   list, counts one absence on the board's other open rows and closes them at 3),
@@ -863,8 +860,8 @@ worker modules are pure and dependency-injected; real services are wired only in
   **Screen lifecycle.** `pipeline.run_screen` applies `screen_posting` and the
   deterministic hard-requirement rules to pending in-window `new` postings (evaluation
   lifecycle below). It stores one result per posting in `job_screenings`, with the
-  `profile_version` it ran under, leaving `job_postings.pipeline_status`, fit
-  `score_detail` and application links untouched. A completed result is final and never
+  `profile_version` it ran under, leaving `job_postings.pipeline_status` and
+  application links untouched. A completed result is final and never
   re-run. Provider errors remain retryable and are selected oldest-attempt-first
   after fresh rows, under the configured positive per-pass provider-call cap (default
   40), or without a call-count cap when `--screen-unlimited` is explicit. The existing
@@ -891,25 +888,12 @@ worker modules are pure and dependency-injected; real services are wired only in
   `keep`. A posting that passed under triage and was left untriaged (triage later
   unconfigured or failing) stays `pending` and ages out to `not_evaluated`; nothing
   settles it `keep` afterwards. Nothing re-queues:
-  a profile edit, a JD content change (source refresh) or a model change never
+  a profile edit or a model change never
   re-evaluates; `evaluator_version`, backend, model and `profile_version` are recorded,
-  never compared. The one-time operator migration
-  (`python3 -m ats_worker.migrate_evaluate_once migrate --db <db>`, after the schema
-  push) backs the DB up with the SQLite backup API, moves each legacy discard
-  (`pipeline_status='discarded'` with the screen verdict in `score_detail`) into the
-  requirements shape (`pipeline_status` back to `new`, `score_detail` cleared, verdict
-  `discarded` at its `created_at`), backfills every verdict once from today's status
-  rules (disqualifying screen `discarded`; completed triage keep/skip stands, stale or
-  not; a passing screen `keep` unless triage was in use — a target role or
-  custom context and at least one triage row — including one a premature no-triage pass
-  already aged to `not_evaluated`; unfinished work `pending` in the window, else
-  `not_evaluated`), and deletes the retired `jev_current_policy_sha256` setting, all in
-  one transaction committed with the `evaluate_once_migrated_at` setting (a kill leaves
-  the DB as it was). It refuses, writing nothing, before the push, when triage rows exist
-  without a `candidate_profile` row (run `migrate_profile` first), or on a `discarded` row
-  that is not exactly the legacy shape or already has a screen row. A rerun with the
-  marker set and `db.needs_evaluate_once_migration` false (the worker's refusal test)
-  reports "already migrated" and writes nothing.
+  never compared. A DB whose rows predate this model (legacy
+  `pipeline_status='discarded'` rows, or unsettled verdicts) is refused by every pass:
+  it is upgraded as the `run.py` entry above says (`5250125`'s push and migration first,
+  then this checkout's push).
 
   **Candidate profile** (`profile.py`, #224). One `candidate_profile` row (§8), the only
   candidate input; `run._profile_for_pass` reads it once per pass. Fetch reads the search
@@ -996,8 +980,8 @@ worker modules are pure and dependency-injected; real services are wired only in
   and `yoe-pack.json`; `custom_packs` holds the same two texts (the operator's measured
   packs). A pack is `{"version": str, "questions": [...]}`; each question is `{"id",
   "type", "instructions"}` plus `criteria` — an object of `key: description` for
-  `choice`, an ordered list of labels for `score`, none for `noul` (`jev_contract.py`
-  validates). The preference pack must hold a `choice` question `preference` whose keys
+  `choice`, none for `noul` (`jev_contract.py` validates; no other type is accepted, so
+  a pack cannot ask for a number to order postings by). The preference pack must hold a `choice` question `preference` whose keys
   include `weak`; the YOE pack must hold `required_yoe_for_candidate` whose keys include
   `three_plus` or `above_candidate` (`jev._pack` refuses a pack without them; invalid
   stored custom packs skip triage with a repair hint). The default YOE pack uses
@@ -1434,17 +1418,6 @@ worker modules are pure and dependency-injected; real services are wired only in
   how: greenhouse, lever, ashby, pinpoint and workable by board absence; workday,
   smartrecruiters, oracle and jobvite by a 404/410 here; phenom, icims, custom and
   browser do not close.
-  The separate `run_unscored_refresh` mode accepts only the explicit
-  `smartrecruiters` adapter and 1–25 requests. It selects `new`, `failed`, `discarded`,
-  or `expired` rows without a fit assessment or application link, least recently
-  attempted first. SmartRecruiters must return the exact ID, a matching company
-  identifier when present, a boolean `active`, and complete core JD content when active.
-  Exact-ID `active=false` confirms source closure; 404/410, timeouts, access blocks,
-  malformed or incomplete responses are inconclusive. A valid response updates the
-  current source content/hash/revision and the source timestamps, without changing
-  pipeline/application state or calling a model. The write transaction rechecks source
-  identity and eligibility. A later valid observation reopens only source availability.
-  This one-shot mode does not run normal fetch, expiry or screen stages.
   Stage gating in §[9](#9-behaviors-and-invariants).
 
 - **`mcp/` — optional ATS data service; reads SQLite read-only, writes only through web.** Install the pinned v2 SDK from
@@ -1507,8 +1480,7 @@ worker modules are pure and dependency-injected; real services are wired only in
   standalone `screen_outcome` filter and bounded summary use only `job_screenings`:
   outcomes distinguish `not_screened`, `provider_error`, `disqualified`,
   `no_disqualifier_found` and `unknown`. The positive outcome is advisory and does not
-  establish full qualification; legacy `score_detail.screen` is reported separately and
-  never creates a standalone result or assessment time. Optional offset-aware RFC3339
+  establish full qualification. Optional offset-aware RFC3339
   `screening_updated_from` (inclusive) and `screening_updated_to` (exclusive) filter
   `job_screenings.updated_at`, including provider errors. UTC-equivalent values are
   normalized; stored offset-bearing T/t or space forms are supported. A
@@ -1526,9 +1498,11 @@ worker modules are pure and dependency-injected; real services are wired only in
   reconcile. Overlap cannot recover arbitrary backdated writes or every transition.
   `list_jobs` and `get_job` also expose a bounded `source_lifecycle` summary with the
   confirmed source state, seen/attempt/check times, safe error category, content revision,
-  and independent fit/screen freshness (`not_assessed`, `current`, `stale`, `unknown`, or
+  and the screen's freshness (`not_assessed`, `current`, `stale`, `unknown`, or
   `provider_error`). A failed newer attempt does not replace the last conclusive check.
-  `get_job` and `get_ats_record` return no fit-scorer columns (#174), and
+  Every `job_postings` read names the columns it returns
+  (`read_repository.JOB_POSTING_COLUMNS`; the web inventory's `POSTING_COLUMNS`), so a
+  column the schema has dropped is never returned from a database that still holds it.
   `promotion_dismissed` is not an entity. `list_jobs` and `get_job` rows also expose a
   display-only `triage_summary` of the requirements result (`job_screenings`): one of
   `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, plus bounded
@@ -1675,9 +1649,8 @@ worker modules are pure and dependency-injected; real services are wired only in
     for you"), a direct list/count that always excludes terminal `removed` rows and orders
     by `posted_at desc, id desc`. Metadata search is the default; opt-in `all_text` includes
     descriptions with literal `%`, `_` and `!` matching. Screen outcome filters use the
-    standalone screening row and shared five-value contract, with reasons/provenance
-    summarized separately from legacy fit-record evidence. Inventory search and outcome
-    predicates stay in bound SQL and do not materialize fit-derived ID lists. Standalone
+    standalone screening row and shared five-value contract. Inventory search and outcome
+    predicates stay in bound SQL and do not materialize ID lists. Standalone
     screening result JSON is projected into the bounded summary rather than returned;
     full JD text is not rendered in the table and remains available to the detail modal
     through the stored description, without a provider call. Postings are
@@ -1821,7 +1794,7 @@ worker modules are pure and dependency-injected; real services are wired only in
   provider's numbers under the old name; two windows of the same length are
   disambiguated by the model scope in the key (`weekly · Fable`); on `auth_required`
   it shows "<backend> login needs attention" with the snapshot's `login_command`),
-  `JobDetailModal` (JD + score detail), and
+  `JobDetailModal` (JD, triage verdict and override, screen result), and
   the four charts `TimelineHeatmap` /
   `CategoryDonut` / `SankeyChart` (the heatmap scales to its card, so a full year fits), plus Radix-based `ui/` primitives.
 
@@ -1876,11 +1849,9 @@ model job_postings {
   location        String?
   job_url         String
   description     String        // full JD text (fed to the LLM)
-  score_detail    String?       // JSON: assessment scorecard (seniority/domain/must_haves/nice_to_haves/summary), insufficient_context flag, screen, disqualification, recommended_resume, scorer provenance backend/model/scorer_version on fit-scored rows (pre-S2.1 rows: matched/missing keywords + reasoning)
-  pipeline_status String        @default("new") // new|scored|notified|applied|discarded|failed|removed|expired; `discarded` is legacy (migrated by migrate_evaluate_once)
+  pipeline_status String        @default("new") // new|scored|notified|applied|discarded|failed|removed|expired; `discarded` is legacy (a DB that still holds one is refused, §7.1)
   verdict         String        @default("pending") // pending|keep|skip|discarded|not_evaluated; written once by the worker (#225)
   verdict_at      String?       // when the verdict left pending
-  pipeline_error  String?       // last stage error (history: no current writer)
   application_id  Int?          // back-link once marked applied
   application     applications? @relation(fields: [application_id], references: [id], onDelete: SetNull)
   job_screening   job_screenings?
@@ -1891,12 +1862,12 @@ model job_postings {
   source_state                    String  @default("unknown") // unknown|available|closed
   source_last_seen_at             String? // latest exact identity in a list or detail response
   source_absent_count             Int     @default(0) // consecutive successful non-empty board lists without it; 3 closes
-  source_last_check_attempted_at  String? // latest detail refresh attempt, including errors
-  source_last_checked_at          String? // latest conclusive detail refresh
+  source_last_check_attempted_at  String? // latest detail check attempt, including errors
+  source_last_checked_at          String? // latest conclusive detail check
   source_last_check_outcome        String  @default("not_checked") // not_checked|found|confirmed_closed|inconclusive
   source_last_check_error_category String? // fixed safe category; never raw provider output
   source_content_hash              String? // SHA-256 of company/title/location/description
-  source_content_revision           Int?    // version used by fit and standalone screens
+  source_content_revision           Int?    // revision of the screen inputs
   source_content_changed_at         String? // when the current revision replaced prior inputs
 
   @@unique([source, external_id])  // dedup key
@@ -2056,15 +2027,15 @@ on `(source, external_id)`.
 `job_postings.source_state` is `unknown`, `available`, or `closed` and is independent
 of `pipeline_status`. New exact source listings begin `available` with a source-seen
 time; legacy/manual rows begin `unknown`. The last-seen time may advance from an exact
-listing or detail observation. Detail-check attempt time advances on every refresh;
+listing or detail observation. Detail-check attempt time advances on every detail check;
 the conclusive-check time advances only for a verified `found` or `confirmed_closed`
 result. Inconclusive errors preserve the last confirmed state/time and use a fixed safe
 error category. `source_content_hash` is SHA-256 over stable JSON containing only
 company, title, location, and description. A complete new posting starts at revision 1;
-an incomplete JD has no revision until complete content is observed. A refresh changes
-the stored assessment inputs and increments the revision only when that hash changes.
-Fit assessment revision lives in `score_detail.source_content_revision`; completed
-standalone screening revision lives in `job_screenings.source_content_revision`.
+an incomplete JD has no revision. No worker stage rewrites a stored posting's content,
+so the revision does not advance after ingest (`tools/backfill_descriptions.py` rewrites
+`description` alone and leaves the hash and revision as they were). The completed
+standalone screening's revision lives in `job_screenings.source_content_revision`.
 Freshness is derived per assessment: no assessment → `not_assessed`, matching revision
 → `current`, older revision → `stale`, and a missing, non-positive, non-integer, boolean, or JavaScript-unsafe
 captured revision → `unknown`. Provider errors remain `provider_error` and do
@@ -2140,17 +2111,8 @@ expire:  new|scored|notified, detail source, board 404/410 → unchanged
 (legacy) removed                → removed        (terminal; the retired bulk Remove wrote it)
 ```
 `scored`, `notified` and `failed` are written by nothing today; rows in those states
-are the retired fit scorer's history, still read by the web and MCP.
+are the retired fit scorer's history.
 
-Source refresh is a separate one-shot observation, not a pipeline transition. It selects
-only `smartrecruiters` rows in `new`, `failed`, `discarded`, or `expired`, with no fit
-assessment and no application link; `--refresh-limit` bounds the request count to 25.
-Only a matching SmartRecruiters ID with `active=false` confirms source closure. A valid
-active payload can update company/title/location/JD and the content revision; a changed
-revision leaves existing assessments and the verdict intact (nothing re-evaluates). Timeouts, blocks,
-404/410, malformed payloads, and incomplete content are inconclusive. Every source write
-rechecks identity and eligibility in a transaction. Refresh does not change
-`pipeline_status`, applications, notes, status history, or retention, and calls no model.
 Normal ingestion filters an explicit SmartRecruiters `active=false` detail response at
 the adapter boundary; it does not close the row or advance its source-seen time. A
 missing `active` value remains compatible with normal ingestion. This does not extend
@@ -2165,7 +2127,7 @@ to other adapters.
   sort is newest posted. The web never lists filtered-out postings; MCP keeps the full
   picture.
 
-- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265; MCP `list_jobs` `closed`), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, the MCP's too, pinned for both sides by `worker/tests/fixtures/effective-status-cases.json`. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run fit-derived membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome filters and summaries use only `job_screenings`: no row is `not_screened`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. Every outcome is advisory. Legacy `score_detail.screen` remains separately labeled evidence and never fabricates a standalone result. The display-only triage summary of the requirements result is `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, with the same typed evidence rules in Web and MCP (`worker/tests/fixtures/job_triage_contract.json`); unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and screen freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time, matching the MCP summary contract. Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown in Web and MCP. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
+- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265; MCP `list_jobs` `closed`), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, the MCP's too, pinned for both sides by `worker/tests/fixtures/effective-status-cases.json`. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome filters and summaries use only `job_screenings`: no row is `not_screened`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. Every outcome is advisory. The display-only triage summary of the requirements result is `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, with the same typed evidence rules in Web and MCP (`worker/tests/fixtures/job_triage_contract.json`); unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and screen freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time, matching the MCP summary contract. Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown in Web and MCP. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
 
 Triage evidence with duplicate object members at its root, screen map, or check object is ambiguous and maps to `needs_review`.
 
@@ -2174,14 +2136,13 @@ Triage evidence with duplicate object members at its root, screen map, or check 
 - **`expired` is a terminal legacy status**; it is in the `other` stage and nothing
   writes it. Closure is `source_state='closed'`, written by `run_expire` (only on an
   unambiguous 404/410 from the board's own per-job endpoint — never on a timeout, bot
-  wall, or 5xx), by absence from 3 consecutive successful board lists, and by the
-  SmartRecruiters refresh. A closed posting is not screened, not JEV-assessed, not
+  wall, or 5xx), and by absence from 3 consecutive successful board lists. A closed posting is not screened, not JEV-assessed, not
   rechecked, and not in "Postings for you"; a later list observation reopens it.
   `prisma/migrate-expired-230.mjs` is the one-off data step that turns stored
   `expired` rows into `new` + `closed`.
 
 - **Stage gating is strict:** `run_screen` processes eligible `new` rows without
-  changing their lifecycle or fit evidence; `run_expire` only live `new`/`scored`/`notified`
+  changing their lifecycle; `run_expire` only live `new`/`scored`/`notified`
   rows from detail sources. A failure in one posting never aborts the batch. An empty
   `candidate` block skips the model call; deterministic location/internship gates still
   run. Provider calls default to a positive cap of 40; explicit `--screen-unlimited`
@@ -2492,8 +2453,7 @@ guarantee:
   The human sees both under Screen rejected (kept `disqualification_reason`); there is no
   override path.
 
-**Pass record** (`worker_runs`, §7.1 run.py): every pass except a `--refresh-unscored`
-run leaves exactly one row. A pass
+**Pass record** (`worker_runs`, §7.1 run.py): every pass leaves exactly one row. A pass
 whose screen backend fails on every call still finishes `ok`, with the failures counted
 by closed category; a pass that raises is marked `failed` / `crashed` at once; a killed
 pass stays `running` and the next pass marks it `failed` / `abandoned`. The recorded config never contains a secret. The Activity strip
@@ -2525,8 +2485,8 @@ automated coverage — those rely on code review or the human in the loop, not a
 |-----------|---------|
 | Discovery and read-only evidence access need no fit scoring or delivery | `tests/test_run.py` (`fetch_only` isolation case), `tests/test_screen_pipeline.py`, `tests/test_mcp_repository.py`, `tests/test_mcp_protocol.py`; existing behavior, unchanged by this documentation update |
 | Pipeline stage gating + per-item failure isolation | `worker/tests/test_pipeline.py`, `integration/test_pipeline_e2e.py` |
-| Screen-only stores result/provenance separately, preserves posting/fit lifecycle fields, caches completed rows, retries provider errors oldest-first under the provider-call cap, and re-checks eligibility before commit | `test_screen_pipeline.py` (`test_screen_results_cache_and_leave_fit_lifecycle_unchanged`, `test_provider_cap_counts_failures_and_errors_retry_oldest_first`, `test_screen_result_is_not_saved_if_lifecycle_changes_during_provider_call`, `test_provider_exception_text_is_not_persisted`) |
-| A pass is fetch then screen; `--screen-only` is an accepted alias; invalid mode combinations are rejected; Codex defaults to Luna/medium when no overrides are set | `test_run.py` (`test_run_once_defaults_codex_to_luna_medium`, `test_screen_only_is_an_accepted_alias_for_the_default_pass`, `test_screen_only_invalid_combinations_fail_before_config_or_db`, `test_rescreen_screened_is_gone`), `test_backends_screen.py` |
+| The screen stage stores result/provenance separately, preserves the posting's lifecycle fields, caches completed rows, retries provider errors oldest-first under the provider-call cap, and re-checks eligibility before commit | `test_screen_pipeline.py` (`test_screen_results_cache_and_leave_the_posting_row_unchanged`, `test_provider_cap_counts_failures_and_errors_retry_oldest_first`, `test_screen_result_is_not_saved_if_lifecycle_changes_during_provider_call`, `test_provider_exception_text_is_not_persisted`) |
+| A pass is fetch then screen; the retired `--screen-only` and `--refresh-unscored` flags are refused; invalid mode combinations are rejected; Codex defaults to Luna/medium when no overrides are set | `test_run.py` (`test_run_once_defaults_codex_to_luna_medium`, `test_retired_mode_flags_are_gone`, `test_invalid_screen_combinations_fail_before_config_or_db`, `test_rescreen_screened_is_gone`), `test_backends_screen.py` |
 | Pass record: one `worker_runs` row per pass; a failing screen backend still records `ok` with errors by category; a raising pass is marked `failed`/`crashed`; a killed one stays `running` and the next marks it `failed`/`abandoned`; no secret in the recorded config; stage tallies | `test_worker_runs.py` |
 | Intake funnel: every stage's input is the previous stage's output, in web and MCP for the shared case; a recorded pass leaves nothing unaccounted; a board that fails mid-fetch leaves no partial tally | `test_intake_funnel.py`, `test_worker_runs.py` (`test_run_fetch_counts_every_drop_by_cause`, `test_a_board_that_fails_after_gating_stubs_leaves_no_partial_tally`), `intake-funnel.int.test.ts` |
 | Activity strip from the pass record: a `failed` row since the last `ok` one names its category, also behind a newer `running` row; an overlong `running` row and a missed pass are problems | `pass-record.test.ts`, `activity.int.test.ts`, `Views.test.tsx` |
@@ -2549,7 +2509,7 @@ automated coverage — those rely on code review or the human in the loop, not a
 | **Zero false discards** over every distinct location string in the live DB, gated in CI against a committed corpus labeled by an INDEPENDENT oracle (not by the code under test); the residual leak set is pinned EXACTLY, in both directions, so the accepted trade cannot drift silently | `test_location.py` (`test_no_us_eligible_string_is_ever_discarded`, `test_the_leak_set_is_pinned_exactly`, `test_the_corpus_is_labeled_the_way_the_gate_assumes`, `test_a_discard_always_names_a_country_the_string_actually_mentions`), `tests/fixtures/location_corpus.jsonl` |
 | Fetch-time max-age + title_exclude drop | `test_fetch.py::test_prefilter_*` |
 | Deterministic gate hoisted to fetch (requirements result + verdict `discarded`, no Ollama); a watchlist and a feed miss are stored identically | `test_pipeline.py::test_run_fetch_stores_a_location_miss_as_a_requirements_discard`, `test_feed_pipeline.py::test_a_watchlist_and_a_feed_location_miss_are_stored_identically` |
-| Evaluate once (#225): both stages run only on pending in-window postings and record the profile version; the finishing stage writes the verdict (keep without triage); a profile edit or content change re-queues nothing; aged-out postings are `not_evaluated` and counted; a pass refuses (before seeding the profile) while legacy discards or unsettled screen/triage verdicts remain; the migration backs up, moves legacy discards, backfills verdicts in one transaction, refuses unexpected rows and is idempotent | `test_evaluate_once.py`, `test_screen_pipeline.py` (`test_a_finished_screen_writes_the_verdict_and_its_profile_version`, `test_the_screen_runs_only_inside_the_window_and_only_on_pending_rows`), `test_jev.py::test_run_jev_persists_verdicts_and_leaves_lifecycle_alone`, `test_migrate_evaluate_once.py`, `test_mcp_repository.py::test_overview_counts_stored_verdicts_including_aged_out_postings`, `web/src/__tests__/activity.int.test.ts` |
+| Evaluate once (#225): both stages run only on pending in-window postings and record the profile version; the finishing stage writes the verdict (keep without triage); a profile edit or content change re-queues nothing; aged-out postings are `not_evaluated` and counted; a pass refuses (before seeding the profile) while legacy discards or unsettled screen/triage verdicts remain | `test_evaluate_once.py`, `test_screen_pipeline.py` (`test_a_finished_screen_writes_the_verdict_and_its_profile_version`, `test_the_screen_runs_only_inside_the_window_and_only_on_pending_rows`), `test_jev.py::test_run_jev_persists_verdicts_and_leaves_lifecycle_alone`, `test_mcp_repository.py::test_overview_counts_stored_verdicts_including_aged_out_postings`, `web/src/__tests__/activity.int.test.ts` |
 | The code-side gates (intern title, location string) run BEFORE the model call and short-circuit it: a row they disqualify makes no backend call, carries no `provider_error`, and its reason is the deterministic one alone | `test_screen.py` (`test_a_deterministically_disqualified_row_never_reaches_the_provider`, `test_a_deterministic_gate_short_circuits_the_model_reason`, `test_multiple_failing_gates_join_reasons`), `test_pipeline.py`  |
 | A provider error never disqualifies on the sponsorship **phrase floor** — the deterministic gates still stand, but the blunt whole-description scan is skipped and `authorization` is left absent; `SCREEN_BACKEND=none`, which has no provider to fail, still records that floor verdict | `test_screen.py` (`test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor`, `test_screen_backend_none_still_records_the_authorization_floor_verdict`) |
 | A **blind** live backend (nothing usable: not a dict, or neither a `screen` object nor any requirement key) is a `provider_error`, not a verdict; the FLAT shape the 4B emits ~1 call in 100 is a real verdict and is honoured, byte-identical to the nested shape — so it cannot discard on the phrase floor and cannot record breaker successes; the narrow scope is pinned on the other side, where an empty `screen` dict is an answer and keeps the floor | `test_screen.py` (`test_a_blind_response_is_a_provider_error_not_a_verdict`, `test_an_empty_screen_object_is_a_verdict_and_keeps_the_floor`, `test_the_flat_shape_is_a_verdict_and_is_honoured`, `test_the_flat_shape_and_the_schema_shape_agree`, `test_the_observed_flat_response_is_kept_not_discarded`) |
@@ -2597,7 +2557,7 @@ automated coverage — those rely on code review or the human in the loop, not a
 | Browser-recipe executor (CSS extraction, detail circuit-breaker, SSRF guards on scraped URLs) | `test_browser.py` |
 | Embedded-greenhouse enriching resolver (token scrape → greenhouse ingest) | `test_embedded_gh.py` |
 | SSRF guard (`is_safe_public_url` / `get_redirect_safe` re-validates every redirect hop) + util helpers | `test_util.py` |
-| Config load/validate (sources, slugs, recipes, candidate block, and screen-only fit-profile skip) | `test_config.py` |
+| Config load/validate (sources, slugs, recipes, candidate block) | `test_config.py` |
 | onboard-board `add_watched.py` adds through `/api/v1/watchlist` (dry run, platform verify, add; no key or no web fails with the reason, no DB write) | `test_add_watched.py` |
 | Cross-service sync guard (source enums + low-context threshold + SPEC's source-coverage matrix) | `test_source_enums_sync.py` |
 | Quota telemetry is one HTTP GET per pass against the ACTIVE backend's usage endpoint (codex `/backend-api/codex/usage`, Claude Code `/api/oauth/usage`), **retried up to `_ATTEMPTS` (4) on a retryable failure — 403/429/5xx and transport errors — while a 401/404 is a verdict and is not retried**; `capture_usage` never raises and keeps the last-good snapshot on a failed fetch | `test_usage.py` (`test_which_statuses_are_worth_retrying`, `test_a_retryable_failure_is_retried_and_the_recovery_is_kept`, `test_a_verdict_status_is_not_retried`, `test_the_attempt_bound_and_the_sleep_schedule_are_the_module_defaults`, `test_fetch_codex_usage_normalizes_the_window`, `test_codex_usage_sends_a_non_default_user_agent`, `test_fetch_claude_usage_prefers_the_limits_array_and_keeps_the_model_scope`, `test_claude_usage_falls_back_to_the_flat_buckets`, `test_capture_usage_keeps_the_last_good_snapshot_when_the_fetch_fails`, `test_capture_usage_never_raises`), `test_run.py`  |
@@ -2607,24 +2567,23 @@ automated coverage — those rely on code review or the human in the loop, not a
 | `/api/health` 200/503 probe; `/api/quota` snapshot route (incl. backend passthrough); usage-bar labelling | `web/src/__tests__/health.test.ts`, `quota.test.ts`, `web/src/components/__tests__/QuotaBar.test.tsx` |
 | Core UI rendering (per-route views, onboarding checklist, KPI grid, application table, add form, pagination, history modal); setup status, Jobs badge and MCP templates | `web/src/__tests__/setup.int.test.ts`, `web/e2e/empty-state.spec.ts`, `web/src/components/__tests__/` (`Views`, `KPIGrid`, `ApplicationTable`, `AddApplicationForm`, `Pagination`, `StatusHistoryModal`) |
 | The job query directly queries/counts every non-removed lifecycle in SQL, defaults to stable discovery recency, matches the shared standalone outcome fixture, escapes literal full-text search, and scopes Mark Applied | `web/src/__tests__/inventory-query-shape.test.ts`, `web/src/__tests__/inventory-contract.int.test.ts` |
-| Web/MCP triage classification, SQL filtering before paging, overview partition, raw screen-outcome compatibility, legacy rule-only detection, duplicate-member rejection, mathematically integral JS-safe legacy revisions, unknown-lifecycle priority and bounded summaries agree on the shared synthetic contract fixture | `web/src/lib/__tests__/triage-summary.test.ts`, `web/src/__tests__/inventory-contract.int.test.ts`, `web/src/__tests__/inventory-query-shape.test.ts`, `worker/tests/test_mcp_repository.py::test_job_triage_contract_fixture`, `test_job_triage_filter_summary_and_overview_share_one_partition`, `worker/tests/test_mcp_protocol.py` |
+| Web/MCP triage classification, SQL filtering before paging, overview partition, raw screen-outcome compatibility, legacy rule-only detection, duplicate-member rejection, mathematically integral JS-safe legacy revisions, unknown-lifecycle priority and bounded summaries agree on the shared synthetic contract fixture | `web/src/lib/__tests__/triage-summary.test.ts`, `web/src/__tests__/inventory-contract.int.test.ts`, `web/src/__tests__/inventory-query-shape.test.ts`, `worker/tests/test_mcp_repository.py::test_job_triage_contract_fixture`, `test_job_triage_summary_is_the_same_in_list_and_get`, `worker/tests/test_mcp_protocol.py` |
 | Inventory filter/page requests hide stale rows and discard an older response after a newer request resolves | `web/src/components/__tests__/Views.test.tsx` (`overlapping inventory requests never show stale rows under newer filters`), `web/e2e/discovered.spec.ts` |
 | Unknown lifecycle names cannot crash inventory rendering; impossible calendar dates and invalid assessment times remain null with shared Python/web timestamp fixtures | `web/src/components/__tests__/DiscoveredJobsTable.test.tsx`, `web/src/lib/__tests__/screen-summary.test.ts`, `worker/tests/test_mcp_repository.py` |
 | Synthetic browser flow: newest unscored job, full JD, all-text search, second page, retained Matched details and All-jobs application workflow | `web/e2e/discovered.spec.ts`, `apply-loop.spec.ts` |
 | Integration-harness self-check (real Prisma round-trip on the temp DB) | `web/src/__tests__/harness.int.test.ts` |
 | Dead-link sweep: 404/410 → `source_state='closed'` (lifecycle untouched), every other error, a missing recheck key or an adapter `None` records `inconclusive`, a served posting records `found` (clearing an earlier category), every check rotates the row, workday is fetched by the `/job/...` path from the stored `job_url` (never the GUID), closed rows not rechecked | `test_pipeline.py` (`run_expire`), `test_fetch_new.py` (`recheck_id`, `test_stored_workday_row_rechecks_at_a_well_formed_job_url`) |
-| Board absence closes: 3rd consecutive successful non-empty list without the id closes it, a failed or empty fetch never counts, relisting reopens; filter- and stub-gate-dropped ids still stamped seen; board-scoped stamp and count; workday/smartrecruiters/phenom/browser/icims/custom never close by absence; closed rows leave the screen and JEV queues | `test_closure.py` |
+| Board absence closes: 3rd consecutive successful non-empty list without the id closes it, a failed or empty fetch never counts, relisting reopens without touching the last detail check; filter- and stub-gate-dropped ids still stamped seen; board-scoped stamp and count; workday/smartrecruiters/phenom/browser/icims/custom never close by absence; closed rows leave the screen and JEV queues | `test_closure.py`, `test_source_lifecycle.py::test_list_observation_reopens_source_without_relabeling_detail_check` |
 | Per-board last-pass record: run_fetch writes `ok` + figures or the error category (NULL counts) and fetches the next board, a failed record write is logged and neither stops the pass nor fails a fetched board; a skipped browser row reads `disabled`; `kept` excludes gate discards and bodyless; detail failures are counted per board (workday, smartrecruiters through the real adapter); details_failed / bodyless / kept_zero tell nothing-kept apart, and a majority of failures or bodyless is not ok; a stub-gate board counts the stubs it listed; MCP `list_sources` and web `getWatchedCompanies` read the same columns and `health` from one shared fixture; the Sources tab tells never fetched / failed / empty / kept 0 / teaser apart; MCP `add_source` adds only a board whose list (no detail call; smartrecruiters and icims read one list page; recipe boards refused) verifies (404, empty or error rejected, the web dry run first), a web add is not fetched; a browser add warns unless the latest pass recorded browser sources on | `test_smartrecruiters.py::test_fetch_skips_the_detail_get_of_a_dropped_stub_and_hydrates_the_rest`, `test_fetch.py` (`test_board_has_listings_*`), `test_run.py` (`test_run_once_gates_browser_sources`, `test_a_failed_disabled_write_does_not_stop_the_pass`), `test_pipeline.py` (`test_run_fetch_records_each_boards_health_on_its_watchlist_row`, `test_a_failing_board_records_its_error_category_and_the_pass_goes_on`, `test_a_health_write_that_fails_does_not_stop_the_pass`, `test_a_failed_health_write_after_a_good_fetch_keeps_the_board_ok`, `test_a_gate_discard_is_not_kept_and_not_measured`, `test_phenom_whose_hydrated_postings_all_came_back_bodyless_is_not_ok`, `test_workday_whose_every_detail_get_was_throttled_reads_details_failed`, `test_smartrecruiters_listing_812_with_every_detail_failing_reads_details_failed`, `test_a_board_mostly_losing_its_details_is_not_healthy`, `test_a_board_whose_every_posting_came_back_bodyless_is_not_kept_zero`, `test_a_stub_gate_board_counts_what_it_listed_not_what_it_returned`), `test_mcp_write.py` (`test_list_sources_returns_each_boards_last_pass_health`, `test_add_source_rejects_a_board_its_fetch_cannot_verify`, `test_add_source_verifies_a_smartrecruiters_board_from_its_list_page_alone`, `test_add_source_without_a_fetcher_refuses_rather_than_adding_unverified`), `web/src/__tests__/watchlist.int.test.ts`, `api-v1.int.test.ts`, `web/src/components/__tests__/SourcesTab.test.tsx` |
-| Explicit one-shot source refresh stays within 1–25 SmartRecruiters requests without following redirects, selects only unscored/unlinked rows without fit assessment, validates identity and visible core JD content, preserves state on inconclusive/closed results, reopens source availability without relabeling detail-check time, and skips concurrent eligibility changes | `test_source_lifecycle.py`, `test_run.py::test_run_once_unscored_refresh_runs_as_an_isolated_source_only_mode`, `test_smartrecruiters.py` |
-| Explicitly inactive SmartRecruiters details cannot insert or reopen a source observation on normal feed/watchlist ingestion; missing `active` remains compatible and normal ingest never records closure | `test_smartrecruiters.py` (`test_fetch_one_rejects_an_explicitly_inactive_detail`, `test_fetch_skips_explicitly_inactive_detail_but_keeps_missing_active_compatibility`), `test_feed_pipeline.py` (`test_run_feed_does_not_insert_smartrecruiters_explicitly_inactive_detail`, `test_run_fetch_does_not_reopen_closed_smartrecruiters_row_from_inactive_detail`), `test_source_lifecycle.py` |
-| Complete source content is hashed/revisioned; duplicate listings only advance seen time; completed fit and standalone assessments capture the source revision; changed content never triggers a provider rerun | `test_source_lifecycle.py`, `test_db.py`, `test_screen_pipeline.py` |
-| Tracker shows confirmed source state, inconclusive attempt and separate fit/screen freshness in list and detail views; invalid source timestamps and invalid captured revisions remain null/unknown | `web/src/lib/__tests__/source-lifecycle.test.ts`, `web/src/components/__tests__/DiscoveredJobsTable.test.tsx`, `web/src/components/__tests__/JobDetailModal.test.tsx` |
-| Read-only MCP job list/detail exposes bounded source state and freshness summaries without leaking raw errors or JD text; invalid captured screen revisions remain unknown | `tests/test_mcp_repository.py::test_source_lifecycle_separates_state_from_fit_and_screen_freshness`, `test_source_lifecycle_invalid_screen_revisions_are_unknown_in_list_and_detail`, `test_source_lifecycle_rejects_boolean_screen_revisions`, `test_source_lifecycle_rejects_unsafe_current_fit_and_screen_revisions`, `test_source_lifecycle_accepts_maximum_safe_revision` |
-| Explicit unlimited screen mode processes more than 40 provider calls, reuses completed cache, preserves the dead-provider breaker; CLI rejects out-of-mode/conflicting use, and explicit unlimited overrides the environment cap while zero stays invalid | `tests/test_screen_pipeline.py` (`test_unlimited_screen_exceeds_default_cap_and_still_caches_success`, `test_unlimited_screen_retains_dead_provider_breaker`), `tests/test_run.py` (`test_screen_unlimited_cli_overrides_environment_limit`, `test_screen_only_invalid_combinations_fail_before_config_or_db`) |
-| Direct `run_once` rejects conflicting modes and invalid screen caps before opening or seeding a database | `tests/test_run.py::test_run_once_invalid_modes_fail_before_opening_database` |
+| An explicitly inactive SmartRecruiters detail is not inserted by the feed or a watchlist fetch and does not reopen a closed posting; a detail missing `active` is still kept | `test_smartrecruiters.py` (`test_fetch_one_rejects_an_explicitly_inactive_detail`, `test_fetch_skips_explicitly_inactive_detail_but_keeps_missing_active_compatibility`), `test_feed_pipeline.py` (`test_run_feed_does_not_insert_smartrecruiters_explicitly_inactive_detail`, `test_run_fetch_does_not_reopen_closed_smartrecruiters_row_from_inactive_detail`) |
+| Complete source content is hashed and gets revision 1 at insert; a duplicate listing only advances seen time and never replaces stored content; a completed screen captures the posting's revision | `test_source_lifecycle.py` (`test_ingest_versions_complete_content_and_duplicate_only_refreshes_seen`, `test_completed_screening_captures_posting_revision`) |
+| Tracker shows confirmed source state, inconclusive attempt and screen freshness in list and detail views; invalid source timestamps and invalid captured revisions remain null/unknown | `web/src/lib/__tests__/source-lifecycle.test.ts`, `web/src/components/__tests__/DiscoveredJobsTable.test.tsx`, `web/src/components/__tests__/JobDetailModal.test.tsx` |
+| Read-only MCP job list/detail exposes bounded source state and freshness summaries without leaking raw errors or JD text; invalid captured screen revisions remain unknown | `tests/test_mcp_repository.py::test_source_lifecycle_separates_state_from_screen_freshness`, `test_source_lifecycle_invalid_screen_revisions_are_unknown_in_list_and_detail`, `test_source_lifecycle_rejects_boolean_screen_revisions`, `test_source_lifecycle_rejects_unsafe_current_and_screen_revisions`, `test_source_lifecycle_accepts_maximum_safe_revision` |
+| Explicit unlimited screen mode processes more than 40 provider calls, reuses completed cache, preserves the dead-provider breaker; CLI rejects out-of-mode/conflicting use, and explicit unlimited overrides the environment cap while zero stays invalid | `tests/test_screen_pipeline.py` (`test_unlimited_screen_exceeds_default_cap_and_still_caches_success`, `test_unlimited_screen_retains_dead_provider_breaker`), `tests/test_run.py` (`test_screen_unlimited_cli_overrides_environment_limit`, `test_invalid_screen_combinations_fail_before_config_or_db`) |
+| Direct `run_once` rejects an invalid screen cap before opening or seeding a database | `tests/test_run.py::test_run_once_invalid_modes_fail_before_opening_database` |
 | MCP recipe list/detail reads redact conventional secret query keys even in malformed URLs, including percent-encoded keys | `tests/test_mcp_repository.py::test_malformed_url_query_secrets_are_redacted_in_all_recipe_reads` |
 | MCP repository uses SQLite `mode=ro` + `query_only`, fails without creating/incompletely accepting a DB, returns current WAL commits, and exposes only bounded, allowlisted, parameter-bound model reads with scoped cursors, chunked text, secret redaction, approved settings, and unknown/orphan data preserved | `tests/test_mcp_repository.py` (`test_database_is_opened_read_only_and_query_only`, `test_each_query_opens_a_live_connection_that_sees_committed_wal_writes`, `test_missing_or_incomplete_database_fails_safely_without_creating_file`, `test_cursor_is_bounded_and_does_not_store_filter_text`, `test_all_ats_entities_are_allowlisted_and_json_is_reported`, `test_malformed_recipe_is_withheld_without_leaking_raw_value`, `test_valid_json_that_is_not_a_recipe_object_is_withheld`, `test_entity_input_cannot_select_arbitrary_sql`) |
-| MCP advisory standalone outcomes agree across filtering, list summaries, detail summaries and overview counts, keep legacy evidence separate, preserve unknown/contradictory cases, and bound/redact summary reasons | `tests/test_mcp_repository.py` (`test_standalone_screen_outcomes_share_synthetic_contract_fixture`, `test_screen_summaries_bound_and_redact_untrusted_reasons`, `test_assessment_time_unknowns_and_eligible_screen_counts_are_explicit`) |
+| MCP advisory standalone outcomes agree across filtering, list summaries, detail summaries and overview counts, preserve unknown/contradictory cases, and bound/redact summary reasons | `tests/test_mcp_repository.py` (`test_standalone_screen_outcomes_share_synthetic_contract_fixture`, `test_screen_summaries_bound_and_redact_untrusted_reasons`, `test_assessment_time_unknowns_and_eligible_screen_counts_are_explicit`) |
 | MCP metadata/all-text search, escaped literal metacharacters, UTC assessment windows (including fractional precision), filter-scoped cursors, first-page id ceiling, current-state traversal and payload bounds behave as specified | `tests/test_mcp_repository.py` (`test_all_text_search_is_opt_in_literal_and_keeps_descriptions_chunk_only`, `test_screening_windows_use_utc_instants_and_id_ceiling`, `test_screening_windows_preserve_fractional_precision_beyond_microseconds`, `test_job_cursor_ceiling_and_live_pages_make_no_snapshot_claim`, `test_screening_change_behind_cursor_is_found_by_reconciliation`, `test_large_generated_all_text_search_filters_before_limit_and_bounds_payload`) |
 | MCP protocol without a write key advertises only the fourteen read-only/closed-world tools, exposes research filters, returns structured data and safe errors, leaves application rows unchanged, and serves list → next page → get_job → all chunks through local stdio | `tests/test_mcp_protocol.py` (`test_in_memory_protocol_lists_read_only_tools_and_returns_structured_data`, `test_protocol_errors_are_actionable_without_exposing_database_paths`, `test_stdio_subprocess_uses_protocol_and_only_reads_its_configured_database`, `test_stdio_research_path_pages_gets_chunks_and_reports_safe_error`); CI installs `requirements-mcp.txt` so these cannot skip there |
 | Standalone screen assessment times are sampled after each provider result on the DB thread and passed from `run.py` | `tests/test_screen_pipeline.py::test_screen_saves_sample_clock_after_each_result_on_the_db_thread`, `tests/test_run.py::test_run_once_defaults_codex_to_luna_medium` |

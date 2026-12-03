@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from ats_worker.mcp.read_repository import (
+    JOB_POSTING_COLUMNS,
     DatabaseUnavailable,
     QueryInputError,
     ReadOnlyATSRepository,
@@ -434,11 +435,6 @@ def test_standalone_screen_outcomes_share_synthetic_contract_fixture(db_path):
         for case in contract["cases"]:
             job_id = _job(conn, title=case["name"])
             job_ids[case["name"]] = job_id
-            if case["name"] == "not_screened":
-                conn.execute(
-                    "UPDATE job_postings SET score_detail=? WHERE id=?",
-                    (contract["legacy_evidence"]["score_detail_raw"], job_id),
-                )
             if case["state"] is not None:
                 _insert_screen(
                     conn, job_id, state=case["state"],
@@ -459,23 +455,20 @@ def test_standalone_screen_outcomes_share_synthetic_contract_fixture(db_path):
         matches = repo.list_jobs(screen_outcome=case["expected_outcome"], limit=100)
         assert item["id"] in {result["id"] for result in matches["items"]}
 
-    legacy = by_title["not_screened"]
-    assert legacy["screen_summary"]["outcome"] == contract["legacy_evidence"][
-        "expected_standalone_outcome"
-    ]
-    assert legacy["screen_summary"]["assessment_time"] is None
-    assert legacy["screen_summary"]["origin"] == "none"
-    assert legacy["legacy_screen_evidence"] == {
-        "available": True,
-        "origin": contract["legacy_evidence"]["expected_origin"],
-        "read_tool": "get_job",
-    }
-    assert "result_json" not in legacy
+    unscreened = by_title["not_screened"]
+    assert unscreened["screen_summary"]["outcome"] == "not_screened"
+    assert unscreened["screen_summary"]["assessment_time"] is None
+    assert unscreened["screen_summary"]["origin"] == "none"
+    assert "result_json" not in unscreened
+    # The retired fit scorer left no field in either shape (direction N1).
+    assert not [key for key in unscreened if "score" in key or "legacy" in key]
+    assert "pipeline_error" not in unscreened
 
-    legacy_detail = repo.get_job(job_ids["not_screened"])
-    assert legacy_detail["screen_summary"]["outcome"] == "not_screened"
-    assert legacy_detail["screen_summary"]["assessment_time"] is None
-    assert legacy_detail["legacy_screen_evidence"]["available"] is True
+    unscreened_detail = repo.get_job(job_ids["not_screened"])
+    assert unscreened_detail["screen_summary"]["outcome"] == "not_screened"
+    assert unscreened_detail["screen_summary"]["assessment_time"] is None
+    assert not [key for key in unscreened_detail if "score" in key or "legacy" in key]
+    assert "pipeline_error" not in unscreened_detail
     standalone_detail = repo.get_job(job_ids["successful_checked_result"])
     assert standalone_detail["screen_summary"] == {
         "outcome": "no_disqualifier_found",
@@ -490,20 +483,17 @@ def test_standalone_screen_outcomes_share_synthetic_contract_fixture(db_path):
     }
 
 
-def test_source_lifecycle_separates_state_from_fit_and_screen_freshness(db_path):
+def test_source_lifecycle_separates_state_from_screen_freshness(db_path):
     with sqlite3.connect(db_path) as conn:
         job_id = _job(conn, description="A sufficiently complete job description.")
         conn.execute(
             "UPDATE job_postings SET source_state='available',source_last_seen_at=?,"
             "source_last_check_attempted_at=?,source_last_checked_at=?,"
             "source_last_check_outcome='inconclusive',"
-            "source_last_check_error_category='timeout',source_content_revision=2,"
-            "score_detail=? WHERE id=?",
+            "source_last_check_error_category='timeout',source_content_revision=2 "
+            "WHERE id=?",
             ("2026-10-22T10:00:00Z", "2026-10-23T10:00:00Z",
-             "2026-10-22T09:00:00Z",
-             json.dumps({"assessment": {"domain": {"verdict": "match"}},
-                         "screen": {"degree": {"pass": True}},
-                         "source_content_revision": 1}), job_id),
+             "2026-10-22T09:00:00Z", job_id),
         )
         _insert_screen(conn, job_id, state="complete", result_json='{"screen": {}}',
                        updated_at="2026-10-22T11:00:00Z")
@@ -520,9 +510,7 @@ def test_source_lifecycle_separates_state_from_fit_and_screen_freshness(db_path)
         "last_check_outcome": "inconclusive",
         "last_check_error_category": "timeout",
         "content_revision": 2,
-        "fit_freshness": "stale",
         "screen_freshness": "current",
-        "combined_screen_freshness": "stale",
     }
     assert item["source_lifecycle"] == expected
     lifecycle_fields = {
@@ -574,6 +562,54 @@ def test_source_lifecycle_invalid_screen_revisions_are_unknown_in_list_and_detai
     assert detail["source_lifecycle"]["screen_freshness"] == "unknown"
 
 
+def test_a_screen_captured_at_an_older_revision_reads_stale(db_path):
+    with sqlite3.connect(db_path) as conn:
+        job_id = _job(conn, description="A sufficiently complete job description.")
+        conn.execute("UPDATE job_postings SET source_state='available',"
+                     "source_content_revision=2 WHERE id=?", (job_id,))
+        _insert_screen(conn, job_id, state="complete", result_json='{"screen":{}}',
+                       updated_at="2026-10-22T10:20:30Z")
+        conn.execute("UPDATE job_screenings SET source_content_revision=1 "
+                     "WHERE job_posting_id=?", (job_id,))
+
+    repo = ReadOnlyATSRepository(db_path)
+    listing = next(item for item in repo.list_jobs()["items"] if item["id"] == job_id)
+    assert listing["source_lifecycle"]["screen_freshness"] == "stale"
+    assert repo.get_job(job_id)["source_lifecycle"]["screen_freshness"] == "stale"
+
+
+def test_columns_dropped_from_the_schema_are_never_returned(db_path):
+    """A database keeps score_detail and pipeline_error until its operator pushes the
+    schema. No read returns a job_postings column the code does not name."""
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("ALTER TABLE job_postings ADD COLUMN score_detail TEXT")
+        conn.execute("ALTER TABLE job_postings ADD COLUMN pipeline_error TEXT")
+        job_id = _job(conn)
+        conn.execute(
+            "UPDATE job_postings SET score_detail=?,pipeline_error=? WHERE id=?",
+            ("SCORE_SENTINEL", "fetch failed: https://board.test/x?token=SENTINEL", job_id),
+        )
+
+    repo = ReadOnlyATSRepository(db_path)
+    reads = {
+        "get_job": repo.get_job(job_id),
+        "list_jobs": repo.list_jobs(status="all"),
+        "list_ats_records": repo.list_ats_records("job_postings"),
+        "get_ats_record": repo.get_ats_record("job_postings", str(job_id)),
+    }
+    leaks = [(name, leaked) for name, result in reads.items()
+             for leaked in ("SENTINEL", "score_detail", "pipeline_error")
+             if leaked in json.dumps(result)]
+    assert leaks == [], leaks
+    assert reads["list_ats_records"]["items"][0]["id"] == job_id
+
+
+def test_the_named_job_posting_columns_are_the_schema_columns(db_path):
+    with sqlite3.connect(db_path) as conn:
+        schema = [row[1] for row in conn.execute("PRAGMA table_info(job_postings)")]
+    assert sorted(JOB_POSTING_COLUMNS) == sorted(schema)
+
+
 @pytest.mark.parametrize("invalid_revision", [True, False])
 def test_source_lifecycle_rejects_boolean_screen_revisions(invalid_revision):
     from ats_worker.mcp.read_repository import _source_lifecycle_summary
@@ -585,7 +621,7 @@ def test_source_lifecycle_rejects_boolean_screen_revisions(invalid_revision):
     assert summary["screen_freshness"] == "unknown"
 
 
-def test_source_lifecycle_rejects_unsafe_current_fit_and_screen_revisions():
+def test_source_lifecycle_rejects_unsafe_current_and_screen_revisions():
     from ats_worker.mcp.read_repository import _source_lifecycle_summary
 
     unsafe_revision = 9_007_199_254_740_992
@@ -593,14 +629,11 @@ def test_source_lifecycle_rejects_unsafe_current_fit_and_screen_revisions():
         {
             "source_state": "available",
             "source_content_revision": unsafe_revision,
-            "fit_assessment_available": True,
-            "fit_content_revision": unsafe_revision,
             "screening_id": 1,
         },
         {"state": "complete", "source_content_revision": unsafe_revision},
     )
     assert summary["content_revision"] is None
-    assert summary["fit_freshness"] == "unknown"
     assert summary["screen_freshness"] == "unknown"
 
 
@@ -612,14 +645,11 @@ def test_source_lifecycle_accepts_maximum_safe_revision():
         {
             "source_state": "available",
             "source_content_revision": max_safe_revision,
-            "fit_assessment_available": True,
-            "fit_content_revision": max_safe_revision,
             "screening_id": 1,
         },
         {"state": "complete", "source_content_revision": max_safe_revision},
     )
     assert summary["content_revision"] == max_safe_revision
-    assert summary["fit_freshness"] == "current"
     assert summary["screen_freshness"] == "current"
 
 

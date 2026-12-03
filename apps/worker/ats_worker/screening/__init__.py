@@ -1,4 +1,4 @@
-"""Active standalone screening seam, independent of legacy fit scoring."""
+"""Active standalone screening seam."""
 from __future__ import annotations
 
 from .errors import ModelResponseError

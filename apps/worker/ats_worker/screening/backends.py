@@ -9,10 +9,10 @@ Adapters behind the SCREEN_BACKEND values (registry: ats_worker.screen_providers
     verified behaviorally 2026-07-23, contrary to what the flag name suggests)
   · none — no adapter at all; run.make_screener returns None
 
-Every adapter returns the PARSED dict or raises ScoreError. Nothing here decides
+Every adapter returns the PARSED dict or raises ModelResponseError. Nothing here decides
 whether a posting is disqualified: the model only extracts JOB facts, and
 `screening.engine._screen_verdict` applies the candidate's constraint in code. A raised
-ScoreError is caught by screen_posting and errs toward KEEP.
+ModelResponseError is caught by screen_posting and errs toward KEEP.
 
 Imports of provider SDKs are deferred to the first call so importing this module —
 and building an adapter in tests — never needs the SDK or a key.
@@ -25,7 +25,7 @@ import re
 import subprocess
 import tempfile
 
-from .errors import ModelResponseError as ScoreError
+from .errors import ModelResponseError
 from .errors import cli_failure_category
 from ats_worker.screen_providers import PROVIDERS
 
@@ -34,9 +34,9 @@ def _parse(raw: str, provider: str) -> dict:
     try:
         data = json.loads(raw)
     except (json.JSONDecodeError, TypeError) as exc:
-        raise ScoreError(f"{provider} returned non-JSON screen: {raw!r}") from exc
+        raise ModelResponseError(f"{provider} returned non-JSON screen: {raw!r}") from exc
     if not isinstance(data, dict):
-        raise ScoreError(f"{provider} screen was not a JSON object: {data!r}")
+        raise ModelResponseError(f"{provider} screen was not a JSON object: {data!r}")
     return data
 
 
@@ -94,7 +94,7 @@ def make_api_extract(*, base_url: str, api_key: str | None, model: str, http,
         payload = resp.json()
         choices = payload.get("choices") if isinstance(payload, dict) else None
         if not choices:
-            raise ScoreError(f"api returned no choices: {payload!r}")
+            raise ModelResponseError(f"api returned no choices: {payload!r}")
         content = (choices[0].get("message") or {}).get("content") or ""
         return _parse(_strip_wrappers(content), "api")
 
@@ -111,12 +111,12 @@ def _run_cli(runner, cmd, prompt, timeout, provider):
     try:
         proc = runner(cmd, input=prompt, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
-        raise ScoreError(f"{provider} timed out after {timeout}s") from exc
+        raise ModelResponseError(f"{provider} timed out after {timeout}s") from exc
     except FileNotFoundError as exc:
-        raise ScoreError(f"{provider} binary not found: {cmd[0]!r}") from exc
+        raise ModelResponseError(f"{provider} binary not found: {cmd[0]!r}") from exc
     if proc.returncode != 0:
         tail = (proc.stdout or proc.stderr or "").strip()[-400:]
-        raise ScoreError(f"{provider} failed (exit {proc.returncode}): {tail}",
+        raise ModelResponseError(f"{provider} failed (exit {proc.returncode}): {tail}",
                          category=cli_failure_category(proc.stderr))
     return proc
 
@@ -155,7 +155,7 @@ def make_codex_extract(model: str = DEFAULT_CODEX_SCREEN_MODEL, *,
                 with open(out_path, encoding="utf-8") as fh:
                     return _parse(fh.read(), "codex screen")
             except OSError as exc:
-                raise ScoreError(f"codex screen wrote no output: {exc}") from exc
+                raise ModelResponseError(f"codex screen wrote no output: {exc}") from exc
 
     return extract
 

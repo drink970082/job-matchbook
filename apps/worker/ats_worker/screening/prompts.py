@@ -19,9 +19,9 @@ def _sections(filename: str) -> dict[str, str]:
 _screen = _sections("screen.txt")
 SCREEN_HEADER: str = _screen["screen_header"] + "\n"
 SCREEN_LIST_HEADER: str = _screen["screen_list_header"]
-SCORE_C_DEGREE: str = _screen["c_degree"]
-SCORE_C_AUTHORIZATION: str = _screen["c_authorization"]
-SCORE_C_CLEARANCE: str = _screen["c_clearance"]
+SCREEN_C_DEGREE: str = _screen["c_degree"]
+SCREEN_C_AUTHORIZATION: str = _screen["c_authorization"]
+SCREEN_C_CLEARANCE: str = _screen["c_clearance"]
 SCREEN_FOOTER: str = _screen["screen_footer"]
 
 def _truncate(text: str, max_chars: int, label: str = "description") -> str:
@@ -35,18 +35,12 @@ def _truncate(text: str, max_chars: int, label: str = "description") -> str:
         return text[:max_chars] + f"\n\n…[{label} truncated to fit context]"
     return text
 
-def _job_block(posting: dict, max_desc_chars: int, *, include_location: bool = True) -> str:
-    """The shared JOB section (title, company, [location], description). The fit SCORE
-    call passes include_location=False so geography can't leak into the fit number — the
-    same role posted per city should score identically; location is decided by the screen
-    gate, not the score (D5). The SCREEN call keeps the line (default)."""
+def _job_block(posting: dict, max_desc_chars: int) -> str:
+    """The JOB section of the screen prompt: title, company, location, description."""
     description = _truncate(str(posting.get("description", "")), max_desc_chars)
     header = f"=== JOB: {posting.get('job_title', '')} at {posting.get('company_name', '')} ===\n"
-    location_line = ""
-    if include_location:
-        location = str(posting.get("location") or "").strip() or "(not specified)"
-        location_line = f"Location: {location}\n"
-    return f"{header}{location_line}{description}\n"
+    location = str(posting.get("location") or "").strip() or "(not specified)"
+    return f"{header}Location: {location}\n{description}\n"
 
 def _candidate_block(candidate, sponsorship_snippets=()) -> str:
     """Render the hard-requirement checklist for the SCREEN call, or '' if nothing
@@ -70,13 +64,13 @@ def _candidate_block(candidate, sponsorship_snippets=()) -> str:
     # JOB fact; code compares it to the candidate config), so they carry no {value}.
     clauses: list[str] = []
     if degree:
-        clauses.append(SCORE_C_DEGREE)
+        clauses.append(SCREEN_C_DEGREE)
     if auth and sponsorship_snippets:
         numbered = "\n".join(f"  {n}. {s}"
                              for n, s in enumerate(sponsorship_snippets, 1))
-        clauses.append(SCORE_C_AUTHORIZATION + "\n" + numbered)
+        clauses.append(SCREEN_C_AUTHORIZATION + "\n" + numbered)
     if clearance:
-        clauses.append(SCORE_C_CLEARANCE)
+        clauses.append(SCREEN_C_CLEARANCE)
 
     if not clauses:
         return ""

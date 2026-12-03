@@ -28,9 +28,7 @@ class FakeHttp:
     """Records each POST and returns canned Ollama envelopes, in order.
 
     screen_posting makes at most ONE Ollama call per posting: SCREEN (only
-    when a candidate is configured) — the fit SCORE is a separate concern,
-    scored by an injected backend adapter and normalized by
-    `score._normalize_score`, never exercised via this fake. Pass one
+    when a candidate is configured). Pass one
     response (reused for every call) or several if a test drives more than
     one call.
     """
@@ -73,10 +71,7 @@ CLEARED_POSTING = {
 RESUME = "Experienced Python and Django developer."
 
 
-def test_screen_posting_disqualifies_without_calling_fit():
-    # screen_posting is the standalone SCREEN half: no score_fit parameter exists on
-    # it at all, so it structurally cannot pay for a fit call — pipeline.run_score is
-    # what gates on `disqualified` before ever calling the injected fit_fn.
+def test_screen_posting_disqualifies_on_a_clearance_requirement():
     http = FakeHttp(json.dumps({"screen": {"clearance": {"requires_clearance": True}}}))
     out = screen_engine.screen_posting(CLEARED_POSTING, extract=_ollama(http),
                                candidate={"security_clearance": "none"}, num_ctx=8192)
@@ -136,8 +131,8 @@ def test_extract_failure_errs_toward_keep():
 
 
 def test_extract_failure_is_flagged_provider_error():
-    # Keeping the posting is right for ONE flaky call; it is wrong to then pay to
-    # fit-score it as though it had been screened. The verdict carries the fact, so
+    # Keeping the posting is right for ONE flaky call; it is wrong to then treat it
+    # as though it had been screened. The verdict carries the fact, so
     # the caller can tell "screened and clean" from "never actually screened".
     def extract(prompt, schema):
         raise ModelResponseError("provider down")
@@ -270,8 +265,8 @@ def test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor():
     # sponsorship" inside *"or are eligible to work without sponsorship, we encourage you
     # to apply"* — an invitation. On a working backend the model's labels overrule it; on
     # a dead one nothing does, so an Ollama outage would TERMINALLY discard exactly the
-    # postings retrieve-then-classify was built to stop discarding (`run_score` honours a
-    # disqualification even on the provider_error path, writing status `discarded`).
+    # postings retrieve-then-classify was built to stop discarding (a disqualification
+    # is honoured even on the provider_error path, and stored as `discarded`).
     # The docstring's "a failure errs toward KEEP, never toward discard" and SPEC §7.1
     # both say so; the code did not.
     def extract(prompt, schema):
@@ -414,7 +409,7 @@ def test_deterministic_screen_noop_without_candidate():
 
 # degree: the LLM extracts which levels the posting NAMES plus a required/preferred
 # bool; CODE takes the lowest rank and compares. The legacy single-`required_degree`
-# shape below is the fit scorer's Stage 4 block, still read for the fallback path.
+# shape below is an older extraction shape, still read.
 def test_higher_required_degree_disqualifies():
     http = FakeHttp(_screen_resp({"degree": {"required_degree": "phd"}}))
     out = screen_engine.screen_posting(POSTING, extract=_ollama(http),
@@ -681,7 +676,7 @@ def _raw_http(envelope=None, *, raise_exc=None):
 def test_screen_transport_failure_errs_toward_keep():
     # A transport-level failure on the real Ollama-backed extract (e.g. Ollama
     # unreachable) must ALSO err toward keep, same as a parse failure — screen_posting
-    # catches ANY extract failure, not just ScoreError (see
+    # catches ANY extract failure, not just ModelResponseError (see
     # test_extract_failure_errs_toward_keep for the same invariant via a hand-rolled
     # extract). Before the extract seam this propagated instead; now the backend
     # contract is "extract raised", full stop — screen_posting doesn't distinguish
@@ -940,7 +935,7 @@ def test_hallucination_cannot_disqualify_because_the_model_supplies_no_text():
 
 
 def test_the_phrase_floor_runs_only_when_no_labels_arrived():
-    # SCREEN_BACKEND=none, a garbled response, or the fit scorer's Stage 4 shape.
+    # SCREEN_BACKEND=none or a garbled response.
     jd = "This employer does not sponsor applicants for work visas."
     assert _screen_labels(None, jd)["disqualified"] is True
 
@@ -968,8 +963,8 @@ def test_candidate_not_needing_sponsorship_is_never_gated():
 
 def test_the_authorization_clause_is_omitted_when_nothing_was_retrieved():
     # No snippets -> no clause -> the model is never asked a question about text that is
-    # not there. But the VERDICT is still recorded, so merge_fallback_screen sees no gap
-    # and the fit scorer never gets a second vote on a disqualification (SPEC §7.1).
+    # not there. But the VERDICT is still recorded, so the check is never left without
+    # one.
     http = FakeHttp(_screen_resp({}))
     posting = dict(POSTING, description="A normal JD with no mention of immigration.")
     out = screen_engine.screen_posting(posting, extract=_ollama(http),
@@ -983,9 +978,7 @@ def test_the_authorization_clause_is_omitted_when_nothing_was_retrieved():
 
 def test_authorization_records_a_verdict_even_with_no_llm_call_at_all():
     # Sponsorship is the ONLY configured requirement and the JD never says "sponsor", so
-    # the checklist is empty and no call is made. The verdict must still be recorded:
-    # merge_fallback_screen fills only ABSENT keys, and letting the fit scorer supply a
-    # second opinion on a disqualification is what SPEC §7.1 forbids.
+    # the checklist is empty and no call is made. The verdict must still be recorded.
     posting = dict(POSTING, description="A normal JD with no mention of immigration.")
     out = screen_engine.screen_posting(posting, extract=lambda p, s: pytest.fail("no call"),
                                candidate=_NEEDS_VISA)
@@ -1120,13 +1113,10 @@ def test_truncate_boundary_and_disabled():
     assert screen_prompts._truncate("abcdef", 0) == "abcdef"        # max_chars<=0: disabled
 
 
-def test_job_block_omits_location_for_the_fit_score_call():
-    # D5: the fit SCORE call drops the Location line so geography can't leak into the
-    # fit number (location is decided by the screen gate, not the score); the SCREEN
-    # call keeps it (default).
+def test_job_block_carries_the_location_line():
     posting = {**POSTING, "location": "Chicago, IL"}
-    assert "Location: Chicago, IL" in screen_prompts._job_block(posting, 0)                 # screen (default)
-    assert "Location:" not in screen_prompts._job_block(posting, 0, include_location=False)  # score
+    assert "Location: Chicago, IL" in screen_prompts._job_block(posting, 0)
+    assert "Location: (not specified)" in screen_prompts._job_block({**POSTING, "location": None}, 0)
 
 
 def test_blind_screen_entry_still_leaves_a_gap_for_the_fallback():

@@ -2,8 +2,7 @@
 
 `upsert_postings` is ON CONFLICT DO NOTHING, so the fetch-layer work helps only postings
 fetched after it; these are the rows already in the table. The property worth pinning is
-what the tool must NOT do: 665 of those rows hold a paid fit verdict computed from the
-teaser, and re-scoring them is a quota decision the operator makes, not this script.
+what the tool must NOT do: it never re-evaluates a row or touches its stored verdict.
 """
 from __future__ import annotations
 
@@ -39,8 +38,8 @@ def seeded(tmp_path):
         make_posting("gone", description="teaser " * 30),
     ], now="2026-08-01T00:00:00.000Z")
     conn.execute("UPDATE job_postings SET company_slug='acme'")
-    conn.execute("UPDATE job_postings SET score_detail='{\"fit\":1}', "
-                 "pipeline_status='scored' WHERE external_id='keep-me'")
+    conn.execute("UPDATE job_postings SET pipeline_status='scored' "
+                 "WHERE external_id='keep-me'")
     conn.commit()
     return conn
 
@@ -69,12 +68,10 @@ def test_apply_replaces_only_the_description(seeded, monkeypatch):
     _fake_fetch(mod, monkeypatch, [make_posting("keep-me", description="F" * 4000)])
     mod.backfill(seeded, BOARD, apply_changes=True, min_gain=1.2)
     row = seeded.execute(
-        "SELECT LENGTH(description) n, score_detail, pipeline_status "
+        "SELECT LENGTH(description) n, pipeline_status "
         "FROM job_postings WHERE external_id='keep-me'").fetchone()
     assert row["n"] == 4000
-    # The whole point: a stale verdict stays stale and visible, it is not silently
-    # recomputed (that costs quota) nor silently reset (that hides it).
-    assert row["score_detail"] == '{"fit":1}'
+    # The tool writes the description and nothing else.
     assert row["pipeline_status"] == "scored"
 
 

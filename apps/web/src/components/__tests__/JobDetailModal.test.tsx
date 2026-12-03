@@ -2,10 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import { JobDetailModal } from '../JobDetailModal'
 import userEvent from '@testing-library/user-event'
 
-// Regression guard: the worker writes score_detail with matched_keywords /
-// missing_keywords (NOT matched / missing). The modal must render those, or the
-// Match Analysis section is silently empty for all real pipeline data. Match
-// detail is collapsed behind a toggle, so the tests expand it first.
+// A posting row as the web's job actions shape it.
 const workerShapedJob: any = {
     id: 1,
     source: 'greenhouse',
@@ -14,11 +11,6 @@ const workerShapedJob: any = {
     location: 'Remote',
     job_url: 'https://example.com/jobs/1',
     description: 'Build scalable services.',
-    score_detail: JSON.stringify({
-        matched_keywords: ['python', 'aws'],
-        missing_keywords: ['kubernetes'],
-        reasoning: 'Strong backend match.',
-    }),
     pipeline_status: 'scored',
 }
 
@@ -29,60 +21,28 @@ const props = {
     onMarkApplied: jest.fn(),
 }
 
-describe('JobDetailModal score_detail rendering', () => {
+describe('JobDetailModal', () => {
     it('shows the disqualification reason up-front and offers no discard/reopen action', () => {
         const disqualified = {
             ...props,
             job: {
                 ...workerShapedJob,
-                pipeline_status: 'discarded',
-                score_detail: JSON.stringify({
-                    matched_keywords: [],
-                    missing_keywords: [],
-                    reasoning: 'Senior role.',
-                    disqualified: true,
-                    disqualification_reason: 'requires 8+ years (candidate is entry-level)',
-                }),
+                screen_summary: {
+                    outcome: 'disqualified',
+                    is_advisory: true,
+                    reason: 'requires 8+ years (candidate is entry-level)',
+                    origin: 'job_screenings',
+                },
             },
         }
         render(<JobDetailModal {...disqualified} />)
         // Decision is reachable without expanding anything.
-        expect(screen.getByText('Disqualified')).toBeInTheDocument()
+        expect(screen.getByText(/Advisory · Disqualified/)).toBeInTheDocument()
         expect(screen.getByText(/requires 8\+ years/)).toBeInTheDocument()
         expect(screen.queryByRole('button', { name: /reopen|discard|remove/i })).not.toBeInTheDocument()
     })
 
-    it('renders the per-requirement gate breakdown from screen', () => {
-        const withScreen = {
-            ...props,
-            job: {
-                ...workerShapedJob,
-                pipeline_status: 'discarded',
-                score_detail: JSON.stringify({
-                    matched_keywords: [],
-                    missing_keywords: [],
-                    disqualified: true,
-                    disqualification_reason: 'location: on-site in Singapore',
-                    screen: {
-                        experience: { pass: true, note: '' },
-                        location: { pass: false, note: 'on-site in Singapore' },
-                    },
-                }),
-            },
-        }
-        render(<JobDetailModal {...withScreen} />)
-        expect(screen.getByText('Legacy screen evidence in fit record')).toBeInTheDocument()
-        expect(screen.getByText(/separate from the standalone advisory result/i)).toBeInTheDocument()
-        // Each gate is listed; the failing one shows its note (also in the banner,
-        // so it appears more than once).
-        expect(screen.getByText('experience')).toBeInTheDocument()
-        expect(screen.getByText('location')).toBeInTheDocument()
-        expect(screen.getByText('Passed')).toBeInTheDocument()
-        expect(screen.getByText('Failed')).toBeInTheDocument()
-        expect(screen.getAllByText(/on-site in Singapore/).length).toBeGreaterThanOrEqual(1)
-    })
-
-    it('shows standalone outcome provenance separately from legacy fit evidence', () => {
+    it('shows standalone outcome provenance', () => {
         const screened = {
             ...props,
             job: {
@@ -136,14 +96,16 @@ describe('JobDetailModal score_detail rendering', () => {
         expect(screen.getByText(/Advisory · No standalone record/)).toBeInTheDocument()
     })
 
-    it('renders malformed legacy check values as unknown', () => {
-        const malformed = {
-            ...props,
-            job: { ...workerShapedJob, score_detail: JSON.stringify({ screen: { degree: { pass: 'unknown' } } }) },
-        }
-        render(<JobDetailModal {...malformed} />)
-        expect(screen.getByText('Unknown')).toBeInTheDocument()
-        expect(screen.queryByText('Passed')).not.toBeInTheDocument()
+    it('shows a stale standalone screen as stale', () => {
+        render(<JobDetailModal {...props} job={{
+            ...workerShapedJob,
+            source_lifecycle: {
+                state: 'available', last_seen_at: null, last_check_attempted_at: null,
+                last_checked_at: null, last_check_outcome: 'not_checked',
+                last_check_error_category: null, content_revision: 2, screen_freshness: 'stale',
+            },
+        }} />)
+        expect(screen.getByText(/Standalone screen: Stale: assessment uses older source content/)).toBeInTheDocument()
     })
 
     it('distinguishes missing and empty descriptions', () => {
@@ -153,7 +115,7 @@ describe('JobDetailModal score_detail rendering', () => {
         expect(screen.getByText('Description is empty.')).toBeInTheDocument()
     })
 
-    it('shows confirmed source state, failed retry, and separate assessment freshness', () => {
+    it('shows confirmed source state, failed retry, and screen freshness', () => {
         render(<JobDetailModal {...props} job={{
             ...workerShapedJob,
             source_lifecycle: {
@@ -164,13 +126,11 @@ describe('JobDetailModal score_detail rendering', () => {
                 last_check_outcome: 'inconclusive',
                 last_check_error_category: 'timeout',
                 content_revision: 2,
-                fit_freshness: 'stale',
                 screen_freshness: 'provider_error',
             },
         }} />)
         expect(screen.getByText('Available at source')).toBeInTheDocument()
         expect(screen.getByText(/Latest detail attempt inconclusive \(timeout\).*Attempted 2026-10-25.*Last conclusive detail check 2026-10-22.*Last seen 2026-10-24/)).toBeInTheDocument()
-        expect(screen.queryByText(/Fit freshness/)).not.toBeInTheDocument()
         expect(screen.getByText(/Standalone screen: Provider error/)).toBeInTheDocument()
     })
 })

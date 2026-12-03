@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 
-from .errors import ModelResponseError as ScoreError
+from .errors import ModelResponseError
 from .errors import provider_failure_category
 
 from .location import resolve_location
@@ -87,7 +87,7 @@ def deterministic_screen(screen: dict, posting: dict, candidate: dict | None) ->
 def screen_requires_provider(posting: dict, *, extract, candidate: dict | None) -> bool:
     """Return whether ``screen_posting`` will invoke its extraction provider.
 
-    The screen-only queue uses this pure preflight to reserve its per-pass provider-call
+    The screen queue uses this pure preflight to reserve its per-pass provider-call
     budget. Keep it aligned with the deterministic short-circuit and checklist gate in
     ``screen_posting``; rows that need only code checks remain eligible after the hosted
     call cap is reached.
@@ -168,7 +168,7 @@ def screen_posting(posting: dict, *, extract=None, candidate: dict | None = None
             # four tests pinning the floor hand back a well-formed `screen` dict, and a
             # broader check would contradict them).
             if verdict_block(data) is None:
-                raise ScoreError(f"blind response, no usable verdict: {data!r:.200}")
+                raise ModelResponseError(f"blind response, no usable verdict: {data!r:.200}")
             screen = _screen_verdict(data, candidate or {}, description,
                                      str(posting.get("job_title") or ""), snippets)
         except Exception as exc:  # noqa: BLE001 — exception may contain JD text
@@ -212,9 +212,8 @@ def screen_posting(posting: dict, *, extract=None, candidate: dict | None = None
             out["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
     # Record that this posting was never actually screened. Keeping it is still the
     # right per-item call (one flaky provider must not discard the queue), but the
-    # CALLER needs to tell "screened and clean" from "never screened" — paying the fit
-    # backend for the latter is not keeping it, it is buying an unscreened verdict.
-    # run_score reads this both to skip the paid call and to detect a dead provider.
+    # CALLER needs to tell "screened and clean" from "never screened": run_screen reads
+    # this to store the provider error for a later retry and to detect a dead provider.
     if provider_error:
         out["provider_error"] = True
         # Closed categories only; never expose provider exception text, which can echo
@@ -273,9 +272,9 @@ def _post(http, ollama_host: str, model: str, prompt: str, *, options: dict, tim
     try:
         data = json.loads(inner)
     except (json.JSONDecodeError, TypeError) as exc:
-        raise ScoreError(f"Ollama returned non-JSON response: {inner!r}") from exc
+        raise ModelResponseError(f"Ollama returned non-JSON response: {inner!r}") from exc
     if not isinstance(data, dict):
-        raise ScoreError(f"Ollama response was not a JSON object: {data!r}")
+        raise ModelResponseError(f"Ollama response was not a JSON object: {data!r}")
     return data
 
 def _degree_stated(value) -> bool:

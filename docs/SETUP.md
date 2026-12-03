@@ -51,7 +51,7 @@ configured schedule. The web's All-jobs inventory lists every fetched posting.
 
 ```bash
 cd apps/worker
-python -m ats_worker.run --screen-only --screen-backend codex \
+python -m ats_worker.run --screen-backend codex \
   --screen-model gpt-5.6-luna --screen-effort medium --screen-limit 40 --once
 ```
 
@@ -76,8 +76,8 @@ Then pick the keep/skip backend (`--jev-backend` / `JEV_BACKEND`):
   your profile). Unvalidated; `--jev-limit` (default 40 postings) is the only cap.
 
 ```bash
-python -m ats_worker.run --screen-only ... --jev --once                       # native
-python -m ats_worker.run --screen-only ... --jev --jev-backend extract --once # extract
+python -m ats_worker.run ... --jev --once                       # native
+python -m ats_worker.run ... --jev --jev-backend extract --once # extract
 ```
 
 Verdicts live in `job_jev_assessments`; MCP `list_jobs` hides a current `skip` by

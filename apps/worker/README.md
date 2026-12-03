@@ -92,13 +92,14 @@ login, and the default screen is pinned to the host by Ollama's GPU). See
 ## The screen pass
 
 Every pass fetches as usual, runs the hard-requirements screen and records the result in
-`job_screenings` (`--screen-only` is an accepted alias). It needs no résumé. Successful
+`job_screenings`. It needs no résumé. Successful
 results are cached until an explicit one-shot re-screen; provider errors can retry on a
 later pass. Codex selection defaults to Luna at medium:
 
 Before the first use against an existing database, apply the Prisma-owned schema from
-the repository root with `make db-push`; this adds the `job_screenings` table. The worker
-does not issue DDL.
+the repository root with `make db-push`; this adds the `job_screenings` table. A database
+from v1.0.0 (before #225) first takes the upgrade note at the top of `CHANGELOG.md`
+[Unreleased]. The worker does not issue DDL.
 
 ```bash
 cd apps/worker

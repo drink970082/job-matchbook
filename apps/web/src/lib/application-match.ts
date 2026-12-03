@@ -114,9 +114,9 @@ export function titleSimilarity(a: string, b: string): number {
 export function rankPostings<P extends MatchPosting & { id: number }>(app: MatchApplication, postings: P[]): Array<P & { tier: MatchTier }> {
     return postings.flatMap((p) => {
         const tier = matchTier(app, p)
-        return tier ? [{ ...p, tier, score: titleSimilarity(app.job_title, p.job_title) }] : []
-    }).sort((a, b) => a.tier - b.tier || b.score - a.score || b.id - a.id)
-        .map(({ score: _s, ...p }) => p as unknown as P & { tier: MatchTier })
+        return tier ? [{ ...p, tier, similarity: titleSimilarity(app.job_title, p.job_title) }] : []
+    }).sort((a, b) => a.tier - b.tier || b.similarity - a.similarity || b.id - a.id)
+        .map(({ similarity: _s, ...p }) => p as unknown as P & { tier: MatchTier })
 }
 
 // The application a posting is probably already recorded as: tier 1 or 2 only.

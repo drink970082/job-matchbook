@@ -1,7 +1,8 @@
 """Native OpenRouter System One JEV question and response contracts.
 
-Validates a triage question pack and the provider's reply to it, keeping JEV's Choice,
-Noul and Score values intact.
+Validates a triage question pack and the provider's reply to it, keeping JEV's Choice
+and Noul values intact. A pack question is a `choice` or a `noul`; no type yields a
+score or an order (direction N2).
 """
 
 from __future__ import annotations
@@ -29,7 +30,6 @@ class NativeJevQuestion:
     question_type: str
     instructions: str
     choice_criteria: tuple[tuple[str, str], ...] = ()
-    score_criteria: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         value: dict[str, Any] = {
@@ -39,8 +39,6 @@ class NativeJevQuestion:
         }
         if self.question_type == "choice":
             value["criteria"] = dict(self.choice_criteria)
-        elif self.question_type == "score":
-            value["criteria"] = list(self.score_criteria)
         return value
 
     def wire_value(self) -> dict[str, Any]:
@@ -50,8 +48,6 @@ class NativeJevQuestion:
         }
         if self.question_type == "choice":
             value["criteria"] = dict(self.choice_criteria)
-        elif self.question_type == "score":
-            value["criteria"] = list(self.score_criteria)
         return value
 
 
@@ -82,8 +78,6 @@ class ValidatedNativeJevAnswer:
     question_type: str
     choice: str | None = None
     noul: int | float | None = None
-    score: int | float | None = None
-    legend: tuple[tuple[str, str], ...] = ()
     probabilities: tuple[tuple[str, int | float], ...] = ()
     confidence: int | float | None = None
 
@@ -92,11 +86,8 @@ class ValidatedNativeJevAnswer:
         if self.question_type == "choice":
             assert self.choice is not None
             return self.choice
-        if self.question_type == "noul":
-            assert self.noul is not None
-            return self.noul
-        assert self.score is not None
-        return self.score
+        assert self.noul is not None
+        return self.noul
 
 
 @dataclass(frozen=True)
@@ -138,9 +129,9 @@ def jev_question_set_from_value(value: Any) -> NativeJevQuestionSet:
         if not isinstance(raw, dict):
             raise JevContractError(f"{path} must be an object")
         question_type = raw.get("type")
-        if not isinstance(question_type, str) or question_type not in {"choice", "noul", "score"}:
+        if not isinstance(question_type, str) or question_type not in {"choice", "noul"}:
             raise JevContractError(f"{path}.type is unsupported")
-        required = _COMMON_QUESTION_KEYS | ({"criteria"} if question_type in {"choice", "score"} else set())
+        required = _COMMON_QUESTION_KEYS | ({"criteria"} if question_type == "choice" else set())
         if set(raw) != required:
             raise JevContractError(f"{path} has an invalid object shape")
         question_id = _text(raw["id"], f"{path}.id")
@@ -159,14 +150,6 @@ def jev_question_set_from_value(value: Any) -> NativeJevQuestionSet:
                     raise JevContractError(f"{path}.criteria key is too long")
                 checked.append((criterion_id, _text(description, f"{path}.criteria.{criterion_id}")))
             questions.append(NativeJevQuestion(question_id, question_type, instructions, tuple(checked)))
-        elif question_type == "score":
-            criteria = raw["criteria"]
-            if not isinstance(criteria, list) or not criteria:
-                raise JevContractError(f"{path}.criteria must be a non-empty ordered array")
-            checked_values = tuple(_text(item, f"{path}.criteria[{i}]") for i, item in enumerate(criteria))
-            if len(set(checked_values)) != len(checked_values):
-                raise JevContractError(f"{path}.criteria contains duplicates")
-            questions.append(NativeJevQuestion(question_id, question_type, instructions, score_criteria=checked_values))
         else:
             questions.append(NativeJevQuestion(question_id, question_type, instructions))
     return NativeJevQuestionSet(version, tuple(questions))
@@ -221,41 +204,19 @@ def validate_jev_response(
                 ValidatedNativeJevAnswer(question.id, "noul", noul=_number(answer["noul"], f"answers.{question.id}.noul", minimum=0.0, maximum=1.0))
             )
             continue
-        if set(answer) != {"type", "choice", "probabilities", "confidence"} and question.question_type == "choice":
+        if set(answer) != {"type", "choice", "probabilities", "confidence"}:
             raise JevContractError(f"response.answers.{question.id} has an invalid Choice shape")
-        if set(answer) != {"type", "score", "legend", "probabilities", "confidence"} and question.question_type == "score":
-            raise JevContractError(f"response.answers.{question.id} has an invalid Score shape")
         confidence = _number(answer["confidence"], f"answers.{question.id}.confidence", minimum=0.0, maximum=1.0)
-        if question.question_type == "choice":
-            choice = _text(answer["choice"], f"answers.{question.id}.choice")
-            criteria = dict(question.choice_criteria)
-            if choice not in criteria:
-                raise JevContractError(f"answers.{question.id}.choice is outside the frozen criteria")
-            probabilities = _probability_distribution(
-                answer["probabilities"], set(criteria), f"answers.{question.id}.probabilities"
-            )
-            validated.append(
-                ValidatedNativeJevAnswer(
-                    question.id, "choice", choice=choice, probabilities=probabilities, confidence=confidence
-                )
-            )
-            continue
-        score = _number(answer["score"], f"answers.{question.id}.score", minimum=0.0, maximum=len(question.score_criteria) - 1)
-        expected_legend = {str(i): text for i, text in enumerate(question.score_criteria)}
-        legend = _object(answer["legend"], f"answers.{question.id}.legend")
-        if legend != expected_legend:
-            raise JevContractError(f"answers.{question.id}.legend differs from the frozen score criteria")
+        choice = _text(answer["choice"], f"answers.{question.id}.choice")
+        criteria = dict(question.choice_criteria)
+        if choice not in criteria:
+            raise JevContractError(f"answers.{question.id}.choice is outside the frozen criteria")
         probabilities = _probability_distribution(
-            answer["probabilities"], set(expected_legend), f"answers.{question.id}.probabilities"
+            answer["probabilities"], set(criteria), f"answers.{question.id}.probabilities"
         )
         validated.append(
             ValidatedNativeJevAnswer(
-                question.id,
-                "score",
-                score=score,
-                legend=tuple((key, expected_legend[key]) for key in sorted(expected_legend)),
-                probabilities=probabilities,
-                confidence=confidence,
+                question.id, "choice", choice=choice, probabilities=probabilities, confidence=confidence
             )
         )
 

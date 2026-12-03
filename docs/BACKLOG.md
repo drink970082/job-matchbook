@@ -13,9 +13,6 @@ data before selecting it.
   through `update_application_notes` (or `record_application`'s `notes`) fails
   validation. `set_candidate_profile` avoids it with plain `str`; the other text tools do not.
 
-- **Source lifecycle adapter coverage:** the bounded one-shot refresh supports
-  SmartRecruiters; other boards need verified source-specific identity and closure
-  signals before they can be refreshed safely. No broad backfill is selected.
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
   date fallbacks need per-source observation. Full-JD quality feeds the screen, JEV and
   the MCP reader alike. Large legacy backfill counts require fresh dry-runs.

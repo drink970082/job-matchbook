@@ -10,9 +10,7 @@ export interface SourceLifecycleSummary {
     last_check_outcome: 'not_checked' | 'found' | 'confirmed_closed' | 'inconclusive'
     last_check_error_category: string | null
     content_revision: number | null
-    fit_freshness: SourceFreshness
     screen_freshness: SourceFreshness
-    combined_screen_freshness: SourceFreshness
 }
 
 type PostingEvidence = {
@@ -23,7 +21,6 @@ type PostingEvidence = {
     source_last_check_outcome?: unknown
     source_last_check_error_category?: unknown
     source_content_revision?: unknown
-    score_detail?: unknown
 }
 
 type ScreenEvidence = {
@@ -42,32 +39,6 @@ function assessFreshness(assessed: boolean, captured: unknown, current: number |
     return sourceRevision === current ? 'current' : 'stale'
 }
 
-function parseScoreEvidence(raw: unknown): {
-    assessed: boolean
-    screened: boolean
-    revision: unknown
-} {
-    if (typeof raw !== 'string') return { assessed: false, screened: false, revision: null }
-    try {
-        const parsed: unknown = JSON.parse(raw)
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            return { assessed: false, screened: false, revision: null }
-        }
-        const detail = parsed as Record<string, unknown>
-        const assessment = detail.assessment
-        const assessed = !!assessment && typeof assessment === 'object' &&
-            !Array.isArray(assessment) && Object.keys(assessment).length > 0
-        return {
-            assessed,
-            screened: !!detail.screen && typeof detail.screen === 'object' &&
-                !Array.isArray(detail.screen),
-            revision: detail.source_content_revision,
-        }
-    } catch {
-        return { assessed: false, screened: false, revision: null }
-    }
-}
-
 const ERROR_CATEGORIES = new Set([
     'invalid_request', 'malformed_response', 'identity_mismatch', 'company_mismatch',
     'invalid_active', 'incomplete_content', 'timeout', 'connection_error', 'http_403',
@@ -82,7 +53,6 @@ export function sourceLifecycleSummary(
     const state = posting.source_state
     const outcome = posting.source_last_check_outcome
     const current = revision(posting.source_content_revision)
-    const fit = parseScoreEvidence(posting.score_detail)
     const screenState = screen?.state
     const screenFreshness: SourceFreshness = screenState === 'provider_error'
         ? 'provider_error'
@@ -101,8 +71,6 @@ export function sourceLifecycleSummary(
         last_check_error_category: typeof errorCategory === 'string' && ERROR_CATEGORIES.has(errorCategory)
             ? errorCategory : null,
         content_revision: current,
-        fit_freshness: assessFreshness(fit.assessed, fit.revision, current),
         screen_freshness: screenFreshness,
-        combined_screen_freshness: assessFreshness(fit.screened, fit.revision, current),
     }
 }

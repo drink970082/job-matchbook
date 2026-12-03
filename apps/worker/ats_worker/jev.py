@@ -234,8 +234,6 @@ def extract_prompt(posting: dict, pack: dict, candidate_context: str,
         lines.append(f"- {q['id']} ({q['type']}): {q['instructions']}")
         if q["type"] == "choice":
             lines += [f"    {k}: {v}" for k, v in q["criteria"].items()]
-        elif q["type"] == "score":
-            lines += [f"    {i}: {v}" for i, v in enumerate(q["criteria"])]
         else:
             lines.append("    answer a probability between 0 and 1")
     # Data first, questions last: Ollama drops overflow from the front of the prompt.
@@ -254,8 +252,6 @@ def answer_schema(pack: dict) -> dict:
     def one(q):
         if q["type"] == "choice":
             return {"type": "string", "enum": list(q["criteria"])}
-        if q["type"] == "score":
-            return {"type": "integer", "enum": list(range(len(q["criteria"])))}
         return {"type": "number"}
     return {"type": "object", "additionalProperties": False,
             "required": [q["id"] for q in pack["questions"]],
@@ -268,7 +264,6 @@ def _checked_answers(value: Any, pack: dict) -> dict:
     for q in pack["questions"]:
         v = value[q["id"]]
         ok = (isinstance(v, str) and v in q["criteria"] if q["type"] == "choice" else
-              type(v) is int and 0 <= v < len(q["criteria"]) if q["type"] == "score" else
               type(v) in (int, float) and 0 <= v <= 1)
         if not ok:
             raise JevError("invalid_response")

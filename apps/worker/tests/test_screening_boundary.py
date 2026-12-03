@@ -30,7 +30,7 @@ def test_screen_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
         prompt_reads = []
         def reject_candidate_text_read(path, mode):
             if "r" in mode and path.suffix == ".txt" and path.name != "screen.txt":
-                raise AssertionError("screen-only read non-screen text resource: " + str(path))
+                raise AssertionError("the screen read a non-screen text resource: " + str(path))
 
         real_open = builtins.open
         def guarded_open(file, *args, **kwargs):
@@ -90,17 +90,17 @@ def test_screen_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
             connection = sqlite3.connect(db)
             connection.executescript(schema)
             connection.close()
-            run.main(["--once", "--screen-only", "--screen-backend", "codex",
+            run.main(["--once", "--screen-backend", "codex",
                       "--screen-limit", "2", "--config", str(cfg), "--db", str(db)])
 
             connection = sqlite3.connect(db)
             posting = connection.execute(
-                "SELECT pipeline_status, score_detail "
+                "SELECT pipeline_status "
                 "FROM job_postings WHERE external_id='screen-isolation'").fetchone()
             screening = connection.execute(
                 "SELECT state FROM job_screenings").fetchone()
             connection.close()
-            assert posting == ("new", None), posting
+            assert posting == ("new",), posting
             assert screening == ("complete",), screening
             assert len(calls) == 1, len(calls)
             assert prompt_reads and all(Path(p).name == "screen.txt" for p in prompt_reads)

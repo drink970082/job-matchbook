@@ -3,7 +3,8 @@
 // parked as pipeline_status='expired' becomes source_state='closed' with lifecycle 'new'
 // (the only live state the expire stage still selects). Closed rows stay out of the
 // screen, JEV and "Postings for you". Data only, no DDL. Idempotent. Back up db/ first,
-// and run `make db-push` for the new source_absent_count column before the new worker.
+// and run `make db-push` for the new source_absent_count column before the new worker
+// (a database from before #225 first takes the CHANGELOG [Unreleased] upgrade note).
 //   node apps/web/prisma/migrate-expired-230.mjs file:/abs/path/applications.db
 import { PrismaClient } from '@prisma/client'
 

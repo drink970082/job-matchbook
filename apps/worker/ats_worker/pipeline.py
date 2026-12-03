@@ -35,8 +35,7 @@ from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SO
                     prefilter_postings, recheck_id)
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
-from .source_lifecycle import (assessment_input_hash,
-                               observation_error_category)
+from .source_lifecycle import observation_error_category
 
 
 # --- fetch ----------------------------------------------------------------
@@ -162,7 +161,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                     _count_failed_checks(tally["discarded_by_reason"],
                                          p["requirements"]["result"])
             # A bodyless row is permanent (upsert is ON CONFLICT DO NOTHING) and would
-            # be fit-scored blind on the PAID backend. Drop it instead: a board whose
+            # be screened and triaged blind. Drop it instead: a board whose
             # list endpoint carries no JD simply yields nothing this cycle. Dropping
             # (not storing as 'discarded') keeps the id re-fetchable, so the board
             # self-heals if a later cycle returns the body. Each drop is recorded in
@@ -642,56 +641,6 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
     return expired
 
 
-UNSCORED_REFRESH_MAX = 25
-
-
-def run_unscored_refresh(conn, *, source: str, limit: int, now: str,
-                         observation_fn) -> dict:
-    """Refresh a bounded, explicitly selected slice of unscored source evidence.
-
-    This stage only performs source GETs and conditional SQLite writes. It does not
-    change pipeline/application state and never invokes a screen or fit provider.
-    """
-    if not isinstance(source, str) or not source.strip():
-        raise ValueError("unscored refresh requires an explicit source")
-    if not 1 <= limit <= UNSCORED_REFRESH_MAX:
-        raise ValueError(f"unscored refresh limit must be between 1 and {UNSCORED_REFRESH_MAX}")
-    if observation_fn is None:
-        raise ValueError("run_unscored_refresh requires an injected observation_fn")
-
-    rows = db.get_unscored_refresh_candidates(conn, source, limit)
-    tally = {"selected": len(rows), "found": 0, "changed": 0, "closed": 0,
-             "inconclusive": 0,
-             "skipped": db.count_unknown_refresh_statuses(conn, source)}
-    for row in rows:
-        try:
-            observation = observation_fn(row["source"], row["company_slug"] or "",
-                                         row["external_id"], row["company_name"])
-        except Exception as exc:  # noqa: BLE001 — one source failure never aborts the batch
-            observation = {"state": "unknown",
-                           "error_category": observation_error_category(exc)}
-        before_hash = row["source_content_hash"] or assessment_input_hash(dict(row))
-        after_hash = None
-        if isinstance(observation, dict) and observation.get("state") == "available":
-            after_hash = assessment_input_hash(observation.get("posting") or {})
-        saved = db.save_source_observation(
-            conn, int(row["id"]), expected_source=source,
-            expected_external_id=row["external_id"], observation=observation, now=now,
-        )
-        if not saved:
-            tally["skipped"] += 1
-        elif isinstance(observation, dict) and observation.get("state") == "closed":
-            tally["closed"] += 1
-        elif isinstance(observation, dict) and observation.get("state") == "available" \
-                and after_hash is not None:
-            tally["found"] += 1
-            tally["changed"] += before_hash != after_hash
-        else:
-            tally["inconclusive"] += 1
-    print("[source-refresh] " + ", ".join(f"{key}={value}" for key, value in tally.items()))
-    return tally
-
-
 # --- screen ---------------------------------------------------------------
 
 
@@ -932,7 +881,7 @@ def run_screen(conn, *, now: str, screen_fn, extract, candidate=None, backend: s
                 persist(row, result, category, provider_attempted=provider_attempted)
 
     remaining = len(db.get_screen_candidates(conn, since))
-    print(f"[screen-only] {tally['attempted']} provider call(s), {cached} cached, "
+    print(f"[screen] {tally['attempted']} provider call(s), {cached} cached, "
           f"{tally['passed']} pass, {tally['disqualified']} disqualified, "
           f"{tally['unknown']} unknown, {tally['errors']} error(s), "
           f"{tally['uncalled']} provider call(s) deferred, {remaining} still eligible")

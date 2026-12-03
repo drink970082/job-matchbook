@@ -145,8 +145,7 @@ def test_a_pass_refuses_while_legacy_discards_await_the_migration(tmp_path, boar
     dbfile = bootstrap_db(tmp_path / "a.db")
     conn = db.connect(dbfile)
     db.upsert_postings(conn, [make_posting("old")], now="2026-06-04T08:00:00.000Z")
-    conn.execute("UPDATE job_postings SET pipeline_status='discarded', score_detail=?",
-                 (json.dumps({"screen": {}, "disqualified": True, "disqualification_reason": "x"}),))
+    conn.execute("UPDATE job_postings SET pipeline_status='discarded'")
     conn.commit()
     conn.close()
     with pytest.raises(RuntimeError, match="migrate_evaluate_once"):

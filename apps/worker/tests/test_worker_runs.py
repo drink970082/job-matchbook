@@ -12,7 +12,7 @@ from ats_worker import config as cfgmod
 from ats_worker import db, pipeline, run
 from ats_worker.jev import JevError
 from ats_worker.screening import backends
-from ats_worker.screening.errors import ScoreError, provider_failure_category
+from ats_worker.screening.errors import ModelResponseError, provider_failure_category
 from tests._helpers import NOW, bootstrap_db, make_posting
 
 CFG = ("companies:\n  - { source: greenhouse, slug: a, name: A }\n"
@@ -400,7 +400,7 @@ class _HTTPError(Exception):
     (type("ConnectionError", (OSError,), {})(), "provider_unreachable"),  # requests'
     (TimeoutError(), "timeout"),
     (FileNotFoundError(), "executable_missing"),
-    (ScoreError("x", category="quota_exhausted"), "quota_exhausted"),
+    (ModelResponseError("x", category="quota_exhausted"), "quota_exhausted"),
     (ValueError("anything"), "provider_error"),
 ])
 def test_provider_failure_category_names_the_cause(exc, category):
@@ -412,8 +412,8 @@ def test_provider_failure_category_follows_the_cause_chain():
         try:
             raise ConnectionRefusedError()
         except ConnectionRefusedError as inner:
-            raise ScoreError("wrapped") from inner
-    except ScoreError as exc:
+            raise ModelResponseError("wrapped") from inner
+    except ModelResponseError as exc:
         assert provider_failure_category(exc) == "provider_unreachable"
 
 
@@ -434,7 +434,7 @@ def test_provider_failure_category_follows_the_cause_chain():
 def test_cli_failures_are_categorized_from_stderr(stderr, category):
     def runner(cmd, **_):
         return subprocess.CompletedProcess(cmd, 1, stdout="", stderr=stderr)
-    with pytest.raises(ScoreError) as info:
+    with pytest.raises(ModelResponseError) as info:
         backends._run_cli(runner, ["codex"], "prompt", 5, "codex screen")
     assert info.value.category == category
 
@@ -478,3 +478,4 @@ def test_the_daemon_refuses_to_start_on_a_db_without_worker_runs(
         with pytest.raises(SystemExit) as info:
             run.main(argv)
         assert "make db-push" in str(info.value.code) and started == []
+        assert "5250125" in str(info.value.code)

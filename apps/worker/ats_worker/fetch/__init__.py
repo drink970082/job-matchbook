@@ -46,7 +46,7 @@ STUB_GATE_SOURCES = frozenset({"phenom", "workday", "smartrecruiters", "icims", 
 # Of those, the ones whose list stub proves the posting is live, so a stub the gate saw
 # (dropped or not) counts as observed on the board. Not smartrecruiters: its list keeps
 # postings whose detail says `active: false`, so only a posting that came back is seen
-# (else a pass would reopen a row closed by --refresh-source or run_expire). workday's
+# (else a pass would reopen a row closed by run_expire). workday's
 # stub carries no id, so it observes nothing either way.
 STUB_OBSERVES_SOURCES = frozenset({"phenom", "workday", "icims", "custom", "browser"})
 

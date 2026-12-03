@@ -147,10 +147,9 @@ result JSON, a fixed-vocabulary `error_category`, and provenance (`backend`, `mo
 ```
 
 The one exception is the fetch-time code gate: a posting the **deterministic** checks
-(location, internship) already disqualify is inserted `discarded`, with the same
-`screen` / `disqualified` / `disqualification_reason` keys in `job_postings.score_detail`
-(`pipeline._score_detail`), and never reaches a model. `score_detail` keys from the
-removed fit scorer (`assessment`, `recommended_resume`, ...) survive on legacy rows only.
+(location, internship) already disqualify is stored with a completed `job_screenings`
+row (backend `deterministic`, the same `screen` / `disqualified` /
+`disqualification_reason` keys) and the verdict `discarded`, and never reaches a model.
 
 ---
 
@@ -657,7 +656,7 @@ guards the JEV stage.
 deterministic-only results do not spend it. `--screen-unlimited` removes the count cap but
 keeps the breaker and the cache. A `complete` result is cached until an explicit one-shot
 `--rescreen-screened --once`; there is no per-row retry budget and no automatic
-input-hash invalidation. `--screen-only` is an accepted no-op alias.
+input-hash invalidation.
 
 ### 4.3 Concurrency shape
 

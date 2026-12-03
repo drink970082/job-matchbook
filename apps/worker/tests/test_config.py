@@ -260,7 +260,7 @@ def test_rejects_a_schedule_that_does_not_divide_the_day(value):
 def test_rejects_a_schedule_longer_than_a_day_instead_of_collapsing_it_to_daily(value):
     # The expensive one. `range(0, 24, 48)` is `[0]`, so `schedule_hours: 48` — "every
     # other day", legal before wall-clock slots landed — would silently become DAILY:
-    # twice the fit-scorer spend, from a config file nobody edited. There is no way to
+    # twice the provider spend, from a config file nobody edited. There is no way to
     # express a multi-day cadence on a 24-hour cron field, so say so instead of guessing.
     with pytest.raises(config.ConfigError, match="divide 24"):
         config.load_config(f"companies: []\nschedule_hours: {value}\n")

@@ -7,6 +7,16 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+**Upgrading a database from v1.0.0 (any database from before evaluate-once, #225)**
+takes this path first, with the worker stopped and `db/` backed up: in a checkout of
+commit `5250125`, `make db-push` (it drops `job_postings.score`, `attempts` and the
+`promotion_dismissed` table, so it asks `Do you want to ignore the warning(s)? (y/N)`:
+answer `y`; without a terminal it exits 1 unless run as
+`cd apps/web && npx prisma db push --accept-data-loss`), then from `apps/worker`
+`python3 -m ats_worker.migrate_evaluate_once migrate --db <db>`. Only then check out
+this release. Every schema-push step below assumes that is done: this release's push
+drops `score_detail`, which that migration reads.
+
 ### Fixed
 
 - **Mark Applied dialog (#241 review)**: a reply from an earlier opening no longer re-enables
@@ -109,9 +119,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   `get_ats_overview` (`verdict_counts`) and the Activity strip. Fetch-time
   location/internship/contract discards are stored as a requirements result
   (`job_screenings`, backend `deterministic`) on a `new` posting, and the feed applies
-  the same gate, so both paths store a miss identically. **Operator step:** with the
-  worker stopped, `make db-push`, then `python3 -m ats_worker.migrate_evaluate_once
-  migrate --db <db>`: it backs the DB up, moves the legacy `pipeline_status='discarded'`
+  the same gate, so both paths store a miss identically. **Operator step:** the
+  migration in the upgrade note at the top of [Unreleased] (`5250125`'s
+  `migrate_evaluate_once`, gone after that commit): it backs the DB up, moves the legacy `pipeline_status='discarded'`
   rows into the new shape, backfills every verdict once from today's status rules and
   drops the `jev_current_policy_sha256` setting, in one transaction that also records
   `evaluate_once_migrated_at`; it refuses triage rows without a `candidate_profile` row
@@ -130,6 +140,35 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ### Removed
 
+- **The fit scorer's residue**. Before deploying: stop the worker and any MCP client,
+  remove `--screen-only` from the worker's service file (the flag is now refused, so the
+  service would not start), back up the database, take the upgrade note at the top of
+  [Unreleased] if the database predates #225, then push the schema with
+  `cd apps/web && npx prisma db push --accept-data-loss`. The push drops two columns, and
+  without the flag it stops on the data-loss warning: `make db-push` asks `(y/N)` in a
+  terminal and exits 1 without one.
+  - Columns `job_postings.score_detail` and `pipeline_error`. MCP and the web inventory
+    name the `job_postings` columns they read, so neither column is returned while a
+    database still has it.
+  - MCP: `get_job` no longer returns `score_detail`, `score_detail_parsed` or
+    `score_detail_parse_status`; `list_jobs` and `get_job` drop `legacy_screen_evidence`
+    and `pipeline_error`; `source_lifecycle` drops `fit_freshness` and
+    `combined_screen_freshness`.
+  - Web: the job modal's "Legacy screen evidence in fit record" block, its legacy
+    disqualification banner, and its "Fit-pipeline screen" freshness line.
+  - Worker: `--refresh-unscored` with `--refresh-source` and `--refresh-limit` (the
+    SmartRecruiters source-refresh mode, the last writer of `score_detail` and the only
+    path that advanced a stored posting's content revision), and the no-op
+    `--screen-only`.
+  - `migrate_evaluate_once.py`, which read `score_detail`. A database still in the shape
+    that predates evaluate-once (#225) is refused by every pass, as before, and is
+    upgraded by the note at the top of [Unreleased].
+  - The triage pack question type `score`: a pack question is a `choice` or a `noul`.
+  - Code with no remaining caller: `db._update`, `db.save_source_observation` and
+    SmartRecruiters `fetch_one_observation` (the refresh mode's), `source_lifecycle`'s
+    `has_fit_assessment` and `has_embedded_screen`, and the web's `lib/score-detail.ts`.
+  - Names: `ScoreError` is `ModelResponseError`, `SCORE_C_*` are `SCREEN_C_*`, and the
+    link matcher's `score` is `similarity`.
 - **Offline preselection and ranking tooling**: `ats_worker/preselection/`, its tests and
   fixtures, the three `tools/preselection_*.py` entry points, and the web's assessment
   panel (`components/preselection/AssessmentPanel.tsx`, `lib/assessment-view.ts`), which no
