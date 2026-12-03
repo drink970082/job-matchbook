@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from ats_worker.feed import simplify
 from tests._helpers import FIXTURES, FakeSession
 
@@ -29,6 +31,9 @@ def test_fetch_uses_custom_url():
     assert sess.calls[0][1] == "https://example.com/feed.json"
 
 
-def test_fetch_non_list_payload_is_empty():
-    sess = FakeSession(payload={"unexpected": "shape"})
-    assert simplify.fetch(session=sess) == []
+@pytest.mark.parametrize("payload", [{"unexpected": "shape"}, [{"url": "u"}, "not a listing"]])
+def test_fetch_refuses_a_payload_that_is_not_an_array_of_listings(payload):
+    # A silent empty feed would hide the break; the raise is recorded on the pass record
+    # by run_feed as `download_failed: malformed_response`.
+    with pytest.raises(ValueError, match="JSON array of objects"):
+        simplify.fetch(session=FakeSession(payload=payload))

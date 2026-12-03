@@ -48,6 +48,17 @@ test('a failed pass is a problem that names its error category', () => {
         'Screen: not reached', 'Triage: not reached'])
 })
 
+test('a pass that failed before its first stage names why, and a failed feed download is a warning', () => {
+    const early = describePass(pass({ status: 'failed', errorCategory: 'profile_invalid', counts: {},
+        config: { schedule_hours: 6, screen: null, triage: null } }), at(1))
+    expect(early.problem).toBe('Last pass failed: profile_invalid (the stored candidate profile could not be '
+        + 'read; the worker log names the field).')
+    expect(early.lines.map((l) => l.text)).toEqual(['Screen: not reached', 'Triage: not reached'])
+    const dead = describePass(pass({ counts: { ...COUNTS, feed: { simplify: { download_failed: 'timeout' } } } }), at(1))
+    expect(dead.lines.find((l) => l.stage === 'feed')).toEqual(
+        { stage: 'feed', warn: true, text: 'Feed simplify: download failed (timeout)' })
+})
+
 test('a pass that keeps dying shows as a problem even while the next one runs', () => {
     // Every slot: the dead pass is marked abandoned as the next one starts running.
     const running = pass({ status: 'running', finishedAt: null, counts: {} })
