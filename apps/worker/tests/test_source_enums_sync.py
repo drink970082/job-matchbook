@@ -1,11 +1,10 @@
-"""Guard: board-source allowlists and the low-context threshold must not drift
+"""Guard: board-source allowlists must not drift
 across the worker (config.py / fetch), the web UI (constants.ts), and SPEC's
 hand-maintained source-coverage matrix.
 Mirrors test_schema_sync.py: text-parse the .ts/.md, import the Python modules.
 
 Scoped to the genuinely-duplicated + cheaply-comparable items (Ponytail):
-VALID_SOURCES, RECIPE_SOURCES, the low-context length threshold, and the SPEC
-matrix. The scattered pipeline_status vocabulary and the full notify/matched
+VALID_SOURCES, RECIPE_SOURCES, and the SPEC matrix. The scattered pipeline_status vocabulary and the full notify/matched
 verdict-predicate SQL are NOT guarded here — see docs/PROGRESS.md.
 """
 from __future__ import annotations
@@ -13,7 +12,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ats_worker import config, fetch, db
+from ats_worker import config, fetch
 
 CONSTANTS_TS = Path(__file__).parents[3] / "apps" / "web" / "src" / "lib" / "constants.ts"
 SPEC_MD = Path(__file__).parents[3] / "docs" / "SPEC.md"
@@ -23,12 +22,6 @@ def _ts_array(name: str) -> list[str]:
     m = re.search(rf"export const {name}\s*=\s*\[(.*?)\]", CONSTANTS_TS.read_text(), re.S)
     assert m, f"{name} not found in constants.ts"
     return re.findall(r"'([^']+)'", m.group(1))
-
-
-def _ts_int(name: str) -> int:
-    m = re.search(rf"export const {name}\s*=\s*(\d+)", CONSTANTS_TS.read_text())
-    assert m, f"{name} not found in constants.ts"
-    return int(m.group(1))
 
 
 def test_valid_sources_match_web():
@@ -107,13 +100,6 @@ def test_spec_matrix_matches_adapters():
         f"truncated parse or a duplicate platform name")
     assert {r[0] for r in rows} == set(fetch.ADAPTERS)
     assert {r[0] for r in rows if r[1].lower().startswith("yes")} == set(config.VALID_SOURCES)
-
-
-def test_low_context_threshold_matches_web():
-    # The worker names the threshold once (db.LOW_CONTEXT_MAX_DESCRIPTION_LENGTH); assert
-    # that constant equals the web's, rather than regexing a SQL literal.
-    assert db.LOW_CONTEXT_MAX_DESCRIPTION_LENGTH == _ts_int(
-        "LOW_CONTEXT_MAX_DESCRIPTION_LENGTH")
 
 
 def test_application_statuses_match_web():

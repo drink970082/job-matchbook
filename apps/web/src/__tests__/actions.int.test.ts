@@ -341,7 +341,7 @@ test('getJobPostings sorts newest posted only', async () => {
     await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'old', posted_at: '2026-01-01', created_at: '2026-06-02T00:00:00.000Z' }) })
     await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'new', posted_at: '2026-06-01', created_at: '2026-06-01T00:00:00.000Z' }) })
     expect((await getJobPostings({ stage: 'all' })).data.map((d) => d.external_id)).toEqual(['new', 'old'])
-    await expect(getJobPostings({ stage: 'all', sort: 'created' } as any)).rejects.toThrow('Unsupported job sort')
+    await expect(getJobPostings({ stage: 'all', sort: 'created' } as any)).rejects.toThrow('Unsupported job filter: sort')
 })
 
 test('the (source, external_id) unique constraint is enforced', async () => {

@@ -105,7 +105,7 @@ test('mark applied is limited to the view that offered it', async () => {
 
 test('the filter rejects retired stages and keys', async () => {
     await expect(getJobPostings({ bucket: 'matched' } as any)).rejects.toThrow('Unsupported job filter: bucket')
-    await expect(getJobPostings({ sort: 'score' } as any)).rejects.toThrow('Unsupported job sort')
+    await expect(getJobPostings({ sort: 'score' } as any)).rejects.toThrow('Unsupported job filter: sort')
     for (const stage of ['matched', 'jev_skip', 'unassessed', 'screen_rejected', 'rule_rejected']) {
         await expect(getJobPostings({ stage } as any)).rejects.toThrow('Unsupported job stage')
     }

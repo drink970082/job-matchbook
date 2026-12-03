@@ -114,14 +114,6 @@ def test_assess_transport_failure_on_second_call_reports_first_charge():
     assert err.value.cost == Decimal("0.0001")
 
 
-def test_policy_sha_moves_with_every_input():
-    base = _inputs()
-    shas = {base.policy_sha(MODEL), base.policy_sha("other-model"),
-            jev.JevInputs("other", C_PACK, YOE_PACK, base.yoe_context).policy_sha(MODEL),
-            jev.JevInputs(base.profile_text, C_PACK, YOE_PACK, "other").policy_sha(MODEL)}
-    assert len(shas) == 4
-
-
 def test_load_inputs_requires_both_questions(tmp_path):
     (tmp_path / "profile-binding.json").write_text("{}")
     (tmp_path / "question-pack.json").write_text(json.dumps(C_PACK))
@@ -445,7 +437,7 @@ def test_run_jev_does_not_retry_an_error_that_aged_out_and_falls_back_to_created
 def _write_jev_dir(path, profile='{"profile": {"note": "café "}, "domains": {}}  '):
     path.mkdir()
     # Odd bytes on purpose (non-ASCII, trailing spaces, no newline; pack indentation):
-    # the policy hash covers the profile's exact text, so the seed must keep it verbatim.
+    # triage sends the profile's exact text, so the seed must keep it verbatim.
     (path / "profile-binding.json").write_text(profile, encoding="utf-8")
     (path / "question-pack.json").write_text(json.dumps(C_PACK, indent=4), encoding="utf-8")
     (path / "yoe-pack.json").write_text(json.dumps(YOE_PACK), encoding="utf-8")
@@ -480,18 +472,18 @@ def test_triage_reads_the_structured_profile_with_the_default_packs(tmp_path):
                                   "Total years of experience: 2.")
 
 
-def test_jev_dir_seeds_the_profile_and_keeps_the_policy_hash_of_the_files(tmp_path, capsys):
+def test_jev_dir_seeds_the_profile_and_keeps_the_inputs_of_the_files(tmp_path, capsys):
     jev_dir = _write_jev_dir(tmp_path / "jev")
     conn = db.connect(bootstrap_db(tmp_path / "p.db"))
     cfg = cfgmod.load_config(f"jev_dir: {jev_dir}\n")
     prof = run._profile_for_pass(conn, cfg, now=NOW)
     assert "seeded the candidate profile" in capsys.readouterr().out
-    assert run._triage_inputs(prof).policy_sha(MODEL) == jev.load_inputs(jev_dir).policy_sha(MODEL)
+    assert run._triage_inputs(prof) == jev.load_inputs(jev_dir)
     assert prof.custom_triage_context["profile_text"] == (jev_dir / "profile-binding.json").read_text(encoding="utf-8")
     assert prof.custom_packs is not None                  # not the committed defaults
-    # Read back with no jev_dir at all: still the same policy.
+    # Read back with no jev_dir at all: still the same inputs.
     again = run._profile_for_pass(conn, cfgmod.Config(), now=NOW)
-    assert run._triage_inputs(again).policy_sha(MODEL) == jev.load_inputs(jev_dir).policy_sha(MODEL)
+    assert run._triage_inputs(again) == jev.load_inputs(jev_dir)
 
 
 def test_stored_profile_wins_over_an_edited_jev_dir_and_is_reported(tmp_path, capsys):
@@ -526,11 +518,11 @@ def test_seeded_profile_survives_a_missing_jev_dir_and_packs_may_carry_a_bom(tmp
     conn = db.connect(bootstrap_db(tmp_path / "p.db"))
     cfg = cfgmod.load_config(f"jev_dir: {jev_dir}\n")
     first = run._triage_inputs(run._profile_for_pass(conn, cfg, now=NOW))
-    assert first.policy_sha(MODEL) == jev.load_inputs(jev_dir).policy_sha(MODEL)
+    assert first == jev.load_inputs(jev_dir)
     for f in jev_dir.iterdir():
         f.unlink()
     again = run._triage_inputs(run._profile_for_pass(conn, cfg, now=NOW))
-    assert again.policy_sha(MODEL) == first.policy_sha(MODEL)
+    assert again == first
 
 
 # --- JEV_BACKEND=extract ---------------------------------------------------
