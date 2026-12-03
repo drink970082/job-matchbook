@@ -271,7 +271,7 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     const status = { lastPass, lastFailure, new24h: 3, new7d: 40, assessed24h: 12, failures24h: 1, spend7dUsd: 0.0042,
         agedOut7d: 2, agedOutTotal: 9, funnel: { latest_pass: funnelWindow, last_7_days: { ...funnelWindow, passes: 4, passes_without_intake: 1 } } }
     const initial = { items: [
-        { key: 'c9', at: '2026-11-19T00:00:00Z', actor: 'web', text: 'Updated the JEV profile' },
+        { key: 'c9', at: '2026-11-19T00:00:00Z', actor: 'web', text: 'Updated the candidate profile' },
         { key: 'a5', at: '2026-11-18', actor: 'mcp', text: 'Applied to Acme - Engineer' },
     ], hasMore: true, nextOffset: 2, capped: false }
     const loadMore = jest.fn().mockResolvedValue({ items: [{ key: 'h1', at: '2026-11-01', actor: 'web', text: 'Acme - Engineer -> Interviewing' }],

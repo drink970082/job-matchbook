@@ -24,8 +24,7 @@ export function makeJobPosting(over: Record<string, unknown> = {}) {
         job_title: 'Engineer',
         location: 'Remote',
         job_url: 'https://example.com/jobs/1',
-        // A realistic-length JD, above LOW_CONTEXT_MAX_DESCRIPTION_LENGTH so the table does
-        // not label it "Short JD". Override with a short string to build a thin posting.
+        // A realistic-length JD. Override with a short string to build a thin posting.
         description:
             'We are hiring a software engineer to design, build, and operate backend ' +
             'services. You will own features end to end, collaborate across teams, write ' +

@@ -88,8 +88,7 @@
   every direct status UPDATE.* The **table** of legal transitions is worth having — as
   documentation plus one test — but rewriting every mutator call site to funnel through
   a transition function is a large diff against a problem with no observed instance (no
-  illegal transition has occurred). `db._update`'s `_UPDATABLE_COLUMNS` allowlist
-  already demonstrates the taste at a tenth the cost.
+  illegal transition has occurred).
   (b) *Per-row `claimed_by` / `claim_expires_at` lease columns.* APScheduler cannot
   overlap itself (`max_instances=1`), so the only real race is a hand-run pass inside a
   scheduled one on a single host — and `run.pass_lock` (a non-blocking, stale-safe
@@ -106,7 +105,7 @@
   gates are the ones no later model can correct.
   (d) *End-to-end version hashes plus a re-run planner* deciding what to re-assess from
   input deltas. Inputs change a handful of times a year; a stored version/hash plus an
-  explicit one-shot re-run (`--rescreen-screened`, JEV's `policy_sha`) covers it.
+  explicit one-shot re-run (`--rescreen-screened`) covers it.
 - **Screen shape changes — rejected · do not re-derive.**
   A review proposed four reshapes of the screen's output. These particular *shapes* are
   not the fix for the problems they named.
@@ -133,8 +132,8 @@
   One bit changes an outcome — *currently authorized but needs future sponsorship* —
   and the actual bug is the silent off-vocabulary fallthrough, a validation fix.
 - **Cross-service drift — guarding the rest was declined (orchestration)**. `test_source_enums_sync.py`
-  guards the cheaply-comparable duplicated items (source enums + the low-context
-  length literal). **Still unguarded (deliberate scope call — fragile, low value):**
+  guards the cheaply-comparable duplicated items (the source enums and SPEC's
+  source-coverage matrix). **Still unguarded (deliberate scope call — fragile, low value):**
   the `pipeline_status` string literals (scattered across worker + web) — documented,
   not guarded, hand-duplicated with "must match" comments only.
 - **`requirements-dev.txt` duplicates base pins** — accepted (no include mechanism
