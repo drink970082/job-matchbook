@@ -256,6 +256,12 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Changed
 
+- **Runtime-settings design (A12, #313)**: the note for #252 drops triage's `off` value (a
+  posting that passed the requirements stage waits in progress until triage runs), keeps
+  the requirements stage's `none` out of the web's settings (a flag value for tests and
+  development), makes one provider setting serve both stages with setup incomplete
+  without it, and names the maximum posting age as the one age setting, with no
+  evaluation window. #252 and #253 are amended to match.
 - **Status documents (A07, #308)**: `DEVELOPMENT.md` defers the read order to `AGENTS.md`,
   deletes a design note in the PR that lands its last slice (the "move its Status to
   shipped" step is gone), lets a session merge its own PR under §7 instead of "Do not

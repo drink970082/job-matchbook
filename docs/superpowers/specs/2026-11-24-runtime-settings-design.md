@@ -1,7 +1,7 @@
 # Runtime settings store (#252): design note
 
-Status: forks decided by the operator on 2026-11-25; nothing built. One question stays open
-("Open" at the end).
+Status: forks decided by the operator on 2026-11-25, and by the audit's DEC-2 (a) and DEC-8
+(items 6-9 below); nothing built. One question stays open ("Open" at the end).
 Parent: epic #251 (write-only keys; precedence DB > flag > default, which replaces the
 epic's DB > env > default).
 Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
@@ -31,6 +31,14 @@ Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
 4. The DB is the only source of these settings: no `config.yaml` layer and no seed. Every
    setting is set in the web (onboarding and Settings), and only there.
 5. An invalid combination fails that pass loudly; the daemon stays up.
+6. Triage has no `off` value (DEC-2 (a)). A posting that passed the requirements stage
+   waits in progress until triage runs; it is neither kept nor hidden.
+7. The requirements stage's backend `none` is not offered in the web's settings (DEC-8). It
+   remains a flag value for tests and development. A profile with no hard requirement
+   still makes no model call: a stage with nothing to check is not an optional stage.
+8. One provider setting serves both stages, and setup is not complete without it (DEC-8).
+9. One age setting: the maximum posting age, part of the candidate profile's scope (N13).
+   There is no evaluation window beside it, and no setting here adds one.
 
 ## Forks
 
@@ -77,8 +85,8 @@ Recommended: split the flags.
 A systemd unit that passes a flag (the example passes `--screen-limit 40`) then keeps its
 value until the web sets one.
 
-`--jev` is a `store_true`, which cannot say "off". Triage becomes one setting:
-`off | openrouter-native | extract`; `--jev` means "on with the configured backend".
+Triage is not a switch (Decided 6): `--jev` goes, and triage runs on every pass. The
+setting is its backend, `openrouter-native | extract`.
 
 ### 4. No `config.yaml` layer, no seed
 
@@ -111,10 +119,10 @@ base URL query string. This is what #253 reads to show what the last pass used.
 
 | Setting | Fallback today | Default |
 |---|---|---|
-| screen backend, model, effort | `SCREEN_BACKEND`, `SCREEN_MODEL` / `OLLAMA_MODEL`, `SCREEN_EFFORT` | `ollama`, per provider |
-| screen base URL | `SCREEN_API_BASE_URL`, `OLLAMA_HOST` | per provider |
+| provider (both stages): backend, model, effort | `SCREEN_BACKEND`, `SCREEN_MODEL` / `OLLAMA_MODEL`, `SCREEN_EFFORT` | `ollama`, per provider |
+| provider base URL | `SCREEN_API_BASE_URL`, `OLLAMA_HOST` | per provider |
 | screen call cap, workers | `SCREEN_LIMIT` / `--screen-limit`, `SCREEN_WORKERS` | 40, 1 |
-| triage backend | `--jev`, `JEV_BACKEND` | off |
+| triage backend (no `off`) | `JEV_BACKEND` | `openrouter-native` |
 | triage limit, spend cap | `--jev-limit`, `--jev-max-usd` | 300 (40 `extract`), 0.10 |
 | Simplify feed on/off, categories | `config.yaml` | off |
 | browser sources | `config.yaml` | off |
