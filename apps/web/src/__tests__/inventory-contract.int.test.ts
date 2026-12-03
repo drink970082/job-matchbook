@@ -244,3 +244,26 @@ test('mark applied rejects paging and unsupported filters before changing a row'
     expect((await prisma.job_postings.findUnique({ where: { id: posting.id } }))?.pipeline_status).toBe('new')
     expect(await prisma.applications.count()).toBe(0)
 })
+
+test('a column dropped from the schema but still in the database is never returned', async () => {
+    // A database keeps score_detail and pipeline_error until its operator pushes the schema.
+    await prisma.$executeRawUnsafe('ALTER TABLE job_postings ADD COLUMN score_detail TEXT')
+    await prisma.$executeRawUnsafe('ALTER TABLE job_postings ADD COLUMN pipeline_error TEXT')
+    try {
+        const posting = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'leak' }) })
+        await prisma.$executeRawUnsafe(
+            'UPDATE job_postings SET score_detail = ?, pipeline_error = ? WHERE id = ?',
+            'SCORE_SENTINEL', 'fetch failed: https://board.test/x?token=SENTINEL', posting.id,
+        )
+
+        const { data } = await getJobPostings({ stage: 'all' })
+
+        expect(data).toHaveLength(1)
+        expect(data[0]).not.toHaveProperty('score_detail')
+        expect(data[0]).not.toHaveProperty('pipeline_error')
+        expect(JSON.stringify(data)).not.toContain('SENTINEL')
+    } finally {
+        await prisma.$executeRawUnsafe('ALTER TABLE job_postings DROP COLUMN score_detail')
+        await prisma.$executeRawUnsafe('ALTER TABLE job_postings DROP COLUMN pipeline_error')
+    }
+})

@@ -561,6 +561,48 @@ def test_source_lifecycle_invalid_screen_revisions_are_unknown_in_list_and_detai
     assert detail["source_lifecycle"]["screen_freshness"] == "unknown"
 
 
+def test_a_screen_captured_at_an_older_revision_reads_stale(db_path):
+    with sqlite3.connect(db_path) as conn:
+        job_id = _job(conn, description="A sufficiently complete job description.")
+        conn.execute("UPDATE job_postings SET source_state='available',"
+                     "source_content_revision=2 WHERE id=?", (job_id,))
+        _insert_screen(conn, job_id, state="complete", result_json='{"screen":{}}',
+                       updated_at="2026-10-22T10:20:30Z")
+        conn.execute("UPDATE job_screenings SET source_content_revision=1 "
+                     "WHERE job_posting_id=?", (job_id,))
+
+    repo = ReadOnlyATSRepository(db_path)
+    listing = next(item for item in repo.list_jobs()["items"] if item["id"] == job_id)
+    assert listing["source_lifecycle"]["screen_freshness"] == "stale"
+    assert repo.get_job(job_id)["source_lifecycle"]["screen_freshness"] == "stale"
+
+
+def test_columns_dropped_from_the_schema_are_never_returned(db_path):
+    """A database keeps score_detail and pipeline_error until its operator pushes the
+    schema. No read returns a job_postings column the code does not name."""
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("ALTER TABLE job_postings ADD COLUMN score_detail TEXT")
+        conn.execute("ALTER TABLE job_postings ADD COLUMN pipeline_error TEXT")
+        job_id = _job(conn)
+        conn.execute(
+            "UPDATE job_postings SET score_detail=?,pipeline_error=? WHERE id=?",
+            ("SCORE_SENTINEL", "fetch failed: https://board.test/x?token=SENTINEL", job_id),
+        )
+
+    repo = ReadOnlyATSRepository(db_path)
+    reads = {
+        "get_job": repo.get_job(job_id),
+        "list_jobs": repo.list_jobs(status="all"),
+        "list_ats_records": repo.list_ats_records("job_postings"),
+        "get_ats_record": repo.get_ats_record("job_postings", str(job_id)),
+    }
+    leaks = [(name, leaked) for name, result in reads.items()
+             for leaked in ("SENTINEL", "score_detail", "pipeline_error")
+             if leaked in json.dumps(result)]
+    assert leaks == [], leaks
+    assert reads["list_ats_records"]["items"][0]["id"] == job_id
+
+
 @pytest.mark.parametrize("invalid_revision", [True, False])
 def test_source_lifecycle_rejects_boolean_screen_revisions(invalid_revision):
     from ats_worker.mcp.read_repository import _source_lifecycle_summary
