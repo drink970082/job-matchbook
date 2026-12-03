@@ -59,6 +59,7 @@ def test_load_env_on_a_directory_returns_empty_not_crash(tmp_path):
 def _stub_pass_record(monkeypatch):
     """For tests that run run_once over a FakeConn: the worker_runs writes are no-ops."""
     monkeypatch.setattr(run.db, "start_pass", lambda conn, **_: 1)
+    monkeypatch.setattr(run.db, "update_pass_config", lambda *_a, **_k: None)
     monkeypatch.setattr(run.db, "update_pass_counts", lambda *_a, **_k: None)
     monkeypatch.setattr(run.db, "finish_pass", lambda *_a, **_k: None)
     monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: False)

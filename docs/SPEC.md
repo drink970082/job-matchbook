@@ -459,17 +459,22 @@ worker modules are pure and dependency-injected; real services are wired only in
   directory, a file this user simply cannot read) still fail loud. The worker reads no
   résumé or profile file.
   **Pass record:** every pass writes one `worker_runs` row
-  (§8). `db.start_pass` inserts it `running` with the mode flags and the effective
-  runtime config (`_pass_config`: screen backend/model/effort/limit/workers,
-  triage backend/limit/USD cap, enabled feeds, browser sources on/off, and the candidate
-  profile's `max_age_days` (the profile is read, or seeded, before the row is written),
-  and `schedule_hours`; an allowlist, so no env value or secret is ever recorded). Because the caller holds
-  `pass_lock`, any row still `running` at that point belongs to a killed pass and is
+  (§8). `db.start_pass` inserts it `running` with the mode flags as the pass's first
+  write, before anything that can raise, so a pass that fails early still leaves its
+  row. The effective runtime config (`_pass_config`: screen backend/model/effort/limit/workers,
+  triage backend/limit/USD cap, enabled feeds, browser sources on/off, the candidate
+  profile's `max_age_days`, and `schedule_hours`; an allowlist, so no env value or
+  secret is ever recorded) is recorded in full by `db.update_pass_config` once the
+  profile is read; until then `screen`, `triage` and `max_age_days` are null. Because the caller holds
+  `pass_lock` for the whole pass, the insert included, any row still `running` at that point belongs to a killed pass and is
   marked `failed` / `abandoned` (`finished_at` stays null). Each stage's tally is
   written as it finishes (`counts_json` keys `fetch`, `feed` per feed name, `expire`,
   `verdict` (`aged_out`), `screen`, `triage`), so a dead pass keeps the stages it
   finished. A pass that raises rolls back the failing stage's uncommitted writes and is
-  marked `failed` / `crashed` with `finished_at`, then re-raises (if that write itself
+  marked `failed` with `finished_at` and a closed category (`db.PASS_FAILURE_CATEGORIES`):
+  `profile_invalid` for a stored candidate profile that does not parse
+  (`profile.ProfileError`), `needs_migration` for a DB that needs the evaluate-once
+  upgrade below, `crashed` for anything else; then it re-raises (if that write itself
   fails, the row stays `running` for the next pass to abandon); the end of the pass
   sets `ok` and `finished_at`. Stage failures that the
   pass survives (a dead screen backend, a skipped triage) are counted, not a `failed`
@@ -485,14 +490,16 @@ worker modules are pure and dependency-injected; real services are wired only in
   `dropped_age` (feed date), `no_url`, `unresolved_by_reason` (resolver and list/detail
   failures), `duplicate` (same board id twice), `already_stored`, `not_on_board`,
   `resolved` (postings fetched from the board), which splits into `dropped_age_board` +
-  `inserted`, plus `discarded` (requirements-gate discards among them); expire `checked`, `closed`, `inconclusive`;
+  `inserted`, plus `discarded` (requirements-gate discards among them); a feed whose
+  download raised records only `download_failed` (the `observation_error_category`
+  of the raise) and ingests nothing; expire `checked`, `closed`, `inconclusive`;
   screen the `run_screen` tally plus `disqualified_by_reason` and `errors_by_category`;
   triage the `run_jev` tally plus `errors_by_category` and the resolved `model`, or
   `{"skipped": no_api_key | no_profile | invalid_packs | <provider category>}` (`no_profile`:
   no profile row, or one with no target role and no custom triage context). Watchlist fetch counts
   are per listing per pass, including listings already stored. The daemon refuses to
   start (non-zero exit naming `make db-push`) on a DB with no `worker_runs` table, and
-  a pass raises (before it reads or seeds the profile) while
+  a pass fails as `needs_migration` (before it reads or seeds the profile) while
   `db.needs_evaluate_once_migration` holds: a legacy `pipeline_status='discarded'` row, or
   a pending posting with a complete disqualifying screen or a complete triage row. The
   one-time migration that settled them is gone with the column it read. A DB still in
@@ -502,8 +509,8 @@ worker modules are pure and dependency-injected; real services are wired only in
   `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>`; only then this
   checkout's schema push, which drops `score_detail`. The daemon's `worker_runs`
   refusal, which a v1.0.0 DB meets first at startup, names the same path; a `--once`
-  pass on such a DB fails earlier, in `needs_evaluate_once_migration`, on a table or
-  column the DB does not have yet (`job_screenings`, `verdict`).
+  pass on such a DB fails earlier, inserting its pass record into a table the DB does
+  not have yet (`worker_runs`), so it leaves no record.
 - **`config.py` — load/validate `config.yaml`.** Validates `source ∈ VALID_SOURCES`
   (the watchlist-capable boards: {greenhouse, lever, ashby, workday, pinpoint,
   smartrecruiters, workable, icims, phenom, custom, browser} — feed-only sources oracle/jobvite
@@ -744,7 +751,8 @@ worker modules are pure and dependency-injected; real services are wired only in
 - **`feed/` — discovery-feed package.** Ingests a broad listing stream and resolves
   it back to boards (a feed is a *transport*, not a `source`). Pure parts:
   - `simplify` — `fetch` the SimplifyJobs `listings.json` (a public GitHub data
-    file) over injected HTTP; returns raw listing dicts (no JD text).
+    file) over injected HTTP; returns raw listing dicts (no JD text), and raises on a
+    body that is not a JSON array of objects.
   - `prefilter` — cheap metadata gate: keep `active` listings whose `category` is in
     the configured keep-list and whose `sponsorship` is not an explicit "no".
   - `resolve` — `resolve_url` maps an apply URL → `(source, slug, external_id)` for
@@ -1370,7 +1378,7 @@ worker modules are pure and dependency-injected; real services are wired only in
   embedded-greenhouse I/O resolves and the per-group fetches each fan out) while every
   DB read/write stays on the main thread — SQLite connections aren't safe across
   threads. `run.py` hands each worker thread its own `requests.Session` (keep-alive)
-  and a shorter timeout. A fetched posting is **validated** (`_valid_posting`:
+  and a shorter timeout. A fetched posting, per-board or detail, is **validated** (`_valid_posting`:
   non-empty `external_id` + `job_title` + `description`) before it counts — an empty JD
   means a scrape silently lost the body, the main way an HTML/JS scraper breaks without
   raising. Any failed id is recorded in `feed_unresolved`, and the reason **names which
@@ -2011,7 +2019,7 @@ model worker_runs {              // one row per worker pass (§7.1 run.py); work
   started_at     String
   finished_at    String?          // null while running and on an abandoned (killed) pass
   status         String           // running | ok | failed
-  error_category String?          // abandoned | crashed
+  error_category String?          // abandoned | crashed | profile_invalid | needs_migration
   fetch_only     Boolean @default(false)
   jev_enabled    Boolean @default(false)
   config_json    String           // effective runtime config; never secrets
@@ -2167,6 +2175,11 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   `workday` resolves to the job's `externalPath` and is ingested per-job through the
   CXS detail endpoint (`fetch_one`, like the other detail sources — §7.1 dual-mode),
   so no board-list keep-filter is involved.
+- **A failed download costs the feed, not the pass.** A feed download that raises (a
+  timeout, an HTTP error, a body that is not a JSON array of objects) ingests nothing
+  this pass and records `download_failed` with its category in the pass record's feed
+  tally; the boards, expiry, screen and triage run as usual, and the next pass
+  downloads the feed again.
 - **Pre-filter then resolve then keep-only-surfaced.** Listings are gated on
   `active` + `category` keep-list + non-explicit-`sponsorship` *before* any fetch,
   then by the operator's own `title_filter` / `title_exclude` / `max_age_days`
@@ -2200,7 +2213,9 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   posting is stamped with its resolved `company_slug`. A **raising** board list-fetch
   is distinguished from a genuinely-empty board: the raise records every id that group's
   feed listings surfaced into `feed_unresolved` (`reason="list_fetch_failed"`) instead of
-  silently dropping them — mirrors the detail-source failure recording below.
+  silently dropping them — mirrors the detail-source failure recording below. A
+  surfaced posting the board returned that fails `_valid_posting` (the watchlist's
+  validator) is not stored and is recorded as `reason="empty_description"`.
 - **Unresolvable listings are recorded, not dropped.** A URL the resolver can't map
   to a supported board+slug (an *unparseable* workday URL, embedded greenhouse,
   unsupported host) is upserted into `feed_unresolved` (`host` + `reason`), keyed on
@@ -2453,9 +2468,11 @@ guarantee:
   The human sees both under Screen rejected (kept `disqualification_reason`); there is no
   override path.
 
-**Pass record** (`worker_runs`, §7.1 run.py): every pass leaves exactly one row. A pass
-whose screen backend fails on every call still finishes `ok`, with the failures counted
-by closed category; a pass that raises is marked `failed` / `crashed` at once; a killed
+**Pass record** (`worker_runs`, §7.1 run.py): every pass leaves exactly one row, inserted
+before anything that can raise. A pass
+whose screen backend fails on every call, or whose feed download fails, still finishes `ok`, with the failures counted
+by closed category; a pass that raises is marked `failed` at once with its category
+(`profile_invalid`, `needs_migration`, else `crashed`); a killed
 pass stays `running` and the next pass marks it `failed` / `abandoned`. The recorded config never contains a secret. The Activity strip
 reads the pass record, not posting timestamps: a `failed` row newer than the last `ok`
 one (named by its `error_category`, even while a newer pass runs), a `running` row older
@@ -2488,6 +2505,7 @@ automated coverage — those rely on code review or the human in the loop, not a
 | The screen stage stores result/provenance separately, preserves the posting's lifecycle fields, caches completed rows, retries provider errors oldest-first under the provider-call cap, and re-checks eligibility before commit | `test_screen_pipeline.py` (`test_screen_results_cache_and_leave_the_posting_row_unchanged`, `test_provider_cap_counts_failures_and_errors_retry_oldest_first`, `test_screen_result_is_not_saved_if_lifecycle_changes_during_provider_call`, `test_provider_exception_text_is_not_persisted`) |
 | A pass is fetch then screen; the retired `--screen-only` and `--refresh-unscored` flags are refused; invalid mode combinations are rejected; Codex defaults to Luna/medium when no overrides are set | `test_run.py` (`test_run_once_defaults_codex_to_luna_medium`, `test_retired_mode_flags_are_gone`, `test_invalid_screen_combinations_fail_before_config_or_db`, `test_rescreen_screened_is_gone`), `test_backends_screen.py` |
 | Pass record: one `worker_runs` row per pass; a failing screen backend still records `ok` with errors by category; a raising pass is marked `failed`/`crashed`; a killed one stays `running` and the next marks it `failed`/`abandoned`; no secret in the recorded config; stage tallies | `test_worker_runs.py` |
+| An unattended pass survives its inputs: the row is inserted under the pass lock before anything that can raise, so a malformed profile or a DB that needs its upgrade fails as `profile_invalid` / `needs_migration` and still abandons a killed pass's row; a failed feed download is recorded and the pass finishes `ok`; a bodyless feed posting is rejected like a board one | `test_worker_runs.py` (`test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons`, `test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration`, `test_the_pass_record_is_written_under_the_pass_lock`, `test_a_failed_feed_download_is_recorded_and_the_pass_goes_on`, `test_a_bodyless_feed_posting_is_rejected_like_a_board_one`), `test_feed_simplify.py` (`test_fetch_refuses_a_payload_that_is_not_an_array_of_listings`), `pass-record.test.ts` |
 | Intake funnel: every stage's input is the previous stage's output, in web and MCP for the shared case; a recorded pass leaves nothing unaccounted; a board that fails mid-fetch leaves no partial tally | `test_intake_funnel.py`, `test_worker_runs.py` (`test_run_fetch_counts_every_drop_by_cause`, `test_a_board_that_fails_after_gating_stubs_leaves_no_partial_tally`), `intake-funnel.int.test.ts` |
 | Activity strip from the pass record: a `failed` row since the last `ok` one names its category, also behind a newer `running` row; an overlong `running` row and a missed pass are problems | `pass-record.test.ts`, `activity.int.test.ts`, `Views.test.tsx` |
 | Dedup `(source, external_id)` on ingest | `test_db.py`, `test_pipeline.py` |

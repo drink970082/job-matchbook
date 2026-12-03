@@ -19,6 +19,15 @@ drops `score_detail`, which that migration reads.
 
 ### Fixed
 
+- **An unattended pass survives its inputs (#323)**: a feed download that fails (a
+  timeout, an HTTP error, a body that is not a JSON array of objects) no longer fails the
+  whole pass: the feed ingests nothing, its tally records `download_failed` with a
+  category, the Activity strip shows it as a warning, and the rest of the pass runs. The
+  feed's per-board path now validates postings with the board path's validator, so a
+  bodyless posting is recorded as `empty_description` instead of stored. The pass record
+  is inserted before anything that can raise, so a malformed candidate profile or a
+  database that needs its upgrade leaves a `failed` row named `profile_invalid` or
+  `needs_migration` (any other raise is still `crashed`).
 - **Mark Applied dialog (#241 review)**: a reply from an earlier opening no longer re-enables
   the next job's buttons while that job's own call is in flight.
 - **A feed no longer overwrites a watchlist unresolved row (#229)**: when the watchlist and a
