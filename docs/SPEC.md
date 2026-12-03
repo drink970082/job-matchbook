@@ -125,11 +125,8 @@ Two pains, addressed by the two services:
 - **Privacy first.** Resume, secrets, target-company list, and the database are all
   gitignored; the repo ships only `*.example` templates so a clean clone runs
   without exposing personal data.
-- **Cheap optional assistance; eliminate, don't recommend.** The worker supports
-  multiple screen providers; no GPU is required for discovery or subscription-backed
-  screening. Luna/medium is currently selected for the standalone screen. Personal-fit
-  ordering and delivery
-  are not prerequisites for reading source evidence. See PRINCIPLES 4 and ROADMAP.
+- **Cheap judgment on every stored posting; eliminate, don't recommend.** Both stages
+  run on the cheapest adequate provider. See PRINCIPLES 4 and ROADMAP.
 
 ---
 
@@ -150,15 +147,15 @@ Two pains, addressed by the two services:
 
 - **No auto-apply / auto-submit.** A human always performs the application.
 - **No multi-tenant SaaS, no user accounts, no public hosting.** Single-user, self-hosted.
-- **No scraping of LinkedIn / Indeed.** Only company-owned boards — official ATS
-  APIs where they exist, plus operator-curated `custom`/`browser` recipes against a
-  company's own careers pages (aggregator anti-scraping + ToS risk avoided). The
-  optional discovery feed reads a **public
-  GitHub data file** (SimplifyJobs `listings.json`) — not a scraped UI — and still
-  fetches every JD from the official board the listing's URL resolves to; aggregator
-  *product* UIs (jobright.ai, simplify.jobs) remain out of scope.
-- **No mandatory model or notification service for local tracking/discovery.** Optional
-  assistance and ChatGPT/MCP workflows depend on the selected services.
+- **No source is fetched through a login, CAPTCHA solving, proxies or IP rotation, or
+  rate-limit evasion.** No aggregator product UI is scraped. LinkedIn is an unselected
+  exploration candidate (direction X4), not built.
+- **The worker sends no recommendation and no notification.**
+- **No posting gets a score, a suitability tier or a model-produced order.** A stage
+  stores a verdict and its reasons; the kept postings are listed by stored facts
+  (direction N1-N3).
+- **Tracking generates no résumé or cover letter, sends no reminder and has no kanban
+  board** (direction N10).
 - **No required provider or GPU for the core tracker/discovery path.** Optional
   model stages require a supported configured backend; current adapters and defaults
   are specified in §7.1.
