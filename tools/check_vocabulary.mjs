@@ -98,11 +98,12 @@ function checkedText(path) {
         }
         return skipping ? '' : l
     }).join('\n')
-    if (!matched) throw new Error(`SKIP_SECTION: no heading in ${path} matches ${heading}`)
+    if (!matched) throw Object.assign(new Error(`STALE SKIP: no heading in ${path} matches ${heading}`), { code: 'SKIP' })
     return out
 }
 
-const words = retiredWords()
+let words
+try { words = retiredWords() } catch (e) { console.error(`GLOSSARY: ${e.message}`); process.exit(1) }
 const patterns = words.map((w) => [w, new RegExp(`\\b${w.split(/\s+/).map(escape).join('\\s+')}\\b`, 'gi')])
 const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean)
 const pending = new Map() // "word\0path" -> issue
@@ -117,7 +118,7 @@ for (const path of tracked) {
         text = checkedText(path)
     } catch (e) {
         if (e.code === 'EISDIR') continue // a tracked symlink to a directory
-        errors.push(`UNREADABLE: ${path}: ${e.message}`)
+        errors.push(e.code === 'SKIP' ? e.message : `UNREADABLE: ${path}: ${e.message}`)
         continue
     }
     if (text.includes('\0')) continue // binary
