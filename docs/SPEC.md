@@ -1,6 +1,6 @@
 # Job Matchbook — System Specification
 
-> **Authoritative source of truth for this repository.** This document describes
+> **What the code does today.** This document describes
 > the system *as it actually exists* and is written to be verified against the
 > code. When code and this spec disagree, that is a bug in one of them — fix it,
 > don't let them drift. New work should update this file in the same change.
@@ -22,24 +22,16 @@
 
 ## Product direction and implementation boundary
 
-[The approved direction](superpowers/specs/2026-11-20-elimination-filter-positioning.md) positions Job Matchbook as an **elimination filter,
-not a recommender**, for new graduates and international students: every open job the
-candidate can actually get, the rest removed with a stated reason; AI clients and the
-human analyze and apply downstream. **Hard-requirements screening is supported optional
-assistance; the fit scorer is removed.** The opt-in JEV keep/skip
-filter (`--jev`, §7.1) runs after the screen and narrows a reported approximately
-200-posting daily load; MCP `list_jobs` hides its current `skip` verdicts by default.
-Ordering the kept postings is not a product goal. Epic #152 makes MCP the main channel: the
-key-scoped loopback write API (`/api/v1`, §7.2), the MCP write tools over it, the MCP workflow prompts (#159)
-and a web dashboard read-only except Applications, Settings (#158), the Discovered
-Jobs "Not interested" override (#207) and Sources add/remove (#208) are shipped. #94
-still needs actual unattended evidence.
+[The approved direction](superpowers/specs/2026-11-20-elimination-filter-positioning.md)
+makes Job Matchbook an **elimination filter, not a recommender**: it cuts the user's own
+sources down to the open postings they can get and have not ruled out, shows every cut, and
+never scores or ranks. The direction's "Not doing" list is a test, and it outranks this
+document.
 
-[ARCHITECTURE](ARCHITECTURE.md) separates target ownership from existing implementation;
-[ROADMAP](ROADMAP.md) lists feature readiness and outstanding slices;
-[EVALUATION](EVALUATION.md) scopes model checks. This specification's detailed pipeline,
-UI, default-model and schema descriptions remain the shipped reference. A target feature
-is not implemented merely because it appears in those planning documents.
+This specification describes the code as it is. Where the code is behind the direction,
+[ROADMAP](ROADMAP.md) "Feature readiness" names the gap and orders the work; a gap is not
+intended behavior because it is specified here. [ARCHITECTURE](ARCHITECTURE.md) states who
+owns what. [GLOSSARY](GLOSSARY.md) defines the words.
 
 ## Table of contents
 
@@ -63,8 +55,7 @@ is not implemented merely because it appears in those planning documents.
 
 ## How to read this spec: contract vs. snapshot
 
-This document is the authoritative source of truth, but not every statement is
-authoritative in the same way. Clauses fall into two classes that resolve
+Not every statement here is authoritative in the same way. Clauses fall into two classes that resolve
 disagreements with the code differently:
 
 - **Contract — spec wins.** Normative clauses the code must satisfy: **Goals and
