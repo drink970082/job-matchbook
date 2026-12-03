@@ -166,6 +166,19 @@ function jevReasons(raw: unknown): string[] {
     }
 }
 
+// The job_postings columns the inventory returns. Named, never `p.*`: a database keeps a
+// column the schema has dropped until its operator pushes the schema, and an unnamed column
+// would reach the client.
+const POSTING_COLUMNS = [
+    'id', 'source', 'external_id', 'company_slug', 'company_name', 'job_title', 'location',
+    'job_url', 'description', 'pipeline_status', 'verdict', 'verdict_at', 'application_id',
+    'created_at', 'updated_at', 'posted_at', 'source_state', 'source_last_seen_at',
+    'source_absent_count', 'source_last_check_attempted_at', 'source_last_checked_at',
+    'source_last_check_outcome', 'source_last_check_error_category', 'source_content_hash',
+    'source_content_revision', 'source_content_changed_at',
+] as const satisfies readonly (keyof Prisma.job_postingsGetPayload<{}>)[]
+const POSTING_COLUMNS_SQL = POSTING_COLUMNS.map((column) => `p.${column}`).join(', ')
+
 const FROM_SQL = `FROM job_postings p
     LEFT JOIN job_screenings s ON s.job_posting_id=p.id
     LEFT JOIN job_jev_assessments j ON j.job_posting_id=p.id
@@ -230,7 +243,7 @@ export async function getJobPostings(params: JobPostingsFilter = {}) {
     const orderSql = Prisma.raw('p.posted_at DESC, p.id DESC')
     const [rows, countRows] = await Promise.all([
         prisma.$queryRaw<RawInventoryPosting[]>(Prisma.sql`
-            SELECT p.*,
+            SELECT ${Prisma.raw(POSTING_COLUMNS_SQL)},
                    s.id AS screening_id,
                    s.state AS screening_state,
                    s.result_json AS screening_result_json,

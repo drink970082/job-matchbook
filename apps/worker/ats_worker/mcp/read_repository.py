@@ -65,6 +65,19 @@ ENTITY_KEYS: dict[str, tuple[str, str, str]] = {
     "app_settings": ("app_settings", "key", "str"),
 }
 
+# The job_postings columns a read returns. Named, never `SELECT *`: a database keeps a
+# column the schema has dropped until its operator pushes the schema, and an unnamed column
+# would be returned as stored.
+JOB_POSTING_COLUMNS = (
+    "id", "source", "external_id", "company_slug", "company_name", "job_title", "location",
+    "job_url", "description", "pipeline_status", "verdict", "verdict_at", "application_id",
+    "created_at", "updated_at", "posted_at", "source_state", "source_last_seen_at",
+    "source_absent_count", "source_last_check_attempted_at", "source_last_checked_at",
+    "source_last_check_outcome", "source_last_check_error_category", "source_content_hash",
+    "source_content_revision", "source_content_changed_at",
+)
+_JOB_POSTING_SELECT = ",".join(f'"{column}"' for column in JOB_POSTING_COLUMNS)
+
 LIST_OMIT_FIELDS = {
     "applications": frozenset({"notes"}),
     "job_postings": frozenset({"description"}),
@@ -1253,7 +1266,8 @@ class ReadOnlyATSRepository:
     def get_job(self, job_id: int) -> dict[str, Any]:
         job_id = _positive_id(job_id, "job_id")
         with self._connection() as conn:
-            row = conn.execute("SELECT * FROM job_postings WHERE id=?", (job_id,)).fetchone()
+            row = conn.execute(f"SELECT {_JOB_POSTING_SELECT} FROM job_postings WHERE id=?",
+                               (job_id,)).fetchone()
             if row is None:
                 raise RecordNotFound("job was not found")
             result = _safe_full_record("job_postings", dict(row))
@@ -1425,9 +1439,10 @@ class ReadOnlyATSRepository:
             where = f" WHERE \"{key_field}\" {comparator} ?"
             params.append(decoded.key)
         params.append(limit + 1)
+        columns = _JOB_POSTING_SELECT if table == "job_postings" else "*"
         with self._connection() as conn:
             rows = [dict(row) for row in conn.execute(
-                f'SELECT * FROM "{table}"{where} ORDER BY "{key_field}" {direction} LIMIT ?',
+                f'SELECT {columns} FROM "{table}"{where} ORDER BY "{key_field}" {direction} LIMIT ?',
                 params,
             ).fetchall()]
         return _page([_list_record(entity, row) for row in rows], limit, scope,

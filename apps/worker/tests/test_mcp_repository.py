@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from ats_worker.mcp.read_repository import (
+    JOB_POSTING_COLUMNS,
     DatabaseUnavailable,
     QueryInputError,
     ReadOnlyATSRepository,
@@ -601,6 +602,12 @@ def test_columns_dropped_from_the_schema_are_never_returned(db_path):
              if leaked in json.dumps(result)]
     assert leaks == [], leaks
     assert reads["list_ats_records"]["items"][0]["id"] == job_id
+
+
+def test_the_named_job_posting_columns_are_the_schema_columns(db_path):
+    with sqlite3.connect(db_path) as conn:
+        schema = [row[1] for row in conn.execute("PRAGMA table_info(job_postings)")]
+    assert sorted(JOB_POSTING_COLUMNS) == sorted(schema)
 
 
 @pytest.mark.parametrize("invalid_revision", [True, False])
