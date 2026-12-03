@@ -273,6 +273,14 @@ this release's push drops `score_detail`, which step 4 reads.
   development), makes one provider setting serve both stages with setup incomplete
   without it, and names the maximum posting age as the one age setting, with no
   evaluation window. #252 and #253 are amended to match.
+- **ARCHITECTURE and PRINCIPLES follow the direction (#309, A10)**: ARCHITECTURE's
+  ownership table gives elimination to the two stages and nothing to the AI client, no
+  sentence calls a stage optional, and its current-implementation lines match the code
+  (`list_jobs` also hides `discarded` and closed postings by default; closure covers five
+  board types by absence and four by recheck). PRINCIPLES 4 takes the direction's
+  wording; principles 1, 3, 8, 11, 13 and the decision procedure drop "the alert", "every
+  filter fails open", the selected screen model, iCIMS and ByteDance as deferred, the
+  LinkedIn line, two containers and one `docker compose up`, and state the retry rule.
 - **Status documents (A07, #308)**: `DEVELOPMENT.md` defers the read order to `AGENTS.md`,
   deletes a design note in the PR that lands its last slice (the "move its Status to
   shipped" step is gone), lets a session merge its own PR under §7 instead of "Do not

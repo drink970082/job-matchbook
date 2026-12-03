@@ -55,7 +55,7 @@ on the branch `docs/audit-session-b`.
 
 | Phase | Epic | Tickets, in order | Depends on | Size |
 |---|---|---|---|---|
-| 0. Clear the ground | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A10, then A08, A09 (ARCHITECTURE, PRINCIPLES, SPEC and the stage contracts repaired) | None | ~2.5 d |
+| 0. Clear the ground | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A08, then A09 (SPEC and the stage contracts repaired) | None | ~2 d |
 | 1. Install | [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251) | #252 -> #253, #254 with A13 (no `config.yaml` seed paths), #255 -> A14 (delete `onboard-me`) | None | ~6 d |
 | 2. Downstream contract | [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256) | Hosted tunnel check -> #257. #258 follows phase 3's state model and returns four states with a reason, the remaining set by default, and no applied posting | #258: A17 | ~5.5 d |
 | 3. One state model | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A15 (rename `screen` to `requirements` and finish `jev` to `triage`) -> A16 (triage on every pass, one age setting, no evaluation window) -> A17 (one state, derived in one place, with the data migration) -> #258, A18 (the web lists every state, shows the reason on a cut and rescues it), A19 (the funnel), A20 (exact-URL application links) | A15: #257; A16: #253 | ~9 d |
@@ -63,7 +63,7 @@ on the branch `docs/audit-session-b`.
 | 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A25 (the Daily Brief as an example workflow, [#94](https://github.com/drink970082/job-matchbook/issues/94) re-scoped); A26 (README, SETUP, SECURITY and the worker README describe v2 as built); tag | Phases 1-4 | ~2 d |
 
 Phase 0 adds no behavior: it is the document repairs that every later
-session reads or trips over. Known build work is roughly 28 working days. #203 is the one
+session reads or trips over. Known build work is roughly 26 working days. #203 is the one
 unsized item.
 
 **Research and discussion (no build until decided):**
