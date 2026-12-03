@@ -2046,10 +2046,7 @@ A row whose invariant changes is rewritten in the commit that changes it.
   config (`config.yaml`), the database (`db/`), and local
   `job_search_profile_*_with_evidence/` source archives are gitignored. The repo ships
   only `*.example` templates; real resume files are untracked, so no extra git
-  steps are needed for *new* work (see `CONTRIBUTING.md`). **Closed:** `resume.txt`
-  and the real `config.yaml` were committed 2026-06-05 and untracked 2026-06-08;
-  the blobs were purged from all history with `git filter-repo` and force-pushed
-  (see CHANGELOG).
+  steps are needed for *new* work (see `CONTRIBUTING.md`).
 - **Reliability / error recovery:** one bad posting or flaky external never aborts a
   batch — the failure is recorded and processing continues. A *systemic* screen-provider
   outage circuit-breaks the pass, leaving rows retryable, rather than convicting every
@@ -2106,15 +2103,22 @@ A row whose invariant changes is rewritten in the commit that changes it.
     worker fetching a curated board list with `browser` sources gated off by
     default; the feed/custom paths re-validate every redirect hop before it is
     requested (`util.get_redirect_safe`, §7.1).
-  - **JD prompt-injection can skew a screen verdict, not leak a secret** — no screen
-    backend gives the model a tool that reads files, runs commands or fetches (§7.1;
-    `claude-code` keeps only the `StructuredOutput` tool Claude Code adds for
-    `--json-schema`, and its flags are read from the CLI's documentation and not checked
-    by a live call), so a hostile JD can't read or exfiltrate anything; it could still talk the model into a wrong extraction, and code decides
-    pass/fail from it.
+  - **JD prompt-injection can skew a screen verdict.** A hostile JD can talk the model
+    into a wrong extraction, and code decides pass/fail from it. Whether it can reach
+    anything else depends on the backend. `ollama` and `api` send a request that declares
+    no tool. `codex` runs with `--disable shell_tool`, `web_search="disabled"` and
+    `--sandbox read-only`, the command line the operator's deployment runs. `claude-code`
+    passes `--tools ""`, `--strict-mcp-config` and `--disallowedTools "mcp__*"`, which by
+    the CLI's documentation leave only the `StructuredOutput` tool it adds for
+    `--json-schema`; no live call has run with them, so that this backend can read no
+    file is not verified. Tests pin both command lines (`test_backends_screen.py`).
   - **The optional ATS MCP deliberately sends selected business data to the connected
-    model through Secure MCP Tunnel.** Its local process is stdio-only and exposes no
-    write tool, but it has no per-record or per-user authorization layer. Tunnel and
+    model through Secure MCP Tunnel.** Its local process is stdio-only. Without
+    `ATS_API_KEY` it registers read tools only; with it, nine write tools that change
+    applications, overrides, the candidate profile and the watchlist through the web's
+    loopback `/api/v1` (§7.1 `mcp/`). It has no per-record or per-user authorization
+    layer: whoever can connect reads everything the tools return and, with a write key
+    configured, can make every write. Tunnel and
     ChatGPT workspace permissions govern who can connect; a shared workspace or plugin
     should therefore be limited to people trusted with the ATS data. Job descriptions,
     application notes, and recipe fields remain untrusted model input. Header values and
