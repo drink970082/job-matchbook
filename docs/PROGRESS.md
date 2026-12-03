@@ -8,6 +8,7 @@ behavior. Completed work belongs in CHANGELOG, not this queue.
 
 ## In flight
 
+- **A07 status documents** `[DOCS · S]` (#308): branch `docs/a07-status-documents`.
 - **One candidate profile; evaluate each posting once** `[WORKER+WEB+MCP · L]` (epic
   #223). [Spec](superpowers/specs/2026-11-20-candidate-profile-design.md). #224 (#270)
   and #225 (#276) and #226 (#281) are merged and deployed; #227 (the confirmation
