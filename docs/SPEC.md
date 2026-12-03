@@ -496,10 +496,13 @@ worker modules are pure and dependency-injected; real services are wired only in
   `db.needs_evaluate_once_migration` holds: a legacy `pipeline_status='discarded'` row, or
   a pending posting with a complete disqualifying screen or a complete triage row. The
   one-time migration that settled them is gone with the column it read. A DB still in
-  that shape is upgraded with the worker stopped: in a checkout of commit `5250125`,
+  that shape is upgraded with the worker stopped, by the upgrade note at the top of
+  CHANGELOG [Unreleased]: in a checkout of commit `5250125`,
   `make db-push` (that schema adds `verdict` and keeps `score_detail`; on a v1.0.0 DB it
   is a data-loss push that asks `(y/N)`: answer `y`), then
-  `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>`; only then this
+  `python3 -m ats_worker.migrate_evaluate_once migrate --db <db>` (the note adds that
+  checkout's profile migration around the push for a DB with the legacy profile tables,
+  and its #205/#230/#243 data steps); only then this
   checkout's schema push, which drops `score_detail`. The daemon's `worker_runs`
   refusal, which a v1.0.0 DB meets first at startup, names the same path; a `--once`
   pass on such a DB fails earlier, in `needs_evaluate_once_migration`, on a table or
@@ -919,20 +922,11 @@ worker modules are pure and dependency-injected; real services are wired only in
   `master's`, `phd`) is the screen's own `DEGREE_RANK`; the web derives both fields with
   the same rule, and both sides run `tests/fixtures/candidate-profile-cases.json`. A
   malformed or off-vocabulary stored row raises (`profile.ProfileError`) and fails the
-  pass. **Seeding:** `profile.seed_values` builds the one-time row from config.yaml (fresh
-  install, `actor` `config`) or, in the operator migration
-  (`python3 -m ats_worker.migrate_profile`), from the legacy `candidate_preferences` /
-  `jev_profile` rows read out of the pre-push backup plus the config scope keys (and
-  `jev_dir` when no `jev_profile` row exists; `actor` `migration`, `confirmed_at` set).
-  Nothing a stored verdict depends on moves: the legacy degree becomes one education row
+  pass. **Seeding:** `profile.seed_values` builds the one-time row from config.yaml and
+  the `jev_dir` files (`actor` `config`). The configured degree becomes one education row
   at the same `_degree_rank` (none when it was blank); the triage context is rendered
-  from the fields only when that reproduces the stored bytes, else carried verbatim; packs
-  equal to the defaults are dropped, others carried. The migration refuses (writes
-  nothing) unless the new row screens the same and keeps the JEV policy hash, replaces
-  only an untouched config seed, and reports "already migrated" on a rerun; it also
-  refuses a `--legacy-db` without either legacy table, and needs `--config`. `backup` opens
-  the source read-only and deletes a copy lacking `job_postings` or both legacy tables (a
-  mistyped path or an already-pushed DB). The worker stays stopped from backup to migrate.
+  from the fields only when that reproduces the `jev_dir` bytes, else carried verbatim;
+  packs equal to the defaults are dropped, others carried.
 
   **JEV keep/skip filter** (`jev.py`, `pipeline.run_jev`, opt-in `--jev`). User-facing
   this is **triage**, the keep/skip stage; JEV is its one provider. After the
@@ -957,8 +951,7 @@ worker modules are pure and dependency-injected; real services are wired only in
   charge (missing/negative/non-finite cost, BYOK, or any transport failure other than a
   connect timeout) stops the
   pass; a dead backend trips the shared breaker. A request over 32,768 bytes is never
-  sent, is stored as `request_too_large`, and is never retried (it ages out). No
-  policy hash is stored or compared. Without
+  sent, is stored as `request_too_large`, and is never retried (it ages out). Without
   `OPENROUTER_API_KEY` or model metadata the stage is skipped with a log line; fetch and
   screen have already run. The four inputs (`profile_text`, both packs, `yoe_context`)
   come from the candidate profile (`triage_texts()` above); `--jev` needs no other
@@ -1653,9 +1646,8 @@ worker modules are pure and dependency-injected; real services are wired only in
   - *Discovered jobs:* `getJobPostings` defaults to `stage: 'for_you'` (§9 "Postings
     for you"), a direct list/count that always excludes terminal `removed` rows and orders
     by `posted_at desc, id desc`. Metadata search is the default; opt-in `all_text` includes
-    descriptions with literal `%`, `_` and `!` matching. Screen outcome filters use the
-    standalone screening row and shared five-value contract. Inventory search and outcome
-    predicates stay in bound SQL and do not materialize ID lists. Standalone
+    descriptions with literal `%`, `_` and `!` matching. The search predicate stays in
+    bound SQL and does not materialize ID lists. Standalone
     screening result JSON is projected into the bounded summary rather than returned;
     full JD text is not rendered in the table and remains available to the detail modal
     through the stored description, without a provider call. Postings are
@@ -1713,7 +1705,7 @@ worker modules are pure and dependency-injected; real services are wired only in
     `audit_log` rows (minus application `add`/`status`, which the first two sources
     already show) merged newest first into one plain-English line each ("Applied to
     Acme - Engineer", "Acme - Engineer -> Interviewing", "Added board Stripe", "Hid Acme -
-    Data Engineer", "Updated hard requirements", "Edited / Deleted the application Acme -
+    Data Engineer", "Updated the candidate profile", "Edited / Deleted the application Acme -
     Engineer"), each with its `actor`; offset paging
     over the merge (ties by source, then id desc; the client pages by the returned
     `nextOffset`), capped at 500 rows deep with a note that older activity is not shown.
@@ -1729,8 +1721,7 @@ worker modules are pure and dependency-injected; real services are wired only in
   user-editable category vocabulary, which is stored per-install in `app_settings` and
   managed in the UI, no longer a fixed enum),
   `VALID_SOURCES` (11 watchlist-capable boards, mirrors the worker; feed-only sources
-  are not listed), `LOW_CONTEXT_MAX_DESCRIPTION_LENGTH`
-  (200; below this trimmed-`description` length the table labels a row "Short JD"), `getStatusColor`. **Edit here
+  are not listed), `getStatusColor`. **Edit here
   to extend statuses/sources (categories are edited in-app, not here).**
 - **`app/` routes** — one route per tab: `/applications` (`/` redirects there), `/jobs`,
   `/sources`, `/activity`, `/settings`; each page loads only its own data and renders
@@ -2060,10 +2051,8 @@ not change other adapters.
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
   `Accepted`; terminals `Rejected`, `Withdrew`. The worker's MCP list
   (`read_repository.APPLICATION_STATUS_ORDER`) is pinned to it by
-  `test_source_enums_sync.py`. `prisma/migrate-statuses-205.mjs` is the one-off data
-  migration from the 14 older names (Online Assessment / Phone Screen → Screening; the
-  interview rounds and Final Round → Interviewing; Ghosted → Rejected), dropping history
-  rows that repeat the previous status.
+  `test_source_enums_sync.py`. CSV import maps the 14 older names through
+  `LEGACY_STATUS_MAP` (`legacy-statuses.json`).
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
   in `app_settings` (key `categories`) and is edited in-app (the **Application categories**
   section of `/settings`). `DEFAULT_CATEGORIES` in `constants.ts` (Software
@@ -2132,7 +2121,7 @@ to other adapters.
   sort is newest posted. The web never lists filtered-out postings; MCP keeps the full
   picture.
 
-- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265; MCP `list_jobs` `closed`), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, the MCP's too, pinned for both sides by `worker/tests/fixtures/effective-status-cases.json`. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome filters and summaries use only `job_screenings`: no row is `not_screened`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. Every outcome is advisory. The display-only triage summary of the requirements result is `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, with the same typed evidence rules in Web and MCP (`worker/tests/fixtures/job_triage_contract.json`); unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and screen freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time, matching the MCP summary contract. Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown in Web and MCP. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
+- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265; MCP `list_jobs` `closed`), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, the MCP's too, pinned for both sides by `worker/tests/fixtures/effective-status-cases.json`. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome summaries use only `job_screenings`: no row is `not_screened`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. Every outcome is advisory. The display-only triage summary of the requirements result is `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, with the same typed evidence rules in Web and MCP (`worker/tests/fixtures/job_triage_contract.json`); unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and screen freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time, matching the MCP summary contract. Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown in Web and MCP. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
 
 Triage evidence with duplicate object members at its root, screen map, or check object is ambiguous and maps to `needs_review`.
 
@@ -2143,8 +2132,6 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   unambiguous 404/410 from the board's own per-job endpoint — never on a timeout, bot
   wall, or 5xx), and by absence from 3 consecutive successful board lists. A closed posting is not screened, not JEV-assessed, not
   rechecked, and not in "Postings for you"; a later list observation reopens it.
-  `prisma/migrate-expired-230.mjs` is the one-off data step that turns stored
-  `expired` rows into `new` + `closed`.
 
 - **Stage gating is strict:** `run_screen` processes eligible `new` rows without
   changing their lifecycle; `run_expire` only live `new`/`scored`/`notified`
@@ -2321,8 +2308,7 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   clamped to now so a same-day change sorts after it; now when `date_applied` does not
   start `YYYY-MM-DD`); a non-`Applied` creation status
   adds a second row on the same timestamp. The row is dated from `date_applied` at
-  creation (and by `prisma/backfill-applied-history-243.mjs`, the one-off idempotent
-  backfill for older applications); a later `date_applied` edit does not move it.
+  creation; a later `date_applied` edit does not move it.
 - **Status changes append history.** `updateApplicationStatus` rejects values not
   in `STATUSES`, rejects a no-op (same as the current status), and in one transaction
   inserts a `status_history` row and recomputes the status. Timestamp: a date at
@@ -2525,7 +2511,7 @@ automated coverage — those rely on code review or the human in the loop, not a
 | `markJobApplied` atomic create + back-link + match | `actions.test.ts`, `actions.int.test.ts` (real-Prisma tx) |
 | Link tiers; a similar title is never tier 1-2; suggestions write nothing; web and `/api/v1` link alike; refusals; Mark Applied offers the match; MCP calls the web matcher | `application-match.test.ts`, `link.int.test.ts`, `LinkPostingsDialog.test.tsx`, `Views.test.tsx`, `test_mcp_write.py` |
 | `updateApplicationStatus` validates `STATUSES`, appends history | `actions.test.ts`, `actions.int.test.ts` |
-| Status = latest history row (timestamp, ties by id) on write and `deleteHistoryItem`; creation writes the initial `Applied` row; the #243 backfill | `actions.int.test.ts`, `history-backfill.int.test.ts` |
+| Status = latest history row (timestamp, ties by id) on write and `deleteHistoryItem`; creation writes the initial `Applied` row | `actions.int.test.ts` |
 | `deleteApplication` resets linked `applied` postings to `new`; every application write leaves one audit row (web and `/api/v1`) | `application-audit.int.test.ts` |
 | KPI aggregation buckets | `actions.test.ts`, `actions.int.test.ts` |
 | Chart-data aggregation (`getStatusFlow`/`getTimelineData`/`getCategoryData`): Sankey chain read from history only, dedup/collapse + multi-hop, T-split day counts, category counts incl. ties/`null`->Others | `charts.int.test.ts` |
@@ -2565,7 +2551,7 @@ automated coverage — those rely on code review or the human in the loop, not a
 | SSRF guard (`is_safe_public_url` / `get_redirect_safe` re-validates every redirect hop) + util helpers | `test_util.py` |
 | Config load/validate (sources, slugs, recipes, candidate block) | `test_config.py` |
 | onboard-board `add_watched.py` adds through `/api/v1/watchlist` (dry run, platform verify, add; no key or no web fails with the reason, no DB write) | `test_add_watched.py` |
-| Cross-service sync guard (source enums + low-context threshold + SPEC's source-coverage matrix) | `test_source_enums_sync.py` |
+| Cross-service sync guard (source enums + SPEC's source-coverage matrix) | `test_source_enums_sync.py` |
 | Quota telemetry is one HTTP GET per pass against the ACTIVE backend's usage endpoint (codex `/backend-api/codex/usage`, Claude Code `/api/oauth/usage`), **retried up to `_ATTEMPTS` (4) on a retryable failure — 403/429/5xx and transport errors — while a 401/404 is a verdict and is not retried**; `capture_usage` never raises and keeps the last-good snapshot on a failed fetch | `test_usage.py` (`test_which_statuses_are_worth_retrying`, `test_a_retryable_failure_is_retried_and_the_recovery_is_kept`, `test_a_verdict_status_is_not_retried`, `test_the_attempt_bound_and_the_sleep_schedule_are_the_module_defaults`, `test_fetch_codex_usage_normalizes_the_window`, `test_codex_usage_sends_a_non_default_user_agent`, `test_fetch_claude_usage_prefers_the_limits_array_and_keeps_the_model_scope`, `test_claude_usage_falls_back_to_the_flat_buckets`, `test_capture_usage_keeps_the_last_good_snapshot_when_the_fetch_fails`, `test_capture_usage_never_raises`), `test_run.py`  |
 | A failed quota capture is announced **with its cause**, not swallowed — every route to a `False` return names what happened (status+reason, exception type, or which precondition failed — including a 200 whose body is not an object, and on the claude path as well as codex), including `http.client.HTTPException`, which subclasses neither `OSError` nor `ValueError`; plus the `[quota] WARNING` on the `False` return, and an offset-aware `as_of` in every written snapshot so a stale reading is legible without an mtime check | `test_usage.py` (`test_get_json_names_the_http_status_when_the_provider_raises`, `test_get_json_names_the_exception_when_the_connection_fails`, `test_a_truncated_body_is_caught_and_named`, `test_a_200_with_no_usable_window_says_so_instead_of_going_quiet`, `test_a_200_that_is_not_the_expected_shape_says_so`, `test_a_200_whose_body_is_not_an_object_says_so`, `test_an_unanticipated_failure_cannot_colour_the_pass_and_still_says_why`, `test_capture_usage_stamps_as_of_so_a_stale_reading_is_legible`), `test_run.py`  |
 | Missing Codex credentials or usage HTTP 401 set a re-login notice with a ready-to-paste `login_command` (prefixed with a non-default `CODEX_HOME`); transient failures retain prior telemetry and successful capture clears the notice; `codex` and `claude-code` screen passes capture usage, `api`/`ollama` do not | `test_codex_login_notice.py`, `test_run.py::test_run_once_defaults_codex_to_luna_medium`, `test_run.py::test_run_once_captures_quota_only_for_subscription_backends`, `LoginNotice.test.tsx`, `e2e/login-notice.spec.ts` |
@@ -2595,7 +2581,7 @@ automated coverage — those rely on code review or the human in the loop, not a
 | Standalone screen assessment times are sampled after each provider result on the DB thread and passed from `run.py` | `tests/test_screen_pipeline.py::test_screen_saves_sample_clock_after_each_result_on_the_db_thread`, `tests/test_run.py::test_run_once_defaults_codex_to_luna_medium` |
 | Worker SQL fixture ↔ `schema.prisma`, including `job_screenings`, in sync | `test_schema_sync.py` + `tools/check_schema_drift.mjs` (CI) |
 | JEV: skip only on weak preference or a YOE skip key (`three_plus` / `above_candidate`); caps, no re-queue, unknown charge stops the pass; MCP default hides `new` skips and discards | `test_jev.py`, `test_mcp_repository.py::test_hidden_count_composes_with_filters_and_the_cursor_is_bound_to_the_status` |
-| Candidate profile (#224): one row drives the fetch scope, the screen and triage; config.yaml seeds it once, then set keys are ignored and logged; a fresh install is configured by the row alone; highest degree and total years derive from the background rows identically on web and worker (one fixture); a malformed row fails the pass; the migration keeps the screen decision and the JEV policy hash, touches no stored verdict, is idempotent and never overwrites an edited row; the form, the route and MCP share one validation | `test_profile.py`, `test_migrate_profile.py`, `test_run.py` (`test_run_once_seeds_the_profile_once_then_reads_the_db`, `test_fresh_install_without_config_is_configured_by_the_row_alone`, `test_run_once_rejects_an_off_vocabulary_stored_value`), `test_jev.py` (`test_triage_reads_the_structured_profile_with_the_default_packs`, `test_jev_dir_seeds_the_profile_and_keeps_the_policy_hash_of_the_files`), `test_mcp_repository.py::test_get_candidate_profile_*`, `test_mcp_write.py::test_set_candidate_profile_*`, `web/src/lib/__tests__/candidate-profile.test.ts`, `web/src/__tests__/api-v1.int.test.ts`, `web/src/components/__tests__/SettingsPanel.test.tsx` |
+| Candidate profile (#224): one row drives the fetch scope, the screen and triage; config.yaml seeds it once, then set keys are ignored and logged; a fresh install is configured by the row alone; highest degree and total years derive from the background rows identically on web and worker (one fixture); a malformed row fails the pass; the form, the route and MCP share one validation | `test_profile.py`, `test_run.py` (`test_run_once_seeds_the_profile_once_then_reads_the_db`, `test_fresh_install_without_config_is_configured_by_the_row_alone`, `test_run_once_rejects_an_off_vocabulary_stored_value`), `test_jev.py` (`test_triage_reads_the_structured_profile_with_the_default_packs`, `test_jev_dir_seeds_the_profile_and_keeps_the_inputs_of_the_files`), `test_mcp_repository.py::test_get_candidate_profile_*`, `test_mcp_write.py::test_set_candidate_profile_*`, `web/src/lib/__tests__/candidate-profile.test.ts`, `web/src/__tests__/api-v1.int.test.ts`, `web/src/components/__tests__/SettingsPanel.test.tsx` |
 | No private file (`.env` / résumé / db / `config.yaml`) tracked by git | `tools/check_privacy.mjs` (+ `--self-test`; CI) |
 
 ---

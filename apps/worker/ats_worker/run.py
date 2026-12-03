@@ -347,9 +347,12 @@ GATE_SKIPPED = "profile not confirmed"
 # left with the score_detail column it reads, so it runs from the last checkout that has
 # both, and this checkout's push (which drops the column) comes after it.
 _EVALUATE_ONCE_UPGRADE = (
-    "with the worker stopped, in a checkout of commit 5250125 run `make db-push` (it asks "
+    "with the worker stopped, take the upgrade note at the top of CHANGELOG.md "
+    "[Unreleased]: in a checkout of commit 5250125 run `make db-push` (it asks "
     "to accept dropping v1.0.0's retired columns and table: answer y), then "
-    "`python3 -m ats_worker.migrate_evaluate_once migrate --db <db>` from apps/worker; "
+    "`python3 -m ats_worker.migrate_evaluate_once migrate --db <db>` from apps/worker "
+    "(a DB with a candidate_preferences or jev_profile table runs that checkout's "
+    "profile migration around the push, as the note says); "
     "only then push this checkout's schema (it drops job_postings.score_detail, which "
     "that migration reads; if it was already pushed, restore the backup first)")
 _LEGACY_DISCARDS = (

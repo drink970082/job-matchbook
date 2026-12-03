@@ -16,10 +16,7 @@ LATER = "2026-06-04T09:00:00.000Z"
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
-# Realistic JD length (>= 200 chars) so a match/match seeded row clears
-# the description-length low-context gate (mirrors the web
-# LOW_CONTEXT_MAX_DESCRIPTION_LENGTH). A short default would make every notify
-# test row non-notifiable — the thin-JD case the gate deliberately holds back.
+# A realistic-length JD for seeded rows.
 LONG_DESC = "Build backend services in Python and Go across data pipelines. " * 4
 
 

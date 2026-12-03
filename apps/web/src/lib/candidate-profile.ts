@@ -107,7 +107,7 @@ function triageContext(v: unknown, storedProfileText?: string): TriageContext | 
     }
     const yoe = text(c.yoe_context ?? '', 'yoe_context', MAX_YOE_CONTEXT)
     if (!yoe) throw new Error('yoe_context must not be empty')
-    // profile_text verbatim: the JEV policy hash covers these bytes.
+    // profile_text verbatim: triage sends these exact bytes.
     return { profile_text: c.profile_text, yoe_context: yoe }
 }
 
