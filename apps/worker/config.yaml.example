@@ -6,11 +6,11 @@
 # URL. Most sources take a single token; workday/phenom pack multiple parts, and
 # custom/browser are recipe-driven (see below).
 
-# NOTE: the watchlist now lives in the DB (table `watched_companies`), shown read-only
-# in the web app's Sources tab. This `companies:` list is a ONE-TIME SEED: it's
-# imported into the DB on the first run when the watchlist is empty (or on demand
-# via `python -m ats_worker.run --import-companies`). After seeding, edits here
-# are ignored — add/remove companies with the MCP add_source/remove_source tools.
+# NOTE: the watchlist lives in the DB (table `watched_companies`). This `companies:`
+# list is a SEED: any pass that finds the watchlist empty imports it (so does
+# `python -m ats_worker.run --import-companies`). While the watchlist has rows, edits
+# here are ignored: add and remove boards in the web Sources tab or with the MCP
+# add_source/remove_source tools. Emptying the watchlist imports this list again.
 companies:
   - { source: greenhouse, slug: acme, name: "Acme Inc" }       # job-boards.greenhouse.io/{slug}
   - { source: lever, slug: foobar, name: "Foobar" }            # jobs.lever.co/{slug}
@@ -77,8 +77,8 @@ companies:
 feeds:
   simplify:
     enabled: false              # set true to pull the feed each pass
-    # Cheap keep-list applied to the feed's own `category` before any fetch/score
-    # (drops Product/Hardware). Sponsorship/location are still judged by the LLM.
+    # Cheap keep-list applied to the feed's own `category` before any fetch (drops
+    # Product/Hardware). Sponsorship and location are judged by the requirements stage.
     # title_filter, title_exclude and max_age_days above apply here too, before any
     # URL resolve or detail fetch — the feed is the firehose, so they save the most.
     categories: ["Software", "AI/ML/Data", "Quant"]
@@ -97,8 +97,9 @@ feeds:
 # Title-only on purpose — matching the description would let almost every JD
 # through. It exists only to avoid screening obviously-irrelevant roles at high-volume
 # companies; relevance judging happens downstream, so leave it empty unless a
-# company floods you with off-target postings. Geography is NOT handled here — use
-# candidate.locations below (the LLM understands a New York role satisfies "USA").
+# company floods you with off-target postings. Geography is NOT handled here: use
+# candidate.locations below (a code gate that reads the board's location string and
+# knows a New York role satisfies "USA").
 title_filter: []              # e.g. ["engineer", "developer"]
 
 # Optional negative title pre-filter: DROP a posting whose title carries any of these
@@ -121,8 +122,9 @@ max_age_days: 30
 candidate:
   # ONE-TIME SEED (see above). highest_degree becomes one education row in the profile.
   # Your HARD requirements — the ONLY things that DISQUALIFY (discard) a posting.
-  # The LLM screens each field below pass/fail per posting (judged semantically, so
-  # "no sponsorship" or "USA covers New York" work by meaning, not keyword match).
+  # locations, exclude_internships and exclude_contract are decided by code, with no
+  # model call. For degree, work authorization and clearance the model extracts what the
+  # posting says (by meaning, not keyword match) and code decides pass/fail.
   # A missing skill/technology is NOT here — the screen never judges fit. EVERY field is optional — leave one blank to not
   # screen on it; leave everything blank to disable disqualification entirely.
   highest_degree: "Master's"          # none | High School | Associate | Bachelor's | Master's | PhD

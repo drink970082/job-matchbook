@@ -267,6 +267,20 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Changed
 
+- **SPEC repaired by cutting (#311, A08)**: 2,901 lines to 2,284. Section 7 states each
+  module's responsibility, inputs and outputs, and the rules the code cannot show; flag
+  lists, defaults, endpoints, pass-order prose, narrated history and the evaluate-once
+  upgrade path are gone (the `screening/` bullet and the triage contract stay for A09).
+  The direction paragraph and sections 3 and 4 follow the direction where the code
+  already does; section 9 states rescue once (an override), drops the rejected buckets,
+  a provider failure that keeps, "every outcome is advisory" and `expired` as terminal,
+  and states the kept invariants (overrides unread by the worker, the fetch gate before
+  confirmation, the scrape day for dateless postings, plain-string vocabularies). The
+  traceability table holds one test per section 9 invariant, and
+  `make check-traceability` (CI) fails when a named test does not exist. Comments in
+  `schema.prisma`, `jev.py`, `db.py`, `config.yaml.example` and the MCP text that said
+  what the code does not do are corrected, and SPEC section 11 and SECURITY.md say what
+  the screen backends and MCP expose as verified.
 - **Runtime-settings design (A12, #313)**: the note for #252 drops triage's `off` value (a
   posting that passed the requirements stage waits in progress until triage runs), keeps
   the requirements stage's `none` out of the web's settings (a flag value for tests and

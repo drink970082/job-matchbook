@@ -277,14 +277,14 @@ def run_once(cfg, *, db_path, env,
             db.finish_pass(conn, run_id, now=_now(), counts=counts)
             return
 
-        # The confirmation gate (#227): until the operator confirms the profile (web
-        # Settings, after reading the intake summary), a pass runs fetch and the free
+        # The confirmation gate (#227): until the operator confirms the profile (the web
+        # setup checklist, after reading the intake summary), a pass runs fetch and the free
         # deterministic gates only. No model stage is built or called; the postings stay
         # pending, and the first confirmed pass evaluates those still in the window. The
         # pass records what the current profile would discard among them (a dry run).
         if not db.profile_confirmed(conn):
             print("[gate] the candidate profile is not confirmed: no screen or triage call "
-                  "this pass (review the intake summary and confirm it in Settings)")
+                  "this pass (review the intake summary and confirm it in the web setup checklist)")
             record("screen", {"skipped": GATE_SKIPPED,
                               **pipeline.preview_gate(conn, now=now, candidate=candidate)})
             if jev_enabled:

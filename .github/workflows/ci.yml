@@ -41,6 +41,8 @@ jobs:
       - run: node ../../tools/check_privacy.mjs --self-test && node ../../tools/check_privacy.mjs
       # Guard: no retired word (docs/GLOSSARY.md "Retired words") outside its pending list.
       - run: node ../../tools/check_vocabulary.mjs
+      # Guard: every test SPEC's traceability table names exists.
+      - run: node ../../tools/check_traceability.mjs --self-test
       - run: npm run lint
       # Unit + integration with the merged coverage gate (jest.all.config.ts).
       - run: npm run test:coverage

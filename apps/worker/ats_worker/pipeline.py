@@ -774,7 +774,8 @@ def preview_gate(conn, *, now: str, candidate) -> dict:
     """For a pass before the profile is confirmed (#227): what the free deterministic gate
     would discard among the pending in-window postings under the current profile. A dry
     run: nothing is written. The first confirmed pass applies the same gate for real
-    (run_screen), so a requirement tried out during the review discards nothing."""
+    (run_screen). run_fetch and run_feed apply it to newly fetched postings whether or
+    not the profile is confirmed."""
     tally = {"checked": 0, "would_discard": 0, "would_discard_by_reason": {}}
     if not candidate:
         return tally

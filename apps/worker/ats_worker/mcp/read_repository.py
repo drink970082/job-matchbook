@@ -949,7 +949,7 @@ class ReadOnlyATSRepository:
             ("sources: add_source (company boards to fetch)", steps["sources"]),
             ("first fetch: wait for the worker's next pass", steps["first_fetch"]),
             ("confirmation: review intake_funnel with the operator, who confirms the profile in "
-             "the web Settings; no screen or triage call runs before", steps["confirmed"]),
+             "the web setup checklist; no screen or triage call runs before", steps["confirmed"]),
         ) if not done]
         return {
             "candidate_profile": {"configured": steps["requirements"],
