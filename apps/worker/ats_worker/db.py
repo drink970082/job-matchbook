@@ -2,8 +2,9 @@
 
 Prisma OWNS the schema — this module never issues DDL. It only opens a
 connection with the right pragmas for safe co-writing with the Next.js app
-(WAL + busy_timeout), and reads/writes rows of four tables: `job_postings`
-(the bulk of it), `watched_companies`, `app_settings`, and `feed_unresolved`.
+(WAL + busy_timeout), and reads and writes the rows a pass needs: `job_postings`
+(the bulk of it), `job_screenings`, `job_jev_assessments`, `candidate_profile`,
+`watched_companies`, `feed_unresolved`, `worker_runs`, and `app_settings`.
 
 All mutators take an explicit `now` (ISO-8601 string) so timestamps match the
 String columns Prisma uses and so callers/tests stay deterministic.

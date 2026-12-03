@@ -170,11 +170,11 @@ def create_server(repository: ReadOnlyATSRepository | None = None,
 
     @server.tool(annotations=_READ_ONLY)
     def get_ats_overview() -> dict[str, Any]:
-        """Return live record/state counts, advisory screen outcomes, eligible screen backlog,
-        disjoint job-triage counts, unparseable assessment times, the intake funnel (latest
-        pass and last 7 days: listings seen, what each stage removed and why, open and
-        eligible; see its semantics) and response time. Triage counts partition all
-        job_postings. Backlog scope is pipeline_status=new; response time
+        """Return live record/state counts, screen outcome counts, eligible screen backlog,
+        effective status counts (new postings not closed), stored verdict counts (all
+        postings), unparseable assessment times, the intake funnel (latest pass and last 7
+        days: listings seen, what each stage removed and why, open and eligible; see its
+        semantics) and response time. Backlog scope is pipeline_status=new; response time
         is not a fetch completion or source-freshness timestamp."""
         return read(repo.get_ats_overview)
 
@@ -362,7 +362,8 @@ def create_server(repository: ReadOnlyATSRepository | None = None,
         triage is configured, and how many `new` postings were screened before the last
         profile change (they keep their verdict; postings already discarded are not
         counted). The profile itself is read with get_candidate_profile. Until the
-        operator confirms the profile in the web Settings, no screen or triage call runs:
+        operator confirms the profile in the web setup checklist, no screen or triage call
+        runs:
         walk them through `intake_funnel` (what the title filters dropped and which
         requirement discarded what; rescue a wrong discard with override_triage keep, or
         fix the profile) before they confirm. There is no MCP tool that confirms."""

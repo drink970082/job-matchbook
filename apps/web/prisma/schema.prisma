@@ -33,14 +33,14 @@ model job_postings {
   id              Int           @id @default(autoincrement())
   source          String // any VALID_SOURCES board (src/lib/constants.ts, 11 watchlist-capable) or feed-only oracle | jobvite
   external_id     String // id returned by the board
-  company_slug    String? // board slug this posting came from (for promotion grouping; null on legacy rows)
+  company_slug    String? // board slug this posting came from (per-board counts and absence closure; null on legacy rows)
   company_name    String
   job_title       String
   location        String?
   job_url         String
   description     String // full JD text (fed to the LLM)
-  pipeline_status String        @default("new") // new|scored|notified|applied|discarded|failed|removed|expired ('expired' = the board 404/410'd the listing; terminal, drops out of the live buckets like 'removed'). The worker no longer writes 'discarded': a requirements discard is a job_screenings row (#225)
-  verdict         String        @default("pending") // pending|keep|skip|discarded|not_evaluated: the stored evaluation verdict (#225), written once by the worker when the last configured stage finishes, or not_evaluated when the posting leaves the evaluation window unfinished; never changes after
+  pipeline_status String        @default("new") // new|applied are written (applied by Mark Applied or a link; new again when the application is deleted). scored|notified|failed|removed|expired|discarded are legacy values nothing writes; a row still 'discarded' makes the worker refuse a pass (#225). Closure is source_state, not this column
+  verdict         String        @default("pending") // pending|keep|skip|discarded|not_evaluated: the stored evaluation verdict (#225), written once by the worker: discarded by the requirements stage (at fetch or in the screen), keep or skip by the stage that finishes the posting, not_evaluated when it leaves the evaluation window unfinished; never changes after. The operator's override is job_triage_overrides
   verdict_at      String? // when the verdict left pending
   application_id  Int? // back-link once marked applied
   application     applications? @relation(fields: [application_id], references: [id], onDelete: SetNull)
@@ -141,10 +141,9 @@ model status_history {
   @@index([application_id])
 }
 
-// The watchlist of companies the worker fetches in full, one board per row.
-// DB-owned (not config.yaml) so the web UI can manage it and a future
-// promotion-suggestion step can append to it. Seeded once from config.yaml's
-// `companies:` when empty; thereafter this table is authoritative.
+// The watchlist of boards the worker fetches in full, one board per row. DB-owned
+// (not config.yaml): the Sources tab and MCP add_source/remove_source manage it. A pass
+// that finds it empty imports config.yaml's `companies:`; otherwise this table wins.
 model watched_companies {
   id         Int    @id @default(autoincrement())
   source     String // one of VALID_SOURCES (src/lib/constants.ts) — the 11 watchlist-capable boards
@@ -169,14 +168,15 @@ model watched_companies {
   @@unique([source, slug]) // dedup key
 }
 
-// Append-only record of watchlist adds/removes (#156). A removal's payload is the
-// full deleted row (JSON) so web can show it and offer a re-add. Web writes it; the
-// worker never reads it.
+// Append-only record of the web's writes (#156, #242): entities watched_companies,
+// applications, job_triage_overrides and candidate_profile. A removal's payload is the
+// full deleted row (JSON) so the Activity tab can show it. Web writes it; the worker
+// never reads it.
 model audit_log {
   id        Int    @id @default(autoincrement())
   at        String // ISO timestamp
   actor     String // web | mcp (lib/constants.ts ACTORS)
-  action    String // add | remove
+  action    String // add | update | remove | status | remove_history | link | confirm
   entity    String // table name, e.g. watched_companies
   entity_id Int
   payload   String // JSON of the row as added / as it was before removal
@@ -184,10 +184,10 @@ model audit_log {
   @@index([entity, id])
 }
 
-// "Record fail instances for next step": feed listings whose apply URL the
-// resolver could not map to a supported board+slug (workday deferred, embedded
-// greenhouse without a slug, or an unsupported ATS host). A prioritised backlog
-// for expanding feed coverage — written by the worker, not yet surfaced in the UI.
+// Listings the worker could not ingest: a feed apply URL the resolver could not map to a
+// supported board+slug, a board or detail fetch that failed, or a posting that came back
+// with no description (feed="watchlist" for the board path). Written by the worker; read
+// through MCP list_sources only.
 model feed_unresolved {
   id           Int     @id @default(autoincrement())
   feed         String // which feed surfaced it, e.g. "simplify"
@@ -195,7 +195,7 @@ model feed_unresolved {
   company_name String
   job_title    String
   host         String // parsed hostname, for prioritising (e.g. myworkdayjobs.com)
-  reason       String // workday_deferred | embedded_greenhouse | unsupported_host | list_fetch_failed | detail_fetch_failed
+  reason       String // workday_deferred | embedded_greenhouse | unsupported_host | list_fetch_failed | detail_fetch_failed | empty_description
   created_at   String
   updated_at   String?
 
@@ -203,11 +203,10 @@ model feed_unresolved {
   @@index([reason])
 }
 
-// Generic key-value store for web-app user preferences. Currently one row,
-// key='categories', whose `value` is a JSON string array — the user-chosen
-// application category vocabulary (see src/lib/category-actions.ts getCategories/setCategories).
-// Web-only: the Python worker never reads this, but the schema-drift guard
-// (tools/check_schema_drift.mjs) still requires it in the worker fixture.
+// Key-value store for web-app user preferences. The code writes one key, 'categories',
+// whose `value` is a JSON string array: the user-chosen application category vocabulary
+// (src/lib/category-actions.ts getCategories/setCategories; onboard-me's set_categories.py
+// writes it too). A worker pass never reads it; MCP returns the categories value only.
 model app_settings {
   key        String  @id
   value      String
@@ -217,8 +216,8 @@ model app_settings {
 // The candidate profile (#224): one row, id=1, the only candidate input the worker
 // reads. Fetch reads the search scope, the screen the hard requirements and background,
 // triage the background, preferences and packs. Highest degree and total years are
-// derived from the background rows, never stored. Seeded once (config.yaml or the
-// legacy-table migration) when absent; after that this row wins. `version` bumps on
+// derived from the background rows, never stored. Seeded once from config.yaml when
+// absent; after that this row wins. `version` bumps on
 // every actual change; `changed_at` is the last change after the seed (null = still
 // the seeded values). `confirmed_at` is the confirmation gate (#227): until the web
 // checklist sets it, a pass runs no screen or triage.
@@ -240,7 +239,7 @@ model candidate_profile {
   custom_packs          String? // JSON {preference_pack, yoe_pack} (pack JSON texts); null = committed defaults
   custom_triage_context String? // JSON {profile_text, yoe_context} sent verbatim; null = rendered from the fields
   version               Int     @default(1)
-  actor                 String  // config | migration | web | mcp
+  actor                 String  // config | web | mcp (migration on rows the retired profile migration wrote)
   changed_at            String?
   confirmed_at          String?
   updated_at            String

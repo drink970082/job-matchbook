@@ -1241,7 +1241,7 @@ model job_postings {
   location        String?
   job_url         String
   description     String        // full JD text (fed to the LLM)
-  pipeline_status String        @default("new") // new|scored|notified|applied|discarded|failed|removed|expired; `discarded` is legacy (a DB that still holds one is refused, §7.1)
+  pipeline_status String        @default("new") // new|applied are written; scored|notified|failed|removed|expired|discarded are legacy values nothing writes (a DB that still holds `discarded` is refused, §7.1)
   verdict         String        @default("pending") // pending|keep|skip|discarded|not_evaluated; written once by the worker (#225)
   verdict_at      String?       // when the verdict left pending
   application_id  Int?          // back-link once marked applied
@@ -1343,32 +1343,32 @@ model watched_companies {        // the DB-owned watchlist (web-managed)
   @@unique([source, slug])       // dedup key
 }
 
-model audit_log {                // append-only write record (web writes): watchlist, override, candidate profile, applications
+model audit_log {                // append-only record of web writes: watchlist, override, candidate profile, applications
   id        Int    @id @default(autoincrement())
   at        String
   actor     String // web | mcp
-  action    String // add | remove
-  entity    String // watched_companies
+  action    String // add | update | remove | status | remove_history | link | confirm
+  entity    String // watched_companies | applications | job_triage_overrides | candidate_profile
   entity_id Int
   payload   String // JSON of the row as added / as removed
   @@index([entity, id])
 }
 
-model feed_unresolved {          // feed listings not resolvable to a board (backlog)
+model feed_unresolved {          // listings not ingested: unresolvable, failed fetch, or no description
   id           Int     @id @default(autoincrement())
   feed         String  // e.g. "simplify"
   url          String
   company_name String
   job_title    String
   host         String  // parsed hostname, for prioritising
-  reason       String  // workday_deferred | embedded_greenhouse | unsupported_host | list_fetch_failed | detail_fetch_failed
+  reason       String  // workday_deferred | embedded_greenhouse | unsupported_host | list_fetch_failed | detail_fetch_failed | empty_description
   created_at   String
   updated_at   String?
   @@unique([url])                // upsert key — no pile-up across passes
   @@index([reason])
 }
 
-model app_settings {             // web-only key-value prefs (worker never reads it)
+model app_settings {             // web key-value prefs ('categories'); a worker pass never reads it
   key         String  @id        // e.g. 'categories'
   value       String             // JSON — for 'categories', the user's label list
   updated_at  String?

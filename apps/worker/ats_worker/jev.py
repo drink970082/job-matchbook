@@ -4,7 +4,8 @@ questions per screened posting.
 A posting is `skip` when the preference question (policy C) answers `weak` OR the
 required-YOE side question answers `three_plus` or `above_candidate` (YOE_SKIP);
 everything else is `keep`, including
-`unknown`. The verdict only hides a row from the MCP default list; it never changes
+`unknown`. A completed verdict is the posting's stored verdict (`job_postings.verdict`),
+which the web and MCP read under any operator override; it never changes
 `pipeline_status`. Measured basis: docs/SPEC.md §7.1 "JEV keep/skip filter".
 
 The four inputs (INPUT_TEXTS) come from the candidate profile

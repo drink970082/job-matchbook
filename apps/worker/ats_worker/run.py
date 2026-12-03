@@ -284,7 +284,7 @@ def run_once(cfg, *, db_path, env,
         # pass records what the current profile would discard among them (a dry run).
         if not db.profile_confirmed(conn):
             print("[gate] the candidate profile is not confirmed: no screen or triage call "
-                  "this pass (review the intake summary and confirm it in Settings)")
+                  "this pass (review the intake summary and confirm it in the web setup checklist)")
             record("screen", {"skipped": GATE_SKIPPED,
                               **pipeline.preview_gate(conn, now=now, candidate=candidate)})
             if jev_enabled:
