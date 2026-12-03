@@ -66,12 +66,16 @@ A stored posting with no application is in exactly one state.
 ## Retired words
 
 Each names something the product no longer does: the fit scorer, ranking, notifications,
-and posting states nothing writes any more. Write no new use of one. A17 removes the
-uses that remain.
+and posting states nothing writes any more. Write no new use of one. `make
+check-vocabulary` fails CI on every term in the list below, outside the pending list in
+`tools/check_vocabulary.mjs` that names the issue removing each remaining use. Each bullet
+is one line of backticked terms separated by commas; the check fails on any other bullet.
 
 - `score_detail`, `scored`, `notified`, `fit_freshness`, `fit score`, `match score`
 - `ranking`, `preselection`
-- `pipeline_status` values `expired`, `removed`, `failed`
+
+The `pipeline_status` values `expired`, `removed` and `failed` are retired too. As plain
+words they are everywhere, so the check does not look for them; A17 drops the column.
 
 ## Not yet renamed
 

@@ -54,6 +54,9 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Added
 
+- **Vocabulary check in CI (#307, A06)**: `make check-vocabulary` fails when a retired
+  word of `docs/GLOSSARY.md` reappears in a tracked file, outside a pending list that
+  names the issue removing each remaining use. Prose that used one was reworded.
 - **Confirmation gate (#227)**: a pass runs no screen or triage call until the candidate
   profile is confirmed. After the first fetch the setup checklist shows the last 7 days'
   intake funnel and a "Confirm profile and start evaluating" button (web only); the first
