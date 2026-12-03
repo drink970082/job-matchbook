@@ -1,35 +1,33 @@
-# Architecture — ATS tools with AI-assistant judgment
+# Architecture: who owns what
 
 **Status:** the ownership boundary. [SPEC](SPEC.md) describes shipped behavior in
 detail; [ROADMAP](ROADMAP.md) holds the order of unfinished work. The
 [product direction](superpowers/specs/2026-11-20-elimination-filter-positioning.md) makes Job Matchbook an
-elimination filter: it owns collection, elimination and tracking; AI assistants consume the
-remaining set over MCP.
+elimination filter: it owns collection, elimination and tracking; the user's AI client
+consumes the remaining set over MCP.
 
 ## Responsibilities
 
-| Concern | Job Matchbook | AI assistant (ChatGPT / Daily Job Brief) |
+| Concern | Job Matchbook | AI client (downstream) |
 |---|---|---|
-| Discovery | Scheduled board/feed collection, official URLs, full JD storage | Supplemental web discovery outside the watchlist |
+| Discovery | Scheduled board/feed collection, official URLs, full JD storage | None. Whatever the user's client does outside the product is not product behavior |
 | Evidence | Posting identity, source text, timestamps, availability and data quality | Read evidence; verify official pages before recommending |
-| Elimination | Hard-requirements screen and keep/skip triage; every removal carries its reason and can be overridden | Optional analysis and prioritization of the remaining set |
-| Personal context | One candidate profile (`candidate_profile`) in the DB: search scope, hard requirements, background, preferences | Résumé and recommendation rubric |
-| Delivery | None from the worker; service health stays local | Daily recommendation and notification workflow |
+| Elimination | The requirements stage and the triage stage; every cut has a stored reason and can be rescued by the human | None. It analyzes and prioritizes the remaining set |
+| Personal context | One candidate profile (`candidate_profile`) in the DB: search scope, hard requirements, background, preferences | Nothing the product stores. What the user gives their own client is theirs |
+| Delivery | None from the worker; service health stays local | Any workflow the user builds. The Daily Brief is an example, not a feature |
 | Tracking | Applications, status history, watchlist, backups | Consult application history |
 
 ```mermaid
 flowchart LR
     Sources[Official boards and discovery feeds] --> Fetch[Fetch and hydrate]
     Fetch --> DB[(SQLite evidence and application records)]
-    DB --> Screen[Optional hard-requirements screen]
-    Screen --> JEV[Optional JEV keep/skip filter]
+    DB --> Screen[Requirements stage]
+    Screen --> JEV[Triage stage]
     JEV --> DB
     DB --> UI[Local web tracker]
     DB --> MCP[MCP read tools]
-    MCP --> Chat[AI assistant judgment and Daily Brief]
+    MCP --> Chat[AI client: analysis of the remaining set]
     API[Loopback /api/v1 write API] --> DB
-    Web[Supplemental web search] --> Chat
-    Profile[User-controlled résumé and preferences] --> Chat
     Chat --> Human[Human reviews and applies]
     Human --> UI
 ```
@@ -37,15 +35,17 @@ flowchart LR
 ## Current implementation
 
 - Next.js/Prisma web app and native Python worker share SQLite with WAL. Prisma owns DDL.
-- A worker pass is fetch -> screen, plus triage (the JEV keep/skip stage) when `--jev`
-  is set (the candidate profile with the default or custom packs; metered OpenRouter calls capped by `--jev-limit` / `--jev-max-usd`
-  by default, or `--jev-backend extract` through the screen backend). There is no fit scorer and no Telegram stage.
+- A worker pass collects (boards, feed, closure checks), then runs the requirements stage
+  and, when `--jev` is passed, the triage stage. The flag is a gap against the direction
+  (ROADMAP phase 3).
 - `job_screenings` and `job_jev_assessments` are separate from `pipeline_status`. A
   `new` posting can carry a completed disqualification or a JEV verdict. Missing facts and
   provider errors are not evidence of eligibility.
 - MCP exposes bounded read tools over a read-only SQLite connection and full text in
   chunks; with `ATS_API_KEY` it adds write tools that call the web API below. `list_jobs`
-  hides a current JEV `skip` on a still-`new` posting by default.
+  by default hides a still-`new` posting cut by either stage and a posting closed at its
+  source; it still lists `pending`, `not_evaluated` and applied postings (#258 makes the
+  default the remaining set).
 - The web exposes a key-scoped loopback write API at `/api/v1` (bearer keys
   `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ`; no key configured = `503`) over the
   same server actions the UI uses; rows it writes carry `actor`, shown as "via MCP" in
@@ -56,28 +56,28 @@ flowchart LR
 ## Boundaries
 
 **Evidence vs. judgment.** Raw JD and official identity are kept independently of model
-assessments. Query eligibility must not depend on a model verdict: a JEV `skip` is hidden
-by default, never deleted, and stays listable. Fetch-time candidate/title filters run
-before any model sees a posting, so changing the screen does not restore jobs excluded
-during intake.
+assessments. A cut posting is never deleted: it stays stored with its reason, is
+listable, and can be rescued. Fetch-time candidate/title filters run before any model
+sees a posting, so changing the screen does not restore jobs excluded during intake.
 
-**Optional assistance.** The screen and JEV are bounded assistants, not the product's
-judgment. Subscription or metered inference consumes allowance; no zero-cost guarantee is
-made. Changing a model, effort or rubric needs a scoped evaluation ([EVALUATION](EVALUATION.md)).
+**The stages are the product's judgment.** Both run on every stored posting and neither
+is optional (the triage stage still waits for `--jev`, above). A stage's stored output is
+a verdict and its reasons, never a score or an order. Changing a model, effort or pack
+needs a scoped evaluation ([EVALUATION](EVALUATION.md)). Subscription or metered
+inference consumes allowance; no zero-cost guarantee is made.
 
-**Freshness.** Conflict handling does not generally update stored JDs, and the expiry
-recheck selects only `scored`/`notified` rows, so a stored `new` posting is not proof the
-requisition is still open.
+**Freshness.** Conflict handling does not generally update stored JDs. Closure is
+detected by absence on five board types and by a per-id recheck on four; phenom, icims,
+custom and browser boards are never closed. A kept posting on those is not proof the
+requisition is open.
 
-**Personal context.** Durable task instructions or an accessible profile document define
-current preferences; conversational memory alone is not a versioned configuration. No
+**Personal context.** Preferences live in the candidate profile, versioned in the DB. No
 private résumé or settings belong in public documentation.
 
-**Delivery and durable state.** A chat does not wake on database changes. A configured
-scheduled task can provide a daily brief, subject to product availability and unattended
-MCP access. The worker also starts a pass at 20:00 America/New_York, so a 20:00 brief must
-disclose its data cutoff. There is no persistent recommendation-delivery ledger (#95).
-Application history is the source of truth even when postings lack application links.
+**Delivery and durable state.** The product keeps no delivery state for any downstream
+workflow. A chat does not wake on database changes; a scheduled client task reads
+whatever the last pass stored. Application history is the source of truth even when
+postings lack application links.
 
 ## Extension seams
 

@@ -21,7 +21,7 @@ human, never automated.
 - *In this repo:* no auto-apply (SPEC §4 non-goal); a board joins the watchlist only
   when the operator asks (MCP `add_source` or the Sources tab); "Mark Applied" is a human click.
 - *Smell:* a change that removes a confirmation seam "for convenience" — auto-retrying
-  an apply, auto-adding a watchlist entry, auto-sending anything beyond the alert.
+  an apply, auto-adding a watchlist entry, auto-sending anything.
 
 **2. Deterministic tools for facts and state.** If a factual/state rule can be written,
 write it; models assist with extraction. ChatGPT may make contextual career judgments,
@@ -34,31 +34,36 @@ but those are assessments, not deterministic source facts.
 - *Smell:* a prompt that asks a model for a pass/fail verdict where a code check could
   exist; moving a working code gate "into the prompt" for flexibility.
 
-**3. Err toward keep.** Every filter fails open: ambiguous or unparseable input is
-kept, not dropped. Scope: *opportunity* uncertainty only — see
-[the four kinds of uncertainty](#the-four-kinds-of-uncertainty).
-- *Why:* a lost job is unrecoverable and invisible; a spurious alert costs one click
-  (discard/reopen exist for exactly this).
+**3. Err toward keep.** Missing facts keep a posting: ambiguous or unparseable input is
+kept, not cut. Scope: *opportunity* uncertainty only — see
+[the four kinds of uncertainty](#the-four-kinds-of-uncertainty). One exception stands
+today: a posting the triage window leaves unfinished ends `not_evaluated`, not kept
+(ROADMAP phase 3 removes it).
+- *Why:* a lost job is unrecoverable and invisible; a wrong cut costs one rescue
+  (`override_triage` over MCP), because every cut is stored with its reason.
 - *In this repo:* screen parse failure → keep; a location string that resolves to no
   country → keep; US-state/country name collisions resolve US-first ("Atlanta,
   Georgia" keeps).
 - *Smell:* a new gate whose default branch discards; tightening a filter without
   stating the false-drop story.
 
-**4. Cheap optional assistance; the system eliminates, it does not recommend.**
-Use the cheapest adequate backend for repeated assistance. Keep discovery and evidence
-access independent of any model verdict. Model stages remove provably ineligible or
-explicitly excluded postings; analysis and prioritization of what remains belong to the
-human or a downstream AI client. Subscription inclusion is not unlimited allowance.
+**4. Cheap assistance; the system eliminates, it does not recommend.**
+Triage runs on the cheapest adequate backend, on every stored posting. A posting is never
+hidden because a model call did not happen. Keep discovery and evidence access
+independent of any model verdict. The requirements stage and the triage stage are the
+product's own judgment: they cut provably ineligible or explicitly excluded postings,
+each with its reason; analysis and prioritization of what remains belong to the human or
+a downstream AI client. Subscription inclusion is not unlimited allowance.
 - *Why:* source quality, retrieval and durable tracking are useful before any model
   verdict. A score promises a precision nobody delivers (measured here as rubric
-  noise); a stated, rescuable removal is checkable.
-- *In this repo:* a worker pass is fetch -> screen, plus the optional JEV keep/skip filter
-  (`--jev`, capped per pass by `--jev-max-usd`); fetch-only stops before the screen. Codex
-  Luna/medium is selected for screening. There is no fit scorer. MCP exposes facts and
-  separate assessment state.
-- *Smell:* deleting useful assistance just to claim zero cost; making every job buy a
-  model call before it is visible; a ranked "best match" list; treating a screen
+  noise); a stated, rescuable cut is checkable.
+- *In this repo:* a worker pass collects, then runs the requirements stage, on the free
+  local backend (ollama) by default; the triage stage runs only when `--jev` is passed
+  (capped per pass by `--jev-max-usd`), a gap ROADMAP phase 3 closes; fetch-only stops
+  before both stages. There is no fit scorer. MCP exposes facts and each stage's verdict
+  separately.
+- *Smell:* deleting useful assistance just to claim zero cost; hiding a posting because
+  a model call did not happen; a ranked "best match" list; treating a screen
   measurement as validation of a model that orders postings;
   adding a metered provider or rerunning a large eval without a concrete need.
 
@@ -108,10 +113,13 @@ not circumvent.
   worse than a smaller feed. A passive challenge on a public careers page is not an
   access control, though, and refusing it loses boards whose jobs are public.
 - *In this repo:* official board APIs first (LinkedIn/Indeed scraping is a §4
-  non-goal); `fetch/browser.py` presents as a browser via playwright-stealth, which
-  clears Citadel's Cloudflare interstitial; iCIMS deferred after recon proved a bot
-  wall; ByteDance deferred (JD only in fragile flight data); greenhouse embed-token
-  *dropped* with the reason recorded.
+  non-goal; LinkedIn's public, login-free surface is an unselected exploration candidate,
+  direction X4); `fetch/browser.py` presents as a browser via playwright-stealth, which
+  clears Citadel's Cloudflare interstitial; iCIMS is read over plain HTTP from the
+  server-rendered list its iframe loads; ByteDance/TikTok through a `custom` recipe;
+  greenhouse embed-token *dropped* with the reason recorded. A 429 gets a bounded wait on
+  the same identity that honors `Retry-After`, and a `Retry-After` longer than the cap
+  stops the board instead of being retried sooner (phenom, the Workday pacer).
 - *Smell:* CAPTCHA solving, logging in, proxies or IP rotation, retrying a 403/429
   without bound, sooner than `Retry-After` asks, or under a changed identity (user agent,
   session, address), "just parse the internal Next.js payload" for a walled source.
@@ -138,8 +146,8 @@ board APIs, screen providers, clock) is injected.
 
 **11. SQLite discipline.** WAL + `busy_timeout`, DB reads/writes on the main thread
 only, the database mounted as a directory.
-- *Why:* two containers co-write one file DB; each rule closes a real corruption or
-  lock failure, and each breaks silently when violated.
+- *Why:* the web container and the native worker co-write one file DB; each rule closes
+  a real corruption or lock failure, and each breaks silently when violated.
 - *In this repo:* `db.py:connect` sets the pragmas; `run_feed` fans out network work
   to threads but keeps every DB touch on the main thread; compose mounts `./db` as a
   directory so WAL sidecars are shared.
@@ -156,12 +164,13 @@ data, not instructions.
 - *Smell:* a fixture containing a real JD/resume; secrets read anywhere but `run.py`;
   interpolating posting text into a prompt as instructions.
 
-**13. Single-user simplicity.** No multi-tenant, no auth, no cloud beyond the three
-external APIs; rebuildable beats migratable.
+**13. Single-user simplicity.** No multi-tenant, no user accounts (the loopback API's
+keys are the only auth), no cloud beyond the model providers the user configures;
+rebuildable beats migratable.
 - *Why:* the entire cost model (SQLite co-write, `db push`, no accounts) is priced
   for one self-hosting user; generalizing it re-prices everything.
-- *In this repo:* §4 non-goals; one `docker compose up`; no migration history by
-  design.
+- *In this repo:* §4 non-goals; `docker compose up` starts the web and the worker runs
+  natively on the host; no migration history by design.
 - *Smell:* an abstraction justified by "if there were more users/hosts"; adding
   auth, tenancy columns, or a cloud service to solve a single-user problem.
 
@@ -214,8 +223,8 @@ the policy:
 
 How a design decision is *made* here — the process the principles plug into:
 
-1. **Research the fork before choosing.** Recon precedes commitment (iCIMS/ByteDance
-   were deferred only after probing proved them infeasible via `requests`).
+1. **Research the fork before choosing.** Recon precedes commitment (probing found the
+   plain-HTTP list iCIMS is read from, where its front end looked like a bot wall).
 2. **Forks go to the user.** Present the options with researched trade-offs and a
    recommendation; **the user makes the call.** Never silently finalize a fork —
    including "small" ones like a new dependency or a changed default.

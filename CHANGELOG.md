@@ -249,6 +249,14 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Changed
 
+- **ARCHITECTURE and PRINCIPLES follow the direction (#309, A10)**: ARCHITECTURE's
+  ownership table gives elimination to the two stages and nothing to the AI client, no
+  sentence calls a stage optional, and its current-implementation lines match the code
+  (`list_jobs` also hides `discarded` and closed postings by default; closure covers five
+  board types by absence and four by recheck). PRINCIPLES 4 takes the direction's
+  wording; principles 1, 3, 8, 11, 13 and the decision procedure drop "the alert", "every
+  filter fails open", the selected screen model, iCIMS and ByteDance as deferred, the
+  LinkedIn line, two containers and one `docker compose up`, and state the retry rule.
 - **The feed prefilter no longer drops on the feed's sponsorship label (#322)**: a listing
   the feed labels "Does Not Offer Sponsorship" or "U.S. Citizenship is Required" is
   resolved and stored like any other, and the requirements stage judges sponsorship from
