@@ -42,14 +42,14 @@ const PENDING = [
         'apps/worker/tests/_helpers.py', 'apps/worker/tests/fixtures/job_triage_contract.json',
         'apps/worker/tests/test_backfill_descriptions.py', 'apps/worker/tests/test_db.py',
         'apps/worker/tests/test_mcp_repository.py', 'apps/worker/tests/test_pipeline.py',
-        'docs/ARCHITECTURE.md', 'docs/SPEC.md',
+        'docs/SPEC.md',
     ]],
     ['notified', 'A17', [
         'apps/web/prisma/schema.prisma', 'apps/web/src/__tests__/inventory-contract.int.test.ts',
         'apps/web/src/lib/job-stages.ts', 'apps/web/src/lib/triage-summary.ts',
         'apps/worker/ats_worker/db.py', 'apps/worker/ats_worker/mcp/read_repository.py',
         'apps/worker/tests/fixtures/job_triage_contract.json', 'apps/worker/tests/test_pipeline.py',
-        'docs/ARCHITECTURE.md', 'docs/SPEC.md',
+        'docs/SPEC.md',
     ]],
     // A database keeps the column until its operator pushes the schema: the upgrade
     // refusal names it, and two tests prove a read does not return it.
