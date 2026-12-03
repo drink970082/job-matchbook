@@ -12,8 +12,6 @@ behavior. Completed work belongs in CHANGELOG, not this queue.
   #223). [Spec](superpowers/specs/2026-11-20-candidate-profile-design.md). #224 (#270)
   and #225 (#276) and #226 (#281) are merged and deployed; #227 (the confirmation
   gate, #295) is merged and awaits a deploy.
-- **A21: the feed prefilter stops dropping on the sponsorship label** `[WORKER · S]`
-  (#322), branch `fix/a21-feed-sponsorship-prefilter`.
 
 These references reserve unfinished work; they do not claim the branches are currently
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
@@ -27,7 +25,7 @@ promise ([ROADMAP](ROADMAP.md#the-next-release)).
 0. Clear the ground (no issue yet; audit items A05-A11 in [ROADMAP](ROADMAP.md#delivery-order)): the deletions, then the document repairs.
 1. [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251): A12 amends the note, then #252 (forks decided, one open question: [note](superpowers/specs/2026-11-24-runtime-settings-design.md)) -> #253, #254 with A13, #255, then A14.
 2. [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256): #209 decided (option A, [note](superpowers/specs/2026-11-20-mcp-read-path-research.md)); a hosted tunnel check, then #257. #258 follows phase 3's state model.
-3. One state model (no issue yet; A15-A21): the `screen`/`jev` rename, triage on every pass with one age setting, one posting state derived in one place, then #258 and the web's list of every state.
+3. One state model (no issue yet; A15-A20): the `screen`/`jev` rename, triage on every pass with one age setting, one posting state derived in one place, then #258 and the web's list of every state.
 4. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239; A22-A24.
 5. Release: the Daily Brief as an example workflow (#94, re-scoped; A25), README and setup documents describe v2 as built (A26), A27, tag.
 

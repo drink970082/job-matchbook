@@ -208,6 +208,12 @@ drops `score_detail`, which that migration reads.
 
 ### Changed
 
+- **The feed prefilter no longer drops on the feed's sponsorship label (#322)**: a listing
+  the feed labels "Does Not Offer Sponsorship" or "U.S. Citizenship is Required" is
+  resolved and stored like any other, and the requirements stage judges sponsorship from
+  the posting's text, with a stored reason. The feed gate keeps `active` and `category`
+  only, so a pass stores and screens more feed postings; its `prefilter_dropped` count and
+  the funnel's feed gate fall by the same number.
 - **Agent guidance leads to the direction**: `AGENTS.md` is the single source and
   `CLAUDE.md` imports it (`@AGENTS.md`) and adds three Claude-Code-only rules, instead of
   two files kept in step by hand. The read order opens with the direction's "Not doing"

@@ -21,6 +21,8 @@ BOARD = {
     ("lever", "foobar"): ["bbbb-2222", "lever-extra"],
     ("greenhouse", "acmegh"): ["3333", "9999"],
     ("smartrecruiters", "Acme"): ["12345", "sr-extra"],
+    # the fixture's listing labelled "Does Not Offer Sponsorship"
+    ("ashby", "nospon"): ["ns-1"],
 }
 
 
@@ -52,13 +54,14 @@ def test_run_feed_keeps_only_surfaced_ids_and_records_unresolved(db_path):
         fetch_fn=_make_fetch_fn(calls), detail_fetch_fn=_detail_serves,
     )
 
-    # 5 resolvable survivors ingested (ashby, lever, greenhouse, smartrecruiters,
+    # 6 resolvable survivors ingested (two ashby, lever, greenhouse, smartrecruiters,
     # workday); each board's extra/decoy postings are NOT kept.
-    assert inserted == 5
+    assert inserted == 6
     rows = db.get_by_status(conn, "new")
     got = {(r["source"], r["external_id"]) for r in rows}
     assert got == {
         ("ashby", "aaaa-1111"), ("lever", "bbbb-2222"), ("greenhouse", "3333"),
+        ("ashby", "ns-1"),  # the feed's no-sponsorship label is not a cut
         # smartrecruiters + workday are fetched per-id (detail route); the fake echoes
         # the surfaced id — workday surfaces the job's externalPath.
         ("smartrecruiters", "12345"),
@@ -69,7 +72,7 @@ def test_run_feed_keeps_only_surfaced_ids_and_records_unresolved(db_path):
     # smartrecruiters resolve); it's recorded, never dropped.
     unresolved = conn.execute("SELECT reason FROM feed_unresolved").fetchall()
     assert {r["reason"] for r in unresolved} == {"embedded_greenhouse"}
-    # inactive / Hardware / explicit-no-sponsorship listings never reach here.
+    # inactive / Hardware listings never reach here.
     assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 1
 
 
@@ -108,7 +111,7 @@ def test_run_feed_persists_company_slug(db_path):
         detail_fetch_fn=_detail_serves,
     )
     slugs = dict(conn.execute(
-        "SELECT source, company_slug FROM job_postings"
+        "SELECT source, company_slug FROM job_postings WHERE external_id != 'ns-1'"
     ).fetchall())
     assert slugs["ashby"] == "acme"
     assert slugs["lever"] == "foobar"
@@ -131,11 +134,12 @@ def test_run_feed_skips_boards_whose_surfaced_ids_already_exist(db_path):
     )
 
     fetched_sources = {c[0] for c in calls}
-    assert "ashby" not in fetched_sources           # fully satisfied -> board skipped
+    assert ("ashby", "acme") not in {c[:2] for c in calls}  # fully satisfied -> skipped
     # smartrecruiters + workday are now feed DETAIL sources (per-id), not board fetches.
     assert {"lever", "greenhouse"} <= fetched_sources
     assert not ({"smartrecruiters", "workday"} & fetched_sources)
-    assert inserted == 4    # lever + greenhouse + smartrecruiters(detail) + workday(detail)
+    # lever + greenhouse + ashby/nospon + smartrecruiters(detail) + workday(detail)
+    assert inserted == 5
 
 
 def test_run_feed_isolates_a_failing_board(db_path):
@@ -145,8 +149,8 @@ def test_run_feed_isolates_a_failing_board(db_path):
         conn, now=NOW, feed_fn=_listings, keep_categories=["Software", "AI/ML/Data", "Quant"],
         fetch_fn=_make_fetch_fn(calls, raise_for="greenhouse"), detail_fetch_fn=_detail_serves,
     )
-    # greenhouse aborts; ashby + lever + smartrecruiters + workday still ingest.
-    assert inserted == 4
+    # greenhouse aborts; both ashby + lever + smartrecruiters + workday still ingest.
+    assert inserted == 5
     rows = db.get_by_status(conn, "new")
     assert {r["source"] for r in rows} == {"ashby", "lever", "smartrecruiters", "workday"}
 
@@ -671,3 +675,38 @@ def test_a_watchlist_and_a_feed_location_miss_are_stored_identically(tmp_path):
 
     assert _stored(watch) == _stored(feed)
     assert _stored(feed)[0][:2] == ("new", "discarded")
+
+
+def test_a_listing_labelled_no_sponsorship_is_stored_and_reaches_the_requirements_stage(
+        db_path):
+    # The feed's sponsorship label is not a cut. The listing is resolved and stored
+    # like any other, and the requirements stage judges it from the posting's text,
+    # storing the reason the human can overrule.
+    conn = db.connect(db_path)
+    labelled = {**_listing("Software Engineer"), "sponsorship": "Does Not Offer Sponsorship"}
+    jd = "We do not sponsor work visas for this role."
+    counts: dict = {}
+    inserted = pipeline.run_feed(
+        conn, now=NOW, feed_fn=lambda: [labelled], keep_categories=["Software"],
+        fetch_fn=lambda s, sl, n: [_posting("aaaa-1111", source=s, description=jd)],
+        detail_fetch_fn=_detail_serves, counts=counts,
+    )
+    assert inserted == 1 and counts["prefilter_dropped"] == 0
+
+    seen: list = []
+
+    def screen_fn(posting):
+        seen.append(posting["external_id"])
+        return {"screen": {"authorization": {"pass": False, "note": "no sponsorship"}},
+                "disqualified": True, "disqualification_reason": "no sponsorship"}
+
+    pipeline.run_screen(
+        conn, now=NOW, screen_fn=screen_fn, extract=object(),
+        candidate={"work_authorization": "needs visa sponsorship"},
+        backend="codex", model="gpt-5.6-luna", effort="medium")
+    assert seen == ["aaaa-1111"]
+    row = conn.execute(
+        "SELECT p.verdict, s.result_json FROM job_postings p "
+        "JOIN job_screenings s ON s.job_posting_id=p.id").fetchone()
+    assert row["verdict"] == "discarded"
+    assert json.loads(row["result_json"])["disqualification_reason"] == "no sponsorship"
