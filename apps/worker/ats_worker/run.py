@@ -475,13 +475,23 @@ def _profile_for_pass(conn, cfg, *, now: str):
 def _record_startup_failure(conn, args, cfg, exc: BaseException) -> None:
     """The daemon's startup check failed: write a pass record and fail it with the
     category, under the pass lock (so start_pass may abandon a killed pass's row, as a
-    pass does). Best effort: a held lock means a live pass, which records its own."""
+    pass does). Best effort: a held lock means a live pass, which records its own.
+
+    A restart loop (systemd `Restart=always`) repeats the same failure every few
+    seconds, so it is recorded once: nothing is written while the newest row is
+    already `failed` with this category. A different category, or a pass in between,
+    records again."""
+    category = _pass_failure_category(exc)
     try:
         with pass_lock(db_path=args.db):
+            if db.latest_pass_failure(conn) == category:
+                print(f"[startup] failed again ({category}); already in the pass record",
+                      flush=True)
+                return
             run_id = db.start_pass(conn, now=_now(), fetch_only=args.fetch_only,
                                    jev_enabled=args.jev,
                                    config=_pass_config(cfg, None, screen=None, triage=None))
-            db.fail_pass(conn, run_id, now=_now(), category=_pass_failure_category(exc))
+            db.fail_pass(conn, run_id, now=_now(), category=category)
     except Exception as rec:  # noqa: BLE001 - the startup error is the one to raise
         print(f"[startup] the failure was not recorded in the pass record: {rec}", flush=True)
 

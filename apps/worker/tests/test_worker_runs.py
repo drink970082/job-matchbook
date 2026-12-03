@@ -237,6 +237,38 @@ def test_a_daemon_on_a_database_that_needs_its_upgrade_leaves_a_failed_row(
     assert (row["status"], row["error_category"]) == ("failed", "needs_migration")
 
 
+def test_a_daemon_restart_loop_records_its_startup_failure_once(monkeypatch, tmp_path):
+    # systemd Restart=always repeats the same failure every 30 s: one row, not thousands.
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    _store_profile(dbfile, title_include="[1]")
+    for _ in range(3):
+        with pytest.raises(run.profile.ProfileError):
+            _start_daemon(monkeypatch, dbfile, tmp_path)
+    assert [(r["status"], r["error_category"]) for r in _runs(dbfile)] == [
+        ("failed", "profile_invalid")]
+
+
+def test_a_different_startup_failure_or_a_pass_in_between_records_again(
+        monkeypatch, tmp_path):
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    _store_profile(dbfile, title_include="[1]")
+    with pytest.raises(run.profile.ProfileError):
+        _start_daemon(monkeypatch, dbfile, tmp_path)
+    with monkeypatch.context() as m:
+        m.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
+        with pytest.raises(SystemExit):
+            _start_daemon(m, dbfile, tmp_path)
+    conn = db.connect(dbfile)
+    db.finish_pass(conn, db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False,
+                                       config={}), now=NOW, counts={})
+    conn.close()
+    with pytest.raises(run.profile.ProfileError):
+        _start_daemon(monkeypatch, dbfile, tmp_path)
+    assert [(r["status"], r["error_category"]) for r in _runs(dbfile)] == [
+        ("failed", "profile_invalid"), ("failed", "needs_migration"), ("ok", None),
+        ("failed", "profile_invalid")]
+
+
 def test_a_daemon_startup_failure_is_not_recorded_while_a_pass_holds_the_lock(
         monkeypatch, tmp_path):
     # The live pass owns the record; the daemon still exits with its own error.

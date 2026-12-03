@@ -687,6 +687,14 @@ def start_pass(conn: sqlite3.Connection, *, now: str, fetch_only: bool,
     return int(cur.lastrowid)
 
 
+def latest_pass_failure(conn: sqlite3.Connection) -> str | None:
+    """The error category of the newest pass row when that row is `failed`, else None
+    (no row, or the newest one is `running` or `ok`)."""
+    row = conn.execute("SELECT status, error_category FROM worker_runs "
+                       "ORDER BY id DESC LIMIT 1").fetchone()
+    return row[1] if row and row[0] == "failed" else None
+
+
 def update_pass_config(conn: sqlite3.Connection, run_id: int, config: dict) -> None:
     """Replace the recorded config once the pass has resolved it (the profile's scope,
     the screen model): the row is inserted before anything that can raise, so it starts

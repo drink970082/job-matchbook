@@ -43,7 +43,8 @@ this release's push drops `score_detail`, which step 4 reads.
   is inserted before anything that can raise, so a malformed candidate profile or a
   database that needs its upgrade leaves a `failed` row named `profile_invalid` or
   `needs_migration` (any other raise is still `crashed`). The daemon's startup check
-  records its failure the same way before it exits.
+  records its failure the same way before it exits, once while it keeps failing the
+  same way (a restart loop adds no row).
 - **The `claude-code` screen runs without tools (#328)**: `claude --print` kept its default
   tool set and the MCP servers in config, so a posting's text could ask the model to read
   files in the working directory. It now passes `--tools ""`, `--strict-mcp-config` and
