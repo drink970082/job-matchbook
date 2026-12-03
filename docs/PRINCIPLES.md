@@ -112,8 +112,9 @@ not circumvent.
   clears Citadel's Cloudflare interstitial; iCIMS deferred after recon proved a bot
   wall; ByteDance deferred (JD only in fragile flight data); greenhouse embed-token
   *dropped* with the reason recorded.
-- *Smell:* CAPTCHA solving, logging in, proxies or IP rotation, retry loops against a
-  403/429, "just parse the internal Next.js payload" for a walled source.
+- *Smell:* CAPTCHA solving, logging in, proxies or IP rotation, retrying a 403/429
+  without bound, sooner than `Retry-After` asks, or under a changed identity (user agent,
+  session, address), "just parse the internal Next.js payload" for a walled source.
 
 **9. Prisma owns the schema; the worker issues no DDL.** Destructive schema changes
 need a DB backup first.

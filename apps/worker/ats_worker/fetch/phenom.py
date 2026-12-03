@@ -19,6 +19,7 @@ from urllib.parse import urljoin
 
 import requests
 
+from ats_worker.fetch._pacing import retry_after
 from ats_worker.fetch._paged import paged_details
 from ats_worker.util import html_to_text, is_safe_public_url, to_iso_date
 
@@ -29,8 +30,10 @@ SOURCE = "phenom"
 # page loop, so the board yielded nothing instead of the pages it had already
 # walked. run_fetch iterates companies serially, so the budget below is what one
 # throttled page may add to the pass: 3 retries backing off 2s -> 4s -> 8s (14s),
-# or up to 3 x 30s if the board asks for more via Retry-After. Bounded on purpose -
-# a board that keeps throttling must terminate, not stall the serial loop.
+# or up to 3 x 30s when the board's Retry-After asks for that. Bounded on purpose -
+# a board that keeps throttling must terminate, not stall the serial loop. A
+# Retry-After above 30s, or one that cannot be read, is not clamped and retried
+# sooner than asked (DEC-7): the board stops for this pass.
 RATE_LIMIT_STATUS = 429
 # 403 joins it, measured 2026-07-31. `careers.qualcomm.com` fails EVERY live pass with a
 # 403 deep in pagination at a VARYING offset (start=990 / 1060 / 1220), so the board is
@@ -46,21 +49,6 @@ THROTTLE_STATUSES = (RATE_LIMIT_STATUS, 403)
 RETRY_ATTEMPTS = 3
 RETRY_BASE_WAIT = 2.0
 RETRY_MAX_WAIT = 30.0
-
-
-def _retry_wait(resp, fallback: float) -> float:
-    """Seconds to wait before retrying a throttle: the `Retry-After` header when it is a
-    usable delta-seconds value, else `fallback`. An HTTP-date, a missing/garbage
-    value or a non-positive one falls back; everything is capped at RETRY_MAX_WAIT
-    so no board can stall the serial fetch loop with 'Retry-After: 3600'."""
-    headers = getattr(resp, "headers", None) or {}
-    try:
-        wait = float(str(headers.get("Retry-After", "")).strip())
-    except (TypeError, ValueError):
-        wait = fallback
-    if wait <= 0:
-        wait = fallback
-    return min(wait, RETRY_MAX_WAIT)
 
 
 def _parts(slug: str):
@@ -113,7 +101,7 @@ def parse_position(pos: dict, company_name: str, description: str = "",
 
 
 def fetch(slug: str, company_name: str, session: requests.Session | None = None,
-          timeout: int = 20, keep=None, sleep=None) -> list[dict]:
+          timeout: int = 20, keep=None, sleep=None, clock=None) -> list[dict]:
     """List a phenom board. `keep(stub) -> 'drop' | 'discard' | 'hydrate'` is an
     OPTIONAL fetch-cost optimization: the search stub already carries the title and
     location, which is everything the deterministic gates read, so a rejected
@@ -124,34 +112,52 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
     postings. keep=None disables the gate entirely.
 
     `sleep(seconds)` is the wait mechanism for the 429 backoff, injected like
-    `session` so tests drive it without wall-clock delay; None means real sleeping."""
+    `session` so tests drive it without wall-clock delay; None means real sleeping.
+    `clock()` is the wall clock (epoch seconds) an HTTP-date Retry-After is read
+    against; None means time.time."""
     host, domain = _parts(slug)
     search_url = f"https://{host}/api/pcsx/search"
     detail_url = f"https://{host}/api/pcsx/position_details"
     base_url = f"https://{host}"
     wait_fn = sleep or time.sleep
+    now_fn = clock or time.time
 
     def _search(http, start):
         """One search page, retrying a throttle (429 or 403) up to RETRY_ATTEMPTS
-        times. Returns the LAST response either way - still throttled once the retries
-        are spent, which the caller decides what to do with. Any other status is
-        returned untouched on the first try (a 500 is not a throttle; it must not
-        spend the budget)."""
+        times. Returns the LAST response (still throttled once the retries are spent)
+        and whether the server asked for more than RETRY_MAX_WAIT: a Retry-After above
+        the cap, or one that cannot be read, ends the retries at once. A throttle with
+        no Retry-After backs off 2s -> 4s -> 8s. Any other status is returned untouched
+        on the first try (a 500 is not a throttle; it must not spend the budget)."""
         wait = RETRY_BASE_WAIT
         resp = None
         for attempt in range(RETRY_ATTEMPTS + 1):
             resp = http.get(search_url, params={"domain": domain, "start": start},
                             timeout=timeout)
             if getattr(resp, "status_code", None) not in THROTTLE_STATUSES:
-                return resp
+                return resp, False
+            asked = retry_after(resp, now_fn())
+            if asked is not None and asked > RETRY_MAX_WAIT:
+                return resp, True
             if attempt == RETRY_ATTEMPTS:
                 break
-            wait_fn(_retry_wait(resp, wait))
+            wait_fn(asked if asked is not None and asked > 0 else wait)
             wait = min(wait * 2, RETRY_MAX_WAIT)
-        return resp
+        return resp, False
 
     def _page(http, start):
-        resp = _search(http, start)
+        resp, refused = _search(http, start)
+        if refused:
+            # The server asked for a longer wait than a pass gives one board, or for
+            # one it did not state legibly. Retrying sooner is not compliance (DEC-7),
+            # so the board stops for this pass, pages already walked included: the
+            # raise records its error category (http_429 / http_403) in board health,
+            # and run_fetch goes on to the next board.
+            asked = (getattr(resp, "headers", None) or {}).get("Retry-After")
+            print(f"[fetch] {SOURCE}/{slug}: Retry-After {asked!r} at start={start} "
+                  f"asks for more than {RETRY_MAX_WAIT:.0f}s; this board stops for "
+                  "this pass")
+            resp.raise_for_status()
         if getattr(resp, "status_code", None) in THROTTLE_STATUSES and start > 0:
             # Still throttled after the bounded retries, but earlier pages are
             # already collected: report an empty page so paged_details ends the
