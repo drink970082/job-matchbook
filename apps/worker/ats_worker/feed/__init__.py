@@ -6,7 +6,7 @@ apply-URL) pairs which `resolve` maps back to the underlying board so dedup on
 lives in pipeline.run_feed; this package is the pure parts:
 
   - simplify  — fetch the raw listings.json
-  - prefilter — cheap metadata gate (active / category / sponsorship)
+  - prefilter — cheap metadata gate (active / category)
   - resolve   — URL -> (source, slug, external_id) | None  (+ classify_reason)
 """
 from __future__ import annotations
