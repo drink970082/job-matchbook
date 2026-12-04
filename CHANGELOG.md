@@ -72,7 +72,7 @@ node:24 node apps/web/prisma/migrate-one-state-318.mjs /repo/db/applications.db`
    the database already in sync. If it asks to drop or change anything, answer `N` and
    restore the backup.
 6. Rebuild and start the web, then start the worker.
-7. An AI client: MCP `override_triage` (and `POST /api/v1/jobs/{id}/triage`) takes
+7. An AI client: MCP `override_job` (and `POST /api/v1/jobs/{id}/override`) takes
    `kept`, `cut` or `clear`; `get_job` returns `state` in place of `stage` and `status`;
    `get_ats_overview` returns `state_counts` in place of `stage_counts`.
 
@@ -256,8 +256,10 @@ config.yaml no longer set any runtime setting.
   default is the remaining set: kept, open at its source, no application. Each row is the
   `get_job` shape, with `reason` `{by: requirements | triage | human, codes, text}` (null
   unless kept or cut), `profile_version` and the redacted apply URL. The reason is derived
-  once (`apps/web/src/lib/posting-reason.ts`); the intake funnel counts cuts with the
-  same helpers. The web's rows carry `reason` too.
+  once (`apps/web/src/lib/posting-reason.ts`). The web's rows carry `reason` too. The
+  intake funnel still attributes cuts by its own rule, with no human bucket: an override
+  cut counts as requirements or triage there (A19,
+  [#320](https://github.com/drink970082/job-matchbook/issues/320)).
 - **Triage that cannot run is visible (#317, A16)**: the pass record's triage tally gains
   `waiting` (the postings still in progress for triage after the stage) and `given_up`
   (postings triage gave up on this pass, kept with the reason). A candidate profile too

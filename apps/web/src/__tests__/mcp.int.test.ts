@@ -107,6 +107,10 @@ async function seedStates() {
     await triage(triageCut.id, 'complete', 'cut', '["not_target_role"]')
     const humanCut = await posting('human_cut', { verdict: 'kept' })
     await override(humanCut.id, 'cut', 'not interested')
+    // The human's cut decides over a requirements cut beneath it.
+    const bothCut = await posting('human_over_requirements', { verdict: 'cut' })
+    await requirements(bothCut.id, '{"disqualified": true, "screen": {"location": {"pass": false}}}')
+    await override(bothCut.id, 'cut', null)
 
     await posting('in_progress', { verdict: 'in_progress' })
     await posting('closed', { verdict: 'kept', source_state: 'closed' })
@@ -139,12 +143,13 @@ test('list_jobs with no argument is the remaining set: kept, open, not applied, 
 test('list_jobs(state=cut) is every cut with its reason, in one call', async () => {
     await seedStates()
     const { data } = await call('list_jobs', { state: 'cut' })
-    expect(data.total).toBe(3)
+    expect(data.total).toBe(4)
     const byTitle = Object.fromEntries(data.items.map((j: { job_title: string; reason: unknown }) => [j.job_title, j.reason]))
     expect(byTitle).toEqual({
         requirements_cut: { by: 'requirements', codes: ['location', 'clearance'], text: null },
         triage_cut: { by: 'triage', codes: ['not_target_role'], text: null },
         human_cut: { by: 'human', codes: [], text: 'not interested' },
+        human_over_requirements: { by: 'human', codes: [], text: null },
     })
 })
 
@@ -165,6 +170,8 @@ test('list_jobs lists the other states, pages, searches literally and refuses an
     expect((await call('list_jobs', { limit: 2 })).data.has_more).toBe(true)
     expect(titles((await call('list_jobs', { search: 'given' })).data.items)).toEqual(['given_up'])
     expect((await call('list_jobs', { search: '%' })).data.total).toBe(0)
+    // `_` matches only itself: as a wildcard it would match every kept title.
+    expect(titles((await call('list_jobs', { search: '_' })).data.items)).toEqual(['given_up'])
     expect(titles((await call('list_jobs', { posted_since: '2026-11-02' })).data.items)).toEqual(['rescued', 'kept'])
 
     for (const args of [{ state: 'all' }, { state: 'keep' }, { posted_since: '11/02/2026' }, { limit: 101 }]) {

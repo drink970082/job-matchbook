@@ -800,8 +800,8 @@ through Prisma and writes only through Server Actions.
   `applied_match`; never the stored `verdict` or `verdict_at`, and none of the web's
   display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set;
   an applied posting is in no state, so in no list), a literal metadata `search` and
-  `posted_since`, newest posted first. `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and its search
-  is literal (`%` and `_` match themselves, as in the web); history is
+  `posted_since`, newest posted first. `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and their searches
+  are literal (`%` and `_` match themselves, as in the web); history is
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
   an invalid argument) is returned as a tool error; any other is logged by type and
   returned as a fixed message, never driver text or a database path. The server instructions mark job
@@ -1237,7 +1237,10 @@ for the human's. `lib/posting-reason.ts` derives it once, for a kept or a cut po
 (`null` otherwise), as `{by, codes, text}`: `human` with the override's text when an
 override decides; `requirements` with the failed checks when the requirements result
 disqualified a cut; else `triage` with its reason codes (`triage_given_up` when it gave
-up). The intake funnel counts cuts with the same helpers.
+up). The intake funnel does not yet attribute by it: it counts a cut with a disqualifying
+requirements result as the requirements stage's and any other as triage's, so an override
+cut lands in one of those, never in a human bucket (A19,
+[#320](https://github.com/drink970082/job-matchbook/issues/320)).
 
 ```
 fetch:        (new posting)                  -> in_progress, or cut with a requirements
