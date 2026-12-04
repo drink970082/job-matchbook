@@ -11,7 +11,7 @@ import { READ, RW, call, getPrompt, instructions, listPrompts, listTools, post, 
 import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchedCompany } from '@/test-utils/factories'
 
 const WRITE_TOOLS = [
-    'add_source', 'link_application', 'mark_job_applied', 'override_triage', 'record_application',
+    'add_source', 'link_application', 'mark_job_applied', 'override_job', 'record_application',
     'remove_source', 'set_candidate_profile', 'update_application_notes', 'update_application_status',
 ]
 
@@ -38,7 +38,7 @@ test('a read_write key lists the write tools; a read key lists none and its writ
     for (const [name, args] of [
         ['record_application', { company_name: 'Beta', job_title: 'Dev' }],
         ['update_application_status', { application_id: app.id, status: 'Offer' }],
-        ['override_triage', { job_id: job.id, decision: 'cut' }],
+        ['override_job', { job_id: job.id, decision: 'cut' }],
     ] as const) {
         expect((await call(name, args, READ)).isError).toBe(true)
     }
@@ -173,19 +173,21 @@ test('update_application_notes reads notes longer than one chunk whole, and refu
     expect(await prisma.audit_log.count()).toBe(before)
 })
 
-// --- triage override and profile -------------------------------------------------------------
+// --- override and profile --------------------------------------------------------------------
 
-test('override_triage sets and clears through the action', async () => {
+test('override_job sets and clears through the action', async () => {
     const job = await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'cut' }) })
-    const set = await write('override_triage', { job_id: job.id, decision: 'kept', reason: 'wanted' })
+    const set = await write('override_job', { job_id: job.id, decision: 'kept', reason: 'wanted' })
     expect(set.data).toMatchObject({ job_id: job.id, override: { decision: 'kept', reason: 'wanted', actor: 'mcp' } })
-    const cleared = await write('override_triage', { job_id: job.id, decision: 'clear' })
+    const rescued = (await call('get_job', { job_id: job.id }, RW)).data
+    expect([rescued.state, rescued.reason]).toEqual(['kept', { by: 'human', codes: [], text: 'wanted' }])
+    const cleared = await write('override_job', { job_id: job.id, decision: 'clear' })
     expect(cleared.data).toMatchObject({ job_id: job.id, cleared: { decision: 'kept' } })
-    expect((await write('override_triage', { job_id: job.id, decision: 'clear' })).text).toContain('has no override')
+    expect((await write('override_job', { job_id: job.id, decision: 'clear' })).text).toContain('has no override')
     for (const decision of ['maybe', 'keep', 'skip']) {
-        expect((await write('override_triage', { job_id: job.id, decision })).isError).toBe(true)
+        expect((await write('override_job', { job_id: job.id, decision })).isError).toBe(true)
     }
-    expect((await write('override_triage', { job_id: 999, decision: 'cut' })).text).toContain('Job 999 not found')
+    expect((await write('override_job', { job_id: 999, decision: 'cut' })).text).toContain('Job 999 not found')
 })
 
 test('set_candidate_profile writes only the given fields', async () => {

@@ -108,11 +108,11 @@ export function addWriteTools(server: McpServer) {
         return { application_id, notes_chars: Array.from(notes).length }
     }))
 
-    server.registerTool('override_triage', {
+    server.registerTool('override_job', {
         description: "Override one posting's verdict ('restore that one' -> kept, a rescue; 'not " +
             "interested' -> cut), or clear the override to return to the stored verdict. kept also " +
             "rescues a posting a hard requirement cut. It holds until cleared, whatever the worker or the " +
-            "posting's content does; get_job shows the state, the stored verdict and the override. " +
+            "posting's content does; get_job then shows the state and the reason {by: 'human', text}. " +
             'Audited in web.',
         inputSchema: {
             job_id: id,

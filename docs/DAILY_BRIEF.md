@@ -6,10 +6,10 @@ first ([SETUP Path D](SETUP.md#path-d--ai-assistant-access-mcp)). The times belo
 the #94 acceptance settings; pick your own. In Claude Code or Codex, run the same
 instructions interactively.
 
-**Not runnable today:** the instructions page postings with `list_jobs`, which the MCP
-server does not have until [#258](https://github.com/drink970082/job-matchbook/issues/258).
-The brief returns as an example workflow after it
-([#326](https://github.com/drink970082/job-matchbook/issues/326), A25).
+**Not runnable as written:** the instructions below expect a `list_jobs` with cursors and
+requirements outcomes; the MCP `list_jobs` pages one posting state by offset (`kept`, the
+remaining set, by default) with each posting's reason. The brief returns as an example
+workflow over it ([#326](https://github.com/drink970082/job-matchbook/issues/326), A25).
 
 ## Prepare the task
 

@@ -773,13 +773,13 @@ through Prisma and writes only through Server Actions.
   publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
   other web route. Keys are read as `/api/v1` reads them (`keyScope`): none set `503`, a
   missing or wrong key `401`. Each request builds a server for its key's scope (§9 "MCP
-  key scope"). Both scopes list eleven read tools: `get_ats_overview`, `get_job`,
+  key scope"). Both scopes list twelve read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
   `list_sources`, `get_setup_status`, `get_candidate_profile`. A `read_write` key adds
   nine write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
   `update_application_status`, `update_application_notes` (appends after a blank line by
-  reading the notes and writing the field back, with no version check), `override_triage`,
+  reading the notes and writing the field back, with no version check), `override_job`,
   `set_candidate_profile`, `add_source`, `remove_source`; and the prompts
   `log_application` and `update_from_email`. Each write calls the action the web writes
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
@@ -789,18 +789,22 @@ through Prisma and writes only through Server Actions.
   `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
   applications per status and watchlist boards, and returns the Activity tab's last pass,
   last failure, 24h/7d counts and intake funnel (`getActivityStatus`). Each read calls
-  the action the web reads with (`getJobPosting`, `getApplications`, `getApplication`,
+  the action the web reads with (`getJobPostings`, `getJobPosting`, `getApplications`, `getApplication`,
   `getApplicationHistory`, `getLinkSuggestions`, `getWatchedCompanies`, `getSetupStatus`,
   `getCandidateProfile`) and only shapes the result: description and notes bodies are
   withheld (`*_is_null`, `*_chars`) and read in chunks of up to 16,000 code points, null
   and empty kept apart; URL secret query values are redacted (`sanitizeUrl`); a posting's
   `source_*` columns appear only as `source_lifecycle`; a recipe only as `has_recipe`.
-  `list_applications` pages by offset (`page`, `limit` at most 100, `total`) and its search
+  A posting reads the same in `list_jobs` and `get_job`: its `state` and `reason` (§9
+  "The posting state"), `profile_version`, the redacted `job_url` (the apply URL),
+  `applied_match`; never the stored `verdict` or `verdict_at`, and none of the web's
+  display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set;
+  an applied posting is in no state, so in no list), a literal metadata `search` and
+  `posted_since`, newest posted first. `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and its search
   is literal (`%` and `_` match themselves, as in the web); history is
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
   an invalid argument) is returned as a tool error; any other is logged by type and
-  returned as a fixed message, never driver text or a database path. No tool lists
-  postings: `list_jobs` comes in #258's shape. The server instructions mark job
+  returned as a fixed message, never driver text or a database path. The server instructions mark job
   descriptions, notes and scraped text as untrusted data.
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
@@ -1229,7 +1233,11 @@ The worker writes the verdict once (`in_progress` until a stage settles it, then
 or `cut`); the human writes the override and the application link; the source checks
 write `source_state`. A cut's reason is the stage's stored result: the requirements
 result for a requirements cut, triage's reasons for a triage cut, the override's reason
-for the human's.
+for the human's. `lib/posting-reason.ts` derives it once, for a kept or a cut posting
+(`null` otherwise), as `{by, codes, text}`: `human` with the override's text when an
+override decides; `requirements` with the failed checks when the requirements result
+disqualified a cut; else `triage` with its reason codes (`triage_given_up` when it gave
+up). The intake funnel counts cuts with the same helpers.
 
 ```
 fetch:        (new posting)                  -> in_progress, or cut with a requirements
@@ -1281,8 +1289,8 @@ to other adapters.
   `getJobsMode` (triage configured in the profile: a target role or a custom triage
   context) only picks the line above the list. The Jobs nav badge counts this
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
-  sort is newest posted. The web lists only `kept` today (A18 lists every state); MCP reads one by id
-  (`get_job`) and lists none until #258.
+  sort is newest posted. The web lists only `kept` today (A18 lists every state); MCP
+  `list_jobs` lists any one state, `kept` by default.
 
 - **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count, or `all` (every stored posting, the MCP routes' scope); any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker never reads `overrides`: a posting the human cut is still screened and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome summaries use only `requirements_verdicts`: no row is `not_run`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. The outcome summary is for display; a requirements stage disqualification is the posting's verdict `cut`. The display-only triage summary of the requirements result is `rule_disqualified`, `requirements_disqualified`, `candidate`, or `needs_review`, pinned by `worker/tests/fixtures/job_triage_contract.json`; unsuccessful or malformed assessments and no requirements result are `needs_review`. Candidate means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time (`standalone_requirements_contract.json`). Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
 
@@ -1572,10 +1580,9 @@ worker natively never gets a second one from `docker compose up`. Every service 
 - **A stored verdict is final for the worker.** Nothing re-queues it. A cut is rescued
   by an override, not by re-evaluation: `kept` over a `cut` verdict makes the posting's
   state `kept` ("The posting state" above). It is set
-  through MCP `override_triage` or `POST /api/v1/jobs/{id}/triage`; the web has no
-  control that rescues a cut and lists no cut posting. A cut posting's stored reason is
-  read over MCP `get_job` by id (no tool lists postings until #258); the Activity intake
-  funnel counts cuts by reason.
+  through MCP `override_job` or `POST /api/v1/jobs/{id}/override`; the web has no
+  control that rescues a cut and lists no cut posting. MCP `list_jobs(state=cut)` lists
+  every cut with its reason; the Activity intake funnel counts cuts by reason.
 - **A provider failure is not a verdict, and a dead provider circuit-breaks the
   requirements stage.** A failed call is stored as a retryable `provider_error` with a closed
   category, and the posting stays pending: it is retried oldest-attempt-first on a later
@@ -1802,7 +1809,9 @@ changes it.
 | A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
 | A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_requirements.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
 | A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
-| MCP sets and clears an override | `apps/web/src/__tests__/mcp-write.int.test.ts::override_triage sets and clears through the action` |
+| MCP sets and clears an override | `apps/web/src/__tests__/mcp-write.int.test.ts::override_job sets and clears through the action` |
+| MCP `list_jobs` with no argument is the remaining set: kept, open, no application | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs with no argument is the remaining set: kept, open, not applied, newest posted first` |
+| MCP lists every cut with its reason in one call | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs(state=cut) is every cut with its reason, in one call` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
 | The pass lock is keyed on the resolved database path | `apps/worker/tests/test_run.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |

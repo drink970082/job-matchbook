@@ -8,7 +8,7 @@ import { PATCH as patchApplication } from '@/app/api/v1/applications/[id]/route'
 import { POST as postStatus } from '@/app/api/v1/applications/[id]/status/route'
 import { POST as postApplied } from '@/app/api/v1/jobs/[id]/applied/route'
 import { POST as addWatch } from '@/app/api/v1/watchlist/route'
-import { POST as setTriage, DELETE as clearTriage } from '@/app/api/v1/jobs/[id]/triage/route'
+import { POST as setOverride, DELETE as clearOverride } from '@/app/api/v1/jobs/[id]/override/route'
 import { DELETE as removeWatch } from '@/app/api/v1/watchlist/[id]/route'
 import { PUT as putProfile } from '@/app/api/v1/candidate-profile/route'
 import { GET as getLinkSuggestionsRoute } from '@/app/api/v1/link-suggestions/route'
@@ -197,15 +197,15 @@ test('an unknown status on create is a 400, not a silent Applied', async () => {
     expect(await prisma.applications.count()).toBe(0)
 })
 
-test('triage override: set, replace and clear, each audited with actor=mcp', async () => {
+test('override: set, replace and clear, each audited with actor=mcp', async () => {
     const job = await prisma.job_postings.create({ data: makeJobPosting() })
-    const set = await setTriage(req({ decision: 'kept', reason: 'operator wants it' }, RW), params(job.id))
+    const set = await setOverride(req({ decision: 'kept', reason: 'operator wants it' }, RW), params(job.id))
     expect(set.status).toBe(200)
     const row = await prisma.overrides.findUniqueOrThrow({ where: { job_posting_id: job.id } })
     expect([row.decision, row.reason, row.actor]).toEqual(['kept', 'operator wants it', 'mcp'])
-    expect((await setTriage(req({ decision: 'cut' }, RW), params(job.id))).status).toBe(200)
+    expect((await setOverride(req({ decision: 'cut' }, RW), params(job.id))).status).toBe(200)
     expect((await prisma.overrides.findUniqueOrThrow({ where: { job_posting_id: job.id } })).decision).toBe('cut')
-    const cleared = await clearTriage(req(undefined, RW, 'DELETE'), params(job.id))
+    const cleared = await clearOverride(req(undefined, RW, 'DELETE'), params(job.id))
     expect(cleared.status).toBe(200)
     expect(await prisma.overrides.count()).toBe(0)
     const log = await prisma.audit_log.findMany({ orderBy: { id: 'asc' } })
@@ -219,15 +219,15 @@ test('triage override: set, replace and clear, each audited with actor=mcp', asy
     expect(JSON.parse(log[2].payload).decision).toBe('cut')
 })
 
-test('triage override rejects a bad decision, a missing job and a clear with nothing set', async () => {
+test('override rejects a bad decision, a missing job and a clear with nothing set', async () => {
     const job = await prisma.job_postings.create({ data: makeJobPosting() })
-    const bad = await setTriage(req({ decision: 'maybe' }, RW), params(job.id))
+    const bad = await setOverride(req({ decision: 'maybe' }, RW), params(job.id))
     expect([bad.status, (await bad.json()).error]).toEqual([400, 'decision must be kept or cut'])
-    const missing = await setTriage(req({ decision: 'kept' }, RW), params(999))
+    const missing = await setOverride(req({ decision: 'kept' }, RW), params(999))
     expect([missing.status, (await missing.json()).error]).toEqual([400, 'Job 999 not found'])
-    const none = await clearTriage(req(undefined, RW, 'DELETE'), params(job.id))
+    const none = await clearOverride(req(undefined, RW, 'DELETE'), params(job.id))
     expect([none.status, (await none.json()).error]).toEqual([400, `Job ${job.id} has no override`])
-    const long = await setTriage(req({ decision: 'kept', reason: 'x'.repeat(501) }, RW), params(job.id))
+    const long = await setOverride(req({ decision: 'kept', reason: 'x'.repeat(501) }, RW), params(job.id))
     expect(long.status).toBe(400)
     expect(await prisma.audit_log.count()).toBe(0)
 })
@@ -424,8 +424,8 @@ test('a database failure inside any write action is a 500 with the fixed message
         () => postStatus(req({ status: 'Offer' }, RW), params(app.id)),
         () => postApplied(req({}, RW), params(job.id)),
         () => linkRoute(req({ job_id: job.id }, RW), params(app.id)),
-        () => setTriage(req({ decision: 'cut' }, RW), params(job.id)),
-        () => clearTriage(req(undefined, RW, 'DELETE'), params(job.id)),
+        () => setOverride(req({ decision: 'cut' }, RW), params(job.id)),
+        () => clearOverride(req(undefined, RW, 'DELETE'), params(job.id)),
         () => putProfile(req({ locations: ['remote'] }, RW, 'PUT')),
         () => addWatch(req({ source: 'lever', slug: 'beta', name: 'Beta' }, RW)),
         () => removeWatch(req(undefined, RW, 'DELETE'), params(1)),

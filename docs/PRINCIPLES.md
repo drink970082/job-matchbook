@@ -41,7 +41,7 @@ kept, not cut. Scope: *opportunity* uncertainty only — see
 gives up on (its request over the size limit, or three failed attempts on its request) is
 kept with the reason `triage_given_up`.
 - *Why:* a lost job is unrecoverable and invisible; a wrong cut costs one rescue
-  (`override_triage` over MCP), because every cut is stored with its reason.
+  (`override_job` over MCP), because every cut is stored with its reason.
 - *In this repo:* requirements parse failure → keep; a location string that resolves to no
   country → keep; US-state/country name collisions resolve US-first ("Atlanta,
   Georgia" keeps).

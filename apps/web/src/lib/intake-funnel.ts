@@ -4,6 +4,8 @@
 // the pass's `started_at`). Pinned by worker/tests/fixtures/intake-funnel-cases.json.
 // Pure: activity-actions reads the rows.
 
+import { disqualified, failedChecks } from '@/lib/posting-reason'
+
 export const FUNNEL_WINDOW_MS = 7 * 86_400_000
 
 export interface FunnelRun { started_at: string; status: string; counts: Record<string, any> }
@@ -110,18 +112,6 @@ function funnelWindow(passes: FunnelRun[], all: FunnelPosting[], missed: number)
 
 function total(reasons: Record<string, number>): number {
     return Object.values(reasons).reduce((a, b) => a + b, 0)
-}
-
-function disqualified(raw: string | null): boolean {
-    try { return JSON.parse(raw ?? '')?.disqualified === true } catch { return false }
-}
-
-// The requirement checks a cut failed; one posting can fail several.
-function failedChecks(raw: string | null): string[] {
-    let checks: unknown
-    try { checks = JSON.parse(raw ?? '')?.screen } catch { checks = null }
-    const failed = isObject(checks) ? Object.keys(checks).filter((k) => (checks as any)[k]?.pass === false) : []
-    return failed.length ? failed : ['unknown']
 }
 
 // How the Activity page names the stages and reasons; a reason not named here (a

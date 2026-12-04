@@ -12,17 +12,14 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- `feat/258-list-jobs`: #258, MCP `list_jobs` over the four states with a reason; `get_job` drops the summaries.
-
 ## Do next — the pick order
 
 The target is the next release: a stranger can install it and get the direction's
 promise ([ROADMAP](ROADMAP.md#the-next-release)).
 
-1. [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256): the web app is the only MCP server (#257). Left: `list_jobs` in #258's shape, over the four posting states.
-2. One state model ([#304](https://github.com/drink970082/job-matchbook/issues/304); A18-A20): the web's list of every state, the funnel, exact-URL application links.
-3. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239; A23.
-4. Release: the Daily Brief as an example workflow (#94, re-scoped; A25), README and setup documents describe v2 as built (A26), tag.
+1. One state model ([#304](https://github.com/drink970082/job-matchbook/issues/304); A18-A20): the web's list of every state, the funnel, exact-URL application links.
+2. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239; A23.
+3. Release: the Daily Brief as an example workflow (#94, re-scoped; A25), README and setup documents describe v2 as built (A26), tag.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229); deploy #227
 (#223); the deployed ChatGPT tunnel moves to the web's MCP port, an operator step (#257).

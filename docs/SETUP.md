@@ -155,8 +155,8 @@ python -m ats_worker.run ... --triage-backend openrouter-native \
 python -m ats_worker.run ... --triage-backend extract --triage-limit 40 --once  # extract
 ```
 
-Verdicts live in `triage_verdicts`; the web lists only `kept`, and MCP `get_job`
-reads one posting's verdict (listing over MCP comes with #258). When triage cannot run
+Verdicts live in `triage_verdicts`; the web lists only `kept`, and MCP `list_jobs`
+lists any state with each posting's reason. When triage cannot run
 (native without the key, no target role, a profile too large for any request, a
 provider outage, a cap), the stage logs why and its postings wait in progress, counted in
 the pass record. A posting triage gives up on (its request over the size limit, or three
@@ -257,8 +257,8 @@ under a service manager.
 
 **3. Verify.** Ask the assistant to call `get_ats_overview`, then `get_job` on a posting
 and read its description to the last chunk with `get_job_description`. A connection
-counts as working only after you see a completed tool call. Listing postings
-(`list_jobs`) comes with [#258](https://github.com/drink970082/job-matchbook/issues/258).
+counts as working only after you see a completed tool call. `list_jobs` lists the
+remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 
 ## Where settings live
 
