@@ -151,7 +151,9 @@ services:
   # Creates the schema in ./db on a new install and brings it up to date after an upgrade
   # (`prisma db push`, Prisma owns the schema), then exits. It refuses a change that would
   # lose data, and then neither web nor the worker starts: read `docker compose logs schema`
-  # (SETUP: back up, then `docker compose run --rm schema --accept-data-loss`).
+  # (SETUP: back up, then `docker compose run --rm schema --accept-data-loss`). Never on a
+# database from before #318: that drops every stored verdict; run the #318 migration
+# first (CHANGELOG upgrade note), and the push then changes nothing.
   schema:
     profiles: ["worker"]
     build:

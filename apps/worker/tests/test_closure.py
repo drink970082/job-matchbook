@@ -57,8 +57,8 @@ def test_dropped_id_closes_after_third_successful_pass_not_second(db_path):
     _passes(conn, fetch_fn, 1)
     assert _row(conn, "gone")["source_state"] == "closed"
     assert _row(conn, "kept")["source_state"] == "available"
-    # Closure is source state, not lifecycle.
-    assert _row(conn, "gone")["pipeline_status"] == "new"
+    # Closure is source state, not the verdict.
+    assert _row(conn, "gone")["verdict"] == "in_progress"
 
 
 def test_failed_and_empty_fetches_do_not_advance_the_count(db_path):

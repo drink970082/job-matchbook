@@ -35,7 +35,7 @@ describe('ApplicationTable', () => {
   })
 
   it('offers Link only on an application with no posting', async () => {
-    const { onLink } = renderTable({ data: [{ ...mockApps[0], job_postings: [] }, { ...mockApps[1], job_postings: [{ id: 5 }] }] })
+    const { onLink } = renderTable({ data: [{ ...mockApps[0], job_posting: null }, { ...mockApps[1], job_posting: { id: 5 } }] })
     const buttons = screen.getAllByRole('button', { name: /Link to a posting/ })
     expect(buttons).toHaveLength(1)
     await userEvent.click(buttons[0])

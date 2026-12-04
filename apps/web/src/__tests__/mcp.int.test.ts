@@ -48,7 +48,7 @@ test("a read key's tools/list holds read-only tools only, and a write tool name 
 test('get_job withholds the description, redacts URL secrets and folds source columns', async () => {
     const body = 'Sensitive job description\n'.repeat(3)
     const job = await prisma.job_postings.create({ data: makeJobPosting({
-        description: body, pipeline_status: 'new', verdict: 'keep',
+        description: body, verdict: 'kept',
         job_url: 'https://jobs.test/apply?token=private&page=2',
     }) })
     const { isError, data } = await call('get_job', { job_id: job.id })
@@ -60,7 +60,7 @@ test('get_job withholds the description, redacts URL secrets and folds source co
     expect(data.job_url).toContain('page=2')
     expect(data).not.toHaveProperty('source_state')
     expect(data.source_lifecycle.state).toBe('unknown')
-    expect(data.status).toBe('keep')
+    expect(data.state).toBe('kept')
     expect(data.requirements_summary.outcome).toBe('not_run')
     expect(data.requirements_summary.is_advisory).toBe(true)
     expect(data.applied_match).toBeNull()
@@ -143,7 +143,7 @@ test('applications: links, null and empty notes, redacted URLs, history', async 
     const appNull = await prisma.applications.create({ data: makeApplication({ company_name: 'NullCo', notes: null,
         application_url: 'https://apply.test/x?api_key=secret123&ref=a' }) })
     const appEmpty = await prisma.applications.create({ data: makeApplication({ company_name: 'EmptyCo', notes: '', application_url: '' }) })
-    const job = await prisma.job_postings.create({ data: makeJobPosting({ application_id: appNull.id, pipeline_status: 'applied' }) })
+    const job = await prisma.job_postings.create({ data: makeJobPosting({ application_id: appNull.id }) })
     for (const [status, timestamp] of [['Applied', '2026-10-22T10:00:00Z'], ['Interview', '2026-10-23T10:00:00Z']]) {
         await prisma.status_history.create({ data: makeStatusHistory({ application_id: appNull.id, status, timestamp }) })
     }
@@ -200,16 +200,16 @@ test('sources, profile, setup status and link suggestions read through the web a
 
 test('get_ats_overview counts postings by state, applications by status, and carries the last pass and intake funnel', async () => {
     const posting = (external_id: string, over: Record<string, unknown>) =>
-        prisma.job_postings.create({ data: makeJobPosting({ external_id, pipeline_status: 'new', ...over }) })
-    await posting('k1', { verdict: 'keep' })
-    await posting('k2', { verdict: 'keep' })
-    const skipped = await posting('s1', { verdict: 'skip' })
-    await posting('d1', { verdict: 'discarded' })
-    await posting('c1', { verdict: 'keep', source_state: 'closed' })
-    await posting('o1', { verdict: 'keep', pipeline_status: 'applied' })
-    await posting('r1', { verdict: 'keep', pipeline_status: 'removed' })
+        prisma.job_postings.create({ data: makeJobPosting({ external_id, ...over }) })
+    await posting('k1', { verdict: 'kept' })
+    await posting('k2', { verdict: 'kept' })
+    const cut = await posting('s1', { verdict: 'cut' })
+    await posting('d1', { verdict: 'cut' })
+    await posting('c1', { verdict: 'kept', source_state: 'closed' })
+    const applied = await prisma.applications.create({ data: makeApplication({ company_name: 'Applied' }) })
+    await posting('o1', { verdict: 'kept', application_id: applied.id })
     // An override wins over the stored verdict, as everywhere else.
-    await prisma.job_triage_overrides.create({ data: { job_posting_id: skipped.id, decision: 'keep', actor: 'web',
+    await prisma.overrides.create({ data: { job_posting_id: cut.id, decision: 'kept', actor: 'web',
         created_at: '2026-11-01T00:00:00.000Z' } })
     await prisma.applications.create({ data: makeApplication() })
     await prisma.applications.create({ data: makeApplication({ company_name: 'B', status: 'Offer' }) })
@@ -217,8 +217,8 @@ test('get_ats_overview counts postings by state, applications by status, and car
 
     const { isError, data } = await call('get_ats_overview')
     expect(isError).toBe(false)
-    expect(data.stage_counts).toEqual({ keep: 3, skip: 0, discarded: 1, pending: 0, not_evaluated: 0, other: 1, closed: 1 })
-    expect(data.application_status_counts).toEqual({ Applied: 1, Offer: 1 })
+    expect(data.state_counts).toEqual({ in_progress: 0, kept: 3, cut: 1, closed: 1, none: 1 })
+    expect(data.application_status_counts).toEqual({ Applied: 2, Offer: 1 })
     expect(data.sources).toBe(1)
     expect(data.last_pass).toBeNull()
     expect(data.last_failure).toBeNull()

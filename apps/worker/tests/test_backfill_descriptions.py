@@ -29,7 +29,7 @@ def _load_tool():
 
 @pytest.fixture
 def seeded(tmp_path):
-    """One scored row holding a teaser, one unscored, and one that has left the board."""
+    """One judged row holding a teaser, one in progress, and one that has left the board."""
     path = bootstrap_db(tmp_path / "t.db")
     conn = db.connect(path)
     db.upsert_postings(conn, [
@@ -38,8 +38,7 @@ def seeded(tmp_path):
         make_posting("gone", description="teaser " * 30),
     ], now="2026-08-01T00:00:00.000Z")
     conn.execute("UPDATE job_postings SET company_slug='acme'")
-    conn.execute("UPDATE job_postings SET pipeline_status='scored' "
-                 "WHERE external_id='keep-me'")
+    conn.execute("UPDATE job_postings SET verdict='kept' WHERE external_id='keep-me'")
     conn.commit()
     return conn
 
@@ -63,22 +62,21 @@ def test_dry_run_writes_nothing(seeded, monkeypatch):
     assert stored == 210, "a dry run must not write"
 
 
-def test_apply_replaces_the_description_and_leaves_the_status(seeded, monkeypatch):
+def test_apply_replaces_the_description_and_leaves_the_verdict(seeded, monkeypatch):
     mod = _load_tool()
     _fake_fetch(mod, monkeypatch, [make_posting("keep-me", description="F" * 4000)])
     mod.backfill(seeded, BOARD, apply_changes=True, min_gain=1.2)
     row = seeded.execute(
-        "SELECT LENGTH(description) n, pipeline_status "
+        "SELECT LENGTH(description) n, verdict "
         "FROM job_postings WHERE external_id='keep-me'").fetchone()
     assert row["n"] == 4000
-    # The tool never re-evaluates: the status stays what the teaser earned.
-    assert row["pipeline_status"] == "scored"
+    # The tool never re-evaluates: the verdict stays what the teaser earned.
+    assert row["verdict"] == "kept"
 
 
-def test_apply_moves_the_content_hash_and_revision_with_the_description(seeded,
-                                                                         monkeypatch):
+def test_apply_moves_the_content_hash_with_the_description(seeded, monkeypatch):
     """The hash covers the description, so a rewrite that left it would describe text the
-    row no longer holds, and a requirements result captured on the teaser would still read current."""
+    row no longer holds."""
     from ats_worker.source_lifecycle import assessment_input_hash
     mod = _load_tool()
     _fake_fetch(mod, monkeypatch, [make_posting("keep-me", description="F" * 4000)])
@@ -86,20 +84,19 @@ def test_apply_moves_the_content_hash_and_revision_with_the_description(seeded,
     row = dict(seeded.execute(
         "SELECT * FROM job_postings WHERE external_id='keep-me'").fetchone())
     assert row["source_content_hash"] == assessment_input_hash(row)
-    assert row["source_content_revision"] == 2
-    other = seeded.execute(
-        "SELECT source_content_revision FROM job_postings WHERE external_id='also-me'"
-    ).fetchone()[0]
-    assert other == 1, "a row the backfill did not rewrite keeps its revision"
+    other = dict(seeded.execute(
+        "SELECT * FROM job_postings WHERE external_id='also-me'").fetchone())
+    assert other["source_content_hash"] == assessment_input_hash(other), \
+        "a row the backfill did not rewrite keeps its hash"
 
 
 def test_dry_run_leaves_the_content_hash(seeded, monkeypatch):
     mod = _load_tool()
-    before = seeded.execute("SELECT source_content_hash, source_content_revision "
+    before = seeded.execute("SELECT source_content_hash "
                             "FROM job_postings WHERE external_id='keep-me'").fetchone()
     _fake_fetch(mod, monkeypatch, [make_posting("keep-me", description="F" * 4000)])
     mod.backfill(seeded, BOARD, apply_changes=False, min_gain=1.2)
-    after = seeded.execute("SELECT source_content_hash, source_content_revision "
+    after = seeded.execute("SELECT source_content_hash "
                            "FROM job_postings WHERE external_id='keep-me'").fetchone()
     assert tuple(after) == tuple(before)
 

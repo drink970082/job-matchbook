@@ -31,12 +31,9 @@ function standaloneOutcomeLabel(outcome?: RequirementsOutcome): string {
     }
 }
 
-function sourceFreshnessLabel(value?: string): string {
-    if (value === 'current') return 'Current'
-    if (value === 'stale') return 'Stale: assessment uses older source content'
-    if (value === 'unknown') return 'Unknown: source revision was not recorded'
-    if (value === 'provider_error') return 'Provider error'
-    return 'Not assessed'
+// The web label of each state: the stored word, in words (GLOSSARY "State").
+const STATE_LABEL: Record<NonNullable<JobPosting['state']>, string> = {
+    in_progress: 'in progress', kept: 'kept', cut: 'cut', closed: 'closed',
 }
 
 function sourceDate(value?: string | null): string | null {
@@ -63,12 +60,12 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                 </DialogHeader>
 
                 <div className="space-y-4 max-h-[70vh] overflow-y-auto">
-                    {job.triage && job.status && (
+                    {job.triage && job.state && (
                         <div className="rounded-md border p-3 space-y-1.5">
-                            <div className="text-xs font-semibold text-muted-foreground">Status</div>
+                            <div className="text-xs font-semibold text-muted-foreground">State</div>
                             <div className="flex flex-wrap items-center gap-2">
-                                <Badge variant={job.status === 'keep' ? 'default' : job.status === 'skip' || job.status === 'discarded' ? 'destructive' : 'outline'}>
-                                    {job.status}
+                                <Badge variant={job.state === 'kept' ? 'default' : job.state === 'cut' ? 'destructive' : 'outline'}>
+                                    {STATE_LABEL[job.state]}
                                 </Badge>
                                 {job.profile_version != null && (
                                     <span className="text-xs text-muted-foreground">judged under profile v{job.profile_version}</span>
@@ -90,16 +87,12 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                     {job.source_lifecycle && (
                         <div className="rounded-md border p-3 space-y-1.5">
                             <div className="text-xs font-semibold text-muted-foreground">Source evidence</div>
-                            <div className="flex flex-wrap items-center gap-2 text-sm">
-                                <Badge variant="outline">{job.source_lifecycle.state === 'available'
-                                    ? 'Available at source'
-                                    : job.source_lifecycle.state === 'closed' ? 'Confirmed closed' : 'Source state unknown'}</Badge>
-                                {job.source_lifecycle.content_revision != null && (
-                                    <span className="text-xs text-muted-foreground">
-                                        Content revision {job.source_lifecycle.content_revision}
-                                    </span>
-                                )}
-                            </div>
+                            {job.source_lifecycle.state !== 'unknown' && (
+                                <div className="flex flex-wrap items-center gap-2 text-sm">
+                                    <Badge variant="outline">{job.source_lifecycle.state === 'available'
+                                        ? 'Available at source' : 'Confirmed closed'}</Badge>
+                                </div>
+                            )}
                             <p className="text-xs text-muted-foreground">
                                 {job.source_lifecycle.last_check_outcome === 'inconclusive'
                                     ? `Latest detail attempt inconclusive${job.source_lifecycle.last_check_error_category
@@ -114,9 +107,6 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                                         : 'No conclusive detail check'}
                                 {job.source_lifecycle.last_seen_at &&
                                     ` · Last seen ${sourceDate(job.source_lifecycle.last_seen_at)}`}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                                Requirements result: {sourceFreshnessLabel(job.source_lifecycle.requirements_freshness)}
                             </p>
                         </div>
                     )}
@@ -178,12 +168,12 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                             </a>
                         </Button>
                         <div className="flex-1" />
-                        {job.pipeline_status !== 'applied' && job.pipeline_status !== 'removed' && (
+                        {job.application_id == null && (
                             <Button size="sm" onClick={() => onMarkApplied(job.id)}>
                                 <CheckCircle2 className="mr-2 h-4 w-4" /> Mark Applied
                             </Button>
                         )}
-                        {job.pipeline_status === 'applied' && <Badge variant="secondary">Applied</Badge>}
+                        {job.application_id != null && <Badge variant="secondary">Applied</Badge>}
                     </div>
                 </div>
             </DialogContent>

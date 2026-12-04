@@ -7,7 +7,7 @@ import json
 import pytest
 
 from ats_worker import db, triage, pipeline, profile, run
-from tests._helpers import NOW, bootstrap_db, make_posting
+from tests._helpers import NOW, bootstrap_db, link_application, make_posting
 
 MODEL = "fake-jev-resolved-v1"
 C_PACK = {"version": "synthetic-c-v1", "questions": [
@@ -52,14 +52,14 @@ def fake_post(preference="plausible", yoe="not_stated", calls=None):
 
 
 @pytest.mark.parametrize("preference,yoe,verdict,reasons", [
-    ("plausible", "not_stated", "keep", []),
-    ("unknown", "unclear", "keep", []),
-    ("strong", "under_3", "keep", []),
-    ("weak", "under_3", "skip", ["preference_weak"]),
-    ("plausible", "three_plus", "skip", ["required_yoe_3_plus"]),
-    ("weak", "three_plus", "skip", ["preference_weak", "required_yoe_3_plus"]),
-    ("plausible", "above_candidate", "skip", ["required_yoe_above_candidate"]),
-    ("plausible", "within_candidate", "keep", []),
+    ("plausible", "not_stated", "kept", []),
+    ("unknown", "unclear", "kept", []),
+    ("strong", "under_3", "kept", []),
+    ("weak", "under_3", "cut", ["preference_weak"]),
+    ("plausible", "three_plus", "cut", ["required_yoe_3_plus"]),
+    ("weak", "three_plus", "cut", ["preference_weak", "required_yoe_3_plus"]),
+    ("plausible", "above_candidate", "cut", ["required_yoe_above_candidate"]),
+    ("plausible", "within_candidate", "kept", []),
 ])
 def test_decide_skips_only_weak_preference_or_three_plus_years(preference, yoe, verdict, reasons):
     assert triage.decide(preference, yoe) == (verdict, reasons)
@@ -69,7 +69,7 @@ def test_assess_sends_both_questions_with_their_own_context():
     calls = []
     out = triage.assess(make_posting("1"), inputs=_inputs(), post=fake_post(calls=calls),
                      resolved_model=MODEL)
-    assert out["verdict"] == "keep" and out["cost_usd"] == "0.0002"
+    assert out["verdict"] == "kept" and out["cost_usd"] == "0.0002"
     assert out["result"]["yoe"] == {"required_yoe_for_candidate": "not_stated"}
     c_body, yoe_body = calls
     assert c_body["state"]["candidate_context"] == '{"profile":"synthetic"}'
@@ -223,7 +223,7 @@ def _assess_with(preference="plausible", yoe="not_stated"):
 
 def _rows(conn):
     return {r["external_id"]: dict(r) for r in conn.execute(
-        "SELECT p.external_id, p.pipeline_status, j.* FROM job_jev_assessments j "
+        "SELECT p.external_id, p.application_id, j.* FROM triage_verdicts j "
         "JOIN job_postings p ON p.id=j.job_posting_id").fetchall()}
 
 
@@ -237,17 +237,17 @@ def test_run_triage_persists_verdicts_and_leaves_lifecycle_alone(tmp_path):
     tally = _run(conn, _assess_with("weak"), profile_version=6)
     rows = _rows(conn)
     assert set(rows) == {"a", "b"} and tally["skip"] == 2
-    assert rows["a"]["verdict"] == "skip" and json.loads(rows["a"]["reasons_json"]) == ["preference_weak"]
-    assert rows["a"]["pipeline_status"] == "new" and rows["a"]["cost_usd"] == "0.0002"
+    assert rows["a"]["verdict"] == "cut" and json.loads(rows["a"]["reasons_json"]) == ["preference_weak"]
+    assert rows["a"]["application_id"] is None and rows["a"]["cost_usd"] == "0.0002"
     assert rows["a"]["profile_version"] == 6
     # The triage verdict is the posting's final stored verdict.
-    assert _verdicts(conn) == {"a": "skip", "b": "skip", "dq": "discarded"}
+    assert _verdicts(conn) == {"a": "cut", "b": "cut", "dq": "cut"}
     # Evaluated once: neither a second pass nor a JD content change re-queues it.
     assert _run(conn, _assess_with())["attempted"] == 0
-    conn.execute("UPDATE job_postings SET source_content_revision=7 WHERE external_id='a'")
+    conn.execute("UPDATE job_postings SET description='changed' WHERE external_id='a'")
     conn.commit()
     assert _run(conn, _assess_with())["attempted"] == 0
-    assert _verdicts(conn)["a"] == "skip"
+    assert _verdicts(conn)["a"] == "cut"
 
 
 def test_run_triage_limit_and_spend_cap_defer_the_rest(tmp_path):
@@ -306,19 +306,20 @@ def test_save_triage_validates_state_and_skips_non_new_rows(tmp_path):
     kw = dict(reasons=None, result=None, error_category=None, model=MODEL,
               cost_usd=None, now=NOW)
     with pytest.raises(ValueError):
-        db.save_triage(conn, pid, state="done", verdict="keep", **kw)
+        db.save_triage(conn, pid, state="done", verdict="kept", **kw)
     with pytest.raises(ValueError):
         db.save_triage(conn, pid, state="complete", verdict="maybe", **kw)
     with pytest.raises(ValueError):
-        db.save_triage(conn, pid, state="provider_error", verdict="keep", **kw)
+        db.save_triage(conn, pid, state="provider_error", verdict="kept", **kw)
     with pytest.raises(ValueError):  # given_up needs its reason
         db.save_triage(conn, pid, state="given_up", verdict=None, **kw)
     conn.execute("UPDATE job_postings SET verdict='not_evaluated'")
     conn.commit()
-    assert db.save_triage(conn, pid, state="complete", verdict="keep", **kw) is False
-    conn.execute("UPDATE job_postings SET verdict='pending', pipeline_status='applied'")
+    assert db.save_triage(conn, pid, state="complete", verdict="kept", **kw) is False
+    conn.execute("UPDATE job_postings SET verdict='in_progress'")
+    link_application(conn, pid)
     conn.commit()
-    assert db.save_triage(conn, pid, state="complete", verdict="keep", **kw) is False
+    assert db.save_triage(conn, pid, state="complete", verdict="kept", **kw) is False
 
 
 # --- run.py wiring --------------------------------------------------------
@@ -347,7 +348,7 @@ def test_run_triage_wires_the_client_into_the_pipeline(monkeypatch, tmp_path):
                          max_usd=Decimal("1"), now=NOW)
     assert tally["model"] == MODEL and tally["skip"] == 1
     row = _rows(conn)["a"]
-    assert row["verdict"] == "skip"
+    assert row["verdict"] == "cut"
 
 
 def test_run_triage_metadata_failure_skips_the_stage(monkeypatch, capsys):
@@ -403,7 +404,7 @@ def test_an_oversized_request_is_kept_at_once_with_the_reason(tmp_path):
     row = _rows(conn)["a"]
     assert (row["state"], row["error_category"], row["reasons_json"]) == (
         "given_up", "request_too_large", '["triage_given_up"]')
-    assert _verdicts(conn) == {"a": "keep"} and db.get_triage_candidates(conn) == []
+    assert _verdicts(conn) == {"a": "kept"} and db.get_triage_candidates(conn) == []
 
 
 def test_a_stored_oversized_error_is_retried_and_kept(tmp_path):
@@ -415,7 +416,7 @@ def test_a_stored_oversized_error_is_retried_and_kept(tmp_path):
                    error_category="request_too_large", model=MODEL, cost_usd="0", now=NOW)
     assert [r["external_id"] for r in db.get_triage_candidates(conn)] == ["a"]
     _run(conn, lambda posting: (_ for _ in ()).throw(triage.TriageError("request_too_large")))
-    assert _rows(conn)["a"]["state"] == "given_up" and _verdicts(conn) == {"a": "keep"}
+    assert _rows(conn)["a"]["state"] == "given_up" and _verdicts(conn) == {"a": "kept"}
 
 
 # --- triage reads the candidate profile (#224) -------------------------------------
@@ -473,7 +474,7 @@ def test_assess_extract_asks_each_pack_in_its_own_call():
     calls = []
     out = triage.assess_extract(make_posting("a"), inputs=_inputs(),
                              extract=fake_extract("weak", "under_3", calls))
-    assert out == {"verdict": "skip", "reasons": ["preference_weak"], "cost_usd": "0",
+    assert out == {"verdict": "cut", "reasons": ["preference_weak"], "cost_usd": "0",
                    "result": {"policy_c": {"preference": "weak", "domain": "swe"},
                               "yoe": {"required_yoe_for_candidate": "under_3"}}}
     (c_prompt, c_schema), (y_prompt, y_schema) = calls
@@ -526,7 +527,7 @@ def test_run_triage_extract_records_the_backend_as_the_model(monkeypatch, tmp_pa
                          limit=1, model="extract:ollama:m:None", now=NOW)
     rows = _rows(conn)
     done = [r for r in rows.values() if r["verdict"]]
-    assert len(done) == 1 and done[0]["verdict"] == "skip"   # --triage-limit caps postings
+    assert len(done) == 1 and done[0]["verdict"] == "cut"   # --triage-limit caps postings
     assert done[0]["model"] == "extract:ollama:m:None"
 
 
@@ -615,7 +616,7 @@ def test_default_packs_run_through_extract_from_a_fresh_profile(tmp_path):
                          extract=lambda p, s: {k: picks[k] for k in s["properties"]},
                          limit=5, model="extract:test", now=NOW)
     rows = _rows(conn)
-    assert len(rows) == 2 and all(r["verdict"] == "skip" for r in rows.values())
+    assert len(rows) == 2 and all(r["verdict"] == "cut" for r in rows.values())
     assert json.loads(rows["a"]["reasons_json"]) == ["required_yoe_above_candidate"]
 
 
@@ -628,7 +629,7 @@ def test_default_packs_validate_on_the_native_path():
         pick = {"preference": "strong", "required_yoe_for_candidate": "within_candidate"}
         return _reply(pack["questions"], pick), Decimal("0.0001")
     out = triage.assess(make_posting("a"), inputs=inputs, post=post, resolved_model=MODEL)
-    assert out["verdict"] == "keep"
+    assert out["verdict"] == "kept"
 
 
 def test_invalid_custom_packs_skip_triage_with_a_repair_hint(tmp_path, capsys):

@@ -87,7 +87,7 @@ requirements (`--fetch-only` stops before the requirements stage), then runs the
 keep/skip stage over checked survivors; a survivor is in progress until triage judges it. Until the candidate profile is
 confirmed (`confirmed_at`, set once in the web checklist after the intake summary), a
 pass also stops before the requirements stage: no model stage is built or called and the postings
-stay `pending`. The pass record shows requirements (and triage) `skipped: profile not
+stay `in_progress`. The pass record shows requirements (and triage) `skipped: profile not
 confirmed`, plus a dry run of the free deterministic gate over the pending in-window
 postings (`preview_gate`: `would_discard` by reason; the dry run writes nothing). The
 requirements gate at fetch time does write: a posting fetched before confirmation that
@@ -178,7 +178,7 @@ Phase 1 — Discovery & requirements (apps/worker, scheduled)
                     (per-listing detail sources: Oracle/Jobvite)                       │
                     (unresolvable URL → feed_unresolved backlog)                       │
             (both paths upsert job_postings, deduped on source+id) ◄──┘
-            ─► requirements (hard requirements; result in job_screenings)
+            ─► requirements (hard requirements; result in requirements_verdicts)
                      [location: deterministic code gate off the board field, not the LLM]
 
 Phase 2 — Triage & tracking (apps/web, browser)
@@ -198,15 +198,15 @@ before either ingestion path ever reaches Ollama: `fetch.prefilter_postings` (th
 candidate profile's `title_include` keep-list + `title_exclude` drop + `max_age_days` freshness drop)
 narrows what each company fetch returns, and the same intern/location gate the
 requirements stage uses (`requirements.deterministic_requirements`) runs immediately after — a gate
-miss is stored `new` with a completed requirements result (`job_screenings`, backend
-`deterministic`, the same shape as a rule discard at the requirements stage) and the final verdict
-`discarded`, skipping the Ollama call entirely. The feed runs the same
+miss is stored with a completed requirements result (`requirements_verdicts`, backend
+`deterministic`, the same shape as a rule cut at the requirements stage) and the final verdict
+`cut`, skipping the Ollama call entirely. The feed runs the same
 `prefilter_postings` over its listings' own metadata before resolving them (§9 "Feed
 ingestion"), and the same gate (`pipeline._gate_discard`) before its upsert, so a
 watchlist miss and a feed miss of the same posting are stored identically.
 
-A posting moves through a `pipeline_status` state machine in the database
-(§[9](#9-behaviors-and-invariants)). "Mark Applied" is the seam between the two
+Each stored posting is in one state (`in_progress`, `kept`, `cut`, `closed`) or, once
+applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invariants)). "Mark Applied" is the seam between the two
 phases: it promotes a `job_postings` row into an `applications` row.
 
 ---
@@ -623,7 +623,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `requirements/prompts.py`), the location resolver, the closed provider-error categories,
   and the backend adapters behind one `extract(prompt, schema) -> dict` seam;
   `providers.py` is the registry of the five `--provider-backend` values. Inputs: a
-  posting and the profile's `requirements_candidate()`. Output: one `job_screenings` row per
+  posting and the profile's `requirements_candidate()`. Output: one `requirements_verdicts` row per
   posting, and the verdict on a cut or a final pass. The contract, every check's rule and
   the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3.
 - **`profile.py` — the candidate profile** (#224). One `candidate_profile` row (§8), the only
@@ -710,7 +710,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     (`db.record_board_listing`), applies the scope filter and then, when hard requirements
     are set, the deterministic requirements gate (`requirements.deterministic_requirements`, the
     requirements stage's own code) before the upsert: a gate miss is stored with its requirements
-    result and the verdict `discarded`, and makes no model call. A posting with no
+    result and the verdict `cut`, and makes no model call. A posting with no
     description is not stored: it is recorded in `feed_unresolved` (`feed="watchlist"`,
     `reason="empty_description"`) and stays re-fetchable, and the record clears once the
     board returns the body. Each board's last pass is written on its watchlist row (§9
@@ -786,7 +786,7 @@ through Prisma and writes only through Server Actions.
   40 s for the worker daemon's board check (`lib/board-check.ts`, a `board_checks` row,
   §7.1 `run.py`), and adds the board only if it lists a posting; no answer in time is a
   refusal too. `add_source` and `remove_source` return the row with its recipe only as
-  `has_recipe`. `get_ats_overview` counts postings per stage (`getJobStageCounts`),
+  `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
   applications per status and watchlist boards, and returns the Activity tab's last pass,
   last failure, 24h/7d counts and intake funnel (`getActivityStatus`). Each read calls
   the action the web reads with (`getJobPosting`, `getApplications`, `getApplication`,
@@ -816,9 +816,9 @@ through Prisma and writes only through Server Actions.
   - **Applications** (`ApplicationsView`): the tracker. Add, edit, status changes with
     history, delete, CSV import and export, link to postings, the KPI grid and the charts
     (heatmap and Sankey hand-rolled in SVG, the donut in Recharts).
-  - **Jobs** (`JobsView`): the kept postings, newest posted first ("Postings for you", §9).
+  - **Jobs** (`JobsView`): the kept postings, newest posted first ("The kept list", §9).
     Its writes are Mark Applied (with the link offer when an unlinked application
-    matches) and Not interested, a triage `skip` override whose Undo restores the override that was there before, else
+    matches) and Not interested, a `cut` override whose Undo restores the override that was there before, else
     clears it.
   - **Sources** (`SourcesTab`): the watchlist with each board's health; add by pasting a
     careers URL (resolved by `lib/board-url.ts`), remove after a confirm. A web add is not
@@ -885,8 +885,8 @@ through Prisma and writes only through Server Actions.
 
 Sixteen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
 `status_history`, `job_postings`, `watched_companies`, `audit_log`, `feed_unresolved`,
-`app_settings`, `job_screenings`, `job_jev_assessments`,
-`job_triage_overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
+`app_settings`, `requirements_verdicts`, `triage_verdicts`,
+`overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
 `connection_tests`, `board_checks`, `worker_runs`). Dates are stored as **ISO-8601 strings** for sortability and
 timezone-independence (`date_applied` as `YYYY-MM-DD`; timestamps as full ISO with
 millisecond precision to match Prisma / the worker's `_now()`).
@@ -904,7 +904,7 @@ model applications {
   last_updated    String?
   actor           String           @default("web") // who created it: web | mcp (ACTORS)
   status_history  status_history[]
-  job_postings    job_postings[]   // back-link from a promoted posting
+  job_posting     job_postings?    // the one posting linked to it, if any
 }
 
 model status_history {
@@ -929,13 +929,13 @@ model job_postings {
   location        String?
   job_url         String
   description     String        // full JD text (fed to the LLM)
-  pipeline_status String        @default("new") // new|applied are written; scored|notified|failed|removed|expired|discarded are legacy values nothing writes
-  verdict         String        @default("pending") // pending|keep|skip|discarded; written once by the worker (#225); not_evaluated only on rows stored before triage ran on every pass (never queued)
-  verdict_at      String?       // when the verdict left pending
-  application_id  Int?          // back-link once marked applied
+  verdict         String        @default("in_progress") // in_progress|kept|cut; written once by the worker (#225); not_evaluated only on rows stored before triage ran on every pass (never queued, in no state)
+  verdict_at      String?       // when the verdict left in_progress
+  application_id  Int?          @unique // the application, once marked applied or linked; at most one posting per application
   application     applications? @relation(fields: [application_id], references: [id], onDelete: SetNull)
-  job_screening   job_screenings?
-  jev_assessment  job_jev_assessments?
+  requirements_verdict requirements_verdicts?
+  triage_verdict  triage_verdicts?
+  override        overrides?
   created_at      String
   updated_at      String?
   posted_at       String?       // board posting date YYYY-MM-DD; scrape-date fallback for dateless boards; null on legacy pre-backfill rows
@@ -947,16 +947,13 @@ model job_postings {
   source_last_check_outcome        String  @default("not_checked") // not_checked|found|confirmed_closed|inconclusive
   source_last_check_error_category String? // fixed safe category; never raw provider output
   source_content_hash              String? // SHA-256 of company/title/location/description
-  source_content_revision           Int?    // revision of the requirements stage inputs
-  source_content_changed_at         String? // when the current revision replaced prior inputs
 
   @@unique([source, external_id])  // dedup key
-  @@index([pipeline_status])
   @@index([verdict])
   @@index([source, source_last_check_attempted_at])
 }
 
-model job_screenings {
+model requirements_verdicts {
   id                Int          @id @default(autoincrement())
   job_posting_id    Int          @unique
   state             String       // complete | provider_error
@@ -969,7 +966,6 @@ model job_screenings {
   evaluator_version String
   last_attempted_at String
   completed_at      String?
-  source_content_revision Int? // posting revision used by this completed requirements result (provenance)
   profile_version   Int?         // candidate_profile.version it ran under (display only)
   created_at        String
   updated_at        String?
@@ -978,30 +974,28 @@ model job_screenings {
   @@index([state, last_attempted_at])
 }
 
-model job_triage_overrides {     // operator keep/skip over the stored verdict; the worker never reads or writes it
+model overrides {     // the human's kept/cut over the stored verdict; the worker never reads or writes it
   id                      Int          @id @default(autoincrement())
   job_posting_id          Int          @unique
-  decision                String       // keep | skip
+  decision                String       // kept | cut
   reason                  String?
   actor                   String       // web | mcp
-  source_content_revision Int?         // posting revision when set (provenance; never compared)
   created_at              String
   job_posting             job_postings @relation(fields: [job_posting_id], references: [id], onDelete: Cascade)
 }
 
-// triage keep/skip stage (worker `run_triage`). One assessment per posting, made once; a
-// completed one sets job_postings.verdict. It never changes pipeline_status.
-model job_jev_assessments {
+// the triage stage (worker `run_triage`). One assessment per posting, made once; a
+// completed one sets job_postings.verdict.
+model triage_verdicts {
   id                      Int          @id @default(autoincrement())
   job_posting_id          Int          @unique
   state                   String       // complete | provider_error (retried) | given_up (failed for good; posting kept)
-  verdict                 String?      // keep | skip; null on provider_error and given_up
+  verdict                 String?      // kept | cut; null on provider_error and given_up
   reasons_json            String?      // JSON array of closed reason codes; ["triage_given_up"] on given_up
   result_json             String?      // native answers of both questions
   error_category          String?      // the latest failure; on given_up, why triage did not run
   failed_attempts         Int          @default(0) // counted only for a failure of the posting's own request (§9 "Triage outcomes")
   model                   String?
-  source_content_revision Int?
   profile_version         Int?         // candidate_profile.version it ran under (display only)
   cost_usd                String?
   last_attempted_at       String
@@ -1037,7 +1031,7 @@ model audit_log {                // append-only record of web writes: watchlist,
   at        String
   actor     String // web | mcp
   action    String // add | update | remove | status | remove_history | link | confirm
-  entity    String // watched_companies | applications | job_triage_overrides | candidate_profile
+  entity    String // watched_companies | applications | overrides | candidate_profile
   entity_id Int
   payload   String // JSON of the row as added / as removed
   @@index([entity, id])
@@ -1135,7 +1129,7 @@ model worker_runs {              // one row per worker pass (§7.1 run.py); work
   status         String           // running | ok | failed
   error_category String?          // abandoned | crashed | profile_invalid | settings_invalid
   fetch_only     Boolean @default(false)
-  jev_enabled    Boolean @default(false) // true on every pass that is not fetch-only
+  triage_enabled Boolean @default(false) // true on every pass that is not fetch-only
   config_json    String           // effective runtime config; never secrets
   counts_json    String           // per-stage tallies
   @@index([started_at])
@@ -1143,26 +1137,22 @@ model worker_runs {              // one row per worker pass (§7.1 run.py); work
 ```
 
 Relationships: deleting an application **cascades** to its `status_history` and
-**nulls** the `application_id` on any linked `job_postings`. A posting is deduped
-on `(source, external_id)`.
+**nulls** the `application_id` on its linked posting, which returns to its state. A
+posting is deduped on `(source, external_id)`; `application_id` is unique, so an
+application links to at most one posting.
 
-`job_postings.source_state` is `unknown`, `available`, or `closed` and is independent
-of `pipeline_status`. New exact source listings begin `available` with a source-seen
+`job_postings.source_state` is `unknown`, `available`, or `closed`; only `closed` makes
+the state `closed` (§9). New exact source listings begin `available` with a source-seen
 time; legacy/manual rows begin `unknown`. The last-seen time may advance from an exact
 listing or detail observation. Detail-check attempt time advances on every detail check;
 the conclusive-check time advances only for a verified `found` or `confirmed_closed`
 result. Inconclusive errors preserve the last confirmed state/time and use a fixed safe
 error category. `source_content_hash` is SHA-256 over stable JSON containing only
-company, title, location, and description. A complete new posting starts at revision 1;
-an incomplete JD has no revision. No worker stage rewrites a stored posting's content.
-The one writer that does, `tools/backfill_descriptions.py --apply`, sets the new hash and
-advances the revision in the same statement as the description, so a requirements result captured
-on the old text reads `stale`; it re-evaluates nothing. The completed
-requirements result's revision lives in `job_screenings.source_content_revision`.
-Freshness is derived per assessment: no assessment → `not_assessed`, matching revision
-→ `current`, older revision → `stale`, and a missing, non-positive, non-integer, boolean, or JavaScript-unsafe
-captured revision → `unknown`. Provider errors remain `provider_error` and do
-not claim a requirements verdict. The tracker separates the
+company, title, location, and description. No worker stage rewrites a stored posting's
+content. The one writer that does, `tools/backfill_descriptions.py --apply`, sets the new
+hash in the same statement as the description; it re-evaluates nothing, since a verdict
+is made once and never re-run (look forward only). Provider errors do not claim a
+requirements verdict. The tracker separates the
 current positive source observation and its last-seen time from the last conclusive
 exact-ID detail-check time; a newer inconclusive attempt shows its attempt time without
 assigning the older detail-check time to a possibly newer list-based source state.
@@ -1203,7 +1193,9 @@ a convention held by review and by the schema-drift guard, not by the database.
 **Schema changes and migrations.** The schema is applied with `prisma db push`
 (`make db-push`, or the compose `schema` service on every `docker compose up` of the
 Docker install, which refuses a change that would lose data, keeping web and the worker
-down until `docker compose run --rm schema --accept-data-loss` after a backup; it also
+down until `docker compose run --rm schema --accept-data-loss` after a backup, which is
+never the answer on a database from before #318: that one takes the one-shot
+`apps/web/prisma/migrate-one-state-318.mjs` first, a rename the push cannot do; it also
 means a lost `./db`
 source there gets a new empty schema rather than the health probe's 503, §6), so there is
 **no migration history**. This is a deliberate tradeoff
@@ -1221,24 +1213,36 @@ before schema changes — additive changes are low-risk, destructive ones are no
 The checkable contracts. These are the facts the code must satisfy; verify against
 them when changing behavior.
 
-**Pipeline state machine** (`pipeline.py`):
+**The posting state** (#318, A17). A stored posting is in one of four states, or in
+none. The state is never stored: one SQL expression derives it from the stored facts
+(`apps/web/src/lib/posting-state.mjs`, `STATE_SQL`), and the web list, its filter, the
+counts, the Jobs badge, the funnel and MCP all read that one expression. First match wins:
+
+| Stored facts | State |
+|---|---|
+| `application_id` set (the human applied), or verdict `not_evaluated` | none |
+| `source_state='closed'` | `closed` |
+| an override row | its decision, `kept` or `cut` |
+| otherwise | the verdict: `in_progress`, `kept` or `cut` |
+
+The worker writes the verdict once (`in_progress` until a stage settles it, then `kept`
+or `cut`); the human writes the override and the application link; the source checks
+write `source_state`. A cut's reason is the stage's stored result: the requirements
+result for a requirements cut, triage's reasons for a triage cut, the override's reason
+for the human's.
 
 ```
-fetch:        (new posting)            → new            (verdict pending, or discarded with
-                                                         a requirements result on a gate miss)
-feed:         (surfaced posting, JD via board adapter) → new   (same gate; alongside fetch)
-requirements: new, pending            → new            (result in job_screenings; verdict
-                                                         discarded on a cut, else still pending)
-triage:       new, pending, passed     → new            (job_jev_assessments; every confirmed
-                                                         pass; see "Triage outcomes" below)
-expire:       new|scored|notified, detail source, board 404/410 → unchanged
-                                                        (source_state='closed'; capped at
-                                                         50/pass, least-recently-checked
-                                                         first; any other error → left alone)
-(legacy)      removed                → removed        (terminal; the retired bulk Remove wrote it)
+fetch:        (new posting)                  -> in_progress, or cut with a requirements
+                                                result on a gate miss
+feed:         (surfaced posting, JD via board adapter) -> same gate; alongside fetch
+requirements: in_progress, no application    -> cut (result in requirements_verdicts),
+                                                else still in_progress
+triage:       in_progress, passed            -> kept or cut (triage_verdicts; every
+                                                confirmed pass; see "Triage outcomes")
+expire:       no application, detail source, board 404/410 -> source_state='closed'
+                                                (capped at 50/pass, least-recently-checked
+                                                first; any other error -> left alone)
 ```
-`scored`, `notified` and `failed` are written by nothing today; rows in those states
-are the retired fit scorer's history.
 
 Normal ingestion filters an explicit SmartRecruiters `active=false` detail response at
 the adapter boundary; it does not close the row or advance its source-seen time. A
@@ -1246,14 +1250,14 @@ missing `active` value remains compatible with normal ingestion. This does not e
 to other adapters.
 
 - **Triage outcomes** (#317, DEC-2). A posting that passed the requirements stage is in
-  progress (`pending`) until one of these settles it; nothing settles it by the calendar.
+  progress (verdict `in_progress`) until one of these settles it; nothing settles it by the calendar.
 
-  | On a pass | Posting | `job_jev_assessments` |
+  | On a pass | Posting verdict | `triage_verdicts` |
   |---|---|---|
-  | (a) triage answers | `keep` or `skip` | `complete`, the reasons |
-  | (b) triage cannot run: no provider, no target role and no custom context, invalid packs, a profile too large for any request (`context_too_large`), no key, model metadata unavailable, `provider_unavailable`, the breaker, the triage limit or spend cap, `unknown_charge` | `pending` | unchanged, or `provider_error`; `failed_attempts` unchanged |
-  | (c) `request_too_large` (deterministic) | `keep` at once | `given_up`, `error_category`, reasons `["triage_given_up"]` |
-  | (c) `provider_error` or `invalid_response` with a later verdict in the same pass | `pending`; at the third counted attempt `keep` | `provider_error`, `failed_attempts` + 1; at 3 `given_up` as above |
+  | (a) triage answers | `kept` or `cut` | `complete`, the reasons |
+  | (b) triage cannot run: no provider, no target role and no custom context, invalid packs, a profile too large for any request (`context_too_large`), no key, model metadata unavailable, `provider_unavailable`, the breaker, the triage limit or spend cap, `unknown_charge` | `in_progress` | unchanged, or `provider_error`; `failed_attempts` unchanged |
+  | (c) `request_too_large` (deterministic) | `kept` at once | `given_up`, `error_category`, reasons `["triage_given_up"]` |
+  | (c) `provider_error` or `invalid_response` with a later verdict in the same pass | `in_progress`; at the third counted attempt `kept` | `provider_error`, `failed_attempts` + 1; at 3 `given_up` as above |
 
   A failure is the posting's own only when it points at its request: on the native path an
   HTTP 400, 413 or 422 (`provider_error`) or a reply that breaks the contract
@@ -1269,39 +1273,34 @@ to other adapters.
   per pass (and, on `unknown_charge`, an uncounted charge), shown as waiting. The pass
   record's triage tally names the skip or stop reason and `waiting`, the postings still
   in progress for triage after the stage; the Activity strip shows "Waiting for triage".
-  The `not_evaluated` rows stored before triage ran on every pass stay stored, are never
-  listed and are never queued.
+  The `not_evaluated` rows stored before triage ran on every pass stay stored, are in no
+  state, are never listed and are never queued.
 
-- **Postings for you** (`stage` `for_you`, the default; #207) is the funnel stage
-  `keep`: still `new`, not closed at its source, effective status `keep`. A posting kept
+- **The kept list** (`state` `kept`, the default; #207) is the remaining set. A posting kept
   because triage failed for good on it is listed with the reason `triage_given_up`;
   `getJobsMode` (triage configured in the profile: a target role or a custom triage
   context) only picks the line above the list. The Jobs nav badge counts this
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
-  sort is newest posted. The web never lists filtered-out postings; MCP reads one by id
+  sort is newest posted. The web lists only `kept` today (A18 lists every state); MCP reads one by id
   (`get_job`) and lists none until #258.
 
-- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, which MCP reads through the same actions, pinned by `worker/tests/fixtures/effective-status-cases.json`. The worker never reads `job_triage_overrides`: a posting the human skipped is still screened and triaged, and its stored verdict sits under the override. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome summaries use only `job_screenings`: no row is `not_run`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. The outcome summary is for display; a requirements stage disqualification is the posting's verdict `discarded`. The display-only triage summary of the requirements result is `rule_disqualified`, `requirements_disqualified`, `candidate`, or `needs_review`, pinned by `worker/tests/fixtures/job_triage_contract.json`; unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and requirements freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time (`standalone_requirements_contract.json`). Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
+- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count, or `all` (every stored posting, the MCP routes' scope); any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker never reads `overrides`: a posting the human cut is still screened and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome summaries use only `requirements_verdicts`: no row is `not_run`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. The outcome summary is for display; a requirements stage disqualification is the posting's verdict `cut`. The display-only triage summary of the requirements result is `rule_disqualified`, `requirements_disqualified`, `candidate`, or `needs_review`, pinned by `worker/tests/fixtures/job_triage_contract.json`; unsuccessful or malformed assessments and no requirements result are `needs_review`. Candidate means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time (`standalone_requirements_contract.json`). Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
 
 Triage evidence with duplicate object members at its root, `screen` map, or check object is ambiguous and maps to `needs_review`.
 
-- **`removed` is a legacy status nothing writes, and no code moves a row out of it:** Mark Applied and linking refuse it, and the Discovered Jobs view hides it from every stage.
-
-- **`expired` is a legacy status nothing writes**; it is in the `other` stage, and
-  Mark Applied and linking still move such a row to `applied`. Closure is `source_state='closed'`, written by `run_expire` (only on an
-  unambiguous 404/410 from the board's own per-job endpoint — never on a timeout, bot
+- **Closure** is `source_state='closed'`, written by `run_expire` (only on an
+  unambiguous 404/410 from the board's own per-job endpoint, never on a timeout, bot
   wall, or 5xx), and by absence from 3 consecutive successful board lists (a board
   stopped early is not one). A closed posting is not checked, not triaged, not
-  rechecked, and not in "Postings for you"; a later list observation reopens it.
+  rechecked, and not kept; a later list observation reopens it.
 
-- **Stage gating is strict:** `run_requirements` processes eligible `new` rows without
-  changing their lifecycle; `run_expire` only live `new`/`scored`/`notified`
-  rows from detail sources. A failure in one posting never aborts the batch. An empty
+- **Stage gating is strict:** `run_requirements` processes postings in progress with no
+  application; `run_expire` only open, unapplied rows from detail sources. A failure in one posting never aborts the batch. An empty
   `candidate` block skips the model call; deterministic location/internship gates still
   run. Provider calls are capped only when a call cap is set (stored or
   `--requirements-call-cap`); with none, success caching and the provider breaker still apply. An
-  ingest-gate discard stores its requirements result (including
-  `disqualification_reason`) in `job_screenings`, so the cut has its reason.
+  ingest-gate cut stores its requirements result (including
+  `disqualification_reason`) in `requirements_verdicts`, so the cut has its reason.
 - **The fetch-time requirements gate runs before confirmation.** `run_fetch` and
   `run_feed` apply the deterministic gate (location, intern, contract) whenever a hard
   requirement is set, whether or not `confirmed_at` is set; the confirmation gate holds
@@ -1427,7 +1426,7 @@ Triage evidence with duplicate object members at its root, `screen` map, or chec
   figures; the web Sources tab shows it as `fetch_failed` (any status but `ok`), though
   its postings were stored. `fetched` is what the board listed (a stub-gate
   board: the stubs the gate judged); `kept` is postings stored with a description — a
-  gate discard is stored as a requirements miss and is not kept, nor is a bodyless
+  gate cut is stored as a requirements miss and is not counted here, nor is a bodyless
   posting; `new` is how many of the kept were inserted; `detail_failed` is stubs the gate
   passed that came back as nothing (workday and smartrecruiters return nothing for a
   failed or throttled detail GET; a smartrecruiters detail reporting `active: false` is
@@ -1461,16 +1460,17 @@ Triage evidence with duplicate object members at its root, `screen` map, or chec
 
 **Web ↔ pipeline seam** (`lib/job-actions.ts`):
 
-- **Discovered-jobs views** (`getJobPostings`, `stage` ∈ `for_you` (default), the funnel
-  stages or `all`; `getJobsMode`). `bucket`, `minScore`, `cause`, `triageStatus` and the
-  `score` sort are rejected filter keys. Every row carries `stage`, `status` (effective),
-  `verdict` (stored), `profile_version` and `triage {reasons, override}`.
+- **Posting lists** (`getJobPostings`, `state` ∈ `in_progress`, `kept` (default), `cut`,
+  `closed` or `all`; `getStateCounts`; `getJobsMode`). `stage`, `bucket`, `minScore`,
+  `cause`, `triageStatus` and the `score` sort are rejected filter keys. Every row carries
+  `state` (null when in none), `verdict` (stored), `application_id`, `profile_version` and
+  `triage {reasons, override}`.
 - **`markJobApplied(id, category?)`** runs in a `$transaction`: when an unlinked application
   matches the posting at tier 1 or 2 (below) it writes nothing and returns it as `match`,
   unless `createNew`; else it creates the
   application (`status='Applied'`, dated `date`, default today, `category` chosen by the user at apply time from the
   configured vocabulary — free-form, default `Others` when blank — url from `job_url`) and atomically
-  sets the posting to `pipeline_status='applied'` + `application_id`. Application and
+  sets the posting's `application_id`, which takes it out of every state. Application and
   back-link are created together or not at all.
 - **Linking applications to postings** (`lib/application-match.ts`, `lib/link-actions.ts`,
   #241). Nothing links by itself: a match is a suggestion, a link is one call naming both
@@ -1481,11 +1481,12 @@ Triage evidence with duplicate object members at its root, `screen` map, or chec
   the other on word boundaries; title: case, dashes and punctuation, with parentheticals,
   `+` and `#` kept); **3** same company, another title: a picker only. Title similarity
   orders tier 3 and is never a match; there is no date gate. Only unlinked applications and
-  unlinked postings not `removed` are matched; tiers 1 and 2 are never cut, tier 3 is (5 per
+  unlinked postings are matched; tiers 1 and 2 are never cut, tier 3 is (5 per
   application in the whole list, 50 for one) with the rest counted in `more`.
   `linkApplication` (and `job_id` on `addApplication`, in the same transaction) sets
-  `application_id` and `pipeline_status='applied'` and refuses a missing or `removed`
-  posting and either side already linked elsewhere; the same pair again changes nothing.
+  `application_id` and refuses a missing posting and either side already linked
+  elsewhere (`application_id` is unique, so the database refuses it too); the same pair
+  again changes nothing.
   There is no unlink action.
 
 **Application invariants:**
@@ -1522,10 +1523,9 @@ Triage evidence with duplicate object members at its root, `screen` map, or chec
   (two applications to different postings may share it); dedup is enforced entirely in application code.
 - **`deleteHistoryItem`** deletes the row and recomputes the status by the same rule
   in one `$transaction`.
-- **`deleteApplication` frees its postings.** In one `$transaction` with the cascade
-  (history deleted, `job_postings.application_id` nulled), each linked posting still
-  `applied` goes back to `pipeline_status='new'`, so `markJobApplied` can mark it again;
-  any other status (e.g. `removed`) and `source_state` are left as they are.
+- **`deleteApplication` frees its posting.** The cascade deletes the history and nulls
+  `job_postings.application_id`, so the linked posting returns to the state its stored
+  facts give it and `markJobApplied` can mark it again.
 - **Every application write is audited.** Create (`addApplication`, `markJobApplied`, CSV import),
   detail edit, status change, history-item delete and delete each take an `actor`
   (`web` | `mcp`) and write one `audit_log` row (`entity='applications'`, `entity_id` =
@@ -1570,8 +1570,8 @@ worker natively never gets a second one from `docker compose up`. Every service 
 **Failure handling and recovery limits:**
 
 - **A stored verdict is final for the worker.** Nothing re-queues it. A cut is rescued
-  by an override, not by re-evaluation: `keep` over a `discarded` or `skip` verdict makes
-  the posting's effective status `keep` ("Discovered Jobs funnel" above). It is set
+  by an override, not by re-evaluation: `kept` over a `cut` verdict makes the posting's
+  state `kept` ("The posting state" above). It is set
   through MCP `override_triage` or `POST /api/v1/jobs/{id}/triage`; the web has no
   control that rescues a cut and lists no cut posting. A cut posting's stored reason is
   read over MCP `get_job` by id (no tool lists postings until #258); the Activity intake
@@ -1676,10 +1676,13 @@ pass still reads `running` until the next pass starts or the interval elapses.
 started in the last 7 days, stages `filters` (`title`, `age`, `feed_gate` = the
 feed's own inactive/category gate), `new` (`already_stored`, `duplicate` in the feed, `unreadable`, `closed`, `unaccounted`), `evaluated` (`pending`,
 `not_evaluated`), `requirements` (per failed check; a posting can fail several), `triage`
-(`skip`), `closed`, then `open`. Each stage's input is the previous stage's output. The
-first two come from the pass record; the rest are the current stored verdicts (overrides
-not applied) of the postings those passes inserted (`created_at` = the pass's
-`started_at`); `open` is verdict `keep`, not closed at its source. A pass counts once it
+(`skip`), `closed` (`closed`, `applied`), then `open`. Each stage's input is the previous
+stage's output. The first two come from the pass record; the rest are the current states
+(§9 "The posting state", overrides applied) of the postings those passes inserted
+(`created_at` = the pass's `started_at`): `pending` is `in_progress`, `not_evaluated` is
+no state without an application, `requirements` is a `cut` whose requirements result
+disqualified it, `triage` (`skip`) any other `cut` (triage's or the human's), `applied` no
+state with an application, and `open` is `kept`. A pass counts once it
 recorded both `fetch` and `feed`; `passes_without_intake` counts the other finished ones.
 A stored listing is counted again by every pass that lists it. `unaccounted` is what a
 record leaves unexplained; records without the `already_stored` tally have one.
@@ -1700,7 +1703,7 @@ changes it.
 | The fetch-time requirements gate cuts newly fetched postings before the profile is confirmed | (no test) |
 | No model stage runs before the profile is confirmed | `apps/worker/tests/test_evaluate_once.py::test_nothing_is_spent_before_the_profile_is_confirmed` |
 | Before confirmation the pending postings get a dry run of the gate, not a cut | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_the_gate_is_previewed_not_applied` |
-| A requirements cut is the verdict `discarded` with the profile version it ran under; a pass leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_finished_requirements_cuts_and_leaves_a_pass_for_triage` |
+| A requirements cut is the verdict `cut` with the profile version it ran under; a pass leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_finished_requirements_cuts_and_leaves_a_pass_for_triage` |
 | Triage outcomes: a, b and c, a requirements cut and a closed posting, as one transition table | `apps/worker/tests/test_evaluation_model.py::test_transition_table` |
 | A requirements pass alone is never a verdict | `apps/worker/tests/test_evaluation_model.py::test_a_requirements_pass_alone_is_never_a_verdict` |
 | Triage that cannot run on a pass leaves its postings in progress, counted in the pass record | `apps/worker/tests/test_evaluate_once.py::test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait` |
@@ -1710,19 +1713,20 @@ changes it.
 | A provider outage, before or after a verdict, counts no triage attempt; a breaker-long run of failures stops the stage and counts none | `apps/worker/tests/test_evaluation_model.py::test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict` |
 | Only a status that points at the request counts as the posting's attempt | `apps/worker/tests/test_triage.py::test_client_failures_map_to_closed_categories` |
 | A profile too large for any request skips triage before any call | `apps/worker/tests/test_triage.py::test_a_profile_too_large_for_any_request_skips_triage_and_counts_nothing` |
-| The daemon refuses to start on a schema without `failed_attempts` | `apps/worker/tests/test_worker_runs.py::test_the_daemon_refuses_to_start_on_a_db_without_worker_runs` |
+| The daemon refuses to start on a schema it does not write: without `failed_attempts`, or in the shape before #318 | `apps/worker/tests/test_worker_runs.py::test_the_daemon_refuses_to_start_on_a_schema_it_does_not_write` |
+| A pass on the shape before #318 fails before its first write | `apps/worker/tests/test_worker_runs.py::test_a_pass_on_the_shape_before_318_writes_nothing` |
 | An oversized triage request keeps the posting at once with the reason | `apps/worker/tests/test_triage.py::test_an_oversized_request_is_kept_at_once_with_the_reason` |
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
 | The removed `--triage` flag refuses the start and says to drop it | `apps/worker/tests/test_triage.py::test_the_removed_triage_flag_refuses_the_start_and_says_to_drop_it` |
 | The Activity strip counts the postings waiting for triage | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the postings waiting for triage and the old never-evaluated rows (#317)` |
 | Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A profile edit re-queues nothing | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
-| A completed triage keep or skip is the verdict and leaves the lifecycle alone | `apps/worker/tests/test_triage.py::test_run_triage_persists_verdicts_and_leaves_lifecycle_alone` |
+| A completed triage `kept` or `cut` is the verdict and touches nothing else | `apps/worker/tests/test_triage.py::test_run_triage_persists_verdicts_and_leaves_lifecycle_alone` |
 | Triage skips only on a weak preference or a YOE skip key | `apps/worker/tests/test_triage.py::test_decide_skips_only_weak_preference_or_three_plus_years` |
-| A result is saved only while its posting is still `new` and pending | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
+| A result is saved only while its posting is still in progress with no application | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
 | Concurrent requirements calls write on the calling thread | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_saves_sample_clock_after_each_result_on_the_db_thread` |
 | `now` is injected per run | (no test) |
-| The stub gate drops a title or age miss and discards a requirements miss | `apps/worker/tests/test_pipeline.py::test_run_fetch_keep_predicate_classifies_stubs` |
+| The stub gate drops a title or age miss and cuts a requirements miss | `apps/worker/tests/test_pipeline.py::test_run_fetch_keep_predicate_classifies_stubs` |
 | A dropped stub costs no detail call | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_skips_the_dropped_detail_call` |
 | Where the stub carries what its detail would, a stub-gated board stores the verdicts an ungated one would | `apps/worker/tests/test_pipeline.py::test_run_fetch_gated_batch_matches_the_ungated_statuses` |
 | workday honors only `drop`: a `discard` hydrates rather than storing a stub | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_hydrates_a_discard_instead_of_storing_it` |
@@ -1739,19 +1743,24 @@ changes it.
 | Sources whose list can be short without raising never close by absence | `apps/worker/tests/test_closure.py::test_sources_without_a_complete_id_list_never_close_by_absence` |
 | A closed posting leaves the requirements stage and triage queues | `apps/worker/tests/test_closure.py::test_closed_rows_leave_the_requirements_and_triage_queues` |
 | An explicitly inactive SmartRecruiters detail does not reopen a closed posting | `apps/worker/tests/test_feed_pipeline.py::test_run_fetch_does_not_reopen_closed_smartrecruiters_row_from_inactive_detail` |
-| The web's effective status is the override, else the stored verdict (shared cases) | `apps/web/src/__tests__/effective-status-parity.int.test.ts::every row reports the shared effective status and stage` |
-| Each posting is in exactly one stage; "postings for you" is the `keep` stage | `apps/web/src/__tests__/effective-status-parity.int.test.ts::each stage lists exactly its shared cases; postings for you is the keep stage` |
-| `keep` rescues a requirements discard into "postings for you" | `apps/web/src/__tests__/effective-status-parity.int.test.ts::a requirements discard rescued by keep enters postings for you and the badge` |
-| An override survives a content change and a reassessment | `apps/web/src/__tests__/effective-status-parity.int.test.ts::a requirements discard rescued by keep enters postings for you and the badge` |
-| The worker never reads `job_triage_overrides` | (no test) |
-| Each row shows the profile version its verdict was judged under | `apps/web/src/__tests__/effective-status-parity.int.test.ts::each row shows the profile version its verdict was judged under` |
-| Retired stages and filter keys are rejected | `apps/web/src/__tests__/effective-status-parity.int.test.ts::the filter rejects retired stages and keys` |
+| One derivation gives each posting its state: no state with an application or never evaluated, then closed, then the override, then the verdict | `apps/web/src/__tests__/posting-state.int.test.ts::every row reports its state` |
+| Each state's list, its count and the default (`kept`) agree | `apps/web/src/__tests__/posting-state.int.test.ts::each state lists exactly its cases, the counts agree, and kept is the default` |
+| `kept` rescues a requirements cut into the kept list, and survives a content change | `apps/web/src/__tests__/posting-state.int.test.ts::a requirements cut rescued by kept enters the kept list and the badge` |
+| A posting marked applied leaves every state | `apps/web/src/__tests__/posting-state.int.test.ts::mark applied is limited to the view that offered it, and the posting leaves every state` |
+| The worker never reads `overrides` | (no test) |
+| Each row shows the profile version its verdict was judged under | `apps/web/src/__tests__/posting-state.int.test.ts::each row shows the profile version its verdict was judged under` |
+| Retired stages, states and filter keys are rejected | `apps/web/src/__tests__/posting-state.int.test.ts::the filter rejects retired stages and keys` |
+| The #318 migration dry run reports every transition and writes nothing | `apps/web/src/__tests__/migrate-one-state.int.test.ts::dry run reports every transition and writes nothing` |
+| The #318 migration keeps every row and leaves nothing for the schema push | `apps/web/src/__tests__/migrate-one-state.int.test.ts::applies once: values, renames, every row kept, and the schema push changes nothing` |
+| The #318 migration is idempotent | `apps/web/src/__tests__/migrate-one-state.int.test.ts::is idempotent: a second run changes nothing` |
+| The #318 migration refuses a legacy `removed` or `expired` posting the derivation would bring back | `apps/web/src/__tests__/migrate-one-state.int.test.ts::refuses a legacy removed or expired posting that would come back, and writes nothing` |
+| The #318 migration refuses while a pass runs, also when given a symlink to the database; it checks again inside the write transaction | `apps/web/src/__tests__/migrate-one-state.int.test.ts::refuses while a pass holds the pass lock` |
 | Standalone outcome summaries follow the shared fixture | `apps/web/src/__tests__/inventory-contract.int.test.ts::web standalone summaries match the shared worker contract fixture` |
 | The triage summary follows the shared fixture in web and MCP | `apps/web/src/__tests__/inventory-contract.int.test.ts::web triage summaries match the shared worker fixture` |
 | The Jobs view writes only Mark Applied and Not interested | `apps/web/src/__tests__/readonly-dashboard.test.ts::the Jobs view wires only reads, Mark Applied and Not interested from the job actions` |
 | Mark Applied revalidates the view it was offered from | `apps/web/src/__tests__/inventory-contract.int.test.ts::Mark Applied validates the exact view/filter scope it was offered from` |
 | The list is ordered by `posted_at` desc, then id desc | `apps/web/src/__tests__/actions.int.test.ts::getJobPostings sorts newest posted only` |
-| Linking refuses a `removed` posting | `apps/web/src/__tests__/link.int.test.ts::a link is refused, not re-pointed, and the same pair twice changes nothing` |
+| A link is refused, not re-pointed | `apps/web/src/__tests__/link.int.test.ts::a link is refused, not re-pointed, and the same pair twice changes nothing` |
 | A feed ingests only the surfaced ids, under the board's source | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_keeps_only_surfaced_ids_and_records_unresolved` |
 | A failed feed download costs the feed, not the pass | `apps/worker/tests/test_worker_runs.py::test_a_failed_feed_download_is_recorded_and_the_pass_goes_on` |
 | The scope filter runs before the resolve | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_drops_a_title_excluded_listing_before_it_costs_anything` |
@@ -1781,7 +1790,7 @@ changes it.
 | A status outside `STATUSES` is rejected | `apps/web/src/__tests__/actions.int.test.ts::updateApplicationStatus rejects an invalid status` |
 | A duplicate is the same normalized names unless both have a posting | `apps/web/src/__tests__/duplicate-check.int.test.ts::same company and title, linked to two different postings, is allowed; the same posting twice is not` |
 | `deleteHistoryItem` recomputes the status in one transaction | `apps/web/src/__tests__/actions.int.test.ts::deleteHistoryItem atomically deletes and recomputes status` |
-| `deleteApplication` frees its postings | `apps/web/src/__tests__/application-audit.int.test.ts::deleting an application resets its postings to new, so markJobApplied succeeds again` |
+| `deleteApplication` frees its postings | `apps/web/src/__tests__/application-audit.int.test.ts::deleting an application unlinks its posting, so markJobApplied succeeds again` |
 | Every application write leaves one audit row | `apps/web/src/__tests__/application-audit.int.test.ts::UI writes: each of the five leaves one audit row, actor=web, with before/after` |
 | A rejected write leaves no audit row | `apps/web/src/__tests__/application-audit.int.test.ts::a rejected write is not audited` |
 | KPI buckets and the 60-day active window | `apps/web/src/__tests__/actions.int.test.ts::getKPIs aggregates all status buckets and the 60-day active window` |

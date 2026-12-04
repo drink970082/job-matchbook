@@ -38,7 +38,14 @@ after it succeeds. It refuses a change that would lose data (a dropped or rename
 column): then neither the web nor the worker starts, and `docker compose logs schema`
 names the change. To accept it, back up `db/applications.db` (stop the stack first, or
 copy it with SQLite's `.backup`, so the WAL sidecars are included), then run
-`docker compose run --rm schema --accept-data-loss` and `docker compose up -d` again. The
+`docker compose run --rm schema --accept-data-loss` and `docker compose up -d` again.
+**Never accept data loss on a database from before #318** (it still has the tables
+`job_screenings`, `job_jev_assessments` and `job_triage_overrides`): the push would drop
+them and every stored verdict with them. Run the #318 migration first, as the CHANGELOG
+upgrade note says; without Node 24 on the host, run it in a container from the
+repository root, with the stack down:
+`docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo node:24 node apps/web/prisma/migrate-one-state-318.mjs /repo/db/applications.db`
+(a dry run; add `--apply` to migrate). The schema push after it changes nothing. The
 `worker` service runs a pass on the interval set under Settings, Sources, on the provider
 set under Settings, AI provider. Open `http://127.0.0.1:3000` and finish the setup
 checklist. `docker compose logs -f worker` shows each pass.
@@ -119,7 +126,7 @@ python -m ats_worker.run --provider-backend codex \
   --provider-model gpt-5.6-luna --provider-effort medium --requirements-call-cap 40 --once
 ```
 
-Authenticate the Codex CLI on the host. Results live in `job_screenings` without changing posting lifecycle status. Completed
+Authenticate the Codex CLI on the host. Results live in `requirements_verdicts`; a cut sets the posting's verdict. Completed
 is not synonymous with passed. Numeric limits count provider calls; deterministic checks
 need none. Without `--requirements-call-cap` (or a cap stored in the web) there is no cap; the
 breaker still applies, and subscription limits are the provider's.
@@ -148,7 +155,7 @@ python -m ats_worker.run ... --triage-backend openrouter-native \
 python -m ats_worker.run ... --triage-backend extract --triage-limit 40 --once  # extract
 ```
 
-Verdicts live in `job_jev_assessments`; the web lists only `keep`, and MCP `get_job`
+Verdicts live in `triage_verdicts`; the web lists only `kept`, and MCP `get_job`
 reads one posting's verdict (listing over MCP comes with #258). When triage cannot run
 (native without the key, no target role, a profile too large for any request, a
 provider outage, a cap), the stage logs why and its postings wait in progress, counted in

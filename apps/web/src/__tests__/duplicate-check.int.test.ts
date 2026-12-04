@@ -11,7 +11,7 @@ import { makeApplication, makeJobPosting } from '@/test-utils/factories'
 
 let n = 0
 const job = (over: Record<string, unknown> = {}) => prisma.job_postings.create({ data: makeJobPosting({
-    external_id: `e${++n}`, job_url: `https://example.com/jobs/${n}`, pipeline_status: 'new', ...over }) })
+    external_id: `e${++n}`, job_url: `https://example.com/jobs/${n}`, ...over }) })
 const add = (company_name: string, job_title: string, job_id?: number) => addApplication({ company_name, job_title, date_applied: '2026-11-17', job_id })
 
 beforeEach(resetDb)
@@ -31,7 +31,7 @@ test('same company and title, linked to two different postings, is allowed; the 
     expect((await add('Acme', 'Engineer', p.id)).success).toBe(true)
     expect((await add('Acme Inc', 'engineer', q.id)).success).toBe(true)
     expect(((await add('Acme', 'Engineer', p.id)) as any).error).toMatch(/already linked/)
-    expect((await markJobApplied(r.id, undefined, { stage: 'all' })).success).toBe(true)
+    expect((await markJobApplied(r.id, undefined, { state: 'all' })).success).toBe(true)
     expect(await prisma.applications.count()).toBe(3)
 })
 
@@ -79,6 +79,6 @@ test('a company or title with no letters or digits is compared as written', asyn
     expect((await add('Acme', '---')).success).toBe(true)
     expect((await add('Acme', '--- ')).success).toBe(false)
     const p = await job({ job_title: '???' })
-    expect((await markJobApplied(p.id, undefined, { stage: 'all' })).success).toBe(false)
-    expect((await markJobApplied(p.id, undefined, { stage: 'all' }, 'web', { createNew: true })).success).toBe(true)
+    expect((await markJobApplied(p.id, undefined, { state: 'all' })).success).toBe(false)
+    expect((await markJobApplied(p.id, undefined, { state: 'all' }, 'web', { createNew: true })).success).toBe(true)
 })

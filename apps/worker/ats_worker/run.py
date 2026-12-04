@@ -171,6 +171,10 @@ def run_once(*, db_path, env,
     conn = db.connect(db_path)
     run_id = None
     try:
+        # Before the first write: never run against a schema this worker does not write.
+        problem = db.schema_problem(conn)
+        if problem:
+            raise SystemExit(f"{db_path}: the schema is not this worker's: {problem}")
         now = _now()
         # The pass record (#247), inserted before anything that can raise, so a pass that
         # fails early (invalid settings, a malformed profile) still leaves a `failed` row
@@ -292,11 +296,11 @@ def run_once(*, db_path, env,
             print(f"expired {gone} dead posting(s)")
 
         # Operator quota control: --fetch-only stops here so a board refresh (and its
-        # log) costs zero requirements calls. The 'new' rows wait for a later requirements pass —
-        # fetch is idempotent (upsert DO NOTHING).
+        # log) costs zero requirements calls. The postings in progress wait for a later
+        # pass — fetch is idempotent (upsert DO NOTHING).
         if fetch_only:
-            print(f"fetch-only: {len(db.get_by_status(conn, 'new'))} row(s) left "
-                  f"'new', skipping the requirements stage")
+            print(f"fetch-only: {db.count_in_progress(conn)} posting(s) in progress, "
+                  f"skipping the requirements stage")
             db.finish_pass(conn, run_id, now=_now(), counts=counts)
             return
 
@@ -1138,17 +1142,13 @@ def main(argv=None) -> None:
 
     conn = db.connect(args.db)
     try:
-        # Every pass writes worker_runs; a DB pushed before #247 would fail each slot
-        # while the daemon looked alive. Refuse to start instead.
-        # Same for job_jev_assessments.failed_attempts (#317): without it every pass
-        # would pay for a triage call, then fail to store it.
-        missing = ("the worker_runs table" if not db.has_table(conn, "worker_runs") else
-                   "job_jev_assessments.failed_attempts"
-                   if not db.has_column(conn, "job_jev_assessments", "failed_attempts")
-                   else None)
-        if missing:
-            raise SystemExit(f"{args.db} has no {missing}: the schema is older "
-                             "than this worker. Run `make db-push`, then restart.")
+        # A schema this worker does not write (no worker_runs, no failed_attempts, the shape
+        # before #318) would fail each slot while the daemon looked alive, or pay for a
+        # triage call it then cannot store. Refuse to start instead.
+        problem = db.schema_problem(conn)
+        if problem:
+            raise SystemExit(f"{args.db}: the schema is not this worker's: {problem}. "
+                             "Then restart.")
         try:
             interval = pass_interval(conn, ignore_db=args.ignore_db_settings)
         except Exception as exc:

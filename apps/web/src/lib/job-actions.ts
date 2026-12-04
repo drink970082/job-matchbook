@@ -10,19 +10,18 @@ import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { jobTriageSummary } from '@/lib/triage-summary'
 import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, likeLiteral, unlinkedApplications, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 import { bestApplication } from '@/lib/application-match'
-import { JOB_STAGES, type JobStage, type JobStageFilter } from '@/lib/job-stages'
+import { POSTING_STATES, STATE_SQL } from '@/lib/posting-state.mjs'
 
-export type { JobStage, JobStageFilter }
-
-// The funnel stages and their meaning: lib/job-stages.ts.
+// A stored posting's state, derived in one place: lib/posting-state.mjs.
+export type PostingState = (typeof POSTING_STATES)[number]
 export type JobSearchScope = 'metadata' | 'all_text'
 
-// 'for_you' (the default) is the Discovered Jobs view (#207); the funnel stages stay for
-// the parity tests and the MCP routes' `{stage: 'all'}` scope.
-export type JobView = JobStageFilter | 'for_you'
+// `kept` (the default) is the remaining set, the Discovered Jobs view (#207); `all` is
+// every stored posting, in a state or not, the MCP routes' scope.
+export type JobView = PostingState | 'all'
 
 export interface JobPostingsFilter {
-    stage?: JobView
+    state?: JobView
     search?: string
     searchScope?: JobSearchScope
     postedSince?: string // YYYY-MM-DD, the viewer's local cutoff date (inclusive)
@@ -33,7 +32,7 @@ export interface JobPostingsFilter {
 export type JobViewScope = Omit<JobPostingsFilter, 'page' | 'size'>
 
 const JOB_SEARCH_SCOPES: readonly JobSearchScope[] = ['metadata', 'all_text']
-const JOB_FILTER_KEYS = new Set(['stage', 'search', 'searchScope', 'postedSince', 'page', 'size'])
+const JOB_FILTER_KEYS = new Set(['state', 'search', 'searchScope', 'postedSince', 'page', 'size'])
 const MAX_JOB_SEARCH_CHARS = 200
 
 function validateJobPostingsFilter(filter: unknown, allowPaging = true): asserts filter is JobPostingsFilter {
@@ -47,9 +46,9 @@ function validateJobPostingsFilter(filter: unknown, allowPaging = true): asserts
             throw new Error('Page and size are not valid mutation scope filters')
         }
     }
-    if (value.stage !== undefined && value.stage !== 'all' && value.stage !== 'for_you'
-        && !(JOB_STAGES as readonly unknown[]).includes(value.stage)) {
-        throw new Error('Unsupported job stage')
+    if (value.state !== undefined && value.state !== 'all'
+        && !(POSTING_STATES as readonly unknown[]).includes(value.state)) {
+        throw new Error('Unsupported posting state')
     }
     if (value.postedSince !== undefined && (typeof value.postedSince !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.postedSince))) {
         throw new Error('postedSince must be a YYYY-MM-DD date')
@@ -76,23 +75,11 @@ function checkedSearch(value: string | undefined): string {
     return search
 }
 
-// --- Effective status (#226): one CASE, pinned by
-// worker/tests/fixtures/effective-status-cases.json. The
-// operator's override wins if one exists (not bound to the content revision: nothing
-// else re-evaluates on a content change either), else the stored verdict.
-const STATUS_SQL = `CASE WHEN o.decision IN ('keep','skip') THEN o.decision ELSE p.verdict END`
 // The profile version the verdict was judged under: triage's when it completed, else
 // the requirements stage's.
 const PROFILE_VERSION_SQL = `CASE WHEN j.state='complete' THEN j.profile_version ELSE s.profile_version END`
-// The funnel stage (lib/job-stages.ts): closed first, then `other` once a posting left
-// `new`, else its effective status.
-const STAGE_SQL = `CASE WHEN p.source_state='closed' THEN 'closed' WHEN p.pipeline_status<>'new' THEN 'other'
-    ELSE ${STATUS_SQL} END`
-// "Postings for you" (#207): the keep stage. Triage writes keep, or keep with the reason
-// `triage_given_up` when it failed for good on the posting (#317).
-const FOR_YOU_SQL = `(${STAGE_SQL})='keep'`
 
-// Which line the list shows above "for you": triage is configured in the profile (a
+// Which line the list shows above the kept list: triage is configured in the profile (a
 // target role or a custom context).
 export async function getJobsMode(): Promise<'triage' | 'requirements'> {
     const profile = await prisma.candidate_profile.findUnique({
@@ -122,11 +109,10 @@ function triageReasons(raw: unknown): string[] {
 // would reach the client.
 const POSTING_COLUMNS = [
     'id', 'source', 'external_id', 'company_slug', 'company_name', 'job_title', 'location',
-    'job_url', 'description', 'pipeline_status', 'verdict', 'verdict_at', 'application_id',
+    'job_url', 'description', 'verdict', 'verdict_at', 'application_id',
     'created_at', 'updated_at', 'posted_at', 'source_state', 'source_last_seen_at',
     'source_absent_count', 'source_last_check_attempted_at', 'source_last_checked_at',
     'source_last_check_outcome', 'source_last_check_error_category', 'source_content_hash',
-    'source_content_revision', 'source_content_changed_at',
 ] as const satisfies readonly (keyof Prisma.job_postingsGetPayload<{}>)[]
 // And every schema column is listed: a column added to the schema fails the build here
 // until it is named above, instead of silently missing from the inventory.
@@ -136,18 +122,16 @@ void allPostingColumnsListed
 const POSTING_COLUMNS_SQL = POSTING_COLUMNS.map((column) => `p.${column}`).join(', ')
 
 const FROM_SQL = `FROM job_postings p
-    LEFT JOIN job_screenings s ON s.job_posting_id=p.id
-    LEFT JOIN job_jev_assessments j ON j.job_posting_id=p.id
-    LEFT JOIN job_triage_overrides o ON o.job_posting_id=p.id`
+    LEFT JOIN requirements_verdicts s ON s.job_posting_id=p.id
+    LEFT JOIN triage_verdicts j ON j.job_posting_id=p.id
+    LEFT JOIN overrides o ON o.job_posting_id=p.id`
 
 function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
     validateJobPostingsFilter(filter)
     const search = checkedSearch(filter.search)
     const searchScope = filter.searchScope ?? 'metadata'
-    const stage = filter.stage ?? 'for_you'
-    const clauses: Prisma.Sql[] = [Prisma.sql`p.pipeline_status <> 'removed'`]
-    if (stage === 'for_you') clauses.push(Prisma.raw(FOR_YOU_SQL))
-    else if (stage !== 'all') clauses.push(Prisma.sql`(${Prisma.raw(STAGE_SQL)}) = ${stage}`)
+    const state = filter.state ?? 'kept'
+    const clauses: Prisma.Sql[] = state === 'all' ? [] : [Prisma.sql`(${Prisma.raw(STATE_SQL)}) = ${state}`]
     if (filter.postedSince) clauses.push(Prisma.sql`p.posted_at >= ${filter.postedSince}`)
     if (search) {
         const pattern = likeLiteral(search)
@@ -161,7 +145,7 @@ function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
             ${bodyClause}
         )`)
     }
-    return Prisma.join(clauses, ' AND ')
+    return clauses.length ? Prisma.join(clauses, ' AND ') : Prisma.sql`1=1`
 }
 
 type RawInventoryPosting = Prisma.job_postingsGetPayload<{}> & {
@@ -174,9 +158,7 @@ type RawInventoryPosting = Prisma.job_postingsGetPayload<{}> & {
     requirements_effort: string | null
     requirements_evaluator_version: string | null
     requirements_updated_at: string | null
-    requirements_source_content_revision: number | null
-    stage: JobStage
-    status: string
+    state: PostingState | null
     profile_version: number | bigint | null
     triage_state: string | null
     triage_reasons_json: string | null
@@ -198,9 +180,7 @@ const INVENTORY_SELECT_SQL = `${POSTING_COLUMNS_SQL},
     s.effort AS requirements_effort,
     s.evaluator_version AS requirements_evaluator_version,
     s.updated_at AS requirements_updated_at,
-    s.source_content_revision AS requirements_source_content_revision,
-    (${STAGE_SQL}) AS stage,
-    (${STATUS_SQL}) AS status,
+    (${STATE_SQL}) AS state,
     (${PROFILE_VERSION_SQL}) AS profile_version,
     j.state AS triage_state, j.reasons_json AS triage_reasons_json,
     o.decision AS override_decision, o.reason AS override_reason,
@@ -212,7 +192,7 @@ function inventoryRow(row: RawInventoryPosting, open: UnlinkedApplications) {
     const {
         requirements_id, requirements_state, requirements_result_json, requirements_error_message,
         requirements_backend, requirements_model, requirements_effort, requirements_evaluator_version,
-        requirements_updated_at, requirements_source_content_revision,
+        requirements_updated_at,
         profile_version, triage_state, triage_reasons_json,
         override_decision, override_reason, override_actor, override_set_at,
         ...posting
@@ -227,13 +207,12 @@ function inventoryRow(row: RawInventoryPosting, open: UnlinkedApplications) {
         effort: requirements_effort,
         evaluator_version: requirements_evaluator_version ?? '',
         updated_at: requirements_updated_at,
-        source_content_revision: requirements_source_content_revision,
     }
     return {
         ...posting,
         requirements_summary: standaloneRequirementsSummary(requirements),
-        triage_summary: jobTriageSummary(posting.pipeline_status, requirements),
-        source_lifecycle: sourceLifecycleSummary(posting, requirements),
+        triage_summary: jobTriageSummary(requirements),
+        source_lifecycle: sourceLifecycleSummary(posting),
         profile_version: profile_version == null ? null : Number(profile_version),
         applied_match: row.application_id == null ? bestApplication(row, open) : null,
         triage: {
@@ -271,7 +250,7 @@ export async function getJobPostings(params: JobPostingsFilter = {}) {
     return { data: rows.map((row) => inventoryRow(row, open)), total: Number(countRows[0]?.total ?? 0) }
 }
 
-// One posting by id, in any stage (a removed posting included), or null.
+// One posting by id, in a state or in none (an application, never evaluated), or null.
 export async function getJobPosting(id: number): Promise<InventoryPosting | null> {
     const [row] = await prisma.$queryRaw<RawInventoryPosting[]>(Prisma.sql`
         SELECT ${Prisma.raw(INVENTORY_SELECT_SQL)} ${Prisma.raw(FROM_SQL)} WHERE p.id = ${id}
@@ -280,23 +259,23 @@ export async function getJobPosting(id: number): Promise<InventoryPosting | null
     return inventoryRow(row, row.application_id == null ? await unlinkedApplications(prisma) : [])
 }
 
-// How many postings are in each stage (lib/job-stages.ts); `removed` rows are in none.
-export async function getJobStageCounts(): Promise<Record<JobStage, number>> {
-    const rows = await prisma.$queryRaw<Array<{ stage: JobStage; n: number | bigint }>>(Prisma.sql`
-        SELECT (${Prisma.raw(STAGE_SQL)}) AS stage, COUNT(*) AS n ${Prisma.raw(FROM_SQL)}
-        WHERE p.pipeline_status <> 'removed' GROUP BY stage
+// How many postings are in each state; `none` counts those in no state (an
+// application, or never evaluated).
+export async function getStateCounts(): Promise<Record<PostingState | 'none', number>> {
+    const rows = await prisma.$queryRaw<Array<{ state: PostingState | null; n: number | bigint }>>(Prisma.sql`
+        SELECT (${Prisma.raw(STATE_SQL)}) AS state, COUNT(*) AS n ${Prisma.raw(FROM_SQL)} GROUP BY 1
     `)
-    const counts = Object.fromEntries(JOB_STAGES.map((s) => [s, 0])) as Record<JobStage, number>
-    for (const { stage, n } of rows) counts[stage] = Number(n)
+    const counts = Object.fromEntries([...POSTING_STATES, 'none'].map((s) => [s, 0])) as Record<PostingState | 'none', number>
+    for (const { state, n } of rows) counts[state ?? 'none'] = Number(n)
     return counts
 }
 
-// The Jobs nav badge: "postings for you" first fetched in the last 24h.
+// The Jobs nav badge: kept postings first fetched in the last 24h.
 export async function getNewJobsCount() {
     const since = new Date(Date.now() - 86_400_000).toISOString()
     const rows = await prisma.$queryRaw<Array<{ n: number | bigint }>>(Prisma.sql`
         SELECT COUNT(*) AS n ${Prisma.raw(FROM_SQL)}
-        WHERE ${Prisma.raw(FOR_YOU_SQL)} AND p.created_at >= ${since}
+        WHERE (${Prisma.raw(STATE_SQL)}) = 'kept' AND p.created_at >= ${since}
     `)
     return Number(rows[0]?.n ?? 0)
 }
@@ -333,7 +312,7 @@ export async function markJobApplied(id: number, category: string | undefined, s
                     ? 'Job is outside the requested view and filters'
                     : 'Job posting not found' }
             }
-            if (posting.pipeline_status === 'applied' || posting.pipeline_status === 'removed') {
+            if (posting.application_id != null) {
                 return { success: false, error: 'Job is not eligible to mark applied' }
             }
 
@@ -368,9 +347,8 @@ export async function markJobApplied(id: number, category: string | undefined, s
             await tx.audit_log.create({ data: applicationAudit(actor, 'add', newApp.id, newApp) })
 
             const updated = await tx.job_postings.updateMany({
-                where: { id, pipeline_status: { notIn: ['applied', 'removed'] } },
+                where: { id, application_id: null },
                 data: {
-                    pipeline_status: 'applied',
                     application_id: newApp.id,
                     updated_at: new Date().toISOString(),
                 },
@@ -384,35 +362,30 @@ export async function markJobApplied(id: number, category: string | undefined, s
     }
 }
 
-// --- Triage override (#155): the operator's keep/skip over the stored verdict ------
-// One row per posting, any verdict (keep rescues a requirements discard); it holds until
-// cleared. The content revision is recorded as provenance only. Every set/replace/clear
-// is audited, and a replace or clear keeps the row it overwrote.
+// --- Override (#155): the human's kept or cut over the product's verdict ------------
+// One row per posting, any verdict (`kept` rescues a requirements cut); it holds until
+// cleared, whatever changes in the posting. Every set/replace/clear is audited, and a
+// replace or clear keeps the row it overwrote.
 
 const MAX_OVERRIDE_REASON = 500
 
-export async function setTriageOverride(jobId: number, decision: string, reason: string | undefined, actor: Actor = 'web') {
-    if (decision !== 'keep' && decision !== 'skip') return { success: false, error: 'decision must be keep or skip' }
+export async function setOverride(jobId: number, decision: string, reason: string | undefined, actor: Actor = 'web') {
+    if (decision !== 'kept' && decision !== 'cut') return { success: false, error: 'decision must be kept or cut' }
     const why = reason?.trim() || null
     if (why && why.length > MAX_OVERRIDE_REASON) return { success: false, error: `reason is over ${MAX_OVERRIDE_REASON} characters` }
     try {
         checkedActor(actor)
         const data = await prisma.$transaction(async (tx) => {
-            const job = await tx.job_postings.findUnique({
-                where: { id: jobId }, select: { source_content_revision: true },
-            })
+            const job = await tx.job_postings.findUnique({ where: { id: jobId }, select: { id: true } })
             if (!job) return null
-            const before = await tx.job_triage_overrides.findUnique({ where: { job_posting_id: jobId } })
-            const fields = {
-                decision, reason: why, actor, source_content_revision: job.source_content_revision,
-                created_at: new Date().toISOString(),
-            }
-            const row = await tx.job_triage_overrides.upsert({
+            const before = await tx.overrides.findUnique({ where: { job_posting_id: jobId } })
+            const fields = { decision, reason: why, actor, created_at: new Date().toISOString() }
+            const row = await tx.overrides.upsert({
                 where: { job_posting_id: jobId }, create: { job_posting_id: jobId, ...fields }, update: fields,
             })
             await tx.audit_log.create({ data: {
                 at: fields.created_at, actor, action: before ? 'update' : 'add',
-                entity: 'job_triage_overrides', entity_id: jobId,
+                entity: 'overrides', entity_id: jobId,
                 payload: JSON.stringify(before ? { before, after: row } : row),
             } })
             return row
@@ -424,20 +397,20 @@ export async function setTriageOverride(jobId: number, decision: string, reason:
     }
 }
 
-export async function clearTriageOverride(jobId: number, actor: Actor = 'web') {
+export async function clearOverride(jobId: number, actor: Actor = 'web') {
     try {
         checkedActor(actor)
         const removed = await prisma.$transaction(async (tx) => {
-            const row = await tx.job_triage_overrides.findUnique({ where: { job_posting_id: jobId } })
+            const row = await tx.overrides.findUnique({ where: { job_posting_id: jobId } })
             if (!row) return null
-            await tx.job_triage_overrides.delete({ where: { id: row.id } })
+            await tx.overrides.delete({ where: { id: row.id } })
             await tx.audit_log.create({ data: {
                 at: new Date().toISOString(), actor, action: 'remove',
-                entity: 'job_triage_overrides', entity_id: jobId, payload: JSON.stringify(row),
+                entity: 'overrides', entity_id: jobId, payload: JSON.stringify(row),
             } })
             return row
         })
-        if (!removed) return { success: false, error: `Job ${jobId} has no triage override` }
+        if (!removed) return { success: false, error: `Job ${jobId} has no override` }
         return { success: true, data: removed }
     } catch (error) {
         return refused(error)

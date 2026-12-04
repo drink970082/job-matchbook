@@ -30,24 +30,25 @@ beforeEach(async () => {
 })
 afterAll(() => prisma.$disconnect())
 
-test('deleting an application resets its postings to new, so markJobApplied succeeds again', async () => {
+test('deleting an application unlinks its posting, so markJobApplied succeeds again', async () => {
     const jp = await prisma.job_postings.create({ data: makeJobPosting() })
-    const marked = await markJobApplied(jp.id, 'SWE', { stage: 'all' })
+    const marked = await markJobApplied(jp.id, 'SWE', { state: 'all' })
     expect(marked.success).toBe(true)
     const appId = (marked as any).data.id
 
     const res = await deleteApplication(appId)
     expect(res.success).toBe(true)
     const after = await prisma.job_postings.findUniqueOrThrow({ where: { id: jp.id } })
-    expect([after.pipeline_status, after.application_id]).toEqual(['new', null])
+    expect(after.application_id).toBeNull()
 
-    expect((await markJobApplied(jp.id, 'SWE', { stage: 'all' })).success).toBe(true)
+    expect((await markJobApplied(jp.id, 'SWE', { state: 'all' })).success).toBe(true)
 })
 
-test('a delete that fails leaves the posting applied (reset and cascade are one transaction)', async () => {
-    const jp = await prisma.job_postings.create({ data: makeJobPosting({ pipeline_status: 'applied' }) })
+test('a delete that fails leaves the posting linked', async () => {
+    const app = await prisma.applications.create({ data: makeApplication() })
+    const jp = await prisma.job_postings.create({ data: makeJobPosting({ application_id: app.id }) })
     expect((await deleteApplication(999)).success).toBe(false)
-    expect((await prisma.job_postings.findUniqueOrThrow({ where: { id: jp.id } })).pipeline_status).toBe('applied')
+    expect((await prisma.job_postings.findUniqueOrThrow({ where: { id: jp.id } })).application_id).toBe(app.id)
     expect(await prisma.audit_log.count()).toBe(0)
 })
 
@@ -58,7 +59,7 @@ test('UI writes: each of the five leaves one audit row, actor=web, with before/a
     await updateApplicationStatus(id, 'Screening', '2026-11-18')
     const hist = await prisma.status_history.findFirstOrThrow({ where: { application_id: id, status: 'Screening' } })
     await deleteHistoryItem(hist.id)
-    const jp = await prisma.job_postings.create({ data: makeJobPosting({ application_id: id, pipeline_status: 'applied' }) })
+    const jp = await prisma.job_postings.create({ data: makeJobPosting({ application_id: id }) })
     await deleteApplication(id)
 
     const log = await audits()

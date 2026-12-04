@@ -16,7 +16,7 @@ describe('job triage contract fixture', () => {
             result_json: item.requirements.result_json_raw,
             error_message: item.requirements.error_message ?? null,
         }
-        const summary = jobTriageSummary(item.pipeline_status, requirements)
+        const summary = jobTriageSummary(requirements)
 
         expect(summary.status).toBe(item.expected_status)
         expect(summary.provenance).toBe(item.expected_provenance)

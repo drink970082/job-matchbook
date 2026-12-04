@@ -5,14 +5,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Pagination } from './Pagination'
 import { safeHref } from '@/lib/utils'
-import type { JobStage, JobViewScope } from '@/lib/job-actions'
+import type { JobViewScope, PostingState } from '@/lib/job-actions'
 import type { RequirementsSummary } from '@/lib/requirements-summary'
 import type { JobTriageSummary } from '@/lib/triage-summary'
 import type { SourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { ExternalLink, FileText, CheckCircle2, EyeOff } from 'lucide-react'
 
-// The triage reasons and the operator's override; the posting's effective status is
-// JobPosting.status (the override if one exists, else the stored verdict).
+// The triage reasons and the human's override; the posting's state is JobPosting.state
+// (lib/posting-state.mjs).
 export interface JobTriage {
     reasons: string[]
     override: { decision: string; reason: string | null; actor: string | null; set_at: string | null } | null
@@ -29,11 +29,10 @@ export interface JobPosting {
     location?: string | null
     job_url: string
     description?: string | null
-    pipeline_status?: string
+    application_id?: number | null
     posted_at?: string | null
     created_at?: string | null
-    stage?: JobStage
-    status?: string
+    state?: PostingState | null
     verdict?: string
     profile_version?: number | null
     triage?: JobTriage

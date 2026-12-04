@@ -20,6 +20,8 @@ const SKIP = new Map([
     ['docs/superpowers/specs/2026-11-20-elimination-filter-positioning.md', 'the direction names what the product never does'],
     ['tools/check_vocabulary.mjs', 'this script: its pending list names the words'],
     ['apps/worker/tests/fixtures/bytedance.json', 'captured third-party posting text, not our vocabulary'],
+    ['apps/web/prisma/migrate-one-state-318.mjs', 'the #318 migration must recognize the old stored values'],
+    ['apps/web/src/__tests__/migrate-one-state.int.test.ts', 'seeds the old stored values the #318 migration rewrites'],
 ])
 // Sections skipped inside a file: the negative results name what was tried and failed.
 const SKIP_SECTION = new Map([
@@ -29,32 +31,6 @@ const SKIP_SECTION = new Map([
 // Uses that stay until the named issue removes them. The check fails when a listed path
 // no longer holds the word, so this list can only shrink: delete the line with the use.
 const PENDING = [
-    // `scored` and `notified` are pipeline_status values the code still selects.
-    ['scored', 'A17', [
-        'apps/web/e2e/helpers/seed.mjs', 'apps/web/prisma/schema.prisma',
-        'apps/web/src/__tests__/actions.int.test.ts', 'apps/web/src/__tests__/actions.test.ts',
-        'apps/web/src/__tests__/inventory-contract.int.test.ts',
-        'apps/web/src/components/__tests__/JobDetailModal.test.tsx',
-        'apps/web/src/lib/job-stages.ts', 'apps/web/src/lib/triage-summary.ts',
-        'apps/web/src/test-utils/factories.ts',
-        'apps/worker/ats_worker/db.py',
-        'apps/worker/tests/_helpers.py', 'apps/worker/tests/fixtures/job_triage_contract.json',
-        'apps/worker/tests/test_backfill_descriptions.py', 'apps/worker/tests/test_db.py',
-        'apps/worker/tests/test_pipeline.py',
-        'docs/SPEC.md',
-    ]],
-    ['notified', 'A17', [
-        'apps/web/prisma/schema.prisma', 'apps/web/src/__tests__/inventory-contract.int.test.ts',
-        'apps/web/src/lib/job-stages.ts', 'apps/web/src/lib/triage-summary.ts',
-        'apps/worker/ats_worker/db.py',
-        'apps/worker/tests/fixtures/job_triage_contract.json', 'apps/worker/tests/test_pipeline.py',
-        'docs/SPEC.md',
-    ]],
-    // A database keeps the column until its operator pushes the schema: a test proves a
-    // read does not return it.
-    ['score_detail', 'A17', [
-        'apps/web/src/__tests__/inventory-contract.int.test.ts',
-    ]],
 ]
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

@@ -46,7 +46,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
               counts: dict | None = None) -> int:
     """Fetch every company, pre-filter (title keep/exclude + max-age), tag any
     deterministic disqualification (intern/contract/location) so it is stored with its
-    requirements result and verdict `discarded` WITHOUT a model call (`_gate_discard`),
+    requirements result and verdict `cut` WITHOUT a model call (`_gate_discard`),
     then upsert. Returns rows inserted.
 
     A failing company is logged-and-skipped (no posting to mark failed yet —
@@ -170,7 +170,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             # A bodyless row is permanent (upsert is ON CONFLICT DO NOTHING) and would
             # be checked and triaged blind. Drop it instead: a board whose
             # list endpoint carries no JD simply yields nothing this cycle. Dropping
-            # (not storing as 'discarded') keeps the id re-fetchable, so the board
+            # (not storing it as a cut) keeps the id re-fetchable, so the board
             # self-heals if a later cycle returns the body. Each drop is recorded in
             # feed_unresolved (feed='watchlist', reason='empty_description') so a
             # silently-broken scraper surfaces there (MCP list_sources) instead of
@@ -226,7 +226,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
 def _gate_discard(posting: dict, candidate, profile_version: int | None) -> bool:
     """The fetch-time requirements gate, shared by the watchlist and the feed so the
     same miss is stored identically. A deterministic disqualification attaches the
-    requirements result `db.upsert_postings` stores with verdict `discarded`."""
+    requirements result `db.upsert_postings` stores with verdict `cut`."""
     if not candidate:
         return False
     verdict = requirements.deterministic_requirements(
@@ -762,7 +762,8 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
         failed += [pid for pid in run if pid is not None]
         run = []
         tally["spent_usd"] += Decimal(out["cost_usd"])
-        tally[out["verdict"]] += 1
+        # The pass record's tally keys stay `keep` and `skip` until A19 renames them.
+        tally["keep" if out["verdict"] == "kept" else "skip"] += 1
         db.save_triage(conn, int(row["id"]), state="complete", verdict=out["verdict"],
                     reasons=out["reasons"], result=out["result"], error_category=None,
                     model=model, cost_usd=out["cost_usd"], now=saved_at,
@@ -810,11 +811,11 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                model: str | None, effort: str | None, limit: int | None = 40,
                requirements_workers: int = 1, clock: Callable[[], str] | None = None,
                profile_version: int | None = None) -> dict:
-    """Check each pending `new` posting once, without touching its lifecycle.
+    """Check each posting in progress once.
 
     Fresh eligible postings run newest-first. Provider errors are retried oldest-first
     after the fresh queue; a completed requirements stage is never re-run. Each result records
-    `profile_version`; a disqualification is the final verdict `discarded`, and a pass
+    `profile_version`; a disqualification is the final verdict `cut`, and a pass
     leaves the posting in progress for triage. ``limit`` reserves
     only actual extraction-provider calls; deterministic-only checks continue after the
     cap. ``None`` explicitly removes that cap while retaining the provider breaker.
@@ -826,8 +827,8 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
         raise ValueError("run_requirements requires an injected requirements_fn")
     rows = db.get_requirements_candidates(conn)
     cached = conn.execute(
-        "SELECT COUNT(*) FROM job_screenings s JOIN job_postings p "
-        "ON p.id=s.job_posting_id WHERE p.pipeline_status='new' AND s.state='complete'"
+        "SELECT COUNT(*) FROM requirements_verdicts s JOIN job_postings p "
+        "ON p.id=s.job_posting_id WHERE p.application_id IS NULL AND s.state='complete'"
     ).fetchone()[0]
     tally = {"attempted": 0, "passed": 0, "disqualified": 0, "unknown": 0,
              "errors": 0, "saved": 0, "changed": 0, "uncalled": 0,

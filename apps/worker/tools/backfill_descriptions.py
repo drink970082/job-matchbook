@@ -6,10 +6,9 @@ stored with — 1,615 of them, 14% of the corpus, at 250-850 chars against the 1
 that a healthy board produces.
 
 This re-runs the now-capable fetch for a board and UPDATEs `description` where the fresh
-one is materially longer, with the content hash and revision that cover it. Dry-run by
-default.
+one is materially longer, with the content hash that covers it. Dry-run by default.
 
-**It never re-evaluates, and never touches `pipeline_status` or the stored verdict.** A
+**It never re-evaluates, and never touches the stored verdict.** A
 row evaluated before the backfill keeps the verdict computed from its teaser; this reports
 what changed and stops.
 
@@ -111,17 +110,13 @@ def backfill(conn, board, *, apply_changes, min_gain, only_ids=None):
         before.append(row["n"])
         after.append(len(new))
         if apply_changes:
-            # The content hash covers the description, so it and the revision move with
-            # it; a requirements result captured on the teaser then reads `stale`. pipeline_status and
-            # the stored verdict are deliberately untouched: re-evaluating is a quota
-            # decision, not this tool's call.
+            # The content hash covers the description, so it moves with it. The stored
+            # verdict is deliberately untouched: re-evaluating is a quota decision, not
+            # this tool's call.
             content_hash = assessment_input_hash({**row, "description": new})
             conn.execute(
-                "UPDATE job_postings SET description = ?, source_content_hash = ?, "
-                "source_content_revision = CASE WHEN ? IS NULL "
-                "THEN source_content_revision "
-                "ELSE COALESCE(source_content_revision, 0) + 1 END WHERE id = ?",
-                (new, content_hash, content_hash, row["id"]))
+                "UPDATE job_postings SET description = ?, source_content_hash = ? WHERE id = ?",
+                (new, content_hash, row["id"]))
     if apply_changes:
         conn.commit()
     return examined, improved, before, after
@@ -182,7 +177,7 @@ def main() -> int:
     if total and not args.apply:
         print("Re-run with --apply to write.")
     if total and args.apply:
-        print("\nNOTE: `pipeline_status` and stored verdicts were NOT touched.\n"
+        print("\nNOTE: stored verdicts were NOT touched.\n"
               "Rows already evaluated keep the verdict computed from the teaser.")
     return 0
 

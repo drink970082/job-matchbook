@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 from ats_worker import db
-from tests._helpers import LATER, NOW, make_posting as posting, seed_scored, set_scored
+from tests._helpers import LATER, NOW, all_postings, link_application, make_posting as posting
 
 
 # --- connection / pragmas -------------------------------------------------
@@ -34,13 +34,13 @@ def test_upsert_setting_inserts_then_overwrites(db_path):
 
 # --- upsert / dedup -------------------------------------------------------
 
-def test_upsert_inserts_new_rows_as_new_status(db_path):
+def test_upsert_inserts_new_rows_in_progress(db_path):
     conn = db.connect(db_path)
     inserted = db.upsert_postings(conn, [posting("1"), posting("2")], now=NOW)
     assert inserted == 2
-    rows = db.get_by_status(conn, "new")
+    rows = all_postings(conn)
     assert {r["external_id"] for r in rows} == {"1", "2"}
-    assert all(r["pipeline_status"] == "new" for r in rows)
+    assert all(r["verdict"] == "in_progress" and r["application_id"] is None for r in rows)
     assert all(r["created_at"] == NOW for r in rows)
 
 
@@ -50,7 +50,7 @@ def test_upsert_dedupes_on_source_external_id(db_path):
     # same (source, external_id), different title — must NOT insert or overwrite
     inserted = db.upsert_postings(conn, [posting("1", job_title="Changed")], now=LATER)
     assert inserted == 0
-    rows = db.get_by_status(conn, "new")
+    rows = all_postings(conn)
     assert len(rows) == 1
     assert rows[0]["job_title"] == "Original"
 
@@ -76,16 +76,17 @@ EVEN_LATER = "2026-06-04T10:00:00.000Z"
 
 # --- the dedup invariant: a re-fetch must not clobber an in-flight posting --
 
-def test_refetch_does_not_clobber_scored_posting(db_path):
+def test_refetch_does_not_clobber_a_judged_applied_posting(db_path):
     conn = db.connect(db_path)
     db.upsert_postings(conn, [posting("1", job_title="Original")], now=NOW)
     pid = _one(conn)["id"]
-    set_scored(conn, pid, now=LATER)  # -> scored
+    conn.execute("UPDATE job_postings SET verdict='kept' WHERE id=?", (pid,))
+    app = link_application(conn, pid)
     # The fetcher sees the same (source, external_id) again next run.
     inserted = db.upsert_postings(conn, [posting("1", job_title="Changed")], now=EVEN_LATER)
     row = _one(conn)
     assert inserted == 0
-    assert row["pipeline_status"] == "scored"   # not reset to 'new'
+    assert (row["verdict"], row["application_id"]) == ("kept", app)   # not reset
     assert row["job_title"] == "Original"        # not overwritten
     assert row["created_at"] == NOW              # original insert time kept
 
@@ -105,29 +106,17 @@ def test_null_location_round_trips(db_path):
 # --- mutator field isolation ---------------------------------------------
 
 
-# --- save_score status override (disqualify -> discarded) -----------------
-
-
-# --- get_by_status ordering --
-
-def test_get_by_status_orders_by_id(db_path):
-    conn = db.connect(db_path)
-    seed_scored(conn, ["a", "b", "c"])
-    rows = db.get_by_status(conn, "scored")
-    assert [r["external_id"] for r in rows] == ["a", "b", "c"]
-
-
 def test_upsert_stores_board_posted_at(db_path):
     conn = db.connect(db_path)
     db.upsert_postings(conn, [posting("1", posted_at="2026-04-17")], now=NOW)
-    row = db.get_by_status(conn, "new")[0]
+    row = all_postings(conn)[0]
     assert row["posted_at"] == "2026-04-17"
 
 
 def test_upsert_falls_back_to_scrape_date_when_no_posted_at(db_path):
     conn = db.connect(db_path)
     db.upsert_postings(conn, [posting("2")], now=NOW)   # make_posting has no posted_at
-    row = db.get_by_status(conn, "new")[0]
+    row = all_postings(conn)[0]
     assert row["posted_at"] == NOW[:10]                 # "2026-06-04"
 
 
@@ -147,15 +136,16 @@ def test_upsert_stores_a_requirements_discard_only_on_insert(db_path):
                "evaluator_version": "screen-v1", "profile_version": 2}
     db.upsert_postings(conn, [posting("1", requirements=discard),
                               posting("2", requirements=discard)], now=NOW)
-    rows = {r["external_id"]: (r["pipeline_status"], r["verdict"]) for r in conn.execute(
-        "SELECT external_id, pipeline_status, verdict FROM job_postings")}
-    # The already-stored row keeps its pending verdict and gets no result.
-    assert rows == {"1": ("new", "pending"), "2": ("new", "discarded")}
-    assert conn.execute("SELECT COUNT(*) FROM job_screenings").fetchone()[0] == 1
+    rows = {r["external_id"]: r["verdict"] for r in conn.execute(
+        "SELECT external_id, verdict FROM job_postings")}
+    # The already-stored row stays in progress and gets no result.
+    assert rows == {"1": "in_progress", "2": "cut"}
+    assert conn.execute("SELECT COUNT(*) FROM requirements_verdicts").fetchone()[0] == 1
 
 
-def test_upsert_defaults_status_new(db_path):
+def test_upsert_defaults_to_in_progress(db_path):
     conn = db.connect(db_path)
     db.upsert_postings(conn, [posting("2")], now=NOW)
-    row = db.get_by_status(conn, "new")[0]
+    row = all_postings(conn)[0]
+    assert row["verdict"] == "in_progress"
     assert row["external_id"] == "2"

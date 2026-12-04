@@ -64,7 +64,7 @@ def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None,
             raise TriageError("provider_unavailable")
         if triage == "dead" or (ext == "p" and triage in FAILS):
             raise TriageError("provider_error" if triage == "dead" else triage)
-        verdict = "skip" if ext == "p" and triage == "skip" else "keep"
+        verdict = "cut" if ext == "p" and triage == "skip" else "kept"
         return {"verdict": verdict, "reasons": [], "result": {}, "cost_usd": "0"}
     return pipeline.run_triage(conn, now=now, triage_fn=assess, model="m", limit=limit,
                                max_usd=Decimal("Infinity"))
@@ -73,46 +73,46 @@ def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None,
 def _target(conn) -> tuple:
     row = conn.execute(
         "SELECT p.verdict, j.state, j.failed_attempts, j.error_category, j.reasons_json "
-        "FROM job_postings p LEFT JOIN job_jev_assessments j ON j.job_posting_id=p.id "
+        "FROM job_postings p LEFT JOIN triage_verdicts j ON j.job_posting_id=p.id "
         "WHERE p.external_id='p'").fetchone()
     return tuple(row)
 
 
 @pytest.mark.parametrize("name,triage,passes,cut,closed,expected,p_calls", [
     # (a) triage runs and its verdict is final.
-    ("a keep", "keep", 1, False, False, ("keep", "complete", 0, None, "[]"), 1),
-    ("a skip", "skip", 1, False, False, ("skip", "complete", 0, None, "[]"), 1),
-    ("a is final", "keep", 3, False, False, ("keep", "complete", 0, None, "[]"), 1),
+    ("a keep", "keep", 1, False, False, ("kept", "complete", 0, None, "[]"), 1),
+    ("a skip", "skip", 1, False, False, ("cut", "complete", 0, None, "[]"), 1),
+    ("a is final", "keep", 3, False, False, ("kept", "complete", 0, None, "[]"), 1),
     # (b) triage could not run: in progress, no attempt counted, however many passes.
-    ("b stage skipped", "skipped", 4, False, False, ("pending", None, None, None, None), 0),
+    ("b stage skipped", "skipped", 4, False, False, ("in_progress", None, None, None, None), 0),
     ("b dead provider", "dead", 4, False, False,
-     ("pending", "provider_error", 0, "provider_error", None), 4),
+     ("in_progress", "provider_error", 0, "provider_error", None), 4),
     ("b unknown charge", "unknown_charge", 4, False, False,
-     ("pending", "provider_error", 0, "unknown_charge", None), 4),
+     ("in_progress", "provider_error", 0, "unknown_charge", None), 4),
     # (b) the provider's fault while other postings get verdicts: never an attempt.
     ("b provider unavailable", "provider_unavailable", 4, False, False,
-     ("pending", "provider_error", 0, "provider_unavailable", None), 4),
+     ("in_progress", "provider_error", 0, "provider_unavailable", None), 4),
     ("b down then recovers", "down then recovers", 4, False, False,
-     ("pending", "provider_error", 0, "provider_unavailable", None), 4),
+     ("in_progress", "provider_error", 0, "provider_unavailable", None), 4),
     # (b) one verdict, then a run of failures as long as the breaker: a dead backend.
     ("b succeeds once, then fails", "once then fails", 4, False, False,
-     ("pending", "provider_error", 0, "provider_error", None), 4),
+     ("in_progress", "provider_error", 0, "provider_error", None), 4),
     # (c) a deterministic failure keeps the posting at once, with the reason.
     ("c too large", "request_too_large", 1, False, False,
-     ("keep", "given_up", 1, "request_too_large", '["triage_given_up"]'), 1),
+     ("kept", "given_up", 1, "request_too_large", '["triage_given_up"]'), 1),
     # (c) the same posting failing on three passes where triage ran.
     ("c two failures wait", "provider_error", 2, False, False,
-     ("pending", "provider_error", 2, "provider_error", None), 2),
+     ("in_progress", "provider_error", 2, "provider_error", None), 2),
     ("c three failures keep", "provider_error", 3, False, False,
-     ("keep", "given_up", 3, "provider_error", '["triage_given_up"]'), 3),
+     ("kept", "given_up", 3, "provider_error", '["triage_given_up"]'), 3),
     ("c invalid answers", "invalid_response", 3, False, False,
-     ("keep", "given_up", 3, "invalid_response", '["triage_given_up"]'), 3),
+     ("kept", "given_up", 3, "invalid_response", '["triage_given_up"]'), 3),
     ("c is final", "provider_error", 5, False, False,
-     ("keep", "given_up", 3, "provider_error", '["triage_given_up"]'), 3),
+     ("kept", "given_up", 3, "provider_error", '["triage_given_up"]'), 3),
     # A requirements cut is final and never reaches triage.
-    ("requirements cut", "keep", 2, True, False, ("discarded", None, None, None, None), 0),
+    ("requirements cut", "keep", 2, True, False, ("cut", None, None, None, None), 0),
     # Closed at the source before it was evaluated: not evaluated while it stays closed.
-    ("closed", "keep", 2, False, True, ("pending", None, None, None, None), 0),
+    ("closed", "keep", 2, False, True, ("in_progress", None, None, None, None), 0),
 ])
 def test_transition_table(tmp_path, name, triage, passes, cut, closed, expected, p_calls):
     conn = db.connect(bootstrap_db(tmp_path / "e.db"))
@@ -135,7 +135,7 @@ def test_a_requirements_pass_alone_is_never_a_verdict(tmp_path):
     progress until triage judges it."""
     conn = db.connect(bootstrap_db(tmp_path / "e.db"))
     _pass(conn, 0, triage="skipped", cut=False, calls=[])
-    assert conn.execute("SELECT verdict FROM job_postings").fetchone()[0] == "pending"
+    assert conn.execute("SELECT verdict FROM job_postings").fetchone()[0] == "in_progress"
 
 
 def test_a_closed_posting_that_reopens_is_evaluated(tmp_path):
@@ -146,7 +146,7 @@ def test_a_closed_posting_that_reopens_is_evaluated(tmp_path):
     _pass(conn, 0, triage="keep", cut=False, calls=[])
     db.upsert_postings(conn, [make_posting("p")], now="2026-06-05T07:00:00.000Z")  # listed again
     _pass(conn, 1, triage="keep", cut=False, calls=[])
-    assert _target(conn)[:2] == ("keep", "complete")
+    assert _target(conn)[:2] == ("kept", "complete")
 
 
 def test_an_old_posting_is_evaluated(tmp_path):
@@ -155,7 +155,7 @@ def test_an_old_posting_is_evaluated(tmp_path):
     db.upsert_postings(conn, [make_posting("p", posted_at="2020-01-01")],
                        now="2026-06-04T07:00:00.000Z")
     _pass(conn, 0, triage="skip", cut=False, calls=[])
-    assert _target(conn)[:2] == ("skip", "complete")
+    assert _target(conn)[:2] == ("cut", "complete")
 
 
 def test_a_deferred_posting_counts_no_attempt(tmp_path):
@@ -166,7 +166,7 @@ def test_a_deferred_posting_counts_no_attempt(tmp_path):
         # The newest posting is first in the queue: ctl<i> takes the one slot.
         tally = _pass(conn, i, triage="provider_error", cut=False, calls=[], limit=1)
         assert tally["deferred"] >= 1
-    assert _target(conn)[:3] == ("pending", None, None)
+    assert _target(conn)[:3] == ("in_progress", None, None)
 
 
 def test_the_tally_names_what_waits(tmp_path):
@@ -189,7 +189,7 @@ def test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict(tm
     assert (tally["keep"], tally["errors"], tally["stopped"]) == (1, pipeline._BREAKER_LIMIT,
                                                                   "breaker")
     assert tally["deferred"] == 10 - 1 - pipeline._BREAKER_LIMIT
-    assert conn.execute("SELECT max(failed_attempts) FROM job_jev_assessments").fetchone()[0] == 0
+    assert conn.execute("SELECT max(failed_attempts) FROM triage_verdicts").fetchone()[0] == 0
 
 
 def test_a_short_failure_run_between_verdicts_counts(tmp_path):
@@ -209,5 +209,5 @@ def test_a_lone_failure_at_the_tail_counts_nothing_and_waits(tmp_path):
     for i in range(4):
         tally = _pass(conn, i, triage="provider_error", cut=False, calls=calls, tail=False)
         assert tally["waiting"] == 1
-    assert _target(conn) == ("pending", "provider_error", 0, "provider_error", None)
+    assert _target(conn) == ("in_progress", "provider_error", 0, "provider_error", None)
     assert calls.count("p") == 4

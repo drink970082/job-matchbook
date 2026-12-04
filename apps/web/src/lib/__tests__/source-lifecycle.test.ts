@@ -21,43 +21,27 @@ describe('source lifecycle summary', () => {
         source_last_checked_at: '2026-10-22T09:00:00Z',
         source_last_check_outcome: 'inconclusive',
         source_last_check_error_category: 'timeout',
-        source_content_revision: 2,
     }
 
     it('keeps the confirmed source state separate from a failed recent attempt', () => {
-        expect(sourceLifecycleSummary(posting, {
-            state: 'complete', source_content_revision: 2,
-        })).toEqual({
+        expect(sourceLifecycleSummary(posting)).toEqual({
             state: 'available',
             last_seen_at: '2026-10-22T10:00:00Z',
             last_check_attempted_at: '2026-10-23T10:00:00Z',
             last_checked_at: '2026-10-22T09:00:00Z',
             last_check_outcome: 'inconclusive',
             last_check_error_category: 'timeout',
-            content_revision: 2,
-            requirements_freshness: 'current',
         })
     })
 
-    it('reads a requirements result captured at an older content revision as stale', () => {
-        expect(sourceLifecycleSummary(posting, {
-            state: 'complete', source_content_revision: 1,
-        }).requirements_freshness).toBe('stale')
+    it('reads a state nothing writes as unknown', () => {
+        expect(sourceLifecycleSummary({ ...posting, source_state: 'gone' }).state).toBe('unknown')
     })
 
     it('keeps the expiry sweep no_recheck_key category', () => {
         expect(sourceLifecycleSummary({
             ...posting, source_last_check_error_category: 'no_recheck_key',
         }).last_check_error_category).toBe('no_recheck_key')
-    })
-
-    it('keeps provider errors distinct', () => {
-        expect(sourceLifecycleSummary({
-            ...posting,
-            source_content_revision: null,
-        }, { state: 'provider_error', source_content_revision: null })).toMatchObject({
-            requirements_freshness: 'provider_error',
-        })
     })
 
     it.each(timestampContract.assessment_time_cases)(
@@ -75,23 +59,4 @@ describe('source lifecycle summary', () => {
             })
         },
     )
-
-    it.each([0, -1, true, Number.MAX_SAFE_INTEGER + 1])(
-        'treats invalid requirements result revision %p as unknown',
-        (requirementsRevision) => {
-            expect(sourceLifecycleSummary(posting, {
-                state: 'complete', source_content_revision: requirementsRevision,
-            }).requirements_freshness).toBe('unknown')
-        },
-    )
-
-    it('treats an unsafe current posting revision as unknown', () => {
-        expect(sourceLifecycleSummary({
-            ...posting,
-            source_content_revision: Number.MAX_SAFE_INTEGER + 1,
-        }, { state: 'complete', source_content_revision: 1 })).toMatchObject({
-            content_revision: null,
-            requirements_freshness: 'unknown',
-        })
-    })
 })

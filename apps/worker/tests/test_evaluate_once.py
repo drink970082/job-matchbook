@@ -66,8 +66,8 @@ def _state(dbfile) -> dict:
                 for r in conn.execute(
                     "SELECT p.external_id, p.verdict, s.profile_version AS requirements_version, "
                     "j.profile_version AS triage_version FROM job_postings p "
-                    "LEFT JOIN job_screenings s ON s.job_posting_id=p.id "
-                    "LEFT JOIN job_jev_assessments j ON j.job_posting_id=p.id ORDER BY p.id")}
+                    "LEFT JOIN requirements_verdicts s ON s.job_posting_id=p.id "
+                    "LEFT JOIN triage_verdicts j ON j.job_posting_id=p.id ORDER BY p.id")}
     finally:
         conn.close()
 
@@ -82,7 +82,7 @@ def test_editing_the_profile_requeues_nothing(tmp_path, board, provider):
     _profile(dbfile)
     _pass(dbfile)
     first = _state(dbfile)
-    assert {v[0] for v in first.values()} <= {"keep", "skip"}
+    assert {v[0] for v in first.values()} <= {"kept", "cut"}
     assert first["1"][1:] == (1, 1)
     calls_before = len(provider)
 
@@ -121,7 +121,7 @@ def test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait(
     dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile, target_roles="[]", confirmed_at="2026-11-25T00:00:00.000Z")
     _pass(dbfile)
-    assert {k: v[0] for k, v in _state(dbfile).items()} == {"1": "pending", "2": "pending"}
+    assert {k: v[0] for k, v in _state(dbfile).items()} == {"1": "in_progress", "2": "in_progress"}
     assert "triage" not in provider
     assert _last_counts(dbfile)["triage"] == {"skipped": "no_profile", "waiting": 2}
     conn = db.connect(dbfile)
@@ -129,7 +129,7 @@ def test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait(
     conn.commit()
     conn.close()
     _pass(dbfile)
-    assert {v[0] for v in _state(dbfile).values()} <= {"keep", "skip"}
+    assert {v[0] for v in _state(dbfile).values()} <= {"kept", "cut"}
     assert _last_counts(dbfile)["triage"]["waiting"] == 0
 
 
@@ -138,7 +138,7 @@ def test_a_default_provider_of_none_still_collects_and_leaves_triage_waiting(
     dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z")
     run.run_once(db_path=dbfile, env={}, provider_backend="none")
-    assert {v[0] for v in _state(dbfile).values()} == {"pending"}
+    assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
     assert _last_counts(dbfile)["triage"] == {"skipped": "no_provider", "waiting": 2}
 
 
@@ -147,9 +147,9 @@ def test_a_fetch_discard_is_final_and_counted(tmp_path, board, provider):
     _profile(dbfile)
     board.append(make_posting("far", location="Shanghai, China"))
     _pass(dbfile, fetch_only=True)
-    assert _state(dbfile)["far"] == ("discarded", 1, None)
+    assert _state(dbfile)["far"] == ("cut", 1, None)
     _pass(dbfile)
-    assert _state(dbfile)["far"] == ("discarded", 1, None)
+    assert _state(dbfile)["far"] == ("cut", 1, None)
 
 
 def test_an_old_posting_is_evaluated_and_nothing_ages_out(tmp_path, board, provider):
@@ -162,7 +162,7 @@ def test_an_old_posting_is_evaluated_and_nothing_ages_out(tmp_path, board, provi
     conn.commit()
     conn.close()
     _pass(dbfile)
-    assert {v[0] for v in _state(dbfile).values()} <= {"keep", "skip"}
+    assert {v[0] for v in _state(dbfile).values()} <= {"kept", "cut"}
     assert "verdict" not in _last_counts(dbfile)
 
 
@@ -178,7 +178,7 @@ def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provi
     run.run_once(db_path=dbfile, env={}, provider_backend="ollama",
                  triage_backend="openrouter-native")
     assert provider == []
-    assert {v[0] for v in _state(dbfile).values()} == {"pending"}
+    assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
     conn = db.connect(dbfile)
     counts = json.loads(conn.execute(
         "SELECT counts_json FROM worker_runs ORDER BY id DESC LIMIT 1").fetchone()[0])
@@ -190,7 +190,7 @@ def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provi
 
     _pass(dbfile)
     assert provider.count("screen") == 2 and "triage" in provider
-    assert {v[0] for v in _state(dbfile).values()} <= {"keep", "skip"}
+    assert {v[0] for v in _state(dbfile).values()} <= {"kept", "cut"}
     spent = len(provider)
     _pass(dbfile)
     assert len(provider) == spent
@@ -213,11 +213,11 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
     gated_pass()
     _profile(dbfile, exclude_internships=1)
     gated_pass()
-    assert {v[0] for v in _state(dbfile).values()} == {"pending"}
+    assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
     conn = db.connect(dbfile)
     tally = json.loads(conn.execute(
         "SELECT counts_json FROM worker_runs ORDER BY id DESC LIMIT 1").fetchone()[0])["screen"]
-    assert conn.execute("SELECT COUNT(*) FROM job_screenings").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM requirements_verdicts").fetchone()[0] == 0
     assert (tally["checked"], tally["would_discard"], tally["would_discard_by_reason"]) == (
         3, 1, {"internships": 1})
     conn.execute("UPDATE candidate_profile SET confirmed_at='2026-11-25T00:00:00.000Z'")
@@ -227,7 +227,7 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
     monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
     gated_pass()
-    assert _state(dbfile)["3"][0] == "discarded"
+    assert _state(dbfile)["3"][0] == "cut"
 
 
 @pytest.mark.real_gate

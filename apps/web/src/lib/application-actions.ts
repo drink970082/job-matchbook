@@ -44,7 +44,7 @@ export async function getApplications(params: {
             skip: page * size,
             take: size,
             orderBy: [{ [SORT_FIELD[sortKey]]: dir }, { id: 'desc' }],
-            include: { job_postings: { select: { id: true } } }, // linked or not (#241)
+            include: { job_posting: { select: { id: true } } }, // linked or not (#241)
         }),
         prisma.applications.count({ where }),
     ])
@@ -52,7 +52,7 @@ export async function getApplications(params: {
     return { data, total }
 }
 
-// One application with its linked posting ids, or null. Columns named, never `*` (a
+// One application with its linked posting id (at most one), or null. Columns named, never `*` (a
 // column the schema dropped stays in a database until it is pushed).
 export async function getApplication(id: number) {
     const row = await prisma.applications.findUnique({
@@ -60,12 +60,12 @@ export async function getApplication(id: number) {
         select: {
             id: true, company_name: true, job_title: true, application_url: true, date_applied: true,
             category: true, status: true, notes: true, last_updated: true, actor: true,
-            job_postings: { select: { id: true }, orderBy: { id: 'asc' } },
+            job_posting: { select: { id: true } },
         },
     })
     if (!row) return null
-    const { job_postings, ...application } = row
-    return { ...application, linked_job_ids: job_postings.map((p) => p.id) }
+    const { job_posting, ...application } = row
+    return { ...application, linked_job_ids: job_posting ? [job_posting.id] : [] }
 }
 
 export async function addApplication(data: {
@@ -136,14 +136,14 @@ export async function updateApplicationDetails(
         const category = data.category === undefined ? undefined : data.category.trim() || CATEGORY_FALLBACK
 
         const found = await prisma.$transaction(async (tx) => {
-            const found = await tx.applications.findUnique({ where: { id }, include: { job_postings: { select: { id: true } } } })
+            const found = await tx.applications.findUnique({ where: { id }, include: { job_posting: { select: { id: true } } } })
             if (!found) return false
-            const { job_postings, ...before } = found
+            const { job_posting, ...before } = found
             // Checked only when the edit makes it a different application: a pair stored
             // before this check existed can still have its notes or spelling edited.
             const names = { company_name: data.company_name ?? before.company_name, job_title: data.job_title ?? before.job_title }
             if (duplicateKey(names) !== duplicateKey(before)) {
-                const dup = await findDuplicate(tx, names, job_postings.length > 0)
+                const dup = await findDuplicate(tx, names, job_posting != null)
                 if (dup) throw duplicateError(dup)
             }
             const after = await tx.applications.update({
@@ -213,27 +213,22 @@ export async function updateApplicationStatus(id: number, status: string, date?:
     }
 }
 
-// The delete cascades status_history and nulls job_postings.application_id; in the same
-// transaction each linked posting still 'applied' goes back to 'new' so it can be
-// marked again (other statuses and source_state are untouched). The audit
-// payload is the row plus its history and the linked posting ids.
+// The delete cascades status_history and nulls job_postings.application_id, so the
+// linked posting returns to its state and can be marked again. The audit payload is the
+// row plus its history and the linked posting ids.
 export async function deleteApplication(id: number, actor: Actor = 'web') {
     try {
         checkedActor(actor)
         const found = await prisma.$transaction(async (tx) => {
             const row = await tx.applications.findUnique({
                 where: { id },
-                include: { status_history: true, job_postings: { select: { id: true } } },
+                include: { status_history: true, job_posting: { select: { id: true } } },
             })
             if (!row) return false
-            const { job_postings, ...rest } = row
-            await tx.job_postings.updateMany({
-                where: { application_id: id, pipeline_status: 'applied' },
-                data: { pipeline_status: 'new', updated_at: new Date().toISOString() },
-            })
+            const { job_posting, ...rest } = row
             await tx.applications.delete({ where: { id } })
             await tx.audit_log.create({ data: applicationAudit(actor, 'remove', id,
-                { ...rest, job_posting_ids: job_postings.map((p) => p.id) }) })
+                { ...rest, job_posting_ids: job_posting ? [job_posting.id] : [] }) })
             return true
         })
         if (!found) return { success: false, error: 'Application not found' }

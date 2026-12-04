@@ -5,14 +5,14 @@ import { DiscoveredJobsTable, localDateDaysAgo, postedAgo, type JobTableFilters 
 const mockJobs: any[] = [
   {
     id: 1, source: 'greenhouse', company_name: 'Acme', job_title: 'Backend Engineer', location: 'Remote',
-    job_url: 'https://acme.example/jobs/1', description: 'x'.repeat(600), pipeline_status: 'new',
-    posted_at: '2026-06-01', created_at: '2026-06-03T00:00:00.000Z', stage: 'keep',
-    status: 'keep', verdict: 'keep', profile_version: 2,
+    job_url: 'https://acme.example/jobs/1', description: 'x'.repeat(600),
+    posted_at: '2026-06-01', created_at: '2026-06-03T00:00:00.000Z',
+    state: 'kept', verdict: 'kept', profile_version: 2,
     triage: { reasons: [], override: null },
   },
   {
     id: 2, source: 'lever', company_name: 'Globex', job_title: 'ML Engineer', location: 'NYC',
-    job_url: 'javascript:alert(1)', pipeline_status: 'new', posted_at: null,
+    job_url: 'javascript:alert(1)', posted_at: null,
   },
 ]
 

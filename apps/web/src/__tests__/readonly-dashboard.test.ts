@@ -18,7 +18,7 @@ test.each(['components/DiscoveredJobsTable.tsx', 'components/JobDetailModal.tsx'
 
 test('the Jobs view wires only reads, Mark Applied and Not interested from the job actions', () => {
     const line = src('components/JobsView.tsx').match(/^import \{([^}]*)\} from '@\/lib\/job-actions'/m)
-    expect(line?.[1].split(',').map((s) => s.trim()).sort()).toEqual(['clearTriageOverride', 'getJobPostings', 'markJobApplied', 'setTriageOverride'])
+    expect(line?.[1].split(',').map((s) => s.trim()).sort()).toEqual(['clearOverride', 'getJobPostings', 'markJobApplied', 'setOverride'])
     expect(src('components/JobsView.tsx').match(/^import \{([^}]*)\} from '@\/lib\/link-actions'/m)?.[1].trim()).toBe('linkApplication')
 })
 

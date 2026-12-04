@@ -12,7 +12,7 @@ import pytest
 
 from ats_worker import db, pipeline
 from ats_worker.fetch import fetch_company, fetch_one_company
-from tests._helpers import NOW, FIXTURES, make_posting as _posting
+from tests._helpers import NOW, FIXTURES, all_postings, make_posting as _posting
 
 # Boards the fake adapter "serves": each returns the surfaced id + an extra one
 # the feed did NOT surface, to prove we keep only what the feed asked for.
@@ -57,7 +57,7 @@ def test_run_feed_keeps_only_surfaced_ids_and_records_unresolved(db_path):
     # 6 resolvable survivors ingested (two ashby, lever, greenhouse, smartrecruiters,
     # workday); each board's extra/decoy postings are NOT kept.
     assert inserted == 6
-    rows = db.get_by_status(conn, "new")
+    rows = all_postings(conn)
     got = {(r["source"], r["external_id"]) for r in rows}
     assert got == {
         ("ashby", "aaaa-1111"), ("lever", "bbbb-2222"), ("greenhouse", "3333"),
@@ -151,7 +151,7 @@ def test_run_feed_isolates_a_failing_board(db_path):
     )
     # greenhouse aborts; both ashby + lever + smartrecruiters + workday still ingest.
     assert inserted == 5
-    rows = db.get_by_status(conn, "new")
+    rows = all_postings(conn)
     assert {r["source"] for r in rows} == {"ashby", "lever", "smartrecruiters", "workday"}
 
     # greenhouse's list fetch RAISED: its surfaced id is recorded, not dropped.
@@ -195,7 +195,7 @@ def test_run_feed_clears_stale_unresolved_row_on_successful_reingest(db_path):
         fetch_fn=_make_fetch_fn([]), detail_fetch_fn=_detail_serves,
     )
     assert inserted == 1
-    assert {(r["source"], r["external_id"]) for r in db.get_by_status(conn, "new")} == {
+    assert {(r["source"], r["external_id"]) for r in all_postings(conn)} == {
         ("ashby", "aaaa-1111")}
     assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 0
 
@@ -222,7 +222,7 @@ def test_run_feed_detail_source_fetches_each_surfaced_id(db_path):
     )
     assert inserted == 1
     assert calls == [("oracle", "jpmc.fa.oraclecloud.com/CX_1001", "210706680", "JPMC")]
-    row = db.get_by_status(conn, "new")[0]
+    row = all_postings(conn)[0]
     assert (row["source"], row["external_id"]) == ("oracle", "210706680")
     assert row["company_slug"] == "jpmc.fa.oraclecloud.com/CX_1001"
 
@@ -246,7 +246,7 @@ def test_run_feed_detail_isolates_a_bad_listing(db_path):
         fetch_fn=_make_fetch_fn([]), detail_fetch_fn=detail_fetch_fn,
     )
     assert inserted == 1
-    assert {r["external_id"] for r in db.get_by_status(conn, "new")} == {"good"}
+    assert {r["external_id"] for r in all_postings(conn)} == {"good"}
     # the bad listing is recorded on the unresolved board, not silently dropped.
     rows = conn.execute("SELECT host, reason FROM feed_unresolved").fetchall()
     assert [(r["host"], r["reason"]) for r in rows] == [
@@ -264,7 +264,7 @@ def test_run_feed_detail_skips_none_result(db_path):
         fetch_fn=_make_fetch_fn([]), detail_fetch_fn=lambda *a: None,
     )
     assert inserted == 0
-    assert db.get_by_status(conn, "new") == []
+    assert all_postings(conn) == []
     # a None result is a failure now — recorded on the board, not vanished.
     rows = conn.execute("SELECT host, reason FROM feed_unresolved").fetchall()
     assert [(r["host"], r["reason"]) for r in rows] == [
@@ -399,7 +399,7 @@ def test_run_feed_detail_records_invalid_posting(db_path):
         detail_fetch_fn=lambda s, sl, ext, n: _posting(ext, source=s, description=""),
     )
     assert inserted == 0
-    assert db.get_by_status(conn, "new") == []
+    assert all_postings(conn) == []
     assert conn.execute(
         "SELECT reason FROM feed_unresolved").fetchone()["reason"] == "empty_description"
 
@@ -472,7 +472,7 @@ def test_run_feed_embedded_greenhouse_fallback_resolves(db_path):
         resolve_embedded_fn=lambda url: ("greenhouse", "steelpointsolutions", "7453484003"),
     )
     assert inserted == 1
-    assert {(r["source"], r["external_id"]) for r in db.get_by_status(conn, "new")} == {
+    assert {(r["source"], r["external_id"]) for r in all_postings(conn)} == {
         ("greenhouse", "7453484003")}
     # resolved -> nothing left on the unresolved board
     assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 0
@@ -521,7 +521,7 @@ def test_run_feed_skips_listing_without_url(db_path):
         keep_categories=["Software"], fetch_fn=_make_fetch_fn([]),
     )
     assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 0
-    assert db.get_by_status(conn, "new") == []
+    assert all_postings(conn) == []
 
 
 # --- the operator's coarse filters, applied at the feed --------------------
@@ -576,7 +576,7 @@ def test_run_feed_age_gates_on_the_feeds_epoch_date(db_path):
         detail_fetch_fn=_detail_serves, max_age_days=30,
     )
     assert inserted == 0
-    assert db.get_by_status(conn, "new") == []
+    assert all_postings(conn) == []
 
 
 def test_run_feed_keeps_a_listing_inside_the_age_window(db_path):
@@ -604,7 +604,7 @@ def test_run_feed_re_gates_on_the_boards_date_not_the_feeds(db_path):
                                             posted_at="2025-06-16")],
     )
     assert inserted == 0
-    assert db.get_by_status(conn, "new") == []
+    assert all_postings(conn) == []
 
 
 @pytest.mark.parametrize("bad", [None, "", "not-a-date", [], {}, "2026-06-01"])
@@ -622,7 +622,7 @@ def test_run_feed_keeps_a_listing_with_no_readable_date(db_path, bad):
         feed_fn=lambda: [_listing("Software Engineer", date_posted=bad)],
     )
     assert inserted == 1
-    assert len(db.get_by_status(conn, "new")) == 1
+    assert len(all_postings(conn)) == 1
 
 
 def test_run_feed_reads_the_feeds_title_key_not_job_title(db_path):
@@ -652,9 +652,9 @@ def _stored(conn):
     """Everything a reader sees of a stored posting and its requirements result, minus
     the row ids."""
     return [tuple(r) for r in conn.execute(
-        "SELECT p.pipeline_status, p.verdict, p.verdict_at, s.state, "
+        "SELECT p.application_id, p.verdict, p.verdict_at, s.state, "
         "s.result_json, s.backend, s.model, s.effort, s.evaluator_version, s.profile_version, "
-        "s.completed_at FROM job_postings p LEFT JOIN job_screenings s "
+        "s.completed_at FROM job_postings p LEFT JOIN requirements_verdicts s "
         "ON s.job_posting_id=p.id")]
 
 
@@ -674,7 +674,7 @@ def test_a_watchlist_and_a_feed_location_miss_are_stored_identically(tmp_path):
                       detail_fetch_fn=_detail_serves, candidate=cand, profile_version=4)
 
     assert _stored(watch) == _stored(feed)
-    assert _stored(feed)[0][:2] == ("new", "discarded")
+    assert _stored(feed)[0][:2] == (None, "cut")
 
 
 def test_a_listing_labelled_no_sponsorship_is_stored_and_reaches_the_requirements_stage(
@@ -707,6 +707,6 @@ def test_a_listing_labelled_no_sponsorship_is_stored_and_reaches_the_requirement
     assert seen == ["aaaa-1111"]
     row = conn.execute(
         "SELECT p.verdict, s.result_json FROM job_postings p "
-        "JOIN job_screenings s ON s.job_posting_id=p.id").fetchone()
-    assert row["verdict"] == "discarded"
+        "JOIN requirements_verdicts s ON s.job_posting_id=p.id").fetchone()
+    assert row["verdict"] == "cut"
     assert json.loads(row["result_json"])["disqualification_reason"] == "no sponsorship"
