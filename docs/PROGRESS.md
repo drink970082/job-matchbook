@@ -12,6 +12,8 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- `feat/320-funnel`: A19 (#320), the intake funnel in the glossary's words; `open` is the
+  remaining set; the pass record's tally keys renamed once.
 
 ## Do next — the pick order
 
