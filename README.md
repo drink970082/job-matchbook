@@ -1,82 +1,73 @@
 # Job Matchbook
 
-**Your job sources, evidence and application history — available to your AI assistant.**
+**Your own job sources, cut down to the open postings you can get, with every cut shown.**
 
 [![CI](https://github.com/drink970082/job-matchbook/actions/workflows/ci.yml/badge.svg)](https://github.com/drink970082/job-matchbook/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
-Job Matchbook collects jobs from official company boards, stores their descriptions,
-and tracks applications in a self-hosted SQLite database. Its MCP tools let an AI
-assistant such as ChatGPT inspect jobs and application history for personal analysis, or
-workflows such as the example [Daily Brief](docs/examples/daily-brief.md). A requirements
-stage and a triage keep/skip stage are available as **optional assistance**.
+Job Matchbook collects postings from the company boards and feed you choose into a
+self-hosted SQLite database. Every pass then runs two stages on each stored posting: the
+requirements stage cuts a posting that fails a fact you cannot change (location, work
+authorization and sponsorship, degree, clearance), and the triage stage keeps or cuts it
+against your preferences and years of experience. A cut always carries its reason, and you can rescue it.
+What is kept is the remaining set: your AI client (ChatGPT, Claude, Codex) reads it over
+MCP and helps you decide. You apply by hand and track the application here. It never
+scores or ranks a posting.
 
-> **Collect and preserve job evidence → query with your AI assistant → review and apply by hand → track.**
-
-AI-led judgment and delivery are the product direction, not a claim that every roadmap
-feature is implemented; see the [feature readiness matrix](docs/ROADMAP.md#feature-readiness).
+> **Collect from your sources -> cut what you cannot get or do not want, with a reason ->
+> your AI client analyzes what is kept -> you apply by hand -> track.**
 
 <p align="center">
   <img src="docs/images/dashboard.png" alt="Current tracker dashboard" width="900">
 </p>
 
-## What is available
+## What it does
 
-- **Discover:** scheduled watchlists and public discovery feeds, official-board JD
-  retrieval, generic HTTP/browser recipes and unresolved-source records.
-- **Work through your assistant (MCP):** the web app serves MCP over HTTP on a loopback
-  port: bounded read tools for postings, full JD chunks, applications/history, the
-  watchlist and settings; with a read-write key, tools
-  to log applications, update status/notes, override keep/skip, manage the watchlist and
-  set preferences and the triage profile. Works with ChatGPT (via a tunnel), Claude Code,
-  Codex, or Claude Desktop (through `npx mcp-remote`).
-- **Track:** manual application entry, Mark Applied, status history, CSV import/export,
-  KPIs and charts; the web shows the watchlist and activity read-only.
-- **Assist optionally:** the requirements stage (local Ollama, or a
-  CLI/API backend) and triage, the keep/skip stage (metered OpenRouter, or
-  through the provider backend).
+- **Collect:** the watchlist boards you choose (11 platform adapters plus generic HTTP
+  and browser recipes) and an optional public feed (Simplify), with the full job
+  description. Postings outside your title filters or maximum age are dropped and counted.
+- **Eliminate:** the requirements stage and the triage stage run on every pass after you
+  confirm your candidate profile. A stored posting is in progress, kept, cut or closed;
+  the intake funnel shows how many were listed, dropped, cut (by reason) and kept.
+- **Work through your AI client (MCP):** the web app serves MCP over HTTP on a loopback
+  port. Read tools list the postings of one state with their reasons (`list_jobs`), the
+  full description in chunks, applications and the watchlist; a read-write key adds tools
+  to log applications, update statuses and notes, cut or rescue a posting, manage the
+  watchlist and set the candidate profile. The
+  [Daily Brief](docs/examples/daily-brief.md) is an example workflow built on it.
+- **Track:** applications with status history, Mark Applied, CSV import/export, charts.
+  An application whose job URL is a stored posting's links itself to it.
 - **Write API:** a key-scoped loopback `/api/v1` for scripts, off until a key is set.
 
-A read key (`ATS_API_KEY_READ`) gets the MCP read tools only.
-
-No auto-apply, no public multi-tenant service and no CAPTCHA workarounds. Private
-configuration, résumé files and databases are gitignored. A hosted provider backend
-receives JD text and your hard requirements, triage sends JD text and your
-candidate profile's background and preferences to OpenRouter (or the provider backend), and connecting an assistant exposes
-the data returned by the enabled MCP tools to that chat.
+No auto-apply, no notifications, no login or CAPTCHA workarounds, no hosted service. Your
+configuration, résumé and database stay on your machine and out of git. The stages send
+each posting's text and your candidate profile to the provider you choose; connecting an
+AI client gives that chat whatever its MCP tools return.
 
 ## Quick start
 
-**Tracker only** — no worker or model required:
+There is no published image: you build it from a checkout. You need git and Docker with
+Compose; no host Node or Python.
 
 ```bash
-make install && make db-push && make dev     # http://localhost:3000
-```
-
-**Discovery** — web app and worker in Docker:
-
-```bash
-cp .env.example .env     # COMPOSE_PROFILES=worker starts the worker too
+git clone https://github.com/drink970082/job-matchbook.git
+cd job-matchbook
+cp .env.example .env     # turns on the worker service; set HOST_UID/HOST_GID if `id -u` is not 1000
 mkdir -p db
-docker compose up -d --build     # http://127.0.0.1:3000, then finish Settings
+docker compose up -d --build     # the first build takes several minutes
 ```
 
-The worker runs a pass when it starts, then on the interval, on the provider set in the
-web. A native worker
-(`make setup`, then `python -m ats_worker.run` in `apps/worker`) is the advanced path,
-and the only one for the `codex` and `claude-code` providers. To opt into standalone
-the subscription-backed requirements stage that way:
+Open `http://127.0.0.1:3000` and work through the setup checklist: the AI provider and
+its key, your candidate profile (hard requirements and target roles), at least one board,
+the first fetch (`docker compose run --rm worker --once` runs it now), then the
+confirmation. No model reads a posting before you confirm; after it, the worker
+evaluates on every pass. [SETUP](docs/SETUP.md#docker-install-default) walks these
+steps and the providers, and the native worker for the `codex` and `claude-code`
+subscription providers.
 
-```bash
-python -m ats_worker.run --provider-backend codex \
-  --provider-model gpt-5.6-luna --provider-effort medium --requirements-call-cap 40 --once
-```
+**Tracker only** (applications, no worker or model; needs Node 24): [SETUP Path A](docs/SETUP.md#path-a--tracker-only).
 
-Run `codex login` on the host first. Leaving out `--requirements-call-cap` means no call cap,
-not unlimited subscription entitlement. Read [SETUP](docs/SETUP.md)
-before enabling a metered provider; the triage stage runs on every confirmed pass.
-
-**Connect your assistant:** [SETUP Path D](docs/SETUP.md#path-d--ai-assistant-access-mcp)
+**Connect your AI client:** [SETUP Path D](docs/SETUP.md#path-d--ai-assistant-access-mcp)
 connects Claude Code, Codex, Claude Desktop or ChatGPT to the web app's MCP endpoint.
 
 ## Sources and components
@@ -85,10 +76,10 @@ connects Claude Code, Codex, Claude Desktop or ChatGPT to the web app's MCP endp
 Pinpoint, iCIMS, Phenom, Oracle and Jobvite; plus custom HTTP and browser recipes.
 Oracle/Jobvite resolve feed listings rather than per-company watchlist rows.
 
-Next.js 14 / React 18 / Prisma 6 / SQLite web app; Python 3.11 worker (container or
-native); MCP over streamable HTTP from the web app; Docker Compose for web, worker and autoheal.
-See [current and target architecture](docs/ARCHITECTURE.md) and the detailed
-[implementation specification](docs/SPEC.md).
+Next.js 14 / React 18 / Prisma 6 / SQLite web app, which also serves MCP over streamable
+HTTP; Python 3.11 worker (container or native); Docker Compose for the schema push, web,
+worker and autoheal. See [architecture](docs/ARCHITECTURE.md) and the
+[specification](docs/SPEC.md).
 
 ## Documentation
 
@@ -96,9 +87,9 @@ See [current and target architecture](docs/ARCHITECTURE.md) and the detailed
 
 | Document | Purpose |
 |---|---|
-| [Setup](docs/SETUP.md) | Tracker, discovery, optional requirements and triage stages, connecting an assistant (MCP) and the write API |
+| [Setup](docs/SETUP.md) | Docker install, providers, the requirements and triage stages, connecting an AI client (MCP) and the write API |
 | [Daily Brief](docs/examples/daily-brief.md) | Example workflow: a scheduled daily job brief over the remaining set |
-| [Security](SECURITY.md) | Accepted-risk scope and reporting |
+| [Security](SECURITY.md) | Threat model, accepted risks and reporting |
 
 **Contributing**
 
@@ -107,6 +98,7 @@ See [current and target architecture](docs/ARCHITECTURE.md) and the detailed
 | [Contributing](CONTRIBUTING.md) | Tests, conventions, branching and releases |
 | [Development](docs/DEVELOPMENT.md) | Session protocol: task types, verify gate, definition of done |
 | [Principles](docs/PRINCIPLES.md) | Design rules for forks |
+| [Glossary](docs/GLOSSARY.md) | One word per concept |
 | [Changelog](CHANGELOG.md) | Release history |
 
 **Project internals**

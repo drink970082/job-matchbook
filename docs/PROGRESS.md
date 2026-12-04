@@ -12,15 +12,13 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-
-
 ## Do next — the pick order
 
 The target is the next release: a stranger can install it and get the direction's
 promise ([ROADMAP](ROADMAP.md#the-next-release)).
 
 1. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239.
-2. Release: README and setup documents describe v2 as built (A26), tag.
+2. Release: tag.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229); deploy #227
 (#223); the deployed ChatGPT tunnel moves to the web's MCP port, an operator step (#257).
@@ -29,6 +27,14 @@ Still owed from finished epics: #273's week of passes after a deploy (#229); dep
 owns active branch claims. Documentation plans do not launch agents or deploy services.
 
 ## Current implementation limitations
+
+- A new Docker install's launch pass fails `settings_invalid` (no provider yet), and the
+  hourly tick runs no pass until the next slot (up to the interval, 24h by default), so
+  the setup checklist's "first fetch" waits for it; SETUP has the user run
+  `docker compose run --rm worker --once`. The Settings provider list offers `codex` and
+  `claude-code`, which a container cannot run. `docker-compose.yml` fixes the container
+  names, the `ats-*:local` image tags and the ports 3000-3001, so a host runs one install
+  and no test stack beside it.
 
 - The production landing page emits React hydration errors 418/423 before recovering
   on the client. The inventory/detail flow works; the same six errors reproduce with

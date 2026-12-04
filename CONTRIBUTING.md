@@ -16,7 +16,7 @@ the product overview.
 
 - Node.js 24+ and npm
 - Python 3.11+
-- (Optional, for the full pipeline) Docker + Docker Compose, and a provider backend:
+- (For the full pipeline) Docker + Docker Compose, and a provider backend:
   Ollama (free, local), or the Codex/Claude CLI, or a metered API key
 
 ## Getting started
@@ -36,7 +36,7 @@ directly.
 ```bash
 make test           # both suites
 make test-web       # Jest  (cd apps/web && npm test)
-make test-worker    # pytest (cd apps/worker && python -m pytest)
+make test-worker    # pytest (cd apps/worker && python3 -m pytest)
 ```
 
 The worker suite is **fully dependency-injected** — every external service

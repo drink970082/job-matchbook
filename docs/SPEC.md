@@ -158,9 +158,9 @@ Two pains, addressed by the two services:
   (direction N1-N3).
 - **Tracking generates no résumé or cover letter, sends no reminder and has no kanban
   board** (direction N10).
-- **No required provider or GPU for the core tracker/discovery path.** Optional
-  model stages require a supported configured backend; current adapters and defaults
-  are specified in [STAGES](STAGES.md) section 3.4.
+- **No GPU required, and no provider for the tracker or a `--fetch-only` pass.** Both
+  stages run on every confirmed pass and need a configured provider; the adapters and
+  defaults are in [STAGES](STAGES.md) section 3.4.
 - **The worker issues no schema DDL** — Prisma owns the schema.
 
 ---
@@ -245,7 +245,7 @@ phases: it promotes a `job_postings` row into an `applications` row.
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
 | Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
-| fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--triage-backend openrouter-native` |
+| fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python3 -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--triage-backend openrouter-native` |
 | schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | Ollama | **host** (GPU) — not containerized | — |
 | SQLite db | `./db` directory, bind-mounted into the `web`, `schema` and `worker` containers | — |
@@ -421,7 +421,7 @@ a single-user localhost app, not a strict script CSP.
 
 Each unit below states its responsibility, its inputs and outputs, and the rules that
 cannot be read off the code: a measured constraint or a deliberate limit. Flags, defaults
-and signatures are in the code (`python -m ats_worker.run --help`, `make help`). The worker
+and signatures are in the code (`python3 -m ats_worker.run --help`, `make help`). The worker
 modules are pure and dependency-injected; real services are wired only in `run.py`.
 
 ### 7.1 Worker (`apps/worker/ats_worker/`)
@@ -2004,6 +2004,9 @@ changes it.
     (§7.2 `lib/*-actions.ts`);
     the Server Actions beside it remain unauthenticated by design, so `actor` is an
     attribution aid, not proof: any loopback client of an action can stamp `mcp`.
+  - **Provider keys are stored in plain text** in `runtime_secrets` (§8): anyone who can
+    read `db/`, or a copy or backup of it, reads them. No read, audit row or pass record
+    returns one, and a key is sent only to the base URL it was stored for.
   - **`autoheal` holds the Docker socket** — `docker-compose.yml` mounts
     `/var/run/docker.sock` (root-equivalent host control) into
     `willfarrell/autoheal:1.2.0`, pinned by mutable tag, running as root — the
@@ -2018,8 +2021,9 @@ changes it.
     worker fetching a curated board list with `browser` sources gated off by
     default; the feed/custom paths re-validate every redirect hop before it is
     requested (`util.get_redirect_safe`, §7.1).
-  - **JD prompt-injection can skew a requirements verdict.** A hostile JD can talk the model
-    into a wrong extraction, and code decides pass/fail from it. Whether it can reach
+  - **JD prompt-injection can skew a requirements or triage verdict.** A hostile JD can
+    talk the model into a wrong answer, and code decides the verdict from it; a triage
+    verdict is final. Whether it can reach
     anything else depends on the backend. `ollama` and `api` send a request that declares
     no tool. `codex` runs with `--disable shell_tool`, `web_search="disabled"` and
     `--sandbox read-only`, the command line the operator's deployment runs. `claude-code`
@@ -2103,7 +2107,7 @@ when the target is absent). Longhand:
    `HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up --build -d`
    (or `make up`) starts the **web app + autoheal only**. Run the worker natively on the
    same host:
-   `cd apps/worker && python -m ats_worker.run` — but for anything unattended install the
+   `cd apps/worker && python3 -m ats_worker.run` — but for anything unattended install the
    **systemd user unit** instead (§6): a shell-run daemon dies with the terminal, is not
    restarted, and does not appear in `make doctor`'s daemon row. Note the daemon needs
    `apscheduler` from `requirements.txt`, which `requirements-dev.txt` omits — `--once`
@@ -2127,7 +2131,7 @@ Client connection steps (OpenAI Secure MCP Tunnel, Claude Code, Codex, Claude De
 are in [SETUP Path D](./SETUP.md#path-d--ai-assistant-access-mcp).
 
 **One-off test pass:**
-`cd apps/worker && python -m ats_worker.run --once` (reads `.env` in the cwd; pass
+`cd apps/worker && python3 -m ats_worker.run --once` (reads `.env` in the cwd; pass
 `--env` for a different path).
 
 **Volumes & env:** `./db` → `/data` (directory mount; the web and schema containers read
@@ -2147,7 +2151,7 @@ wrap all of this — see §[13](#13-testing-and-quality) and `make help`.
 |--------|------|
 | `make test` | both suites |
 | `make test-web` | Jest (`apps/web && npm test`) |
-| `make test-worker` | pytest (`apps/worker && python -m pytest`) |
+| `make test-worker` | pytest (`apps/worker && python3 -m pytest`) |
 | `make test-integration` | worker `-m integration` + web `npm run test:integration` |
 | `make test-e2e` | Playwright (builds web, seeds a throwaway DB) |
 | `make test-coverage` | both suites with coverage gates |
