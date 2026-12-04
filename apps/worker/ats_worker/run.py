@@ -866,27 +866,48 @@ def slot_due(hour: int, schedule_hours: int) -> bool:
     return hour % schedule_hours == 0
 
 
-def _since(started_at: str | None, now: float) -> float | None:
-    """Seconds from a pass record `started_at` to `now` (epoch seconds); None with no pass."""
-    if started_at is None:
+def _epoch(stamp: str | None) -> float | None:
+    """Epoch seconds of a stored ISO-8601 stamp; None when absent. A malformed one is
+    logged and treated as absent, so it cannot crash the daemon at launch or at a tick."""
+    if stamp is None:
         return None
-    return now - datetime.fromisoformat(started_at).timestamp()
+    try:
+        return datetime.fromisoformat(stamp).timestamp()
+    except (TypeError, ValueError):
+        logging.warning("ignoring a malformed stored time %r", stamp)
+        return None
 
 
 def launch_due(started_at: str | None, now: float, schedule_hours: int) -> bool:
     """Whether the daemon runs a pass at launch: no pass has started within the last
     interval. A daemon restarting in a loop runs at most one pass per interval, not one
     per restart."""
-    age = _since(started_at, now)
-    return age is None or age >= schedule_hours * 3600
+    t = _epoch(started_at)
+    return t is None or now - t >= schedule_hours * 3600
+
+
+# A due slot is skipped when a pass started this recently: at most an hour, so the longest
+# gap between passes is the interval + 1h, inside the web's staleness alarm.
+SLOT_SKIP_MAX_S = 3600
 
 
 def slot_taken(started_at: str | None, now: float, schedule_hours: int) -> bool:
-    """Whether a due slot is skipped: a pass (a launch pass, a `--once`) started less
-    than half an interval ago. A launch at 23:55 on a 24h interval then runs the 23:55
-    pass and skips the 00:00 slot; a slot pass, an interval after the last one, runs."""
-    age = _since(started_at, now)
-    return age is not None and age < schedule_hours * 3600 / 2
+    """Whether a due slot is skipped: a pass (a launch pass, a `--once`) started less than
+    min(1h, half the interval) ago. A launch at 23:55 runs that pass and skips the 00:00
+    slot; a slot pass, an interval after the last one, runs."""
+    t = _epoch(started_at)
+    return t is not None and now - t < min(SLOT_SKIP_MAX_S, schedule_hours * 3600 / 2)
+
+
+def catch_up_due(confirmed_at: str | None, started_at: str | None) -> bool:
+    """Whether the profile was confirmed after the newest pass started: the postings it
+    let through wait for a pass, so one runs at the next hourly tick instead of the next
+    slot. The pass it runs starts after the confirmation, so this fires once."""
+    c = _epoch(confirmed_at)
+    if c is None:
+        return False
+    t = _epoch(started_at)
+    return t is None or c > t
 
 
 def _clock() -> float:
@@ -1186,20 +1207,23 @@ def main(argv=None) -> None:
             _record_startup_failure(conn, args, exc)
             raise
         last_started = db.last_pass_started(conn)
+        last_evaluating = db.last_pass_started(conn, count_fetch_only=args.fetch_only)
+        confirmed_at = db.profile_confirmed_at(conn)
     finally:
         conn.close()
 
     # The launch pass: a new install judges postings without a second command, and a
     # restart loop costs at most one pass per interval, because any pass that started
-    # within the last interval (whatever its status) waits out the slots instead.
-    # `--run-now` runs one regardless.
+    # within the last interval and may have done work waits out the slots instead.
+    # `--run-now` runs one regardless; a confirmation newer than the last pass runs one.
     # The web's "Test connection" requests and MCP add_source's board checks are answered
     # within seconds, beside the pass schedule (a pass need not be running), each on its
     # own thread so a slow board never holds a connection test.
     _start_check_loop(lambda: answer_connection_tests(
         args.db, env=env, flags=flags, ignore_db=args.ignore_db_settings))
     _start_check_loop(lambda: answer_board_checks(args.db))
-    if args.run_now or launch_due(last_started, _clock(), interval):
+    if (args.run_now or launch_due(last_started, _clock(), interval)
+            or catch_up_due(confirmed_at, last_evaluating)):
         once()
     else:
         print(f"[schedule] no pass at launch: the last one started at {last_started}, "
@@ -1208,18 +1232,26 @@ def main(argv=None) -> None:
     def tick():
         # The hourly trigger's job. The interval is read at every tick, so a change in
         # the web applies from the next hour with no restart; a skipped hour writes no
-        # pass record. A slot right after a launch pass is skipped (`slot_taken`).
+        # pass record. A slot right after a pass is skipped (`slot_taken`); a profile
+        # confirmed since the last pass gets one at any tick (`catch_up_due`). A fetch-only
+        # pass counts against neither in an evaluating daemon.
         conn = db.connect(args.db)
         try:
             hours = pass_interval(conn, ignore_db=args.ignore_db_settings)
-            last = db.last_pass_started(conn)
+            last = db.last_pass_started(conn, count_fetch_only=args.fetch_only)
+            confirmed = db.profile_confirmed_at(conn)
         finally:
             conn.close()
+        if catch_up_due(confirmed, last):
+            print(f"[schedule] the profile was confirmed at {confirmed}, after the last "
+                  "pass: running one now", flush=True)
+            once()
+            return
         if not slot_due(_local_hour(), hours):
             return
         if slot_taken(last, _clock(), hours):
-            print(f"[schedule] slot skipped: a pass started at {last}, within half "
-                  f"of {hours}h", flush=True)
+            print(f"[schedule] slot skipped: a pass started at {last}, within "
+                  f"min(1h, {hours}h/2)", flush=True)
             return
         once()
 

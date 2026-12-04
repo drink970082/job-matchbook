@@ -756,9 +756,25 @@ def latest_pass_failure(conn: sqlite3.Connection) -> str | None:
     return row[1] if row and row[0] == "failed" else None
 
 
-def last_pass_started(conn: sqlite3.Connection) -> str | None:
-    """The newest pass row's `started_at`, whatever its status; None with no row."""
-    return conn.execute("SELECT MAX(started_at) FROM worker_runs").fetchone()[0]
+# A pass that fails one of these stops before any fetch or provider call.
+NO_WORK_FAILURES = ("settings_invalid", "profile_invalid")
+
+
+def last_pass_started(conn: sqlite3.Connection, *, count_fetch_only: bool = True) -> str | None:
+    """The newest `started_at` of a pass that may have done work: a pass failed with a
+    `NO_WORK_FAILURES` category does not count, nor, with `count_fetch_only=False`, a
+    fetch-only pass. None with no such row."""
+    sql = ("SELECT MAX(started_at) FROM worker_runs WHERE NOT (status='failed' AND "
+           "COALESCE(error_category, '') IN (?, ?))")
+    if not count_fetch_only:
+        sql += " AND NOT fetch_only"
+    return conn.execute(sql, NO_WORK_FAILURES).fetchone()[0]
+
+
+def profile_confirmed_at(conn: sqlite3.Connection) -> str | None:
+    """When the operator confirmed the stored profile; None if never."""
+    row = get_candidate_profile(conn)
+    return row["confirmed_at"] if row else None
 
 
 def update_pass_config(conn: sqlite3.Connection, run_id: int, config: dict) -> None:

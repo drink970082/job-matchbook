@@ -319,6 +319,90 @@ def test_the_launch_rule_reads_the_newest_start_whatever_its_status(tmp_path):
     conn.close()
 
 
+@pytest.mark.parametrize("category", ["settings_invalid", "profile_invalid"])
+def test_a_pass_that_failed_before_any_work_is_not_counted(tmp_path, category):
+    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
+    ok = db.start_pass(conn, now="2026-12-03T05:00:00.000Z", fetch_only=False,
+                       triage_enabled=False, config={})
+    db.finish_pass(conn, ok, now="2026-12-03T05:10:00.000Z", counts={})
+    bad = db.start_pass(conn, now="2026-12-04T05:00:00.000Z", fetch_only=False,
+                        triage_enabled=False, config={})
+    db.fail_pass(conn, bad, now="2026-12-04T05:00:00.000Z", category=category)
+    assert db.last_pass_started(conn) == "2026-12-03T05:00:00.000Z"
+    conn.close()
+
+
+def test_a_fetch_only_pass_counts_only_when_asked(tmp_path):
+    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
+    run_id = db.start_pass(conn, now="2026-12-04T05:00:00.000Z", fetch_only=True,
+                           triage_enabled=False, config={})
+    db.finish_pass(conn, run_id, now="2026-12-04T05:01:00.000Z", counts={})
+    assert db.last_pass_started(conn) == "2026-12-04T05:00:00.000Z"
+    assert db.last_pass_started(conn, count_fetch_only=False) is None
+    conn.close()
+
+
+_NOW_EPOCH = 1796360400.0   # 2026-12-04T05:00:00Z, 00:00 America/New_York
+
+
+def _daemon(monkeypatch, dbfile, tmp_path, clock):
+    """Start the daemon on `dbfile` with the clock `clock["now"]`; return its tick."""
+    ticks = []
+    monkeypatch.setattr(run, "_run_scheduler", lambda job, hours: ticks.append(job))
+    monkeypatch.setattr(run, "_clock", lambda: clock["now"])
+    run.main(["--db", dbfile, "--env", str(tmp_path / "none.env")])
+    return ticks[0]
+
+
+def test_a_settings_invalid_launch_pass_does_not_skip_the_next_slot(monkeypatch, tmp_path):
+    # A Docker install starts the worker before the provider is set: the launch pass
+    # fails settings_invalid before any fetch. Five minutes later the 00:00 slot runs.
+    dbfile = _boot(tmp_path / "a.db", profile=False)
+    clock = {"now": _NOW_EPOCH - 300}
+    tick = _daemon(monkeypatch, dbfile, tmp_path, clock)
+    assert [r["error_category"] for r in _runs(dbfile)] == ["settings_invalid"]
+    clock["now"] = _NOW_EPOCH
+    monkeypatch.setattr(run, "_local_hour", lambda: 0)
+    tick()
+    assert [r["error_category"] for r in _runs(dbfile)] == ["settings_invalid"] * 2
+
+
+def test_confirming_the_profile_runs_one_pass_at_the_next_tick(monkeypatch, tmp_path):
+    dbfile = _boot(tmp_path / "a.db", profile=False)
+    conn = db.connect(dbfile)
+    write_profile(conn, confirmed=False, education=_MASTERS)
+    db.finish_pass(conn, db.start_pass(conn, now="2026-12-04T04:00:00.000Z", fetch_only=False,
+                                       triage_enabled=False, config={}),
+                   now="2026-12-04T04:01:00.000Z", counts={})
+    conn.close()
+    passes = []
+
+    def fake_run_once(*, db_path, **_):
+        c = db.connect(db_path)
+        db.finish_pass(c, db.start_pass(c, now=run._now(), fetch_only=False,
+                                        triage_enabled=True, config={}),
+                       now=run._now(), counts={})
+        c.close()
+        passes.append(1)
+
+    monkeypatch.setattr(run, "run_once", fake_run_once)
+    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
+    clock = {"now": _NOW_EPOCH}
+    tick = _daemon(monkeypatch, dbfile, tmp_path, clock)
+    assert passes == []                                         # a pass 1h ago, unconfirmed
+    tick()
+    assert passes == []
+    conn = db.connect(dbfile)
+    conn.execute("UPDATE candidate_profile SET confirmed_at='2026-12-04T05:30:00.000Z'")
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(run, "_now", lambda: "2026-12-04T06:00:00.000Z")  # the pass starts
+    tick()
+    assert passes == [1]
+    tick()
+    assert passes == [1]
+
+
 def test_an_unknown_failure_category_is_stored_as_crashed(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     run_id = db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False, config={})
