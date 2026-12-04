@@ -87,12 +87,13 @@ const url = (value: string | null) => (value ? sanitizeUrl(value) : value)
 // A posting without its description body, its URL's secret query values redacted, and the
 // raw source_* columns folded into source_lifecycle.
 function postingView(posting: NonNullable<Awaited<ReturnType<typeof getJobPosting>>>) {
-    const { description, job_url, ...rest } = posting
+    const { description, job_url, applied_match, ...rest } = posting
     const view: Record<string, unknown> = { ...rest }
     for (const field of SOURCE_LIFECYCLE_FIELDS) delete view[field]
     return {
         ...view,
         job_url: url(job_url),
+        applied_match: applied_match && { ...applied_match, application_url: url(applied_match.application_url) },
         description_is_null: description === null,
         description_chars: chars(description),
         description_read_tool: 'get_job_description',
@@ -147,7 +148,8 @@ function addReadTools(server: McpServer) {
             search: z.string().max(MAX_SEARCH_CHARS).optional().describe('Literal substring in company or job title.'),
             status: z.string().max(MAX_FILTER_CHARS).optional().describe('Exact stored application status.'),
             category: z.string().max(MAX_FILTER_CHARS).optional().describe('Exact application category.'),
-            page: z.number().int().min(0).default(0).describe('Zero-based page.'),
+            page: z.number().int().min(0).max(Math.floor(MAX_OFFSET / MAX_PAGE_SIZE)).default(0)
+                .describe('Zero-based page.'),
             limit: z.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE).describe('Page size, at most 100.'),
         },
         annotations: READ_ONLY,
@@ -199,7 +201,17 @@ function addReadTools(server: McpServer) {
         },
         annotations: READ_ONLY,
     }, ({ application_id, job_id }) => run(async () =>
-        ({ applications: data(await getLinkSuggestions({ applicationId: application_id, jobId: job_id })) })))
+        {
+        // URLs redacted; a suggestion's source_state is dropped (source_* only as source_lifecycle).
+        const found = data(await getLinkSuggestions({ applicationId: application_id, jobId: job_id }))
+        return {
+            applications: found.map(({ application, suggestions, more }) => ({
+                application: { ...application, application_url: url(application.application_url) },
+                suggestions: suggestions.map(({ source_state: _state, job_url, ...s }) => ({ ...s, job_url: url(job_url) })),
+                more,
+            })),
+        }
+    }))
 
     server.registerTool('list_sources', {
         description: 'The watchlist: every board the worker fetches each pass, with postings_30d ' +

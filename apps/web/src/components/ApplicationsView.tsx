@@ -25,6 +25,10 @@ interface ApplicationsViewProps {
     categoryOptions: string[]
 }
 
+// The history read throws on a database failure (its text is not shown); say so instead.
+const loadHistory = (id: number) => getApplicationHistory(id)
+    .catch(() => ({ success: false as const, data: undefined, error: 'Could not load the status history' }))
+
 // The /applications page: KPIs, CSV import/export, the table, form and charts.
 export function ApplicationsView({
     initialApps,
@@ -143,7 +147,7 @@ export function ApplicationsView({
         const app = apps.find((a: any) => a.id === id)
         if (app) {
             setSelectedApp(app)
-            const result = await getApplicationHistory(id)
+            const result = await loadHistory(id)
             if (result.success) {
                 setHistoryData(result.data ?? [])
                 setIsHistoryOpen(true)
@@ -161,7 +165,7 @@ export function ApplicationsView({
             const result = await updateApplicationStatus(selectedApp.id, data.status, date)
             if (result.success) {
                 statusToast(result.data)
-                const historyResult = await getApplicationHistory(selectedApp.id)
+                const historyResult = await loadHistory(selectedApp.id)
                 if (historyResult.success) setHistoryData(historyResult.data ?? [])
                 refreshStatusData()
             } else {
@@ -174,7 +178,7 @@ export function ApplicationsView({
         const result = await deleteHistoryItem(historyId)
         if (result.success) {
             toast.success('History entry deleted')
-            const historyResult = await getApplicationHistory(selectedApp.id)
+            const historyResult = await loadHistory(selectedApp.id)
             if (historyResult.success) setHistoryData(historyResult.data ?? [])
             refreshStatusData()
         } else {

@@ -8,6 +8,10 @@ export async function register() {
         if (g.mcpListener) return // dev reloads re-run register
         g.mcpListener = true
         const { startMcpListener } = await import('@/lib/mcp/listen')
+        // A listener that cannot bind (the port taken) exits the process, so the container
+        // restarts instead of serving the web with MCP dead. In dev, edits to lib/mcp/ need a
+        // restart: the listener holds the handler it was started with.
         startMcpListener(Number(process.env.MCP_PORT), process.env.MCP_HOST || '127.0.0.1')
+            .on('error', () => process.exit(1))
     }
 }

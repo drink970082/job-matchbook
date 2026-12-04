@@ -7,6 +7,7 @@ import { handleMcpRequest } from '@/lib/mcp/server'
 // src/instrumentation.ts when MCP_PORT is set.
 export function startMcpListener(port: number, host: string): Server {
     const server = createServer(getRequestListener(handleMcpRequest))
+    server.on('listening', () => console.log(`MCP listening on ${host}:${port}`))
     server.on('error', (e) => console.error(`MCP listener on ${host}:${port} failed: ${e.message}`))
     return server.listen(port, host)
 }

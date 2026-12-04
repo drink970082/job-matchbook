@@ -94,6 +94,36 @@ test('get_job withholds the description, redacts URL secrets and folds source co
     expect(data.status).toBe('keep')
     expect(data.screen_summary.outcome).toBe('not_screened')
     expect(data.screen_summary.is_advisory).toBe(true)
+    expect(data.applied_match).toBeNull()
+
+    // An unlinked application that matches the posting is shown with its URL redacted too.
+    await prisma.applications.create({ data: makeApplication({ application_url: 'https://apply.test/a?token=apptok&ref=1' }) })
+    const matched = (await call('get_job', { job_id: job.id })).data
+    expect(matched.applied_match.tier).toBe(2)
+    expect(matched.applied_match.application_url).toContain('ref=1')
+    expect(JSON.stringify(matched)).not.toContain('apptok')
+})
+
+test('a database failure reaches the caller as the fixed message, never driver text', async () => {
+    const app = await prisma.applications.create({ data: makeApplication() })
+    const boom = new Error('Invalid `prisma.findMany()` invocation: /data/applications.db Error code 14')
+    const history = jest.spyOn(prisma.status_history, 'findMany').mockRejectedValueOnce(boom)
+    const links = jest.spyOn(prisma.job_postings, 'findMany').mockRejectedValueOnce(boom)
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+        for (const res of [
+            await call('list_application_history', { application_id: app.id }),
+            await call('suggest_application_links'),
+        ]) {
+            expect(res.isError).toBe(true)
+            expect(res.text).toBe('ATS read failed; check the server process and database configuration')
+        }
+        expect(errors.mock.calls.flat().join(' ')).not.toContain('/data')
+    } finally {
+        history.mockRestore()
+        links.mockRestore()
+        errors.mockRestore()
+    }
 })
 
 test('errors are actionable and never carry the database path', async () => {
@@ -166,6 +196,10 @@ test('applications: links, null and empty notes, redacted URLs, history', async 
     expect(listed.items[0].application_url).not.toContain('secret123')
     const paged = (await call('list_applications', { limit: 1 })).data
     expect(paged).toMatchObject({ total: 2, has_more: true })
+    // Search is literal: a LIKE wildcard matches only itself.
+    expect((await call('list_applications', { search: '%' })).data.total).toBe(0)
+    expect((await call('list_applications', { search: '_' })).data.total).toBe(0)
+    expect((await call('list_applications', { page: 2 ** 31 })).isError).toBe(true)
 
     const history = (await call('list_application_history', { application_id: appNull.id })).data
     expect(history.items.map((r: { status: string }) => r.status)).toEqual(['Interview', 'Applied'])
@@ -186,11 +220,13 @@ test('sources, profile, setup status and link suggestions read through the web a
     expect(setup.complete).toBe(false)
     expect(setup.steps).toMatchObject({ sources: true, requirements: false })
 
-    await prisma.applications.create({ data: makeApplication() })
-    await prisma.job_postings.create({ data: makeJobPosting() })
+    await prisma.applications.create({ data: makeApplication({ application_url: 'https://apply.test/a?token=apptok' }) })
+    await prisma.job_postings.create({ data: makeJobPosting({ job_url: 'https://jobs.test/1?sig=jobsig' }) })
     const links = (await call('suggest_application_links')).data
     expect(links.applications).toHaveLength(1)
     expect(links.applications[0].suggestions[0].tier).toBeLessThan(3)
+    expect(links.applications[0].suggestions[0]).not.toHaveProperty('source_state')
+    expect(JSON.stringify(links)).not.toMatch(/apptok|jobsig/)
 })
 
 test('the listener serves /mcp on its own port', async () => {

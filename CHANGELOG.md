@@ -34,6 +34,11 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Fixed
 
+- **Application search is literal (#257)**: the Applications search box matched `%` and
+  `_` as wildcards (Prisma's `contains` passes them to SQLite `LIKE`), so `%` listed every
+  application. It now matches them as text, as the job search already did. The status
+  history and link suggestion reads no longer return a database error's text (it names the
+  database path); the web shows "Could not load the status history" instead.
 - **An unattended pass survives its inputs (#323)**: a feed download that fails (a
   timeout, an HTTP error, a body that is not a JSON array of objects) no longer fails the
   whole pass: the feed ingests nothing, its tally records `download_failed` with a
@@ -77,11 +82,28 @@ this release's push drops `score_detail`, which step 4 reads.
   keys; no host Python or checkout needed. Ten read tools, each calling the action the web
   reads with: `get_job`, `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
-  `list_sources`, `get_setup_status`, `get_candidate_profile`. Shapes follow the web:
-  `list_applications` pages by offset, history is unpaged, setup status and sources carry
-  the web's fields (no `missing` list, no unresolved-listing groups). The worker's stdio
-  server is unchanged and still serves every tool. New dependencies:
-  `@modelcontextprotocol/sdk`, `@hono/node-server`.
+  `list_sources`, `get_setup_status`, `get_candidate_profile`. The worker's stdio server
+  is unchanged and still serves every tool. New dependencies:
+  `@modelcontextprotocol/sdk`, `@hono/node-server`. Shapes follow the web, so a client
+  of the stdio server sees these differences:
+  - `list_applications` pages by offset (`page`, `limit`, `total`, `has_more`; no
+    cursor), newest applied first (`date_applied`, then id), returns `linked_job_ids`
+    instead of `linked_job_count`, keeps an empty `application_url` as `''`, has no
+    `applied_from`/`applied_to`, and treats `status` or `category` `all` as no filter.
+  - `list_application_history` returns every row, newest first, unpaged.
+  - `get_job` returns the web's posting row (adds `stage`, `applied_match`); it has no
+    raw `screening` row and of `jev` only `reasons` and `override`.
+  - `get_candidate_profile` returns flat `packs` and `triage_configured` instead of
+    `triage: {configured, packs, pack_questions}`.
+  - `get_setup_status` returns `steps`, `complete`, `intake` (null before the first
+    fetch and once confirmed) and `wouldDiscard`; no `missing`, `intake_funnel`,
+    `candidate_profile` block, source count or `categories_customized`.
+  - `list_sources` is ordered by name, without `unresolved_30d` or the unresolved groups.
+  - Ids must be JSON numbers (`"123"` is refused).
+  - `suggest_application_links` is offered to a read key too (`/api/v1` already gives it
+    read scope); its suggestions carry no `source_state`.
+  - The server is named `Job Matchbook` (`Job Matchbook (read-only)` for a read key),
+    with shorter instructions.
 - **Vocabulary check in CI (#307, A06)**: `make check-vocabulary` fails when a retired
   word of `docs/GLOSSARY.md` reappears in a tracked file, outside a pending list that
   names the issue removing each remaining use. Prose that used one was reworded.

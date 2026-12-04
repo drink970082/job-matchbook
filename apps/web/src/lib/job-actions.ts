@@ -7,7 +7,7 @@ import { todayISO } from '@/lib/utils'
 import { standaloneScreenSummary } from '@/lib/screen-summary'
 import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { jobTriageSummary } from '@/lib/triage-summary'
-import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, unlinkedApplications, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, likeLiteral, unlinkedApplications, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 import { bestApplication } from '@/lib/application-match'
 import { JOB_STAGES, type JobStage, type JobStageFilter } from '@/lib/job-stages'
 
@@ -66,9 +66,6 @@ function validateJobPostingsFilter(filter: unknown, allowPaging = true): asserts
     }
 }
 
-function escapeLikeLiteral(value: string): string {
-    return `%${value.replace(/[!%_]/g, (char) => `!${char}`)}%`
-}
 
 function checkedSearch(value: string | undefined): string {
     const search = value ?? ''
@@ -152,7 +149,7 @@ function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
     else if (stage !== 'all') clauses.push(Prisma.sql`(${Prisma.raw(STAGE_SQL)}) = ${stage}`)
     if (filter.postedSince) clauses.push(Prisma.sql`p.posted_at >= ${filter.postedSince}`)
     if (search) {
-        const pattern = escapeLikeLiteral(search)
+        const pattern = likeLiteral(search)
         const bodyClause = searchScope === 'all_text'
             ? Prisma.sql` OR p.description LIKE ${pattern} ESCAPE '!'`
             : Prisma.empty

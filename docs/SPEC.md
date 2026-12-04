@@ -722,7 +722,8 @@ through Prisma and writes only through Server Actions.
 - **`lib/mcp/` — the MCP server inside the web (#257, being ported).** Streamable HTTP,
   stateless, `POST /mcp` only (any other path `404`, another method `405`), on its own
   listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
-  default `127.0.0.1`). The image sets `MCP_PORT=3001` and `MCP_HOST=0.0.0.0`; compose
+  default `127.0.0.1`; it logs `MCP listening on host:port`, and a bind failure exits the
+  process so the container restarts). The image sets `MCP_PORT=3001` and `MCP_HOST=0.0.0.0`; compose
   publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
   other web route. Keys are read as `/api/v1` reads them (`keyScope`): none set `503`, a
   missing or wrong key `401`. Each request builds a server for its key's scope; the write
@@ -736,7 +737,8 @@ through Prisma and writes only through Server Actions.
   withheld (`*_is_null`, `*_chars`) and read in chunks of up to 16,000 code points, null
   and empty kept apart; URL secret query values are redacted (`sanitizeUrl`); a posting's
   `source_*` columns appear only as `source_lifecycle`; a recipe only as `has_recipe`.
-  `list_applications` pages by offset (`page`, `limit` at most 100, `total`); history is
+  `list_applications` pages by offset (`page`, `limit` at most 100, `total`) and its search
+  is literal (`%` and `_` match themselves, as in the web); history is
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
   an invalid argument) is returned as a tool error; any other is logged by type and
   returned as a fixed message, never driver text or a database path. The worker's stdio
@@ -1677,7 +1679,10 @@ changes it.
     `127.0.0.1`. Revisit at the next Next.js major upgrade.
   - **`/api/v1` keys are static bearer secrets** read from the env, compared in
     constant time, with no rotation or expiry. The API is reachable only on the
-    loopback bind (or the operator's `WEB_BIND` mesh) and is off unless a key is set;
+    loopback bind (or the operator's `WEB_BIND` mesh) and is off unless a key is set.
+    The same keys open the MCP listener on `127.0.0.1:3001`, which `WEB_BIND` never
+    moves; there a read key's guarantee is its session's tool set (read tools only),
+    enforced in code on the read-write Prisma connection, not a read-only connection;
     the Server Actions beside it remain unauthenticated by design, so `actor` is an
     attribution aid, not proof: any loopback client of an action can stamp `mcp`.
   - **`autoheal` holds the Docker socket** — `docker-compose.yml` mounts
