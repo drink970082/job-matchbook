@@ -28,7 +28,7 @@ public). Its `_readme` carries the rebuild query and the labeling rules.
 
 Run:  SCREEN_BACKEND=ollama PYTHONPATH=. python3 tools/requirements_eval.py  # LIVE (free: local Ollama)
       PYTHONPATH=. python3 tools/requirements_eval.py --selftest # free, hermetic gate-logic check
-      make eval-screen
+      make eval-requirements
 """
 from __future__ import annotations
 

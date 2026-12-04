@@ -17,6 +17,7 @@ import fcntl
 import importlib.util
 import logging
 import os
+import sys
 import tempfile
 import threading
 import time
@@ -60,14 +61,23 @@ def capture_usage(*args, **kwargs):
 QUOTA_FILE = "quota.json"
 EFFORT_VALUES = settings_mod.EFFORT_VALUES
 PROVIDER_BACKENDS = tuple(PROVIDERS)
-# `extract` runs the JEV packs through the screen's own provider (UNVALIDATED).
+# `extract` runs the triage packs through the requirements stage's provider (UNVALIDATED).
 TRIAGE_BACKENDS = ("openrouter-native", "extract")
+# Flags renamed by #316 -> their names now. Startup refuses an old one and names the new
+# one; nothing reads it.
+RETIRED_FLAGS = {
+    "--screen-backend": "--provider-backend", "--screen-model": "--provider-model",
+    "--screen-effort": "--provider-effort", "--screen-limit": "--requirements-call-cap",
+    "--screen-workers": "--requirements-workers", "--jev": "--triage",
+    "--jev-backend": "--triage-backend", "--jev-limit": "--triage-limit",
+    "--jev-max-usd": "--triage-spend-cap-usd",
+}
 
 
 def provider_model_for(backend: str, *, provider_model=None, ollama_model=None):
     """The model a pass actually uses (and records as provenance). Ollama takes
-    --model (or the stored model) only, so a --screen-model meant for a hosted backend never
-    reaches it; every other backend takes --screen-model, else its default (None lets
+    --model (or the stored model) only, so a --provider-model meant for a hosted backend never
+    reaches it; every other backend takes --provider-model, else its default (None lets
     the claude CLI pick)."""
     if backend == "ollama":
         return ollama_model or PROVIDERS["ollama"].default_model
@@ -78,14 +88,14 @@ def make_extractor(backend: str, *, env, http=None, model=None, provider_model=N
                   provider_effort=None, num_ctx: int = 8192):
     """The `extract(prompt, schema) -> dict` callable for `backend`, or None for
     `none` (deterministic gates only, LOW RECALL on sponsorship). `model` is the Ollama
-    tag (--model); `provider_model` the --screen-model override."""
+    tag (--model); `provider_model` the --provider-model override."""
     provider = PROVIDERS.get(backend)
     if provider is None:
         raise ValueError(
             f"unknown screen backend: {backend!r} (want one of {', '.join(PROVIDER_BACKENDS)})")
     resolved = provider_model_for(backend, provider_model=provider_model, ollama_model=model)
     if provider.model_required and not resolved:
-        raise ValueError(f"screen backend {backend} needs a model (--screen-model)")
+        raise ValueError(f"screen backend {backend} needs a model (--provider-model)")
     return provider.build(env, http, resolved,
                           provider_effort if provider.effort else None, num_ctx)
 
@@ -166,7 +176,7 @@ def run_once(*, db_path, env,
         stale = [k for k in settings_mod.RETIRED_ENV_SETTINGS if env.get(k)]
         if stale:
             print(f"[settings] .env {', '.join(stale)} ignored: type the flag instead "
-                  "(--screen-backend, --jev-backend, ...) or store it in the web")
+                  "(--provider-backend, --triage-backend, ...) or store it in the web")
         flags = _typed_flags(
             env, provider_backend=provider_backend, provider_model=provider_model,
             ollama_model=ollama_model, provider_effort=provider_effort, triage_backend=triage_backend,
@@ -500,7 +510,7 @@ def _record_startup_failure(conn, args, exc: BaseException) -> None:
                       flush=True)
                 return
             run_id = db.start_pass(conn, now=_now(), fetch_only=args.fetch_only,
-                                   triage_enabled=args.jev,
+                                   triage_enabled=args.triage,
                                    config=_pass_config(None, screen=None, triage=None))
             db.fail_pass(conn, run_id, now=_now(), category=category)
     except Exception as rec:  # noqa: BLE001 - the startup error is the one to raise
@@ -995,46 +1005,50 @@ def main(argv=None) -> None:
     parser.add_argument("--model",
                         help=f"Ollama model tag used for the screen (default "
                              f"{DEFAULT_OLLAMA_MODEL})")
-    parser.add_argument("--screen-backend",
+    parser.add_argument("--provider-backend",
                         help="the default provider's backend, for both stages. No "
                              "default: with none stored and none given, the pass fails "
                              "settings_invalid. 'none' runs the deterministic gates "
                              "only and is LOW RECALL on sponsorship")
-    parser.add_argument("--screen-model",
+    parser.add_argument("--provider-model",
                         help="model for the screen backend (Codex defaults to "
                              "gpt-5.6-luna)")
-    parser.add_argument("--screen-effort", choices=EFFORT_VALUES,
+    parser.add_argument("--provider-effort", choices=EFFORT_VALUES,
                         help="Codex screen reasoning effort (default medium)")
-    parser.add_argument("--screen-limit", type=int,
+    parser.add_argument("--requirements-call-cap", type=int,
                         help="maximum provider calls per screen pass (unset = no cap; "
                              "must be positive)")
-    parser.add_argument("--jev", action="store_true",
+    parser.add_argument("--triage", action="store_true",
                         help="after the screen, run triage, the keep/skip stage, with the JEV "
                              "provider (reads the candidate profile; the "
                              "openrouter-native backend is paid and needs OPENROUTER_API_KEY)")
-    parser.add_argument("--jev-backend",
+    parser.add_argument("--triage-backend",
                         help="openrouter-native (measured) or extract (the default "
                              "provider answers the same packs; UNVALIDATED, no USD cap). "
                              "Unset: extract")
-    parser.add_argument("--jev-limit", type=int,
+    parser.add_argument("--triage-limit", type=int,
                         help="max postings the JEV filter assesses per pass (unset = no "
                              "cap)")
-    parser.add_argument("--jev-max-usd",
+    parser.add_argument("--triage-spend-cap-usd",
                         help="stop the JEV filter once a pass has spent this much (USD; "
-                             "unset = no cap; refused with --jev-backend extract)")
-    parser.add_argument("--screen-workers", type=int, default=0,
-                        help="concurrent screen calls (0 = 1)")
+                             "unset = no cap; refused with --triage-backend extract)")
+    parser.add_argument("--requirements-workers", type=int, default=0,
+                        help="concurrent requirements-stage calls (0 = 1)")
+    for arg in (sys.argv[1:] if argv is None else argv):
+        old = arg.split("=", 1)[0]
+        if old in RETIRED_FLAGS:
+            parser.error(f"{old} was renamed: use {RETIRED_FLAGS[old]}")
     args = parser.parse_args(argv)
     # Checked here rather than by argparse `choices`, so a retired value names its
     # replacement.
-    if args.screen_backend is not None and args.screen_backend not in PROVIDERS:
-        hint = (f"; use --screen-backend {RETIRED[args.screen_backend]}"
-                if args.screen_backend in RETIRED else "")
-        parser.error(f"unknown screen backend {args.screen_backend!r} "
+    if args.provider_backend is not None and args.provider_backend not in PROVIDERS:
+        hint = (f"; use --provider-backend {RETIRED[args.provider_backend]}"
+                if args.provider_backend in RETIRED else "")
+        parser.error(f"unknown screen backend {args.provider_backend!r} "
                      f"(want one of {', '.join(PROVIDER_BACKENDS)}){hint}")
-    if (args.screen_backend is not None and PROVIDERS[args.screen_backend].model_required
-            and not args.screen_model):
-        parser.error(f"--screen-backend {args.screen_backend} needs --screen-model")
+    if (args.provider_backend is not None and PROVIDERS[args.provider_backend].model_required
+            and not args.provider_model):
+        parser.error(f"--provider-backend {args.provider_backend} needs --provider-model")
 
     # `--run-now` is the daemon's eager first pass; `--once` runs a pass and exits. Asking
     # for both is asking for two different programs, and the likely intent (just run one
@@ -1043,40 +1057,40 @@ def main(argv=None) -> None:
         parser.error("--run-now is for daemon mode: it runs one pass and then STAYS on "
                      "the schedule. For a single pass that exits, use --once alone.")
 
-    if not args.fetch_only and args.screen_limit is not None and args.screen_limit <= 0:
-        parser.error("--screen-limit must be a positive provider-call cap")
-    if args.screen_workers < 0:
-        parser.error("--screen-workers must be >= 0 (0 selects the default)")
-    if args.screen_effort and args.screen_effort not in EFFORT_VALUES:
-        parser.error("--screen-effort must be one of " + ", ".join(EFFORT_VALUES))
+    if not args.fetch_only and args.requirements_call_cap is not None and args.requirements_call_cap <= 0:
+        parser.error("--requirements-call-cap must be a positive provider-call cap")
+    if args.requirements_workers < 0:
+        parser.error("--requirements-workers must be >= 0 (0 selects the default)")
+    if args.provider_effort and args.provider_effort not in EFFORT_VALUES:
+        parser.error("--provider-effort must be one of " + ", ".join(EFFORT_VALUES))
 
-    if args.jev:
+    if args.triage:
         if args.fetch_only:
-            parser.error("--jev runs after the screen; it cannot combine with --fetch-only")
-        if args.jev_backend is not None and args.jev_backend not in TRIAGE_BACKENDS:
-            parser.error(f"--jev-backend must be one of {', '.join(TRIAGE_BACKENDS)}")
-        if args.jev_backend == "extract" and args.screen_backend == "none":
-            parser.error("--jev-backend extract needs a screen backend other than none")
-        if args.jev_backend == "extract" and args.jev_max_usd is not None:
-            parser.error("--jev-max-usd does not apply to --jev-backend extract (no cost "
-                         "is reported); cap it with --jev-limit")
-    if args.jev:
-        if args.jev_limit is not None and args.jev_limit <= 0:
-            parser.error("--jev-limit must be positive")
-        if args.jev_max_usd is not None:
+            parser.error("--triage runs after the screen; it cannot combine with --fetch-only")
+        if args.triage_backend is not None and args.triage_backend not in TRIAGE_BACKENDS:
+            parser.error(f"--triage-backend must be one of {', '.join(TRIAGE_BACKENDS)}")
+        if args.triage_backend == "extract" and args.provider_backend == "none":
+            parser.error("--triage-backend extract needs a screen backend other than none")
+        if args.triage_backend == "extract" and args.triage_spend_cap_usd is not None:
+            parser.error("--triage-spend-cap-usd does not apply to --triage-backend extract (no cost "
+                         "is reported); cap it with --triage-limit")
+    if args.triage:
+        if args.triage_limit is not None and args.triage_limit <= 0:
+            parser.error("--triage-limit must be positive")
+        if args.triage_spend_cap_usd is not None:
             try:
-                args.jev_max_usd = Decimal(args.jev_max_usd)
+                args.triage_spend_cap_usd = Decimal(args.triage_spend_cap_usd)
             except ArithmeticError:
-                parser.error("--jev-max-usd must be a number")
-            if not (args.jev_max_usd.is_finite() and args.jev_max_usd > 0):
-                parser.error("--jev-max-usd must be a positive finite number")
+                parser.error("--triage-spend-cap-usd must be a number")
+            if not (args.triage_spend_cap_usd.is_finite() and args.triage_spend_cap_usd > 0):
+                parser.error("--triage-spend-cap-usd must be a positive finite number")
 
     flags = _typed_flags(
-        env, provider_backend=args.screen_backend, provider_model=args.screen_model,
-        ollama_model=args.model, provider_effort=args.screen_effort,
-        triage_backend=args.jev_backend, requirements_call_cap=args.screen_limit,
-        requirements_workers=args.screen_workers, triage_limit=args.jev_limit,
-        triage_spend_cap_usd=args.jev_max_usd if args.jev else None)
+        env, provider_backend=args.provider_backend, provider_model=args.provider_model,
+        ollama_model=args.model, provider_effort=args.provider_effort,
+        triage_backend=args.triage_backend, requirements_call_cap=args.requirements_call_cap,
+        requirements_workers=args.requirements_workers, triage_limit=args.triage_limit,
+        triage_spend_cap_usd=args.triage_spend_cap_usd if args.triage else None)
     if args.test_connection:
         print("test connection: one minimal call per stage")
         if not _print_check(check_providers(args.db, env=env, flags=flags,
@@ -1099,15 +1113,15 @@ def main(argv=None) -> None:
         try:
             with pass_lock(db_path=args.db):
                 run_once(db_path=args.db, env=env, ollama_model=args.model,
-                         provider_backend=args.screen_backend,
-                         provider_model=args.screen_model,
-                         provider_effort=args.screen_effort,
-                         requirements_call_cap=args.screen_limit,
+                         provider_backend=args.provider_backend,
+                         provider_model=args.provider_model,
+                         provider_effort=args.provider_effort,
+                         requirements_call_cap=args.requirements_call_cap,
                          fetch_only=args.fetch_only,
-                         requirements_workers=args.screen_workers,
-                         triage_enabled=args.jev, triage_limit=args.jev_limit,
-                         triage_spend_cap_usd=args.jev_max_usd if args.jev else None,
-                         triage_backend=args.jev_backend,
+                         requirements_workers=args.requirements_workers,
+                         triage_enabled=args.triage, triage_limit=args.triage_limit,
+                         triage_spend_cap_usd=args.triage_spend_cap_usd if args.triage else None,
+                         triage_backend=args.triage_backend,
                          ignore_db_settings=args.ignore_db_settings)
         except settings_mod.SettingsInvalid as exc:
             # The pass record already says `failed / settings_invalid`. A hand run exits

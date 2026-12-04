@@ -39,7 +39,7 @@ class Provider:
     paid: bool
     doctor_hint: str          # what the backend needs, shown by `doctor`
     quota: bool = False       # has a subscription usage fetcher (usage._FETCHERS)
-    effort: bool = False      # honours --screen-effort
+    effort: bool = False      # honours --provider-effort
     model_required: bool = False
 
 

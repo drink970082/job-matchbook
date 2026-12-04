@@ -67,15 +67,15 @@ WorkingDirectory=/home/YOU/ats/apps/worker
 # THEIR python, because systemd does not read your shell rc and will not find a shim.
 #
 # EDIT the flags too. They are the fallback layer: a value stored in the web beats them.
-# `--screen-limit` caps provider calls per pass (unset = no cap); on a paid
-# `--screen-backend` it is the per-pass spend ceiling, and the daemon applies it to
-# EVERY slot. Add `--jev --jev-backend openrouter-native --jev-limit 300
-# --jev-max-usd 0.10` to run triage, the paid keep/skip stage, after the screen (needs a
+# `--requirements-call-cap` caps provider calls per pass (unset = no cap); on a paid
+# `--provider-backend` it is the per-pass spend ceiling, and the daemon applies it to
+# EVERY slot. Add `--triage --triage-backend openrouter-native --triage-limit 300
+# --triage-spend-cap-usd 0.10` to run triage, the paid keep/skip stage, after the screen (needs a
 # target role in the candidate profile + OPENROUTER_API_KEY). There is no default
-# provider: name one here (`--screen-backend`) or in the web. No runtime setting is
+# provider: name one here (`--provider-backend`) or in the web. No runtime setting is
 # read from .env, and there is no config file; .env holds only keys and base URLs for a
 # provider named here.
-ExecStart=/usr/bin/python3 -m ats_worker.run --screen-backend ollama --screen-limit 40
+ExecStart=/usr/bin/python3 -m ats_worker.run --provider-backend ollama --requirements-call-cap 40
 
 # LOAD-BEARING. The pipeline's progress lines are plain `print()` with no flush=, so under
 # a pipe (which is what journald gives you) stdout is BLOCK-buffered: output would arrive

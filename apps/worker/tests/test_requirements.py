@@ -172,7 +172,7 @@ def test_a_blind_response_is_a_provider_error_not_a_verdict(blind):
 
 
 def test_the_flat_shape_is_a_verdict_and_is_honoured():
-    # OBSERVED, not hypothetical: `make eval-screen` hit this on a live qwen3.5:4b run
+    # OBSERVED, not hypothetical: `make eval-requirements` hit this on a live qwen3.5:4b run
     # (2026-07-29), roughly 1 call in 100 -- the model drops the `screen` wrapper and
     # returns the requirement keys at the top level, carrying a COMPLETE and correct
     # verdict. Reading it as silence threw that verdict away, and once a blind response
@@ -434,7 +434,7 @@ def _degree_requirements(levels, required, cand="Master's"):
 
 
 def test_degree_levels_take_the_lowest_not_the_highest():
-    # THE DEFECT, pinned. `make eval-screen` measured 9 of 38 live degree discards wrong
+    # THE DEFECT, pinned. `make eval-requirements` measured 9 of 38 live degree discards wrong
     # because the model was asked for "the minimum" and returned the highest level it
     # saw. It now lists the levels and CODE takes the lowest, so every one of these
     # keeps a candidate holding a Master's.
@@ -842,7 +842,7 @@ def test_the_offers_veto_overrules_a_refuses_label_but_never_creates_one():
 
 def test_a_preference_is_vetoed_too_because_the_classifier_calls_it_a_refusal():
     # The design note predicted a classifier would make all three regex vetoes
-    # unnecessary. Two of them, yes; this one no — `make eval-screen` caught the 4B
+    # unnecessary. Two of them, yes; this one no — `make eval-requirements` caught the 4B
     # labelling this exact TikTok sentence `refuses` on 3 live rows, all three draws.
     # A preference is not a bar: the candidate can still apply.
     jd = _sponsor_jd("Our Company will be prioritizing applicants who have a current "

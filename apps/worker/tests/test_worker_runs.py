@@ -283,7 +283,7 @@ def test_a_daemon_restart_loop_records_its_startup_failure_once(monkeypatch, tmp
 def test_a_different_startup_failure_or_a_pass_in_between_records_again(
         monkeypatch, tmp_path):
     dbfile = _boot(tmp_path / "a.db")
-    args = type("Args", (), {"db": dbfile, "fetch_only": False, "jev": False})()
+    args = type("Args", (), {"db": dbfile, "fetch_only": False, "triage": False})()
     conn = db.connect(dbfile)
     run._record_startup_failure(conn, args, run.profile.ProfileError("bad"))
     run._record_startup_failure(conn, args, run.LegacyDatabase("old"))

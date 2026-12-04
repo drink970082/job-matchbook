@@ -190,7 +190,7 @@ def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple
 # --- JEV_BACKEND=extract: the same packs through the shared screen `extract` seam ------
 # Each pack is one prompt + enum JSON schema, so the C and YOE questions stay in separate
 # contexts as on the native path. UNVALIDATED: the native measurements do not carry over.
-# The seam reports no cost, so --jev-limit (postings, two calls each) is the only cap here.
+# The seam reports no cost, so --triage-limit (postings, two calls each) is the only cap here.
 # Ollama ignores the schema (format="json"): there the enum lives in the prompt only.
 
 

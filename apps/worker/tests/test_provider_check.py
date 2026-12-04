@@ -292,7 +292,7 @@ def test_test_connection_on_the_command_line_prints_each_stage_and_exits(
                  "category": "provider_auth"}]
 
     monkeypatch.setattr(run, "check_providers", fake)
-    argv = ["--test-connection", "--screen-backend", "api", "--screen-model", "m",
+    argv = ["--test-connection", "--provider-backend", "api", "--provider-model", "m",
             "--db", str(tmp_path / "a.db"), "--env", str(tmp_path / "none.env")]
     with pytest.raises(SystemExit) as exc:
         run.main(argv)

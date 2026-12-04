@@ -311,7 +311,7 @@ def verdict_block(data) -> dict | None:
     `screen` wrapper on roughly 1 call in 100 and returns the requirement keys at the top
     level, carrying a complete and correct verdict. Treating that as no-answer threw a good
     verdict away and — once a blind response became a `provider_error` — aborted
-    `make eval-screen` outright on the first occurrence.
+    `make eval-requirements` outright on the first occurrence.
 
       {"screen": {"degree": {...}, ...}}   the schema shape
       {"degree": {...}, "clearance": {...}}  the flat shape, same content
@@ -393,7 +393,7 @@ def _check_degree(entry: dict, cand_degree) -> tuple[bool, str]:
 
     The model EXTRACTS which levels the posting names and whether any of them is
     actually required; CODE takes the LOWEST and compares. It used to be handed one
-    "minimum" the model had chosen — a judgment, and `make eval-screen` measured the 4B
+    "minimum" the model had chosen — a judgment, and `make eval-requirements` measured the 4B
     getting it wrong on 9 of 38 live discards ("PhD, or Master's degree" and "PhD
     strongly preferred" both read as a hard PhD bar). Picking the smallest number out of
     a list is arithmetic; asking a 4B for it was the mistake.

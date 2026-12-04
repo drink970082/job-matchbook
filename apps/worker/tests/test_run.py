@@ -157,7 +157,7 @@ def test_a_config_yaml_beside_the_worker_seeds_nothing(monkeypatch, tmp_path, ca
         "companies:\n  - { source: greenhouse, slug: a, name: A }\n"
         "candidate: { locations: [USA] }\nfeeds: { simplify: { enabled: true } }\n")
     dbfile = bootstrap_db(tmp_path / "applications.db")
-    run.main(["--once", "--db", dbfile, "--screen-backend", "ollama"])
+    run.main(["--once", "--db", dbfile, "--provider-backend", "ollama"])
     conn = dbmod.connect(dbfile)
     assert seen == [[]]
     assert conn.execute("SELECT COUNT(*) FROM watched_companies").fetchone()[0] == 0
@@ -304,7 +304,7 @@ def test_run_once_provider_backend_none_makes_no_provider_call(monkeypatch, tmp_
 
 
 def test_run_once_uses_provider_model_override(monkeypatch, tmp_path):
-    # --screen-model/SCREEN_MODEL must reach the hosted adapter's build call.
+    # --provider-model/SCREEN_MODEL must reach the hosted adapter's build call.
     # make_extractor itself already threads provider_model per-call (Task 5); the gap
     # this closes is run_once accepting and forwarding it at all.
     _stub_stages(monkeypatch)
@@ -435,7 +435,7 @@ def test_retired_mode_flags_are_gone(flag, tmp_path, capsys):
 
 
 @pytest.mark.parametrize("mode_args", [
-    ["--screen-limit", "0"],
+    ["--requirements-call-cap", "0"],
 ])
 def test_invalid_requirements_combinations_fail_before_config_or_db(
         mode_args, tmp_path, monkeypatch):
@@ -452,6 +452,15 @@ def test_rescreen_screened_is_gone(tmp_path, capsys):
         run.main(["--once", "--rescreen-screened",
                   "--db", str(tmp_path / "db.sqlite")])
     assert "unrecognized arguments: --rescreen-screened" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("old,new", sorted(run.RETIRED_FLAGS.items()))
+def test_a_renamed_flag_is_refused_and_names_its_new_name(tmp_path, capsys, old, new):
+    # #316: no old flag is kept for compatibility; startup names the new one.
+    with pytest.raises(SystemExit) as exc:
+        run.main(["--once", f"{old}=1", "--db", str(tmp_path / "db.sqlite")])
+    assert exc.value.code == 2
+    assert f"{old} was renamed: use {new}" in capsys.readouterr().err
 
 
 def test_make_extractor_claude_code_wires_model(monkeypatch):
@@ -493,9 +502,9 @@ def test_main_rejects_api_without_a_model_before_any_work(tmp_path, monkeypatch,
     env_file.write_text("")
     monkeypatch.setattr(run, "run_once", lambda *a, **k: pytest.fail("must not run"))
     with pytest.raises(SystemExit):
-        run.main(["--once", "--screen-backend", "api", "--env", str(env_file),
+        run.main(["--once", "--provider-backend", "api", "--env", str(env_file),
                   "--db", str(tmp_path / "d.db")])
-    assert "needs --screen-model" in capsys.readouterr().err
+    assert "needs --provider-model" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("retired", ["openai-api", "claude-api"])
@@ -504,9 +513,9 @@ def test_main_rejects_retired_backends_before_any_work(retired, tmp_path, monkey
     env_file.write_text("")
     monkeypatch.setattr(run, "run_once", lambda *a, **k: pytest.fail("must not run"))
     with pytest.raises(SystemExit):
-        run.main(["--once", "--screen-backend", retired, "--env", str(env_file),
+        run.main(["--once", "--provider-backend", retired, "--env", str(env_file),
                   "--db", str(tmp_path / "d.db")])
-    assert "use --screen-backend api" in capsys.readouterr().err
+    assert "use --provider-backend api" in capsys.readouterr().err
 
 
 def test_make_extractor_rejects_unknown_backend():
@@ -1151,9 +1160,9 @@ def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
         root.handlers = saved
 
 
-@pytest.mark.parametrize("typed,expected", [([], None), (["--screen-limit", "7"], 7)])
+@pytest.mark.parametrize("typed,expected", [([], None), (["--requirements-call-cap", "7"], 7)])
 def test_the_requirements_call_cap_is_the_typed_value_or_no_cap(tmp_path, monkeypatch, typed, expected):
-    # An empty cap is no cap (#252): without a typed --screen-limit the flag layer passes
+    # An empty cap is no cap (#252): without a typed --requirements-call-cap the flag layer passes
     # None, and the pass falls to the stored value or none. SCREEN_LIMIT is not read.
     monkeypatch.setenv("SCREEN_LIMIT", "3")
     env_file = tmp_path / ".env"

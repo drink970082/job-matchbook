@@ -107,7 +107,7 @@ def test_main_passes_ignore_db_settings_through(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "run_once", lambda **kw: seen.update(kw))
     env_file = tmp_path / ".env"
     env_file.write_text("")
-    run.main(["--once", "--ignore-db-settings", "--screen-backend", "ollama",
+    run.main(["--once", "--ignore-db-settings", "--provider-backend", "ollama",
               "--env", str(env_file), "--db", str(tmp_path / "d.db")])
     assert seen["ignore_db_settings"] is True
 

@@ -130,10 +130,10 @@ def _backend_row(env) -> Check:
     if stale:
         return Check("screen backend", False,
                      f"{', '.join(stale)} in .env no longer apply: choose the provider in "
-                     f"the web or with --screen-backend (no default). Choices: {choices}",
+                     f"the web or with --provider-backend (no default). Choices: {choices}",
                      core=False)
     return Check("screen backend", True,
-                 f"chosen in the web or with --screen-backend (no default; a pass with none "
+                 f"chosen in the web or with --provider-backend (no default; a pass with none "
                  f"fails settings_invalid). Choices: {choices}", core=False)
 
 
@@ -175,7 +175,7 @@ def _api_row(env) -> Check:
     base = env.get("SCREEN_API_BASE_URL") or DEFAULT_API_BASE_URL
     key = "key set" if env.get("SCREEN_API_KEY") else "no key"
     return Check("screen api", True,
-                 f"{base}, {key} (.env; used only for a typed --screen-backend api)",
+                 f"{base}, {key} (.env; used only for a typed --provider-backend api)",
                  core=False)
 
 
@@ -194,7 +194,7 @@ def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd) ->
         _api_row(env),
         Check("openrouter api key", openrouter_ok,
               "set" if openrouter_ok
-              else "unset (needed only for the --jev keep/skip filter)", core=False),
+              else "unset (needed only for the --triage keep/skip filter)", core=False),
         _which_row("node", "node", which),
         _which_row("docker", "docker", which),
         _daemon_dep_row(find_spec),

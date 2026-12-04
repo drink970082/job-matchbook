@@ -163,7 +163,7 @@ def test_the_daemon_dep_row_flags_apscheduler_before_the_unit_crash_loops():
 
 def test_backend_row_lists_the_registry_and_flags_an_unknown_value():
     row = _by_label(_run(env={}))["screen backend"]
-    assert row.ok and "api (metered)" in row.detail and "--screen-backend" in row.detail
+    assert row.ok and "api (metered)" in row.detail and "--provider-backend" in row.detail
     # .env runtime settings are no longer read (#252): name them rather than pretend.
     stale = _by_label(_run(env={"SCREEN_BACKEND": "api"}))["screen backend"]
     assert not stale.ok and not stale.core and "SCREEN_BACKEND in .env" in stale.detail

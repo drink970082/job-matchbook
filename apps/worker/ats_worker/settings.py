@@ -43,17 +43,17 @@ class SettingsInvalid(ValueError):
 @dataclass(frozen=True)
 class Flags:
     """The flag layer: the typed command line. None = not typed."""
-    backend: str | None = None            # --screen-backend
-    model: str | None = None              # --screen-model
+    backend: str | None = None            # --provider-backend
+    model: str | None = None              # --provider-model
     ollama_model: str | None = None       # --model
-    effort: str | None = None             # --screen-effort
+    effort: str | None = None             # --provider-effort
     api_base_url: str | None = None       # .env SCREEN_API_BASE_URL, for a typed api backend
     ollama_host: str | None = None        # .env OLLAMA_HOST, for a typed ollama backend
-    triage_backend: str | None = None     # --jev-backend
-    requirements_call_cap: int | None = None   # --screen-limit
-    requirements_workers: int | None = None    # --screen-workers
-    triage_limit: int | None = None            # --jev-limit
-    triage_spend_cap_usd: Decimal | None = None  # --jev-max-usd
+    triage_backend: str | None = None     # --triage-backend
+    requirements_call_cap: int | None = None   # --requirements-call-cap
+    requirements_workers: int | None = None    # --requirements-workers
+    triage_limit: int | None = None            # --triage-limit
+    triage_spend_cap_usd: Decimal | None = None  # --triage-spend-cap-usd
 
 
 @dataclass(frozen=True)
@@ -168,7 +168,7 @@ def resolve(row: dict | None, flags: Flags, *, requirements: bool, triage: bool,
     req = req or default
     if requirements and req is None:
         raise SettingsInvalid("provider", "no default provider is set (set it in the web, "
-                                          "or pass --screen-backend)")
+                                          "or pass --provider-backend)")
 
     tri = _db_provider(row, "triage_provider")
     if tri is not None:

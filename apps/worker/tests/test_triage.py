@@ -358,15 +358,15 @@ def test_run_triage_metadata_failure_skips_the_stage(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("extra,message", [
-    (["--fetch-only"], "--jev runs after the screen"),
-    (["--jev-limit", "0"], "--jev-limit"),
-    (["--jev-max-usd", "abc"], "--jev-max-usd"),
-    (["--jev-max-usd", "0"], "--jev-max-usd"),
-    (["--jev-max-usd", "Infinity"], "--jev-max-usd"),
+    (["--fetch-only"], "--triage runs after the screen"),
+    (["--triage-limit", "0"], "--triage-limit"),
+    (["--triage-spend-cap-usd", "abc"], "--triage-spend-cap-usd"),
+    (["--triage-spend-cap-usd", "0"], "--triage-spend-cap-usd"),
+    (["--triage-spend-cap-usd", "Infinity"], "--triage-spend-cap-usd"),
 ])
 def test_cli_validates_triage_flags(tmp_path, capsys, extra, message):
     with pytest.raises(SystemExit):
-        run.main(["--once", "--jev", *extra])
+        run.main(["--once", "--triage", *extra])
     assert message in capsys.readouterr().err
 
 
@@ -375,7 +375,7 @@ def test_cli_triage_needs_no_input_files(tmp_path, monkeypatch):
     # without a target role skips the stage at run time, loudly (below).
     seen = []
     monkeypatch.setattr(run, "run_once", lambda **kw: seen.append(kw["triage_enabled"]))
-    run.main(["--once", "--jev", "--db", str(tmp_path / "p.db"),
+    run.main(["--once", "--triage", "--db", str(tmp_path / "p.db"),
               "--env", str(tmp_path / "none.env")])
     assert seen == [True]
 
@@ -528,18 +528,18 @@ def test_run_triage_extract_records_the_backend_as_the_model(monkeypatch, tmp_pa
                          limit=1, model="extract:ollama:m:None", now=NOW)
     rows = _rows(conn)
     done = [r for r in rows.values() if r["verdict"]]
-    assert len(done) == 1 and done[0]["verdict"] == "skip"   # --jev-limit caps postings
+    assert len(done) == 1 and done[0]["verdict"] == "skip"   # --triage-limit caps postings
     assert done[0]["model"] == "extract:ollama:m:None"
 
 
 @pytest.mark.parametrize("extra,message", [
-    (["--jev-backend", "bogus"], "--jev-backend"),
-    (["--jev-backend", "extract", "--screen-backend", "none"], "other than none"),
-    (["--jev-backend", "extract", "--jev-max-usd", "1"], "does not apply"),
+    (["--triage-backend", "bogus"], "--triage-backend"),
+    (["--triage-backend", "extract", "--provider-backend", "none"], "other than none"),
+    (["--triage-backend", "extract", "--triage-spend-cap-usd", "1"], "does not apply"),
 ])
 def test_cli_validates_triage_backend(tmp_path, capsys, extra, message):
     with pytest.raises(SystemExit):
-        run.main(["--once", "--jev", *extra])
+        run.main(["--once", "--triage", *extra])
     assert message in capsys.readouterr().err
 
 
@@ -602,7 +602,7 @@ def test_cli_triage_limit_has_no_default_cap(backend, limit, monkeypatch, tmp_pa
     seen = {}
     monkeypatch.setattr(run, "run_once", lambda *_a, **k: seen.update(k))
     run.main(["--once", "--db", str(tmp_path / "x.db"),
-              "--jev", "--jev-backend", backend])
+              "--triage", "--triage-backend", backend])
     assert seen["triage_limit"] is limit and seen["triage_backend"] == backend
     assert seen["triage_spend_cap_usd"] is None
 
