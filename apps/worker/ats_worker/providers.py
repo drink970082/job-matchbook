@@ -2,7 +2,7 @@
 
 Stdlib-only at import time so `doctor` can list the rows on a checkout whose deps are
 missing; each `build` imports its adapter lazily. Adding a provider = one row here
-plus its adapter in `screening.backends` plus tests.
+plus its adapter in `requirements.backends` plus tests.
 
 Backends: two subscription CLIs (`codex`, `claude-code`), the local free default
 (`ollama`, native /api/chat so `num_ctx` and thinking-off still apply), one generic
@@ -44,25 +44,25 @@ class Provider:
 
 
 def _ollama(env, http, model, effort, num_ctx):
-    from .screening import make_ollama_extract
+    from .requirements import make_ollama_extract
     return make_ollama_extract(http=http, model=model, num_ctx=num_ctx,
                                ollama_host=env.get("OLLAMA_HOST", DEFAULT_OLLAMA_HOST))
 
 
 def _codex(env, http, model, effort, num_ctx):
-    from .screening import make_codex_extract
+    from .requirements import make_codex_extract
     if effort is None:
         return make_codex_extract(model)
     return make_codex_extract(model, reasoning_effort=effort)
 
 
 def _claude_code(env, http, model, effort, num_ctx):
-    from .screening import make_claude_code_extract
+    from .requirements import make_claude_code_extract
     return make_claude_code_extract(model)
 
 
 def _api(env, http, model, effort, num_ctx):
-    from .screening import make_api_extract
+    from .requirements import make_api_extract
     return make_api_extract(
         base_url=(env.get("SCREEN_API_BASE_URL") or DEFAULT_API_BASE_URL).rstrip("/"),
         api_key=env.get("SCREEN_API_KEY") or None, model=model, http=http)

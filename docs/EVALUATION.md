@@ -13,7 +13,7 @@ verification for code changes.
 | Documentation/roadmap only | Relative links, accurate current/target distinctions and privacy/diff checks; no model run |
 | Fetch/MCP/UI/write API with unchanged judgment | Applicable hermetic worker/web/integration tests and runtime behavior; no model run |
 | Requirements stage: model, effort, prompt or verdict policy | Representative screen facts, repeated draws, false-disqualification and recall report, explicit backend/model/effort/version |
-| Triage stage: question packs, the triage context rendering, model or verdict rule | Hermetic `tests/test_jev.py` plus a fresh proxy measurement on real candidates: skip rate, real applications skipped (must stay 0), required-experience agreement against a blind review, observed cost. Nothing re-queues: the change applies only to postings evaluated afterwards, and stored verdicts stay under the old rule |
+| Triage stage: question packs, the triage context rendering, model or verdict rule | Hermetic `tests/test_triage.py` plus a fresh proxy measurement on real candidates: skip rate, real applications skipped (must stay 0), required-experience agreement against a blind review, observed cost. Nothing re-queues: the change applies only to postings evaluated afterwards, and stored verdicts stay under the old rule |
 
 Unit/integration tests, parser/identity checks, isolation, privacy, circuit breaking and
 schema checks remain required where applicable. A model evaluation is not a substitute.
@@ -32,7 +32,7 @@ Ordering the kept postings is not a product goal.
 
 | Tool / target | Use | Status |
 |---|---|---|
-| `make eval-screen` / `tools/screen_eval.py` | Screen fact/verdict accuracy; zero false disqualification in any draw, recall reported | Manual, provider-using; needs the private `apps/worker/eval/` corpus and `SCREEN_BACKEND` in the environment (no default) |
+| `make eval-screen` / `tools/requirements_eval.py` | Screen fact/verdict accuracy; zero false disqualification in any draw, recall reported | Manual, provider-using; needs the private `apps/worker/eval/` corpus and `SCREEN_BACKEND` in the environment (no default) |
 | `--selftest` on that tool | Gate/parser/rule checks without model calls | Does not certify model quality; reads the same private corpus |
 | `backfill_descriptions.py` | Explicit JD hydration maintenance | Data-quality tool |
 

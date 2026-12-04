@@ -4,8 +4,8 @@ import types
 
 import pytest
 
-from ats_worker.screening import backends as backends_screen
-from ats_worker.screening.errors import ModelResponseError
+from ats_worker.requirements import backends as backends_screen
+from ats_worker.requirements.errors import ModelResponseError
 
 
 class _FakeResp:

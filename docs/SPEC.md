@@ -618,10 +618,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   repeated identity updates only its source availability and last-seen time. A stage
   result is saved in a transaction that re-checks that the posting is still eligible.
 - **`screening/` — the requirements stage.** The engine (`screen_posting`,
-  `deterministic_screen`), the prompt and schema (`prompts/screen.txt`,
+  `deterministic_screen`), the prompt and schema (`prompts/requirements_stage.txt`,
   `screening/prompts.py`), the location resolver, the closed provider-error categories,
   and the backend adapters behind one `extract(prompt, schema) -> dict` seam;
-  `screen_providers.py` is the registry of the five `--screen-backend` values. Inputs: a
+  `providers.py` is the registry of the five `--screen-backend` values. Inputs: a
   posting and the profile's `screen_candidate()`. Output: one `job_screenings` row per
   posting, and the verdict on a cut or a final pass. The contract, every check's rule and
   the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3.
@@ -652,8 +652,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `set_candidate_profile` and by the worker when it reads the stored row. It is closed
   because the requirements stage reads it by substring: an off-vocabulary `F-1 OPT`
   would read as "needs no sponsorship" and switch the sponsorship check off.
-- **`jev.py`, `jev_contract.py` — the triage stage**, opt-in with `--jev`. JEV is its one
-  provider: `jev.py` builds the requests, decides keep or skip and holds the two
+- **`triage.py`, `jev_contract.py` — the triage stage**, opt-in with `--jev`. JEV is its one
+  provider: `triage.py` builds the requests, decides keep or skip and holds the two
   transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question
   packs and the native replies. The contract and the measured basis are
   [STAGES](STAGES.md) sections 2, 4 and 5.6.
@@ -1252,7 +1252,7 @@ to other adapters.
   sort is newest posted. The web never lists filtered-out postings; MCP reads one by id
   (`get_job`) and lists none until #258.
 
-- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, which MCP reads through the same actions, pinned by `worker/tests/fixtures/effective-status-cases.json`. The worker never reads `job_triage_overrides`: a posting the human skipped is still screened and triaged, and its stored verdict sits under the override. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome summaries use only `job_screenings`: no row is `not_screened`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. The outcome summary is for display; a screen disqualification is the posting's verdict `discarded`. The display-only triage summary of the requirements result is `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, pinned by `worker/tests/fixtures/job_triage_contract.json`; unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and screen freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time (`standalone_screen_contract.json`). Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
+- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, which MCP reads through the same actions, pinned by `worker/tests/fixtures/effective-status-cases.json`. The worker never reads `job_triage_overrides`: a posting the human skipped is still screened and triaged, and its stored verdict sits under the override. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome summaries use only `job_screenings`: no row is `not_screened`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. The outcome summary is for display; a screen disqualification is the posting's verdict `discarded`. The display-only triage summary of the requirements result is `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, pinned by `worker/tests/fixtures/job_triage_contract.json`; unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and screen freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time (`standalone_requirements_contract.json`). Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
 
 Triage evidence with duplicate object members at its root, screen map, or check object is ambiguous and maps to `needs_review`.
 
@@ -1672,16 +1672,16 @@ changes it.
 | The fetch-time requirements gate cuts newly fetched postings before the profile is confirmed | (no test) |
 | No model stage runs before the profile is confirmed | `apps/worker/tests/test_evaluate_once.py::test_nothing_is_spent_before_the_profile_is_confirmed` |
 | Before confirmation the pending postings get a dry run of the gate, not a cut | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_the_gate_is_previewed_not_applied` |
-| A finished screen writes the verdict and the profile version it ran under | `apps/worker/tests/test_screen_pipeline.py::test_a_finished_screen_writes_the_verdict_and_its_profile_version` |
+| A finished screen writes the verdict and the profile version it ran under | `apps/worker/tests/test_requirements_pipeline.py::test_a_finished_screen_writes_the_verdict_and_its_profile_version` |
 | Without triage a passing screen is the final `keep` | `apps/worker/tests/test_evaluate_once.py::test_without_triage_a_passing_screen_is_the_final_keep` |
-| With triage next, a passing screen leaves the posting pending | `apps/worker/tests/test_screen_pipeline.py::test_a_passing_screen_stays_pending_when_triage_is_next` |
-| Both stages take only pending postings inside the window | `apps/worker/tests/test_screen_pipeline.py::test_the_screen_runs_only_inside_the_window_and_only_on_pending_rows` |
+| With triage next, a passing screen leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_passing_screen_stays_pending_when_triage_is_next` |
+| Both stages take only pending postings inside the window | `apps/worker/tests/test_requirements_pipeline.py::test_the_screen_runs_only_inside_the_window_and_only_on_pending_rows` |
 | A pending posting that leaves the window becomes `not_evaluated` and is counted | `apps/worker/tests/test_evaluate_once.py::test_postings_that_leave_the_window_unevaluated_are_final_and_counted` |
 | A profile edit re-queues nothing | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
-| A completed triage keep or skip is the verdict and leaves the lifecycle alone | `apps/worker/tests/test_jev.py::test_run_jev_persists_verdicts_and_leaves_lifecycle_alone` |
-| Triage skips only on a weak preference or a YOE skip key | `apps/worker/tests/test_jev.py::test_decide_skips_only_weak_preference_or_three_plus_years` |
-| A result is saved only while its posting is still `new` and pending | `apps/worker/tests/test_screen_pipeline.py::test_screen_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
-| Concurrent screen calls write on the calling thread | `apps/worker/tests/test_screen_pipeline.py::test_screen_saves_sample_clock_after_each_result_on_the_db_thread` |
+| A completed triage keep or skip is the verdict and leaves the lifecycle alone | `apps/worker/tests/test_triage.py::test_run_jev_persists_verdicts_and_leaves_lifecycle_alone` |
+| Triage skips only on a weak preference or a YOE skip key | `apps/worker/tests/test_triage.py::test_decide_skips_only_weak_preference_or_three_plus_years` |
+| A result is saved only while its posting is still `new` and pending | `apps/worker/tests/test_requirements_pipeline.py::test_screen_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
+| Concurrent screen calls write on the calling thread | `apps/worker/tests/test_requirements_pipeline.py::test_screen_saves_sample_clock_after_each_result_on_the_db_thread` |
 | `now` is injected per run | (no test) |
 | The stub gate drops a title or age miss and discards a requirements miss | `apps/worker/tests/test_pipeline.py::test_run_fetch_keep_predicate_classifies_stubs` |
 | A dropped stub costs no detail call | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_skips_the_dropped_detail_call` |
@@ -1690,7 +1690,7 @@ changes it.
 | A stub-gate verdict outside the three hydrates | `apps/worker/tests/test_phenom.py::test_stub_gate_fails_open_on_an_unknown_verdict` |
 | A posting with no date is stored with the scrape day as `posted_at` | `apps/worker/tests/test_db.py::test_upsert_falls_back_to_scrape_date_when_no_posted_at` |
 | With no hard requirement the screen makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_screening` |
-| Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_screen_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
+| Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
 | Only a 404 or 410 closes a per-listing posting | `apps/worker/tests/test_pipeline.py::test_run_expire_closes_gone_listings_at_the_source` |
 | Every other recheck outcome is inconclusive and leaves the posting live | `apps/worker/tests/test_pipeline.py::test_run_expire_keeps_row_on_any_non_gone_error` |
 | The third consecutive successful, non-empty list without an id closes it | `apps/worker/tests/test_closure.py::test_dropped_id_closes_after_third_successful_pass_not_second` |
@@ -1726,7 +1726,7 @@ changes it.
 | Adds and removes are audited with the full row | `apps/web/src/__tests__/api-v1.int.test.ts::watchlist add and remove are audited with the full row and actor=mcp` |
 | MCP `list_sources` returns a recipe only as `has_recipe` | `apps/web/src/__tests__/mcp.int.test.ts::sources, profile, setup status and link suggestions read through the web actions` |
 | MCP `add_source` and `remove_source` return a recipe only as `has_recipe` | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source adds a board only after the worker verified it; remove_source returns the row` |
-| Secret URL query values are redacted in a URL that parses and in one that does not, percent-encoded keys included | `apps/web/src/lib/__tests__/screen-summary.test.ts::sanitizeUrl redacts secret query values in a URL that parses and in one that does not, percent-encoded keys included` |
+| Secret URL query values are redacted in a URL that parses and in one that does not, percent-encoded keys included | `apps/web/src/lib/__tests__/requirements-summary.test.ts::sanitizeUrl redacts secret query values in a URL that parses and in one that does not, percent-encoded keys included` |
 | A failing board records its category and the pass goes on | `apps/worker/tests/test_pipeline.py::test_a_failing_board_records_its_error_category_and_the_pass_goes_on` |
 | A board stopped early keeps what it walked and records the stopping error's category | `apps/worker/tests/test_phenom.py::test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error` |
 | Board health is one rule in worker and web (shared fixture) | `apps/worker/tests/test_pipeline.py::test_board_health_follows_the_cases_the_web_reads` |
@@ -1750,10 +1750,10 @@ changes it.
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
 | The worker's SQL fixture matches `schema.prisma` | `apps/worker/tests/test_schema_sync.py::test_schema_sql_matches_prisma_models` |
 | The worker issues no DDL | (no test) |
-| A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_screen_pipeline.py::test_provider_exception_text_is_not_persisted` |
-| A blind response is a provider error, not a verdict | `apps/worker/tests/test_screen.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
-| A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_screen.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
-| A dead triage provider trips the breaker | `apps/worker/tests/test_jev.py::test_run_jev_breaker_trips_on_a_dead_backend` |
+| A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
+| A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
+| A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_requirements.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
+| A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_jev_breaker_trips_on_a_dead_backend` |
 | MCP sets and clears an override | `apps/web/src/__tests__/mcp-write.int.test.ts::override_triage sets and clears through the action` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
@@ -1762,8 +1762,8 @@ changes it.
 | Wall-clock slots are evenly spaced and tile the day | `apps/worker/tests/test_run.py::test_the_schedule_is_evenly_spaced_wall_clock_slots` |
 | The daemon runs no pass at launch | `apps/worker/tests/test_run.py::test_starting_the_daemon_runs_no_pass_at_launch` |
 | Sponsorship: zero false disqualifications over the labeled corpus (`make eval-screen`, manual) | (no test) |
-| Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_screen.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
-| Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_screen.py::test_ungrounded_clearance_claim_keeps_the_posting` |
+| Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
+| Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |
 | Location: the residual leak set is pinned exactly | `apps/worker/tests/test_location.py::test_the_leak_set_is_pinned_exactly` |
 | One row per pass, written under the pass lock; a killed pass is abandoned | `apps/worker/tests/test_worker_runs.py::test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass` |
@@ -1915,7 +1915,7 @@ changes it.
     `--json-schema`. Three live calls (2026-12-03, CLI 2.1.332) with these flags returned
     the schema output in two turns with no permission denial; none of them tried to read
     a file, so that this backend can read no file rests on the CLI's documentation. Tests
-    pin both command lines (`test_backends_screen.py`).
+    pin both command lines (`test_backends.py`).
   - **MCP deliberately sends selected business data to the connected model.** The web
     serves it on its own loopback port (§7.2 `lib/mcp/`); a tunnel pointed at that port
     reaches no other web route. A read key's session has the read tools only; a

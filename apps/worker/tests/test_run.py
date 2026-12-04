@@ -9,7 +9,7 @@ import pytest
 
 from ats_worker import db as dbmod
 from ats_worker import run
-from ats_worker import screening as screening_mod
+from ats_worker import requirements as screening_mod
 from tests._helpers import bootstrap_db, insert_boards, make_posting, write_profile
 
 

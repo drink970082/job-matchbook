@@ -15,7 +15,7 @@ import json
 import sqlite3
 
 from .config import RECIPE_SOURCES
-from .screening.errors import PROVIDER_ERROR_CATEGORIES
+from .requirements.errors import PROVIDER_ERROR_CATEGORIES
 from .source_lifecycle import assessment_input_hash
 
 def connect(path: str, *, timeout: float = 5.0) -> sqlite3.Connection:

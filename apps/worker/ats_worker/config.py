@@ -52,7 +52,7 @@ class Candidate:
     locations: list[str] = field(default_factory=list)
     # Deterministic hard-constraint (decided in code from the job title, not the LLM):
     # when true, intern/co-op roles are disqualified — the 4B model is unreliable on
-    # this, but the title is a clean signal. See screening.engine._is_internship.
+    # this, but the title is a clean signal. See requirements.engine._is_internship.
     exclude_internships: bool = False
     # Same shape, for contract / part-time / temporary titles (engine._is_non_fulltime).
     exclude_contract: bool = False

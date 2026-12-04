@@ -9,9 +9,9 @@ from decimal import Decimal
 import pytest
 
 from ats_worker import db, pipeline, run
-from ats_worker.jev import JevError
-from ats_worker.screening import backends
-from ats_worker.screening.errors import ModelResponseError, provider_failure_category
+from ats_worker.triage import JevError
+from ats_worker.requirements import backends
+from ats_worker.requirements.errors import ModelResponseError, provider_failure_category
 from tests._helpers import NOW, bootstrap_db, insert_boards, make_posting, write_profile
 
 
@@ -729,7 +729,7 @@ def test_cli_failures_are_categorized_from_stderr(stderr, category):
 
 
 def test_a_categorized_screen_failure_is_stored_on_the_screening(tmp_path):
-    from ats_worker.screening import screen_posting
+    from ats_worker.requirements import screen_posting
     posting = make_posting("a")
 
     def extract(prompt, schema):

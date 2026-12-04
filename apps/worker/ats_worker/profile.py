@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import config as config_mod
 from . import db
-from .screening.engine import DEGREE_RANK
+from .requirements.engine import DEGREE_RANK
 
 # Ranked lowest first; the vocabulary the web form offers (constants.ts DEGREES).
 DEGREES = tuple(DEGREE_RANK[i] for i in sorted(DEGREE_RANK))
@@ -115,7 +115,7 @@ class CandidateProfile:
         return render_triage_context(self)
 
     def triage_texts(self) -> dict | None:
-        """The four jev.INPUT_TEXTS (validated by jev.inputs_from_texts), or None."""
+        """The four triage.INPUT_TEXTS (validated by triage.inputs_from_texts), or None."""
         context = self.triage_context()
         if context is None:
             return None

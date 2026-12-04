@@ -1,8 +1,8 @@
 """Screen backends — the `extract(prompt, schema) -> dict` adapters that
-`screening.engine.screen_posting` consumes.
+`requirements.engine.screen_posting` consumes.
 
-Adapters behind the SCREEN_BACKEND values (registry: ats_worker.screen_providers):
-  · HTTP — ollama (see screening.engine.make_ollama_extract) and api (any
+Adapters behind the SCREEN_BACKEND values (registry: ats_worker.providers):
+  · HTTP — ollama (see requirements.engine.make_ollama_extract) and api (any
     OpenAI-compatible endpoint)
   · CLI subprocess — codex (schema written to a file, `--output-schema`), claude-code
     (schema passed inline, `--json-schema` takes JSON text and errors on a bare path —
@@ -11,7 +11,7 @@ Adapters behind the SCREEN_BACKEND values (registry: ats_worker.screen_providers
 
 Every adapter returns the PARSED dict or raises ModelResponseError. Nothing here decides
 whether a posting is disqualified: the model only extracts JOB facts, and
-`screening.engine._screen_verdict` applies the candidate's constraint in code. A raised
+`requirements.engine._screen_verdict` applies the candidate's constraint in code. A raised
 ModelResponseError is caught by screen_posting and errs toward KEEP.
 
 Imports of provider SDKs are deferred to the first call so importing this module —
@@ -27,7 +27,7 @@ import tempfile
 
 from .errors import ModelResponseError
 from .errors import cli_failure_category
-from ats_worker.screen_providers import PROVIDERS
+from ats_worker.providers import PROVIDERS
 
 def _parse(raw: str, provider: str) -> dict:
     """Parse a provider's text response into the extraction dict, or raise."""

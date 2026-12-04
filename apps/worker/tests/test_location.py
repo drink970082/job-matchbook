@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from ats_worker.screening import location as screen_location
-from ats_worker.screening import location as loc
+from ats_worker.requirements import location as screen_location
+from ats_worker.requirements import location as loc
 
 ALLOWED = ["remote", "USA"]   # frozen: the corpus was measured under exactly this
 

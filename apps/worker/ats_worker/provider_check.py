@@ -8,7 +8,7 @@ key, a base URL or provider text (an error message can echo the request).
 from __future__ import annotations
 
 from . import settings
-from .screening.errors import provider_failure_category
+from .requirements.errors import provider_failure_category
 
 CATEGORIES = ("provider_auth", "provider_unreachable", "model_not_found",
               "quota_exhausted", "provider_error")

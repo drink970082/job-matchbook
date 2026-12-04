@@ -7,10 +7,10 @@ from pathlib import Path
 from unittest.mock import Mock
 import pytest
 import requests
-from ats_worker.screening import engine as screen_engine
-from ats_worker.screening import prompts as screen_prompts
-from ats_worker import screening
-from ats_worker.screening.errors import ModelResponseError
+from ats_worker.requirements import engine as screen_engine
+from ats_worker.requirements import prompts as screen_prompts
+from ats_worker import requirements
+from ats_worker.requirements.errors import ModelResponseError
 
 
 class FakeResponse:
@@ -47,7 +47,7 @@ def _ollama(http, **kw):
     """Build the Ollama extract for tests that assert on the HTTP request shape."""
     kw.setdefault("ollama_host", "h")
     kw.setdefault("model", "m")
-    return screening.make_ollama_extract(http=http, **kw)
+    return requirements.make_ollama_extract(http=http, **kw)
 
 
 POSTING = {
@@ -1124,7 +1124,7 @@ def test_blind_screen_entry_still_leaves_a_gap_for_the_fallback():
     # as {"required_degree": None} -- a non-empty dict that says nothing. Gating on the
     # dict's truthiness would mark it "passed" and silently retire the Stage 4 fallback.
     cand = {"highest_degree": "bachelors", "security_clearance": "none"}
-    # null, blank AND "unknown" all mean the model said nothing. screen.txt instructs it
+    # null, blank AND "unknown" all mean the model said nothing. requirements_stage.txt instructs it
     # to answer "unknown" for an unstated fact, and _check_degree/_degree_rank already
     # treat blank and "unknown" as no-data -- so a gate testing only `is not None` would
     # record them as a genuine PASS and retire the fallback through a different empty

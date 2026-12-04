@@ -10,7 +10,7 @@ import { getCandidateProfile } from '@/lib/profile-actions'
 import { getSetupStatus } from '@/lib/setup-actions'
 import { getWatchedCompanies } from '@/lib/watchlist-actions'
 import { getActivityStatus } from '@/lib/activity-actions'
-import { sanitizeUrl } from '@/lib/screen-summary'
+import { sanitizeUrl } from '@/lib/requirements-summary'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
 import { addWritePrompts, addWriteTools } from '@/lib/mcp/write-tools'
 

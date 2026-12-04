@@ -4,13 +4,13 @@ import sys
 from pathlib import Path
 
 from ats_worker import run, usage
-from ats_worker.screen_providers import PROVIDERS, RETIRED
+from ats_worker.providers import PROVIDERS, RETIRED
 
 
 def test_registry_imports_stdlib_only():
     # doctor lists the rows on a checkout with missing deps, so importing the registry
     # must not pull in any adapter dependency.
-    code = ("import sys, ats_worker.screen_providers; "
+    code = ("import sys, ats_worker.providers; "
             "bad = {'requests', 'pycountry', 'bs4', 'yaml'} & set(sys.modules); "
             "assert not bad, bad")
     subprocess.run([sys.executable, "-c", code], check=True, cwd=Path(__file__).parents[1])

@@ -122,7 +122,7 @@ def screen_posting(posting: dict, *, extract=None, candidate: dict | None = None
 
     `extract(prompt, schema) -> dict` is the ENTIRE backend contract — the one step
     that differs between ollama / codex / claude / openai / none. Build it with
-    `make_ollama_extract` or a callable from `screening.backends`; run.py wires it.
+    `make_ollama_extract` or a callable from `requirements.backends`; run.py wires it.
 
     Returns `{"screen": {...}, "disqualified": bool, "disqualification_reason": str}`.
     """
@@ -287,10 +287,10 @@ def _degree_stated(value) -> bool:
     were all `said_something=True` AND rank 0, materializing a pass badge from an
     extraction that said nothing and retiring the Stage 4 fallback exactly as the
     original defect did. The recognized-degree set IS closed (it is the enum
-    `screen.txt` gives the model), so testing membership in that is the only form of
+    `requirements_stage.txt` gives the model), so testing membership in that is the only form of
     this check that cannot rot.
 
-    Note `none` counts as DATA: `screen.txt`'s degree clause says "Use 'none' if no
+    Note `none` counts as DATA: `requirements_stage.txt`'s degree clause says "Use 'none' if no
     specific degree is required", so it is a real answer, not a shrug.
     """
     if value is None:

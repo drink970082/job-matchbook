@@ -9,7 +9,7 @@ const timestampContract: {
         expected_summary_time: string | null
     }>
 } = JSON.parse(readFileSync(
-    resolve(__dirname, '../../../../worker/tests/fixtures/standalone_screen_contract.json'),
+    resolve(__dirname, '../../../../worker/tests/fixtures/standalone_requirements_contract.json'),
     'utf8',
 ))
 

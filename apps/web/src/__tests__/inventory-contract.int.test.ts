@@ -5,7 +5,7 @@ import { prisma, resetDb } from '@/test-utils/db'
 import { makeJobPosting } from '@/test-utils/factories'
 
 const sharedFixture = JSON.parse(readFileSync(
-    resolve(__dirname, '../../../worker/tests/fixtures/standalone_screen_contract.json'),
+    resolve(__dirname, '../../../worker/tests/fixtures/standalone_requirements_contract.json'),
     'utf8',
 ))
 const triageFixture = JSON.parse(readFileSync(

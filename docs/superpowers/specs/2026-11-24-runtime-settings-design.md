@@ -13,7 +13,7 @@ Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
   (`_ENV_ARGPARSE_KEYS`); the parsed values are closed over by `once()`. A change needs a
   restart.
 - `config.yaml` is also loaded once: `feeds`, `enable_browser_sources`, `schedule_hours`.
-- Secrets stay in the in-process `env` dict (`SCREEN_API_KEY` in `screen_providers`,
+- Secrets stay in the in-process `env` dict (`SCREEN_API_KEY` in `providers`,
   `OPENROUTER_API_KEY` in `_run_jev`, which also falls back to `os.environ`). They are not
   promoted to `os.environ`, because the codex CLI inherits it.
 - Invalid combinations (`api` without a model, `extract` with `none`) are `parser.error`:

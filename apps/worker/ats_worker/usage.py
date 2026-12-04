@@ -3,7 +3,7 @@ provider's own usage endpoint and persist a small snapshot (`quota.json`) for th
 web UI's bar.
 
 One HTTP GET per screen pass against the subscription backend that ran (a
-`screen_providers` row with `quota=True`: codex, claude-code), retried
+`providers` row with `quota=True`: codex, claude-code), retried
 on a retryable failure (see `_ATTEMPTS`). Both
 providers answer with the same three facts — a plan name, a percent used, and when
 the window resets — so `_snapshot` folds them into one shape and the web bar renders
@@ -372,8 +372,8 @@ def fetch_claude_usage() -> dict | None:
 
 # --- persistence ----------------------------------------------------------
 
-# Keyed on SCREEN_BACKEND names; a `screen_providers` row with `quota=True` must have an
-# entry (test_screen_providers pins it). The metered `api` backend has no subscription
+# Keyed on SCREEN_BACKEND names; a `providers` row with `quota=True` must have an
+# entry (test_providers pins it). The metered `api` backend has no subscription
 # window, so it is absent and gets no capture call.
 _FETCHERS = {"codex": fetch_codex_usage, "claude-code": fetch_claude_usage}
 

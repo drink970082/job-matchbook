@@ -7,7 +7,7 @@ contracts:
   it is the screen: `screening/`, `pipeline.run_screen`, `job_screenings`,
   `--screen-backend`.
 - the **triage stage** keeps or cuts a posting against the preferences (section 4). In
-  code it is JEV, its one provider: `jev.py`, `jev_contract.py`, `pipeline.run_jev`,
+  code it is JEV, its one provider: `triage.py`, `jev_contract.py`, `pipeline.run_jev`,
   `job_jev_assessments`, `--jev`.
 
 Identifiers keep their code names until A15 renames them ([GLOSSARY](GLOSSARY.md), "Not
@@ -199,7 +199,7 @@ set), then the gates run again only to record their passing entries.
 The backend seam is one callable, `extract(prompt, schema) -> dict`. A new backend is a
 new callable, never a branch inside `screen_posting`. `run.make_screener` builds it from
 the stored provider or `--screen-backend` (SPEC section 7.1), one row of the registry
-`ats_worker/screen_providers.py` (stdlib-only, so `doctor` lists it): name, lazy adapter,
+`ats_worker/providers.py` (stdlib-only, so `doctor` lists it): name, lazy adapter,
 default model, whether it is paid, what it needs, whether it has a quota fetcher, whether
 it takes `--screen-effort`. Adding a provider is one row there plus its adapter in
 `screening/backends.py`. `openai-api` and `claude-api` are retired values; either fails
@@ -252,7 +252,7 @@ A stored model or `--screen-model` overrides the default model of every backend 
 
 ### 3.5 The prompt and the schema
 
-The prompt is `prompts/screen.txt`, one file for every backend, assembled per posting:
+The prompt is `prompts/requirements_stage.txt`, one file for every backend, assembled per posting:
 the header, `=== HARD REQUIREMENTS ===`, one clause per configured requirement, the
 footer, then the job block. Only the clauses for requirements the candidate set are
 included; with none, there is no call. The header tells the model to extract facts, not

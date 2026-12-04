@@ -8,7 +8,7 @@ import time
 import pytest
 
 from ats_worker import db, provider_check, run
-from ats_worker.screening.errors import ModelResponseError
+from ats_worker.requirements.errors import ModelResponseError
 from ats_worker.settings import Flags
 from tests._helpers import bootstrap_db
 

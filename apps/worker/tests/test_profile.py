@@ -6,7 +6,7 @@ import json
 import pytest
 
 from ats_worker import profile
-from ats_worker.screening.engine import _degree_rank
+from ats_worker.requirements.engine import _degree_rank
 from tests._helpers import FIXTURES, bootstrap_db, write_profile
 from ats_worker import db
 

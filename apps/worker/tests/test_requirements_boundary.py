@@ -29,7 +29,7 @@ def test_screen_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
         real_read_text = Path.read_text
         prompt_reads = []
         def reject_candidate_text_read(path, mode):
-            if "r" in mode and path.suffix == ".txt" and path.name != "screen.txt":
+            if "r" in mode and path.suffix == ".txt" and path.name != "requirements_stage.txt":
                 raise AssertionError("the screen read a non-screen text resource: " + str(path))
 
         real_open = builtins.open
@@ -50,7 +50,7 @@ def test_screen_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
         Path.open = guarded_path_open
 
         def guarded_read_text(path, *args, **kwargs):
-            if path.name == "screen.txt":
+            if path.name == "requirements_stage.txt":
                 prompt_reads.append(str(path))
             return real_read_text(path, *args, **kwargs)
         Path.read_text = guarded_read_text
@@ -105,7 +105,7 @@ def test_screen_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
             assert posting == ("new",), posting
             assert screening == ("complete",), screening
             assert len(calls) == 1, len(calls)
-            assert prompt_reads and all(Path(p).name == "screen.txt" for p in prompt_reads)
+            assert prompt_reads and all(Path(p).name == "requirements_stage.txt" for p in prompt_reads)
             assert not any(name.startswith(blocked[0]) for name in sys.modules)
             assert not any(name == blocked[1] or name.startswith(blocked[1] + ".")
                            for name in sys.modules)

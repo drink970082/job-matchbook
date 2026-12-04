@@ -27,9 +27,9 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import urlparse
 
-from . import db, screening
-from .jev import JevError
-from .screening.errors import provider_failure_category
+from . import db, requirements
+from .triage import JevError
+from .requirements.errors import provider_failure_category
 from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SOURCES,
                     REPORTS_STOP_SOURCES, STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES,
                     STUB_OBSERVES_SOURCES, prefilter_postings, recheck_id)
@@ -97,7 +97,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
         if not _coarse([stub]):
             return "drop"
         if candidate:
-            verdict = screening.deterministic_screen(
+            verdict = requirements.deterministic_screen(
                 {"screen": {}, "disqualified": False, "disqualification_reason": ""},
                 stub, candidate)
             if verdict.get("disqualified"):
@@ -229,7 +229,7 @@ def _gate_discard(posting: dict, candidate, profile_version: int | None) -> bool
     requirements result `db.upsert_postings` stores with verdict `discarded`."""
     if not candidate:
         return False
-    verdict = screening.deterministic_screen(
+    verdict = requirements.deterministic_screen(
         {"screen": {}, "disqualified": False, "disqualification_reason": ""},
         posting, candidate)
     if not verdict.get("disqualified"):
@@ -789,7 +789,7 @@ def preview_gate(conn, *, now: str, candidate) -> dict:
         return tally
     for row in db.get_screen_candidates(conn, window_start(now)):
         tally["checked"] += 1
-        verdict = screening.deterministic_screen(
+        verdict = requirements.deterministic_screen(
             {"screen": {}, "disqualified": False, "disqualification_reason": ""}, row, candidate)
         if verdict["disqualified"]:
             tally["would_discard"] += 1
@@ -883,7 +883,7 @@ def run_screen(conn, *, now: str, screen_fn, extract, candidate=None, backend: s
                 row = rows[cursor]
                 cursor += 1
                 try:
-                    needs_provider = screening.screen_requires_provider(
+                    needs_provider = requirements.screen_requires_provider(
                         row, extract=extract, candidate=candidate)
                 except Exception as exc:  # noqa: BLE001 — fail this item visibly
                     persist(row, None, _screen_error_category(exc),

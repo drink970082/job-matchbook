@@ -16,7 +16,7 @@ def _sections(filename: str) -> dict[str, str]:
         out[mark.group(1)] = text[mark.end():end].strip("\n")
     return out
 
-_screen = _sections("screen.txt")
+_screen = _sections("requirements_stage.txt")
 SCREEN_HEADER: str = _screen["screen_header"] + "\n"
 SCREEN_LIST_HEADER: str = _screen["screen_list_header"]
 SCREEN_C_DEGREE: str = _screen["c_degree"]
@@ -45,7 +45,7 @@ def _job_block(posting: dict, max_desc_chars: int) -> str:
 def _candidate_block(candidate, sponsorship_snippets=()) -> str:
     """Render the hard-requirement checklist for the SCREEN call, or '' if nothing
     is configured. Each configured structured field becomes one clause keyed to a
-    "screen" key the model returns a fact under (prose lives in prompts/screen.txt).
+    "screen" key the model returns a fact under (prose lives in prompts/requirements_stage.txt).
     Only control flow + layout live here.
 
     `sponsorship_snippets` are the `sponsor` sentences CODE already retrieved from the

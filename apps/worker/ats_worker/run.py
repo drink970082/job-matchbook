@@ -27,13 +27,13 @@ from pathlib import Path
 import requests
 
 from . import config as config_mod
-from . import db, jev, pipeline, profile, provider_check
+from . import db, triage, pipeline, profile, provider_check
 from . import settings as settings_mod
 from .fetch import board_has_listings, fetch_company, fetch_one_company
 from .feed import embedded_gh, simplify
-from .screen_providers import PROVIDERS, RETIRED
-from .screening import screen_posting
-from .screening.errors import ModelResponseError, provider_failure_category
+from .providers import PROVIDERS, RETIRED
+from .requirements import screen_posting
+from .requirements.errors import ModelResponseError, provider_failure_category
 from .source_lifecycle import verify_board
 
 # qwen3.5:4b runs fully on an 8GB GPU (~3GB resident) and returns clean JSON in
@@ -331,19 +331,19 @@ def run_once(*, db_path, env,
         # judge (a target role or custom context); otherwise passing the requirements is
         # the posting's final `keep`. Invalid custom packs still count as configured, so
         # those postings wait (pending) for the repair instead of being kept unjudged.
-        triage = jev_enabled and prof is not None and prof.triage_texts() is not None
+        triage_runs = jev_enabled and prof is not None and prof.triage_texts() is not None
         record("screen", pipeline.run_screen(
             conn, now=now, screen_fn=screen_only_fn, extract=screen_extract,
             candidate=candidate, backend=req.backend, model=req.model,
             effort=req.effort, limit=st.requirements_call_cap,
             screen_workers=st.requirements_workers, clock=_now,
-            profile_version=version, triage=triage))
+            profile_version=version, triage=triage_runs))
         # Refresh the quota bar (and its re-login notice) for the subscription the
         # screen just spent; one free GET, best-effort by contract.
         if PROVIDERS[req.backend].quota:
             capture_usage(os.path.join(
                 os.path.dirname(os.path.realpath(db_path)), QUOTA_FILE), req.backend)
-        if triage:
+        if triage_runs:
             max_usd = (Decimal("Infinity") if st.triage_spend_cap_usd is None
                        else st.triage_spend_cap_usd)
             if native:
@@ -360,7 +360,7 @@ def run_once(*, db_path, env,
                 triaged = _run_jev_extract(
                     conn, prof, extract=extract, limit=st.triage_limit, now=now,
                     max_description_chars=num_ctx * 2,
-                    model=f"extract:{jev.EXTRACT_PROMPT_VERSION}:{tri.backend}:"
+                    model=f"extract:{triage.EXTRACT_PROMPT_VERSION}:{tri.backend}:"
                           f"{tri.model}:{tri.effort}:jd{num_ctx * 2}")
             record("triage", triaged)
         elif jev_enabled:
@@ -428,7 +428,7 @@ def _run_jev(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, now: 
     inputs = _triage_inputs(prof)
     if inputs is None:
         return {"skipped": _triage_skip_reason(prof)}
-    client = jev.OpenRouterClient(requests.Session(), key)
+    client = triage.OpenRouterClient(requests.Session(), key)
     try:
         resolved = client.resolve_model()
     except Exception as exc:  # noqa: BLE001 - a dead endpoint must not fail the pass
@@ -437,7 +437,7 @@ def _run_jev(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, now: 
     tally = pipeline.run_jev(
         conn, now=now, model=resolved, limit=limit, max_usd=max_usd, clock=_now,
         profile_version=prof.version if prof else None,
-        jev_fn=lambda posting: jev.assess(posting, inputs=inputs, post=client.post,
+        jev_fn=lambda posting: triage.assess(posting, inputs=inputs, post=client.post,
                                           resolved_model=resolved))
     return {**tally, "model": resolved}
 
@@ -455,7 +455,7 @@ def _run_jev_extract(conn, prof, *, extract, limit: int | None, model: str, now:
     tally = pipeline.run_jev(
         conn, now=now, model=model, limit=limit, max_usd=Decimal("Infinity"), clock=_now,
         profile_version=prof.version if prof else None,
-        jev_fn=lambda posting: jev.assess_extract(posting, inputs=inputs, extract=extract,
+        jev_fn=lambda posting: triage.assess_extract(posting, inputs=inputs, extract=extract,
                                                   max_description_chars=max_description_chars))
     return {**tally, "model": model}
 
@@ -475,7 +475,7 @@ def _triage_inputs(prof):
               "set_candidate_profile)")
         return None
     try:
-        return jev.inputs_from_texts(texts)
+        return triage.inputs_from_texts(texts)
     except ValueError as exc:
         print(f"[triage] the stored custom question packs are invalid ({exc}); skipping "
               "triage. Clear them (set_candidate_profile custom_packs=null) to use the "
@@ -587,7 +587,7 @@ def check_providers(db_path, *, env, flags, ignore_db=False, http=requests,
                 provider, secrets).get("OPENROUTER_API_KEY", "")
             if not key:
                 raise ModelResponseError("no OpenRouter key", category="provider_auth")
-            client = jev.OpenRouterClient(http, key)
+            client = triage.OpenRouterClient(http, key)
             client.check_key()
             client.resolve_model()
             return

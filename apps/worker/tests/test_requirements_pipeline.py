@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 
 from ats_worker import db, pipeline
-from ats_worker.screening import engine as screen_engine
+from ats_worker.requirements import engine as screen_engine
 from tests._helpers import NOW, bootstrap_db, make_posting
 
 

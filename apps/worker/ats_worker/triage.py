@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .jev_contract import JevContractError, jev_question_set_from_value, validate_jev_response
-from .screening.prompts import _truncate
+from .requirements.prompts import _truncate
 
 REQUESTED_MODEL = "typesafe/jev-1.13"
 CALL_URL = "https://openrouter.ai/api/v1/systemone"

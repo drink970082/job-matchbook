@@ -1,4 +1,4 @@
-import { validOffsetTimestamp } from './screen-summary'
+import { validOffsetTimestamp } from './requirements-summary'
 
 export type SourceFreshness = 'not_assessed' | 'current' | 'stale' | 'unknown' | 'provider_error'
 

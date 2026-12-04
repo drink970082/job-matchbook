@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { ExternalLink, CheckCircle2 } from 'lucide-react'
 import { safeHref } from '@/lib/utils'
 import type { JobPosting } from './DiscoveredJobsTable'
-import type { ScreenOutcome } from '@/lib/screen-summary'
+import type { ScreenOutcome } from '@/lib/requirements-summary'
 import { TRIAGE_STATUS_LABELS } from '@/lib/triage-summary'
 
 interface JobDetailModalProps {

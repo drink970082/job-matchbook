@@ -19,7 +19,7 @@ import sqlite3
 import sys
 from collections import namedtuple
 
-from .screen_providers import (  # stdlib-only
+from .providers import (  # stdlib-only
     DEFAULT_API_BASE_URL, PROVIDERS, RETIRED_ENV_SETTINGS)
 
 Check = namedtuple("Check", "label ok detail core")
@@ -141,7 +141,7 @@ def _settings_row(db_path: str, connect) -> Check:
     """The providers a pass would use, by the pass's own `settings.resolve` over the
     stored row. A flag typed on the worker's command line is not seen here."""
     try:
-        from . import settings  # lazy: it imports screen_providers, which may be missing a dep
+        from . import settings  # lazy: it imports providers, which may be missing a dep
     except ImportError as exc:
         return Check("settings", False, f"cannot resolve: {exc} — run: make setup",
                      core=False)

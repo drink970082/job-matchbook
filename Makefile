@@ -63,7 +63,7 @@ test-coverage: ## Run both suites with coverage (gated by thresholds)
 	cd $(WEB) && npm run test:coverage
 
 eval-screen: ## Optional live screen eval; backend-dependent allowance/cost. Gate: zero false disqualification; see docs/EVALUATION.md
-	cd $(WORKER) && PYTHONPATH=. $(PY) tools/screen_eval.py
+	cd $(WORKER) && PYTHONPATH=. $(PY) tools/requirements_eval.py
 
 check-schema: ## Fail if worker schema.sql drifts from prisma/schema.prisma
 	node tools/check_schema_drift.mjs

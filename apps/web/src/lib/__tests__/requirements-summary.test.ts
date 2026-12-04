@@ -1,4 +1,4 @@
-import { sanitizeUrl, standaloneScreenSummary } from '@/lib/screen-summary'
+import { sanitizeUrl, standaloneScreenSummary } from '@/lib/requirements-summary'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -10,7 +10,7 @@ const contract: {
         expected_summary_time: string | null
     }>
 } = JSON.parse(readFileSync(
-    resolve(__dirname, '../../../../worker/tests/fixtures/standalone_screen_contract.json'),
+    resolve(__dirname, '../../../../worker/tests/fixtures/standalone_requirements_contract.json'),
     'utf8',
 ))
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env python
 """Hard-requirement accuracy eval for the SCREEN prompt — READ-ONLY, never writes the DB.
 
-The gate `screen.txt` needs. Screen clauses shipped on inspection alone once, and on
+The gate `requirements_stage.txt` needs. Screen clauses shipped on inspection alone once, and on
 2026-07-27 that cost four days of a clearance check running 83% wrong with nothing to
 surface it (no row is marked `failed`, and no eval existed).
 
-Reuses the production wiring (`run.make_screener` -> `screening.engine.screen_posting` ->
+Reuses the production wiring (`run.make_screener` -> `requirements.engine.screen_posting` ->
 `_screen_verdict`), draws each golden row K=3x, and judges the MAJORITY verdict for the
 requirement that row was drawn for against a hand-labeled JD FACT.
 
@@ -26,8 +26,8 @@ is no default backend (#252): unset, the tool exits 2. `SCREEN_BACKEND=ollama` i
 Corpus: apps/worker/eval/screen_golden.jsonl — real postings, EXCERPTS only (the repo is
 public). Its `_readme` carries the rebuild query and the labeling rules.
 
-Run:  SCREEN_BACKEND=ollama PYTHONPATH=. python3 tools/screen_eval.py  # LIVE (free: local Ollama)
-      PYTHONPATH=. python3 tools/screen_eval.py --selftest # free, hermetic gate-logic check
+Run:  SCREEN_BACKEND=ollama PYTHONPATH=. python3 tools/requirements_eval.py  # LIVE (free: local Ollama)
+      PYTHONPATH=. python3 tools/requirements_eval.py --selftest # free, hermetic gate-logic check
       make eval-screen
 """
 from __future__ import annotations
@@ -43,7 +43,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "apps" / "worker"))
 from ats_worker import run  # noqa: E402
-from ats_worker.screening import engine as screen_engine  # noqa: E402  (needs apps/worker on the path)
+from ats_worker.requirements import engine as screen_engine  # noqa: E402  (needs apps/worker on the path)
 
 K = 3
 GOLDEN = ROOT / "apps/worker/eval/screen_golden.jsonl"

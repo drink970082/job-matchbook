@@ -1,9 +1,9 @@
-"""tools/screen_eval.py names its backend explicitly: there is no default (#252)."""
+"""tools/requirements_eval.py names its backend explicitly: there is no default (#252)."""
 import importlib.util
 from pathlib import Path
 
 _SPEC = importlib.util.spec_from_file_location(
-    "screen_eval", Path(__file__).parents[1] / "tools" / "screen_eval.py")
+    "screen_eval", Path(__file__).parents[1] / "tools" / "requirements_eval.py")
 screen_eval = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(screen_eval)
 
