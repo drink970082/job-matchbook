@@ -38,7 +38,14 @@ after it succeeds. It refuses a change that would lose data (a dropped or rename
 column): then neither the web nor the worker starts, and `docker compose logs schema`
 names the change. To accept it, back up `db/applications.db` (stop the stack first, or
 copy it with SQLite's `.backup`, so the WAL sidecars are included), then run
-`docker compose run --rm schema --accept-data-loss` and `docker compose up -d` again. The
+`docker compose run --rm schema --accept-data-loss` and `docker compose up -d` again.
+**Never accept data loss on a database from before #318** (it still has the tables
+`job_screenings`, `job_jev_assessments` and `job_triage_overrides`): the push would drop
+them and every stored verdict with them. Run the #318 migration first, as the CHANGELOG
+upgrade note says; without Node 24 on the host, run it in a container from the
+repository root, with the stack down:
+`docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo node:24 node apps/web/prisma/migrate-one-state-318.mjs /repo/db/applications.db`
+(a dry run; add `--apply` to migrate). The schema push after it changes nothing. The
 `worker` service runs a pass on the interval set under Settings, Sources, on the provider
 set under Settings, AI provider. Open `http://127.0.0.1:3000` and finish the setup
 checklist. `docker compose logs -f worker` shows each pass.

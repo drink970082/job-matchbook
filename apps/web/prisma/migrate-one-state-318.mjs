@@ -14,9 +14,11 @@
 //
 // - Dry run (default): runs the whole migration on a temporary copy and prints the rows
 //   per transition. The database itself is opened read-only.
-// - Refuses, writing nothing, while a pass holds the worker's pass lock, on any value it
-//   does not know, and when two postings are linked to one application (the operator
-//   unlinks one first; the script never picks).
+// - Refuses, writing nothing, while a pass holds the worker's pass lock (checked before
+//   the dry run and again inside the write transaction), on any value it does not know,
+//   when two postings are linked to one application (the operator unlinks one first; the
+//   script never picks), and on a legacy `removed` or `expired` posting the new
+//   derivation would bring back into a list.
 // - Idempotent: on a database already in the new shape it prints the state counts and
 //   changes nothing.
 // - --apply: one transaction with foreign keys off (asserted, so dropping the old
@@ -24,9 +26,9 @@
 //   row count, the foreign key check is clean and the state counts equal the dry run's.
 import { DatabaseSync } from 'node:sqlite'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { POSTING_STATES, STATE_SQL } from '../src/lib/posting-state.mjs'
 
@@ -117,9 +119,10 @@ function shape(db) {
 }
 
 // The pass lock (`<db>.pass.lock`, apps/worker run.py) is an flock: held means a pass is
-// running. Node has no flock, so util-linux's `flock -n` tries it.
+// running. Node has no flock, so util-linux's `flock -n` tries it. `dbPath` is the real
+// path (symlinks resolved), as the worker's Path.resolve() names it.
 function passRunning(dbPath) {
-    const lock = `${resolve(dbPath)}.pass.lock`
+    const lock = `${dbPath}.pass.lock`
     if (!existsSync(lock)) return false
     try {
         execFileSync('flock', ['--nonblock', '--conflict-exit-code', '75', lock, 'true'], { stdio: 'ignore' })
@@ -146,6 +149,17 @@ function refusals(db) {
     if (shared.length) problems.push('one application, one posting: these applications are linked to more than one ' +
         'posting; unlink all but one (UPDATE job_postings SET application_id=NULL, pipeline_status=\'new\' ' +
         'WHERE id=...) and run again: ' + shared.map((r) => `application ${r.application_id} <- postings ${r.ids}`).join('; '))
+    // `removed` and `expired` hid a posting; the new derivation reads only the verdict, the
+    // override and the source state, so one that would come back kept or in progress is
+    // the operator's call (a cut override, or closing it), never this script's.
+    const revived = db.prepare(`SELECT GROUP_CONCAT(p.id) AS ids FROM job_postings p
+        LEFT JOIN job_triage_overrides o ON o.job_posting_id = p.id
+        WHERE p.pipeline_status IN ('removed', 'expired') AND p.application_id IS NULL AND p.source_state <> 'closed'
+          AND COALESCE(o.decision, CASE WHEN p.verdict IN ('keep', 'pending') THEN 'keep' END) = 'keep'`).get().ids
+    if (revived) problems.push(`legacy removed or expired postings would come back kept or in progress: ${revived}; ` +
+        "cut each (INSERT INTO job_triage_overrides (job_posting_id, decision, reason, actor, created_at) VALUES " +
+        "(<id>, 'skip', 'removed before #318', 'web', '<now>')) or close it (UPDATE job_postings SET " +
+        "source_state='closed' WHERE id=<id>), then run again")
     return problems
 }
 
@@ -267,7 +281,8 @@ function inTransaction(db, fn) {
         db.exec('COMMIT')
         return result
     } catch (e) {
-        db.exec('ROLLBACK')
+        // SQLite may have rolled back already (disk full): keep the error that caused it.
+        try { db.exec('ROLLBACK') } catch { /* already rolled back */ }
         throw e
     }
 }
@@ -290,8 +305,9 @@ function dryRun(db) {
 }
 
 // The whole run for one database: {status, report}. Throws Refusal when it must not run.
-function run(dbPath, { apply = false } = {}) {
-    if (!existsSync(dbPath)) throw new Refusal(`${dbPath} does not exist`)
+function run(given, { apply = false } = {}) {
+    if (!existsSync(given)) throw new Refusal(`${given} does not exist`)
+    const dbPath = realpathSync(given)
     const ro = open(dbPath, true)
     let kind
     try {
@@ -315,6 +331,9 @@ function run(dbPath, { apply = false } = {}) {
     const db = open(dbPath, false)
     try {
         const applied = inTransaction(db, () => {
+            // A pass that took the lock after the first check: the write lock is held now,
+            // so a pass starting later blocks on its first write until this commits.
+            if (passRunning(dbPath)) throw new Refusal('a worker pass holds the pass lock: stop the worker (and wait for the pass) first')
             if (shape(db) !== 'old') throw new Refusal('the database changed shape since the dry run')
             const problems = refusals(db)
             if (problems.length) throw new Refusal(problems.join('\n'))

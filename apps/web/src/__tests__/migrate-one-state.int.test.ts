@@ -5,7 +5,7 @@
  * empty: the push that follows changes nothing.
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 // @ts-ignore -- @types/node 20 has no node:sqlite; the test runs on Node 24 (ponytail: drop with @types/node 22.13+)
@@ -51,7 +51,7 @@ function oldDb(extra: (db: DatabaseSync) => void = () => {}) {
         posting(10, 'not_evaluated', 'scored'),
         posting(11, 'keep', 'notified', { source_state: 'closed' }),
         posting(12, 'skip', 'failed'),
-        posting(13, 'keep', 'expired'),
+        posting(13, 'keep', 'expired', { source_state: 'closed' }),
         posting(14, 'discarded', 'discarded'),
         posting(15, 'skip', 'new'),
         posting(16, 'discarded', 'new'),
@@ -106,14 +106,14 @@ describe('migrate-one-state-318', () => {
             'discarded -> cut': 2, // 4 (source state unknown reads as not closed) and 16
             '(removed, in no stage) -> cut': 1,
             'keep -> kept': 1, // 15: a skip rescued by the override
-            'closed -> closed': 1,
+            'closed -> closed': 2, // 11, and 13 (expired, closed at its source)
             'closed -> null': 1, // 5: never evaluated, closed: in no state
             'skip -> null': 1, // 7: an application without pipeline_status applied
             'other -> null': 2, // 6 (an application) and 10 (never evaluated)
-            'other -> kept': 2, // 8 (applied with no application), 13 (expired)
+            'other -> kept': 1, // 8 (applied with no application)
             'other -> cut': 2, // 12 (failed), 14
         })
-        expect(result.report.states).toEqual({ in_progress: 1, kept: 3, cut: 7, closed: 1, none: 4 })
+        expect(result.report.states).toEqual({ in_progress: 1, kept: 2, cut: 7, closed: 2, none: 4 })
         expect(result.report.running_pass_rows).toBe(1)
         expect(readFileSync(path).equals(before)).toBe(true)
     })
@@ -162,7 +162,7 @@ describe('migrate-one-state-318', () => {
         const again = migrate(path, true)
         expect(again.status).toBe(0)
         expect(again.result).toEqual({ status: 'already_migrated',
-            states: { in_progress: 1, kept: 3, cut: 7, closed: 1, none: 4 } })
+            states: { in_progress: 1, kept: 2, cut: 7, closed: 2, none: 4 } })
         expect(read(path, 'SELECT * FROM job_postings ORDER BY id')).toEqual(read(copy, 'SELECT * FROM job_postings ORDER BY id'))
     })
 
@@ -189,17 +189,40 @@ describe('migrate-one-state-318', () => {
         expect(readFileSync(path).equals(before)).toBe(true)
     })
 
+    // A hidden legacy posting (removed, expired) the derivation would list again is the
+    // operator's call. Closed, or cut, it migrates (fixture rows 9 and 13).
+    it('refuses a legacy removed or expired posting that would come back, and writes nothing', () => {
+        for (const [sql, id] of [
+            ["UPDATE job_postings SET verdict = 'keep' WHERE id = 9", 9],
+            ["UPDATE job_postings SET verdict = 'pending' WHERE id = 9", 9],
+            ["UPDATE job_postings SET source_state = 'available' WHERE id = 13", 13],
+            ["INSERT INTO job_triage_overrides (job_posting_id, decision, actor, created_at) VALUES (9, 'keep', 'web', 't')", 9],
+        ] as const) {
+            rmSync(join(dir, 'applications.db'), { force: true })
+            const path = oldDb((db) => db.exec(sql))
+            const before = readFileSync(path)
+            const out = migrate(path, true)
+            expect([sql, out.status]).toEqual([sql, 1])
+            expect(out.stderr).toMatch(new RegExp(`^REFUSED: legacy removed or expired postings would come back kept or in progress: ${id};`))
+            expect(readFileSync(path).equals(before)).toBe(true)
+        }
+    })
+
+    // The lock is the worker's: `<real path>.pass.lock`. Given through a symlink (the live
+    // apps/web/prisma/applications.db is one), the script must find the same lock.
     it('refuses while a pass holds the pass lock', async () => {
         const path = oldDb()
+        const link = join(dir, 'link.db')
+        symlinkSync(path, link)
         const holder = spawn('flock', [`${path}.pass.lock`, 'sleep', '30'], { stdio: 'ignore' })
         try {
-            let out = migrate(path, true)
-            for (let i = 0; i < 50 && !/pass lock/.test(out.stderr); i++) {
-                await new Promise((r) => setTimeout(r, 100))
-                out = migrate(path, true)
+            // Wait until the lock is held, with a dry run (it writes nothing), before --apply.
+            for (let i = 0; i < 50 && !/pass lock/.test(migrate(path).stderr); i++) await new Promise((r) => setTimeout(r, 100))
+            for (const given of [path, link]) {
+                const out = migrate(given, true)
+                expect([given, out.status]).toEqual([given, 1])
+                expect(out.stderr).toMatch(/REFUSED: a worker pass holds the pass lock/)
             }
-            expect(out.status).toBe(1)
-            expect(out.stderr).toMatch(/REFUSED: a worker pass holds the pass lock/)
             expect(read(path, "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'job_screenings'")).toEqual([{ n: 1 }])
         } finally {
             holder.kill()

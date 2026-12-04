@@ -1193,7 +1193,9 @@ a convention held by review and by the schema-drift guard, not by the database.
 **Schema changes and migrations.** The schema is applied with `prisma db push`
 (`make db-push`, or the compose `schema` service on every `docker compose up` of the
 Docker install, which refuses a change that would lose data, keeping web and the worker
-down until `docker compose run --rm schema --accept-data-loss` after a backup; it also
+down until `docker compose run --rm schema --accept-data-loss` after a backup, which is
+never the answer on a database from before #318: that one takes the one-shot
+`apps/web/prisma/migrate-one-state-318.mjs` first, a rename the push cannot do; it also
 means a lost `./db`
 source there gets a new empty schema rather than the health probe's 503, §6), so there is
 **no migration history**. This is a deliberate tradeoff
@@ -1751,7 +1753,8 @@ changes it.
 | The #318 migration dry run reports every transition and writes nothing | `apps/web/src/__tests__/migrate-one-state.int.test.ts::dry run reports every transition and writes nothing` |
 | The #318 migration keeps every row and leaves nothing for the schema push | `apps/web/src/__tests__/migrate-one-state.int.test.ts::applies once: values, renames, every row kept, and the schema push changes nothing` |
 | The #318 migration is idempotent | `apps/web/src/__tests__/migrate-one-state.int.test.ts::is idempotent: a second run changes nothing` |
-| The #318 migration refuses while a pass runs | `apps/web/src/__tests__/migrate-one-state.int.test.ts::refuses while a pass holds the pass lock` |
+| The #318 migration refuses a legacy `removed` or `expired` posting the derivation would bring back | `apps/web/src/__tests__/migrate-one-state.int.test.ts::refuses a legacy removed or expired posting that would come back, and writes nothing` |
+| The #318 migration refuses while a pass runs, also when given a symlink to the database; it checks again inside the write transaction | `apps/web/src/__tests__/migrate-one-state.int.test.ts::refuses while a pass holds the pass lock` |
 | Standalone outcome summaries follow the shared fixture | `apps/web/src/__tests__/inventory-contract.int.test.ts::web standalone summaries match the shared worker contract fixture` |
 | The triage summary follows the shared fixture in web and MCP | `apps/web/src/__tests__/inventory-contract.int.test.ts::web triage summaries match the shared worker fixture` |
 | The Jobs view writes only Mark Applied and Not interested | `apps/web/src/__tests__/readonly-dashboard.test.ts::the Jobs view wires only reads, Mark Applied and Not interested from the job actions` |

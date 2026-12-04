@@ -39,13 +39,24 @@ new one. Run every step from a checkout of this release, with Node 24 (the
 script uses `node:sqlite`; Node prints an ExperimentalWarning for it) and util-linux
 `flock`.
 
+Never answer a schema push's data-loss prompt, and never run `--accept-data-loss` (nor
+`docker compose run --rm schema --accept-data-loss`), on a database from before this
+release: it drops the three verdict tables and every stored verdict. The compose
+`schema` service refuses that push, which keeps the web and the worker down until the
+script has run. Without Node 24 on the host, run the script in a container from the
+repository root: `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo
+node:24 node apps/web/prisma/migrate-one-state-318.mjs /repo/db/applications.db` (add
+`--apply` for step 4).
+
 1. Stop the worker and the web: nothing may write the database during steps 3 to 5.
 2. Back up `db/` (the directory, so the `-wal` and `-shm` sidecars come along).
 3. Dry run: `node apps/web/prisma/migrate-one-state-318.mjs <db>`. It migrates a temporary
    copy and prints, per old value, where each posting goes and the count per state, and
    writes nothing. It refuses (exit 1, `REFUSED: ...`) while a pass holds the worker's
    pass lock, on a stored value it does not know, on an application linked to two
-   postings, and on a shape that is neither the old one nor the new one. Read the
+   postings, on a legacy `removed` or `expired` posting that would come back kept or in
+   progress (it names the ids and the fix), and on a shape that is neither the old one
+   nor the new one. Read the
    counts: `pending` -> `in_progress`, `keep` -> `kept`, `skip` and `discarded` -> `cut`;
    an applied posting, and a `not_evaluated` one, is in no state.
 4. Apply: the same command with `--apply`. It renames the tables (`job_screenings` ->

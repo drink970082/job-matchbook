@@ -98,7 +98,7 @@ more.
 
 | In code today | Glossary word | Removed by |
 |---|---|---|
-| the stored `screen` key of `result_json`, `counts_json` and `config_json`; the stored values `screen-v1`, `screen_error` and its message | requirements stage | a follow-up to A17 (not filed) |
+| the stored `screen` key of `result_json`, `counts_json` and `config_json`; the stored values `screen-v1`, `screen_error` and its message | requirements stage | [#360](https://github.com/drink970082/job-matchbook/issues/360) |
 | the pass record's tally keys `keep`, `skip`, `discarded` and `discarded_by_reason`, and the intake funnel's reason keys `pending` and `skip` | kept, cut, in progress | A19 |
 | the MCP tool `override_triage` and the route `/api/v1/jobs/{id}/triage` | override | #258 |
 | `MatchTier`, and the `tier` field (1 to 3) of MCP `list_link_suggestions` and `/api/v1/link-suggestions` | none yet: how strongly an application matches a posting, not how well a posting fits; the operator names it | A20 |
