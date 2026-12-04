@@ -12,6 +12,9 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- `feat/318-one-state`: A17 (#318), one posting state derived in one place, and the
+  one-shot migration of an existing database.
+
 ## Do next — the pick order
 
 The target is the next release: a stranger can install it and get the direction's
