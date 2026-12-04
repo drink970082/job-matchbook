@@ -12,10 +12,6 @@ data before selecting it.
   string argument typed `str | None` when it parses as JSON, so a note such as `{"a":1}`
   through `update_application_notes` (or `record_application`'s `notes`) fails
   validation. `set_candidate_profile` avoids it with plain `str`; the other text tools do not.
-- **MCP `remove_source` returns recipe secrets.** It relays the
-  `DELETE /api/v1/watchlist/{id}` response, the removed row as stored, so a `custom` or
-  `browser` recipe's header values and secret query values reach the AI client that
-  MCP's record reads redact them from (SPEC section 9, Watchlist).
 
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
   date fallbacks need per-source observation. Full-JD quality feeds the screen, JEV and

@@ -23,6 +23,7 @@ from ats_worker.mcp.read_repository import (
     TEXT_CHUNK_SIZE,
     ReadOnlyATSRepository,
     RepositoryError,
+    safe_watchlist_row,
 )
 from ats_worker.mcp.write_client import ATSWriteClient, WriteAPIError, write_client_from_env
 from ats_worker.source_lifecycle import verify_board
@@ -603,13 +604,14 @@ def _add_write_tools(server: MCPServer, repo: ReadOnlyATSRepository, writer: ATS
         reason = verify_board(verify_fetch, board["source"], board["slug"], board["name"])
         if reason:
             raise ToolError(f"{board['source']}/{board['slug']} not added: {reason}")
-        return {"source": write("POST", "/api/v1/watchlist", body)}
+        return {"source": safe_watchlist_row(write("POST", "/api/v1/watchlist", body))}
 
     @server.tool(annotations=_REMOVE)
     def remove_source(source_id: Annotated[int, Field(ge=1, description="id from list_sources.")]) -> dict[str, Any]:
         """Stop fetching a watchlist board. Already-fetched postings stay. The removed row is
-        returned and kept in web's watchlist activity, where it can be re-added."""
-        return {"removed": write("DELETE", f"/api/v1/watchlist/{source_id}")}
+        returned with its recipe redacted as `get_ats_record` reads it, and kept whole in web's
+        watchlist activity, where it can be re-added."""
+        return {"removed": safe_watchlist_row(write("DELETE", f"/api/v1/watchlist/{source_id}"))}
 
     @server.tool(annotations=_WRITE)
     def update_application_notes(

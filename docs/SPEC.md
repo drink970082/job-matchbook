@@ -684,10 +684,11 @@ the MCP server's entry point (`mcp/server.py`).
     (`read_repository.JOB_POSTING_COLUMNS`), so a column the schema dropped is not
     returned from a database that still holds it. `app_settings` exposes only the
     `categories` value. Recipe header values and conventional secret URL query values are
-    redacted, and a malformed recipe is withheld. Errors never carry a database path or
-    driver text. The server instructions mark job descriptions, notes, recipes and scraped
-    text as untrusted data, and, with writes enabled, say a write happens only on the
-    operator's request.
+    redacted, and a malformed recipe is withheld, in the record reads and in the rows
+    `add_source` and `remove_source` return (`safe_watchlist_row`, the same redaction).
+    Errors never carry a database path or driver text. The server instructions mark job
+    descriptions, notes, recipes and scraped text as untrusted data, and, with writes
+    enabled, say a write happens only on the operator's request.
   - **Paging and text.** Lists use filter-scoped keyset cursors (25 per page, at most
     100); a page reads current rows, not a snapshot. Job descriptions and application
     notes come in chunks of up to 16,000 characters; null and empty differ.
@@ -1228,16 +1229,17 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   an `audit_log` row (actor, full row as JSON) in the same transaction; the Activity tab
   lists them, and the payload keeps what a re-add through MCP needs. The worker never
   reads `audit_log`.
-- **MCP record reads redact recipe secrets.** `list_ats_records` and `get_ats_record`
+- **MCP never returns a recipe as stored.** `list_ats_records` and `get_ats_record`
   on `watched_companies` return the recipe with every `headers` value replaced by
   `[REDACTED]` (header names kept, at any depth) and the value of each secret-named URL
   query key redacted (`read_repository._SECRET_QUERY_KEYS`, such as `key`, `sig`, `jwt`,
   `password`, or a name ending in `token`, `secret`, `apikey`, `signature` or
   `credential`; percent-encoded keys and URLs whose authority does not parse included);
   a recipe that is not a JSON object is withheld whole
-  (`read_repository._recipe_info`). Nothing else redacts a recipe: the stored row, the
-  `audit_log` payload, the web's `getWatchedCompanies` and the `/api/v1/watchlist`
-  responses (so MCP `remove_source`'s return) carry it as stored.
+  (`read_repository._recipe_info`). MCP `add_source` and `remove_source` redact the row
+  they return the same way (`read_repository.safe_watchlist_row`). The stored row, the
+  `audit_log` payload, the web's `getWatchedCompanies` and the loopback, key-scoped
+  `/api/v1/watchlist` responses (`POST`, `DELETE`; there is no `GET`) carry it as stored.
 - **Each board's last pass is on its row (#231).** `run_fetch` overwrites the eight
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= kept= new= bodyless= detail_failed= desc_median=` line
@@ -1558,6 +1560,7 @@ changes it.
 | Secret query values are redacted in a malformed recipe URL, percent-encoded keys included | `apps/worker/tests/test_mcp_repository.py::test_malformed_url_query_secrets_are_redacted_in_all_recipe_reads` |
 | A recipe that is not a JSON object (malformed) is withheld | `apps/worker/tests/test_mcp_repository.py::test_malformed_recipe_is_withheld_without_leaking_raw_value` |
 | A recipe that is not a JSON object (a JSON scalar) is withheld | `apps/worker/tests/test_mcp_repository.py::test_valid_json_that_is_not_a_recipe_object_is_withheld` |
+| MCP `add_source` and `remove_source` redact the row they return as the record reads do | `apps/worker/tests/test_mcp_write.py::test_source_write_responses_redact_the_recipe_like_record_reads` |
 | A failing board records its category and the pass goes on | `apps/worker/tests/test_pipeline.py::test_a_failing_board_records_its_error_category_and_the_pass_goes_on` |
 | A board stopped early keeps what it walked and records the stopping error's category | `apps/worker/tests/test_phenom.py::test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error` |
 | Board health is one rule in worker and web (shared fixture) | `apps/worker/tests/test_mcp_write.py::test_list_sources_returns_each_boards_last_pass_health` |
@@ -1732,9 +1735,9 @@ changes it.
     ChatGPT workspace permissions govern who can connect; a shared workspace or plugin
     should therefore be limited to people trusted with the ATS data. Job descriptions,
     application notes, and recipe fields remain untrusted model input. Header values and
-    conventional secret URL query values are redacted (MCP record reads only;
-    `remove_source` returns the removed row as stored, BACKLOG), but all other returned ATS data
-    is available to a caller with access.
+    conventional secret URL query values are redacted (MCP record reads and the
+    `add_source`/`remove_source` responses), but all other returned ATS data is available
+    to a caller with access.
 
 ---
 
