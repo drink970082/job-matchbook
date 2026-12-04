@@ -17,7 +17,7 @@ before changing them. No older research authorization schedules new provider cal
 The target is the next release: a stranger can install it and get the direction's
 promise ([ROADMAP](ROADMAP.md#the-next-release)).
 
-1. [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251): #252 (forks decided, three open questions: [note](superpowers/specs/2026-11-24-runtime-settings-design.md)) -> #253, #254 with A13, #255, then A14.
+1. [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251): #252 (all forks decided: [note](superpowers/specs/2026-11-24-runtime-settings-design.md)) -> #253, #254 with A13, #255, then A14.
 2. [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256): #209 decided (option A, [note](superpowers/specs/2026-11-20-mcp-read-path-research.md)); #257 next. #258 follows phase 3's state model.
 3. One state model ([#304](https://github.com/drink970082/job-matchbook/issues/304); A15-A20): the `screen`/`jev` rename, triage on every pass with one age setting, one posting state derived in one place, then #258 and the web's list of every state.
 4. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239; A23.
