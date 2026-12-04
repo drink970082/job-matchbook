@@ -581,7 +581,7 @@ native-only, and there is no shadow mode, so every verdict it writes is final.
 One row per posting in `triage_verdicts`: state, verdict (`kept` or `cut`), reasons, the
 answers, the cost, the model and the `profile_version`. A completed verdict is the
 posting's verdict; the requirements result is never touched. An override
-(`overrides`, set through MCP `override_triage` or the web's "Not
+(`overrides`, set through MCP `override_job` or the web's "Not
 interested") is read-side only: the stage never reads or writes it, and readers show the
 override when one exists, else the stored verdict.
 

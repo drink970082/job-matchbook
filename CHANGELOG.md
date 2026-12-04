@@ -72,7 +72,7 @@ node:24 node apps/web/prisma/migrate-one-state-318.mjs /repo/db/applications.db`
    the database already in sync. If it asks to drop or change anything, answer `N` and
    restore the backup.
 6. Rebuild and start the web, then start the worker.
-7. An AI client: MCP `override_triage` (and `POST /api/v1/jobs/{id}/triage`) takes
+7. An AI client: MCP `override_job` (and `POST /api/v1/jobs/{id}/override`) takes
    `kept`, `cut` or `clear`; `get_job` returns `state` in place of `stage` and `status`;
    `get_ats_overview` returns `state_counts` in place of `stage_counts`.
 
@@ -250,6 +250,16 @@ config.yaml no longer set any runtime setting.
 
 ### Added
 
+- **MCP `list_jobs`: the remaining set and every cut with its reason (#258, F6, F16)**:
+  a read tool that pages one posting state by offset (`state`, default `kept`;
+  `search`, `posted_since`, `page`, `limit` at most 100), newest posted first. The
+  default is the remaining set: kept, open at its source, no application. Each row is the
+  `get_job` shape, with `reason` `{by: requirements | triage | human, codes, text}` (null
+  unless kept or cut), `profile_version` and the redacted apply URL. The reason is derived
+  once (`apps/web/src/lib/posting-reason.ts`). The web's rows carry `reason` too. The
+  intake funnel still attributes cuts by its own rule, with no human bucket: an override
+  cut counts as requirements or triage there (A19,
+  [#320](https://github.com/drink970082/job-matchbook/issues/320)).
 - **Triage that cannot run is visible (#317, A16)**: the pass record's triage tally gains
   `waiting` (the postings still in progress for triage after the stage) and `given_up`
   (postings triage gave up on this pass, kept with the reason). A candidate profile too
@@ -581,6 +591,13 @@ config.yaml no longer set any runtime setting.
 
 ### Changed
 
+- **MCP contract for AI clients (#258, F9)**: `get_job` (and `list_jobs`) drop
+  `verdict`, `verdict_at`, `requirements_summary`, `triage_summary` and `triage`
+  (reasons and override); read `state` and `reason` instead. The write tool
+  `override_triage` is renamed `override_job`, and the route
+  `POST`/`DELETE /api/v1/jobs/{id}/triage` is now `/api/v1/jobs/{id}/override`; inputs
+  and answers are unchanged. The server instructions no longer call the requirements
+  result advisory.
 - **One posting state, derived in one place (#318, A17, DEC-1)**: a stored posting is
   `in_progress`, `kept`, `cut` or `closed`, or in no state once it has an application
   (or was never evaluated). One SQL expression (`apps/web/src/lib/posting-state.mjs`)

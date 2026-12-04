@@ -45,8 +45,8 @@ flowchart LR
 - The web app serves MCP over streamable HTTP on its own loopback port (3001): bounded
   read tools and full text in chunks for any key, plus write tools for a read-write key.
   Every tool calls the server action the UI uses, so each rule has one implementation.
-  It has no tool that lists postings yet: `list_jobs` comes in #258's shape (the
-  remaining set).
+  `list_jobs` pages one posting state, the remaining set by default, each posting with
+  its reason.
 - The web exposes a key-scoped loopback write API at `/api/v1` (bearer keys
   `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ`; no key configured = `503`) over the
   same server actions the UI uses; rows it writes carry `actor`, shown as "via MCP" in

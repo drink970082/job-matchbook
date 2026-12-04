@@ -11,6 +11,7 @@ import { jobTriageSummary } from '@/lib/triage-summary'
 import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, likeLiteral, unlinkedApplications, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 import { bestApplication } from '@/lib/application-match'
 import { POSTING_STATES, STATE_SQL } from '@/lib/posting-state.mjs'
+import { postingReason, triageReasons } from '@/lib/posting-reason'
 
 // A stored posting's state, derived in one place: lib/posting-state.mjs.
 export type PostingState = (typeof POSTING_STATES)[number]
@@ -93,15 +94,6 @@ export async function getJobsMode(): Promise<'triage' | 'requirements'> {
     }
     return profile && ((Array.isArray(roles) && roles.length > 0) || profile.custom_triage_context != null)
         ? 'triage' : 'requirements'
-}
-
-function triageReasons(raw: unknown): string[] {
-    try {
-        const parsed = typeof raw === 'string' ? JSON.parse(raw) : null
-        return Array.isArray(parsed) ? parsed.filter((r): r is string => typeof r === 'string').slice(0, 8) : []
-    } catch {
-        return []
-    }
 }
 
 // The job_postings columns the inventory returns. Named, never `p.*`: a database keeps a
@@ -213,10 +205,14 @@ function inventoryRow(row: RawInventoryPosting, open: UnlinkedApplications) {
         requirements_summary: standaloneRequirementsSummary(requirements),
         triage_summary: jobTriageSummary(requirements),
         source_lifecycle: sourceLifecycleSummary(posting),
+        reason: postingReason({
+            state: posting.state, requirements_result_json, triage_state, triage_reasons_json,
+            override_decision, override_reason,
+        }),
         profile_version: profile_version == null ? null : Number(profile_version),
         applied_match: row.application_id == null ? bestApplication(row, open) : null,
         triage: {
-            reasons: triage_state === 'complete' || triage_state === 'given_up' ? triageReasons(triage_reasons_json) : [],
+            reasons: triageReasons(triage_state, triage_reasons_json),
             override: override_decision == null ? null : {
                 decision: override_decision, reason: override_reason, actor: override_actor,
                 set_at: override_set_at,

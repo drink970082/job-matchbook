@@ -11,7 +11,8 @@ import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchedCompany 
 
 const READ_TOOLS = [
     'get_application', 'get_application_notes', 'get_ats_overview', 'get_candidate_profile', 'get_job', 'get_job_description',
-    'get_setup_status', 'list_application_history', 'list_applications', 'list_sources', 'suggest_application_links',
+    'get_setup_status', 'list_application_history', 'list_applications', 'list_jobs', 'list_sources',
+    'suggest_application_links',
 ]
 
 beforeEach(async () => {
@@ -61,8 +62,10 @@ test('get_job withholds the description, redacts URL secrets and folds source co
     expect(data).not.toHaveProperty('source_state')
     expect(data.source_lifecycle.state).toBe('unknown')
     expect(data.state).toBe('kept')
-    expect(data.requirements_summary.outcome).toBe('not_run')
-    expect(data.requirements_summary.is_advisory).toBe(true)
+    expect(data.reason).toEqual({ by: 'triage', codes: [], text: null })
+    for (const gone of ['verdict', 'verdict_at', 'requirements_summary', 'triage_summary', 'triage']) {
+        expect(data).not.toHaveProperty(gone)
+    }
     expect(data.applied_match).toBeNull()
 
     // An unlinked application that matches the posting is shown with its URL redacted too.
@@ -71,6 +74,109 @@ test('get_job withholds the description, redacts URL secrets and folds source co
     expect(matched.applied_match.tier).toBe(2)
     expect(matched.applied_match.application_url).toContain('ref=1')
     expect(JSON.stringify(matched)).not.toContain('apptok')
+})
+
+// The fixture both list_jobs calls read: one posting per way into or out of the remaining set.
+async function seedStates() {
+    const posting = (external_id: string, over: Record<string, unknown> = {}) =>
+        prisma.job_postings.create({ data: makeJobPosting({ external_id, job_title: external_id, ...over }) })
+    const requirements = (job_posting_id: number, result_json: string) => prisma.requirements_verdicts.create({ data: {
+        job_posting_id, state: 'complete', result_json, backend: 'ollama', evaluator_version: 'v',
+        last_attempted_at: 'x', created_at: 'x', profile_version: 2 } })
+    const triage = (job_posting_id: number, state: string, verdict: string | null, reasons_json: string) =>
+        prisma.triage_verdicts.create({ data: { job_posting_id, state, verdict, reasons_json, profile_version: 3,
+            last_attempted_at: 'x', created_at: 'x' } })
+    const override = (job_posting_id: number, decision: string, reason: string | null = null) =>
+        prisma.overrides.create({ data: { job_posting_id, decision, reason, actor: 'mcp', created_at: 'x' } })
+
+    const kept = await posting('kept', { verdict: 'kept', posted_at: '2026-11-02',
+        job_url: 'https://jobs.test/apply/1?token=private' })
+    await requirements(kept.id, '{"disqualified": false, "screen": {"location": {"pass": true}}}')
+    await triage(kept.id, 'complete', 'kept', '["role_match"]')
+    const givenUp = await posting('given_up', { verdict: 'kept', posted_at: '2026-11-01' })
+    await triage(givenUp.id, 'given_up', null, '["triage_given_up"]')
+    const rescued = await posting('rescued', { verdict: 'cut', posted_at: '2026-11-03' })
+    await requirements(rescued.id, '{"disqualified": true, "screen": {"location": {"pass": false}}}')
+    await override(rescued.id, 'kept', 'remote is fine')
+
+    const reqCut = await posting('requirements_cut', { verdict: 'cut' })
+    await requirements(reqCut.id, '{"disqualified": true, "screen": {"location": {"pass": false}, ' +
+        '"clearance": {"pass": false}, "degree": {"pass": true}}}')
+    const triageCut = await posting('triage_cut', { verdict: 'cut' })
+    await requirements(triageCut.id, '{"disqualified": false, "screen": {}}')
+    await triage(triageCut.id, 'complete', 'cut', '["not_target_role"]')
+    const humanCut = await posting('human_cut', { verdict: 'kept' })
+    await override(humanCut.id, 'cut', 'not interested')
+    // The human's cut decides over a requirements cut beneath it.
+    const bothCut = await posting('human_over_requirements', { verdict: 'cut' })
+    await requirements(bothCut.id, '{"disqualified": true, "screen": {"location": {"pass": false}}}')
+    await override(bothCut.id, 'cut', null)
+
+    await posting('in_progress', { verdict: 'in_progress' })
+    await posting('closed', { verdict: 'kept', source_state: 'closed' })
+    const app = await prisma.applications.create({ data: makeApplication({ company_name: 'Applied Co' }) })
+    await posting('applied', { verdict: 'kept', application_id: app.id })
+    await posting('never_evaluated', { verdict: 'not_evaluated' })
+}
+
+const titles = (items: Array<{ job_title: string }>) => items.map((j) => j.job_title)
+
+test('list_jobs with no argument is the remaining set: kept, open, not applied, newest posted first', async () => {
+    await seedStates()
+    const { isError, data } = await call('list_jobs')
+    expect(isError).toBe(false)
+    expect(data).toMatchObject({ state: 'kept', total: 3, page: 0, limit: 25, has_more: false })
+    expect(titles(data.items)).toEqual(['rescued', 'kept', 'given_up'])
+    const [rescued, kept, givenUp] = data.items
+    expect(rescued.reason).toEqual({ by: 'human', codes: [], text: 'remote is fine' })
+    expect(kept.reason).toEqual({ by: 'triage', codes: ['role_match'], text: null })
+    expect(givenUp.reason).toEqual({ by: 'triage', codes: ['triage_given_up'], text: null })
+    expect(kept.profile_version).toBe(3)
+    expect(kept.job_url).toContain('jobs.test/apply/1')
+    expect(kept.job_url).not.toContain('private')
+    expect(kept).not.toHaveProperty('description')
+    for (const gone of ['verdict', 'requirements_summary', 'triage_summary', 'triage']) {
+        expect(kept).not.toHaveProperty(gone)
+    }
+})
+
+test('list_jobs(state=cut) is every cut with its reason, in one call', async () => {
+    await seedStates()
+    const { data } = await call('list_jobs', { state: 'cut' })
+    expect(data.total).toBe(4)
+    const byTitle = Object.fromEntries(data.items.map((j: { job_title: string; reason: unknown }) => [j.job_title, j.reason]))
+    expect(byTitle).toEqual({
+        requirements_cut: { by: 'requirements', codes: ['location', 'clearance'], text: null },
+        triage_cut: { by: 'triage', codes: ['not_target_role'], text: null },
+        human_cut: { by: 'human', codes: [], text: 'not interested' },
+        human_over_requirements: { by: 'human', codes: [], text: null },
+    })
+})
+
+test('list_jobs lists the other states, pages, searches literally and refuses an unknown state', async () => {
+    await seedStates()
+    const inProgress = (await call('list_jobs', { state: 'in_progress' })).data
+    expect([titles(inProgress.items), inProgress.items[0].reason]).toEqual([['in_progress'], null])
+    const closed = (await call('list_jobs', { state: 'closed' })).data
+    expect([titles(closed.items), closed.items[0].reason]).toEqual([['closed'], null])
+    // An applied or never-evaluated posting is in no state: no list returns it.
+    for (const state of ['in_progress', 'kept', 'cut', 'closed']) {
+        expect(titles((await call('list_jobs', { state, limit: 100 })).data.items))
+            .not.toEqual(expect.arrayContaining(['applied']))
+    }
+
+    const paged = (await call('list_jobs', { limit: 2, page: 1 })).data
+    expect([titles(paged.items), paged.total, paged.has_more]).toEqual([['given_up'], 3, false])
+    expect((await call('list_jobs', { limit: 2 })).data.has_more).toBe(true)
+    expect(titles((await call('list_jobs', { search: 'given' })).data.items)).toEqual(['given_up'])
+    expect((await call('list_jobs', { search: '%' })).data.total).toBe(0)
+    // `_` matches only itself: as a wildcard it would match every kept title.
+    expect(titles((await call('list_jobs', { search: '_' })).data.items)).toEqual(['given_up'])
+    expect(titles((await call('list_jobs', { posted_since: '2026-11-02' })).data.items)).toEqual(['rescued', 'kept'])
+
+    for (const args of [{ state: 'all' }, { state: 'keep' }, { posted_since: '11/02/2026' }, { limit: 101 }]) {
+        expect((await call('list_jobs', args)).isError).toBe(true)
+    }
 })
 
 test('a database failure reaches the caller as the fixed message, never driver text', async () => {

@@ -143,7 +143,7 @@ export async function seedEmpty(url = DATABASE_URL) {
     }
 }
 
-// An override on a seeded posting, as MCP override_triage would write it.
+// An override on a seeded posting, as MCP override_job would write it.
 export async function addOverride(companyName, decision, url = DATABASE_URL) {
     const prisma = client(url)
     try {
