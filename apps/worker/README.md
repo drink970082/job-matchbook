@@ -2,13 +2,13 @@
 
 The Python pipeline service of the ATS project — one of two services in this
 repo (the other is the [`../web`](../web) app). On a schedule it **fetches**
-postings from company ATS boards and **screens** each against your hard requirements
+postings from company ATS boards and **checks** each against your hard requirements
 (degree, work authorization, clearance, location, internships; local Ollama, a CLI or an API),
-optionally followed by the JEV keep/skip filter (`--jev`). Your AI assistant reads the
+optionally followed by triage, the keep/skip stage (`--triage`). Your AI assistant reads the
 results over MCP; you apply by hand and record it there or with the web's "Mark Applied".
 
 ```
-fetch ──► screen
+fetch ──► requirements
 (boards)  (hard requirements; results in job_screenings)
 ```
 
@@ -66,11 +66,11 @@ stub-gate entry (that only costs a skipped optimization).
 
 1. The web: the watchlist (Sources page), the candidate profile, the AI provider and the
    sources (Settings). The worker reads them from the database at every pass and writes
-   none of them; there is no config file. The screen records a verdict per posting in
+   none of them; there is no config file. The requirements stage records a verdict per posting in
    `job_screenings` and never deletes one.
 2. `.env` — copy `.env.example` → `.env` and set `OLLAMA_HOST` (only the metered API
    backends need a key there). The provider itself is typed on the command line
-   (`--screen-backend`) or stored in the web; there is no default.
+   (`--provider-backend`) or stored in the web; there is no default.
 
 ## Run
 
@@ -89,11 +89,11 @@ Without `COMPOSE_PROFILES=worker` in the root `.env`, `docker compose up` starts
 web stack, so a native worker never runs beside a containerized one. See `docs/SPEC.md`
 §6.
 
-## The screen pass
+## The requirements pass
 
-Every pass fetches as usual, runs the hard-requirements screen and records the result in
+Every pass fetches as usual, runs the requirements stage and records the result in
 `job_screenings`. It needs no résumé. Successful
-results are cached until an explicit one-shot re-screen; provider errors can retry on a
+results are cached until an explicit one-shot re-run of the requirements stage; provider errors can retry on a
 later pass. Codex selection defaults to Luna at medium:
 
 Before the first use against an existing database, apply the Prisma-owned schema from
@@ -103,11 +103,11 @@ from v1.0.0 (before #225) first takes the upgrade note at the top of `CHANGELOG.
 
 ```bash
 cd apps/worker
-python -m ats_worker.run --once --screen-backend codex \
-  --screen-model gpt-5.6-luna --screen-effort medium --screen-limit 40 --screen-workers 1
+python -m ats_worker.run --once --provider-backend codex \
+  --provider-model gpt-5.6-luna --provider-effort medium --requirements-call-cap 40 --requirements-workers 1
 ```
 
-There is no default cap: leave out `--screen-limit` to screen all
+There is no default cap: leave out `--requirements-call-cap` to check all
 eligible work, keeping success caching, the provider breaker and the per-DB pass lock.
 Zero is an invalid limit. A value stored in the web beats every flag here
 (`--ignore-db-settings` runs on the flags alone).
@@ -124,7 +124,7 @@ The worker hosts no MCP server: the web app serves MCP over HTTP
 
 - **Entry points:** `run.py` (pipeline pass / daemon), `doctor.py` (preflight).
 - **Pipeline stages:** `fetch/` (board adapters + recipe executors), `feed/`
-  (discovery feeds), `screening/` (hard-requirement screen + backends), `triage.py`
+  (discovery feeds), `requirements/` (the requirements stage + provider backends), `triage.py`
   (triage, the keep/skip stage; `jev_contract.py` validates its packs and replies),
   orchestrated by `pipeline.py`.
 - **Candidate profile:** `profile.py` (the one row every stage reads, derived fields,

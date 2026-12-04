@@ -58,14 +58,14 @@ The brief returns as an example workflow after it
     - Start with get_ats_overview. If it fails, report ATS access as failed; never
       translate a tool error into zero jobs.
     - Inspect the connected list_jobs schema. Retrieve candidate postings with a
-      rolling 72-hour overlap for created postings and standalone screening updates
+      rolling 72-hour overlap for created postings and requirements results
       when both dimensions are queryable. Date-only filters are a superset: follow all
       pages and apply the exact cutoff to returned timestamps. Include eligible
-      unscored postings and advisory screening outcomes; screening is not fit or a
+      unscored postings and advisory requirements outcomes; the requirements stage is not fit or a
       recommendation. Follow every next_cursor for each filter set and report when
       pagination is incomplete. The ATS MCP supports
-      screen_outcome, search_scope, screening_updated_from (inclusive) and
-      screening_updated_to (exclusive), and returns source_lifecycle with source-check
+      requirements_outcome, search_scope, requirements_updated_from (inclusive) and
+      requirements_updated_to (exclusive), and returns source_lifecycle with source-check
       timestamps. Inspect the actual Scheduled connection: if its schema omits those
       fields, report the coverage gap and refresh/reconnect its tool discovery. Legacy
       rows without valid source evidence still have unknown freshness. Never claim
@@ -91,7 +91,7 @@ The brief returns as an example workflow after it
 
     Recommendations
     - Rank by the actual day-to-day work in the complete description and the private
-      candidate preferences, not employer prestige or a screening label.
+      candidate preferences, not employer prestige or a requirements label.
     - For each recommendation, give its official URL, a short rationale grounded in
       specific duties and candidate evidence, and the source/data cutoff.
     - State pay, sponsorship, location/remote, level, and other material facts as

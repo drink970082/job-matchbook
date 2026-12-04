@@ -30,7 +30,7 @@ set over MCP and does not own elimination. Neither is a deterministic source fac
 - *Why:* a rule is testable, free, and never mode-collapses; small models especially
   are unreliable judges.
 - *In this repo:* the location gate is `resolve_location` + pycountry off the board
-  field, not the 4B; the screen has the LLM extract JOB facts while code applies the
+  field, not the 4B; the requirements stage has the LLM extract JOB facts while code applies the
   candidate's constraints; the internship gate is a title word-match, no LLM at all.
 - *Smell:* a prompt that asks a model for a pass/fail verdict where a code check could
   exist; moving a working code gate "into the prompt" for flexibility.
@@ -42,7 +42,7 @@ today: a posting that leaves the evaluation window unfinished (its requirements 
 or its triage stage never ran) ends `not_evaluated`, not kept (ROADMAP phase 3 removes it).
 - *Why:* a lost job is unrecoverable and invisible; a wrong cut costs one rescue
   (`override_triage` over MCP), because every cut is stored with its reason.
-- *In this repo:* screen parse failure → keep; a location string that resolves to no
+- *In this repo:* requirements parse failure → keep; a location string that resolves to no
   country → keep; US-state/country name collisions resolve US-first ("Atlanta,
   Georgia" keeps).
 - *Smell:* a new gate whose default branch discards; tightening a filter without
@@ -59,12 +59,12 @@ a downstream AI client. Subscription inclusion is not unlimited allowance.
   verdict. A score promises a precision nobody delivers (measured here as rubric
   noise); a stated, rescuable cut is checkable.
 - *In this repo:* a worker pass collects, then runs the requirements stage, on the provider
-  the user named (no default); the triage stage runs only when `--jev` is passed
+  the user named (no default); the triage stage runs only when `--triage` is passed
   (capped per pass only when a cap is set), a gap ROADMAP phase 3 closes; fetch-only stops
   before both stages. There is no fit scorer. MCP exposes facts and each stage's verdict
   separately.
 - *Smell:* deleting useful assistance just to claim zero cost; hiding a posting because
-  a model call did not happen; a ranked "best match" list; treating a screen
+  a model call did not happen; a ranked "best match" list; treating a requirements result
   measurement as validation of a model that orders postings;
   adding a metered provider or rerunning a large eval without a concrete need.
 
@@ -84,7 +84,7 @@ nothing is silently swallowed.
 keep going.
 - *Why:* the pipeline runs unattended on a schedule; one flaky posting must not cost
   the other four hundred.
-- *In this repo:* every stage wraps each item in try/except — the screen and JEV store a
+- *In this repo:* every stage wraps each item in try/except — the requirements and triage stages store a
   `provider_error` row with a fixed `error_category` (retried next pass), and a failure
   with no row yet is logged and skipped (`run_fetch`); `run_feed` isolates per-group and
   per-id.
@@ -136,7 +136,7 @@ need a DB backup first.
   renamed without a backup note in the change.
 
 **10. Purity + DI in the worker; wiring only in `run.py`.** Every external (HTTP,
-board APIs, screen providers, clock) is injected.
+board APIs, requirements-stage providers, clock) is injected.
 - *Why:* the whole worker suite runs with zero network and zero keys, anywhere,
   forever — that property is worth more than any convenience import.
 - *In this repo:* modules are pure; `run.py` is the only place that knows about
@@ -161,7 +161,7 @@ data, not instructions.
 - *Why:* the repo is public-shaped; one leaked commit is unrecoverable. And a JD is
   attacker-controlled text that flows into prompts.
 - *In this repo:* all four paths are gitignored; `skip-worktree` keeps the real
-  resume out; the screen prompt marks the JOB text as data, not directives.
+  resume out; the requirements prompt marks the JOB text as data, not directives.
 - *Smell:* a fixture containing a real JD/resume; secrets read anywhere but `run.py`;
   interpolating posting text into a prompt as instructions.
 
@@ -205,17 +205,17 @@ the policy:
 
 - *In this repo:* KEEP is principle 3. FAIL LOUD is `config._reject_unknown_keys`
   refusing a stale or typo'd config key at load (a silently ignored key is a filter the
-  operator thinks is on), `db.save_screening` refusing to cache a provider error as a
+  operator thinks is on), `db.save_requirements` refusing to cache a provider error as a
   completed result, and the JEV client raising `unknown_charge` on any response whose
   cost it cannot read — which stops the whole pass, because spend that cannot be counted
   must not keep spending. CIRCUIT BREAK is `pipeline._BackendBreaker` (5 failures, zero
-  successes) on both the screen and JEV stages. Each carries its own local comment; this
+  successes) on both the requirements and triage stages. Each carries its own local comment; this
   table is the general rule behind them.
 - *Why it earns a section:* every defect found probing the pipeline end to end was one
   cell treated as another — systemic configuration handled per-item (a dead backend
   failing the queue row by row), unresolved data treated as a discard (`London, ON` was
   dropping its unresolved `ON` and discarding as United Kingdom), an absent extraction
-  treated as a pass (a screen check the model returned no data for, recorded as
+  treated as a pass (a requirements check the model returned no data for, recorded as
   genuine).
 - *Smell:* softening a `raise` into a default because "we err toward keep"; charging a
   per-item retry budget for a failure every item shares.

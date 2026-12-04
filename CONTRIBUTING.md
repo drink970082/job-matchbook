@@ -16,7 +16,7 @@ the product overview.
 
 - Node.js 24+ and npm
 - Python 3.11+
-- (Optional, for the full pipeline) Docker + Docker Compose, and a screen backend:
+- (Optional, for the full pipeline) Docker + Docker Compose, and a provider backend:
   Ollama (free, local), or the Codex/Claude CLI, or a metered API key
 
 ## Getting started
@@ -104,7 +104,7 @@ cp resume/resume.txt.example resume/resume.txt
 ```
 
 See `apps/worker/resume/README.md` for what goes there (targeted versions, the
-optional profile file, and the JEV packs).
+optional profile file, and the triage packs).
 
 Secrets (`apps/worker/.env`), the résumé (`apps/worker/resume/`), and the
 database (`db/`) are gitignored — never commit them.

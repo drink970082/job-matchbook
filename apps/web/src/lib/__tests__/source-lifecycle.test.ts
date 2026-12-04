@@ -77,7 +77,7 @@ describe('source lifecycle summary', () => {
     )
 
     it.each([0, -1, true, Number.MAX_SAFE_INTEGER + 1])(
-        'treats invalid standalone requirements stage revision %p as unknown',
+        'treats invalid requirements result revision %p as unknown',
         (requirementsRevision) => {
             expect(sourceLifecycleSummary(posting, {
                 state: 'complete', source_content_revision: requirementsRevision,

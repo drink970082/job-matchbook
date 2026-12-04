@@ -13,8 +13,8 @@ Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
   (`_ENV_ARGPARSE_KEYS`); the parsed values are closed over by `once()`. A change needs a
   restart.
 - `config.yaml` is also loaded once: `feeds`, `enable_browser_sources`, `schedule_hours`.
-- Secrets stay in the in-process `env` dict (`SCREEN_API_KEY` in `providers`,
-  `OPENROUTER_API_KEY` in `_run_jev`, which also falls back to `os.environ`). They are not
+- Secrets stay in the in-process `env` dict (`PROVIDER_API_KEY` in `providers`,
+  `OPENROUTER_API_KEY` in `_run_triage`, which also falls back to `os.environ`). They are not
   promoted to `os.environ`, because the codex CLI inherits it.
 - Invalid combinations (`api` without a model, `extract` with `none`) are `parser.error`:
   the process does not start.
@@ -54,7 +54,7 @@ Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
     worker has no built-in cap default. The settings form pre-fills 40 (requirements stage
     call cap), 300 and $0.10 (triage stage limit and spend cap) as initial values; clearing
     a field stores no cap. This replaces `--screen-unlimited` and the positive-only
-    `--jev-limit` / `--jev-max-usd`.
+    `--triage-limit` / `--triage-spend-cap-usd`.
 13. A default provider set neither in the DB nor by a flag fails the pass as
     `settings_invalid`; there is no built-in default backend, so nothing falls back to
     `ollama`.
@@ -94,7 +94,7 @@ of MCP's closed `ENTITY_KEYS`. Rules:
 ### 3. Precedence of CLI flags
 
 The issue calls env and CLI flags "the fallback layer". Taken literally, a hand-run
-`--once --screen-backend none` is ignored when the DB names another backend, with a paid
+`--once --provider-backend none` is ignored when the DB names another backend, with a paid
 call as the surprise.
 
 Recommended: split the flags.
@@ -106,10 +106,10 @@ Recommended: split the flags.
 - Add `--ignore-db-settings` for measured runs: EVALUATION needs a run whose model is the
   one on the command line.
 
-A systemd unit that passes a flag (the example passes `--screen-limit 40`) then keeps its
+A systemd unit that passes a flag (the example passes `--requirements-call-cap 40`) then keeps its
 value until the web sets one.
 
-Triage is not a switch (Decided 6): `--jev` goes, and triage runs on every pass. With no
+Triage is not a switch (Decided 6): `--triage` goes, and triage runs on every pass. With no
 stage provider set, the triage stage uses the default provider (`extract`); its own
 provider may be any provider, e.g. `openrouter-native`.
 
@@ -145,15 +145,15 @@ base URL query string. This is what #253 reads to show what the last pass used.
 | Setting | Read today from (not a fallback: Decided 14) | Default |
 |---|---|---|
 | default provider (both stages): backend, model, effort | `SCREEN_BACKEND`, `SCREEN_MODEL` / `OLLAMA_MODEL`, `SCREEN_EFFORT` | none: set neither in the DB nor by a flag, the pass fails `settings_invalid` (Decided 13) |
-| provider base URL | `SCREEN_API_BASE_URL`, `OLLAMA_HOST` | per provider |
+| provider base URL | `PROVIDER_API_BASE_URL`, `OLLAMA_HOST` | per provider |
 | requirements stage provider | none | unset: the default provider |
 | triage stage provider (no `off`) | `JEV_BACKEND` | unset: the default provider (`extract`) |
-| requirements stage call cap, workers | `SCREEN_LIMIT` / `--screen-limit`, `SCREEN_WORKERS` | none (no cap; the form pre-fills 40), 1 |
-| triage stage limit, spend cap (the spend cap applies only to `openrouter-native`) | `--jev-limit`, `--jev-max-usd` | none (no cap; the form pre-fills 300 and $0.10) |
+| requirements stage call cap, workers | `SCREEN_LIMIT` / `--requirements-call-cap`, `SCREEN_WORKERS` | none (no cap; the form pre-fills 40), 1 |
+| triage stage limit, spend cap (the spend cap applies only to `openrouter-native`) | `--triage-limit`, `--triage-spend-cap-usd` | none (no cap; the form pre-fills 300 and $0.10) |
 | Simplify feed on/off, categories | `config.yaml` | off |
 | browser sources | `config.yaml` | off |
 | pass interval | `config.yaml` | `config.DEFAULT_SCHEDULE_HOURS` |
-| secrets, one per provider | `SCREEN_API_KEY`, `OPENROUTER_API_KEY` | none |
+| secrets, one per provider | `PROVIDER_API_KEY`, `OPENROUTER_API_KEY` | none |
 
 A hosted triage model is fixed by the packs' measurement; "triage model" in the issue
 applies to `extract`, which uses the triage stage's provider's model. Recommend no

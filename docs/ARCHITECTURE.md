@@ -21,9 +21,9 @@ consumes the remaining set over MCP.
 flowchart LR
     Sources[Official boards and discovery feeds] --> Fetch[Fetch and hydrate]
     Fetch --> DB[(SQLite evidence and application records)]
-    DB --> Screen[Requirements stage]
-    Screen --> JEV[Triage stage]
-    JEV --> DB
+    DB --> Req[Requirements stage]
+    Req --> Tri[Triage stage]
+    Tri --> DB
     DB --> UI[Local web tracker]
     DB --> MCP[Web MCP server]
     MCP --> Chat[AI client: analysis of the remaining set]
@@ -37,10 +37,10 @@ flowchart LR
 - Next.js/Prisma web app and Python worker share SQLite with WAL; both run as compose
   services, or the worker natively. Prisma owns DDL (the compose `schema` service pushes it).
 - A worker pass collects (boards, feed, closure checks), then runs the requirements stage
-  and, when `--jev` is passed, the triage stage. The flag is a gap against the direction
+  and, when `--triage` is passed, the triage stage. The flag is a gap against the direction
   (ROADMAP phase 3).
 - `job_screenings` and `job_jev_assessments` are separate from `pipeline_status`. A
-  `new` posting can carry a completed disqualification or a JEV verdict. Missing facts and
+  `new` posting can carry a completed disqualification or a triage verdict. Missing facts and
   provider errors are not evidence of eligibility.
 - The web app serves MCP over streamable HTTP on its own loopback port (3001): bounded
   read tools and full text in chunks for any key, plus write tools for a read-write key.
@@ -59,13 +59,13 @@ flowchart LR
 **Evidence vs. judgment.** Raw JD and official identity are kept independently of model
 assessments. A cut posting is never deleted: it stays stored with its reason, is
 listable, and can be rescued. Fetch-time candidate/title filters run before any model
-sees a posting, so changing the screen does not restore jobs excluded during intake.
+sees a posting, so changing the requirements stage does not restore jobs excluded during intake.
 
 **The stages are the product's judgment.** The target: neither is optional, and both
 run on every stored posting. Today they evaluate only postings dated within the last 7
 days (one shared evaluation window, on the posting date or else the stored date): a
 posting that leaves it unfinished ends `not_evaluated`, a posting closed at its source
-is not evaluated, and the triage stage runs only under `--jev`. ROADMAP phase 3 removes
+is not evaluated, and the triage stage runs only under `--triage`. ROADMAP phase 3 removes
 these gaps. A stage's stored output is
 a verdict and its reasons, never a score or an order. Changing a model, effort or pack
 needs a scoped evaluation ([EVALUATION](EVALUATION.md)). Subscription or metered

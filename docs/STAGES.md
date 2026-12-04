@@ -3,15 +3,14 @@
 The worker evaluates each stored posting in two stages, and this file owns both
 contracts:
 
-- the **requirements stage** cuts a posting that fails a requirement (section 3). In code
-  it is the screen: `screening/`, `pipeline.run_screen`, `job_screenings`,
-  `--screen-backend`.
+- the **requirements stage** cuts a posting that fails a requirement (section 3). In code:
+  `requirements/`, `pipeline.run_requirements`, the table `job_screenings`.
 - the **triage stage** keeps or cuts a posting against the preferences (section 4). In
-  code it is JEV, its one provider: `triage.py`, `jev_contract.py`, `pipeline.run_jev`,
-  `job_jev_assessments`, `--jev`.
+  code: `triage.py`, `pipeline.run_triage`, the table `job_jev_assessments`, `--triage`;
+  `jev_contract.py` is the wire contract of JEV, its one provider.
 
-Identifiers keep their code names until A15 renames them ([GLOSSARY](GLOSSARY.md), "Not
-yet renamed"). Section 5 holds the measured constraints on LLM judges over postings, as
+The table names and the stored values keep their old words until A17's data migration
+([GLOSSARY](GLOSSARY.md), "Not yet renamed"). Section 5 holds the measured constraints on LLM judges over postings, as
 present-tense negative results; read it before changing a stage prompt, a provider or an
 eval. [SPEC](SPEC.md) section 9 holds the invariants and their tests;
 [EVALUATION](EVALUATION.md) says which check a change owes; [PRINCIPLES](PRINCIPLES.md)
@@ -87,7 +86,7 @@ and it holds on every backend, not only the small local default that forced it.
 Every row where the split was wrong produced a measured defect (section 5).
 
 The triage stage is the one place a model judges rather than extracts, and even there
-code decides: the provider answers closed-choice questions, and `jev.decide` maps the
+code decides: the provider answers closed-choice questions, and `triage.decide` maps the
 answers to keep or skip (section 4.3).
 
 ---
@@ -110,7 +109,7 @@ then the triage stage. The stage rules:
   Nothing re-queues: a profile edit, a content change, a model or pack change applies
   only to postings evaluated afterwards. `evaluator_version`, backend, model and
   `profile_version` are recorded on each result and never compared.
-- **Triage configured** means the pass runs `--jev` and the profile has something to
+- **Triage configured** means the pass runs `--triage` and the profile has something to
   judge (a target role or a custom triage context; `profile.triage_texts()` is not
   `None`). Invalid stored custom packs still count as configured. A posting that passed
   the requirements stage under configured triage stays `pending` until triage completes
@@ -122,7 +121,7 @@ then the triage stage. The stage rules:
   deterministic gates over the pending postings (`pipeline.preview_gate`); nothing is
   written. `--fetch-only` stops at the same point and records no dry run.
 - **The fetch-time gate.** `run_fetch` and `run_feed` apply the requirements stage's
-  deterministic gates (`screening.deterministic_screen`) to newly fetched postings,
+  deterministic gates (`requirements.deterministic_requirements`) to newly fetched postings,
   confirmed profile or not, whenever a hard requirement is set. A gate miss is stored
   with a completed `job_screenings` row (backend `deterministic`) and the verdict
   `discarded`, and never reaches a model.
@@ -144,7 +143,7 @@ posting.
 
 - **The posting:** `job_title`, `company_name`, `location`, `description` (HTML already
   stripped).
-- **The candidate:** `CandidateProfile.screen_candidate()`, read once per pass from the
+- **The candidate:** `CandidateProfile.requirements_candidate()`, read once per pass from the
   one `candidate_profile` row: `highest_degree` (derived: the highest `DEGREES` value
   over the education rows, `''` with none, and then degree is not checked),
   `work_authorization` (a closed vocabulary, SPEC section 7.1 `profile.py`),
@@ -181,15 +180,15 @@ contract reasons do not. A provider error stores no result.
 
 ### 3.3 Order: the deterministic gates first
 
-`screen_posting` runs `deterministic_screen` (internship title, contract title, location
+`evaluate_requirements` runs `deterministic_requirements` (internship title, contract title, location
 string) first, and returns at once when it cuts, so a gate-killed posting never costs a
 model call. That trade is deliberate: the gates' verdict is final whatever the model
 says, and what is given up is the model's degree, authorization and clearance detail on a
 posting that is cut anyway. A gate-killed result therefore carries only the gate's
 entries, never `provider_error`, and never a joined model reason.
-`screen_requires_provider` is the same test run ahead of the call, so the per-pass
+`requirements_need_provider` is the same test run ahead of the call, so the per-pass
 provider-call cap counts only postings that will reach the model; it must stay aligned
-with `screen_posting`.
+with `evaluate_requirements`.
 
 When the gates pass, the model call runs (if a checklist clause applies and a backend is
 set), then the gates run again only to record their passing entries.
@@ -197,22 +196,22 @@ set), then the gates run again only to record their passing entries.
 ### 3.4 Backends
 
 The backend seam is one callable, `extract(prompt, schema) -> dict`. A new backend is a
-new callable, never a branch inside `screen_posting`. `run.make_screener` builds it from
-the stored provider or `--screen-backend` (SPEC section 7.1), one row of the registry
+new callable, never a branch inside `evaluate_requirements`. `run.make_extractor` builds it from
+the stored provider or `--provider-backend` (SPEC section 7.1), one row of the registry
 `ats_worker/providers.py` (stdlib-only, so `doctor` lists it): name, lazy adapter,
 default model, whether it is paid, what it needs, whether it has a quota fetcher, whether
-it takes `--screen-effort`. Adding a provider is one row there plus its adapter in
-`screening/backends.py`. `openai-api` and `claude-api` are retired values; either fails
+it takes `--provider-effort`. Adding a provider is one row there plus its adapter in
+`requirements/backends.py`. `openai-api` and `claude-api` are retired values; either fails
 startup naming `api`.
 
 Auto-detection never selects a paid backend: there is no default backend (a pass with
-none fails `settings_invalid`), so spending is always an explicit choice. `SCREEN_API_KEY` is read from the in-process `env` only, never
+none fails `settings_invalid`), so spending is always an explicit choice. `PROVIDER_API_KEY` is read from the in-process `env` only, never
 promoted to an argparse default.
 
-- **`ollama`** (free, local). `screening.make_ollama_extract` posts to Ollama's
+- **`ollama`** (free, local). `requirements.make_ollama_extract` posts to Ollama's
   `/api/generate` with `format: json`, `think: false`, `temperature 0`, `seed 0`,
   `num_ctx` from `OLLAMA_NUM_CTX` (8192), `num_predict 512`, `keep_alive 10m`. The model
-  comes from the stored model or `--model` only, else `qwen3.5:4b`; a `--screen-model`
+  comes from the stored model or `--model` only, else `qwen3.5:4b`; a `--provider-model`
   meant for another backend never reaches it. Ollama's JSON mode constrains output to
   *some* JSON object and ignores the schema, so every safety property must hold on a
   backend that enforces no schema: validation is code-side value tests, never schema
@@ -221,13 +220,13 @@ promoted to an argparse default.
   endpoint over plain `requests` (OpenAI, OpenRouter, Gemini's compatible endpoint, LM
   Studio, vLLM). The base URL (default `https://api.openai.com/v1`) and key (optional;
   no `Authorization` header without it) are stored with the provider, or for a typed
-  `--screen-backend api` read from `.env` (`SCREEN_API_BASE_URL`, `SCREEN_API_KEY`). A
+  `--provider-backend api` read from `.env` (`PROVIDER_API_BASE_URL`, `PROVIDER_API_KEY`). A
   model is required: without one the pass fails `settings_invalid` before any fetch. It sends `response_format:
   json_schema` strict; a 400 is retried once without it, and only a successful retry
   makes non-strict mode stick for the pass (logged once). The reply is parsed after
   stripping `<think>` blocks and code fences.
 - **`codex`** (the operator's ChatGPT-subscription CLI; default model `gpt-5.6-luna`,
-  effort `medium` unless stored or `--screen-effort`). Runs tool-less, because a
+  effort `medium` unless stored or `--provider-effort`). Runs tool-less, because a
   posting is untrusted text and `codex exec` is an agent holding a shell: `--disable
   shell_tool`, `web_search="disabled"`, `--sandbox read-only`, `--ephemeral` (no session
   rollout on disk). The schema goes in as a file (`--output-schema`).
@@ -238,16 +237,16 @@ promoted to an argparse default.
   a transcript. The schema goes in inline as JSON text (`--json-schema <json>`, not a
   path, despite the flag name; verified behaviorally against the CLI 2026-07-23). The adapter reads the
   envelope's `result` field. The flags come from `claude --help` and the CLI reference
-  (v2.1.332) and are pinned by a test on the command line. Three live screens
+  (v2.1.332) and are pinned by a test on the command line. Three live requirements calls
   (2026-12-03, CLI 2.1.332) returned the schema output with `--tools ""`: the envelope
   carries it as JSON text in `result`, which the adapter reads, equal to the
   `structured_output` object. None tried to read a file, so the file-read boundary rests
   on the CLI's documentation.
-- **`none`**. No model call: `make_screener` returns `None`. The deterministic gates and
+- **`none`**. No model call: `make_extractor` returns `None`. The deterministic gates and
   the authorization phrase floor (section 3.7.2) still run, so sponsorship recall is low
   (section 5.2).
 
-A stored model or `--screen-model` overrides the default model of every backend except
+A stored model or `--provider-model` overrides the default model of every backend except
 `ollama`.
 
 ### 3.5 The prompt and the schema
@@ -275,7 +274,7 @@ The job block is the title, company, a `Location:` line and the description trun
 a visible cut beats a half-read posting judged as if complete. There is no location
 clause; the location check is code (section 3.7.4).
 
-`SCREEN_SCHEMA` (`screening/prompts.py`) is strict: every property is in `required` and
+`REQUIREMENTS_SCHEMA` (`requirements/prompts.py`) is strict: every property is in `required` and
 `additionalProperties` is false at every level, because OpenAI-style structured output
 rejects a request otherwise; absence is an explicit `null`. One required `screen` object
 holds `degree` (`degree_levels` string array or null, `degree_required` boolean or null),
@@ -291,10 +290,10 @@ verdict (section 5.5). It returns `None` only when nothing usable came back: not
 or a dict with neither a `screen` object nor any requirement key. An empty `screen` dict
 is an answer and returns `{}`; callers test `is None`.
 
-**A blind response is a provider failure, not a verdict.** `screen_posting` raises on a
+**A blind response is a provider failure, not a verdict.** `evaluate_requirements` raises on a
 `None` block, so the posting is stored `provider_error`, the phrase floor is skipped and
 the breaker counts a failure. The same function supplies the blind check and the verdict
-reader (`_screen_verdict`), so the two cannot disagree about what "usable" means.
+reader (`_requirements_verdict`), so the two cannot disagree about what "usable" means.
 
 A check the model answered with no data records **no verdict**, not a pass: degree and
 clearance write their key only when the extraction carries a recognized value. The test
@@ -394,7 +393,7 @@ cut on its own.
   a bare `Charlotte` ties and keeps its US reading). Tier B cuts only when corroborated:
   every token resolved, or two agree, which keeps `London, ON`.
 - **Neither:** `location_verdict` reports `resolved: False` (and `ask_llm` when a token
-  named nothing the gazetteer knows), but `deterministic_screen` reads the two-value view
+  named nothing the gazetteer knows), but `deterministic_requirements` reads the two-value view
   and stores a passing `location` entry; no caller reads `resolved` or `ask_llm`
   ([BACKLOG](BACKLOG.md) carries the gap).
 
@@ -438,17 +437,17 @@ makes no model call.
 
 ### 3.8 Failures, caps and concurrency
 
-- **A provider error keeps the posting unjudged.** `screen_posting` catches any exception
+- **A provider error keeps the posting unjudged.** `evaluate_requirements` catches any exception
   from the call, prints a fixed line (the exception text can echo posting text or
   credentials), and marks `provider_error` with a closed category
-  (`screening.errors.PROVIDER_ERROR_CATEGORIES`): `provider_auth` (HTTP 401/403, or a
+  (`requirements.errors.PROVIDER_ERROR_CATEGORIES`): `provider_auth` (HTTP 401/403, or a
   CLI login failure), `quota_exhausted` (HTTP 429, or a CLI usage or rate-limit
   message), `provider_unreachable` (connection refused, such as a stopped Ollama),
   `timeout`, `executable_missing`, else `provider_error` / `screen_error`. Only exception
   types, status codes and CLI stderr markers are read, never stored. The CLI markers are
   phrases matched against the last five stderr lines, and a bare 401 or 429 counts only
   next to an HTTP, status or error word, so echoed posting text ("401(k)", "sales
-  quota") does not match; they are unverified against every CLI version. `run_screen`
+  quota") does not match; they are unverified against every CLI version. `run_requirements`
   stores the row as `provider_error` and retries it on a later pass, oldest attempt
   first, after the fresh postings.
 - **The phrase floor does not run on a provider error.** It is deterministic but blunt,
@@ -458,17 +457,17 @@ makes no model call.
 - **The circuit breaker** (`pipeline._BackendBreaker`) trips once the stage has
   `_BREAKER_LIMIT` (5) failures and zero successes in the pass, the signature of a dead
   backend rather than a bad item; one success disarms it for the pass. It watches the
-  `provider_error` flag, not exceptions, since `screen_posting` keeps the posting and
+  `provider_error` flag, not exceptions, since `evaluate_requirements` keeps the posting and
   raises nothing on a provider failure. The triage stage has its own breaker of the same
   shape. `extract=None` (`none`) is not a provider error.
-- **Caps.** The call cap (stored in the web, else `--screen-limit`;
+- **Caps.** The call cap (stored in the web, else `--requirements-call-cap`;
   must be positive; unset = no cap) caps provider calls per pass; results that need no
   provider call do not spend it and are processed after the cap. Without a cap the
   breaker still applies. Deferred postings keep their place in the window. There is no per-row retry
-  budget and no re-screen of a completed result.
+  budget and no re-run of a completed result.
 - **Concurrency.** Read-serial, network-parallel, write-serial: every database call stays
   on the calling thread (SQLite connections are not thread-safe); only provider calls
-  run in a thread pool (stored workers or `--screen-workers`, default 1). Results are persisted in
+  run in a thread pool (stored workers or `--requirements-workers`, default 1). Results are persisted in
   submission order, so writes stay deterministic and correctly associated.
 
 ### 3.9 The open design fork
@@ -487,13 +486,13 @@ operator's call, not a code decision.
 
 ## 4. The triage stage
 
-`pipeline.run_jev`, opt-in with `--jev`. JEV is its one provider; the stored triage
-provider or `--jev-backend` chooses how JEV is reached: `extract` (when unset) or
+`pipeline.run_triage`, opt-in with `--triage`. JEV is its one provider; the stored triage
+provider or `--triage-backend` chooses how JEV is reached: `extract` (when unset) or
 `openrouter-native`.
 
 ### 4.1 Inputs
 
-The four inputs (`jev.INPUT_TEXTS`) come from the candidate profile's `triage_texts()`
+The four inputs (`triage.INPUT_TEXTS`) come from the candidate profile's `triage_texts()`
 (SPEC section 7.1 `profile.py`):
 
 - `profile_text`: the preference context sent as the preference question's
@@ -506,7 +505,7 @@ The four inputs (`jev.INPUT_TEXTS`) come from the candidate profile's `triage_te
 - `yoe_context`: education and experience facts only, sent with the experience question.
 
 The packs are the committed defaults (`ats_worker/triage_packs/preference-pack.json`,
-`yoe-pack.json`) unless `custom_packs` is set. `jev._pack` refuses a pack without its
+`yoe-pack.json`) unless `custom_packs` is set. `triage._pack` refuses a pack without its
 required question and skip key, since such a pack would keep everything. Invalid stored
 custom packs skip triage with a repair hint, and those postings wait (section 2). The
 default experience pack uses `above_candidate`, so it fits any experience level; the
@@ -522,8 +521,8 @@ and stored but do not change the verdict.
 
 ### 4.3 The decision
 
-`jev.decide`: `skip` when the preference answer is `weak`, or the experience answer is a
-`jev.YOE_SKIP` key (`three_plus`, a fixed 3-year floor, the operator's measured pack;
+`triage.decide`: `skip` when the preference answer is `weak`, or the experience answer is a
+`triage.YOE_SKIP` key (`three_plus`, a fixed 3-year floor, the operator's measured pack;
 `above_candidate`, above the years in the experience context). Everything else is `keep`,
 including `unknown`, `not_stated` and `unclear`. The reasons are stored
 (`preference_weak`, `required_yoe_3_plus`, `required_yoe_above_candidate`).
@@ -543,8 +542,8 @@ request carries the company, title, location, full description and the context.
   probability distribution over the complete criteria set summing to one, and the usage
   block has only known fields. A violation is `invalid_response`.
 - **Caps.** Sequential, no in-pass retries. The triage limit (stored, else
-  `--jev-limit`; unset = no cap) caps postings; the spend cap (stored, else
-  `--jev-max-usd`; unset = no cap) caps settled charges, partial failures included,
+  `--triage-limit`; unset = no cap) caps postings; the spend cap (stored, else
+  `--triage-spend-cap-usd`; unset = no cap) caps settled charges, partial failures included,
   checked before each posting, so a pass can exceed it by one posting's two calls.
 - **An unknown charge stops the pass.** A missing, negative or non-finite cost, a BYOK
   reply, or any transport failure other than a connect timeout (which proves the request
@@ -552,18 +551,18 @@ request carries the company, title, location, full description and the context.
 - A request over 32,768 bytes is never sent: it is stored `request_too_large`, never
   retried, does not count toward the breaker, and ages out.
 - A dead backend trips the breaker (section 3.8). Other failures are stored
-  `provider_error` with a closed category (`jev.ERROR_CATEGORIES`, never provider text)
+  `provider_error` with a closed category (`triage.ERROR_CATEGORIES`, never provider text)
   and retried oldest-attempt-first after fresh work, inside the window only.
 
 ### 4.5 `extract`
 
 Each pack becomes one prompt plus an enum JSON schema, sent through the requirements
-stage's `extract` seam (`jev.assess_extract`), one call per pack, so the screen provider
+stage's `extract` seam (`triage.assess_extract`), one call per pack, so the requirements-stage provider
 receives the triage context and experience context. The data comes first and the
 questions last (Ollama drops overflow from the front); the description is truncated to
-`num_ctx * 2` with the screen's marker; untrusted text cannot close its data tags. Ollama
+`num_ctx * 2` with the requirements stage's marker; untrusted text cannot close its data tags. Ollama
 ignores the schema, so there the enum holds only through the code-side answer check. The
-recorded `model` names the prompt version, screen backend, model, effort and truncation
+recorded `model` names the prompt version, provider backend, model, effort and truncation
 width (provenance only). The seam reports no cost: the triage limit is the only cap
 (unset = none), a spend cap fails the pass `settings_invalid`, and no OpenRouter key is
 needed. A triage provider of `none` fails the pass the same way. **Unvalidated**: the measured basis (section 5.6) is
@@ -621,10 +620,10 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
 - **Model retrieval with regex classification fails.** When the model read 16K characters,
   found the sentence and copied it, and three regex vetoes decided whether it refused:
   three rounds of whack-a-mole, five false positives in one review (PR #22), and 8-of-16
-  recall in the screen eval on rows whose refusal sentence was inside the text the model
+  recall in the requirements eval on rows whose refusal sentence was inside the text the model
   was given. Keyword retrieval is trivially exact; regexes are bad at stance.
 - **Inverting them works.** Code retrieves, the model labels: sponsorship false cuts went
-  from 2 to 0 over all 21 corpus rows (`make eval-screen`, 2026-07-28). It retired the
+  from 2 to 0 over all 21 corpus rows (`make eval-requirements`, 2026-07-28). It retired the
   quote-verification step and one of the three vetoes.
 - **The vetoes did not all become unnecessary.** The off-topic veto did; the offer and
   preference vetoes were both restored after their removal measured worse. A classifier
@@ -674,7 +673,7 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   Requirements:" block. The token floor separates the two populations perfectly on that
   data.
 - **This ran 83% wrong for four days with nothing to surface it,** because no row was
-  marked failed and no eval existed for the screen prompt. That is why the screen eval
+  marked failed and no eval existed for the requirements prompt. That is why the requirements eval
   exists.
 - **Narrowing the token list is safe; widening it is not.** The floor only gates whether a
   model `true` is honoured, so a token that stops matching can only turn a cut into a
@@ -708,7 +707,7 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
 
 - **The local model drops the `screen` wrapper about 1 call in 100,** with a complete,
   correct verdict. Reading that as silence threw the verdict away, and once a blind
-  response was a provider error it aborted `make eval-screen` on the first occurrence
+  response was a provider error it aborted `make eval-requirements` on the first occurrence
   (2026-07-29). The blind check and the verdict reader must be one function.
 - **A blind response treated as a shrug degrades silently:** degree and clearance
   suppress themselves on absent data, the phrase floor becomes the only live check, and
@@ -718,9 +717,9 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   they run before the model call.
 - **A small model is unreliable at spotting an internship;** the title makes it trivial,
   so that check is a whole-word title pattern, with no model.
-- **Ollama on one GPU serializes compute,** so raising the screen workers there interleaves
+- **Ollama on one GPU serializes compute,** so raising the requirements stage workers there interleaves
   rather than speeds up.
-- **The model choice for `codex` rests on one comparison:** the 103-row screen comparison
+- **The model choice for `codex` rests on one comparison:** the 103-row requirements comparison
   that selected `gpt-5.6-luna` does not record reasoning effort, so it supports the model,
   not the deployed `medium` effort.
 
@@ -747,9 +746,9 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   inputs. The one positional match today is the authorization labels, guarded by the
   count check.
 - **The triage stage's basis is a model proxy, not human truth** (2026-11, native
-  backend): the preference question skips 57-69% of screened postings per day with 0 of 7
+  backend): the preference question skips 57-69% of checked postings per day with 0 of 7
   real applications skipped; the experience question agreed with a blind review on 50 of
-  52; together they leave about a quarter of screened postings. Seven applications is a
+  52; together they leave about a quarter of checked postings. Seven applications is a
   small recall sample. Ordering within `keep` was measured and tied publication-time
   order.
 

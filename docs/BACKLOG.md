@@ -14,14 +14,14 @@ data before selecting it.
   `getWatchedCompanies` or add a read.
 
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
-  date fallbacks need per-source observation. Full-JD quality feeds the screen, JEV and
+  date fallbacks need per-source observation. Full-JD quality feeds the requirements stage, triage and
   the MCP reader alike. Large legacy backfill counts require fresh dry-runs.
 - **Intake policy:** onboarding a new user's free filters is an open design discussion in
   [#203](https://github.com/drink970082/job-matchbook/issues/203). Cutting discovery to
   match a model budget is not the product priority.
-- **Usage telemetry:** after a `codex` screen the pass takes one best-effort HTTP usage
+- **Usage telemetry:** after a `codex` requirements call the pass takes one best-effort HTTP usage
   snapshot (`quota.json`), which has failed intermittently with 403. It is a
-  display, not a spend limit; JEV's limit is `--jev-max-usd`.
+  display, not a spend limit; triage's limit is `--triage-spend-cap-usd`.
 - **Infrastructure:** retain SQLite directory/WAL mounts, health/autoheal verification,
   schema ownership and privacy boundaries.
 - **Data integrity:** application uniqueness/identity (no DB
@@ -89,14 +89,14 @@ data before selecting it.
   TOCTOU-safe connect; the browser GET needs an intercept-before-connect mechanism
   Playwright does not expose for navigations.
 
-## Screening work
+## Requirements stage work
 
 - **Location gate: country aliases and regions.** `Russia`, `Turkey`/`Türkiye`, `Korea`
   and `Ivory Coast` resolve to no country (alias gaps in `_country_code`), and only North
   America / Americas are regions (`Europe`, `EMEA` name no members), so a user who lists
   one of those discards postings in it. Matters more since #206 removed the assumed US.
 
-- The expanded Luna screen result has no recorded effort. Do not claim medium-specific
+- The expanded Luna requirements comparison has no recorded effort. Do not claim medium-specific
   accuracy or start a large unchanged eval to repair provenance automatically.
 - **Sponsorship sentence window on bullet lists:** `_sentences` splits only on `[.!?]`
   after collapsing whitespace, so a period-free bullet block is one "sentence". On a
@@ -106,13 +106,13 @@ data before selecting it.
   into the prompt uncapped.
 - **`location_verdict`'s `resolved` / `ask_llm` are discarded:** its docstring says an
   unresolved location must not be recorded as a pass, but `resolve_location` drops both
-  fields and `deterministic_screen` always writes `location.pass`. Resolving it changes
-  screen outcomes and a SPEC §9 clause. A free model fallback for the ~3% of strings the
+  fields and `deterministic_requirements` always writes `location.pass`. Resolving it changes
+  requirements outcomes and a SPEC §9 clause. A free model fallback for the ~3% of strings the
   gazetteer cannot resolve (location tiers 2-3) is unbuilt.
 - Blind/empty answer handling and local-model degree/clearance limitations remain
-  relevant when changing the screen; the blind-backend fork is STAGES section 3.9. Read STAGES
+  relevant when changing the requirements stage; the blind-backend fork is STAGES section 3.9. Read STAGES
   and REJECTED before revisiting them.
-- More screen providers and cache experiments require a demonstrated need and a specific
+- More requirements-stage providers and cache experiments require a demonstrated need and a specific
   evaluation question.
 
 ## Web, docs and skills
@@ -137,7 +137,7 @@ data before selecting it.
 
 - The worker is supervised and `ats-web` has a DB-reachability healthcheck + autoheal,
   but nothing detects a worker that is up and producing nothing (a dead adapter, a blind
-  screen backend): no metrics, alerting or scraper canaries. The healthcheck's response
+  provider backend): no metrics, alerting or scraper canaries. The healthcheck's response
   to a real WSL2 stale mount is unobserved; renaming the DB's directory under a
   throwaway container simulates it (SPEC §6).
 
