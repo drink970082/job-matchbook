@@ -292,10 +292,8 @@ def test_test_connection_on_the_command_line_prints_each_stage_and_exits(
                  "category": "provider_auth"}]
 
     monkeypatch.setattr(run, "check_providers", fake)
-    (tmp_path / "none.yaml").write_text("companies: []\n")
-    argv =["--test-connection", "--screen-backend", "api", "--screen-model", "m",
-            "--db", str(tmp_path / "a.db"), "--env", str(tmp_path / "none.env"),
-            "--config", str(tmp_path / "none.yaml")]
+    argv = ["--test-connection", "--screen-backend", "api", "--screen-model", "m",
+            "--db", str(tmp_path / "a.db"), "--env", str(tmp_path / "none.env")]
     with pytest.raises(SystemExit) as exc:
         run.main(argv)
     assert exc.value.code == 1 and seen == [("api", False)]

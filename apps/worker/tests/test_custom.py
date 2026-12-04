@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from ats_worker import config
 from ats_worker.fetch import _recipe, custom
 from ats_worker.util import BROWSER_UA, POSTING_FIELDS
 from tests._helpers import FakeResponse, FakeSession
@@ -315,8 +314,7 @@ def test_a_recipe_urls_own_query_string_survives_pagination():
 
     The shipped Amazon recipe is
     `...search.json?base_query=software+engineer&normalized_country_code%5B%5D=USA`
-    (`[]` percent-encoded, as the live row and the example both write it)
-    (`config.yaml.example`), a US-only filter that removes ~768 rows/pass with zero
+    (`[]` percent-encoded, as the live row writes it), a US-only filter that removes ~768 rows/pass with zero
     coverage loss (BACKLOG, the intake-cut entry). Rebuild the url by concatenation —
     the obvious "simplification" — and the `?offset=` clobbers the filter, silently
     restoring the non-US rows on every page but the first.
@@ -374,33 +372,6 @@ def test_fetch_deshaw_next_data():
     assert j["job_url"].endswith("/Administrative-Associate-6-Month-LTA-5874")
     assert j["posted_at"] == "2026-04-15"
     assert "administrative" in j["description"].lower()
-
-
-# --- config validation ---------------------------------------------------
-
-def test_config_custom_requires_recipe():
-    with pytest.raises(config.ConfigError):
-        config.load_config(
-            "companies:\n  - {source: custom, slug: acme, name: Acme}\n"
-        )
-
-
-def test_config_custom_with_recipe_parses():
-    cfg = config.load_config(
-        "companies:\n"
-        "  - source: custom\n"
-        "    slug: acme\n"
-        "    name: Acme\n"
-        "    recipe: {url: 'https://x', item_path: jobs, fields: {title: t}}\n"
-    )
-    assert cfg.companies[0].recipe == {"url": "https://x", "item_path": "jobs", "fields": {"title": "t"}}
-
-
-def test_config_bad_recipe_type_rejected():
-    with pytest.raises(config.ConfigError):
-        config.load_config(
-            "companies:\n  - {source: greenhouse, slug: acme, name: Acme, recipe: notamap}\n"
-        )
 
 
 # --- `detail:` block: hydrate from one detail document per posting --------

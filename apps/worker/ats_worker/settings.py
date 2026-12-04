@@ -3,7 +3,7 @@ a flag beats the default.
 
 Pure: `run.py` reads the row and the `runtime_secrets` rows and calls `resolve` at the
 start of every pass, so a change in the web needs no restart. The flag layer is what was
-typed on the command line, nothing else: no `.env` value and no config.yaml key. The
+typed on the command line, nothing else: no `.env` value and no file. The
 feeds, browser sources and pass interval have no flag at all (stored, else the default).
 The one env read left: a provider the typed flags chose takes its base URL and key from
 `.env` (`stage_env`), until the web can store keys. A stage provider resolves as one unit: a slot

@@ -77,21 +77,23 @@ def test_screen_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
 
         with tempfile.TemporaryDirectory() as raw_dir:
             root = Path(raw_dir)
-            cfg = root / "screen.yaml"
             db = root / "applications.db"
             resume_dir = root / "resume-inputs"
             resume_dir.mkdir()
             (resume_dir / "resume.txt").write_text("must not be read")
-            cfg.write_text("companies:\n"
-                           "  - { source: greenhouse, slug: synthetic, name: Synthetic }\n"
-                           "candidate:\n"
-                           "  highest_degree: bachelor's\n")
             schema = Path("tests/fixtures/schema.sql").read_text()
             connection = sqlite3.connect(db)
             connection.executescript(schema)
+            connection.execute(
+                "INSERT INTO watched_companies (source, slug, name, created_at) "
+                "VALUES ('greenhouse', 'synthetic', 'Synthetic', 'x')")
+            connection.execute(
+                "INSERT INTO candidate_profile (id, education, actor, updated_at) VALUES "
+                "(1, '[{\"degree\":\"bachelor''s\",\"field\":\"\"}]', 'web', 'x')")
+            connection.commit()
             connection.close()
             run.main(["--once", "--screen-backend", "codex",
-                      "--screen-limit", "2", "--config", str(cfg), "--db", str(db)])
+                      "--screen-limit", "2", "--db", str(db)])
 
             connection = sqlite3.connect(db)
             posting = connection.execute(

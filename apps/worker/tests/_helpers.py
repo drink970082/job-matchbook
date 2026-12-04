@@ -6,6 +6,7 @@ share one source of truth.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -46,6 +47,31 @@ def bootstrap_db(path) -> str:
     boot.commit()
     boot.close()
     return str(path)
+
+
+def insert_boards(conn, boards) -> None:
+    """Write watchlist rows, as the web's Sources tab does: dicts of source, slug, name
+    and an optional recipe mapping."""
+    for b in boards:
+        recipe = b.get("recipe")
+        conn.execute(
+            "INSERT INTO watched_companies (source, slug, name, recipe, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (b["source"], b["slug"], b["name"], json.dumps(recipe) if recipe else None, NOW))
+    conn.commit()
+
+
+def write_profile(conn, *, confirmed: bool = True, **fields) -> None:
+    """Write the candidate profile row, as the web and MCP do. `fields` are columns of
+    candidate_profile; list and object values are stored as JSON."""
+    cols = {"actor": "web", "updated_at": NOW, "confirmed_at": NOW if confirmed else None,
+            **{k: json.dumps(v) if isinstance(v, (list, dict)) else
+               (int(v) if isinstance(v, bool) else v) for k, v in fields.items()}}
+    names = sorted(cols)
+    conn.execute(f"INSERT INTO candidate_profile (id, version, {', '.join(names)}) "
+                 f"VALUES (1, 1, {', '.join('?' for _ in names)})",
+                 [cols[n] for n in names])
+    conn.commit()
 
 
 def seed_new(conn, ids, *, description=None):

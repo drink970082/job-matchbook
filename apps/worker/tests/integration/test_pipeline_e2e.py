@@ -7,10 +7,9 @@ from __future__ import annotations
 
 import pytest
 
-from ats_worker import config as cfgmod
 from ats_worker import db as dbmod
 from ats_worker import run
-from tests._helpers import bootstrap_db, make_posting
+from tests._helpers import bootstrap_db, make_posting, write_profile
 
 pytestmark = pytest.mark.integration
 
@@ -31,11 +30,11 @@ def test_a_pass_screens_new_rows_and_leaves_their_lifecycle_alone(monkeypatch, t
                 "screen": {"degree": {"pass": True, "note": ""}}}
 
     monkeypatch.setattr(run, "screen_posting", fake_screen_posting)
-    cfg = cfgmod.load_config(
-        "companies:\n  - { source: greenhouse, slug: a, name: A }\n"
-        "candidate:\n  highest_degree: \"Master's\"\n")
+    conn = dbmod.connect(dbfile)
+    write_profile(conn, education=[{"degree": "master's", "field": ""}])
+    conn.close()
 
-    run.run_once(cfg, db_path=dbfile, env={"OLLAMA_HOST": "h"}, screen_backend="ollama")
+    run.run_once(db_path=dbfile, env={"OLLAMA_HOST": "h"}, screen_backend="ollama")
 
     conn = dbmod.connect(dbfile)
     rows = conn.execute(

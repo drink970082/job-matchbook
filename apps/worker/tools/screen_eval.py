@@ -53,9 +53,9 @@ GOLDEN = ROOT / "apps/worker/eval/screen_golden.jsonl"
 # tool, so the shared default path is a footgun rather than a convenience.
 OUT = Path(os.environ.get("SCREEN_EVAL_OUT") or ROOT / "apps/worker/eval/last_screen_run.md")
 
-# The eval candidate. FIXED here rather than read from config.yaml: the golden labels are
+# The eval candidate. FIXED here rather than read from the stored profile: the golden labels are
 # JD facts, and turning a fact into a verdict needs a stable constraint to compare against
-# — reading the operator's live config would make the gate's meaning drift with it.
+# — reading the operator's live profile would make the gate's meaning drift with it.
 # `exclude_internships` is deliberately OFF: several corpus rows are intern postings, and
 # the deterministic title gate would disqualify them before the requirement under test
 # ever ran. `location` is likewise neutralized by the synthetic posting below.

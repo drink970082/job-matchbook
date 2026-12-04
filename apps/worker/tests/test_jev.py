@@ -6,7 +6,6 @@ import json
 
 import pytest
 
-from ats_worker import config as cfgmod
 from ats_worker import db, jev, pipeline, profile, run
 from tests._helpers import NOW, bootstrap_db, make_posting
 
@@ -114,28 +113,21 @@ def test_assess_transport_failure_on_second_call_reports_first_charge():
     assert err.value.cost == Decimal("0.0001")
 
 
-def test_load_inputs_requires_both_questions(tmp_path):
-    (tmp_path / "profile-binding.json").write_text("{}")
-    (tmp_path / "question-pack.json").write_text(json.dumps(C_PACK))
-    (tmp_path / "yoe-pack.json").write_text(json.dumps(YOE_PACK))
-    (tmp_path / "yoe-context.txt").write_text(" ctx \n")
-    loaded = jev.load_inputs(tmp_path)
+def test_inputs_require_both_questions():
+    texts = {"profile_text": "{}", "c_pack": json.dumps(C_PACK),
+             "yoe_pack": json.dumps(YOE_PACK), "yoe_context": " ctx \n"}
+    loaded = jev.inputs_from_texts(texts)
     assert loaded.yoe_context == "ctx" and loaded.c_pack == C_PACK
-    (tmp_path / "yoe-pack.json").write_text(json.dumps(C_PACK))
     with pytest.raises(ValueError, match="required_yoe_for_candidate"):
-        jev.load_inputs(tmp_path)
+        jev.inputs_from_texts({**texts, "yoe_pack": json.dumps(C_PACK)})
     renamed = json.loads(json.dumps(C_PACK))
     renamed["questions"][0]["criteria"]["poor"] = renamed["questions"][0]["criteria"].pop("weak")
-    (tmp_path / "yoe-pack.json").write_text(json.dumps(YOE_PACK))
-    (tmp_path / "question-pack.json").write_text(json.dumps(renamed))
     with pytest.raises(ValueError, match="'weak'"):    # would silently keep everything
-        jev.load_inputs(tmp_path)
-    (tmp_path / "question-pack.json").write_text(json.dumps(C_PACK))
+        jev.inputs_from_texts({**texts, "c_pack": json.dumps(renamed)})
     no_skip = json.loads(json.dumps(YOE_PACK))
     no_skip["questions"][0]["criteria"].pop("three_plus")
-    (tmp_path / "yoe-pack.json").write_text(json.dumps(no_skip))
     with pytest.raises(ValueError, match="'above_candidate' or 'three_plus'"):
-        jev.load_inputs(tmp_path)
+        jev.inputs_from_texts({**texts, "yoe_pack": json.dumps(no_skip)})
 
 
 class _Resp:
@@ -373,21 +365,17 @@ def test_run_jev_metadata_failure_skips_the_stage(monkeypatch, capsys):
     (["--jev-max-usd", "Infinity"], "--jev-max-usd"),
 ])
 def test_cli_validates_jev_flags(tmp_path, capsys, extra, message):
-    cfg = tmp_path / "config.yaml"
-    cfg.write_text("jev_dir: /tmp/x\n")
     with pytest.raises(SystemExit):
-        run.main(["--once", "--config", str(cfg), "--jev", *extra])
+        run.main(["--once", "--jev", *extra])
     assert message in capsys.readouterr().err
 
 
-def test_cli_jev_needs_no_jev_dir(tmp_path, monkeypatch):
+def test_cli_jev_needs_no_input_files(tmp_path, monkeypatch):
     # Triage reads the candidate profile and the committed default packs; a profile
     # without a target role skips the stage at run time, loudly (below).
-    cfg = tmp_path / "config.yaml"
-    cfg.write_text("max_age_days: 1\n")
     seen = []
-    monkeypatch.setattr(run, "run_once", lambda cfg, **kw: seen.append(kw["jev_enabled"]))
-    run.main(["--once", "--config", str(cfg), "--jev", "--db", str(tmp_path / "p.db"),
+    monkeypatch.setattr(run, "run_once", lambda **kw: seen.append(kw["jev_enabled"]))
+    run.main(["--once", "--jev", "--db", str(tmp_path / "p.db"),
               "--env", str(tmp_path / "none.env")])
     assert seen == [True]
 
@@ -434,17 +422,6 @@ def test_run_jev_does_not_retry_an_error_that_aged_out_and_falls_back_to_created
 
 # --- triage reads the candidate profile (#224) -------------------------------------
 
-def _write_jev_dir(path, profile='{"profile": {"note": "café "}, "domains": {}}  '):
-    path.mkdir()
-    # Odd bytes on purpose (non-ASCII, trailing spaces, no newline; pack indentation):
-    # triage sends the profile's exact text, so the seed must keep it verbatim.
-    (path / "profile-binding.json").write_text(profile, encoding="utf-8")
-    (path / "question-pack.json").write_text(json.dumps(C_PACK, indent=4), encoding="utf-8")
-    (path / "yoe-pack.json").write_text(json.dumps(YOE_PACK), encoding="utf-8")
-    (path / "yoe-context.txt").write_text("Synthetic MS.\n", encoding="utf-8")
-    return path
-
-
 def _insert_profile(conn, **cols):
     cols = {"actor": "web", "updated_at": NOW, **cols}
     conn.execute(f"INSERT INTO candidate_profile (id, {', '.join(cols)}) "
@@ -472,35 +449,6 @@ def test_triage_reads_the_structured_profile_with_the_default_packs(tmp_path):
                                   "Total years of experience: 2.")
 
 
-def test_jev_dir_seeds_the_profile_and_keeps_the_inputs_of_the_files(tmp_path, capsys):
-    jev_dir = _write_jev_dir(tmp_path / "jev")
-    conn = db.connect(bootstrap_db(tmp_path / "p.db"))
-    cfg = cfgmod.load_config(f"jev_dir: {jev_dir}\n")
-    prof = run._profile_for_pass(conn, cfg, now=NOW)
-    assert "seeded the candidate profile" in capsys.readouterr().out
-    assert run._triage_inputs(prof) == jev.load_inputs(jev_dir)
-    assert prof.custom_triage_context["profile_text"] == (jev_dir / "profile-binding.json").read_text(encoding="utf-8")
-    assert prof.custom_packs is not None                  # not the committed defaults
-    # Read back with no jev_dir at all: still the same inputs.
-    again = run._profile_for_pass(conn, cfgmod.Config(), now=NOW)
-    assert run._triage_inputs(again) == jev.load_inputs(jev_dir)
-
-
-def test_stored_profile_wins_over_an_edited_jev_dir_and_is_reported(tmp_path, capsys):
-    jev_dir = _write_jev_dir(tmp_path / "jev")
-    conn = db.connect(bootstrap_db(tmp_path / "p.db"))
-    cfg = cfgmod.load_config(f"jev_dir: {jev_dir}\n")
-    run._profile_for_pass(conn, cfg, now=NOW)
-    conn.execute("""UPDATE candidate_profile SET custom_triage_context=
-        '{"profile_text":"{\\"profile\\":\\"from mcp\\"}","yoe_context":"c"}', version=2""")
-    conn.commit()
-    (jev_dir / "profile-binding.json").write_text('{"profile":"edited file"}', encoding="utf-8")
-    capsys.readouterr()
-    inputs = run._triage_inputs(run._profile_for_pass(conn, cfg, now=NOW))
-    assert inputs.profile_text == '{"profile":"from mcp"}'
-    assert "jev_dir ignored" in capsys.readouterr().out
-
-
 def test_a_profile_without_a_target_role_skips_triage(tmp_path, capsys):
     conn = db.connect(bootstrap_db(tmp_path / "p.db"))
     _insert_profile(conn, locations='["USA"]', education='[{"degree":"phd","field":""}]')
@@ -509,20 +457,6 @@ def test_a_profile_without_a_target_role_skips_triage(tmp_path, capsys):
     run._run_jev(conn, None, key="k", limit=1,
                  max_usd=Decimal("1"), now=NOW)
     assert capsys.readouterr().out.count("no target role") == 2
-
-
-def test_seeded_profile_survives_a_missing_jev_dir_and_packs_may_carry_a_bom(tmp_path):
-    jev_dir = _write_jev_dir(tmp_path / "jev")
-    pack = jev_dir / "question-pack.json"
-    pack.write_bytes(b"\xef\xbb\xbf" + pack.read_bytes())
-    conn = db.connect(bootstrap_db(tmp_path / "p.db"))
-    cfg = cfgmod.load_config(f"jev_dir: {jev_dir}\n")
-    first = run._triage_inputs(run._profile_for_pass(conn, cfg, now=NOW))
-    assert first == jev.load_inputs(jev_dir)
-    for f in jev_dir.iterdir():
-        f.unlink()
-    again = run._triage_inputs(run._profile_for_pass(conn, cfg, now=NOW))
-    assert again == first
 
 
 # --- JEV_BACKEND=extract ---------------------------------------------------
@@ -604,10 +538,8 @@ def test_run_jev_extract_records_the_backend_as_the_model(monkeypatch, tmp_path)
     (["--jev-backend", "extract", "--jev-max-usd", "1"], "does not apply"),
 ])
 def test_cli_validates_jev_backend(tmp_path, capsys, extra, message):
-    cfg = tmp_path / "config.yaml"
-    cfg.write_text("jev_dir: /tmp/x\n")
     with pytest.raises(SystemExit):
-        run.main(["--once", "--config", str(cfg), "--jev", *extra])
+        run.main(["--once", "--jev", *extra])
     assert message in capsys.readouterr().err
 
 
@@ -622,7 +554,6 @@ def test_extract_prompt_renders_choice_and_noul_questions():
 @pytest.mark.parametrize("backend,stage", [("extract", "_run_jev_extract"),
                                            ("openrouter-native", "_run_jev")])
 def test_run_once_dispatches_on_jev_backend(backend, stage, monkeypatch, tmp_path):
-    from ats_worker import config as cfgmod
     dbfile = bootstrap_db(tmp_path / "j.db")
     conn = db.connect(dbfile)
     _insert_profile(conn, **STRUCTURED)
@@ -636,7 +567,7 @@ def test_run_once_dispatches_on_jev_backend(backend, stage, monkeypatch, tmp_pat
     monkeypatch.setattr(run, "capture_usage", lambda *_a: None)
     for name in ("_run_jev_extract", "_run_jev"):
         monkeypatch.setattr(run, name, lambda *_a, _n=name, **k: seen.update({_n: k}))
-    run.run_once(cfgmod.load_config("companies: []\n"), db_path=str(dbfile), env={},
+    run.run_once(db_path=str(dbfile), env={},
                  screen_backend="codex", jev_enabled=True, jev_backend=backend)
     assert list(seen) == [stage]
     if backend == "extract":
@@ -655,11 +586,10 @@ def test_extract_prompt_neutralises_tags_and_truncates_the_jd():
 @pytest.mark.parametrize("kw", [{"jev_backend": "bogus", "screen_backend": "ollama"},
                                 {"jev_backend": "extract", "screen_backend": "none"}])
 def test_run_once_refuses_a_bad_jev_backend(kw, tmp_path):
-    from ats_worker import config as cfgmod
     from ats_worker.settings import SettingsInvalid
     dbfile = bootstrap_db(tmp_path / "x.db")
     with pytest.raises(SettingsInvalid):
-        run.run_once(cfgmod.load_config("companies: []\n"), db_path=dbfile,
+        run.run_once(db_path=dbfile,
                      env={}, jev_enabled=True, **kw)
     conn = db.connect(dbfile)
     row = conn.execute("SELECT status, error_category FROM worker_runs").fetchone()
@@ -669,11 +599,9 @@ def test_run_once_refuses_a_bad_jev_backend(kw, tmp_path):
 
 @pytest.mark.parametrize("backend,limit", [("extract", None), ("openrouter-native", None)])
 def test_cli_jev_limit_has_no_default_cap(backend, limit, monkeypatch, tmp_path):
-    cfg = tmp_path / "config.yaml"
-    cfg.write_text("jev_dir: /tmp/x\n")
     seen = {}
     monkeypatch.setattr(run, "run_once", lambda *_a, **k: seen.update(k))
-    run.main(["--once", "--config", str(cfg), "--db", str(tmp_path / "x.db"),
+    run.main(["--once", "--db", str(tmp_path / "x.db"),
               "--jev", "--jev-backend", backend])
     assert seen["jev_limit"] is limit and seen["jev_backend"] == backend
     assert seen["jev_max_usd"] is None

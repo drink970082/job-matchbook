@@ -256,3 +256,27 @@ def test_a_row_the_web_refuses_fails_the_pass_naming_the_same_setting(case):
     with pytest.raises(SettingsInvalid) as exc:
         resolve(case["row"], Flags(), requirements=True, triage=True)
     assert exc.value.setting == case["setting"]
+
+
+def _sources_row(case) -> dict:
+    """A source case as the stored row: a provider, and the categories as JSON text."""
+    row = {"provider_backend": "codex", **case["row"]}
+    if "feed_categories" in row:
+        row["feed_categories"] = json.dumps(row["feed_categories"])
+    return row
+
+
+@pytest.mark.parametrize("case", CASES["sources_valid"], ids=lambda c: c["name"])
+def test_a_source_row_the_web_saves_resolves_as_the_case_says(case):
+    st = resolve(_sources_row(case), Flags(), requirements=False, triage=False)
+    feeds = [{"enabled": f.enabled, "categories": f.categories} for f in st.feeds]
+    assert feeds == ([case["feeds"]] if case["feeds"] else [])
+    assert st.pass_interval_hours == case["interval"]
+    assert st.browser_sources is bool(case["row"].get("browser_sources"))
+
+
+@pytest.mark.parametrize("case", CASES["sources_invalid"], ids=lambda c: c["name"])
+def test_a_source_row_the_web_refuses_fails_the_pass_naming_the_same_setting(case):
+    with pytest.raises(SettingsInvalid) as exc:
+        resolve(_sources_row(case), Flags(), requirements=False, triage=False)
+    assert exc.value.setting == case["setting"]

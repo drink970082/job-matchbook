@@ -84,15 +84,3 @@ def test_invalid_stored_recipe_skips_that_board_only(db_path, capsys):
     assert seen == ["bad", "good"]
     assert "custom/bad: skipped after error: invalid custom recipe" in out
     assert "item_pth" in out
-
-
-def test_config_seed_rejects_invalid_recipe(tmp_path):
-    cfg = tmp_path / "config.yaml"
-    cfg.write_text(
-        "companies:\n"
-        "  - source: custom\n"
-        "    slug: acme\n"
-        "    name: Acme\n"
-        "    recipe: {url: 'https://a.example.com/j', item_pth: jobs, fields: {title: t}}\n")
-    with pytest.raises(config.ConfigError, match="item_pth"):
-        config.load_config(str(cfg))

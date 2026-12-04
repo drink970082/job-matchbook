@@ -43,5 +43,25 @@
     {"name": "a base URL that is not http(s)", "row": {"provider_backend": "ollama", "provider_base_url": "file:///etc/passwd"}, "setting": "provider.base_url"},
     {"name": "two api providers at two base URLs share one key", "row": {"provider_backend": "api", "provider_model": "m", "provider_base_url": "https://a.example/v1", "triage_backend": "api", "triage_model": "m", "triage_base_url": "https://b.example/v1"}, "setting": "triage_provider.base_url"},
     {"name": "a cap that is not a whole number", "row": {"provider_backend": "codex", "requirements_call_cap": 1.5}, "setting": "requirements_call_cap"}
+  ],
+  "_sources_comment": "The source half (#254): feeds, browser sources, the pass interval. `row` holds those runtime_settings columns, with feed_categories as a list (stored as its JSON text). The worker resolves each with a provider and no stage running; the web runs lib/source-settings.ts validateSourcesRow. `feeds` is the resolved Simplify switch and categories (null: no feed), `interval` the resolved pass interval.",
+  "sources_valid": [
+    {"name": "nothing stored: no feed, no browser sources, every 24 hours", "row": {}, "feeds": null, "interval": 24},
+    {"name": "the Simplify feed on with its categories, every 6 hours",
+     "row": {"feeds_enabled": true, "feed_categories": ["Software", "AI/ML/Data", "Quant"], "browser_sources": false, "pass_interval_hours": 6},
+     "feeds": {"enabled": true, "categories": ["Software", "AI/ML/Data", "Quant"]}, "interval": 6},
+    {"name": "the feed off keeps its categories; browser sources on; every hour",
+     "row": {"feeds_enabled": false, "feed_categories": ["Software"], "browser_sources": true, "pass_interval_hours": 1},
+     "feeds": {"enabled": false, "categories": ["Software"]}, "interval": 1}
+  ],
+  "sources_invalid": [
+    {"name": "an interval that does not divide 24", "row": {"pass_interval_hours": 5}, "setting": "pass_interval_hours"},
+    {"name": "an interval longer than a day", "row": {"pass_interval_hours": 48}, "setting": "pass_interval_hours"},
+    {"name": "an interval of 0", "row": {"pass_interval_hours": 0}, "setting": "pass_interval_hours"},
+    {"name": "a category that is not text", "row": {"feeds_enabled": true, "feed_categories": [1]}, "setting": "feed_categories"}
+  ],
+  "sources_web_invalid": [
+    {"name": "the feed on with no category", "row": {"feeds_enabled": true, "feed_categories": []}, "setting": "feed_categories"},
+    {"name": "an interval that is not a whole number", "row": {"pass_interval_hours": 1.5}, "setting": "pass_interval_hours"}
   ]
 }

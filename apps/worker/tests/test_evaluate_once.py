@@ -6,11 +6,18 @@ import json
 
 import pytest
 
-from ats_worker import config as cfgmod
 from ats_worker import db, run
-from tests._helpers import bootstrap_db, make_posting
+from tests._helpers import bootstrap_db, insert_boards, make_posting
 
-CFG = "companies:\n  - { source: greenhouse, slug: a, name: A }\n"
+
+def _boot(path) -> str:
+    """A database with one watchlist board, greenhouse/a."""
+    dbfile = bootstrap_db(path)
+    conn = db.connect(dbfile)
+    insert_boards(conn, [{"source": "greenhouse", "slug": "a", "name": "A"}])
+    conn.close()
+    return dbfile
+
 PROFILE = dict(target_roles='["Backend engineer"]',
                education='[{"degree":"master\'s","field":"CS"}]',
                locations='["remote","USA"]')
@@ -65,12 +72,12 @@ def _state(dbfile) -> dict:
 
 
 def _pass(dbfile, **kw):
-    run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama",
+    run.run_once(db_path=dbfile, env={}, screen_backend="ollama",
                  jev_enabled=True, jev_backend="extract", **kw)
 
 
 def test_editing_the_profile_requeues_nothing(tmp_path, board, provider):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile)
     _pass(dbfile)
     first = _state(dbfile)
@@ -98,23 +105,23 @@ def test_editing_the_profile_requeues_nothing(tmp_path, board, provider):
 
 
 def test_without_triage_a_passing_screen_is_the_final_keep(tmp_path, board, provider):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile)
-    run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama")
+    run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
     assert {k: v[0] for k, v in _state(dbfile).items()} == {"1": "keep", "2": "keep"}
     assert "triage" not in provider
 
 
 def test_a_triage_pass_without_a_target_role_keeps_what_passed(tmp_path, board, provider):
     # Triage is enabled but has nothing to judge against: requirements are the last stage.
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile, target_roles="[]")
     _pass(dbfile)
     assert {k: v[0] for k, v in _state(dbfile).items()} == {"1": "keep", "2": "keep"}
 
 
 def test_a_fetch_discard_is_final_and_counted(tmp_path, board, provider):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile)
     board.append(make_posting("far", location="Shanghai, China"))
     _pass(dbfile, fetch_only=True)
@@ -124,7 +131,7 @@ def test_a_fetch_discard_is_final_and_counted(tmp_path, board, provider):
 
 
 def test_postings_that_leave_the_window_unevaluated_are_final_and_counted(tmp_path, board, provider):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile)
     _pass(dbfile, fetch_only=True)
     conn = db.connect(dbfile)
@@ -142,7 +149,7 @@ def test_postings_that_leave_the_window_unevaluated_are_final_and_counted(tmp_pa
 
 
 def test_a_pass_refuses_while_legacy_discards_await_the_migration(tmp_path, board, provider):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     conn = db.connect(dbfile)
     db.upsert_postings(conn, [make_posting("old")], now="2026-06-04T08:00:00.000Z")
     conn.execute("UPDATE job_postings SET pipeline_status='discarded'")
@@ -163,8 +170,8 @@ def test_a_pass_refuses_with_no_legacy_discard_but_an_unsettled_verdict(
         tmp_path, board, provider, unsettled):
     """Zero legacy discards (or a migration killed after moving them): a pending posting
     with a finished screen discard or triage verdict still needs the backfill, and a pass
-    would age it out as not_evaluated. It refuses before it seeds or writes anything."""
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    would age it out as not_evaluated. It refuses before it writes anything."""
+    dbfile = _boot(tmp_path / "a.db")
     conn = db.connect(dbfile)
     db.upsert_postings(conn, [make_posting("old")], now="2026-06-04T08:00:00.000Z")
     conn.execute(unsettled)
@@ -179,18 +186,16 @@ def test_a_pass_refuses_with_no_legacy_discard_but_an_unsettled_verdict(
 
 
 def test_the_daemon_refuses_to_start_while_legacy_discards_remain(monkeypatch, tmp_path):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     conn = db.connect(dbfile)
     db.upsert_postings(conn, [make_posting("old")], now="2026-06-04T08:00:00.000Z")
     conn.execute("UPDATE job_postings SET pipeline_status='discarded'")
     conn.commit()
     conn.close()
-    cfg = tmp_path / "config.yaml"
-    cfg.write_text("companies: []\n")
     started = []
     monkeypatch.setattr(run, "_run_scheduler", lambda job, hours: started.append(hours))
     with pytest.raises(SystemExit, match="migrate_evaluate_once"):
-        run.main(["--config", str(cfg), "--db", dbfile, "--env", str(tmp_path / "none.env")])
+        run.main(["--db", dbfile, "--env", str(tmp_path / "none.env")])
     assert started == []
 
 
@@ -200,10 +205,10 @@ def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provi
     # or called until the operator confirms; the first confirmed pass then evaluates the
     # pending postings once.
     monkeypatch.setattr(run, "_run_jev", lambda *_a, **_k: pytest.fail("paid triage before confirmation"))
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile)  # confirmed_at NULL, as the web form and set_candidate_profile write it
     _pass(dbfile)
-    run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama",
+    run.run_once(db_path=dbfile, env={}, screen_backend="ollama",
                  jev_enabled=True, jev_backend="openrouter-native")
     assert provider == []
     assert {v[0] for v in _state(dbfile).values()} == {"pending"}
@@ -233,10 +238,10 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
     monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: pytest.fail("screener built"))
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: pytest.fail("quota GET"))
     board.append(make_posting("3", job_title="Software Engineering Intern"))
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
 
     def gated_pass():
-        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="codex",
+        run.run_once(db_path=dbfile, env={}, screen_backend="codex",
                      jev_enabled=True, jev_backend="extract")
     gated_pass()
     _profile(dbfile, exclude_internships=1)
@@ -260,7 +265,7 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
 
 @pytest.mark.real_gate
 def test_profile_confirmed_reads_the_stored_stamp(tmp_path):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     conn = db.connect(dbfile)
     assert db.profile_confirmed(conn) is False  # no row
     conn.execute("INSERT INTO candidate_profile (id, actor, updated_at) VALUES (1, 'web', 'x')")
