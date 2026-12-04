@@ -55,6 +55,26 @@ old name, and names the new one. Nothing reads an old name.
 4. An AI client reading MCP `get_job` reads the renamed fields (Changed, below). No
    `make db-push`: the schema is unchanged.
 
+**Upgrading past the evaluation model (#317, A16)**: triage runs on every confirmed pass,
+and the flag `--triage` (and `--jev`) is gone: the worker refuses to start while its command
+line has one, and says to drop it.
+
+1. Stop the worker. Back up `db/`.
+2. `make db-push` (or the compose `schema` service): it adds
+   `job_jev_assessments.failed_attempts`, additive, with no prompt. The worker writes the
+   column, so the push comes before the worker starts on this code.
+3. Drop `--triage` from the worker's command line (the systemd unit, any drop-in, any
+   script). A compose worker needs nothing: the image's command no longer passes it.
+4. Check the scope's maximum posting age (`max_age_days`, 0 is off) and set
+   `--requirements-call-cap`. With no evaluation window, a source added later brings
+   its whole open backlog into one pass: one requirements call per posting, and triage up
+   to `--triage-limit`. A worker without `--triage-backend` triages through `extract`
+   on the default provider with no limit: on a metered `api` provider, set
+   `--triage-limit`.
+5. Start the worker. Its first confirmed pass triages every posting still in progress,
+   whatever its age, within `--triage-limit` and `--triage-spend-cap-usd`. The
+   `not_evaluated` rows stay stored and are never queued.
+
 **Upgrading past the worker's MCP server (#257)**: the stdio server
 (`python -m ats_worker.mcp`) is gone. Repoint every AI client at the web's MCP endpoint,
 `http://127.0.0.1:3001/mcp`, with the key as a Bearer header (`ATS_API_KEY_READ_WRITE`,
@@ -186,6 +206,11 @@ config.yaml no longer set any runtime setting.
 
 ### Added
 
+- **Triage that cannot run is visible (#317, A16)**: the pass record's triage tally gains
+  `waiting` (the postings still in progress for triage after the stage) and `given_up`
+  (postings triage gave up on this pass, kept with the reason). A candidate profile too
+  large for any request skips the stage as `context_too_large`. The Activity strip shows
+  "Waiting for triage" and the never-evaluated rows stored before this change.
 - **MCP inside the web app, write tools (#257, part 2)**: a read-write key's session on
   `127.0.0.1:3001/mcp` adds the nine write tools of the worker's stdio server, with its
   names, inputs and refusals (`record_application`, `mark_job_applied`, `link_application`,
@@ -389,6 +414,13 @@ config.yaml no longer set any runtime setting.
 
 ### Removed
 
+- **The flag `--triage`, the evaluation window and the evaluate-once guard (#317, A16)**:
+  triage runs on every confirmed pass; `pipeline.EVALUATION_WINDOW_DAYS`, `db.age_out`
+  and the pass record's `verdict.aged_out` tally are gone, and no posting becomes
+  `not_evaluated` any more. Every pass's check for a database from before evaluate-once
+  (`db.needs_evaluate_once_migration`, the pass failure category `needs_migration`) is
+  gone with its message; such a database takes the upgrade path at the top of this
+  section.
 - **The worker's MCP server (#257, part 3)**: `apps/worker/ats_worker/mcp/` (the stdio
   server, its read repository and intake funnel), its tests and `requirements-mcp.txt`.
   The web app is the only MCP server. With it went `list_jobs` (it returns in #258's
@@ -497,6 +529,19 @@ config.yaml no longer set any runtime setting.
 
 ### Changed
 
+- **The evaluation model (#317, A16, DEC-2)**: a posting that passed the requirements
+  stage is in progress until triage judges it; passing the requirements stage is no
+  longer the final `keep`, and nothing is finalized by the calendar. Triage that cannot
+  run on a pass (no provider, no target role, invalid packs, a profile too large for any
+  request, no key, a provider outage, the breaker, a cap, an uncountable charge) leaves
+  its postings waiting and counts no attempt. Triage that gives up keeps the posting with
+  the reason `triage_given_up` (`job_jev_assessments.state` `given_up`): a request over
+  the size limit at once, or the third failure of the posting's own request (HTTP
+  400/413/422 or an invalid reply) that a later verdict in the same pass follows
+  (`failed_attempts`). Both
+  stages take every pending posting, whatever its age. A default provider of `none`
+  skips triage instead of failing the pass. The web's setup checklist requires triage
+  (target roles), and the Jobs view no longer speaks of a 7-day window.
 - **`screen` is `requirements` and `jev` is `triage` as a stage name, in code, flags,
   environment names, MCP and the documents (#316, A15).** Flags and environment names: see
   the upgrade note above. Modules: `ats_worker.screening` -> `ats_worker.requirements`,

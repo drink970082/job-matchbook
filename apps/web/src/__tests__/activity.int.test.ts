@@ -51,17 +51,24 @@ test('the status strip counts postings, triage work, failures and spend', async 
     await triageRow(p1.id, 'complete', '0.0003')
     await triageRow(p2.id, 'provider_error', '0.0001')
     expect(await getActivityStatus()).toEqual({ lastPass: null, lastFailure: null, new24h: 1, new7d: 1, assessed24h: 1, failures24h: 1,
-        spend7dUsd: 0.0004, agedOut7d: 0, agedOutTotal: 0, funnel: expect.objectContaining({ latest_pass: null }) })
+        spend7dUsd: 0.0004, waitingForTriage: 0, neverEvaluated: 0, funnel: expect.objectContaining({ latest_pass: null }) })
 })
 
-test('the status strip counts postings that left the window unevaluated (PRINCIPLES 5)', async () => {
+test('the status strip counts the postings waiting for triage and the old never-evaluated rows (#317)', async () => {
     const now = new Date().toISOString()
-    const aged = (external_id: string, verdict_at: string) => prisma.job_postings.create({ data: makeJobPosting({
-        external_id, created_at: '2026-01-01T00:00:00.000Z', verdict: 'not_evaluated', verdict_at }) })
-    await aged('recent', now)
-    await aged('older', '2026-01-09T00:00:00.000Z')
-    await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'kept', verdict: 'keep', verdict_at: now }) })
-    expect(await getActivityStatus()).toMatchObject({ agedOut7d: 1, agedOutTotal: 2 })
+    const posting = (external_id: string, over: object = {}) => prisma.job_postings.create({ data: makeJobPosting({
+        external_id, created_at: now, pipeline_status: 'new', ...over }) })
+    const passed = async (external_id: string, over: object = {}) => {
+        const p = await posting(external_id, over)
+        await prisma.job_screenings.create({ data: { job_posting_id: p.id, state: 'complete', result_json: '{"screen":{}}',
+            backend: 'codex', evaluator_version: 'screen-v1', last_attempted_at: now, created_at: now } })
+    }
+    await passed('waits')                                     // passed, triage has not judged it
+    await passed('closed', { source_state: 'closed' })       // closed at the source: not waiting
+    await passed('kept', { verdict: 'keep', verdict_at: now })
+    await posting('unchecked')                                // the requirements stage has not run yet
+    await posting('old', { verdict: 'not_evaluated', verdict_at: '2026-01-09T00:00:00.000Z' })
+    expect(await getActivityStatus()).toMatchObject({ waitingForTriage: 1, neverEvaluated: 1 })
 })
 
 test('the status strip reads the latest pass record, not the newest posting', async () => {

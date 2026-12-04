@@ -4,12 +4,12 @@ The Python pipeline service of the ATS project — one of two services in this
 repo (the other is the [`../web`](../web) app). On a schedule it **fetches**
 postings from company ATS boards and **checks** each against your hard requirements
 (degree, work authorization, clearance, location, internships; local Ollama, a CLI or an API),
-optionally followed by triage, the keep/skip stage (`--triage`). Your AI assistant reads the
+then triage, the keep/skip stage against your preferences. Your AI assistant reads the
 results over MCP; you apply by hand and record it there or with the web's "Mark Applied".
 
 ```
-fetch ──► requirements
-(boards)  (hard requirements; results in job_screenings)
+fetch ──► requirements ──► triage
+(boards)  (hard requirements; job_screenings)  (keep/skip; job_jev_assessments)
 ```
 
 Postings live in the `job_postings` table of the SQLite db shared with the

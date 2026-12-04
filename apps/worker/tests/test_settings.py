@@ -98,7 +98,7 @@ def test_invalid_values_name_the_setting(row, flags, setting):
 
 
 @pytest.mark.parametrize("row,flags,setting", [
-    ({"provider_backend": "none"}, Flags(), "triage_provider"),
+    ({"provider_backend": "codex", "triage_backend": "none"}, Flags(), "triage_provider"),
     ({"provider_backend": "codex", "triage_spend_cap_usd": 0.1}, Flags(), "triage_spend_cap_usd"),
     (None, Flags(backend="codex", triage_backend="extract",
                  triage_spend_cap_usd=Decimal("1")), "triage_spend_cap_usd"),
@@ -111,6 +111,12 @@ def test_invalid_triage_combinations(row, flags, setting):
     with pytest.raises(SettingsInvalid) as exc:
         _resolve(row, flags, triage=True)
     assert exc.value.setting == setting
+
+
+def test_a_default_provider_of_none_leaves_triage_without_a_provider():
+    # Tests and development run on `none`: triage is skipped and its postings wait
+    # (DEC-2 (a)), instead of the whole pass failing before it fetches.
+    assert _resolve({"provider_backend": "none"}, triage=True).triage is None
 
 
 def test_triage_settings_are_not_checked_when_triage_does_not_run():

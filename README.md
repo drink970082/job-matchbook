@@ -75,7 +75,7 @@ python -m ats_worker.run --provider-backend codex \
 
 Run `codex login` on the host first. Leaving out `--requirements-call-cap` means no call cap,
 not unlimited subscription entitlement. Read [SETUP](docs/SETUP.md)
-before enabling a metered provider or the triage stage (`--triage`).
+before enabling a metered provider; the triage stage runs on every confirmed pass.
 
 **Connect your assistant:** [SETUP Path D](docs/SETUP.md#path-d--ai-assistant-access-mcp)
 connects Claude Code, Codex, Claude Desktop or ChatGPT to the web app's MCP endpoint.

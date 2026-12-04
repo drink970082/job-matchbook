@@ -39,7 +39,6 @@ const FAILURE_HINT: Record<string, string> = {
     abandoned: 'it died before finishing and the next pass marked it',
     profile_invalid: 'the stored candidate profile could not be read; the worker log names the field',
     settings_invalid: 'no provider is set, or a runtime setting is invalid; the worker log names the setting',
-    needs_migration: 'the database predates evaluate-once; the worker log gives the upgrade steps',
 }
 
 // The worker writes both JSON columns (`config_json`, `counts_json`); a value it could not have written reads as empty.
@@ -122,7 +121,6 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
         lines.push({ stage: 'expire', warn: false,
             text: `Closures: ${n(c.expire.closed)} closed of ${n(c.expire.checked)} re-checked, ${n(c.expire.inconclusive)} inconclusive` })
     }
-    if (c.verdict) lines.push({ stage: 'verdict', warn: false, text: `Aged out unevaluated: ${n(c.verdict.aged_out)}` })
 
     const s = c.screen
     lines.push(s?.skipped
@@ -133,16 +131,20 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
             text: `Requirements: ${n(s.attempted)} checked, ${errors(s)}, ${n(s.uncalled)} deferred by the call cap` }
         : { stage: 'requirements', warn: false, text: `Requirements: ${pass.fetchOnly ? 'not run (fetch only)' : absent}` })
 
+    // Triage runs on every confirmed pass; a posting it could not judge waits in progress,
+    // so the line names how many wait and why.
     const t = c.triage
+    const waiting = typeof t?.waiting === 'number' ? `; ${t.waiting} waiting` : ''
     if (t?.skipped) {
-        lines.push({ stage: 'triage', warn: true, text: `Triage: skipped (${t.skipped})` })
+        lines.push({ stage: 'triage', warn: true, text: `Triage: skipped (${t.skipped})${waiting}` })
     } else if (t) {
         lines.push({ stage: 'triage', warn: n(t.errors) > 0 || !!t.stopped,
             text: `Triage: ${n(t.attempted)} assessed (${n(t.keep)} keep, ${n(t.skip)} skip), ${errors(t)}, `
-                + `${n(t.deferred)} deferred, USD ${t.spent_usd ?? 0}${t.stopped ? `, stopped: ${t.stopped}` : ''}` })
+                + `${n(t.given_up)} given up (kept), ${n(t.deferred)} deferred, USD ${t.spent_usd ?? 0}`
+                + `${t.stopped ? `, stopped: ${t.stopped}` : ''}${waiting}` })
     } else {
         lines.push({ stage: 'triage', warn: false,
-            text: `Triage: ${!pass.triageEnabled ? 'off' : pass.fetchOnly ? 'not run (fetch only)' : absent}` })
+            text: `Triage: ${pass.fetchOnly ? 'not run (fetch only)' : absent}` })
     }
     return { problem, state, ranWith: ran.join('; '), lines }
 }

@@ -39,8 +39,8 @@ model job_postings {
   location        String?
   job_url         String
   description     String // full JD text (fed to the LLM)
-  pipeline_status String        @default("new") // new|applied are written (applied by Mark Applied or a link; new again when the application is deleted). scored|notified|failed|removed|expired|discarded are legacy values nothing writes; a row still 'discarded' makes the worker refuse a pass (#225). Closure is source_state, not this column
-  verdict         String        @default("pending") // pending|keep|skip|discarded|not_evaluated: the stored evaluation verdict (#225), written once by the worker: discarded by the requirements stage (at fetch or in the requirements stage), keep or skip by the stage that finishes the posting, not_evaluated when it leaves the evaluation window unfinished; never changes after. The operator's override is job_triage_overrides
+  pipeline_status String        @default("new") // new|applied are written (applied by Mark Applied or a link; new again when the application is deleted). scored|notified|failed|removed|expired|discarded are legacy values nothing writes. Closure is source_state, not this column
+  verdict         String        @default("pending") // pending|keep|skip|discarded, and not_evaluated on rows stored before triage ran on every pass (never written now, never queued): the stored evaluation verdict (#225), written once by the worker: discarded by the requirements stage (at fetch or in the requirements stage), keep or skip by triage, keep when triage failed for good on it (job_jev_assessments.state given_up); pending until then; never changes after. The operator's override is job_triage_overrides
   verdict_at      String? // when the verdict left pending
   application_id  Int? // back-link once marked applied
   application     applications? @relation(fields: [application_id], references: [id], onDelete: SetNull)
@@ -92,17 +92,18 @@ model job_screenings {
   @@index([state, last_attempted_at])
 }
 
-// triage keep/skip stage (worker `run_triage`). One assessment per posting, made once inside
-// the evaluation window; a completed one sets job_postings.verdict. It never changes
-// pipeline_status.
+// triage keep/skip stage (worker `run_triage`). One assessment per posting; a completed one
+// sets job_postings.verdict, and so does `given_up` (kept: triage failed for good). It never
+// changes pipeline_status.
 model job_jev_assessments {
   id                      Int          @id @default(autoincrement())
   job_posting_id          Int          @unique
-  state                   String       // complete | provider_error
-  verdict                 String?      // keep | skip; null on provider error
-  reasons_json            String?      // JSON array of closed reason codes
+  state                   String       // complete | provider_error (retried on a later pass) | given_up (failed for good; the posting is kept)
+  verdict                 String?      // keep | skip; null on provider_error and given_up
+  reasons_json            String?      // JSON array of closed reason codes; ["triage_given_up"] on given_up
   result_json             String?      // native answers of both questions
-  error_category          String?
+  error_category          String?      // the latest failure; on given_up, why triage did not run
+  failed_attempts         Int          @default(0) // failed attempts of the posting's own request (never a provider outage); the third, or a request_too_large, is given_up
   model                   String?
   source_content_revision Int?
   profile_version         Int?         // candidate_profile.version this verdict ran under (display only); null on legacy rows
@@ -246,7 +247,7 @@ model candidate_profile {
 
 // One row per worker pass (#247), written only by the worker. Inserted `running` at
 // pass start, before anything that can raise; finalized `ok` at the end. A pass that
-// raises is marked `failed` with error_category `profile_invalid`, `needs_migration` or
+// raises is marked `failed` with error_category `profile_invalid`, `settings_invalid` or
 // `crashed`. A killed pass stays `running` until the next pass (which holds the pass
 // lock, so no other pass is live) marks it `failed`/`abandoned`. Every row is kept.
 model worker_runs {
@@ -254,9 +255,9 @@ model worker_runs {
   started_at     String
   finished_at    String? // null while running, and on an abandoned pass (death time unknown)
   status         String  // running | ok | failed
-  error_category String? // closed: abandoned | crashed | profile_invalid | needs_migration
+  error_category String? // closed: abandoned | crashed | profile_invalid | settings_invalid
   fetch_only     Boolean @default(false)
-  jev_enabled    Boolean @default(false)
+  jev_enabled    Boolean @default(false) // true on every pass that is not fetch-only: triage runs on every confirmed pass
   config_json    String  // JSON: effective runtime config; never secrets
   counts_json    String  // JSON: per-stage tallies: fetch, feed, expire, screen (the requirements stage), triage
 

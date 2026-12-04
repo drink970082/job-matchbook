@@ -6,7 +6,7 @@ contracts:
 - the **requirements stage** cuts a posting that fails a requirement (section 3). In code:
   `requirements/`, `pipeline.run_requirements`, the table `job_screenings`.
 - the **triage stage** keeps or cuts a posting against the preferences (section 4). In
-  code: `triage.py`, `pipeline.run_triage`, the table `job_jev_assessments`, `--triage`;
+  code: `triage.py`, `pipeline.run_triage`, the table `job_jev_assessments`;
   `jev_contract.py` is the wire contract of JEV, its one provider.
 
 The table names and the stored values keep their old words until A17's data migration
@@ -93,29 +93,39 @@ answers to keep or skip (section 4.3).
 
 ## 2. How a pass runs the stages
 
-`run.run_once` runs, in order: the evaluate-once guard, the candidate profile, fetch,
-feed, expire, age-out, the confirmation gate, the requirements stage, the quota capture,
-then the triage stage. The stage rules:
+`run.run_once` runs, in order: the candidate profile, fetch, feed, expire, the
+confirmation gate, the requirements stage, the quota capture, then the triage stage. Both
+stages run on every confirmed pass. The stage rules:
 
-- **One shared window.** Both stages take only postings that are `new`, verdict
-  `pending`, not closed at the source (`source_state<>'closed'`), and dated (`posted_at`,
-  else `created_at`) on or after now minus `pipeline.EVALUATION_WINDOW_DAYS` (7). Each
-  pass first ages every pending posting outside the window to the final `not_evaluated`
-  (`db.age_out`), counted in the pass record.
+- **Every pending posting, whatever its age.** Both stages take postings that are `new`,
+  verdict `pending` and not closed at the source (`source_state<>'closed'`). The scope's
+  `max_age_days`, applied at fetch, is the one age setting; nothing is finalized by the
+  calendar.
 - **Evaluated once.** The stage that finishes a posting writes `job_postings.verdict` in
   the same transaction as its result: a requirements cut is `discarded`; a completed
-  triage keep or skip is the verdict; a posting that passes the requirements stage on a
-  pass where triage is not configured is `keep`. A verdict once set never changes.
+  triage keep or skip is the verdict; a posting triage fails for good on is `keep`, its
+  triage row `given_up` with the reason. Passing the requirements stage is no verdict: the
+  posting stays `pending` for triage. A verdict once set never changes.
   Nothing re-queues: a profile edit, a content change, a model or pack change applies
   only to postings evaluated afterwards. `evaluator_version`, backend, model and
   `profile_version` are recorded on each result and never compared.
-- **Triage configured** means the pass runs `--triage` and the profile has something to
-  judge (a target role or a custom triage context; `profile.triage_texts()` is not
-  `None`). Invalid stored custom packs still count as configured. A posting that passed
-  the requirements stage under configured triage stays `pending` until triage completes
-  it; if triage does not run on it (no `OPENROUTER_API_KEY`, the model metadata
-  unreachable, invalid packs, caps), it ages out to `not_evaluated` and nothing settles
-  it `keep` afterwards.
+- **When triage cannot run, the posting waits** (DEC-2 (b)). No triage provider (the
+  default provider `none`), nothing in the profile to judge against (no target role and
+  no custom triage context), invalid stored custom packs, a profile too large for any
+  request (`context_too_large`, sized with an empty posting before the first call), no
+  OpenRouter key, the model metadata unreachable, `provider_unavailable` (a 429, 5xx, 401,
+  402 or 403, a connect timeout, any `extract` exception), the breaker (five consecutive
+  failures, whatever succeeded earlier), the triage limit or spend cap, `unknown_charge`:
+  the posting stays `pending`, no attempt is counted, and the pass record's triage tally
+  names the reason and `waiting`, the postings still in progress for triage.
+- **When triage fails for good, the posting is kept** (DEC-2 (c)). `request_too_large`
+  is deterministic (the request is built locally, and the same posting is always too
+  large): kept at once. `provider_error` (an HTTP 400, 413 or 422: the request itself)
+  and `invalid_response` are retried on later passes, and count one attempt
+  (`failed_attempts`) only when a later verdict in the same pass ends its run of
+  failures; a run at the tail of the queue, on a pass with no verdict, or one that
+  tripped the breaker may be the provider's failure, so it counts nothing. The third counted attempt keeps the posting. Either way the triage row is
+  `given_up` with `error_category` and the reason code `triage_given_up`.
 - **The confirmation gate.** Until the candidate profile is confirmed (`confirmed_at`), a
   pass builds and calls no model stage. The pass record holds a dry run of the
   deterministic gates over the pending postings (`pipeline.preview_gate`); nothing is
@@ -129,8 +139,6 @@ then the triage stage. The stage rules:
   is still `new` and `pending`; a provider call interrupted before commit can repeat on a
   later pass (at-least-once). Each result's timestamp is sampled from the injected clock
   after its provider call, when the worker is ready to save it, not at the exact commit.
-- **A legacy database.** While `db.needs_evaluate_once_migration` holds (a database from
-  before evaluate-once, #225), every pass fails as `needs_migration`.
 
 ---
 
@@ -486,7 +494,7 @@ operator's call, not a code decision.
 
 ## 4. The triage stage
 
-`pipeline.run_triage`, opt-in with `--triage`. JEV is its one provider; the stored triage
+`pipeline.run_triage`, on every confirmed pass. JEV is its one provider; the stored triage
 provider or `--triage-backend` chooses how JEV is reached: `extract` (when unset) or
 `openrouter-native`.
 

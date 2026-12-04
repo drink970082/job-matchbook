@@ -37,8 +37,7 @@ flowchart LR
 - Next.js/Prisma web app and Python worker share SQLite with WAL; both run as compose
   services, or the worker natively. Prisma owns DDL (the compose `schema` service pushes it).
 - A worker pass collects (boards, feed, closure checks), then runs the requirements stage
-  and, when `--triage` is passed, the triage stage. The flag is a gap against the direction
-  (ROADMAP phase 3).
+  and the triage stage.
 - `job_screenings` and `job_jev_assessments` are separate from `pipeline_status`. A
   `new` posting can carry a completed disqualification or a triage verdict. Missing facts and
   provider errors are not evidence of eligibility.
@@ -61,12 +60,12 @@ assessments. A cut posting is never deleted: it stays stored with its reason, is
 listable, and can be rescued. Fetch-time candidate/title filters run before any model
 sees a posting, so changing the requirements stage does not restore jobs excluded during intake.
 
-**The stages are the product's judgment.** The target: neither is optional, and both
-run on every stored posting. Today they evaluate only postings dated within the last 7
-days (one shared evaluation window, on the posting date or else the stored date): a
-posting that leaves it unfinished ends `not_evaluated`, a posting closed at its source
-is not evaluated, and the triage stage runs only under `--triage`. ROADMAP phase 3 removes
-these gaps. A stage's stored output is
+**The stages are the product's judgment.** Neither is optional: both run on every
+confirmed pass and evaluate every stored posting, whatever its age (`max_age_days` at
+fetch is the one age setting). A posting stays in progress until triage judges it; triage
+that cannot run on a pass leaves it waiting, counted, and one triage fails for good on is
+kept with that reason (SPEC section 9 "Triage outcomes"). A posting closed at its source
+is not evaluated while it stays closed. A stage's stored output is
 a verdict and its reasons, never a score or an order. Changing a model, effort or pack
 needs a scoped evaluation ([EVALUATION](EVALUATION.md)). Subscription or metered
 inference consumes allowance; no zero-cost guarantee is made.

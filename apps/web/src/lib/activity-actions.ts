@@ -14,7 +14,7 @@ const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
 // posting and triage counts from their own columns. `lib/pass-record.ts` turns the pass
 // into the strip's lines.
 export async function getActivityStatus() {
-    const [run, new24h, new7d, assessed24h, failures24h, spend, agedOut7d, agedOutTotal] = await Promise.all([
+    const [run, new24h, new7d, assessed24h, failures24h, spend, waitingForTriage, neverEvaluated] = await Promise.all([
         prisma.worker_runs.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }] }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(DAY) } } }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(7 * DAY) } } }),
@@ -22,8 +22,11 @@ export async function getActivityStatus() {
         prisma.job_jev_assessments.count({ where: { state: 'provider_error', last_attempted_at: { gte: iso(DAY) } } }),
         prisma.job_jev_assessments.findMany({ where: { last_attempted_at: { gte: iso(7 * DAY) }, cost_usd: { not: null } },
             select: { cost_usd: true } }),
-        // Postings that left the evaluation window before every stage finished (#225).
-        prisma.job_postings.count({ where: { verdict: 'not_evaluated', verdict_at: { gte: iso(7 * DAY) } } }),
+        // Passed the requirements stage, still in progress: triage has not judged them yet
+        // (#317). The pass record's triage line says why.
+        prisma.job_postings.count({ where: { pipeline_status: 'new', verdict: 'pending', source_state: { not: 'closed' },
+            job_screening: { is: { state: 'complete' } } } }),
+        // Stored before triage ran on every pass and never evaluated: never listed, never queued.
         prisma.job_postings.count({ where: { verdict: 'not_evaluated' } }),
     ])
     const spend7d = spend.reduce((n, r) => n + (Number(r.cost_usd) || 0), 0)
@@ -46,7 +49,7 @@ export async function getActivityStatus() {
     }
     return {
         lastPass, lastFailure, new24h, new7d, assessed24h, failures24h,
-        spend7dUsd: Math.round(spend7d * 10_000) / 10_000, agedOut7d, agedOutTotal, funnel,
+        spend7dUsd: Math.round(spend7d * 10_000) / 10_000, waitingForTriage, neverEvaluated, funnel,
     }
 }
 

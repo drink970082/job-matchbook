@@ -16,7 +16,7 @@ commands, and [ARCHITECTURE](ARCHITECTURE.md) distinguishes implemented paths fr
 | Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
 | A selected provider backend | Optional requirements stage; no model needed for fetch-only |
-| Target roles in the candidate profile + OpenRouter key or a provider backend | Optional triage (keep/skip) |
+| Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep/skip); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
 | `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP and the loopback write API `/api/v1` (both off without a key) |
 
@@ -58,7 +58,7 @@ checklist. `docker compose logs -f worker` shows each pass.
   (nothing re-evaluates them).
 - **Browser sources** need the Playwright image: set `WORKER_TARGET=worker-browser` in
   `.env`, then `docker compose up -d --build worker`.
-- **A hand-run pass**: `docker compose run --rm worker --triage --once` (the daemon keeps
+- **A hand-run pass**: `docker compose run --rm worker --once` (the daemon keeps
   its schedule; the pass lock beside the database refuses a second pass at once).
 - **Stopping**: the worker stops on SIGINT (`stop_signal`). Idle, it exits at once; a
   pass the daemon is running can be killed at the end of the stop timeout and the next pass
@@ -124,9 +124,10 @@ is not synonymous with passed. Numeric limits count provider calls; deterministi
 need none. Without `--requirements-call-cap` (or a cap stored in the web) there is no cap; the
 breaker still applies, and subscription limits are the provider's.
 
-## Path C2 — optional triage (keep/skip)
+## Path C2 — triage (keep/skip)
 
-Triage reads the candidate profile: fill in your education, experience and at least one
+Triage runs on every confirmed pass, after the requirements stage. It reads the candidate
+profile: fill in your education, experience and at least one
 target role (plus open to / not interested) in Settings or with MCP
 `set_candidate_profile`. It uses the committed default question packs
 (`apps/worker/ats_worker/triage_packs/`); nothing else to set up.
@@ -138,26 +139,30 @@ Then pick the keep/skip backend (`--triage-backend` on the command line):
   operator's private packs; the default packs are unmeasured on either backend.
 - `extract` (the default when unset) — the provider backend answers the same
   packs (no OpenRouter key; it receives your profile). Unvalidated; `--triage-limit` is the
-  only cap (unset = no cap).
+  only cap (unset = no cap). On a metered `api` provider that is two uncapped calls per
+  posting per pass: set `--triage-limit`.
 
 ```bash
-python -m ats_worker.run ... --triage --triage-backend openrouter-native \
-  --triage-limit 300 --triage-spend-cap-usd 0.10 --once                                # native
-python -m ats_worker.run ... --triage --triage-backend extract --triage-limit 40 --once  # extract
+python -m ats_worker.run ... --triage-backend openrouter-native \
+  --triage-limit 300 --triage-spend-cap-usd 0.10 --once                       # native
+python -m ats_worker.run ... --triage-backend extract --triage-limit 40 --once  # extract
 ```
 
 Verdicts live in `job_jev_assessments`; the web lists only `keep`, and MCP `get_job`
-reads one posting's verdict (listing over MCP comes with #258). Native without the key
-logs a line and skips the stage.
+reads one posting's verdict (listing over MCP comes with #258). When triage cannot run
+(native without the key, no target role, a profile too large for any request, a
+provider outage, a cap), the stage logs why and its postings wait in progress, counted in
+the pass record. A posting triage gives up on (its request over the size limit, or three
+failed attempts on its request) is kept with the reason `triage_given_up`.
 
 State your years of experience in `yoe-context.txt`: the example experience question
 skips a posting whose required minimum is above them.
 
-**What works with what you have** (requirements = hard requirements; keep/skip = `--triage`):
+**What works with what you have** (requirements = hard requirements; keep/skip = triage):
 
 | You have | Requirements (`--provider-backend`) | Keep/skip |
 |---|---|---|
-| nothing | `none` (deterministic gates only, low recall on sponsorship) | off |
+| nothing | `none` (deterministic gates only, low recall on sponsorship) | none: postings wait in progress |
 | a GPU, or any Ollama host | `ollama` (free) | `extract` |
 | ChatGPT subscription | `codex` (`codex login`) | `extract` |
 | Claude subscription | `claude-code` (`claude` logged in) | `extract` |

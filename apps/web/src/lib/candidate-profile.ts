@@ -228,5 +228,5 @@ export function setupSteps(row: Row | null, { sources, hasPosting, provider }: {
         first_fetch: hasPosting,
         confirmed: !!p?.confirmed_at,
     }
-    return { ...steps, complete: steps.provider && steps.requirements && steps.sources && steps.first_fetch && steps.confirmed }
+    return { ...steps, complete: steps.provider && steps.requirements && steps.triage && steps.sources && steps.first_fetch && steps.confirmed }
 }

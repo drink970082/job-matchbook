@@ -18,7 +18,7 @@ The target is the next release: a stranger can install it and get the direction'
 promise ([ROADMAP](ROADMAP.md#the-next-release)).
 
 1. [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256): the web app is the only MCP server (#257). Left: `list_jobs` in #258's shape, which follows phase 3's state model.
-2. One state model ([#304](https://github.com/drink970082/job-matchbook/issues/304); A16-A20): triage on every pass with one age setting, one posting state derived in one place, then #258 and the web's list of every state.
+2. One state model ([#304](https://github.com/drink970082/job-matchbook/issues/304); A17-A20): one posting state derived in one place, then #258 and the web's list of every state.
 3. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239; A23.
 4. Release: the Daily Brief as an example workflow (#94, re-scoped; A25), README and setup documents describe v2 as built (A26), tag.
 
@@ -59,7 +59,7 @@ artifacts. Subscription-backed Luna assistance is
 acceptable; its allowance is finite, and old strong-fit token/cache measurements are not
 current Luna/medium budget forecasts. The roadmap does not require draining every row.
 
-A worker pass is fetch -> requirements, plus triage, the keep/skip stage under `--triage`. Current operational mode is in
+A worker pass is fetch -> requirements -> triage, the keep/skip stage. Current operational mode is in
 [SPEC §6](SPEC.md#6-architecture). Use fresh telemetry before making workload decisions.
 
 ## Other work

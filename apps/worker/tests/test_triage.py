@@ -168,7 +168,11 @@ def test_client_parses_cost_and_resolves_model():
 
 
 @pytest.mark.parametrize("session,category", [
-    (_Session(_Resp(status=429)), "provider_error"),
+    # A status that points at the request is the posting's attempt; any other
+    # (rate limit, outage, key, credits) is the provider's: never an attempt.
+    *[(_Session(_Resp(status=code)), "provider_error") for code in (400, 413, 422)],
+    *[(_Session(_Resp(status=code)), "provider_unavailable")
+      for code in (401, 402, 403, 404, 429, 500, 502, 503)],
     (_Session(_Resp(value={"usage": {}})), "unknown_charge"),
     (_Session(_Resp(value={"usage": {"cost": 0.1, "is_byok": True}})), "unknown_charge"),
     (_Session(_Resp(error=ValueError("not json"))), "unknown_charge"),
@@ -176,7 +180,7 @@ def test_client_parses_cost_and_resolves_model():
     (_Session(_Resp(value={"usage": {"cost": "NaN"}})), "unknown_charge"),
     (_Session(raises=TimeoutError("slow")), "unknown_charge"),  # sent: may be charged
     (_Session(raises=type("ReadTimeout", (OSError,), {})()), "unknown_charge"),
-    (_Session(raises=type("ConnectTimeout", (OSError,), {})()), "provider_error"),
+    (_Session(raises=type("ConnectTimeout", (OSError,), {})()), "provider_unavailable"),
     # requests wraps a mid-body read timeout / dropped connection as ConnectionError.
     (_Session(raises=type("ConnectionError", (OSError,), {})()), "unknown_charge"),
     (_Session(raises=OSError("reset")), "unknown_charge"),
@@ -265,8 +269,10 @@ def test_run_triage_errors_are_stored_and_retried_after_fresh_work(tmp_path):
     row = _rows(conn)["a"]
     assert row["state"] == "provider_error" and row["verdict"] is None
     assert row["error_category"] == "provider_error"
-    order = [r["external_id"] for r in db.get_triage_candidates(conn, "")]
+    order = [r["external_id"] for r in db.get_triage_candidates(conn)]
     assert order == ["a"]
+    # "a" failed last: no later verdict proves it was its own failure, so nothing counts.
+    assert row["failed_attempts"] == 0 and tally["waiting"] == 1
     assert _run(conn, _assess_with())["keep"] == 1
 
 
@@ -305,6 +311,8 @@ def test_save_triage_validates_state_and_skips_non_new_rows(tmp_path):
         db.save_triage(conn, pid, state="complete", verdict="maybe", **kw)
     with pytest.raises(ValueError):
         db.save_triage(conn, pid, state="provider_error", verdict="keep", **kw)
+    with pytest.raises(ValueError):  # given_up needs its reason
+        db.save_triage(conn, pid, state="given_up", verdict=None, **kw)
     conn.execute("UPDATE job_postings SET verdict='not_evaluated'")
     conn.commit()
     assert db.save_triage(conn, pid, state="complete", verdict="keep", **kw) is False
@@ -358,7 +366,6 @@ def test_run_triage_metadata_failure_skips_the_stage(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("extra,message", [
-    (["--fetch-only"], "--triage runs after the requirements stage"),
     (["--triage-limit", "0"], "--triage-limit"),
     (["--triage-spend-cap-usd", "abc"], "--triage-spend-cap-usd"),
     (["--triage-spend-cap-usd", "0"], "--triage-spend-cap-usd"),
@@ -366,18 +373,18 @@ def test_run_triage_metadata_failure_skips_the_stage(monkeypatch, capsys):
 ])
 def test_cli_validates_triage_flags(tmp_path, capsys, extra, message):
     with pytest.raises(SystemExit):
-        run.main(["--once", "--triage", *extra])
+        run.main(["--once", *extra])
     assert message in capsys.readouterr().err
 
 
-def test_cli_triage_needs_no_input_files(tmp_path, monkeypatch):
-    # Triage reads the candidate profile and the committed default packs; a profile
-    # without a target role skips the stage at run time, loudly (below).
-    seen = []
-    monkeypatch.setattr(run, "run_once", lambda **kw: seen.append(kw["triage_enabled"]))
-    run.main(["--once", "--triage", "--db", str(tmp_path / "p.db"),
-              "--env", str(tmp_path / "none.env")])
-    assert seen == [True]
+@pytest.mark.parametrize("flag", ["--triage", "--jev"])
+def test_the_removed_triage_flag_refuses_the_start_and_says_to_drop_it(capsys, flag):
+    # Triage runs on every confirmed pass (#317): a unit that still types the flag
+    # fails at startup with the fix, instead of starting on a misread command line.
+    with pytest.raises(SystemExit):
+        run.main(["--once", flag])
+    err = capsys.readouterr().err
+    assert f"{flag} was removed" in err and "drop the flag" in err
 
 
 def test_run_triage_records_no_policy_setting(tmp_path):
@@ -386,38 +393,29 @@ def test_run_triage_records_no_policy_setting(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM app_settings").fetchone()[0] == 0
 
 
-def test_oversized_requests_are_never_retried(tmp_path):
+def test_an_oversized_request_is_kept_at_once_with_the_reason(tmp_path):
     conn = _passed_requirements_db(tmp_path, ["a"])
 
     def too_big(posting):
         raise triage.TriageError("request_too_large")
-    assert _run(conn, too_big)["errors"] == 1
-    assert db.get_triage_candidates(conn, "") == []
+    tally = _run(conn, too_big)
+    assert (tally["errors"], tally["given_up"], tally["waiting"]) == (1, 1, 0)
+    row = _rows(conn)["a"]
+    assert (row["state"], row["error_category"], row["reasons_json"]) == (
+        "given_up", "request_too_large", '["triage_given_up"]')
+    assert _verdicts(conn) == {"a": "keep"} and db.get_triage_candidates(conn) == []
 
 
-def test_run_triage_assesses_only_the_last_seven_days(tmp_path):
-    # NOW is 2026-06-04: 05-28 is exactly 7 days back (kept), 05-27 is 8 (left unassessed),
-    # and a full ISO posted_at compares on its date part.
-    conn = _passed_requirements_db(tmp_path, ["fresh", "edge", "old", "iso"])
-    for ext, posted in (("edge", "2026-05-28"), ("old", "2026-05-27"), ("iso", "2026-05-29T23:00:00Z")):
-        conn.execute("UPDATE job_postings SET posted_at=? WHERE external_id=?", (posted, ext))
-    conn.commit()
-    tally = _run(conn, _assess_with())
-    assert tally["keep"] == 3
-    assert set(_rows(conn)) == {"fresh", "edge", "iso"}
-
-
-def test_run_triage_does_not_retry_an_error_that_aged_out_and_falls_back_to_created_at(tmp_path):
-    conn = _passed_requirements_db(tmp_path, ["aged", "dateless"])
-    _run(conn, lambda posting: (_ for _ in ()).throw(triage.TriageError("provider_error")))
-    assert {r["state"] for r in _rows(conn).values()} == {"provider_error"}
-    # "aged" now dates 8 days back; "dateless" has no posted_at, so created_at (NOW) counts.
-    conn.execute("UPDATE job_postings SET posted_at='2026-05-27' WHERE external_id='aged'")
-    conn.execute("UPDATE job_postings SET posted_at=NULL WHERE external_id='dateless'")
-    conn.commit()
-    tally = _run(conn, _assess_with())
-    assert tally["attempted"] == 1 and _rows(conn)["dateless"]["verdict"] == "keep"
-    assert _rows(conn)["aged"]["state"] == "provider_error"
+def test_a_stored_oversized_error_is_retried_and_kept(tmp_path):
+    """A row stored `provider_error / request_too_large` before #317 is in progress: the
+    next pass re-checks it locally (no call) and keeps it with the reason."""
+    conn = _passed_requirements_db(tmp_path, ["a"])
+    pid = conn.execute("SELECT id FROM job_postings").fetchone()[0]
+    db.save_triage(conn, pid, state="provider_error", verdict=None, reasons=None, result=None,
+                   error_category="request_too_large", model=MODEL, cost_usd="0", now=NOW)
+    assert [r["external_id"] for r in db.get_triage_candidates(conn)] == ["a"]
+    _run(conn, lambda posting: (_ for _ in ()).throw(triage.TriageError("request_too_large")))
+    assert _rows(conn)["a"]["state"] == "given_up" and _verdicts(conn) == {"a": "keep"}
 
 
 # --- triage reads the candidate profile (#224) -------------------------------------
@@ -514,7 +512,7 @@ def test_assess_extract_maps_provider_failure_and_oversize():
         raise RuntimeError("secret job text")
     with pytest.raises(triage.TriageError) as exc:
         triage.assess_extract(make_posting("a"), inputs=_inputs(), extract=boom)
-    assert exc.value.category == "provider_error" and "secret" not in str(exc.value)
+    assert exc.value.category == "provider_unavailable" and "secret" not in str(exc.value)
     big = dict(make_posting("a"), description="x" * triage.MAX_REQUEST_BYTES)
     with pytest.raises(triage.TriageError) as exc:
         triage.assess_extract(big, inputs=_inputs(), extract=fake_extract())
@@ -539,7 +537,7 @@ def test_run_triage_extract_records_the_backend_as_the_model(monkeypatch, tmp_pa
 ])
 def test_cli_validates_triage_backend(tmp_path, capsys, extra, message):
     with pytest.raises(SystemExit):
-        run.main(["--once", "--triage", *extra])
+        run.main(["--once", *extra])
     assert message in capsys.readouterr().err
 
 
@@ -566,9 +564,9 @@ def test_run_once_dispatches_on_triage_backend(backend, stage, monkeypatch, tmp_
     monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "capture_usage", lambda *_a: None)
     for name in ("_run_triage_extract", "_run_triage"):
-        monkeypatch.setattr(run, name, lambda *_a, _n=name, **k: seen.update({_n: k}))
+        monkeypatch.setattr(run, name, lambda *_a, _n=name, **k: seen.update({_n: k}) or {})
     run.run_once(db_path=str(dbfile), env={},
-                 provider_backend="codex", triage_enabled=True, triage_backend=backend)
+                 provider_backend="codex", triage_backend=backend)
     assert list(seen) == [stage]
     if backend == "extract":
         assert seen[stage]["extract"] is extract
@@ -590,7 +588,7 @@ def test_run_once_refuses_a_bad_triage_backend(kw, tmp_path):
     dbfile = bootstrap_db(tmp_path / "x.db")
     with pytest.raises(SettingsInvalid):
         run.run_once(db_path=dbfile,
-                     env={}, triage_enabled=True, **kw)
+                     env={}, **kw)
     conn = db.connect(dbfile)
     row = conn.execute("SELECT status, error_category FROM worker_runs").fetchone()
     conn.close()
@@ -602,7 +600,7 @@ def test_cli_triage_limit_has_no_default_cap(backend, limit, monkeypatch, tmp_pa
     seen = {}
     monkeypatch.setattr(run, "run_once", lambda *_a, **k: seen.update(k))
     run.main(["--once", "--db", str(tmp_path / "x.db"),
-              "--triage", "--triage-backend", backend])
+              "--triage-backend", backend])
     assert seen["triage_limit"] is limit and seen["triage_backend"] == backend
     assert seen["triage_spend_cap_usd"] is None
 
@@ -641,3 +639,25 @@ def test_invalid_custom_packs_skip_triage_with_a_repair_hint(tmp_path, capsys):
         {"preference_pack": json.dumps(C_PACK), "yoe_pack": json.dumps(no_skip)}))
     assert run._triage_inputs(profile.load(conn)) is None
     assert "custom_packs=null" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("extract", [False, True])
+def test_a_profile_too_large_for_any_request_skips_triage_and_counts_nothing(
+        tmp_path, monkeypatch, capsys, extract):
+    """S1: the context alone over the limit is the configuration's fault, not the
+    postings': the stage is skipped before any call and no attempt is counted."""
+    conn = _passed_requirements_db(tmp_path, ["a"])
+    big = triage.TriageInputs(profile_text="x" * triage.MAX_REQUEST_BYTES, c_pack=C_PACK,
+                              yoe_pack=YOE_PACK, yoe_context="ctx")
+    monkeypatch.setattr(run, "_triage_inputs", lambda prof: big)
+
+    def no_call(*_a, **_k):
+        raise AssertionError("no provider call")
+    if extract:
+        tally = run._run_triage_extract(conn, None, extract=no_call, limit=5, model="m", now=NOW)
+    else:
+        monkeypatch.setattr(triage, "OpenRouterClient", no_call)
+        tally = run._run_triage(conn, None, key="k", limit=5, max_usd=Decimal("1"), now=NOW)
+    assert tally == {"skipped": "context_too_large"}
+    assert _rows(conn) == {} and "request limit" in capsys.readouterr().out
+    assert not triage.context_too_large(_inputs(), extract=extract)

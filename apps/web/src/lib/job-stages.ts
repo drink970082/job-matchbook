@@ -8,7 +8,7 @@
 //   skip          - triage, or the operator's "Not interested", says skip
 //   discarded     - a hard requirement discarded it
 //   pending       - still waiting for a stage
-//   not_evaluated - left the evaluation window unfinished
+//   not_evaluated - stored before triage ran on every pass and never evaluated (nothing writes it now)
 // `removed` rows are in no stage. `all` lists every stage. The status rule is pinned by
 // worker/tests/fixtures/effective-status-cases.json.
 export const JOB_STAGES = ['keep', 'skip', 'discarded', 'pending', 'not_evaluated', 'other', 'closed'] as const

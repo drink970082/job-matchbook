@@ -162,8 +162,8 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
                 <CardTitle className="text-lg">Discovered Jobs</CardTitle>
                 <p className="text-sm text-muted-foreground">
                     {mode === 'triage'
-                        ? 'Postings triage marked keep. Triage assesses postings from the last 7 days only, so older ones are not listed.'
-                        : 'Triage is not set up: showing postings that passed your hard requirements.'}
+                        ? 'Postings triage kept. A posting still waiting for triage is not listed yet.'
+                        : 'Triage is not set up: add target roles in Settings. Postings that passed your hard requirements wait for it and are not listed yet.'}
                 </p>
             </CardHeader>
             <CardContent>

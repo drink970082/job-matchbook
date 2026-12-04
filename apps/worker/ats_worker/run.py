@@ -4,7 +4,7 @@ WHY the env/adapter wiring lives only here: every other module is pure and
 injected, so this is the single place that knows about secrets and external
 services. `run_once` takes the typed flags and the env, reads the stored settings,
 profile and watchlist, and builds the worker callables from them, calling the pipeline stages in order (fetch,
-feed, expire, requirements).
+feed, expire, requirements, triage).
 
 APScheduler is imported lazily inside the cron path so the test environment —
 which lacks apscheduler — can still import and exercise this module.
@@ -68,9 +68,14 @@ TRIAGE_BACKENDS = ("openrouter-native", "extract")
 RETIRED_FLAGS = {
     "--screen-backend": "--provider-backend", "--screen-model": "--provider-model",
     "--screen-effort": "--provider-effort", "--screen-limit": "--requirements-call-cap",
-    "--screen-workers": "--requirements-workers", "--jev": "--triage",
+    "--screen-workers": "--requirements-workers",
     "--jev-backend": "--triage-backend", "--jev-limit": "--triage-limit",
     "--jev-max-usd": "--triage-spend-cap-usd",
+}
+# Flags removed outright -> why. Startup refuses one: the command line must drop it.
+REMOVED_FLAGS = {
+    flag: "triage runs on every confirmed pass (#317); drop the flag"
+    for flag in ("--triage", "--jev")
 }
 
 
@@ -145,12 +150,13 @@ def run_once(*, db_path, env,
              provider_effort=None,
              requirements_call_cap: int | None = None,
              fetch_only: bool = False, requirements_workers: int = 0,
-             triage_enabled: bool = False, triage_limit: int | None = None,
+             triage_limit: int | None = None,
              triage_spend_cap_usd: Decimal | None = None,
              triage_backend: str | None = None,
              ignore_db_settings: bool = False) -> None:
     """Run fetch -> feed -> expire -> requirements -> triage exactly once (`fetch_only` stops
-    before the requirements stage). The requirements stage never sees the résumé or profile; triage through
+    before the requirements stage; every other pass runs both stages once the profile is
+    confirmed). The requirements stage never sees the résumé or profile; triage through
     `extract` sends the triage profile and experience context to its provider.
 
     The keyword arguments are the flag layer of the runtime settings: the stored
@@ -158,20 +164,20 @@ def run_once(*, db_path, env,
     `ignore_db_settings` skips the row). No provider anywhere, or an invalid combination,
     fails the pass as `settings_invalid` before anything is fetched.
 
-    Each posting is evaluated once (#225): the stages take only pending postings inside
-    the shared window (pipeline.EVALUATION_WINDOW_DAYS), each result records the profile
-    version, and a pending posting outside the window is aged out to `not_evaluated`.
-    A profile edit therefore re-queues nothing."""
+    Each posting is evaluated once (#225), whatever its age: the stages take only pending
+    postings, each result records the profile version, and a profile edit re-queues
+    nothing. A posting stays in progress until triage judges it or fails for good on it
+    (#317); a pass on which triage cannot run leaves it waiting, counted in the pass record."""
     conn = db.connect(db_path)
     run_id = None
     try:
         now = _now()
         # The pass record (#247), inserted before anything that can raise, so a pass that
-        # fails early (invalid settings, a malformed profile, a database that needs its
-        # upgrade) still leaves a `failed` row with its category. run_once runs under
-        # pass_lock, so start_pass may mark any row still `running` abandoned (a killed
-        # pass). The config is recorded in full once settings and profile are resolved.
-        run_id = db.start_pass(conn, now=now, fetch_only=fetch_only, triage_enabled=triage_enabled,
+        # fails early (invalid settings, a malformed profile) still leaves a `failed` row
+        # with its category. run_once runs under pass_lock, so start_pass may mark any row
+        # still `running` abandoned (a killed pass). The config is recorded in full once
+        # settings and profile are resolved.
+        run_id = db.start_pass(conn, now=now, fetch_only=fetch_only, triage_enabled=not fetch_only,
                                config=_pass_config(None, requirements=None, triage=None))
         flags = _typed_flags(
             env, provider_backend=provider_backend, provider_model=provider_model,
@@ -179,7 +185,7 @@ def run_once(*, db_path, env,
             requirements_call_cap=requirements_call_cap, requirements_workers=requirements_workers, triage_limit=triage_limit,
             triage_spend_cap_usd=triage_spend_cap_usd)
         st = settings_mod.resolve(db.get_runtime_settings(conn), flags,
-                                  requirements=not fetch_only, triage=triage_enabled,
+                                  requirements=not fetch_only, triage=not fetch_only,
                                   ignore_db=ignore_db_settings)
         for name in st.overridden:
             print(f"[settings] {name}: the stored value overrides the flag "
@@ -202,8 +208,6 @@ def run_once(*, db_path, env,
         # hard requirements drive the deterministic gate before the requirements stage and
         # that stage itself, and triage reads it below. No row or no requirement => no gate,
         # no requirements call. A malformed row raises here and fails the pass as `profile_invalid`.
-        if db.needs_evaluate_once_migration(conn):
-            raise LegacyDatabase(_LEGACY_DISCARDS)
         # Read only: the web and MCP write the row, the worker never creates it. With no
         # row the pass fetches unfiltered and the confirmation gate below stops it before
         # any model stage.
@@ -287,13 +291,6 @@ def run_once(*, db_path, env,
         if gone:
             print(f"expired {gone} dead posting(s)")
 
-        # A pending posting that left the window is final: nothing evaluates it any more.
-        aged = db.age_out(conn, since=pipeline.window_start(now), now=now)
-        record("verdict", {"aged_out": aged})
-        if aged:
-            print(f"[verdict] {aged} posting(s) left the {pipeline.EVALUATION_WINDOW_DAYS}-day "
-                  "window unevaluated: not_evaluated")
-
         # Operator quota control: --fetch-only stops here so a board refresh (and its
         # log) costs zero requirements calls. The 'new' rows wait for a later requirements pass —
         # fetch is idempotent (upsert DO NOTHING).
@@ -306,8 +303,8 @@ def run_once(*, db_path, env,
         # The confirmation gate (#227): until the operator confirms the profile (the web
         # setup checklist, after reading the intake summary), a pass runs fetch and the free
         # deterministic gates only. No model stage is built or called; the postings stay
-        # pending, and the first confirmed pass evaluates those still in the window. The
-        # pass records what the current profile would discard among them (a dry run).
+        # pending, and the first confirmed pass evaluates them. The pass records what the
+        # current profile would discard among them (a dry run).
         if not db.profile_confirmed(conn):
             state = "no candidate profile is stored" if prof is None else \
                 "the candidate profile is not confirmed"
@@ -315,8 +312,7 @@ def run_once(*, db_path, env,
                   "confirm it in the web setup checklist)")
             record("screen", {"skipped": GATE_SKIPPED,
                               **pipeline.preview_gate(conn, now=now, candidate=candidate)})
-            if triage_enabled:
-                record("triage", {"skipped": GATE_SKIPPED})
+            record("triage", {"skipped": GATE_SKIPPED})
             db.finish_pass(conn, run_id, now=_now(), counts=counts)
             return
 
@@ -333,46 +329,43 @@ def run_once(*, db_path, env,
             return evaluate_requirements(posting, extract=requirements_extract,
                                    candidate=candidate, num_ctx=num_ctx)
 
-        # Triage is configured when the pass runs it and the profile gives it something to
-        # judge (a target role or custom context); otherwise passing the requirements is
-        # the posting's final `keep`. Invalid custom packs still count as configured, so
-        # those postings wait (pending) for the repair instead of being kept unjudged.
-        triage_runs = triage_enabled and prof is not None and prof.triage_texts() is not None
         record("screen", pipeline.run_requirements(
             conn, now=now, requirements_fn=requirements_only_fn, extract=requirements_extract,
             candidate=candidate, backend=req.backend, model=req.model,
             effort=req.effort, limit=st.requirements_call_cap,
             requirements_workers=st.requirements_workers, clock=_now,
-            profile_version=version, triage=triage_runs))
+            profile_version=version))
         # Refresh the quota bar (and its re-login notice) for the subscription the
         # requirements stage just spent; one free GET, best-effort by contract.
         if PROVIDERS[req.backend].quota:
             capture_usage(os.path.join(
                 os.path.dirname(os.path.realpath(db_path)), QUOTA_FILE), req.backend)
-        if triage_runs:
-            max_usd = (Decimal("Infinity") if st.triage_spend_cap_usd is None
-                       else st.triage_spend_cap_usd)
-            if native:
-                key = settings_mod.stage_env(
-                    {"OPENROUTER_API_KEY": os.environ.get("OPENROUTER_API_KEY", ""), **env},
-                    tri, secrets).get("OPENROUTER_API_KEY", "")
-                triaged = _run_triage(conn, prof, key=key, limit=st.triage_limit,
-                                   max_usd=max_usd, now=now)
-            else:
-                extract = requirements_extract if tri == req else make_extractor(
-                    tri.backend, env=settings_mod.stage_env(env, tri, secrets),
-                    http=requests, model=tri.model, provider_model=tri.model,
-                    provider_effort=tri.effort, num_ctx=num_ctx)
-                triaged = _run_triage_extract(
-                    conn, prof, extract=extract, limit=st.triage_limit, now=now,
-                    max_description_chars=num_ctx * 2,
-                    model=f"extract:{triage.EXTRACT_PROMPT_VERSION}:{tri.backend}:"
-                          f"{tri.model}:{tri.effort}:jd{num_ctx * 2}")
-            record("triage", triaged)
-        elif triage_enabled:
-            _triage_inputs(prof)  # logs why triage has nothing to judge
-            print("[triage] passing the requirements is the final keep this pass")
-            record("triage", {"skipped": _triage_skip_reason(prof)})
+        # Triage runs on every confirmed pass (#317). When it cannot (nothing in the profile
+        # to judge against, invalid packs, no key, a dead endpoint), the stage is skipped
+        # with its reason, and the postings it would judge wait, counted.
+        max_usd = (Decimal("Infinity") if st.triage_spend_cap_usd is None
+                   else st.triage_spend_cap_usd)
+        if tri is None:
+            print("[triage] no provider: the default provider is none; skipping triage "
+                  "this pass")
+            triaged = {"skipped": "no_provider"}
+        elif native:
+            key = settings_mod.stage_env(
+                {"OPENROUTER_API_KEY": os.environ.get("OPENROUTER_API_KEY", ""), **env},
+                tri, secrets).get("OPENROUTER_API_KEY", "")
+            triaged = _run_triage(conn, prof, key=key, limit=st.triage_limit,
+                               max_usd=max_usd, now=now)
+        else:
+            extract = requirements_extract if tri == req else make_extractor(
+                tri.backend, env=settings_mod.stage_env(env, tri, secrets),
+                http=requests, model=tri.model, provider_model=tri.model,
+                provider_effort=tri.effort, num_ctx=num_ctx)
+            triaged = _run_triage_extract(
+                conn, prof, extract=extract, limit=st.triage_limit, now=now,
+                max_description_chars=num_ctx * 2,
+                model=f"extract:{triage.EXTRACT_PROMPT_VERSION}:{tri.backend}:"
+                      f"{tri.model}:{tri.effort}:jd{num_ctx * 2}")
+        record("triage", _waiting(conn, triaged))
         db.finish_pass(conn, run_id, now=_now(), counts=counts)
     except BaseException as exc:
         if run_id is not None:
@@ -388,10 +381,6 @@ def run_once(*, db_path, env,
 GATE_SKIPPED = "profile not confirmed"
 
 
-class LegacyDatabase(RuntimeError):
-    """The database predates evaluate-once (#225) and needs its one-time upgrade."""
-
-
 def _pass_failure_category(exc: BaseException) -> str:
     """The pass record's category for a pass that raised (db.PASS_FAILURE_CATEGORIES):
     the two failures the operator fixes without a traceback are named; any other raise
@@ -400,26 +389,14 @@ def _pass_failure_category(exc: BaseException) -> str:
         return "profile_invalid"
     if isinstance(exc, settings_mod.SettingsInvalid):
         return "settings_invalid"
-    if isinstance(exc, LegacyDatabase):
-        return "needs_migration"
     return "crashed"
 
-# The one upgrade path for a database from before evaluate-once (#225). The migration
-# left with the score_detail column it reads, so it runs from the last checkout that has
-# both, and this checkout's push (which drops the column) comes after it.
-_EVALUATE_ONCE_UPGRADE = (
-    "with the worker stopped, take the upgrade note at the top of CHANGELOG.md "
-    "[Unreleased]: in a checkout of commit 5250125 run `make db-push` (it asks "
-    "to accept dropping v1.0.0's retired columns and table: answer y), then "
-    "`python3 -m ats_worker.migrate_evaluate_once migrate --db <db>` from apps/worker "
-    "(a DB with a candidate_preferences or jev_profile table runs that checkout's "
-    "profile migration around the push, as the note says); "
-    "only then push this checkout's schema (it drops job_postings.score_detail, which "
-    "that migration reads; if it was already pushed, restore the backup first)")
-_LEGACY_DISCARDS = (
-    "this DB predates evaluate-once (#225): it holds legacy discards or unsettled "
-    "requirements/triage verdicts. The one-time migration has been removed: "
-    + _EVALUATE_ONCE_UPGRADE)
+def _waiting(conn, tally: dict) -> dict:
+    """The triage tally with `waiting`: the postings still in progress for triage after
+    the stage, so a stage skipped or stopped pass after pass is visible."""
+    if "waiting" in tally:
+        return tally
+    return {**tally, "waiting": len(db.get_triage_candidates(conn))}
 
 
 def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, now: str) -> dict:
@@ -434,6 +411,8 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
     inputs = _triage_inputs(prof)
     if inputs is None:
         return {"skipped": _triage_skip_reason(prof)}
+    if _context_too_large(inputs, extract=False):
+        return {"skipped": "context_too_large"}
     client = triage.OpenRouterClient(requests.Session(), key)
     try:
         resolved = client.resolve_model()
@@ -456,6 +435,8 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
     inputs = _triage_inputs(prof)
     if inputs is None:
         return {"skipped": _triage_skip_reason(prof)}
+    if _context_too_large(inputs, extract=True):
+        return {"skipped": "context_too_large"}
     print(f"[triage] backend {model} (UNVALIDATED; no cost reported, the triage limit caps "
           "postings)")
     tally = pipeline.run_triage(
@@ -464,6 +445,17 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
         triage_fn=lambda posting: triage.assess_extract(posting, inputs=inputs, extract=extract,
                                                   max_description_chars=max_description_chars))
     return {**tally, "model": model}
+
+
+def _context_too_large(inputs, *, extract: bool) -> bool:
+    """The candidate profile alone overflows a triage request: a configuration fault, so
+    the stage is skipped and no posting is charged an attempt (DEC-2 (b))."""
+    if not triage.context_too_large(inputs, extract=extract):
+        return False
+    print(f"[triage] the candidate profile alone is over the {triage.MAX_REQUEST_BYTES}-byte "
+          "request limit; skipping triage this pass. Shorten the profile text or lists in "
+          "Settings")
+    return True
 
 
 def _triage_skip_reason(prof) -> str:
@@ -506,7 +498,7 @@ def _record_startup_failure(conn, args, exc: BaseException) -> None:
                       flush=True)
                 return
             run_id = db.start_pass(conn, now=_now(), fetch_only=args.fetch_only,
-                                   triage_enabled=args.triage,
+                                   triage_enabled=not args.fetch_only,
                                    config=_pass_config(None, requirements=None, triage=None))
             db.fail_pass(conn, run_id, now=_now(), category=category)
     except Exception as rec:  # noqa: BLE001 - the startup error is the one to raise
@@ -1014,14 +1006,11 @@ def main(argv=None) -> None:
     parser.add_argument("--requirements-call-cap", type=int,
                         help="maximum provider calls per requirements pass (unset = no cap; "
                              "must be positive)")
-    parser.add_argument("--triage", action="store_true",
-                        help="after the requirements stage, run triage, the keep/skip stage (reads "
-                             "the candidate profile; the openrouter-native backend is the "
-                             "JEV provider, paid, and needs OPENROUTER_API_KEY)")
     parser.add_argument("--triage-backend",
-                        help="openrouter-native (measured) or extract (the default "
-                             "provider answers the same packs; UNVALIDATED, no USD cap). "
-                             "Unset: extract")
+                        help="the provider of triage, which runs on every confirmed pass: "
+                             "openrouter-native (the JEV provider, measured, paid, needs an "
+                             "OpenRouter key) or extract (the default provider answers the "
+                             "same packs; UNVALIDATED, no USD cap). Unset: extract")
     parser.add_argument("--triage-limit", type=int,
                         help="max postings the triage stage assesses per pass (unset = no "
                              "cap)")
@@ -1034,6 +1023,8 @@ def main(argv=None) -> None:
         old = arg.split("=", 1)[0]
         if old in RETIRED_FLAGS:
             parser.error(f"{old} was renamed: use {RETIRED_FLAGS[old]}")
+        if old in REMOVED_FLAGS:
+            parser.error(f"{old} was removed: {REMOVED_FLAGS[old]}")
     args = parser.parse_args(argv)
     # A retired environment name (#252, #316) refuses the start: ignored, it would let a
     # stage run on another provider, and a verdict is stored once.
@@ -1065,33 +1056,29 @@ def main(argv=None) -> None:
     if args.provider_effort and args.provider_effort not in EFFORT_VALUES:
         parser.error("--provider-effort must be one of " + ", ".join(EFFORT_VALUES))
 
-    if args.triage:
-        if args.fetch_only:
-            parser.error("--triage runs after the requirements stage; it cannot combine with --fetch-only")
-        if args.triage_backend is not None and args.triage_backend not in TRIAGE_BACKENDS:
-            parser.error(f"--triage-backend must be one of {', '.join(TRIAGE_BACKENDS)}")
-        if args.triage_backend == "extract" and args.provider_backend == "none":
-            parser.error("--triage-backend extract needs a provider backend other than none")
-        if args.triage_backend == "extract" and args.triage_spend_cap_usd is not None:
-            parser.error("--triage-spend-cap-usd does not apply to --triage-backend extract (no cost "
-                         "is reported); cap it with --triage-limit")
-    if args.triage:
-        if args.triage_limit is not None and args.triage_limit <= 0:
-            parser.error("--triage-limit must be positive")
-        if args.triage_spend_cap_usd is not None:
-            try:
-                args.triage_spend_cap_usd = Decimal(args.triage_spend_cap_usd)
-            except ArithmeticError:
-                parser.error("--triage-spend-cap-usd must be a number")
-            if not (args.triage_spend_cap_usd.is_finite() and args.triage_spend_cap_usd > 0):
-                parser.error("--triage-spend-cap-usd must be a positive finite number")
+    if args.triage_backend is not None and args.triage_backend not in TRIAGE_BACKENDS:
+        parser.error(f"--triage-backend must be one of {', '.join(TRIAGE_BACKENDS)}")
+    if args.triage_backend == "extract" and args.provider_backend == "none":
+        parser.error("--triage-backend extract needs a provider backend other than none")
+    if args.triage_backend == "extract" and args.triage_spend_cap_usd is not None:
+        parser.error("--triage-spend-cap-usd does not apply to --triage-backend extract (no cost "
+                     "is reported); cap it with --triage-limit")
+    if args.triage_limit is not None and args.triage_limit <= 0:
+        parser.error("--triage-limit must be positive")
+    if args.triage_spend_cap_usd is not None:
+        try:
+            args.triage_spend_cap_usd = Decimal(args.triage_spend_cap_usd)
+        except ArithmeticError:
+            parser.error("--triage-spend-cap-usd must be a number")
+        if not (args.triage_spend_cap_usd.is_finite() and args.triage_spend_cap_usd > 0):
+            parser.error("--triage-spend-cap-usd must be a positive finite number")
 
     flags = _typed_flags(
         env, provider_backend=args.provider_backend, provider_model=args.provider_model,
         ollama_model=args.model, provider_effort=args.provider_effort,
         triage_backend=args.triage_backend, requirements_call_cap=args.requirements_call_cap,
         requirements_workers=args.requirements_workers, triage_limit=args.triage_limit,
-        triage_spend_cap_usd=args.triage_spend_cap_usd if args.triage else None)
+        triage_spend_cap_usd=args.triage_spend_cap_usd)
     if args.test_connection:
         print("test connection: one minimal call per stage")
         if not _print_check(check_providers(args.db, env=env, flags=flags,
@@ -1120,8 +1107,8 @@ def main(argv=None) -> None:
                          requirements_call_cap=args.requirements_call_cap,
                          fetch_only=args.fetch_only,
                          requirements_workers=args.requirements_workers,
-                         triage_enabled=args.triage, triage_limit=args.triage_limit,
-                         triage_spend_cap_usd=args.triage_spend_cap_usd if args.triage else None,
+                         triage_limit=args.triage_limit,
+                         triage_spend_cap_usd=args.triage_spend_cap_usd,
                          triage_backend=args.triage_backend,
                          ignore_db_settings=args.ignore_db_settings)
         except settings_mod.SettingsInvalid as exc:
@@ -1153,22 +1140,21 @@ def main(argv=None) -> None:
     try:
         # Every pass writes worker_runs; a DB pushed before #247 would fail each slot
         # while the daemon looked alive. Refuse to start instead.
-        if not db.has_table(conn, "worker_runs"):
-            raise SystemExit(f"{args.db} has no worker_runs table: the schema is older "
-                             "than this worker. If job_postings has no `verdict` column "
-                             "(a database from before evaluate-once, #225), first "
-                             f"{_EVALUATE_ONCE_UPGRADE}. Otherwise run `make db-push`, "
-                             "then restart.")
+        # Same for job_jev_assessments.failed_attempts (#317): without it every pass
+        # would pay for a triage call, then fail to store it.
+        missing = ("the worker_runs table" if not db.has_table(conn, "worker_runs") else
+                   "job_jev_assessments.failed_attempts"
+                   if not db.has_column(conn, "job_jev_assessments", "failed_attempts")
+                   else None)
+        if missing:
+            raise SystemExit(f"{args.db} has no {missing}: the schema is older "
+                             "than this worker. Run `make db-push`, then restart.")
         try:
-            if db.needs_evaluate_once_migration(conn):
-                raise LegacyDatabase(_LEGACY_DISCARDS)
             interval = pass_interval(conn, ignore_db=args.ignore_db_settings)
         except Exception as exc:
             # An unattended daemon that dies here would otherwise leave only "no pass
             # started": record it as a failed pass with its category first.
             _record_startup_failure(conn, args, exc)
-            if isinstance(exc, LegacyDatabase):
-                raise SystemExit(f"{args.db}: {_LEGACY_DISCARDS}, then restart.") from None
             raise
     finally:
         conn.close()

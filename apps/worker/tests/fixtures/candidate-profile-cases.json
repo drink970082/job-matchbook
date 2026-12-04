@@ -57,6 +57,10 @@
     {"name": "everything set but the default provider",
      "row": {"education": "[]", "locations": "[\"remote\"]", "work_authorization": "citizen", "security_clearance": "", "exclude_internships": 1, "exclude_contract": 0, "target_roles": "[\"Backend engineer\"]", "custom_triage_context": null, "confirmed_at": "2026-11-25T00:00:00.000Z"},
      "sources": 2, "has_posting": true, "provider": false,
-     "steps": {"provider": false, "requirements": true, "triage": true, "sources": true, "first_fetch": true, "confirmed": true, "complete": false}}
+     "steps": {"provider": false, "requirements": true, "triage": true, "sources": true, "first_fetch": true, "confirmed": true, "complete": false}},
+    {"name": "everything set but triage (#317: its postings would wait)",
+     "row": {"education": "[]", "locations": "[\"remote\"]", "work_authorization": "citizen", "security_clearance": "", "exclude_internships": 1, "exclude_contract": 0, "target_roles": "[]", "custom_triage_context": null, "confirmed_at": "2026-11-25T00:00:00.000Z"},
+     "sources": 2, "has_posting": true, "provider": true,
+     "steps": {"provider": true, "requirements": true, "triage": false, "sources": true, "first_fetch": true, "confirmed": true, "complete": false}}
   ]
 }

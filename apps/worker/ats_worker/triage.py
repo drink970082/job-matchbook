@@ -35,8 +35,12 @@ KEY_URL = "https://openrouter.ai/api/v1/key"
 MAX_REQUEST_BYTES = 32768
 PREFERENCE_Q = "preference"
 YOE_Q = "required_yoe_for_candidate"
-ERROR_CATEGORIES = frozenset({"provider_error", "request_too_large",
+ERROR_CATEGORIES = frozenset({"provider_error", "provider_unavailable", "request_too_large",
                               "invalid_response", "unknown_charge"})
+# HTTP statuses that point at the request itself: a counted attempt on that posting.
+# Every other non-200 (429, 5xx, 401, 402, 403, ...) is the provider's fault:
+# `provider_unavailable`, never an attempt (DEC-2 (b)).
+REQUEST_FAULT_STATUSES = frozenset({400, 413, 422})
 
 
 class TriageError(Exception):
@@ -144,10 +148,11 @@ class OpenRouterClient:
             # a mid-body read timeout or a dropped connection as ConnectionError, so
             # every other failure may have been charged: count it unknown (stops the pass).
             if type(exc).__name__ == "ConnectTimeout":
-                raise TriageError("provider_error") from None
+                raise TriageError("provider_unavailable") from None
             raise TriageError("unknown_charge") from None
         if response.status_code != 200:
-            raise TriageError("provider_error")
+            raise TriageError("provider_error" if response.status_code in REQUEST_FAULT_STATUSES
+                              else "provider_unavailable")
         try:
             value = response.json()
             usage = value["usage"]
@@ -157,6 +162,20 @@ class OpenRouterClient:
         if usage.get("is_byok", False) or not cost.is_finite() or cost < 0:
             raise TriageError("unknown_charge")
         return value, cost
+
+
+EMPTY_POSTING = {"company_name": "", "job_title": "", "location": "", "description": ""}
+
+
+def context_too_large(inputs: TriageInputs, *, extract: bool) -> bool:
+    """The candidate context alone overflows a request, so every posting would: a
+    configuration fault (skip the stage, count no attempt), not a posting's."""
+    calls = ((inputs.c_pack, inputs.profile_text), (inputs.yoe_pack, inputs.yoe_context))
+    if extract:
+        return any(len(extract_prompt(EMPTY_POSTING, pack, ctx).encode()) > MAX_REQUEST_BYTES
+                   for pack, ctx in calls)
+    return any(len(request_body(EMPTY_POSTING, pack, ctx)) > MAX_REQUEST_BYTES
+               for pack, ctx in calls)
 
 
 def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple[dict, Decimal]],
@@ -261,7 +280,8 @@ def assess_extract(posting: dict, *, inputs: TriageInputs, extract: Callable[[st
         try:
             value = extract(prompt, answer_schema(pack))
         except Exception:  # noqa: BLE001 - exception text may echo job data
-            raise TriageError("provider_error") from None
+            # The seam cannot tell a request fault from an outage: never an attempt.
+            raise TriageError("provider_unavailable") from None
         answers.append(_checked_answers(value, pack))
     verdict, reasons = decide(answers[0][PREFERENCE_Q], answers[1][YOE_Q])
     return {"verdict": verdict, "reasons": reasons, "cost_usd": "0",

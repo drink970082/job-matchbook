@@ -75,7 +75,7 @@ def test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted(
     [row] = _runs(dbfile)
     assert row["status"] == "ok" and row["error_category"] is None
     assert row["finished_at"] and row["started_at"]
-    assert row["fetch_only"] == 0 and row["jev_enabled"] == 0
+    assert row["fetch_only"] == 0 and row["jev_enabled"] == 1  # triage runs on every pass
     assert row["counts"]["fetch"]["inserted"] == 2
     tally = row["counts"]["screen"]
     assert tally["errors"] == 2 and tally["attempted"] == 2
@@ -136,7 +136,7 @@ def test_a_fetch_only_pass_records_its_mode_and_no_requirements(monkeypatch, tmp
     run.run_once(db_path=dbfile, env={}, fetch_only=True)
     [row] = _runs(dbfile)
     assert row["status"] == "ok" and row["fetch_only"] == 1
-    assert set(row["counts"]) == {"fetch", "feed", "expire", "verdict"}
+    assert set(row["counts"]) == {"fetch", "feed", "expire"}
 
 
 def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
@@ -154,7 +154,7 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
     conn.commit()
     conn.close()
     run.run_once(db_path=dbfile, env=env, provider_backend="api", provider_model="m-1",
-                 requirements_call_cap=7, requirements_workers=2, triage_enabled=True, triage_limit=9,
+                 requirements_call_cap=7, requirements_workers=2, triage_limit=9,
                  triage_spend_cap_usd=Decimal("0.25"), triage_backend="openrouter-native")
     [row] = _runs(dbfile)
     assert "SECRET" not in json.dumps(row)
@@ -172,7 +172,9 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
                     "pass_interval_hours": "db", "feeds": "db"},
         "uncapped": [],
     }
-    assert row["jev_enabled"] == 1 and row["counts"]["triage"] == {"skipped": "no_profile"}
+    assert row["jev_enabled"] == 1
+    # The two postings that passed the requirements wait for triage, counted.
+    assert row["counts"]["triage"] == {"skipped": "no_profile", "waiting": 2}
 
 
 def test_the_recorded_max_age_days_is_the_profiles(monkeypatch, tmp_path, offline):
@@ -243,66 +245,63 @@ def test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons(
     assert new["config"]["screen"] is None and new["config"]["max_age_days"] is None
 
 
-def test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration(
-        monkeypatch, tmp_path, offline):
-    dbfile = _boot(tmp_path / "a.db")
-    monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
-    with pytest.raises(run.LegacyDatabase):
-        run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
-    [row] = _runs(dbfile)
-    assert (row["status"], row["error_category"]) == ("failed", "needs_migration")
-
-
 def _start_daemon(monkeypatch, dbfile, tmp_path):
     monkeypatch.setattr(run, "_run_scheduler",
                         lambda *_a, **_k: pytest.fail("the daemon must not schedule"))
     run.main(["--db", dbfile, "--env", str(tmp_path / "none.env")])
 
 
-def test_a_daemon_on_a_database_that_needs_its_upgrade_leaves_a_failed_row(
-        monkeypatch, tmp_path):
+def _bad_interval(monkeypatch):
+    """A startup check that fails: the stored pass interval is unusable."""
+    def fail(*_a, **_k):
+        raise run.settings_mod.SettingsInvalid("pass_interval_hours", "must divide 24")
+    monkeypatch.setattr(run, "pass_interval", fail)
+
+
+def test_a_daemon_whose_startup_check_fails_leaves_a_failed_row(monkeypatch, tmp_path):
     dbfile = _boot(tmp_path / "a.db")
-    monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
-    with pytest.raises(SystemExit, match="predates evaluate-once"):
+    _bad_interval(monkeypatch)
+    with pytest.raises(run.settings_mod.SettingsInvalid):
         _start_daemon(monkeypatch, dbfile, tmp_path)
     [row] = _runs(dbfile)
-    assert (row["status"], row["error_category"]) == ("failed", "needs_migration")
+    assert (row["status"], row["error_category"]) == ("failed", "settings_invalid")
 
 
 def test_a_daemon_restart_loop_records_its_startup_failure_once(monkeypatch, tmp_path):
     # systemd Restart=always repeats the same failure every 30 s: one row, not thousands.
     dbfile = _boot(tmp_path / "a.db")
-    monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
+    _bad_interval(monkeypatch)
     for _ in range(3):
-        with pytest.raises(SystemExit):
+        with pytest.raises(run.settings_mod.SettingsInvalid):
             _start_daemon(monkeypatch, dbfile, tmp_path)
     assert [(r["status"], r["error_category"]) for r in _runs(dbfile)] == [
-        ("failed", "needs_migration")]
+        ("failed", "settings_invalid")]
 
 
 def test_a_different_startup_failure_or_a_pass_in_between_records_again(
         monkeypatch, tmp_path):
     dbfile = _boot(tmp_path / "a.db")
-    args = type("Args", (), {"db": dbfile, "fetch_only": False, "triage": False})()
+    args = type("Args", (), {"db": dbfile, "fetch_only": False})()
     conn = db.connect(dbfile)
+    bad = run.settings_mod.SettingsInvalid("pass_interval_hours", "must divide 24")
     run._record_startup_failure(conn, args, run.profile.ProfileError("bad"))
-    run._record_startup_failure(conn, args, run.LegacyDatabase("old"))
+    run._record_startup_failure(conn, args, bad)
     db.finish_pass(conn, db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False,
                                        config={}), now=NOW, counts={})
-    run._record_startup_failure(conn, args, run.LegacyDatabase("old"))
+    run._record_startup_failure(conn, args, bad)
     conn.close()
     assert [(r["status"], r["error_category"]) for r in _runs(dbfile)] == [
-        ("failed", "profile_invalid"), ("failed", "needs_migration"), ("ok", None),
-        ("failed", "needs_migration")]
+        ("failed", "profile_invalid"), ("failed", "settings_invalid"), ("ok", None),
+        ("failed", "settings_invalid")]
 
 
 def test_a_daemon_startup_failure_is_not_recorded_while_a_pass_holds_the_lock(
         monkeypatch, tmp_path):
     # The live pass owns the record; the daemon still exits with its own error.
     dbfile = _boot(tmp_path / "a.db")
-    monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
+    _bad_interval(monkeypatch)
     with run.pass_lock(db_path=dbfile):
-        with pytest.raises(SystemExit):
+        with pytest.raises(run.settings_mod.SettingsInvalid):
             _start_daemon(monkeypatch, dbfile, tmp_path)
     assert _runs(dbfile) == []
 
@@ -355,7 +354,7 @@ def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
     assert (row["status"], row["error_category"]) == ("ok", None)
     assert row["counts"]["feed"]["simplify"]["download_failed"] == "timeout"
     assert row["counts"]["fetch"]["inserted"] == 2          # the boards ran
-    assert {"expire", "verdict", "screen"} <= set(row["counts"])  # and the rest of the pass
+    assert {"expire", "screen", "triage"} <= set(row["counts"])  # and the rest of the pass
 
 
 def test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass(
@@ -747,14 +746,18 @@ def test_a_categorized_requirements_failure_is_stored_on_the_requirements(tmp_pa
 
 # --- daemon startup -----------------------------------------------------------
 
-@pytest.mark.parametrize("has_table", [True, False])
+@pytest.mark.parametrize("has_table,drop", [
+    (True, None),
+    (False, "DROP TABLE worker_runs"),    # a DB pushed before #247
+    (False, "ALTER TABLE job_jev_assessments DROP COLUMN failed_attempts"),  # before #317
+])
 def test_the_daemon_refuses_to_start_on_a_db_without_worker_runs(
-        has_table, monkeypatch, tmp_path):
+        has_table, drop, monkeypatch, tmp_path):
     import sqlite3
     dbfile = _boot(tmp_path / "a.db")
-    if not has_table:
+    if drop:
         with sqlite3.connect(dbfile) as raw:
-            raw.execute("DROP TABLE worker_runs")    # a DB pushed before #247
+            raw.execute(drop)
     started = []
     monkeypatch.setattr(run, "_run_scheduler", lambda job, hours: started.append(hours))
     argv = ["--db", dbfile, "--env", str(tmp_path / "none.env")]
@@ -765,4 +768,3 @@ def test_the_daemon_refuses_to_start_on_a_db_without_worker_runs(
         with pytest.raises(SystemExit) as info:
             run.main(argv)
         assert "make db-push" in str(info.value.code) and started == []
-        assert "5250125" in str(info.value.code)

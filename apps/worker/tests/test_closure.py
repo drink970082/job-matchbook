@@ -191,12 +191,12 @@ def test_closed_rows_leave_the_requirements_and_triage_queues(db_path):
     _seed(conn, ["open", "shut"])
     conn.execute("UPDATE job_postings SET source_state='closed' WHERE external_id='shut'")
     conn.commit()
-    assert [r["external_id"] for r in db.get_requirements_candidates(conn, "2000-01-01")] == ["open"]
+    assert [r["external_id"] for r in db.get_requirements_candidates(conn)] == ["open"]
     for r in conn.execute("SELECT id FROM job_postings").fetchall():
         db.save_requirements(conn, r["id"], state="complete",
                           result={"screen": {}, "disqualified": False,
                                   "disqualification_reason": ""},
                           error_category=None, backend="ollama", model="m",
                           effort=None, evaluator_version="v", now=NOW)
-    ids = [r["external_id"] for r in db.get_triage_candidates(conn, "2000-01-01")]
+    ids = [r["external_id"] for r in db.get_triage_candidates(conn)]
     assert ids == ["open"]

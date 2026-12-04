@@ -7,7 +7,7 @@ import { makeApplication, makeJobPosting, makeWatchedCompany } from '@/test-util
 beforeEach(resetDb)
 afterAll(() => prisma.$disconnect())
 
-test('setup is complete once the default provider, requirements, a board, a posting and the confirmation exist; AI client and triage are optional', async () => {
+test('setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional', async () => {
     expect(await getSetupStatus()).toEqual({ complete: false, intake: null, wouldDiscard: null,
         steps: { aiClient: false, provider: false, requirements: false, sources: false, triage: false, first_fetch: false, confirmed: false } })
     expect(await confirmCandidateProfile()).toEqual({ success: false, error: 'Fill in the candidate profile first' })
@@ -43,8 +43,11 @@ test('setup is complete once the default provider, requirements, a board, a post
     // Setup is not complete without the default provider (#253).
     expect(await getSetupStatus()).toMatchObject({ complete: false, steps: { provider: false, confirmed: true } })
     await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'codex' } })
+    // Nor without triage (#317): a posting it has not judged waits in progress.
+    expect(await getSetupStatus()).toMatchObject({ complete: false, steps: { provider: true, triage: false } })
+    await prisma.candidate_profile.update({ where: { id: 1 }, data: { target_roles: '["Backend"]' } })
     expect(await getSetupStatus()).toEqual({ complete: true, intake: null, wouldDiscard: null,
-        steps: { aiClient: false, provider: true, requirements: true, sources: true, triage: false, first_fetch: true, confirmed: true } })
+        steps: { aiClient: false, provider: true, requirements: true, sources: true, triage: true, first_fetch: true, confirmed: true } })
 
     // An mcp application row counts as a connected client even with no audit row.
     await prisma.applications.create({ data: makeApplication({ actor: 'mcp' }) })

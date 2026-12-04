@@ -75,8 +75,9 @@ export function Onboarding({ steps, intake, wouldDiscard = null, templates }:
                         Postings that fail a hard requirement are discarded for free, before any paid model reads them.
                     </Step>
                     <Step done={steps.sources} title={<>Add at least one company board in <Link className="underline" href="/sources">Sources</Link></>} />
-                    <Step done={steps.triage} title={<>Optional: set up triage in <Link className="underline" href="/settings">Settings</Link></>}>
-                        Add target roles to your profile; a paid model (JEV, metered) then reads each new posting against them and marks it keep or skip.
+                    <Step done={steps.triage} title={<>Set up triage in <Link className="underline" href="/settings">Settings</Link></>}>
+                        Add target roles to your profile; triage then reads each posting that passed your hard requirements
+                        against them and marks it keep or skip. Until then, those postings wait and are not listed.
                     </Step>
                     <Step done={steps.first_fetch} title="Wait for the first fetch">
                         The worker fetches your boards on its next pass; postings then show under Jobs.
@@ -88,8 +89,8 @@ export function Onboarding({ steps, intake, wouldDiscard = null, templates }:
                             why below, then adjust the profile in{' '}
                             <Link className="underline" href="/settings">Settings</Link>. A requirement you change now discards
                             nothing until you confirm; a posting already discarded at fetch stays discarded (an AI
-                            client can rescue one with a keep override). After you confirm, postings from the last 7
-                            days that are still waiting are evaluated once, under the profile you confirmed.
+                            client can rescue one with a keep override). After you confirm, the postings still waiting
+                            are evaluated once, under the profile you confirmed.
                         </p>
                         {intake?.last_7_days.passes ? (
                             <div className="my-3 max-w-md text-foreground">

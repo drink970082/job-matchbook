@@ -20,7 +20,8 @@ export async function getSetupStatus() {
         // The default provider (#253): set in Settings, AI provider; no pass runs without it.
         prisma.runtime_settings.findFirst({ where: { id: 1, provider_backend: { not: null } }, select: { id: true } }),
     ])
-    // The AI client and triage steps are optional: a web-only user still finishes.
+    // The AI client step is optional: a web-only user still finishes. Triage is not:
+    // a posting it has not judged waits in progress (#317).
     const { complete, ...shared } = setupSteps(row, { sources, hasPosting: !!firstPosting, provider: !!provider })
     // ponytail: "connected" = an MCP write (audit actor mcp) has happened at least once;
     // a read-key client never ticks it (the step is optional).
