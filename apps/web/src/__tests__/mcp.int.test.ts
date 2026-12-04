@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { handleMcpRequest } from '@/lib/mcp/server'
 import { startMcpListener } from '@/lib/mcp/listen'
 import { prisma, resetDb } from '@/test-utils/db'
-import { READ, RW, call, listTools, post, rpc } from '@/test-utils/mcp'
+import { READ, RW, call, getPrompt, listPrompts, listTools, post, rpc } from '@/test-utils/mcp'
 import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchedCompany } from '@/test-utils/factories'
 
 const READ_TOOLS = [
@@ -177,6 +177,16 @@ test('list_jobs lists the other states, pages, searches literally and refuses an
     for (const args of [{ state: 'all' }, { state: 'keep' }, { posted_since: '11/02/2026' }, { limit: 101 }]) {
         expect((await call('list_jobs', args)).isError).toBe(true)
     }
+})
+
+test('a read key serves the daily_brief example prompt, which reads the remaining set through list_jobs', async () => {
+    expect(await listPrompts(READ)).toContain('daily_brief')
+    const brief = await getPrompt('daily_brief', {}, READ)
+    for (const text of ['list_jobs', 'remaining set', 'has_more', 'get_job_description', 'call no write tool', 'Rank by']) {
+        expect(brief).toContain(text)
+    }
+    expect(brief).not.toMatch(/cursor/i)
+    expect(await getPrompt('daily_brief', { since: '2026-12-01' }, READ)).toContain('posted_since 2026-12-01')
 })
 
 test('a database failure reaches the caller as the fixed message, never driver text', async () => {

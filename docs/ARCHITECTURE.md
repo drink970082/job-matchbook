@@ -14,7 +14,7 @@ consumes the remaining set over MCP.
 | Evidence | Posting identity, source text, timestamps, availability and data quality | Read evidence; verify official pages before recommending |
 | Elimination | The requirements stage and the triage stage; every cut has a stored reason and can be rescued by the human | None. It analyzes and prioritizes the remaining set |
 | Personal context | One candidate profile (`candidate_profile`) in the DB: search scope, hard requirements, background, preferences | Nothing the product stores. What the user gives their own client is theirs |
-| Delivery | None from the worker; service health stays local | Any workflow the user builds. The Daily Brief is an example, not a feature |
+| Delivery | None from the worker; service health stays local | Any workflow the user builds. The [Daily Brief](examples/daily-brief.md) is an example, not a feature |
 | Tracking | Applications, status history, watchlist, backups | Consult application history |
 
 ```mermaid

@@ -269,6 +269,14 @@ config.yaml no longer set any runtime setting.
 
 ### Added
 
+- **The Daily Brief is an example workflow (#326, A25, F42; closes #94 and #95)**:
+  `docs/DAILY_BRIEF.md` moved to `docs/examples/daily-brief.md` without its acceptance
+  checklist and run record, and its retrieval block reads the remaining set through
+  `list_jobs` (offset pages, each row's state and reason). The web MCP server serves the
+  `daily_brief` prompt (optional `since`) to both key scopes: read-only instructions over
+  `list_jobs`, the order left to the client. The delivery-ledger limitation and the
+  recommendation-history backlog item are gone (direction N9): the product keeps no
+  delivery state for any workflow.
 - **An application links itself to a posting on an exact job URL (#321, A20, F16,
   DEC-3)**: an application created without a posting (the web form, CSV import, MCP
   `record_application`, `POST /api/v1/applications`) is linked to the one stored posting

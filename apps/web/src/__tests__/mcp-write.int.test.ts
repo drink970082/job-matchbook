@@ -3,11 +3,10 @@
  * the throwaway integration DB. Each tool calls the action, so the rows it wrote are
  * asserted.
  */
-import { handleMcpRequest } from '@/lib/mcp/server'
 import { boardCheckTiming } from '@/lib/board-check'
 import { todayISO } from '@/lib/utils'
 import { prisma, resetDb } from '@/test-utils/db'
-import { READ, RW, call, getPrompt, instructions, listPrompts, listTools, post, rpc } from '@/test-utils/mcp'
+import { READ, RW, call, getPrompt, instructions, listPrompts, listTools } from '@/test-utils/mcp'
 import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchedCompany } from '@/test-utils/factories'
 
 const WRITE_TOOLS = [
@@ -66,9 +65,9 @@ test('instructions and prompts follow the key scope', async () => {
         expect(rw).toContain(text)
     }
 
-    const listed = await handleMcpRequest(post(rpc('prompts/list'), READ))
-    expect((await listed.json()).error).toBeDefined() // a read key's server has no prompts
-    expect(await listPrompts(RW)).toEqual(['log_application', 'update_from_email'])
+    expect(await listPrompts(READ)).toEqual(['daily_brief']) // a read key's server has no write prompt
+    expect(await getPrompt('log_application', { what: 'job 42' }, READ)).toMatch(/not found/i)
+    expect(await listPrompts(RW)).toEqual(['daily_brief', 'log_application', 'update_from_email'])
     const log = await getPrompt('log_application', { what: 'job 42' }, RW)
     expect(log).toContain("'job 42'")
     expect(log).toContain('mark_job_applied')

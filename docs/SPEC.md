@@ -791,7 +791,10 @@ through Prisma and writes only through Server Actions.
   key scope"). Both scopes list twelve read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
-  `list_sources`, `get_setup_status`, `get_candidate_profile`. A `read_write` key adds
+  `list_sources`, `get_setup_status`, `get_candidate_profile`; and the prompt `daily_brief`
+  (optional `since`): read-only instructions that page the remaining set with `list_jobs`
+  and leave the order to the client, the short form of
+  [the example workflow](examples/daily-brief.md). A `read_write` key adds
   nine write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
   `update_application_status`, `update_application_notes` (appends after a blank line by
   reading the notes and writing the field back, with no version check), `override_job`,
@@ -1592,8 +1595,8 @@ to other adapters.
   Per-row validation `continue`s (missing field, duplicate) are unaffected.
 
 **MCP key scope** (§7.2 `lib/mcp/`): a read key reaches no write path. Its session
-registers no write tool and no prompt, so a write tool name is unknown to it and a call
-writes nothing; a `read_write` key's session lists the write tools. The guarantee is
+registers no write tool and no write prompt (its one prompt, `daily_brief`, calls read
+tools only), so a write tool name is unknown to it and a call writes nothing; a `read_write` key's session lists the write tools. The guarantee is
 code, not the connection: both scopes use the web's read-write Prisma client.
 
 **Cross-service data invariant:** the schema is owned solely by Prisma; the worker
@@ -1847,6 +1850,7 @@ changes it.
 | KPI buckets and the 60-day active window | `apps/web/src/__tests__/actions.int.test.ts::getKPIs aggregates all status buckets and the 60-day active window` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
+| A read key's one prompt is `daily_brief`, which pages the remaining set with `list_jobs` | `apps/web/src/__tests__/mcp.int.test.ts::a read key serves the daily_brief example prompt, which reads the remaining set through list_jobs` |
 | The worker's SQL fixture matches `schema.prisma` | `apps/worker/tests/test_schema_sync.py::test_schema_sql_matches_prisma_models` |
 | The worker issues no DDL | (no test) |
 | A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |

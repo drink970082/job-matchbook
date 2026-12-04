@@ -53,8 +53,8 @@
   link (A20).
 - **The Daily Brief as a product feature; a delivery ledger (#95) — rejected.** The brief
   is an example of a downstream workflow (direction N9). The worker has no brief stage and
-  the product keeps no delivery state. `docs/DAILY_BRIEF.md` still carries an acceptance
-  checklist; ROADMAP lists its move to an example (A25).
+  the product keeps no delivery state; [the example](examples/daily-brief.md) has no
+  acceptance checklist.
 - **A surface-only vocabulary with a mapping glossary; `screen` as an engineering alias
   for the requirements stage — rejected · do not re-derive.** A mapping table is one more
   document to keep in step, an agent works in the code and would translate every
