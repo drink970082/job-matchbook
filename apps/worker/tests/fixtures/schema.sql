@@ -242,3 +242,14 @@ CREATE TABLE "connection_tests" (
     "finished_at" TEXT,
     "result_json" TEXT
 );
+
+CREATE TABLE "board_checks" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "source" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "requested_at" TEXT NOT NULL,
+    "claimed_at" TEXT,
+    "finished_at" TEXT,
+    "reason" TEXT
+);

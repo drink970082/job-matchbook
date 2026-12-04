@@ -294,6 +294,38 @@ def prune_connection_tests(conn: sqlite3.Connection, *, before: str) -> None:
         conn.commit()
 
 
+def pending_board_checks(conn: sqlite3.Connection, *, since: str) -> list[sqlite3.Row]:
+    """The unanswered MCP add_source board checks (#257) made at or after `since`. An
+    older one is left: the web stopped waiting for it, so it is not worth a fetch."""
+    if not has_table(conn, "board_checks"):
+        return []
+    return conn.execute(
+        "SELECT id, source, slug, name FROM board_checks WHERE claimed_at IS NULL "
+        "AND requested_at >= ? ORDER BY id", (since,)).fetchall()
+
+
+def claim_board_check(conn: sqlite3.Connection, check_id: int, *, now: str) -> None:
+    """Mark a check taken before its fetch, so an answer that cannot be written never
+    sends it round again (a claimed row that never finishes)."""
+    conn.execute("UPDATE board_checks SET claimed_at=? WHERE id=?", (now, check_id))
+    conn.commit()
+
+
+def finish_board_check(conn: sqlite3.Connection, check_id: int, reason: str | None,
+                       *, now: str) -> None:
+    """Answer a check: `reason` is why the board must not be added, None when it lists a
+    posting."""
+    conn.execute("UPDATE board_checks SET finished_at=?, reason=? WHERE id=?", (now, reason, check_id))
+    conn.commit()
+
+
+def prune_board_checks(conn: sqlite3.Connection, *, before: str) -> None:
+    """Delete the checks requested before `before`: nobody reads an old answer."""
+    if has_table(conn, "board_checks"):
+        conn.execute("DELETE FROM board_checks WHERE requested_at < ?", (before,))
+        conn.commit()
+
+
 def profile_confirmed(conn: sqlite3.Connection) -> bool:
     """The confirmation gate (#227): the operator confirmed the stored profile."""
     row = get_candidate_profile(conn)
