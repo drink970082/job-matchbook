@@ -1238,10 +1238,8 @@ for the human's. `lib/posting-reason.ts` derives it once, for a kept or a cut po
 (`null` otherwise), as `{by, codes, text}`: `human` with the override's text when an
 override decides; `requirements` with the failed checks when the requirements result
 disqualified a cut; else `triage` with its reason codes (`triage_given_up` when it gave
-up). The intake funnel does not yet attribute by it: it counts a cut with a disqualifying
-requirements result as the requirements stage's and any other as triage's, so an override
-cut lands in one of those, never in a human bucket (A19,
-[#320](https://github.com/drink970082/job-matchbook/issues/320)).
+up). The intake funnel counts each cut under that `by`, so it and MCP attribute a cut
+alike.
 
 ```
 fetch:        (new posting)                  -> in_progress, or cut with a requirements
@@ -1677,21 +1675,26 @@ A stored provider key appears in no web or MCP read, pass record or audit row. T
 reads the pass record, not posting timestamps: a `failed` row newer than the last `ok`
 one (named by its `error_category`, even while a newer pass runs), a `running` row older
 than the pass interval, or no pass within the interval is shown as a problem. A killed
-pass still reads `running` until the next pass starts or the interval elapses.
+pass still reads `running` until the next pass starts or the interval elapses. The
+tallies use the glossary's words: the requirements gate's cuts at fetch are `cut` and
+`cut_by_reason` (per failed check), a feed's `cut`, triage's verdicts `kept` and `cut`.
+Records written before #320 are rewritten once by `apps/web/prisma/migrate-pass-record-320.mjs`
+(dry run by default, `--apply`, safe to re-run); no reader knows the old keys.
 
 **Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page, MCP
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
 `worker/tests/fixtures/intake-funnel-cases.json`): for the latest pass and the passes
-started in the last 7 days, stages `filters` (`title`, `age`, `feed_gate` = the
-feed's own inactive/category gate), `new` (`already_stored`, `duplicate` in the feed, `unreadable`, `closed`, `unaccounted`), `evaluated` (`pending`,
-`not_evaluated`), `requirements` (per failed check; a posting can fail several), `triage`
-(`skip`), `closed` (`closed`, `applied`), then `open`. Each stage's input is the previous
-stage's output. The first two come from the pass record; the rest are the current states
-(§9 "The posting state", overrides applied) of the postings those passes inserted
-(`created_at` = the pass's `started_at`): `pending` is `in_progress`, `not_evaluated` is
-no state without an application, `requirements` is a `cut` whose requirements result
-disqualified it, `triage` (`skip`) any other `cut` (triage's or the human's), `applied` no
-state with an application, and `open` is `kept`. A pass counts once it
+started in the last 7 days, stages `dropped` (scope: `title`, `age`, `feed_gate` = the
+feed's own inactive/category gate), `new` (`already_stored`, `duplicate` in the feed, `unreadable`, `closed`, `unaccounted`), `in_progress` (`in_progress`,
+`not_evaluated`), `cut` (`requirements`, `triage`, `human`, with `checks`: the
+requirements cuts' failed checks, a posting can fail several), `closed` (`closed`,
+`applied`), then `open`. Each stage has `input`, `reasons` and `output`; it takes the sum
+of its reasons, and its input is the previous stage's output. The first two come from the
+pass record; the rest are the current states (§9 "The posting state") of the postings
+those passes inserted (`created_at` = the pass's `started_at`): `not_evaluated` is no
+state without an application, a `cut` is counted under its reason's `by`
+(`lib/posting-reason.ts`, as MCP reports it), `applied` is no state with an application,
+and `open` is the `kept` ones: for a single pass, the remaining set it stored. A pass counts once it
 recorded both `fetch` and `feed`; `passes_without_intake` counts the other finished ones.
 A stored listing is counted again by every pass that lists it. `unaccounted` is what a
 record leaves unexplained; records without the `already_stored` tally have one.
@@ -1851,6 +1854,8 @@ changes it.
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |
 | Each funnel stage's input is the previous stage's output (shared case) | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel matches the shared case and every stage takes the previous stage's output` |
+| The funnel's `open` (web and MCP `get_ats_overview`) is the kept postings its passes stored, the part of the remaining set (web list, MCP `list_jobs`) those passes added; its cuts count by the reason MCP gives | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel's open is the kept postings its passes stored, and its cuts are counted by the reason MCP gives` |
+| The pass-record key rename writes nothing on a dry run, renames once, and changes nothing on a re-run | `apps/web/src/__tests__/migrate-pass-record.int.test.ts::a dry run writes nothing; --apply renames every old key once; a second run changes nothing` |
 | A recorded pass leaves nothing unaccounted | `apps/worker/tests/test_worker_runs.py::test_run_fetch_counts_every_drop_by_cause` |
 | Every posting a pass inserts carries the pass's `started_at` | `apps/worker/tests/test_worker_runs.py::test_every_posting_a_pass_inserts_carries_the_pass_started_at` |
 

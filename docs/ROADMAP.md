@@ -58,7 +58,7 @@ on the branch `docs/audit-session-b`.
 
 | Phase | Epic | Tickets, in order | Depends on | Size |
 |---|---|---|---|---|
-| 3. One state model | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A19 (the funnel), A20 (exact-URL application links) | - | ~5 d |
+| 3. One state model | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A20 (exact-URL application links) | - | ~5 d |
 | 4. First run for a new user | [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203), [#236 Sources are easy to extend](https://github.com/drink970082/job-matchbook/issues/236) | #203 decision, then its build; #239; A23 (the first pass runs at launch) | #203 is undecided | #203 unsized; the rest ~1.5 d |
 | 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A25 (the Daily Brief as an example workflow over `list_jobs`, [#94](https://github.com/drink970082/job-matchbook/issues/94) re-scoped); A26 (README, SETUP, SECURITY and the worker README describe v2 as built); tag | Phases 3-4 | ~2 d |
 

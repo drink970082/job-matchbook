@@ -262,7 +262,9 @@ function addReadTools(server: McpServer) {
             'evaluated), applications per stored ' +
             'status, watchlist boards, postings first stored in the last 24 hours and 7 days, ' +
             'the latest pass and the latest failure since an ok one, and the intake funnel ' +
-            '(latest pass and last 7 days). generated_at is when this was read, not source freshness.',
+            '(latest pass and last 7 days; stages dropped, new, in_progress, cut by reason ' +
+            '{requirements, triage, human}, closed; open = the kept postings those passes stored). ' +
+            'generated_at is when this was read, not source freshness.',
         annotations: READ_ONLY,
     }, () => run(async () => {
         const [states, statuses, sources, activity] = await Promise.all([

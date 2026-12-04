@@ -175,7 +175,7 @@ def test_the_tally_names_what_waits(tmp_path):
                        now="2026-06-04T07:00:00.000Z")
     calls: list = []
     tally = _pass(conn, 0, triage="provider_error", cut=False, calls=calls)
-    assert (tally["keep"], tally["errors"], tally["given_up"], tally["waiting"]) == (3, 1, 0, 1)
+    assert (tally["kept"], tally["errors"], tally["given_up"], tally["waiting"]) == (3, 1, 0, 1)
 
 
 def test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict(tmp_path):
@@ -186,7 +186,7 @@ def test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict(tm
                        now="2026-06-04T07:00:00.000Z")
     calls: list = []
     tally = _pass(conn, 0, triage="once then fails", cut=False, calls=calls, tail=False)
-    assert (tally["keep"], tally["errors"], tally["stopped"]) == (1, pipeline._BREAKER_LIMIT,
+    assert (tally["kept"], tally["errors"], tally["stopped"]) == (1, pipeline._BREAKER_LIMIT,
                                                                   "breaker")
     assert tally["deferred"] == 10 - 1 - pipeline._BREAKER_LIMIT
     assert conn.execute("SELECT max(failed_attempts) FROM triage_verdicts").fetchone()[0] == 0

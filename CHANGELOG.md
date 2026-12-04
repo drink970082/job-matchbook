@@ -76,6 +76,25 @@ node:24 node apps/web/prisma/migrate-one-state-318.mjs /repo/db/applications.db`
    `kept`, `cut` or `clear`; `get_job` returns `state` in place of `stage` and `status`;
    `get_ats_overview` returns `state_counts` in place of `stage_counts`.
 
+**Upgrading past the intake funnel's words (#320, A19)**: the pass record's tally keys
+are renamed once in the stored rows; no reader knows the old ones. Until this runs, the
+one visible effect is an old pass's triage line on the Activity page reading "0 kept, 0
+cut". No schema change, no `make db-push`.
+With Node 24, from a checkout of this release:
+
+1. Deploy the web and the worker of this release first, so every new pass writes the new
+   keys.
+2. Dry run: `node apps/web/prisma/migrate-pass-record-320.mjs <absolute db path>`. It
+   opens the database read-only and prints the rows and keys it would rewrite. Without
+   Node 24 on the host: `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w
+   /repo node:24 node apps/web/prisma/migrate-pass-record-320.mjs
+   /repo/db/applications.db`.
+3. Apply: the same command with `--apply` (one transaction; the worker and the web may
+   stay up). Run it again at any time: a second run prints `Nothing to do`. If it names a
+   `running` row, run it again after that pass finishes.
+4. An AI client reading MCP `get_ats_overview.intake_funnel` reads the new stage names
+   (Changed, below).
+
 **Upgrading past the stage rename (#316)**: the worker refuses to start while it sees an
 old name, and names the new one. Nothing reads an old name.
 
@@ -610,6 +629,19 @@ config.yaml no longer set any runtime setting.
 
 ### Changed
 
+- **The intake funnel in the glossary's words (#320, A19, F10)**: MCP
+  `get_ats_overview.intake_funnel` (and the Activity page and setup checklist) name the
+  stages `dropped` (was `filters`: the scope drops), `new`, `in_progress` (was
+  `evaluated`; its reason `pending` is `in_progress`), `cut` (replacing `requirements`
+  and `triage`: reasons `requirements`, `triage` and `human`, counted by each cut's
+  reason as MCP `list_jobs` gives it, plus `checks`, the requirements cuts' failed
+  checks) and `closed`. A stage no longer carries `removed`: it takes `input - output`,
+  the sum of its reasons. `open` is the kept postings those passes stored, from the one
+  state derivation: the remaining set for a single pass. The pass record's tallies
+  (`worker_runs.counts_json`) read `cut` and `cut_by_reason` (were `discarded`,
+  `discarded_by_reason`) at fetch and per feed, and `kept` / `cut` (were `keep` /
+  `skip`) for triage; `apps/web/prisma/migrate-pass-record-320.mjs` renames the stored
+  ones.
 - **MCP contract for AI clients (#258, F9)**: `get_job` (and `list_jobs`) drop
   `verdict`, `verdict_at`, `requirements_summary`, `triage_summary` and `triage`
   (reasons and override); read `state` and `reason` instead. The write tool

@@ -447,7 +447,7 @@ def test_run_fetch_counts_every_drop_by_cause(tmp_path):
     assert inserted == 2   # ok + the location discard
     assert counts == {
         "boards_attempted": 2, "boards_failed": 1, "listed": 5, "dropped_title": 1,
-        "dropped_age": 1, "discarded": 1, "discarded_by_reason": {"location": 1},
+        "dropped_age": 1, "cut": 1, "cut_by_reason": {"location": 1},
         "bodyless": 1, "detail_failed": 0, "inactive": 0, "already_stored": 0,
         "closed_by_absence": 0, "inserted": 2,
     }
@@ -490,7 +490,7 @@ def test_closures_a_failing_board_already_made_stay_counted(tmp_path, monkeypatc
                        now=NOW, candidate={"locations": ["Remote"]}, counts=counts,
                        fetch_fn=lambda *_a, **_k: [make_posting("1", location="Berlin, Germany")])
     assert (counts["closed_by_absence"], counts["listed"], counts["boards_failed"]) == (4, 0, 1)
-    assert (counts["discarded"], counts["discarded_by_reason"]) == (0, {})
+    assert (counts["cut"], counts["cut_by_reason"]) == (0, {})
 
 
 def test_run_fetch_counts_a_listed_posting_whose_detail_says_closed(tmp_path):
@@ -585,7 +585,7 @@ def test_run_feed_counts_listings_drops_resolution_and_inserts(tmp_path):
         "listings": 9, "prefilter_dropped": 1, "dropped_title": 1, "dropped_age": 0,
         "no_url": 1, "unresolved_by_reason": {"unsupported_host": 1, "list_fetch_failed": 1},
         "duplicate": 1, "already_stored": 1, "not_on_board": 1, "resolved": 1,
-        "dropped_age_board": 0, "discarded": 0, "inserted": 1}
+        "dropped_age_board": 0, "cut": 0, "inserted": 1}
     buckets = ("prefilter_dropped", "dropped_title", "dropped_age", "no_url", "duplicate",
                "already_stored", "not_on_board", "resolved")
     assert counts["listings"] == sum(counts[k] for k in buckets) + \

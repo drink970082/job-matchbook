@@ -10,7 +10,7 @@ type Setup = Awaited<ReturnType<typeof getSetupStatus>>
 type Steps = Setup['steps']
 
 // The #203 guard "your filters let N through": the postings still waiting for evaluation.
-const waiting = (w: FunnelWindow) => w.stages.find((s) => s.stage === 'evaluated')?.reasons.pending ?? 0
+const waiting = (w: FunnelWindow) => w.stages.find((s) => s.stage === 'in_progress')?.reasons.in_progress ?? 0
 type Templates = Awaited<ReturnType<typeof getMcpTemplates>>
 
 function Step({ done, title, children }: { done: boolean; title: React.ReactNode; children?: React.ReactNode }) {

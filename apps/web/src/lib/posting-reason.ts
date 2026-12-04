@@ -3,7 +3,7 @@
 // there is one (its own text); a cut with a disqualifying requirements result is the
 // requirements stage's (the checks it failed); any other kept or cut posting is triage's
 // (its reason codes, `triage_given_up` when it gave up). In progress, closed and no state
-// have no reason. The intake funnel counts cuts by the same two helpers.
+// have no reason. The intake funnel counts each cut under its `by`.
 
 export interface PostingReason {
     by: 'requirements' | 'triage' | 'human'

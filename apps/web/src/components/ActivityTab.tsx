@@ -28,7 +28,7 @@ function Stat({ label, value, warn }: { label: string; value: string; warn?: boo
     )
 }
 
-// One window of the intake funnel (#248): what came in, what each stage removed, what is left.
+// One window of the intake funnel (#248): what came in, what each stage took out, what is left.
 export function Funnel({ title, window: w }: { title: string; window: FunnelWindow }) {
     const count = (v: number) => v.toLocaleString('en-US')
     return (
@@ -42,10 +42,10 @@ export function Funnel({ title, window: w }: { title: string; window: FunnelWind
                             {STAGE_LABEL[s.stage]}
                             {reasonText(s) && <span className="block text-xs">{reasonText(s)}</span>}
                         </th>
-                        <td className="text-right align-top">{count(0 - s.removed)}</td>
+                        <td className="text-right align-top">{count(s.output - s.input)}</td>
                     </tr>
                 ))}
-                <tr><th scope="row" className="text-left font-medium">Open and eligible</th><td className="text-right font-medium">{count(w.open)}</td></tr>
+                <tr><th scope="row" className="text-left font-medium">Kept</th><td className="text-right font-medium">{count(w.open)}</td></tr>
             </tbody>
         </table>
     )
