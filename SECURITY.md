@@ -37,6 +37,10 @@ flags are read from `claude --help` and the CLI reference. Three live calls with
 file-read boundary rests on the CLI's documentation.
 A test pins each CLI command line ([`docs/SPEC.md`](./docs/SPEC.md) §7.1).
 
+A local MCP client keeps the key it sends: Claude Code and Claude Desktop store it in
+plain text in their own config files (`~/.claude.json`, `claude_desktop_config.json`);
+Codex and the tunnel read it from the environment or a `chmod 600` file at start.
+
 When an operator connects the MCP listener through OpenAI Secure MCP Tunnel (pointed
 at port 3001 only, so no other web route is behind it), approved ChatGPT users can read
 the ATS records and send returned job text, application notes, and other selected data

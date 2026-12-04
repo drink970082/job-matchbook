@@ -62,10 +62,10 @@ export function sanitizeUrl(raw: string): string {
         url.search = query.toString()
         return url.toString()
     } catch {
-        // A URL that does not parse: match the query by hand, a percent-encoded key decoded.
+        // A URL that does not parse: match the query by hand, a percent-encoded key decoded
+        // leniently (a stray `%` stays, as URLSearchParams and Python's unquote leave it).
         return raw.replace(/([?&])([^=&#]+)=([^&#]*)/g, (part, separator: string, key: string) => {
-            let decoded = key
-            try { decoded = decodeURIComponent(key) } catch { /* keep the raw key */ }
+            const decoded = key.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
             return isSecretKey(decoded) ? `${separator}${key}=[REDACTED]` : part
         })
     }

@@ -2,8 +2,9 @@
 # (streamable HTTP, loopback only). The key is read from ~/.config/ats-mcp/api-key: the
 # value of ATS_API_KEY_READ_WRITE in the .env beside docker-compose.yml, or
 # ATS_API_KEY_READ for the read tools only.
+# Claude Code stores the header, key included, in plain text in ~/.claude.json.
 # Create the key file once:
 #   mkdir -p ~/.config/ats-mcp && grep '^ATS_API_KEY_READ_WRITE=' /abs/path/to/.env \
 #     | cut -d= -f2- > ~/.config/ats-mcp/api-key && chmod 600 ~/.config/ats-mcp/api-key
-claude mcp add --transport http ats http://127.0.0.1:3001/mcp \
+claude mcp add --scope user --transport http ats http://127.0.0.1:3001/mcp \
   --header "Authorization: Bearer $(cat ~/.config/ats-mcp/api-key)"

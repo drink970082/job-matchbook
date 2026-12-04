@@ -12,8 +12,10 @@ read -r -s -p 'Tunnel runtime API key: ' CONTROL_PLANE_API_KEY; printf '\n'
 export CONTROL_PLANE_API_KEY
 tunnel-client init --sample sample_mcp_remote_no_auth --profile ats-local \
   --tunnel-id "$ATS_TUNNEL_ID" --mcp-server-url http://127.0.0.1:3001/mcp
-tunnel-client doctor --profile ats-local --explain
+AUTH="Authorization: file:$HOME/.config/ats-mcp/auth-header"
+tunnel-client doctor --profile ats-local --explain \
+  --mcp.extra-headers "$AUTH" --mcp.discovery-extra-headers "$AUTH"
 tunnel-client run --profile ats-local \
-  --mcp.extra-headers "Authorization: file:$HOME/.config/ats-mcp/auth-header"
+  --mcp.extra-headers "$AUTH" --mcp.discovery-extra-headers "$AUTH"
 # Then in ChatGPT: Plugins -> Add custom MCP server -> Connection: Tunnel.
 # Full steps: docs/SETUP.md, Path D.

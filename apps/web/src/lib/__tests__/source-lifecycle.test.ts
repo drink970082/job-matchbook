@@ -39,6 +39,12 @@ describe('source lifecycle summary', () => {
         })
     })
 
+    it('reads a screen captured at an older content revision as stale', () => {
+        expect(sourceLifecycleSummary(posting, {
+            state: 'complete', source_content_revision: 1,
+        }).screen_freshness).toBe('stale')
+    })
+
     it('keeps the expiry sweep no_recheck_key category', () => {
         expect(sourceLifecycleSummary({
             ...posting, source_last_check_error_category: 'no_recheck_key',

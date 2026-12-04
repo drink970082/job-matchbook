@@ -68,6 +68,9 @@ test('columns hold the bytes the worker seed writes, and read back as the view',
         custom_packs: '{"preference_pack":"p","yoe_pack":"y"}', custom_triage_context: null, version: 1, actor: 'web',
         changed_at: null, confirmed_at: null })
     expect([view.highest_degree, view.total_years, view.packs, view.triage_configured]).toEqual(['phd', 1.5, 'custom', false])
+    // The private pack text never leaves the row: the view (and MCP get_candidate_profile) names only `packs`.
+    expect(view).not.toHaveProperty('custom_packs')
+    expect(JSON.stringify(view)).not.toContain('preference_pack')
     expect(requirementsConfigured(view)).toBe(true)
     expect(requirementsConfigured({ ...view, education: [] })).toBe(false)
 })

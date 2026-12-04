@@ -146,8 +146,9 @@ python -m ats_worker.run ... --jev --jev-backend openrouter-native \
 python -m ats_worker.run ... --jev --jev-backend extract --jev-limit 40 --once  # extract
 ```
 
-Verdicts live in `job_jev_assessments`; MCP `list_jobs` hides a current `skip` by
-default. Native without the key logs a line and skips the stage.
+Verdicts live in `job_jev_assessments`; the web lists only `keep`, and MCP `get_job`
+reads one posting's verdict (listing over MCP comes with #258). Native without the key
+logs a line and skips the stage.
 
 State your years of experience in `yoe-context.txt`: the example experience question
 skips a posting whose required minimum is above them.
@@ -198,15 +199,19 @@ checklist shows with Copy buttons.
 Claude Code or Codex CLI on the same machine:
 
 ```bash
-claude mcp add --transport http ats http://127.0.0.1:3001/mcp \
+claude mcp add --scope user --transport http ats http://127.0.0.1:3001/mcp \
   --header "Authorization: Bearer $(cat ~/.config/ats-mcp/api-key)"
 export ATS_MCP_KEY="$(cat ~/.config/ats-mcp/api-key)"   # where codex runs, e.g. your shell profile
 codex mcp add ats --url http://127.0.0.1:3001/mcp --bearer-token-env-var ATS_MCP_KEY
 ```
 
+`--scope user` registers the server for every directory. Claude Code stores the header,
+key included, in plain text in `~/.claude.json`; Codex reads the key from the
+environment at start and stores only the variable's name.
+
 Claude Desktop starts only stdio servers from `claude_desktop_config.json`, so its
-template runs the `mcp-remote` bridge through `npx` (Node required, nothing to install
-by hand) with the key in its `env`: see
+template runs the `mcp-remote` bridge, pinned to a release (0.1.49), through `npx` (Node
+required, nothing to install by hand) with the key in plain text in its `env`: see
 [`claude-desktop.json`](../apps/web/templates/mcp/claude-desktop.json).
 
 ChatGPT, through [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels):
@@ -224,9 +229,11 @@ read -r -s -p 'Tunnel runtime API key: ' CONTROL_PLANE_API_KEY; printf '\n'
 export CONTROL_PLANE_API_KEY
 tunnel-client init --sample sample_mcp_remote_no_auth --profile ats-local \
   --tunnel-id "$ATS_TUNNEL_ID" --mcp-server-url http://127.0.0.1:3001/mcp
-tunnel-client doctor --profile ats-local --explain
+AUTH="Authorization: file:$HOME/.config/ats-mcp/auth-header"
+tunnel-client doctor --profile ats-local --explain \
+  --mcp.extra-headers "$AUTH" --mcp.discovery-extra-headers "$AUTH"
 tunnel-client run --profile ats-local \
-  --mcp.extra-headers "Authorization: file:$HOME/.config/ats-mcp/auth-header"
+  --mcp.extra-headers "$AUTH" --mcp.discovery-extra-headers "$AUTH"
 ```
 
 Do not reuse a profile meant for another server. Once the client reports healthy and
