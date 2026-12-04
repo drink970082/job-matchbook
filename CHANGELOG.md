@@ -73,6 +73,19 @@ config.yaml no longer set any runtime setting.
 
 ### Fixed
 
+- **Application search is literal (#257)**: the Applications search box matched `%` and
+  `_` as wildcards (Prisma's `contains` passes them to SQLite `LIKE`), so `%` listed every
+  application. It now matches them as text, as the job search already did. The status
+  history and link suggestion reads no longer return a database error's text (it names the
+  database path); the web shows "Could not load the status history" instead. `/api/v1`
+  answers an unexpected failure with `500` and a fixed message, logging the error in the
+  web, where it used to return the error's text as a `400`; a malformed field or id and an
+  action's own refusal stay `400` with their text. The worker's MCP shows that message.
+- **MCP `remove_source` no longer returns the recipe as stored.** It relayed the web's
+  deleted row, so recipe header values and secret URL query values reached the AI client
+  that `get_ats_record` hides them from. `remove_source` and `add_source` now redact the
+  row with the record reads' helper: `recipe` becomes `recipe_raw_redacted`,
+  `recipe_parsed` and `recipe_parse_status`, and a malformed recipe is withheld.
 - **An unattended pass survives its inputs (#323)**: a feed download that fails (a
   timeout, an HTTP error, a body that is not a JSON array of objects) no longer fails the
   whole pass: the feed ingests nothing, its tally records `download_failed` with a
@@ -123,6 +136,33 @@ config.yaml no longer set any runtime setting.
   source (`db`, `flag`, `default`), and a metered stage that runs with no cap is warned
   about every pass and recorded (`uncapped`). The flag layer is the typed command line
   only. The web forms that write the tables are #253 and #254.
+- **MCP inside the web app, read tools (#257, part 1)**: the web container serves MCP over
+  streamable HTTP at `http://127.0.0.1:3001/mcp`, its own port, with the `/api/v1` bearer
+  keys; no host Python or checkout needed. Ten read tools, each calling the action the web
+  reads with: `get_job`, `get_job_description`, `list_applications`, `get_application`,
+  `get_application_notes`, `list_application_history`, `suggest_application_links`,
+  `list_sources`, `get_setup_status`, `get_candidate_profile`. The worker's stdio server
+  is unchanged and still serves every tool. New dependencies:
+  `@modelcontextprotocol/sdk`, `@hono/node-server`. Shapes follow the web, so a client
+  of the stdio server sees these differences:
+  - `list_applications` pages by offset (`page`, `limit`, `total`, `has_more`; no
+    cursor), newest applied first (`date_applied`, then id), returns `linked_job_ids`
+    instead of `linked_job_count`, keeps an empty `application_url` as `''`, has no
+    `applied_from`/`applied_to`, and treats `status` or `category` `all` as no filter.
+  - `list_application_history` returns every row, newest first, unpaged.
+  - `get_job` returns the web's posting row (adds `stage`, `applied_match`); it has no
+    raw `screening` row and of `jev` only `reasons` and `override`.
+  - `get_candidate_profile` returns flat `packs` and `triage_configured` instead of
+    `triage: {configured, packs, pack_questions}`.
+  - `get_setup_status` returns `steps`, `complete`, `intake` (null before the first
+    fetch and once confirmed) and `wouldDiscard`; no `missing`, `intake_funnel`,
+    `candidate_profile` block, source count or `categories_customized`.
+  - `list_sources` is ordered by name, without `unresolved_30d` or the unresolved groups.
+  - Ids must be JSON numbers (`"123"` is refused).
+  - `suggest_application_links` is offered to a read key too (`/api/v1` already gives it
+    read scope); its suggestions carry no `source_state`.
+  - The server is named `Job Matchbook` (`Job Matchbook (read-only)` for a read key),
+    with shorter instructions.
 - **Vocabulary check in CI (#307, A06)**: `make check-vocabulary` fails when a retired
   word of `docs/GLOSSARY.md` reappears in a tracked file, outside a pending list that
   names the issue removing each remaining use. Prose that used one was reworded.
@@ -325,6 +365,12 @@ config.yaml no longer set any runtime setting.
 
 ### Changed
 
+- **SPEC section 9 states two invariants #311 cut**: the stub gate decides which detail
+  calls a pass makes, and stores the verdicts an ungated board would only where the stub
+  carries what its detail would (a recipe detail field that overwrites the title,
+  location or date is judged on the list value); MCP record reads redact recipe header values
+  and secret URL query values, and nothing else redacts a recipe (`remove_source` returns
+  the row as stored). Nine traceability rows cite their tests.
 - **`docs/STAGES.md` replaces `docs/SCORING.md` (#312, A09)**: one document holds the
   contracts of the requirements stage and the triage stage, written from the code after
   #225 (the shared window, evaluate once, the verdict each stage settles, the
@@ -385,12 +431,13 @@ config.yaml no longer set any runtime setting.
   the posting's text, with a stored reason. The feed gate keeps `active` and `category`
   only, so a pass stores and screens more feed postings; its `prefilter_dropped` count and
   the funnel's feed gate fall by the same number.
-- **A long `Retry-After` stops the board for the pass (A24, #325)**: phenom clamped a
-  `Retry-After` to 30s and retried sooner than the server asked. A value above 30s now
-  stops the board for this pass, pages already walked included, with `http_429` (or
-  `http_403`) in its board health; the next board still runs. Phenom and the Workday
-  pacer both read `Retry-After` as delta-seconds or an HTTP-date, and a value that cannot
-  be read counts as over the cap, where before both fell back to the 2s/4s/8s backoff.
+- **A long `Retry-After` stops the board's pagination for the pass (A24, #325)**: phenom
+  clamped a `Retry-After` to 30s and retried sooner than the server asked. A value above
+  30s now stops the board's pagination for this pass with `http_429` (or `http_403`) in
+  its board health; the postings from the pages already walked are kept (on the first
+  page nothing is), and the next board still runs. Phenom and the Workday pacer both read
+  `Retry-After` as delta-seconds or an HTTP-date, and a value that cannot be read counts
+  as over the cap, where before both fell back to the 2s/4s/8s backoff.
   Within the cap nothing changes. PRINCIPLES' smell now names unbounded, early or
   identity-changing retries instead of any retry against a 403/429.
 - **Agent guidance leads to the direction**: `AGENTS.md` is the single source and

@@ -52,9 +52,13 @@ COPY --from=builder --chown=${UID}:${GID} /app/prisma/schema.prisma ./prisma/sch
 # Docker accepts UID:GID even when the IDs don't exist in /etc/passwd.
 USER ${UID}:${GID}
 
-EXPOSE 3000
+EXPOSE 3000 3001
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
+# The MCP listener (src/instrumentation.ts, SPEC §7.2): its own port, published by compose
+# on the host's loopback only.
+ENV MCP_PORT=3001
+ENV MCP_HOST=0.0.0.0
 
 # DATABASE_URL is injected at runtime by docker-compose, pointing at the
 # directory-mounted shared volume (file:/data/applications.db) so WAL co-writing

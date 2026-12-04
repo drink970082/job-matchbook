@@ -31,8 +31,8 @@ from . import db, screening
 from .jev import JevError
 from .screening.errors import provider_failure_category
 from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SOURCES,
-                    STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES, STUB_OBSERVES_SOURCES,
-                    prefilter_postings, recheck_id)
+                    REPORTS_STOP_SOURCES, STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES,
+                    STUB_OBSERVES_SOURCES, prefilter_postings, recheck_id)
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
 from .source_lifecycle import observation_error_category
@@ -58,6 +58,8 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     gate — is recorded as observed (`db.record_board_listing`). For a source in
     `ABSENCE_CLOSURE_SOURCES` a stored posting missing from that complete list counts
     one absence; a raising fetch records nothing, and an empty list counts nothing.
+    A board that reports it stopped early (`REPORTS_STOP_SOURCES`) is ingested as
+    listed, counts no absence, and records the stopping error's category as its health.
 
     `counts`, when given, is filled with this pass's tallies for the pass record:
     listings by drop cause, discards by failed check, inserted. Listings are counted
@@ -87,9 +89,11 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     def _keep(stub):
         """Fetch-cost gate handed to the two-step adapters: decide from the search
         stub alone (title + location) whether a posting is worth its detail call.
-        Pure optimization — the loop below still re-runs both filters over whatever
-        comes back and owns every status decision, so a wrong verdict here can only
-        cost or save HTTP requests."""
+        The loop below still re-runs both filters over whatever comes back and owns
+        every status decision. Where the stub carries the title, location and date its
+        detail would, a verdict here only costs or saves HTTP requests; a recipe whose
+        `detail.fields` overwrites `job_title`, `location` or `posted_at` is judged on
+        the list value, since a drop or discard is never hydrated."""
         if not _coarse([stub]):
             return "drop"
         if candidate:
@@ -114,6 +118,9 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             inactive: list[str] = []  # listed ids whose detail says closed
             if c["source"] in REPORTS_INACTIVE_SOURCES:
                 kw["inactive"] = inactive
+            stopped: list[Exception] = []  # the error that ended the board early, if any
+            if c["source"] in REPORTS_STOP_SOURCES:
+                kw["stopped"] = stopped
             if c["source"] in STUB_GATE_SOURCES:
                 observes = c["source"] in STUB_OBSERVES_SOURCES
 
@@ -148,7 +155,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             tally["inactive"] += len(inactive)
             closed = db.record_board_listing(
                 conn, c["source"], c["slug"], gated | returned, now=now,
-                count_absence=c["source"] in ABSENCE_CLOSURE_SOURCES)
+                count_absence=c["source"] in ABSENCE_CLOSURE_SOURCES and not stopped)
             tally["closed_by_absence"] += closed
             if closed:
                 print(f"[fetch] {c['source']}/{c['slug']}: closed {closed} posting(s) "
@@ -201,7 +208,8 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             tally["already_stored"] += len(kept) - added
             figures = _board_health(listed, hydrated, bodyless, new, detail_failed)
             _log_board_health(c, figures)
-            record_health(conn, c, now=now, status="ok", figures=figures)
+            status = observation_error_category(stopped[0]) if stopped else "ok"
+            record_health(conn, c, now=now, status=status, figures=figures)
         except Exception as exc:  # noqa: BLE001 — one bad board must not abort the rest
             # Its stub gate counted drops before it failed, and its listings were never
             # counted: take the board back out of the tally (closures did happen). Rows it

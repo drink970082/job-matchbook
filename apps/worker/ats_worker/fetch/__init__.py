@@ -54,6 +54,11 @@ STUB_OBSERVES_SOURCES = frozenset({"phenom", "workday", "icims", "custom", "brow
 # listed posting whose detail explicitly reports it closed: not a failed detail.
 REPORTS_INACTIVE_SOURCES = frozenset({"smartrecruiters"})
 
+# Sources whose fetch accepts `stopped`, a list it appends the exception that ended the
+# board early, returning the postings it had walked instead of raising. The caller
+# records that error as the board's health and counts no absence from the short list.
+REPORTS_STOP_SOURCES = frozenset({"phenom"})
+
 # Of those, the ones whose fetch also accepts `now`: workday's list stub dates
 # itself in relative prose ("Posted 30+ Days Ago"), so parse_stub needs the
 # injected clock to turn it into a date the max-age gate can read. Every other
@@ -246,6 +251,7 @@ def recheck_id(row) -> str | None:
 
 __all__ = [
     "ADAPTERS", "ABSENCE_CLOSURE_SOURCES", "DETAIL_SOURCES", "REPORTS_INACTIVE_SOURCES",
+    "REPORTS_STOP_SOURCES",
     "STUB_GATE_SOURCES", "STUB_GATE_NOW_SOURCES", "STUB_OBSERVES_SOURCES",
     "filter_postings", "prefilter_postings",
     "fetch_company", "fetch_one_company", "recheck_id",

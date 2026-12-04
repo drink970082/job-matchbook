@@ -743,6 +743,11 @@ def _safe_full_record(entity: str, raw: dict[str, Any]) -> dict[str, Any]:
     return record
 
 
+def safe_watchlist_row(row: Any) -> Any:
+    """A watchlist row from a write response, redacted exactly as `get_ats_record` reads it."""
+    return _safe_full_record("watched_companies", dict(row)) if isinstance(row, dict) else row
+
+
 def _list_record(entity: str, raw: dict[str, Any]) -> dict[str, Any]:
     omit = LIST_OMIT_FIELDS.get(entity, frozenset())
     record = {key: value for key, value in raw.items() if key not in omit}

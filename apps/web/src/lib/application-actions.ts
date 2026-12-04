@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client'
 import { type Actor, STATUSES } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
 import { duplicateKey } from '@/lib/application-match'
-import { applicationAudit, checkedActor, duplicateError, findDuplicate, linkPosting, searchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { applicationAudit, checkedActor, duplicateError, findDuplicate, linkPosting, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 
 // Header sort on the Applications table (#205): one column, server-side (paginated).
 export type ApplicationSort = { sort: 'company' | 'date' | 'status'; dir: 'asc' | 'desc' }
@@ -33,7 +33,7 @@ export async function getApplications(params: {
             status ? { status } : {},
             historicalStatus ? { status_history: { some: { status: historicalStatus } } } : {},
             category ? { category } : {},
-            searchClause(search),
+            await applicationSearchClause(prisma, search),
         ],
     }
 
@@ -49,6 +49,22 @@ export async function getApplications(params: {
     ])
 
     return { data, total }
+}
+
+// One application with its linked posting ids, or null. Columns named, never `*` (a
+// column the schema dropped stays in a database until it is pushed).
+export async function getApplication(id: number) {
+    const row = await prisma.applications.findUnique({
+        where: { id },
+        select: {
+            id: true, company_name: true, job_title: true, application_url: true, date_applied: true,
+            category: true, status: true, notes: true, last_updated: true, actor: true,
+            job_postings: { select: { id: true }, orderBy: { id: 'asc' } },
+        },
+    })
+    if (!row) return null
+    const { job_postings, ...application } = row
+    return { ...application, linked_job_ids: job_postings.map((p) => p.id) }
 }
 
 export async function addApplication(data: {
@@ -224,16 +240,14 @@ export async function deleteApplication(id: number, actor: Actor = 'web') {
     }
 }
 
+// A database failure throws rather than returning its text: the driver message names the
+// database path, and MCP relays an action's {success:false} error as written.
 export async function getApplicationHistory(id: number) {
-    try {
-        const history = await prisma.status_history.findMany({
-            where: { application_id: id },
-            orderBy: [{ timestamp: 'desc' }, { id: 'desc' }],
-        })
-        return { success: true, data: history }
-    } catch (error: any) {
-        return { success: false, error: error.message }
-    }
+    const history = await prisma.status_history.findMany({
+        where: { application_id: id },
+        orderBy: [{ timestamp: 'desc' }, { id: 'desc' }],
+    })
+    return { success: true as const, data: history }
 }
 
 export async function deleteHistoryItem(id: number, actor: Actor = 'web') {

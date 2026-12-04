@@ -74,6 +74,11 @@ data before selecting it.
   empty description, and `upsert_postings` never re-hydrates, so a later
   `candidate.locations` edit cannot reclaim it. `run_fetch` already drops bodyless rows
   to keep them re-fetchable; doing the same (or a re-fetch marker) would fix it.
+- **A recipe's stub gate judges list values its detail would overwrite:** for `custom`
+  and `browser`, `_detail.apply_detail` lets `detail.fields` set `job_title`, `location`
+  or `posted_at`, but the stub gate drops or discards on the list stub's values and a
+  gated posting is never hydrated, so its verdict can differ from what the hydrated
+  posting would get.
 - **Feed coverage tail:** iCIMS and ByteDance feed listings need a `resolve_url` host
   router plus a per-listing `fetch_one`.
 - **`util.to_iso_date`** returns a 10-char slice of an unparseable string (and

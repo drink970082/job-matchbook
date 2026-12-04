@@ -47,7 +47,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-function sanitizeUrl(raw: string): string {
+// Replaces the value of every conventional secret query key; the rest of the URL stays.
+export function sanitizeUrl(raw: string): string {
     try {
         const url = new URL(raw)
         const query = new URLSearchParams()

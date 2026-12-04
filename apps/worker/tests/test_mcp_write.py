@@ -70,6 +70,8 @@ def test_client_sends_bearer_and_returns_data():
     (FakeResponse(400, {"error": "Invalid status"}), "Invalid status"),
     (FakeResponse(400, None, raw=True), "HTTP 400"),
     (FakeResponse(500, ["x"]), "HTTP 500"),
+    # web's unexpected-failure answer: a fixed message, never the driver text
+    (FakeResponse(500, {"error": "ATS web failed; see the web server log"}), "see the web server log"),
     (FakeResponse(401, {"error": "x"}), "rejected this server's key"),
     (FakeResponse(403, {"error": "x"}), "rejected this server's key"),
     (FakeResponse(503, {"error": "x"}), "disabled"),
@@ -348,6 +350,8 @@ async def test_source_tools_call_the_watchlist_api(tmp_path):
     _seed_sources(path)
     row = {"id": 1, "source": "greenhouse", "slug": "acme", "name": "Acme", "recipe": None,
            "created_at": "2026-01-01T00:00:00.000Z"}
+    safe_row = {k: v for k, v in row.items() if k != "recipe"} | {
+        "recipe_raw_redacted": None, "recipe_parsed": None, "recipe_parse_status": "null"}
     gamma = {"source": "lever", "slug": "gamma", "name": "Gamma", "recipe": None}
     writer, session = _client(FakeResponse(200, {"data": gamma}), FakeResponse(200, {"data": {**row, "id": 3}}),
                               FakeResponse(200, {"data": row}))
@@ -360,14 +364,42 @@ async def test_source_tools_call_the_watchlist_api(tmp_path):
         listed = await client.call_tool("list_sources", {})
         assert [s["slug"] for s in listed.structured_content["sources"]] == ["acme", "beta"]
         added = await client.call_tool("add_source", {"source": "lever", "slug": "gamma", "name": "Gamma"})
-        assert added.structured_content == {"source": {**row, "id": 3}}
+        assert added.structured_content == {"source": {**safe_row, "id": 3}}
         removed = await client.call_tool("remove_source", {"source_id": 1})
-        assert removed.structured_content == {"removed": row}
+        assert removed.structured_content == {"removed": safe_row}
     assert [(c["method"], c["url"].removeprefix("http://web.test"), c["json"]) for c in session.calls] == [
         ("POST", "/api/v1/watchlist", {"source": "lever", "slug": "gamma", "name": "Gamma", "dry_run": True}),
         ("POST", "/api/v1/watchlist", {"source": "lever", "slug": "gamma", "name": "Gamma"}),
         ("DELETE", "/api/v1/watchlist/1", None),
     ]
+
+
+@pytest.mark.anyio
+async def test_source_write_responses_redact_the_recipe_like_record_reads(tmp_path):
+    recipe = {"headers": {"Authorization": "Bearer top-secret", "X-Custom": "private-value"},
+              "url": "https://board.test/jobs?access_token=url-secret&page=2"}
+    # add_source refuses recipe boards today; its response is redacted all the same.
+    row = {"id": 1, "source": "greenhouse", "slug": "acme", "name": "Acme",
+           "recipe": json.dumps(recipe), "created_at": "2026-01-01T00:00:00.000Z"}
+    scalar = {**row, "id": 2, "recipe": '"api_key=private"'}
+    writer, _ = _client(*(FakeResponse(200, {"data": d}) for d in (row, row, row, scalar, scalar, scalar)))
+    server = create_server(ReadOnlyATSRepository(bootstrap_db(tmp_path / "m.db")), writer,
+                           verify_fetch=lambda *a, **kw: [{}])
+    add_args = {"source": "greenhouse", "slug": "acme", "name": "Acme"}
+    async with Client(server, raise_exceptions=True) as client:
+        added = (await client.call_tool("add_source", add_args)).structured_content["source"]
+        removed = (await client.call_tool("remove_source", {"source_id": 1})).structured_content["removed"]
+        added_scalar = (await client.call_tool("add_source", add_args)).structured_content["source"]
+        removed_scalar = (await client.call_tool("remove_source", {"source_id": 2})).structured_content["removed"]
+    for safe in (added, removed):
+        assert "recipe" not in safe and safe["recipe_parse_status"] == "valid_redacted"
+        assert safe["recipe_parsed"]["headers"] == {"Authorization": "[REDACTED]", "X-Custom": "[REDACTED]"}
+        assert "access_token=%5BREDACTED%5D&page=2" in safe["recipe_parsed"]["url"]
+        for secret in ("top-secret", "private-value", "url-secret"):
+            assert secret not in json.dumps(safe)
+    for withheld in (added_scalar, removed_scalar):
+        assert withheld["recipe_parse_status"] == "malformed_withheld"
+        assert "private" not in json.dumps(withheld)
 
 
 @pytest.mark.anyio
