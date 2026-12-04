@@ -118,6 +118,9 @@ describe('test connection: the web asks, the worker answers', () => {
             { stage: 'requirements', backend: 'api', model: 'm', ok: false, category: 'provider_auth', setting: null }] })
         db.connection_tests.findUnique.mockResolvedValue({ requested_at: 'x', finished_at: null, result_json: null } as any)
         expect(await getConnectionTest(7)).toEqual({ finished: false, results: null })
+        // Claimed but never answered (the worker could not write the result).
+        db.connection_tests.findUnique.mockResolvedValue({ requested_at: 'x', finished_at: 'y', result_json: null } as any)
+        expect(await getConnectionTest(7)).toEqual({ finished: true, results: null })
     })
 })
 

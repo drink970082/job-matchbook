@@ -221,6 +221,43 @@ def test_a_recent_request_is_answered_and_an_old_one_is_left(tmp_path):
     assert built == ["codex"]
 
 
+def test_a_result_that_cannot_be_written_is_not_retried(tmp_path, monkeypatch):
+    # The requests are claimed before the provider call: a failed write must not send
+    # them round again on the next poll (each round would spend a call).
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    _store(dbfile, {"provider_backend": "codex"})
+    now = time.time()
+    _request(dbfile, time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - 5)))
+    calls = []
+
+    def build(backend, **_k):
+        calls.append(backend)
+        return lambda prompt, schema: {"ok": True}
+
+    def locked(*_a, **_k):
+        raise run.db.sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(run.db, "finish_connection_tests", locked)
+    with pytest.raises(Exception, match="locked"):
+        run.answer_connection_tests(dbfile, env={}, flags=Flags(), build=build, now=now)
+    for _ in range(3):
+        assert run.answer_connection_tests(dbfile, env={}, flags=Flags(), build=build,
+                                           now=now) == 0
+    assert calls == ["codex"]
+    [row] = _tests(dbfile)
+    assert row["finished_at"] and row["result_json"] is None
+
+
+def test_requests_older_than_a_day_are_deleted(tmp_path):
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    now = time.time()
+    fmt = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))  # noqa: E731
+    _request(dbfile, fmt(now - 2 * 86400))
+    _request(dbfile, fmt(now - 3600))
+    assert run.answer_connection_tests(dbfile, env={}, flags=Flags(), now=now) == 0
+    assert [r["requested_at"] for r in _tests(dbfile)] == [fmt(now - 3600)]
+
+
 def test_a_database_without_the_table_answers_nothing(tmp_path):
     dbfile = bootstrap_db(tmp_path / "a.db")
     conn = db.connect(dbfile)

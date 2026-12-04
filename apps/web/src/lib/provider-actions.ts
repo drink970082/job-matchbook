@@ -114,6 +114,8 @@ export async function getConnectionTest(id: number) {
     const row = Number.isInteger(id) ? await prisma.connection_tests.findUnique({ where: { id },
         select: { requested_at: true, finished_at: true, result_json: true } }) : null
     if (!row?.finished_at) return { finished: false, results: null }
+    // Claimed by the worker but never answered: the result write failed (no retry).
+    if (row.result_json === null) return { finished: true, results: null }
     let parsed: unknown
     try { parsed = JSON.parse(row.result_json ?? '[]') } catch { parsed = [] }
     const str = (v: unknown) => (typeof v === 'string' ? v : null)

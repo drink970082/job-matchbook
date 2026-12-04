@@ -464,10 +464,12 @@ the MCP server's entry point (`mcp/server.py`).
     builds (`make_screener`; for `openrouter-native`, OpenRouter's free key endpoint and
     the model lookup), with the key a pass would send; two stages on one provider make one
     call. Each stage reports ok or one closed category (`provider_check.CATEGORIES`:
-    `provider_auth`, `provider_unreachable`, `model_not_found` for a 404,
+    `provider_auth`, `provider_unreachable`, `model_not_found` for any 404, which includes a wrong base path,
     `quota_exhausted`, else `provider_error`), or `settings_invalid` naming the setting;
     never a key, URL or provider text. The daemon polls `connection_tests` every 5 s
-    beside its schedule and answers each request younger than 2 minutes;
+    beside its schedule and answers each request younger than 2 minutes, claiming it
+    before the calls so a result that cannot be written is never retried (the row then
+    reads finished with no result); it deletes requests older than a day.
     `--test-connection` runs the same check from the command line and exits non-zero on
     a failure. `make doctor`'s `settings` row resolves the stored row with
     `settings.resolve` and names the providers, or the invalid setting.
@@ -829,7 +831,7 @@ through Prisma and writes only through Server Actions.
     triage. Caps are optional (empty stores NULL, no cap); a new install's form starts at
     40 (call cap), 300 and $0.10 (triage limit and spend cap), and the spend cap applies to
     `openrouter-native` only. A save is validated by the worker's own rules (the shared
-    cases in `runtime-settings-cases.json`) plus three only a writer can refuse: a base URL
+    cases in `runtime-settings-cases.json`) plus four only a writer can refuse: `none`, a base URL
     with a query string or credentials, two `api` providers at two base URLs (they share
     one key), a fractional cap. A save that moves a provider's base URL deletes that
     provider's key in the same transaction. Keys are write-only: set, replace and clear;
@@ -838,7 +840,7 @@ through Prisma and writes only through Server Actions.
     (requirements on `codex` `gpt-5.6-luna`, triage on `openrouter-native`) is labelled
     unvalidated, linking EVALUATION; `codex` and `claude-code` read "native deploy only"
     when the last pass recorded `container`. "Test connection" inserts a
-    `connection_tests` row and polls it for a minute; the worker answers it (§7.1
+    `connection_tests` row and polls it for two minutes; the worker answers it (§7.1
     `run.py`), so the web never holds a key.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, the web side of MCP
     `get_setup_status`; both run the `setup` cases of `candidate-profile-cases.json`):

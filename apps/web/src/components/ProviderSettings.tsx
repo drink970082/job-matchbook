@@ -20,7 +20,8 @@ type Loaded = Awaited<ReturnType<typeof getProviderSettings>>
 type Draft = Record<(typeof PROVIDER_COLUMNS)[number], string>
 const EVALUATION = 'https://github.com/drink970082/job-matchbook/blob/main/docs/EVALUATION.md'
 const POLL_MS = 2000
-const POLL_TRIES = 30
+// The worker answers a request for two minutes (run.CHECK_WINDOW_S).
+const POLL_TRIES = 60
 
 // The stored row as form text. A new install (no default provider saved yet) starts from
 // the initial caps; a stored NULL cap stays empty, which is no cap.
@@ -114,7 +115,7 @@ export function ProviderSettings() {
     const [loaded, setLoaded] = useState<Loaded | null>(null)
     const [d, setD] = useState<Draft>(draftFrom(null))
     const [saving, setSaving] = useState(false)
-    const [check, setCheck] = useState<{ running: boolean; results: CheckResult[] | null; timedOut: boolean } | null>(null)
+    const [check, setCheck] = useState<{ running: boolean; results: CheckResult[] | null; timedOut: boolean; lost?: boolean } | null>(null)
     const set = (k: keyof Draft, v: string) => setD((x) => {
         const next = { ...x, [k]: v }
         // Switching triage onto openrouter-native starts from the initial spend cap.
@@ -163,7 +164,7 @@ export function ProviderSettings() {
             for (let i = 0; i < POLL_TRIES; i++) {
                 await new Promise((r) => setTimeout(r, POLL_MS))
                 const r = await getConnectionTest(id)
-                if (r.finished) return setCheck({ running: false, results: r.results, timedOut: false })
+                if (r.finished) return setCheck({ running: false, results: r.results, timedOut: false, lost: r.results === null })
             }
             setCheck({ running: false, results: null, timedOut: true })
         } catch (e: any) {
@@ -238,13 +239,17 @@ export function ProviderSettings() {
             <div className="space-y-2 border-t pt-4">
                 <Button type="button" variant="outline" onClick={testConnection} disabled={check?.running}>
                     {check?.running ? 'Testing...' : 'Test connection'}</Button>
-                <Help>One minimal call per stage, made by the worker under the saved settings (a metered provider charges for it).</Help>
+                <Help>One minimal call per stage, made by the worker under the saved settings: a metered provider charges for it, and codex or claude-code spends one subscription message.</Help>
                 {check?.results && <ul className="text-sm">
                     {check.results.map((r) => <li key={r.stage} className={r.ok ? 'text-emerald-600' : 'text-destructive'}>{checkLine(r)}</li>)}
                 </ul>}
                 {check?.timedOut && <p className="text-sm text-destructive">
-                    No answer from the worker within a minute. Its daemon answers this; without one, run{' '}
-                    <code>python -m ats_worker.run --test-connection</code> where the worker runs.
+                    No answer from the worker within two minutes: its daemon may not be running, or the check is
+                    still slow. Without a daemon, run <code>python -m ats_worker.run --test-connection</code> where
+                    the worker runs.
+                </p>}
+                {check?.lost && <p className="text-sm text-destructive">
+                    The worker took the request but could not record its result; its log names the error.
                 </p>}
             </div>
         </section>

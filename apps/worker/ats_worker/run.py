@@ -615,22 +615,28 @@ def check_providers(db_path, *, env, flags, ignore_db=False, http=requests,
     return provider_check.check(row, flags, call=call)
 
 
-# A request older than this is left unanswered: the web stops waiting after a minute.
+# A request older than this is left unanswered: the web stops waiting after two minutes.
 CHECK_WINDOW_S = 120
 CHECK_POLL_S = 5
+# Requests older than this are deleted.
+CHECK_KEEP_S = 86400
 
 
 def answer_connection_tests(db_path, *, env, flags, ignore_db=False, http=requests,
                             build=None, now=None) -> int:
     """Answer the web's pending "Test connection" requests with one check; returns how
-    many were answered. Nothing pending reads no settings and calls nothing."""
+    many were answered. Nothing pending reads no settings and calls nothing. The requests
+    are claimed before the provider calls, so a result that cannot be written is not
+    retried (each retry would spend a call); requests older than a day are deleted."""
     now = time.time() if now is None else now
-    since = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - CHECK_WINDOW_S))
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))  # noqa: E731
     conn = db.connect(db_path)
     try:
-        ids = db.pending_connection_tests(conn, since=since)
+        db.prune_connection_tests(conn, before=stamp(now - CHECK_KEEP_S))
+        ids = db.pending_connection_tests(conn, since=stamp(now - CHECK_WINDOW_S))
         if not ids:
             return 0
+        db.claim_connection_tests(conn, ids, now=_now())
         result = check_providers(db_path, env=env, flags=flags, ignore_db=ignore_db,
                                  http=http, build=build)
         db.finish_connection_tests(conn, ids, result, now=_now())
