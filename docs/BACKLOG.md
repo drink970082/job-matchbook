@@ -124,6 +124,10 @@ data before selecting it.
   slugs (a live board belonging to another company) and render cost are the hazards
   `onboard-board` does not cover at scale.
 - A README screenshot of the read-only jobs view, from a seeded throwaway DB.
+- **MCP `remove_source` returns recipe secrets.** It relays the `/api/v1/watchlist`
+  response, the removed row as stored, so a `custom` or `browser` recipe's header values
+  and secret query values reach the AI client that MCP's record reads redact them from
+  (SPEC section 9, Watchlist).
 - **No web rescue for a wrong discard.** The web's only override is Not interested (skip);
   a `discarded` posting is rescued to keep only over MCP `override_triage`. Setup is meant
   to be web-only, so the intake review before confirming (#227) cannot act on a wrong
