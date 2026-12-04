@@ -204,8 +204,11 @@ def resolve(row: dict | None, flags: Flags, *, requirements: bool, triage: bool,
         if value is not None and value <= 0:
             raise SettingsInvalid(name, f"must be a positive number (got {value}); "
                                         "leave a cap empty for no cap")
-    if interval < 1 or 24 % interval:
-        raise SettingsInvalid("pass_interval_hours", f"must divide 24 (got {interval})")
+    # A float such as 1.5 divides 24 but is no wall-clock slot (cron_hours needs an int).
+    if not isinstance(interval, int) or isinstance(interval, bool) \
+            or interval < 1 or 24 % interval:
+        raise SettingsInvalid("pass_interval_hours",
+                              f"must be a whole number of hours that divides 24 (got {interval})")
 
     if triage:
         if tri is None:

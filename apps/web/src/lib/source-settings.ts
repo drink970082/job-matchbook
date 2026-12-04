@@ -37,8 +37,8 @@ export function validateSourcesRow(input: Record<string, unknown>): SourceRow {
     const interval = input.pass_interval_hours
     let hours: number | null = null
     if (interval !== undefined && interval !== null && interval !== '') {
-        const n = Number(interval)
-        if (!(PASS_INTERVALS as readonly number[]).includes(n)) {
+        const n = interval as number
+        if (typeof interval !== 'number' || !(PASS_INTERVALS as readonly number[]).includes(n)) {
             throw new Error(`pass_interval_hours: must divide 24 (one of ${PASS_INTERVALS.join(', ')})`)
         }
         hours = n

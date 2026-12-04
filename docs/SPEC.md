@@ -422,8 +422,11 @@ the MCP server's entry point (`mcp/server.py`).
     interval (else 24) and runs a pass only when `hour % interval == 0` (`slot_due`), so
     passes land on wall-clock slots (00:00, then every N hours), a changed interval
     applies from the next hour with no restart, and a skipped hour writes no pass record.
-    A tick that starts more than 30 minutes late is dropped (`MISFIRE_GRACE_S`). The
-    daemon runs no pass at launch (`--run-now` asks for one), so a restart cannot re-phase
+    A tick that starts an hour or more late is dropped (`MISFIRE_GRACE_S` = 3599 s: any
+    grace under an hour keeps a late tick inside its own hour). On the spring-forward
+    night the skipped local hour has no tick, so a slot on it (02:00 at an interval of 1
+    or 2) runs no pass that day; the fall-back night ticks the repeated hour twice, an
+    hour apart. The daemon runs no pass at launch (`--run-now` asks for one), so a restart cannot re-phase
     the day.
   - The worker reads the candidate profile and the watchlist and never writes either:
     the web and MCP do. With no profile row a pass fetches unfiltered and stops at the
@@ -453,7 +456,7 @@ the MCP server's entry point (`mcp/server.py`).
     never a flag's. There is no default provider and no default cap: with no provider
     stored or given, or an invalid combination (an `api` provider without a model, a cap
     below 1, a triage spend cap on a provider other than `openrouter-native`, triage on
-    `none`, an interval that does not divide 24), the pass fails `settings_invalid` naming
+    `none`, an interval that is not a whole divisor of 24), the pass fails `settings_invalid` naming
     the setting; a hand `--once` exits non-zero, the daemon logs it and waits for the
     next slot. A `--fetch-only` pass needs no provider. The triage stage without a
     provider of its own uses the default provider (`extract`). A stage on a metered provider (`api`, `openrouter-native`)
@@ -485,8 +488,9 @@ the MCP server's entry point (`mcp/server.py`).
     (`db`, `flag`, `default`), `uncapped` the caps a metered stage ran without,
     `container` whether the worker runs in a container (`/.dockerenv`), and `playwright`
     whether the Playwright extra is installed (checked only while browser sources are on,
-    else null). Browser sources on without Playwright print a `[browser]` line; each
-    browser-source board then fails with the install hint.
+    else null). Browser sources on without Playwright, with a browser board on the
+    watchlist, print a `[browser]` line; each browser-source board then fails with the
+    install hint.
 - **`config.py` — fixed vocabularies.** The watchlist sources (`VALID_SOURCES`,
   `RECIPE_SOURCES`), the default pass interval and feed categories, the work-authorization
   vocabulary, and the `Candidate` and `Feed` value types. No file is read. The pass
@@ -851,7 +855,8 @@ through Prisma and writes only through Server Actions.
     columns, is audited as `runtime_settings` ("Updated the source settings"), and is
     validated by the `sources_*` cases of `runtime-settings-cases.json`, which the worker
     runs through `settings.resolve`. When the last pass recorded browser sources on and
-    `playwright: false`, the form says every browser-source board failed. The watchlist
+    `playwright: false`, the form says browser-source boards fail until it is installed.
+    An untouched stored interval of null is saved as null. The watchlist
     boards themselves are on the Sources page.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, the web side of MCP
     `get_setup_status`; both run the `setup` cases of `candidate-profile-cases.json`):

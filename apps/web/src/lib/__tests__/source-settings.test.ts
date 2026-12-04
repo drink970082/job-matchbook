@@ -24,7 +24,10 @@ test('the intervals offered are the divisors of 24', () => {
 })
 
 test('a saved row is normalized: categories trimmed and deduplicated, the feed on with none stored gets the defaults', () => {
-    expect(validateSourcesRow({ feeds_enabled: true, feed_categories: [' Software', 'Software', ''], pass_interval_hours: '6' }))
+    expect(validateSourcesRow({ feeds_enabled: true, feed_categories: [' Software', 'Software', ''], pass_interval_hours: 6 }))
         .toEqual({ feeds_enabled: true, feed_categories: '["Software"]', browser_sources: false, pass_interval_hours: 6 })
+    // Only a number is an interval: the text '6' or true (Number(true) === 1) is refused.
+    expect(() => validateSourcesRow({ pass_interval_hours: '6' })).toThrow(/^pass_interval_hours:/)
+    expect(() => validateSourcesRow({ pass_interval_hours: true })).toThrow(/^pass_interval_hours:/)
     expect(validateSourcesRow({ feeds_enabled: true }).feed_categories).toBe('["Software","AI/ML/Data","Quant"]')
 })

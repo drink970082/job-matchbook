@@ -35,8 +35,8 @@ pipeline only *screens* postings against hard requirements; it does not score fi
 the AI client (ChatGPT / Claude / Codex) that reviews jobs over MCP — the user attaches
 them to that client's project or task. What the worker reads is the **candidate profile**
 in the DB (title filters, hard requirements, education and experience, target roles):
-`config.yaml` seeds it once, and after that it is edited in the web Settings page or
-through MCP `set_candidate_profile`. The optional triage (keep/skip) stage reads the
+it is set in the web Settings page or through MCP `set_candidate_profile`; there is no
+config file. The optional triage (keep/skip) stage reads the
 profile's background and target roles (Step 7).
 
 ## What you'll produce (all gitignored personal data)
@@ -46,7 +46,7 @@ profile's background and target roles (Step 7).
 | 0 | a runnable checkout (deps, DB, template copies) | `make setup` + `make doctor` |
 | 2 | `apps/worker/resume/personal_profile.txt` | you write it from the interview |
 | 3 | categories (a DB `app_settings` row) | bundled `set_categories.py` |
-| 4 | `apps/worker/config.yaml` `candidate:` block (seeds the DB once) | you edit the file; after the first pass, Settings or MCP `set_candidate_profile` |
+| 4 | hard requirements in the DB candidate profile | web Settings or MCP `set_candidate_profile` |
 | 5 | `apps/worker/resume/resume.txt` | you read their résumé → clean text |
 | 6 | watchlist rows (DB) | **delegate to the `onboard-board` skill** |
 | 7 | `apps/worker/.env` | you fill values the user gives (prereqs came from Step 0) |
@@ -69,9 +69,9 @@ make setup     # web + worker deps, DB, and the config templates (never clobbers
 make doctor    # one status line per prerequisite
 ```
 
-`make setup` copies the two **config** templates that Steps 4 and 7 would otherwise
-`cp` (`config.yaml`, `.env`) — non-clobbering, so it never overwrites a file they
-already filled in. If it ran, skip those copy commands. It deliberately does **not**
+`make setup` copies the `.env` template that Step 7 would otherwise `cp` —
+non-clobbering, so it never overwrites a file they already filled in. If it ran, skip
+that copy command. It deliberately does **not**
 create `resume.txt` or `personal_profile.txt`: those are authored content (Steps 2 and
 5), and a leftover placeholder would be silently loaded as the user's real résumé.
 
@@ -164,21 +164,15 @@ form, the Mark-Applied dialog, the table filter, and the category donut — edit
 anytime from the web app's **Categories** button. (Needs the DB to exist — a "DB not
 found" error means Step 0's `make setup` hasn't run; run it first.)
 
-## Step 4 — candidate hard-constraints (`config.yaml`)
+## Step 4 — candidate hard-constraints (the candidate profile)
 
 Hard constraints are the ONLY things that **discard** a posting; a missing *skill*
-is not one (fit is the AI client's judgment — skills live in the résumé). Copy the
-template if `config.yaml` doesn't exist yet, then edit the `candidate:` block from
-the dealbreakers you gathered:
+is not one (fit is the AI client's judgment — skills live in the résumé). Set them
+from the dealbreakers you gathered in the web **Settings** page, or with MCP
+`set_candidate_profile`. There is no config file to edit.
 
-```bash
-cp apps/worker/config.yaml.example apps/worker/config.yaml   # only if Step 0 didn't
-```
-
-**Read [`references/config.md`](references/config.md) for the field list and the two
-failure modes** — the allowed values per field, plus the key-placement and typo rules
-that make the worker fail loud at startup. Edit the file by hand, not with a script:
-a YAML writer strips the template's comments.
+**Read [`references/config.md`](references/config.md) for the field list** and the
+allowed values per field.
 
 ## Step 5 — ingest their résumé
 
@@ -266,8 +260,8 @@ That's the finish line — a personalized pipeline surfacing real roles.
 - **Personalization is data, never the prompt.** Never edit
   `ats_worker/prompts/screen.txt`. Wrong screen verdict → fix the hard requirements.
 - **DB writes go through the bundled scripts; files you edit directly.** Categories write
-  SQLite (script) and the watchlist goes through the web's API (`onboard-board`); the profile, `config.yaml`, and
-  résumé are files you write.
+  SQLite (script) and the watchlist goes through the web's API (`onboard-board`); the hard requirements go to
+  Settings or MCP `set_candidate_profile`; the profile and résumé are files you write.
 - **Don't fabricate secrets or prereqs.** Verify what exists, name what's missing.
 - **`make doctor` reports; it doesn't gate.** Only its core rows (worker deps,
   database) block a run. Ollama/codex/claude/node/docker are provider rows — use them

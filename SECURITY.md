@@ -21,7 +21,7 @@ yourself.
 The worker (`apps/worker`) runs natively on the host, not in a container, and
 talks to external services (board APIs, Ollama, an optional CLI/API screen
 backend, OpenRouter for the optional JEV filter) using operator-supplied
-credentials in a gitignored `.env` / `config.yaml`. It is not a network-facing service.
+credentials in a gitignored `.env` or stored in the local database. It is not a network-facing service.
 
 A job description is untrusted text, so each screen backend is set up to give the model
 no tool that reads files, runs commands or fetches. The `ollama` and `api` backends send a plain chat

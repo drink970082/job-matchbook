@@ -11,7 +11,7 @@ import {
 import { toast } from 'sonner'
 
 type Loaded = Awaited<ReturnType<typeof getSourceSettings>>
-type Draft = { feeds_enabled: boolean; feed_categories: string[]; browser_sources: boolean; pass_interval_hours: number }
+type Draft = { feeds_enabled: boolean; feed_categories: string[]; browser_sources: boolean; pass_interval_hours: number | null }
 
 function draftFrom(row: SourceRow | null): Draft {
     let categories: unknown = null
@@ -20,7 +20,9 @@ function draftFrom(row: SourceRow | null): Draft {
         feeds_enabled: !!row?.feeds_enabled,
         feed_categories: Array.isArray(categories) ? categories.map(String) : [...DEFAULT_FEED_CATEGORIES],
         browser_sources: !!row?.browser_sources,
-        pass_interval_hours: row?.pass_interval_hours ?? DEFAULT_PASS_INTERVAL,
+        // A stored null stays null until the user picks an interval, so saving an untouched
+        // form records no interval change it did not make.
+        pass_interval_hours: row?.pass_interval_hours ?? null,
     }
 }
 
@@ -82,12 +84,12 @@ export function SourceSettings() {
                     Off, those boards are skipped and shown as disabled.
                 </Help>
                 {noPlaywright && <p className="text-sm text-destructive">
-                    The last pass had browser sources on, but the worker has no Playwright: every browser-source board failed.
+                    The last pass had browser sources on, but the worker has no Playwright: any browser-source board fails until it is installed.
                 </p>}
             </div>
             <div className="max-w-xs space-y-1">
                 <Label htmlFor="s-interval">Pass interval</Label>
-                <select id="s-interval" value={d.pass_interval_hours}
+                <select id="s-interval" value={d.pass_interval_hours ?? DEFAULT_PASS_INTERVAL}
                     onChange={(e) => setD({ ...d, pass_interval_hours: Number(e.target.value) })}
                     className="flex h-9 w-full rounded-md border bg-transparent px-3 text-sm">
                     {PASS_INTERVALS.map((h) => <option key={h} value={h}>{h === 1 ? 'every hour' : `every ${h} hours`}</option>)}

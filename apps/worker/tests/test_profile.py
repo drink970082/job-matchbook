@@ -7,7 +7,8 @@ import pytest
 
 from ats_worker import profile
 from ats_worker.screening.engine import _degree_rank
-from tests._helpers import FIXTURES
+from tests._helpers import FIXTURES, bootstrap_db, write_profile
+from ats_worker import db
 
 CASES = json.loads((FIXTURES / "candidate-profile-cases.json").read_text())
 
@@ -38,6 +39,20 @@ def test_degree_vocabulary_is_the_screen_ranking():
     # must rank at its position; the web offers the same list (constants.ts DEGREES).
     assert [_degree_rank(d) for d in profile.DEGREES] == list(range(len(profile.DEGREES)))
     assert list(profile.DEGREES) == CASES["degrees"]
+
+
+@pytest.mark.parametrize("stored,loaded", [
+    ("citizen", "citizen"), ("permanent resident", "permanent resident"),
+    ("authorized-no-sponsorship", "authorized-no-sponsorship"),
+    ("needs visa sponsorship", "needs visa sponsorship"),
+    ("Citizen", "citizen"), ("  Needs Visa Sponsorship ", "needs visa sponsorship"),
+])
+def test_load_accepts_each_work_authorization_value_case_insensitively(tmp_path, stored, loaded):
+    # The closed vocabulary's accept side: every value loads, in any case, as its
+    # canonical lowercase form (the screen matches it by substring).
+    conn = db.connect(bootstrap_db(tmp_path / "applications.db"))
+    write_profile(conn, work_authorization=stored)
+    assert profile.load(conn).work_authorization == loaded
 
 
 def test_screen_candidate_is_none_until_a_requirement_is_set():

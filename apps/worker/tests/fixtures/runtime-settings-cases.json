@@ -58,10 +58,10 @@
     {"name": "an interval that does not divide 24", "row": {"pass_interval_hours": 5}, "setting": "pass_interval_hours"},
     {"name": "an interval longer than a day", "row": {"pass_interval_hours": 48}, "setting": "pass_interval_hours"},
     {"name": "an interval of 0", "row": {"pass_interval_hours": 0}, "setting": "pass_interval_hours"},
-    {"name": "a category that is not text", "row": {"feeds_enabled": true, "feed_categories": [1]}, "setting": "feed_categories"}
+    {"name": "a category that is not text", "row": {"feeds_enabled": true, "feed_categories": [1]}, "setting": "feed_categories"},
+    {"name": "an interval that is not a whole number", "row": {"pass_interval_hours": 1.5}, "setting": "pass_interval_hours"}
   ],
   "sources_web_invalid": [
-    {"name": "the feed on with no category", "row": {"feeds_enabled": true, "feed_categories": []}, "setting": "feed_categories"},
-    {"name": "an interval that is not a whole number", "row": {"pass_interval_hours": 1.5}, "setting": "pass_interval_hours"}
+    {"name": "the feed on with no category", "row": {"feeds_enabled": true, "feed_categories": []}, "setting": "feed_categories"}
   ]
 }

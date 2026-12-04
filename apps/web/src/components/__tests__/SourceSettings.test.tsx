@@ -48,6 +48,16 @@ it('the feed on with every category removed is refused before the server', async
     expect(saveSourceSettings).not.toHaveBeenCalled()
 })
 
+it('an untouched form keeps a stored null interval (no change is audited the user did not make)', async () => {
+    jest.mocked(getSourceSettings).mockResolvedValue(loaded({ settings: {
+        feeds_enabled: false, feed_categories: null, browser_sources: false, pass_interval_hours: null } }) as any)
+    jest.mocked(saveSourceSettings).mockResolvedValue({ success: true, data: { unchanged: true } } as any)
+    render(<SourceSettings />)
+    expect((await screen.findByLabelText('Pass interval') as HTMLSelectElement).value).toBe('24')
+    fireEvent.click(screen.getByRole('button', { name: 'Save sources' }))
+    await waitFor(() => expect(saveSourceSettings).toHaveBeenCalledWith(expect.objectContaining({ pass_interval_hours: null })))
+})
+
 it('browser sources on where the last pass found no Playwright says so', async () => {
     jest.mocked(getSourceSettings).mockResolvedValue(loaded({
         settings: { feeds_enabled: false, feed_categories: null, browser_sources: true, pass_interval_hours: 24 },

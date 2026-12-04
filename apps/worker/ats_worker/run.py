@@ -227,7 +227,7 @@ def run_once(*, db_path, env,
             for c in skipped:  # health reads `disabled`, not a never-fetched mystery
                 pipeline.record_health(conn, c, now=now, status="disabled")
             companies = [c for c in companies if c["source"] != "browser"]
-        elif not playwright_available():
+        elif any(c["source"] == "browser" for c in companies) and not playwright_available():
             print("[browser] browser sources are on, but this worker has no Playwright: "
                   "every browser-source board fails this pass (install "
                   "requirements-browser.txt)")
@@ -839,24 +839,34 @@ def _local_hour() -> int:
     return time.localtime().tm_hour
 
 
+_last_schedule_problem: list = [None]
+
+
 def pass_interval(conn, *, ignore_db: bool) -> int:
     """The pass interval the daemon schedules on, read at every tick: the stored value,
-    else the default. A stored interval the pass would refuse leaves the default; that
-    slot's pass then fails `settings_invalid` naming it."""
+    else the default. A stored row the pass would refuse, on any setting (the interval
+    or another, such as a provider), leaves the default; that slot's pass then fails
+    `settings_invalid` naming it. The fallback is printed once per distinct problem,
+    not at every hourly tick."""
     try:
-        return settings_mod.resolve(
+        hours = settings_mod.resolve(
             db.get_runtime_settings(conn),
             settings_mod.Flags(),
             requirements=False, triage=False, ignore_db=ignore_db).pass_interval_hours
+        _last_schedule_problem[0] = None
+        return hours
     except settings_mod.SettingsInvalid as exc:
-        print(f"[schedule] {exc}; scheduling every "
-              f"{config_mod.DEFAULT_SCHEDULE_HOURS}h", flush=True)
+        if str(exc) != _last_schedule_problem[0]:
+            _last_schedule_problem[0] = str(exc)
+            print(f"[schedule] {exc}; scheduling every "
+                  f"{config_mod.DEFAULT_SCHEDULE_HOURS}h", flush=True)
         return config_mod.DEFAULT_SCHEDULE_HOURS
 
 
 # A tick that starts late still runs inside its own hour, so `slot_due` judges the slot
-# it was scheduled for.
-MISFIRE_GRACE_S = 1800
+# it was scheduled for. Any grace under an hour keeps that true; 3599 s keeps the most
+# tolerance (a host resuming 59 minutes past a slot still runs it).
+MISFIRE_GRACE_S = 3599
 
 
 def _run_scheduler(job, schedule_hours: int) -> None:  # pragma: no cover
@@ -899,8 +909,8 @@ def _run_scheduler(job, schedule_hours: int) -> None:  # pragma: no cover
         max_instances=1,
         coalesce=True,
         # THIS is the only non-default here. APScheduler's is ONE SECOND, so any tick the
-        # host was busy through is dropped silently. Half an hour, so a late tick still
-        # runs inside the hour it was scheduled for. A host resuming more than 30 minutes
+        # host was busy through is dropped silently. Just under an hour, so a late tick
+        # still runs inside the hour it was scheduled for. A host resuming an hour or more
         # past a slot runs no catch-up pass: it waits for the next slot.
         misfire_grace_time=MISFIRE_GRACE_S,
     )

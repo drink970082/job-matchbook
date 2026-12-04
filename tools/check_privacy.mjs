@@ -18,7 +18,7 @@ const RULES = [
     // .env.bak, .env.production) without matching `.environment` or `setEnv.ts`.
     // ALLOW exempts *.example, which is the only one the repo ships.
     [/(^|\/)\.env($|\.)/, 'secrets file (commit .env.example instead)'],
-    [/(^|\/)config\.ya?ml($|\.)/, 'per-user worker config (commit config.yaml.example)'],
+    [/(^|\/)config\.ya?ml($|\.)/, 'a legacy per-user worker config (the worker reads none; settings live in the DB)'],
     [/\.db($|-wal$|-shm$)|^db\//, 'the SQLite database'],
     [/^apps\/worker\/resume\//, 'the real resume / personal profile'],
     [/^apps\/worker\/eval\//, 'eval data (real postings + resume context)'],

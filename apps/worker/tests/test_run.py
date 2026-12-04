@@ -210,13 +210,19 @@ def test_browser_sources_on_without_playwright_are_reported(monkeypatch, tmp_pat
     # pass output and the pass record (the web reads `playwright`), not skipped silently.
     _stub_stages(monkeypatch)
     monkeypatch.setattr(run, "playwright_available", lambda: False)
+    monkeypatch.setattr(run.pipeline, "run_fetch", lambda *a, **k: 0)
     dbfile = bootstrap_db(tmp_path / "applications.db")
     conn = dbmod.connect(dbfile)
     conn.execute("INSERT INTO runtime_settings (id, browser_sources) VALUES (1, 1)")
     conn.commit()
     run.run_once(db_path=dbfile, env=_ENV, fetch_only=True)
+    # No browser board on the watchlist: nothing would fail, so nothing is said.
+    assert "no Playwright" not in capsys.readouterr().out
+    insert_boards(conn, [{"source": "browser", "slug": "b", "name": "B",
+                          "recipe": {"url": "https://example.com/jobs"}}])
+    run.run_once(db_path=dbfile, env=_ENV, fetch_only=True)
     assert "browser sources are on, but this worker has no Playwright" in capsys.readouterr().out
-    config = conn.execute("SELECT config_json FROM worker_runs").fetchone()[0]
+    config = conn.execute("SELECT config_json FROM worker_runs ORDER BY id DESC").fetchone()[0]
     assert '"playwright":false' in config
     conn.execute("UPDATE runtime_settings SET browser_sources=0")
     conn.commit()
@@ -992,6 +998,23 @@ def test_the_hourly_tick_reads_the_stored_interval_at_every_firing(monkeypatch, 
     assert len(passes) == 1
 
 
+def test_an_interval_that_is_not_a_whole_number_cannot_crash_the_daemon(monkeypatch, tmp_path, capsys):
+    # A hand-written 1.5 divides 24 but is no slot: `cron_hours` would raise in `range()`
+    # before the scheduler starts. `resolve` refuses it, so the daemon starts on the
+    # default, says why once, and every tick stays on the 24h slots.
+    monkeypatch.setattr(run, "_last_schedule_problem", [None])
+    started, passes, order, ticks, stored = _daemon_harness(monkeypatch, 1.5, with_ticks=True)
+    run.main(["--env", str(tmp_path / "none.env")])
+    assert started == [24]
+    assert run.cron_hours(started[0]) == "0"
+    (tick,) = ticks
+    monkeypatch.setattr(run, "_local_hour", lambda: 3)
+    tick()
+    tick()
+    assert passes == []                    # 03:00 is a slot of 1.5h, not of 24h
+    assert capsys.readouterr().out.count("[schedule] pass_interval_hours") == 1
+
+
 def test_starting_the_daemon_runs_no_pass_at_launch(monkeypatch, tmp_path):
     # The eager `once()` before `scheduler.start()` is GONE. It made every restart cost an
     # immediate full pass — at 6 passes/day a daemon bounced three times ran nine — and it
@@ -1096,11 +1119,11 @@ def test_the_daemon_sets_the_misfire_grace_that_apscheduler_defaults_to_one_seco
     import apscheduler.schedulers.blocking as blocking
     monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
 
-    # Half an hour whatever the interval: a late tick still runs inside its own hour,
-    # so `slot_due` judges the slot it was scheduled for.
+    # Just under an hour whatever the interval: a late tick still runs inside its own
+    # hour, so `slot_due` judges the slot it was scheduled for.
     for hours in (1, 4, 24):
         run._run_scheduler(lambda: None, hours)
-        assert captured["misfire_grace_time"] == 1800
+        assert captured["misfire_grace_time"] == 3599 < 3600
 
 
 def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
