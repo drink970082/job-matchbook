@@ -1,50 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { getJobPostings, markJobApplied } from '@/lib/job-actions'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeApplication, makeJobPosting } from '@/test-utils/factories'
 
-const sharedFixture = JSON.parse(readFileSync(
-    resolve(__dirname, '../../../worker/tests/fixtures/standalone_requirements_contract.json'),
-    'utf8',
-))
-const triageFixture = JSON.parse(readFileSync(
-    resolve(__dirname, '../../../worker/tests/fixtures/job_triage_contract.json'),
-    'utf8',
-))
-
 beforeEach(resetDb)
 afterAll(() => prisma.$disconnect())
-
-async function createPostingWithRequirements(name: string, state: string | null, resultJson: string | null, extra: Record<string, unknown> = {}) {
-    const posting = await prisma.job_postings.create({
-        data: makeJobPosting({
-            external_id: name,
-            job_title: name,
-            ...extra,
-        }),
-    })
-    if (state !== null) {
-        await prisma.requirements_verdicts.create({
-            data: {
-                job_posting_id: posting.id,
-                state,
-                result_json: resultJson,
-                error_category: null,
-                error_message: null,
-                backend: 'synthetic',
-                model: 'fixture-model',
-                effort: 'medium',
-                evaluator_version: 'fixture-v1',
-                last_attempted_at: '2026-10-22T10:00:00Z',
-                completed_at: '2026-10-22T10:00:01Z',
-                created_at: '2026-10-22T10:00:00Z',
-                updated_at: '2026-10-22T10:00:01Z',
-            },
-        })
-    }
-    return posting
-}
 
 test('All: puts a recent row ahead of more than one page of older rows', async () => {
     for (let index = 0; index < 30; index += 1) {
@@ -68,7 +27,6 @@ test('All: puts a recent row ahead of more than one page of older rows', async (
 
     expect(firstPage.total).toBe(31)
     expect(firstPage.data[0].id).toBe(recent.id)
-    expect(firstPage.data[0].requirements_summary.outcome).toBe('not_run')
     expect(firstPage.data).toHaveLength(25)
 })
 
@@ -103,54 +61,6 @@ test('a large view counts in SQL without binding one ID per posting', async () =
 
     expect(result.total).toBe(1_050)
     expect(result.data).toHaveLength(25)
-})
-
-test('web standalone summaries match the shared worker contract fixture', async () => {
-    for (const item of sharedFixture.cases) {
-        await createPostingWithRequirements(item.name, item.state, item.result_json_raw)
-    }
-    const all = await getJobPostings({ state: 'all', size: 100 })
-    const byName = new Map(all.data.map((item) => [item.job_title, item]))
-    for (const item of sharedFixture.cases) {
-        const row = byName.get(item.name)!
-        expect(row.requirements_summary.outcome).toBe(item.expected_outcome)
-        expect(row.requirements_summary.is_advisory).toBe(true)
-        expect(row.requirements_summary.origin).toBe(item.state === null ? 'none' : 'requirements_verdicts')
-    }
-})
-
-test('web triage summaries match the shared worker fixture', async () => {
-    const expectedIds = new Map<string, number>()
-    for (const item of triageFixture.cases) {
-        const posting = await createPostingWithRequirements(
-            item.name,
-            item.requirements?.state ?? null,
-            item.requirements?.result_json_raw ?? null,
-            { created_at: '2026-10-22T12:00:00.000Z' },
-        )
-        expectedIds.set(item.name, posting.id)
-    }
-
-    const all = await getJobPostings({ state: 'all', size: 100 })
-    const byId = new Map(all.data.map((row) => [row.id, row]))
-    expect(all.total).toBe(triageFixture.cases.length)
-    for (const item of triageFixture.cases) {
-        const row = byId.get(expectedIds.get(item.name)!)!
-        expect(row.triage_summary.status).toBe(item.expected_status)
-        expect(row.triage_summary.provenance).toBe(item.expected_provenance)
-        expect(row.triage_summary.reason).not.toContain('Synthetic private error text')
-    }
-    expect(byId.get(expectedIds.get('standalone_unrecognized_check')!)?.requirements_summary.outcome)
-        .toBe('disqualified')
-    expect(byId.get(expectedIds.get('standalone_duplicate_root_member')!)?.requirements_summary.outcome)
-        .toBe('unknown')
-    expect(byId.get(expectedIds.get('no_assessment_evidence')!)?.requirements_summary.outcome)
-        .toBe('not_run')
-
-    // The state is the stored verdict's (all in progress here), never the requirements evidence.
-    for (const item of triageFixture.cases) {
-        expect([item.name, byId.get(expectedIds.get(item.name)!)!.state]).toEqual([item.name, 'in_progress'])
-    }
 })
 
 test('All: all-text search treats LIKE metacharacters literally and scopes description explicitly', async () => {

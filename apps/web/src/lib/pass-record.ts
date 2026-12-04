@@ -126,7 +126,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     lines.push(s?.skipped
         // The confirmation gate (#227): nothing is spent until the profile is confirmed.
         ? { stage: 'requirements', warn: true, text: `Requirements: skipped (${s.skipped})`
-            + (s.would_discard ? `; the current profile would discard ${n(s.would_discard)} waiting posting(s)` : '') }
+            + (s.would_discard ? `; the current profile would cut ${n(s.would_discard)} waiting posting(s)` : '') }
         : s ? { stage: 'requirements', warn: n(s.errors) > 0,
             text: `Requirements: ${n(s.attempted)} checked, ${errors(s)}, ${n(s.uncalled)} deferred by the call cap` }
         : { stage: 'requirements', warn: false, text: `Requirements: ${pass.fetchOnly ? 'not run (fetch only)' : absent}` })

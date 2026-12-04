@@ -5,13 +5,14 @@ test.beforeEach(async () => {
     await seed()
 })
 
-test('Discovered Jobs lists only postings for you, as job-board rows', async ({ page }) => {
+test('Discovered Jobs lists the remaining set by default, as job-board rows', async ({ page }) => {
     await page.goto('/jobs')
-    await expect(page.getByText(/A posting still waiting for triage is not listed yet/)).toBeVisible()
+    await expect(page.getByText(/A posting still waiting for triage is in progress/)).toBeVisible()
+    await expect(page.getByLabel('State')).toHaveValue('kept')
     const acme = page.locator('tr', { hasText: 'Acme Robotics' })
     await expect(acme).toBeVisible()
     await expect(acme.getByRole('link', { name: 'Apply: Backend Engineer' })).toHaveAttribute('href', 'https://acme.example/jobs/1')
-    for (const hidden of ['Globex Analytics', 'Recent Synthetic Systems', 'Initech Cloud', 'Older Synthetic Company 01']) {
+    for (const hidden of ['Globex Analytics', 'Recent Synthetic Systems', 'Initech Cloud', 'Umbrella Labs', 'Older Synthetic Company 01']) {
         await expect(page.getByText(hidden)).toHaveCount(0)
     }
     await expect(page.getByRole('tab')).toHaveCount(0)
@@ -51,4 +52,37 @@ test('a kept override rescues a requirements cut into the kept list', async ({ p
 
     await page.goto('/jobs')
     await expect(page.locator('tr', { hasText: 'Initech Cloud' })).toBeVisible()
+})
+
+test('the state filter lists every state; a cut shows its reason; Rescue and Undo', async ({ page }) => {
+    await page.goto('/jobs')
+    const state = page.getByLabel('State')
+
+    // In progress: the 31 postings triage has not judged, the 30 older rows among them.
+    await state.selectOption('in_progress')
+    await expect(page.locator('tr', { hasText: 'Older Synthetic Company 30' })).toBeVisible()
+    await expect(page.locator('tr', { hasText: 'Acme Robotics' })).toHaveCount(0)
+    await expect(page.getByText(/of 31/)).toBeVisible()
+
+    await state.selectOption('closed')
+    const umbrella = page.locator('tr', { hasText: 'Umbrella Labs' })
+    await expect(umbrella).toBeVisible()
+    await expect(umbrella.getByRole('button', { name: /^(Rescue|Not interested)/ })).toHaveCount(0)
+
+    await state.selectOption('cut')
+    const initech = page.locator('tr', { hasText: 'Initech Cloud' })
+    await expect(initech).toContainText('Cut by the requirements stage: degree')
+    await expect(page.locator('tr', { hasText: 'Globex Analytics' })).toContainText('Cut by triage: preference_weak')
+
+    // Rescue takes it out of the cuts; Undo puts it back.
+    await initech.getByRole('button', { name: 'Rescue: Platform Engineer' }).click()
+    await expect(initech).toHaveCount(0)
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(initech).toContainText('Cut by the requirements stage: degree')
+
+    // Rescued, it is in the remaining set, the human's reason on it.
+    await initech.getByRole('button', { name: 'Rescue: Platform Engineer' }).click()
+    await expect(initech).toHaveCount(0)
+    await state.selectOption('kept')
+    await expect(page.locator('tr', { hasText: 'Initech Cloud' })).toContainText('Kept by you: Rescued (web)')
 })

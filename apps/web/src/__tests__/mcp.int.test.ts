@@ -63,7 +63,7 @@ test('get_job withholds the description, redacts URL secrets and folds source co
     expect(data.source_lifecycle.state).toBe('unknown')
     expect(data.state).toBe('kept')
     expect(data.reason).toEqual({ by: 'triage', codes: [], text: null })
-    for (const gone of ['verdict', 'verdict_at', 'requirements_summary', 'triage_summary', 'triage']) {
+    for (const gone of ['verdict', 'verdict_at', 'override']) {
         expect(data).not.toHaveProperty(gone)
     }
     expect(data.applied_match).toBeNull()
@@ -135,7 +135,7 @@ test('list_jobs with no argument is the remaining set: kept, open, not applied, 
     expect(kept.job_url).toContain('jobs.test/apply/1')
     expect(kept.job_url).not.toContain('private')
     expect(kept).not.toHaveProperty('description')
-    for (const gone of ['verdict', 'requirements_summary', 'triage_summary', 'triage']) {
+    for (const gone of ['verdict', 'override']) {
         expect(kept).not.toHaveProperty(gone)
     }
 })

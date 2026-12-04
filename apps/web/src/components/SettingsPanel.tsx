@@ -160,7 +160,7 @@ export function SettingsPanel() {
             <section className="space-y-3 border-t pt-8">
                 <h3 className="text-lg font-semibold">Hard requirements</h3>
                 <p className="text-sm text-muted-foreground">
-                    A posting failing any of these is discarded, free, before any paid model reads it.
+                    A posting failing any of these is cut, free, before any paid model reads it.
                     Blank means &quot;do not check it&quot; - nothing is assumed about you.
                 </p>
                 <div className="grid grid-cols-2 gap-3">
@@ -168,7 +168,7 @@ export function SettingsPanel() {
                         <Label htmlFor="s-auth">Work authorization</Label>
                         <Choice id="s-auth" value={d.auth} onChange={(v) => set('auth', v)}
                             options={WORK_AUTHORIZATIONS.map((w) => [w, w] as const)} />
-                        <Help>With &quot;needs visa sponsorship&quot;, postings that say they will not sponsor are skipped.</Help>
+                        <Help>With &quot;needs visa sponsorship&quot;, postings that say they will not sponsor are cut.</Help>
                     </div>
                     <div className="space-y-1">
                         <Label htmlFor="s-clearance">Security clearance</Label>
@@ -182,14 +182,14 @@ export function SettingsPanel() {
                         <Help>
                             {placeList.length === 0 && !d.remote
                                 ? 'Open to anywhere (no location check).'
-                                : 'List every country or state you will work in; on-site postings anywhere else are skipped.'}
+                                : 'List every country or state you will work in; on-site postings anywhere else are cut.'}
                         </Help>
                         <label className="flex items-center gap-2 text-sm">
                             <input type="checkbox" checked={d.remote} disabled={placeList.length === 0 && !d.remote}
                                 onChange={(e) => set('remote', e.target.checked)} />
                             Include remote-eligible postings
                         </label>
-                        <Help>Remote postings tied to a country you did not list (e.g. Remote - India) are still skipped.</Help>
+                        <Help>Remote postings tied to a country you did not list (e.g. Remote - India) are still cut.</Help>
                     </div>
                     <div className="space-y-2 pt-6">
                         <label className="flex items-center gap-2 text-sm">
@@ -226,7 +226,7 @@ export function SettingsPanel() {
                         onClick={() => set('education', [...d.education, { degree: "bachelor's", field: '' }])}>Add education</Button>
                     <Help>
                         Highest degree: {degree ? DEGREE_LABELS[degree as Education['degree']] : '(none listed: degree is not checked)'}.
-                        {degree && ' Postings requiring a higher degree are discarded.'}
+                        {degree && ' Postings requiring a higher degree are cut.'}
                     </Help>
                 </fieldset>
                 <fieldset className="space-y-2">
@@ -252,8 +252,8 @@ export function SettingsPanel() {
             <section className="space-y-3 border-t pt-8">
                 <h3 className="text-lg font-semibold">Preferences (triage)</h3>
                 <p className="text-sm text-muted-foreground">
-                    Triage is the keep/skip stage: a paid model (JEV) reads each new posting that passed the hard
-                    requirements and marks it skip only when its core work is something you exclude, or it requires more
+                    Triage is the keep-or-cut stage: a paid model (JEV) reads each new posting that passed the hard
+                    requirements and cuts it only when its core work is something you exclude, or it requires more
                     years than you have. It runs once you name a target role.
                 </p>
                 <div className="grid grid-cols-3 gap-4">
@@ -262,7 +262,7 @@ export function SettingsPanel() {
                     <ListEditor id="j-open" label="Open to" items={d.open_to} onChange={(v) => set('open_to', v)}
                         placeholder="e.g. Data platform" help="Also fine, if the posting fits otherwise." />
                     <ListEditor id="j-not" label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
-                        placeholder="e.g. Sales engineering" help="Postings mainly about these are marked skip." />
+                        placeholder="e.g. Sales engineering" help="Postings mainly about these are cut." />
                 </div>
                 <p className="text-sm">
                     Question packs: {stored?.packs === 'custom'

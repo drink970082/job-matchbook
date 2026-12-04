@@ -250,6 +250,17 @@ config.yaml no longer set any runtime setting.
 
 ### Added
 
+- **The web lists every state, shows the reason on a cut and rescues it (#319, A18, F14,
+  F15, DEC-1)**: Discovered Jobs has a state filter (kept, the default and the remaining
+  set; in progress; cut; closed), still newest posted first. A kept or cut row reads its
+  stored reason in one line ("Cut by the requirements stage: degree", "Cut by triage:
+  preference_weak", "Cut by you: ..."), and so does the detail modal. A cut row has
+  Rescue, a `kept` override with Undo, in place of Not interested; a closed row has
+  neither. Undo restores the replaced override with its actor (it was re-attributed to
+  `web`). `readonly-dashboard.test.ts` pins Rescue as the view's third write. Onboarding,
+  Settings and Activity say cut, kept and in progress where they said discarded, skip
+  and "not listed".
+
 - **MCP `list_jobs`: the remaining set and every cut with its reason (#258, F6, F16)**:
   a read tool that pages one posting state by offset (`state`, default `kept`;
   `search`, `posted_since`, `page`, `limit` at most 100), newest posted first. The
@@ -467,6 +478,14 @@ config.yaml no longer set any runtime setting.
   without the table the daemon refuses to start and a `--once` pass fails.
 
 ### Removed
+
+- **The requirements and triage summaries (#319, F9)**: the posting rows' and the detail
+  modal's `requirements_summary` ("Requirements stage (advisory)") and `triage_summary`
+  ("Candidate, retained for fit research"), with `lib/requirements-summary.ts`,
+  `lib/triage-summary.ts` and the fixture `job_triage_contract.json`. A posting reads as
+  its state and reason. The row's `triage` object is now `override`; its `reasons` were
+  the reason's codes. `standalone_requirements_contract.json` is
+  `offset_timestamp_contract.json`, its timestamp cases only.
 
 - **`job_postings.pipeline_status`, the content revision and the funnel stages (#318,
   A17)**: the column `pipeline_status` and its legacy values (`scored`, `notified`,

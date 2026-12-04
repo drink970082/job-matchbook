@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { JobDetailModal } from '../JobDetailModal'
 import userEvent from '@testing-library/user-event'
 
@@ -22,78 +22,13 @@ const props = {
 }
 
 describe('JobDetailModal', () => {
-    it('shows the disqualification reason up-front and offers no discard/reopen action', () => {
-        const disqualified = {
-            ...props,
-            job: {
-                ...workerShapedJob,
-                requirements_summary: {
-                    outcome: 'disqualified',
-                    is_advisory: true,
-                    reason: 'requires 8+ years (candidate is entry-level)',
-                    origin: 'requirements_verdicts',
-                },
-            },
-        }
-        render(<JobDetailModal {...disqualified} />)
-        // Decision is reachable without expanding anything.
-        expect(screen.getByText(/Advisory · Disqualified/)).toBeInTheDocument()
-        expect(screen.getByText(/requires 8\+ years/)).toBeInTheDocument()
+    it('shows a cut with its reason up-front and offers no discard/reopen action', () => {
+        render(<JobDetailModal {...props} job={{ ...workerShapedJob, state: 'cut',
+            reason: { by: 'requirements', codes: ['experience'], text: null } }} />)
+        expect(screen.getByText('cut')).toBeInTheDocument()
+        expect(screen.getByText('Cut by the requirements stage: experience')).toBeInTheDocument()
+        expect(screen.queryByText(/advisory/i)).not.toBeInTheDocument()
         expect(screen.queryByRole('button', { name: /reopen|discard|remove/i })).not.toBeInTheDocument()
-    })
-
-    it('shows standalone outcome provenance', () => {
-        const checked = {
-            ...props,
-            job: {
-                ...workerShapedJob,
-                requirements_summary: {
-                    outcome: 'provider_error',
-                    is_advisory: true,
-                    reason: 'Requirements provider failed.',
-                    assessment_time: null,
-                    backend: 'codex',
-                    model: null,
-                    effort: 'medium',
-                    evaluator_version: 'v1',
-                    origin: 'requirements_verdicts',
-                },
-            },
-        }
-        render(<JobDetailModal {...checked} />)
-        expect(screen.getByText('Advisory · Provider error')).toBeInTheDocument()
-        expect(screen.getByText(/codex · medium/)).toBeInTheDocument()
-        expect(screen.queryByText(/assessed/)).not.toBeInTheDocument()
-    })
-
-    it('shows triage status independently and explains candidate means retained, not qualified', () => {
-        const candidate = {
-            ...props,
-            job: {
-                ...workerShapedJob,
-                requirements_summary: {
-                    outcome: 'not_run',
-                    is_advisory: true,
-                    reason: null,
-                    assessment_time: null,
-                    backend: null,
-                    model: null,
-                    effort: null,
-                    evaluator_version: null,
-                    origin: 'none',
-                },
-                triage_summary: {
-                    status: 'candidate',
-                    reason: 'The requirements stage found no disqualifier; retained for fit research, not qualified.',
-                    provenance: 'requirements_verdicts',
-                },
-            },
-        }
-        render(<JobDetailModal {...candidate} />)
-        expect(screen.getByText('Job triage')).toBeInTheDocument()
-        expect(screen.getByText('Candidate · retained for fit research')).toBeInTheDocument()
-        expect(screen.getByText(/Candidate status means retained for fit research, not qualified/i)).toBeInTheDocument()
-        expect(screen.getByText(/Advisory · No standalone record/)).toBeInTheDocument()
     })
 
     it('distinguishes missing and empty descriptions', () => {
@@ -121,14 +56,13 @@ describe('JobDetailModal', () => {
 })
 
 describe('JobDetailModal triage and actions', () => {
-    it('shows the state, its profile version, reasons and the override', () => {
+    it('shows the state, its profile version and a rescue as its reason', () => {
         render(<JobDetailModal {...props} job={{ ...workerShapedJob, state: 'kept', verdict: 'cut', profile_version: 4,
-            triage: { reasons: ['preference_weak'], override: { decision: 'kept', reason: 'liked it', actor: 'mcp', set_at: 'x' } } } as any} />)
+            reason: { by: 'human', codes: [], text: 'liked it' } } as any} />)
         expect(screen.getByText('State')).toBeInTheDocument()
         expect(screen.getByText('kept')).toBeInTheDocument()
         expect(screen.getByText('judged under profile v4')).toBeInTheDocument()
-        expect(screen.getByText('preference_weak')).toBeInTheDocument()
-        expect(screen.getByText(/Override kept \(stored verdict: cut\) - liked it/)).toBeInTheDocument()
+        expect(screen.getByText('Kept by you: liked it')).toBeInTheDocument()
     })
 
     it('calls onMarkApplied with the job id when Mark Applied is clicked', async () => {

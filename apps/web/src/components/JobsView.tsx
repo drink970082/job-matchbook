@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react'
 import { clearOverride, getJobPostings, markJobApplied, setOverride } from '@/lib/job-actions'
 import type { JobViewScope } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
+import { ACTORS } from '@/lib/constants'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { DiscoveredJobsTable, type AppliedMatch, type JobTableFilters } from './DiscoveredJobsTable'
 import { JobDetailModal } from './JobDetailModal'
@@ -24,7 +25,8 @@ interface JobsViewProps {
     mode: 'triage' | 'requirements'
 }
 
-// The /jobs page: the Discovered Jobs table, JD modal and the Mark-applied flow.
+// The /jobs page: the Discovered Jobs table over one state at a time, JD modal and the
+// Mark-applied flow.
 export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions, mode }: JobsViewProps) {
     const [jobPostings, setJobPostings] = useState<any[]>(initialJobPostings)
     const [totalJobs, setTotalJobs] = useState(totalJobPostings)
@@ -131,30 +133,34 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         await finishApply(applyJob.id, await linkApplication(applicationId, applyJob.id).catch(writeFailed), `Linked to application #${applicationId}`)
     }
 
-    // Not interested (#207): a cut override, actor web, with Undo.
-    // Undo restores the override that was there before (e.g. an MCP rescue), else clears it.
-    const hiding = useRef(new Set<number>())
-    const handleNotInterested = async (id: number) => {
-        if (hiding.current.has(id)) return
-        hiding.current.add(id)
-        const before = jobPostings.find((j: any) => j.id === id)?.triage?.override
+    // Not interested (#207) is a cut override and Rescue a kept one, actor web, each with
+    // Undo. Undo restores the override that was there before (e.g. an MCP rescue), with its
+    // actor, else clears it.
+    const overriding = useRef(new Set<number>())
+    const handleOverride = async (id: number, decision: 'kept' | 'cut', reason: string, done: string) => {
+        if (overriding.current.has(id)) return
+        overriding.current.add(id)
+        const before = jobPostings.find((j: any) => j.id === id)?.override
         try {
-            const result = await setOverride(id, 'cut', 'Not interested (web)').catch(writeFailed)
+            const result = await setOverride(id, decision, reason).catch(writeFailed)
             if (!result.success) return toast.error(result.error)
             await refreshJobPostings()
         } finally {
-            hiding.current.delete(id)
+            overriding.current.delete(id)
         }
-        toast.success('Hidden: not interested', {
+        toast.success(done, {
             action: { label: 'Undo', onClick: async () => {
                 const undo = before
-                    ? await setOverride(id, before.decision, before.reason ?? undefined).catch(writeFailed)
+                    ? await setOverride(id, before.decision, before.reason ?? undefined,
+                        (ACTORS as readonly string[]).includes(before.actor) ? before.actor : 'web').catch(writeFailed)
                     : await clearOverride(id).catch(writeFailed)
                 if (!undo.success) return toast.error(undo.error)
                 await refreshJobPostings()
             } },
         })
     }
+    const handleNotInterested = (id: number) => handleOverride(id, 'cut', 'Not interested (web)', 'Hidden: not interested')
+    const handleRescue = (id: number) => handleOverride(id, 'kept', 'Rescued (web)', 'Rescued: back in the kept list')
 
     return (
         <Card>
@@ -162,8 +168,8 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
                 <CardTitle className="text-lg">Discovered Jobs</CardTitle>
                 <p className="text-sm text-muted-foreground">
                     {mode === 'triage'
-                        ? 'Postings triage kept. A posting still waiting for triage is not listed yet.'
-                        : 'Triage is not set up: add target roles in Settings. Postings that passed your hard requirements wait for it and are not listed yet.'}
+                        ? 'Kept lists the postings nothing cut. A posting still waiting for triage is in progress.'
+                        : 'Triage is not set up: add target roles in Settings. Postings that passed your hard requirements wait for it, in progress.'}
                 </p>
             </CardHeader>
             <CardContent>
@@ -180,6 +186,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
                 onMarkApplied={handleMarkApplied}
                 onViewJD={handleViewJD}
                 onNotInterested={handleNotInterested}
+                onRescue={handleRescue}
             />
 
             {selectedJob && (

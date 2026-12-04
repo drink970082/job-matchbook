@@ -11,7 +11,7 @@ import { getCandidateProfile } from '@/lib/profile-actions'
 import { getSetupStatus } from '@/lib/setup-actions'
 import { getWatchedCompanies } from '@/lib/watchlist-actions'
 import { getActivityStatus } from '@/lib/activity-actions'
-import { sanitizeUrl } from '@/lib/requirements-summary'
+import { sanitizeUrl } from '@/lib/sanitize-url'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
 import { addWritePrompts, addWriteTools } from '@/lib/mcp/write-tools'
 
@@ -87,12 +87,11 @@ const url = (value: string | null) => (value ? sanitizeUrl(value) : value)
 
 // A posting without its description body, its URL's secret query values redacted, and the
 // raw source_* columns folded into source_lifecycle. Its verdict reads as `state` and
-// `reason` only: the stored verdict under an override and the web's display summaries
-// are left out.
+// `reason` only: the stored verdict and the override under it are left out.
 function postingView(posting: NonNullable<Awaited<ReturnType<typeof getJobPosting>>>) {
     const {
         description, job_url, applied_match,
-        verdict: _verdict, verdict_at: _verdictAt, requirements_summary: _req, triage_summary: _tri, triage: _triage,
+        verdict: _verdict, verdict_at: _verdictAt, override: _override,
         ...rest
     } = posting
     const view: Record<string, unknown> = { ...rest }

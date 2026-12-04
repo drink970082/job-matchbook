@@ -6,17 +6,12 @@ import { Input } from '@/components/ui/input'
 import { Pagination } from './Pagination'
 import { safeHref } from '@/lib/utils'
 import type { JobViewScope, PostingState } from '@/lib/job-actions'
-import type { RequirementsSummary } from '@/lib/requirements-summary'
-import type { JobTriageSummary } from '@/lib/triage-summary'
+import type { PostingReason } from '@/lib/posting-reason'
 import type { SourceLifecycleSummary } from '@/lib/source-lifecycle'
-import { ExternalLink, FileText, CheckCircle2, EyeOff } from 'lucide-react'
+import { ExternalLink, FileText, CheckCircle2, EyeOff, LifeBuoy } from 'lucide-react'
 
-// The triage reasons and the human's override; the posting's state is JobPosting.state
-// (lib/posting-state.mjs).
-export interface JobTriage {
-    reasons: string[]
-    override: { decision: string; reason: string | null; actor: string | null; set_at: string | null } | null
-}
+// The human's override (the posting's state is JobPosting.state, lib/posting-state.mjs).
+export interface JobOverride { decision: string; reason: string | null; actor: string | null; set_at: string | null }
 
 // An unlinked application this posting matches (#241, lib/application-match.ts tier 1 or 2).
 export interface AppliedMatch { id: number; tier: 1 | 2; company_name: string; job_title: string; date_applied: string }
@@ -35,10 +30,9 @@ export interface JobPosting {
     state?: PostingState | null
     verdict?: string
     profile_version?: number | null
-    triage?: JobTriage
+    reason?: PostingReason | null
+    override?: JobOverride | null
     applied_match?: AppliedMatch | null
-    requirements_summary?: RequirementsSummary
-    triage_summary?: JobTriageSummary
     source_lifecycle?: SourceLifecycleSummary
 }
 
@@ -57,6 +51,24 @@ interface DiscoveredJobsTableProps {
     onMarkApplied: (id: number, scope: JobViewScope) => void
     onViewJD: (id: number, scope: JobViewScope) => void
     onNotInterested: (id: number) => void
+    onRescue: (id: number) => void
+}
+
+// The four states, the remaining set (kept) first and the default (GLOSSARY "State").
+export const STATE_OPTIONS: { value: PostingState; label: string }[] = [
+    { value: 'kept', label: 'Kept' }, { value: 'in_progress', label: 'In progress' },
+    { value: 'cut', label: 'Cut' }, { value: 'closed', label: 'Closed' },
+]
+
+const BY: Record<PostingReason['by'], string> = { requirements: 'the requirements stage', triage: 'triage', human: 'you' }
+
+// A kept or cut posting's stored reason in one line: who decided, and on what. A kept
+// posting nothing cut has none to show.
+export function reasonLine(state: JobPosting['state'], reason: PostingReason | null | undefined): string | null {
+    if (!reason || (state !== 'cut' && state !== 'kept')) return null
+    const detail = [...reason.codes, reason.text].filter(Boolean).join(', ')
+    if (state === 'kept' && reason.by === 'triage' && !detail) return null
+    return `${state === 'cut' ? 'Cut' : 'Kept'} by ${BY[reason.by]}${detail ? `: ${detail}` : ''}`
 }
 
 const WITHIN: { value: string; label: string }[] = [
@@ -90,7 +102,7 @@ export function localDateDaysAgo(n: number, now = Date.now()): string {
 // Discovered Jobs as a job board (#207): title, company, location, posted age, actions.
 export function DiscoveredJobsTable({
     data, total, page, size, filters, loading, loadError,
-    onPageChange, onFilterChange, onMarkApplied, onViewJD, onNotInterested,
+    onPageChange, onFilterChange, onMarkApplied, onViewJD, onNotInterested, onRescue,
 }: DiscoveredJobsTableProps) {
     const updateFilters = (patch: Partial<JobTableFilters>) => onFilterChange({ ...filters, ...patch })
     const filtered = Boolean(filters.search || filters.postedSince)
@@ -108,6 +120,11 @@ export function DiscoveredJobsTable({
                         onChange={(e) => updateFilters({ searchScope: e.target.checked ? 'all_text' : 'metadata' })} />
                     Search in JD
                 </label>
+                <select aria-label="State" value={filters.state ?? 'kept'}
+                    onChange={(e) => updateFilters({ state: e.target.value as PostingState })}
+                    className="h-9 rounded-md border bg-transparent px-3 text-sm">
+                    {STATE_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                </select>
                 <select aria-label="Posted within" value={within}
                     onChange={(e) => updateFilters({ postedSince: e.target.value ? localDateDaysAgo(Number(e.target.value)) : undefined })}
                     className="h-9 rounded-md border bg-transparent px-3 text-sm">
@@ -133,7 +150,9 @@ export function DiscoveredJobsTable({
                             <TableRow><TableCell colSpan={5} className="h-24 text-center text-muted-foreground">Could not load jobs.</TableCell></TableRow>
                         ) : data.length === 0 ? (
                             <TableRow><TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
-                                {filtered ? 'No postings match these filters.' : 'No postings for you yet.'}
+                                {filtered ? 'No postings match these filters.'
+                                    : (filters.state ?? 'kept') === 'kept' ? 'No postings for you yet.'
+                                    : `No ${STATE_OPTIONS.find((s) => s.value === filters.state)?.label.toLowerCase()} postings.`}
                             </TableCell></TableRow>
                         ) : data.map((job) => (
                             <TableRow key={job.id}>
@@ -145,6 +164,9 @@ export function DiscoveredJobsTable({
                                     )}
                                     {job.applied_match && (
                                         <div className="text-xs text-amber-700">You may have applied already (application #{job.applied_match.id})</div>
+                                    )}
+                                    {reasonLine(job.state, job.reason) && (
+                                        <div className="text-xs text-muted-foreground">{reasonLine(job.state, job.reason)}</div>
                                     )}
                                     {job.profile_version != null && (
                                         <div className="text-xs text-muted-foreground">Judged under profile v{job.profile_version}</div>
@@ -166,10 +188,17 @@ export function DiscoveredJobsTable({
                                             title="Mark applied" aria-label={`Mark applied: ${job.job_title}`} onClick={() => onMarkApplied(job.id, filters)}>
                                             <CheckCircle2 className="h-3.5 w-3.5" />
                                         </Button>
-                                        <Button variant="ghost" size="icon" className="h-7 w-7" title="Not interested"
-                                            aria-label={`Not interested: ${job.job_title}`} onClick={() => onNotInterested(job.id)}>
-                                            <EyeOff className="h-3.5 w-3.5" />
-                                        </Button>
+                                        {job.state === 'cut' ? (
+                                            <Button variant="ghost" size="icon" className="h-7 w-7" title="Rescue"
+                                                aria-label={`Rescue: ${job.job_title}`} onClick={() => onRescue(job.id)}>
+                                                <LifeBuoy className="h-3.5 w-3.5" />
+                                            </Button>
+                                        ) : job.state !== 'closed' && (
+                                            <Button variant="ghost" size="icon" className="h-7 w-7" title="Not interested"
+                                                aria-label={`Not interested: ${job.job_title}`} onClick={() => onNotInterested(job.id)}>
+                                                <EyeOff className="h-3.5 w-3.5" />
+                                            </Button>
+                                        )}
                                         <Button variant="ghost" size="icon" className="h-7 w-7" title="View JD"
                                             aria-label={`View JD: ${job.job_title}`} onClick={() => onViewJD(job.id, filters)}>
                                             <FileText className="h-3.5 w-3.5" />

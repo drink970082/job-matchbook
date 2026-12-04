@@ -7,8 +7,8 @@ import { DATABASE_URL } from './db-path.mjs'
 
 // A candidate profile with a target role exists, so Discovered Jobs states the triage line
 // (#207): only Acme (verdict kept) is in the kept list. Globex (cut by triage), Recent
-// Synthetic (in progress), Initech (cut by the requirements stage) and the 30 older rows
-// (in progress) are not.
+// Synthetic (in progress), Initech (cut by the requirements stage), Umbrella (closed at its
+// source) and the 30 older rows (in progress) are not.
 // `requirements` and `triage` are created as related rows in seed().
 export const POSTINGS = [
     {
@@ -54,6 +54,12 @@ export const POSTINGS = [
         job_url: 'https://initech.example/jobs/3', description: 'Run the platform.',
         verdict: 'cut', created_at: '2026-01-01T00:00:00.000Z',
         requirements: '{"disqualified":true,"disqualification_reason":"degree: requires a PhD","screen":{"degree":{"pass":false,"note":"requires a PhD"}}}',
+    },
+    {
+        source: 'greenhouse', external_id: 'e2e-4', company_slug: 'umbrella', company_name: 'Umbrella Labs',
+        job_title: 'Data Engineer', location: 'Remote',
+        job_url: 'https://umbrella.example/jobs/4', description: 'Build data pipelines.',
+        verdict: 'kept', source_state: 'closed', created_at: '2026-01-01T00:00:00.000Z',
     },
 ]
 

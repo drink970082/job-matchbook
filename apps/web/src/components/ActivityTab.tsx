@@ -139,7 +139,7 @@ export function ActivityTab({ status, initial, loadMore }: Props) {
                     )}
                     <p className="text-xs text-muted-foreground">
                         A stored listing counts again in every pass that lists it. A posting can fail several requirements.
-                        Later stages are the stored verdicts now; keep/skip overrides are not applied.
+                        Later stages are the stored verdicts now; your overrides (Not interested, Rescue) are not applied.
                     </p>
                 </CardContent>
             </Card>
