@@ -12,8 +12,6 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- `feat/321-url-link` ([#321](https://github.com/drink970082/job-matchbook/issues/321), A20): an application links itself to a posting on an exact job-URL match; `tier` becomes `match`.
-
 
 ## Do next — the pick order
 
