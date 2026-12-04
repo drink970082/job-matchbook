@@ -683,10 +683,9 @@ the MCP server's entry point (`mcp/server.py`).
     `categories` value. Recipe header values and conventional secret URL query values are
     redacted, and a malformed recipe is withheld, in the record reads and in the rows
     `add_source` and `remove_source` return (`safe_watchlist_row`, the same redaction).
-    Errors never carry a database path or
-    driver text. The server instructions mark job descriptions, notes, recipes and scraped
-    text as untrusted data, and, with writes enabled, say a write happens only on the
-    operator's request.
+    Errors never carry a database path or driver text. The server instructions mark job
+    descriptions, notes, recipes and scraped text as untrusted data, and, with writes
+    enabled, say a write happens only on the operator's request.
   - **Paging and text.** Lists use filter-scoped keyset cursors (25 per page, at most
     100); a page reads current rows, not a snapshot. Job descriptions and application
     notes come in chunks of up to 16,000 characters; null and empty differ.

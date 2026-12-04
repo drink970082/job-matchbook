@@ -380,23 +380,24 @@ async def test_source_write_responses_redact_the_recipe_like_record_reads(tmp_pa
     row = {"id": 1, "source": "greenhouse", "slug": "acme", "name": "Acme",
            "recipe": json.dumps(recipe), "created_at": "2026-01-01T00:00:00.000Z"}
     scalar = {**row, "id": 2, "recipe": '"api_key=private"'}
-    writer, _ = _client(FakeResponse(200, {"data": row}), FakeResponse(200, {"data": row}),
-                        FakeResponse(200, {"data": row}), FakeResponse(200, {"data": scalar}))
+    writer, _ = _client(*(FakeResponse(200, {"data": d}) for d in (row, row, row, scalar, scalar, scalar)))
     server = create_server(ReadOnlyATSRepository(bootstrap_db(tmp_path / "m.db")), writer,
                            verify_fetch=lambda *a, **kw: [{}])
+    add_args = {"source": "greenhouse", "slug": "acme", "name": "Acme"}
     async with Client(server, raise_exceptions=True) as client:
-        added = (await client.call_tool("add_source", {"source": "greenhouse", "slug": "acme",
-                                                       "name": "Acme"})).structured_content["source"]
+        added = (await client.call_tool("add_source", add_args)).structured_content["source"]
         removed = (await client.call_tool("remove_source", {"source_id": 1})).structured_content["removed"]
-        withheld = (await client.call_tool("remove_source", {"source_id": 2})).structured_content["removed"]
+        added_scalar = (await client.call_tool("add_source", add_args)).structured_content["source"]
+        removed_scalar = (await client.call_tool("remove_source", {"source_id": 2})).structured_content["removed"]
     for safe in (added, removed):
         assert "recipe" not in safe and safe["recipe_parse_status"] == "valid_redacted"
         assert safe["recipe_parsed"]["headers"] == {"Authorization": "[REDACTED]", "X-Custom": "[REDACTED]"}
         assert "access_token=%5BREDACTED%5D&page=2" in safe["recipe_parsed"]["url"]
         for secret in ("top-secret", "private-value", "url-secret"):
             assert secret not in json.dumps(safe)
-    assert withheld["recipe_parse_status"] == "malformed_withheld"
-    assert "private" not in json.dumps(withheld)
+    for withheld in (added_scalar, removed_scalar):
+        assert withheld["recipe_parse_status"] == "malformed_withheld"
+        assert "private" not in json.dumps(withheld)
 
 
 @pytest.mark.anyio
