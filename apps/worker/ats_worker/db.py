@@ -777,6 +777,18 @@ def profile_confirmed_at(conn: sqlite3.Connection) -> str | None:
     return row["confirmed_at"] if row else None
 
 
+def first_fetch_owed(conn: sqlite3.Connection) -> bool:
+    """No posting is stored and a board the next pass would fetch (`get_watchlist`) has
+    no fetch record yet. A fetch writes `last_fetch_status` whether it succeeds or fails,
+    so each added board is owed at most one pass."""
+    if conn.execute("SELECT 1 FROM job_postings LIMIT 1").fetchone():
+        return False
+    unfetched = {(r[0], r[1]) for r in conn.execute(
+        "SELECT source, slug FROM watched_companies WHERE last_fetch_status IS NULL")}
+    return bool(unfetched) and any(
+        (c["source"], c["slug"]) in unfetched for c in get_watchlist(conn))
+
+
 def update_pass_config(conn: sqlite3.Connection, run_id: int, config: dict) -> None:
     """Replace the recorded config once the pass has resolved it (the profile's scope,
     the requirements model): the row is inserted before anything that can raise, so it starts
