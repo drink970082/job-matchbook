@@ -12,6 +12,9 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- `docs/runtime-settings-provider-decisions`: record the 2026-12-03 provider decisions in
+  the runtime-settings note and #251, #252, #253.
+
 ## Do next — the pick order
 
 The target is the next release: a stranger can install it and get the direction's
