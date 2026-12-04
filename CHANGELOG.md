@@ -130,6 +130,24 @@ config.yaml no longer set any runtime setting.
 
 ### Added
 
+- **AI provider settings in the web (#253)**: Settings, AI provider sets the default
+  provider (both stages), a stage's own provider, the caps (a new install's form starts
+  at 40 calls, 300 postings and $0.10; empty is no cap) and one key per provider. Keys
+  are write-only (set, replace, clear; only `name` and `updated_at` are read back), every
+  change is audited without a value, and changing a provider's base URL clears its key in
+  the same write. The web refuses what a pass would fail on (one set of cases shared with
+  the worker), plus `none`, a base URL with a query string or credentials, and two `api`
+  providers at two base URLs. A combination other than the measured ones is labelled
+  unvalidated; `codex` and `claude-code` read "native deploy only" when the worker runs in
+  a container (the pass record now records `container`). "Test connection" asks the
+  worker daemon, through a new `connection_tests` table, to make one minimal call per
+  stage through the adapter a pass uses; each stage reports ok or `provider_auth`,
+  `provider_unreachable`, `model_not_found`, `quota_exhausted`, `provider_error`.
+  `python -m ats_worker.run --test-connection` does the same by hand. The setup checklist
+  (and MCP `get_setup_status`) is not complete without a default provider. `make doctor`
+  resolves the stored settings with the pass's own `settings.resolve`. **Upgrading:**
+  `make db-push` adds `connection_tests` (additive, no prompt); then set the default
+  provider in the web, or setup shows incomplete (passes still run on typed flags).
 - **Runtime settings store (#252)**: two tables, `runtime_settings` (one row, every
   column nullable) and `runtime_secrets` (one key per provider), read by the worker at
   the start of every pass, so a change needs no restart. A stored value beats a flag, a

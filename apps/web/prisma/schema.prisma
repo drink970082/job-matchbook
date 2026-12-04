@@ -304,3 +304,13 @@ model runtime_secrets {
   base_url   String
   updated_at String
 }
+
+// "Test connection" requests (#253): the web inserts a row, the worker answers it with
+// one minimal call per stage through the adapter a pass uses. `result_json` holds each
+// stage's backend, model, ok and closed category: never a key, a base URL or provider text.
+model connection_tests {
+  id           Int     @id @default(autoincrement())
+  requested_at String
+  finished_at  String?
+  result_json  String?
+}

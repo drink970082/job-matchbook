@@ -11,15 +11,17 @@ import { parseObject } from '@/lib/pass-record'
 // shared rule (candidate-profile.ts setupSteps). Until the profile is confirmed, the
 // intake summary the operator reviews first (#227) rides along.
 export async function getSetupStatus() {
-    const [row, sources, firstPosting, mcpWrite] = await Promise.all([
+    const [row, sources, firstPosting, mcpWrite, provider] = await Promise.all([
         prisma.candidate_profile.findUnique({ where: { id: 1 } }),
         prisma.watched_companies.count(),
         prisma.job_postings.findFirst({ select: { id: true } }),
         Promise.all([prisma.audit_log, prisma.applications, prisma.status_history].map((t: any) =>
             t.findFirst({ where: { actor: 'mcp' }, select: { id: true } }))).then((rows) => rows.some(Boolean)),
+        // The default provider (#253): set in Settings, AI provider; no pass runs without it.
+        prisma.runtime_settings.findFirst({ where: { id: 1, provider_backend: { not: null } }, select: { id: true } }),
     ])
     // The AI client and triage steps are optional: a web-only user still finishes.
-    const { complete, ...shared } = setupSteps(row, { sources, hasPosting: !!firstPosting })
+    const { complete, ...shared } = setupSteps(row, { sources, hasPosting: !!firstPosting, provider: !!provider })
     // ponytail: "connected" = the MCP server has written through /api/v1 at least once;
     // a read-only connection never ticks it (the step is optional).
     const steps = { aiClient: mcpWrite, ...shared }

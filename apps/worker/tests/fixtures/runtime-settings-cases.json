@@ -1,0 +1,47 @@
+{
+  "_comment": "The runtime settings rules the web (lib/provider-settings.ts, the writer) and the worker (settings.py, the reader) share (#253). `row` holds runtime_settings columns. `invalid`: both refuse, naming `setting` (the worker's settings.resolve with both stages running; the web's validateProviderRow). `web_invalid`: the web refuses to save it, the worker would run it. `valid`: both accept. `secret_name`: the runtime_secrets row a provider's key lives in (null = no key).",
+  "secret_name": [
+    {"backend": "openrouter-native", "base_url": null, "name": "openrouter"},
+    {"backend": "api", "base_url": "https://openrouter.ai/api/v1", "name": "openrouter"},
+    {"backend": "api", "base_url": "https://openrouter.ai/api/v1/", "name": "openrouter"},
+    {"backend": "api", "base_url": "https://api.openai.com/v1", "name": "api"},
+    {"backend": "api", "base_url": null, "name": "api"},
+    {"backend": "ollama", "base_url": "http://localhost:11434", "name": null},
+    {"backend": "codex", "base_url": null, "name": null},
+    {"backend": "claude-code", "base_url": null, "name": null}
+  ],
+  "valid": [
+    {"name": "codex as the default provider, capped",
+     "row": {"provider_backend": "codex", "provider_model": "gpt-5.6-luna", "provider_effort": "medium", "requirements_call_cap": 40, "triage_limit": 300}},
+    {"name": "triage on openrouter-native with a spend cap",
+     "row": {"provider_backend": "ollama", "provider_base_url": "http://host.docker.internal:11434", "triage_backend": "openrouter-native", "triage_limit": 300, "triage_spend_cap_usd": 0.1}},
+    {"name": "an api default at OpenRouter, the requirements stage on its own provider",
+     "row": {"provider_backend": "api", "provider_base_url": "https://openrouter.ai/api/v1", "provider_model": "openai/gpt-5-mini", "requirements_backend": "claude-code"}},
+    {"name": "no caps at all",
+     "row": {"provider_backend": "ollama"}}
+  ],
+  "invalid": [
+    {"name": "no default provider", "row": {}, "setting": "provider"},
+    {"name": "an unknown backend", "row": {"provider_backend": "gpt"}, "setting": "provider.backend"},
+    {"name": "openrouter-native as the default provider", "row": {"provider_backend": "openrouter-native"}, "setting": "provider.backend"},
+    {"name": "api without a model", "row": {"provider_backend": "api"}, "setting": "provider.model"},
+    {"name": "a requirements api provider without a model", "row": {"provider_backend": "codex", "requirements_backend": "api"}, "setting": "requirements_provider.model"},
+    {"name": "a triage api provider without a model", "row": {"provider_backend": "codex", "triage_backend": "api"}, "setting": "triage_provider.model"},
+    {"name": "an unknown effort", "row": {"provider_backend": "codex", "provider_effort": "turbo"}, "setting": "provider.effort"},
+    {"name": "a call cap of 0", "row": {"provider_backend": "codex", "requirements_call_cap": 0}, "setting": "requirements_call_cap"},
+    {"name": "0 workers", "row": {"provider_backend": "codex", "requirements_workers": 0}, "setting": "requirements_workers"},
+    {"name": "a triage limit of 0", "row": {"provider_backend": "codex", "triage_limit": 0}, "setting": "triage_limit"},
+    {"name": "a spend cap with extract", "row": {"provider_backend": "codex", "triage_spend_cap_usd": 0.1}, "setting": "triage_spend_cap_usd"},
+    {"name": "a spend cap of 0", "row": {"provider_backend": "codex", "triage_backend": "openrouter-native", "triage_spend_cap_usd": 0}, "setting": "triage_spend_cap_usd"},
+    {"name": "triage on none", "row": {"provider_backend": "codex", "triage_backend": "none"}, "setting": "triage_provider"}
+  ],
+  "web_invalid": [
+    {"name": "no default provider, though both stages have their own", "row": {"requirements_backend": "codex", "triage_backend": "codex"}, "setting": "provider"},
+    {"name": "none as the default provider", "row": {"provider_backend": "none"}, "setting": "provider.backend"},
+    {"name": "none for the requirements stage", "row": {"provider_backend": "codex", "requirements_backend": "none"}, "setting": "requirements_provider.backend"},
+    {"name": "a base URL with a query string", "row": {"provider_backend": "api", "provider_model": "m", "provider_base_url": "https://x.example/v1?key=abc"}, "setting": "provider.base_url"},
+    {"name": "a base URL that is not http(s)", "row": {"provider_backend": "ollama", "provider_base_url": "file:///etc/passwd"}, "setting": "provider.base_url"},
+    {"name": "two api providers at two base URLs share one key", "row": {"provider_backend": "api", "provider_model": "m", "provider_base_url": "https://a.example/v1", "triage_backend": "api", "triage_model": "m", "triage_base_url": "https://b.example/v1"}, "setting": "triage_provider.base_url"},
+    {"name": "a cap that is not a whole number", "row": {"provider_backend": "codex", "requirements_call_cap": 1.5}, "setting": "requirements_call_cap"}
+  ]
+}

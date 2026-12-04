@@ -23,7 +23,8 @@ def test_derived_fields_match_the_shared_fixture(case):
 def test_setup_steps_match_the_shared_fixture(case):
     from ats_worker.mcp.read_repository import setup_steps
     assert setup_steps(case["row"], sources=case["sources"],
-                       has_posting=case["has_posting"]) == case["steps"]
+                       has_posting=case["has_posting"],
+                       provider=case["provider"]) == case["steps"]
 
 
 @pytest.mark.parametrize("case", CASES["invalid"], ids=lambda c: c["name"])

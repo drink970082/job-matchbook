@@ -26,13 +26,13 @@ from pathlib import Path
 import requests
 
 from . import config as config_mod
-from . import db, jev, pipeline, profile
+from . import db, jev, pipeline, profile, provider_check
 from . import settings as settings_mod
 from .fetch import fetch_company, fetch_one_company
 from .feed import embedded_gh, simplify
 from .screen_providers import PROVIDERS, RETIRED
 from .screening import screen_posting
-from .screening.errors import provider_failure_category
+from .screening.errors import ModelResponseError, provider_failure_category
 
 # qwen3.5:4b runs fully on an 8GB GPU (~3GB resident) and returns clean JSON in
 # ~2s/posting with thinking disabled. The 9b (6.6GB) spills to
@@ -169,12 +169,11 @@ def run_once(cfg, *, db_path, env,
         if stale:
             print(f"[settings] .env {', '.join(stale)} ignored: type the flag instead "
                   "(--screen-backend, --jev-backend, ...) or store it in the web")
-        flags = settings_mod.Flags(
-            backend=screen_backend, model=screen_model, ollama_model=ollama_model,
-            effort=screen_effort, api_base_url=env.get("SCREEN_API_BASE_URL"),
-            ollama_host=env.get("OLLAMA_HOST"), triage_backend=jev_backend,
-            requirements_call_cap=screen_limit, requirements_workers=screen_workers or None,
-            triage_limit=jev_limit, triage_spend_cap_usd=jev_max_usd)
+        flags = _typed_flags(
+            env, screen_backend=screen_backend, screen_model=screen_model,
+            ollama_model=ollama_model, screen_effort=screen_effort, jev_backend=jev_backend,
+            screen_limit=screen_limit, screen_workers=screen_workers, jev_limit=jev_limit,
+            jev_max_usd=jev_max_usd)
         st = settings_mod.resolve(db.get_runtime_settings(conn), flags,
                                   requirements=not fetch_only, triage=jev_enabled,
                                   ignore_db=ignore_db_settings)
@@ -549,6 +548,7 @@ def _pass_config(cfg, scope, *, screen: dict | None, triage: dict | None,
             "max_age_days": scope.max_age_days if scope is not None else None,
             # The pass interval: the web judges an overlong `running` row against it.
             "schedule_hours": settings.pass_interval_hours,
+            "container": in_container(),
             **settings.record()}
 
 
@@ -560,6 +560,114 @@ def _read_secrets(conn) -> dict:
         return {}
     return {r["name"]: {"value": r["value"], "base_url": r["base_url"]}
             for r in conn.execute("SELECT name, value, base_url FROM runtime_secrets")}
+
+
+def in_container() -> bool:
+    """Whether this worker runs in a container, recorded with each pass: the web marks
+    the subscription CLI providers (codex, claude-code) "native deploy only" then."""
+    return os.path.exists("/.dockerenv")
+
+
+def _typed_flags(env, *, screen_backend=None, screen_model=None, ollama_model=None,
+                 screen_effort=None, jev_backend=None, screen_limit=None, screen_workers=0,
+                 jev_limit=None, jev_max_usd=None) -> settings_mod.Flags:
+    """The flag layer: the typed command line, plus the `.env` base URLs a typed
+    provider reads (settings.stage_env)."""
+    return settings_mod.Flags(
+        backend=screen_backend, model=screen_model, ollama_model=ollama_model,
+        effort=screen_effort, api_base_url=env.get("SCREEN_API_BASE_URL"),
+        ollama_host=env.get("OLLAMA_HOST"), triage_backend=jev_backend,
+        requirements_call_cap=screen_limit, requirements_workers=screen_workers or None,
+        triage_limit=jev_limit, triage_spend_cap_usd=jev_max_usd)
+
+
+def check_providers(db_path, *, env, flags, ignore_db=False, http=requests,
+                    build=None) -> list[dict]:
+    """Test connection (#253): one minimal call per stage under the settings a pass
+    would resolve, through the adapter a pass builds (`make_screener`, or the
+    OpenRouter transport for `openrouter-native`) and with the key a pass would send."""
+    conn = db.connect(db_path)
+    try:
+        row = None if ignore_db else db.get_runtime_settings(conn)
+        secrets = _read_secrets(conn)
+    finally:
+        conn.close()
+    build = build or make_screener
+    num_ctx = int(env.get("OLLAMA_NUM_CTX", "8192"))
+
+    def call(_stage, provider):
+        if provider.backend == settings_mod.OPENROUTER_NATIVE:
+            key = settings_mod.stage_env(
+                {"OPENROUTER_API_KEY": os.environ.get("OPENROUTER_API_KEY", ""), **env},
+                provider, secrets).get("OPENROUTER_API_KEY", "")
+            if not key:
+                raise ModelResponseError("no OpenRouter key", category="provider_auth")
+            client = jev.OpenRouterClient(http, key)
+            client.check_key()
+            client.resolve_model()
+            return
+        extract = build(provider.backend, env=settings_mod.stage_env(env, provider, secrets),
+                        http=http, model=provider.model, screen_model=provider.model,
+                        screen_effort=provider.effort, num_ctx=num_ctx)
+        if extract is not None:
+            extract(provider_check.PROMPT, provider_check.SCHEMA)
+
+    return provider_check.check(row, flags, call=call)
+
+
+# A request older than this is left unanswered: the web stops waiting after two minutes.
+CHECK_WINDOW_S = 120
+CHECK_POLL_S = 5
+# Requests older than this are deleted.
+CHECK_KEEP_S = 86400
+
+
+def answer_connection_tests(db_path, *, env, flags, ignore_db=False, http=requests,
+                            build=None, now=None) -> int:
+    """Answer the web's pending "Test connection" requests with one check; returns how
+    many were answered. Nothing pending reads no settings and calls nothing. The requests
+    are claimed before the provider calls, so a result that cannot be written is not
+    retried (each retry would spend a call); requests older than a day are deleted."""
+    now = time.time() if now is None else now
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))  # noqa: E731
+    conn = db.connect(db_path)
+    try:
+        db.prune_connection_tests(conn, before=stamp(now - CHECK_KEEP_S))
+        ids = db.pending_connection_tests(conn, since=stamp(now - CHECK_WINDOW_S))
+        if not ids:
+            return 0
+        db.claim_connection_tests(conn, ids, now=_now())
+        result = check_providers(db_path, env=env, flags=flags, ignore_db=ignore_db,
+                                 http=http, build=build)
+        db.finish_connection_tests(conn, ids, result, now=_now())
+        return len(ids)
+    finally:
+        conn.close()
+
+
+def _check_loop(tick, *, sleep=time.sleep, running=lambda: True) -> None:
+    """The daemon's connection-test poll, beside the pass schedule: a failure is logged
+    and the loop goes on."""
+    while running():
+        try:
+            tick()
+        except Exception:  # noqa: BLE001 - the loop must outlive one bad check
+            logging.exception("test connection failed")
+        sleep(CHECK_POLL_S)
+
+
+def _start_check_loop(tick) -> None:  # pragma: no cover - a thread around _check_loop
+    threading.Thread(target=_check_loop, args=(tick,), daemon=True,
+                     name="test-connection").start()
+
+
+def _print_check(rows) -> bool:
+    """`--test-connection`'s report; True when every stage is ok."""
+    for r in rows:
+        status = "ok" if r["ok"] else r["category"]
+        what = r.get("setting") or f"{r['backend']} {r['model'] or '(default model)'}"
+        print(f"  [{'ok' if r['ok'] else 'no'}] {r['stage']}: {what}: {status}")
+    return all(r["ok"] for r in rows)
 
 
 def _companies_as_dicts(cfg) -> list[dict]:
@@ -822,6 +930,11 @@ def main(argv=None) -> None:
     parser.add_argument("--fetch-only", action="store_true",
                         help="run fetch/feed/expire then stop, before any screen call "
                              "(quota-free board refresh)")
+    parser.add_argument("--test-connection", action="store_true",
+                        help="check the providers a pass would use (stored, else typed) "
+                             "with one minimal call per stage, print ok or a closed "
+                             "category per stage, and exit (non-zero on a failure). "
+                             "Makes real provider calls")
     parser.add_argument("--import-companies", action="store_true",
                         help="seed config.yaml companies into the DB watchlist and exit")
     parser.add_argument("--config", default="config.yaml")
@@ -916,6 +1029,19 @@ def main(argv=None) -> None:
             if not (args.jev_max_usd.is_finite() and args.jev_max_usd > 0):
                 parser.error("--jev-max-usd must be a positive finite number")
 
+    flags = _typed_flags(
+        env, screen_backend=args.screen_backend, screen_model=args.screen_model,
+        ollama_model=args.model, screen_effort=args.screen_effort,
+        jev_backend=args.jev_backend, screen_limit=args.screen_limit,
+        screen_workers=args.screen_workers, jev_limit=args.jev_limit,
+        jev_max_usd=args.jev_max_usd if args.jev else None)
+    if args.test_connection:
+        print("test connection: one minimal call per stage")
+        if not _print_check(check_providers(args.db, env=env, flags=flags,
+                                            ignore_db=args.ignore_db_settings)):
+            raise SystemExit(1)
+        return
+
     # Force-seed the DB watchlist from config and exit (idempotent). Useful to
     # push newly-added config companies into the table; the normal run also
     # auto-seeds when the watchlist is empty.
@@ -1008,6 +1134,10 @@ def main(argv=None) -> None:
     # No eager pass. Passes fire on wall-clock slots only, so a restart no longer costs an
     # immediate full pass — which at 6 passes/day made every daemon bounce a 7th. Ask for
     # one with --run-now.
+    # The web's "Test connection" requests are answered within seconds, beside the
+    # pass schedule (a pass need not be running).
+    _start_check_loop(lambda: answer_connection_tests(
+        args.db, env=env, flags=flags, ignore_db=args.ignore_db_settings))
     if args.run_now:
         once()
     _run_scheduler(once, interval)

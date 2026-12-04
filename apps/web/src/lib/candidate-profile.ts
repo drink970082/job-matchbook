@@ -218,14 +218,15 @@ export const requirementsConfigured = (p: Pick<ProfileView, 'education' | 'work_
 // The one setup rule (#227) over the stored row (or null). The worker's
 // mcp/read_repository.py setup_steps is the same rule; both run the `setup` cases of
 // worker/tests/fixtures/candidate-profile-cases.json. `confirmed` gates every model stage.
-export function setupSteps(row: Row | null, { sources, hasPosting }: { sources: number; hasPosting: boolean }) {
+export function setupSteps(row: Row | null, { sources, hasPosting, provider }: { sources: number; hasPosting: boolean; provider: boolean }) {
     const p = row ? profileView(row) : null
     const steps = {
+        provider,
         requirements: !!p && requirementsConfigured(p),
         triage: !!p?.triage_configured,
         sources: sources > 0,
         first_fetch: hasPosting,
         confirmed: !!p?.confirmed_at,
     }
-    return { ...steps, complete: steps.requirements && steps.sources && steps.first_fetch && steps.confirmed }
+    return { ...steps, complete: steps.provider && steps.requirements && steps.sources && steps.first_fetch && steps.confirmed }
 }

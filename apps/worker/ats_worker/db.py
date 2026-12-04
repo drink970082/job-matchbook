@@ -284,6 +284,39 @@ def get_runtime_settings(conn: sqlite3.Connection) -> dict | None:
     return dict(row) if row else None
 
 
+def pending_connection_tests(conn: sqlite3.Connection, *, since: str) -> list[int]:
+    """The unanswered "Test connection" requests (#253) made at or after `since`. An
+    older one is left: nobody is waiting for it, so it is not worth a provider call."""
+    if not has_table(conn, "connection_tests"):
+        return []
+    return [r["id"] for r in conn.execute(
+        "SELECT id FROM connection_tests WHERE finished_at IS NULL AND requested_at >= ? "
+        "ORDER BY id", (since,))]
+
+
+def claim_connection_tests(conn: sqlite3.Connection, ids: list[int], *, now: str) -> None:
+    """Mark the requests `ids` taken before any provider call, so a result that cannot be
+    written never sends them round again (a finished row with no result)."""
+    conn.executemany("UPDATE connection_tests SET finished_at=? WHERE id=?",
+                     [(now, i) for i in ids])
+    conn.commit()
+
+
+def finish_connection_tests(conn: sqlite3.Connection, ids: list[int], result: list,
+                            *, now: str) -> None:
+    """Answer the requests `ids` with one result (no key, no base URL, no provider text)."""
+    conn.executemany("UPDATE connection_tests SET finished_at=?, result_json=? WHERE id=?",
+                     [(now, _json(result), i) for i in ids])
+    conn.commit()
+
+
+def prune_connection_tests(conn: sqlite3.Connection, *, before: str) -> None:
+    """Delete the requests made before `before`: nobody reads an old answer."""
+    if has_table(conn, "connection_tests"):
+        conn.execute("DELETE FROM connection_tests WHERE requested_at < ?", (before,))
+        conn.commit()
+
+
 def profile_confirmed(conn: sqlite3.Connection) -> bool:
     """The confirmation gate (#227): the operator confirmed the stored profile."""
     row = get_candidate_profile(conn)

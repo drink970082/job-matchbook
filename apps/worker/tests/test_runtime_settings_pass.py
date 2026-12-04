@@ -6,7 +6,6 @@ from __future__ import annotations
 import inspect
 import json
 import os
-from pathlib import Path
 
 import pytest
 
@@ -299,12 +298,3 @@ def test_a_stored_key_appears_in_no_mcp_read_and_no_pass_or_audit_row(
         rows = [dict(r) for r in conn.execute(f"SELECT * FROM {table}")]
         assert SENTINEL not in json.dumps(rows), table
     conn.close()
-
-
-def test_no_web_code_reads_the_secrets_table():
-    # The web has no reader of runtime_secrets yet (#253 adds set/replace/clear and a
-    # status read of name and updated_at only). A new reference must come with its own
-    # leak test; this trips until it does.
-    web = Path(__file__).parents[3] / "apps" / "web" / "src"
-    hits = [p for p in web.rglob("*.ts*") if "runtime_secrets" in p.read_text()]
-    assert hits == []

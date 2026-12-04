@@ -132,16 +132,19 @@ _SAFE_SCREEN_JSON_SQL = "CASE WHEN json_valid(s.result_json) THEN s.result_json 
 _MAX_TIMESTAMP_CHARS = MAX_RFC3339_CHARS
 
 
-def setup_steps(row: dict[str, Any] | None, *, sources: int, has_posting: bool) -> dict[str, bool]:
+def setup_steps(row: dict[str, Any] | None, *, sources: int, has_posting: bool,
+                provider: bool) -> dict[str, bool]:
     """The one setup rule (#227) over the stored candidate_profile row (raw columns) or
     None. The web's lib/candidate-profile.ts setupSteps is the same rule; both run the
-    `setup` cases of tests/fixtures/candidate-profile-cases.json. `requirements` is the
-    worker's config.Candidate.is_empty negated; `triage` and `confirmed` are optional to
-    an AI client but `confirmed` gates every model stage."""
+    `setup` cases of tests/fixtures/candidate-profile-cases.json. `provider` is a stored
+    default provider (#253); `requirements` is the worker's config.Candidate.is_empty
+    negated; `triage` and `confirmed` are optional to an AI client but `confirmed` gates
+    every model stage."""
     r = row or {}
     listed = lambda key: bool(json.loads(r.get(key) or "[]"))  # noqa: E731
     text = lambda key: bool((r.get(key) or "").strip())  # noqa: E731
     steps = {
+        "provider": provider,
         "requirements": any((listed("education"), text("work_authorization"),
                              text("security_clearance"), listed("locations"),
                              bool(r.get("exclude_internships")), bool(r.get("exclude_contract")))),
@@ -150,7 +153,8 @@ def setup_steps(row: dict[str, Any] | None, *, sources: int, has_posting: bool) 
         "first_fetch": has_posting,
         "confirmed": bool(r.get("confirmed_at")),
     }
-    steps["complete"] = all(steps[k] for k in ("requirements", "sources", "first_fetch", "confirmed"))
+    steps["complete"] = all(steps[k] for k in ("provider", "requirements", "sources",
+                                               "first_fetch", "confirmed"))
     return steps
 
 
@@ -937,6 +941,11 @@ class ReadOnlyATSRepository:
             prof = conn.execute("SELECT * FROM candidate_profile WHERE id=1").fetchone()
             sources = conn.execute("SELECT COUNT(*) FROM watched_companies").fetchone()[0]
             has_posting = conn.execute("SELECT 1 FROM job_postings LIMIT 1").fetchone() is not None
+            provider = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_settings'"
+            ).fetchone() is not None and conn.execute(
+                "SELECT 1 FROM runtime_settings WHERE id=1 AND provider_backend IS NOT NULL"
+            ).fetchone() is not None
             funnel = intake_funnel(conn, self._clock())
             categories = conn.execute(
                 "SELECT COUNT(*) FROM app_settings WHERE key='categories'").fetchone()[0]
@@ -947,8 +956,10 @@ class ReadOnlyATSRepository:
                     "WHERE p.pipeline_status='new' AND s.state='complete' "
                     "AND ats_instant_cmp(s.completed_at, ?) < 0", (prof["changed_at"],)).fetchone()[0]
         steps = setup_steps(dict(prof) if prof else None, sources=int(sources),
-                            has_posting=has_posting)
+                            has_posting=has_posting, provider=provider)
         missing = [step for step, done in (
+            ("default provider: the operator sets it in the web (Settings, AI provider); "
+             "no MCP tool sets it", steps["provider"]),
             ("candidate profile: set_candidate_profile (hard requirements the screen discards on)",
              steps["requirements"]),
             ("sources: add_source (company boards to fetch)", steps["sources"]),

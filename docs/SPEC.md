@@ -459,9 +459,24 @@ the MCP server's entry point (`mcp/server.py`).
     with. A `.env` key goes only to a provider the flags chose, so a base URL set in the
     web never receives one. With `OLLAMA_HOST` and `SCREEN_API_BASE_URL`, these keys are
     the one remaining `.env` read for a provider.
+  - **Test connection (#253).** `check_providers` resolves the settings a pass would use
+    (stored, else typed) and makes one minimal call per stage through the adapter a pass
+    builds (`make_screener`; for `openrouter-native`, OpenRouter's free key endpoint and
+    the model lookup), with the key a pass would send; two stages on one provider make one
+    call. Each stage reports ok or one closed category (`provider_check.CATEGORIES`:
+    `provider_auth`, `provider_unreachable`, `model_not_found` for any 404, which includes a wrong base path,
+    `quota_exhausted`, else `provider_error`), or `settings_invalid` naming the setting;
+    never a key, URL or provider text. The daemon polls `connection_tests` every 5 s
+    beside its schedule and answers each request younger than 2 minutes, claiming it
+    before the calls so a result that cannot be written is never retried (the row then
+    reads finished with no result); it deletes requests older than a day.
+    `--test-connection` runs the same check from the command line and exits non-zero on
+    a failure. `make doctor`'s `settings` row resolves the stored row with
+    `settings.resolve` and names the providers, or the invalid setting.
   - The effective config is recorded in `worker_runs.config_json` from an allowlist, so no
     env value, key or base URL is recorded; `sources` names where each setting came from
-    (`db`, `flag`, `default`), and `uncapped` the caps a metered stage ran without.
+    (`db`, `flag`, `default`), `uncapped` the caps a metered stage ran without, and
+    `container` whether the worker runs in a container (`/.dockerenv`).
 - **`config.py` — `config.yaml`.** Loads and validates the file; a bad value fails startup
   with a `ConfigError` naming it. It owns `companies` (imported into `watched_companies` by
   any pass that finds that table empty, and by `--import-companies`). It still parses
@@ -805,11 +820,32 @@ through Prisma and writes only through Server Actions.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and one
     timeline of applications, status changes and audited writes.
-  - **Settings**: the one candidate profile form (`SettingsPanel`) and the application
-    categories (`CategoriesEditor`). A save re-evaluates nothing.
+  - **Settings**: the AI provider (`ProviderSettings`, below), the one candidate profile
+    form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
+    re-evaluates nothing.
+  - **AI provider** (`ProviderSettings`, `lib/provider-actions.ts`, the rules in
+    `lib/provider-settings.ts`): the web is the only writer of `runtime_settings`'
+    provider columns and of `runtime_secrets`. One default provider (backend, model, base
+    URL for `api`/`ollama`, effort for `codex`) serves both stages; each stage may set
+    its own. The form offers no `none` and no triage `off`; `openrouter-native` only for
+    triage. Caps are optional (empty stores NULL, no cap); a new install's form starts at
+    40 (call cap), 300 and $0.10 (triage limit and spend cap), and the spend cap applies to
+    `openrouter-native` only. A save is validated by the worker's own rules (the shared
+    cases in `runtime-settings-cases.json`) plus four only a writer can refuse: `none`, a base URL
+    with a query string or credentials, two `api` providers at two base URLs (they share
+    one key), a fractional cap. A save that moves a provider's base URL deletes that
+    provider's key in the same transaction. Keys are write-only: set, replace and clear;
+    the status read selects `name` and `updated_at` only; each write is audited with the
+    name and the action, never the value. A combination other than the measured ones
+    (requirements on `codex` `gpt-5.6-luna`, triage on `openrouter-native`) is labelled
+    unvalidated, linking EVALUATION; `codex` and `claude-code` read "native deploy only"
+    when the last pass recorded `container`. "Test connection" inserts a
+    `connection_tests` row and polls it for two minutes; the worker answers it (§7.1
+    `run.py`), so the web never holds a key.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, the web side of MCP
     `get_setup_status`; both run the `setup` cases of `candidate-profile-cases.json`):
-    a hard requirement set, a board watched, a posting fetched, the profile confirmed.
+    a default provider stored, a hard requirement set, a board watched, a posting
+    fetched, the profile confirmed.
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
     without a hard requirement and sets `confirmed_at` once. It carries copy-paste MCP
     client configs from `apps/web/templates/mcp/`.
@@ -826,10 +862,11 @@ through Prisma and writes only through Server Actions.
 
 *Class: **Snapshot** — mirrors `schema.prisma` (the real source of truth); if they disagree, update this spec.*
 
-Twelve tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
+Fifteen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
 `status_history`, `job_postings`, `watched_companies`, `audit_log`, `feed_unresolved`,
 `app_settings`, `job_screenings`, `job_jev_assessments`,
-`job_triage_overrides`, `candidate_profile`, `worker_runs`). Dates are stored as **ISO-8601 strings** for sortability and
+`job_triage_overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
+`connection_tests`, `worker_runs`). Dates are stored as **ISO-8601 strings** for sortability and
 timezone-independence (`date_applied` as `YYYY-MM-DD`; timestamps as full ISO with
 millisecond precision to match Prisma / the worker's `_now()`).
 
@@ -1049,6 +1086,13 @@ model runtime_secrets {          // one key per provider; read only by run.py, n
   value      String
   base_url   String              // the URL the key was stored for; sent nowhere else
   updated_at String
+}
+
+model connection_tests {         // "Test connection" (#253): the web asks, the worker answers
+  id           Int     @id @default(autoincrement())
+  requested_at String
+  finished_at  String?           // null until the worker answers
+  result_json  String?           // per stage: backend, model, ok, closed category; no key, no URL
 }
 
 model worker_runs {              // one row per worker pass (§7.1 run.py); worker-written, all kept
@@ -1544,7 +1588,9 @@ guarantee:
 **Runtime settings** (§7.1 `run.py`): read at the start of every pass, so a change
 needs no restart. A stored value beats a flag and a flag beats the default; a stored key
 reaches only the base URL it was stored for. A metered stage that runs with no cap is
-named every pass.
+named every pass. The web refuses to save a combination a pass would fail on, and
+changing a provider's base URL clears its key in the same write. A key is write-only: no
+web read, route, MCP read, pass record or audit row carries it.
 
 **Pass record** (`worker_runs`, §8): every pass that reaches the database leaves
 exactly one row, inserted as its first write. Three failures come before that insert and
@@ -1696,6 +1742,11 @@ changes it.
 | No provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
 | A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |
 | A stored provider key appears in no MCP read, pass record or audit row | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_key_appears_in_no_mcp_read_and_no_pass_or_audit_row` |
+| A stored provider key appears in no web read, MCP read or audit row | `apps/web/src/__tests__/provider-settings.int.test.ts::a stored key appears in no web read, MCP read or audit row` |
+| Only one web file queries the key table, and it never reads a value | `apps/web/src/__tests__/provider-actions.test.ts::only provider-actions.ts queries runtime_secrets, and never reads a value` |
+| Changing a provider's base URL clears its key in the same write | `apps/web/src/__tests__/provider-settings.int.test.ts::changing a provider base URL clears its key in the same write; keeping the URL keeps it` |
+| The web refuses what a pass would fail on, naming the same setting | `apps/worker/tests/test_settings.py::test_a_row_the_web_refuses_fails_the_pass_naming_the_same_setting` |
+| Test connection: one call per stage, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_screen_adapter_with_the_stored_key` |
 | The Activity strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |

@@ -116,6 +116,7 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
     dbfile = bootstrap_db(tmp_path / "a.db")
     monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "_run_jev", lambda *_a, **_k: {"skipped": "no_profile"})
+    monkeypatch.setattr(run, "in_container", lambda: True)
     env = {"SCREEN_API_KEY": "sk-SECRET-screen", "OPENROUTER_API_KEY": "or-SECRET-jev",
            "SCREEN_API_BASE_URL": "https://user:pw-SECRET@example.test/v1"}
     cfg = cfgmod.load_config(CFG + "max_age_days: 14\n")
@@ -134,6 +135,7 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
                    "workers": 2},
         "triage": {"backend": "openrouter-native", "limit": 9, "max_usd": "0.25"},
         "feeds": [], "browser_sources": True, "max_age_days": 14, "schedule_hours": 6,
+        "container": True,
         "sources": {"provider": "flag", "requirements_provider": "default",
                     "triage_provider": "flag", "requirements_call_cap": "flag",
                     "requirements_workers": "flag", "triage_limit": "flag",

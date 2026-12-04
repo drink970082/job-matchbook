@@ -33,6 +33,7 @@ from .screening.prompts import _truncate
 REQUESTED_MODEL = "typesafe/jev-1.13"
 CALL_URL = "https://openrouter.ai/api/v1/systemone"
 META_URL = "https://openrouter.ai/api/v1/model/typesafe/jev-1.13"
+KEY_URL = "https://openrouter.ai/api/v1/key"
 MAX_REQUEST_BYTES = 32768
 PREFERENCE_Q = "preference"
 YOE_Q = "required_yoe_for_candidate"
@@ -141,6 +142,12 @@ class OpenRouterClient:
         if data.get("id") != REQUESTED_MODEL or not data.get("canonical_slug"):
             raise JevError("invalid_response")
         return data["canonical_slug"]
+
+    def check_key(self) -> None:
+        """Test connection (#253): OpenRouter's key endpoint, which costs nothing and
+        answers 401 for a wrong key. Raises the transport's HTTP error."""
+        self._session.get(KEY_URL, timeout=self._timeout,
+                          headers={"Authorization": "Bearer " + self._key}).raise_for_status()
 
     def post(self, raw: bytes) -> tuple[dict, Decimal]:
         try:

@@ -32,6 +32,15 @@ def _isolated_pass_lock(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def check_loops(monkeypatch):
+    """The daemon's connection-test poll is a real thread; a test that starts the daemon
+    records the tick here instead."""
+    started: list = []
+    monkeypatch.setattr(run, "_start_check_loop", started.append)
+    return started
+
+
+@pytest.fixture(autouse=True)
 def _no_real_pacing_sleep(monkeypatch):
     """Workday's per-host pacer would really sleep between a test's fake requests;
     give each test a fresh pacer whose sleep is a no-op. test_workday_pacing installs

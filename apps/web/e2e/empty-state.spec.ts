@@ -20,6 +20,8 @@ test('/ lands on Applications, each tab is its own route, and a fresh install sh
     await page.getByRole('link', { name: 'Settings', exact: true }).first().click()
     await expect(page).toHaveURL(/\/settings$/)
     await expect(page.getByText('Application categories')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'AI provider' })).toBeVisible()
+    await expect(page.getByLabel('Requirements stage call cap')).toHaveValue('40')
     await page.reload()
     await expect(page.getByRole('link', { name: 'Settings', exact: true }).first()).toHaveAttribute('aria-current', 'page')
 })
