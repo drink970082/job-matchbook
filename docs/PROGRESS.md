@@ -12,6 +12,8 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- `docs/327-v2-docs`: [#327](https://github.com/drink970082/job-matchbook/issues/327)
+  (A26) README, SETUP, SECURITY and the worker README describe v2 as built.
 
 
 ## Do next — the pick order
