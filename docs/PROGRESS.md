@@ -12,6 +12,8 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- `feat/319-web-states`: [#319](https://github.com/drink970082/job-matchbook/issues/319) (A18), the web lists every state, shows a cut's reason, rescues it.
+
 ## Do next — the pick order
 
 The target is the next release: a stranger can install it and get the direction's
