@@ -4,12 +4,12 @@ The worker evaluates each stored posting in two stages, and this file owns both
 contracts:
 
 - the **requirements stage** cuts a posting that fails a requirement (section 3). In code:
-  `requirements/`, `pipeline.run_requirements`, the table `job_screenings`.
+  `requirements/`, `pipeline.run_requirements`, the table `requirements_verdicts`.
 - the **triage stage** keeps or cuts a posting against the preferences (section 4). In
-  code: `triage.py`, `pipeline.run_triage`, the table `job_jev_assessments`;
+  code: `triage.py`, `pipeline.run_triage`, the table `triage_verdicts`;
   `jev_contract.py` is the wire contract of JEV, its one provider.
 
-The table names and the stored values keep their old words until A17's data migration
+The stored `screen` key and a few pass-record keys keep their old words
 ([GLOSSARY](GLOSSARY.md), "Not yet renamed"). Section 5 holds the measured constraints on LLM judges over postings, as
 present-tense negative results; read it before changing a stage prompt, a provider or an
 eval. [SPEC](SPEC.md) section 9 holds the invariants and their tests;
@@ -133,10 +133,10 @@ stages run on every confirmed pass. The stage rules:
 - **The fetch-time gate.** `run_fetch` and `run_feed` apply the requirements stage's
   deterministic gates (`requirements.deterministic_requirements`) to newly fetched postings,
   confirmed profile or not, whenever a hard requirement is set. A gate miss is stored
-  with a completed `job_screenings` row (backend `deterministic`) and the verdict
-  `discarded`, and never reaches a model.
+  with a completed `requirements_verdicts` row (backend `deterministic`) and the verdict
+  `cut`, and never reaches a model.
 - **Persistence.** A result is saved in a short transaction that re-checks the posting
-  is still `new` and `pending`; a provider call interrupted before commit can repeat on a
+  is still `in_progress` with no application; a provider call interrupted before commit can repeat on a
   later pass (at-least-once). Each result's timestamp is sampled from the injected clock
   after its provider call, when the worker is ready to save it, not at the exact commit.
 
@@ -162,10 +162,10 @@ posting.
 
 ### 3.2 Output
 
-One row per posting in `job_screenings`: `state` `complete` or `provider_error`, the
+One row per posting in `requirements_verdicts`: `state` `complete` or `provider_error`, the
 result JSON, a closed `error_category`, a fixed error message, and provenance (`backend`,
-`model`, `effort`, `evaluator_version` `screen-v1`, `profile_version`). The stage never
-changes `pipeline_status`; it settles the verdict (section 2). The result JSON:
+`model`, `effort`, `evaluator_version` `screen-v1`, `profile_version`). The stage settles
+the verdict (section 2) and writes nothing else on the posting. The result JSON:
 
 ```jsonc
 {
@@ -578,10 +578,10 @@ native-only, and there is no shadow mode, so every verdict it writes is final.
 
 ### 4.6 Storage
 
-One row per posting in `job_jev_assessments`: state, verdict, reasons, the answers, the
-cost, the model and the `profile_version`. A completed keep or skip is the posting's
-verdict; `pipeline_status` and the requirements result are never touched. An override
-(`job_triage_overrides`, set through MCP `override_triage` or the web's "Not
+One row per posting in `triage_verdicts`: state, verdict (`kept` or `cut`), reasons, the
+answers, the cost, the model and the `profile_version`. A completed verdict is the
+posting's verdict; the requirements result is never touched. An override
+(`overrides`, set through MCP `override_triage` or the web's "Not
 interested") is read-side only: the stage never reads or writes it, and readers show the
 override when one exists, else the stored verdict.
 

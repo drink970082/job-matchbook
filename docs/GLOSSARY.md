@@ -46,7 +46,11 @@ it, or list it under "Not yet renamed" with the issue that will.
 
 ## State
 
-A stored posting with no application is in exactly one state.
+A stored posting with no application is in exactly one state. The stored words are
+`in_progress`, `kept`, `cut` and `closed`; one SQL expression derives the state
+(`apps/web/src/lib/posting-state.mjs`), and nothing stores it. A posting with an
+application, or one stored before triage ran on every pass and never evaluated (verdict
+`not_evaluated`, which nothing writes), is in no state.
 
 - **in progress**: evaluation has not finished.
   - **waiting**: an in-progress posting the requirements stage passed and triage has not
@@ -83,8 +87,8 @@ is one line of backticked terms separated by commas; the check fails on any othe
 - `score_detail`, `scored`, `notified`, `fit_freshness`, `fit score`, `match score`
 - `ranking`, `preselection`
 
-The `pipeline_status` values `expired`, `removed` and `failed` are retired too. As plain
-words they are everywhere, so the check does not look for them; A17 drops the column.
+The column `pipeline_status` is gone, and its values `expired`, `removed` and `failed`
+with it. As plain words they are everywhere, so the check does not look for them.
 
 ## Not yet renamed
 
@@ -94,13 +98,7 @@ more.
 
 | In code today | Glossary word | Removed by |
 |---|---|---|
-| the table `job_screenings` (Prisma relation `job_screening`); the stored `screen` key of `result_json`, `counts_json` and `config_json`; the stored values `screen-v1`, `screen_error` and its message | requirements stage | A17 |
-| the table `job_jev_assessments` (Prisma relation `jev_assessment`) and the column `worker_runs.jev_enabled` | triage stage | A17 |
-| verdict `pending` | in progress | A17 |
-| verdict `keep` | kept | A17 |
-| verdicts `skip` (triage or the human) and `discarded` (requirements stage) | cut | A17 |
-| verdict `not_evaluated` | none: a posting stored before triage ran on every pass and never evaluated; nothing writes it, and it is never listed or queued | A17 |
-| `stage` for a posting's state (`JOB_STAGES`, `job-stages.ts`) and its value `other` | state | A17 |
-| `pipeline_status='applied'` | has an application | A17 |
-| `job_triage_overrides`, `override_triage` | override | A17, #258 |
+| the stored `screen` key of `result_json`, `counts_json` and `config_json`; the stored values `screen-v1`, `screen_error` and its message | requirements stage | a follow-up to A17 (not filed) |
+| the pass record's tally keys `keep`, `skip`, `discarded` and `discarded_by_reason`, and the intake funnel's reason keys `pending` and `skip` | kept, cut, in progress | A19 |
+| the MCP tool `override_triage` and the route `/api/v1/jobs/{id}/triage` | override | #258 |
 | `MatchTier`, and the `tier` field (1 to 3) of MCP `list_link_suggestions` and `/api/v1/link-suggestions` | none yet: how strongly an application matches a posting, not how well a posting fits; the operator names it | A20 |

@@ -61,7 +61,7 @@
   sentence, and the three places that translate stored values into shown states (web,
   MCP, funnel) had come to disagree. Measured 2026-11-30: `jev` 750 occurrences against
   `triage` 560 for one stage. One word per concept, in code as well: `docs/GLOSSARY.md`
-  lists the code words not yet renamed, the tables and stored values move in A17, and a CI check
+  lists the code words not yet renamed, and a CI check
   (`make check-vocabulary`) holds the retired words out.
 - **Offline ranking and preselection tooling inside the runtime package — removed · do
   not restore.** About 9,000 lines whose inputs nothing produced, counted in the worker's
@@ -195,8 +195,8 @@
 - **Cross-service drift — guarding the rest was declined (orchestration)**. `test_source_enums_sync.py`
   guards the cheaply-comparable duplicated items (the source enums and SPEC's
   source-coverage matrix). **Still unguarded (deliberate scope call — fragile, low value):**
-  the `pipeline_status` string literals (scattered across worker + web) — documented,
-  not guarded, hand-duplicated with "must match" comments only.
+  the stored verdict and state literals (`in_progress`, `kept`, `cut`, scattered across
+  worker + web) — documented, not guarded, hand-duplicated with "must match" comments only.
 - **`requirements-dev.txt` duplicates base pins** — accepted (no include mechanism
   exists without adding tooling), but the duplication bit once — see the
   [CHANGELOG](../CHANGELOG.md) geonamescache CI fix. The standing rule it produced is

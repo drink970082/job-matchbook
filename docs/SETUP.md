@@ -119,7 +119,7 @@ python -m ats_worker.run --provider-backend codex \
   --provider-model gpt-5.6-luna --provider-effort medium --requirements-call-cap 40 --once
 ```
 
-Authenticate the Codex CLI on the host. Results live in `job_screenings` without changing posting lifecycle status. Completed
+Authenticate the Codex CLI on the host. Results live in `requirements_verdicts`; a cut sets the posting's verdict. Completed
 is not synonymous with passed. Numeric limits count provider calls; deterministic checks
 need none. Without `--requirements-call-cap` (or a cap stored in the web) there is no cap; the
 breaker still applies, and subscription limits are the provider's.
@@ -148,7 +148,7 @@ python -m ats_worker.run ... --triage-backend openrouter-native \
 python -m ats_worker.run ... --triage-backend extract --triage-limit 40 --once  # extract
 ```
 
-Verdicts live in `job_jev_assessments`; the web lists only `keep`, and MCP `get_job`
+Verdicts live in `triage_verdicts`; the web lists only `kept`, and MCP `get_job`
 reads one posting's verdict (listing over MCP comes with #258). When triage cannot run
 (native without the key, no target role, a profile too large for any request, a
 provider outage, a cap), the stage logs why and its postings wait in progress, counted in

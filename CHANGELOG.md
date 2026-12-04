@@ -32,6 +32,39 @@ below (this release deletes them).
 Only then check out this release. Every schema-push step below assumes that is done:
 this release's push drops `score_detail`, which step 4 reads.
 
+**Upgrading past one posting state (#318, A17)**: the tables and stored values are
+renamed and `pipeline_status` is dropped, by a one-shot script, before the schema push.
+New code refuses to start on the old shape and names the script; old code fails on the
+new one. Run every step from a checkout of this release, with Node 24 (the
+script uses `node:sqlite`; Node prints an ExperimentalWarning for it) and util-linux
+`flock`.
+
+1. Stop the worker and the web: nothing may write the database during steps 3 to 5.
+2. Back up `db/` (the directory, so the `-wal` and `-shm` sidecars come along).
+3. Dry run: `node apps/web/prisma/migrate-one-state-318.mjs <db>`. It migrates a temporary
+   copy and prints, per old value, where each posting goes and the count per state, and
+   writes nothing. It refuses (exit 1, `REFUSED: ...`) while a pass holds the worker's
+   pass lock, on a stored value it does not know, on an application linked to two
+   postings, and on a shape that is neither the old one nor the new one. Read the
+   counts: `pending` -> `in_progress`, `keep` -> `kept`, `skip` and `discarded` -> `cut`;
+   an applied posting, and a `not_evaluated` one, is in no state.
+4. Apply: the same command with `--apply`. It renames the tables (`job_screenings` ->
+   `requirements_verdicts`, `job_jev_assessments` -> `triage_verdicts`,
+   `job_triage_overrides` -> `overrides`) and `worker_runs.jev_enabled` ->
+   `triage_enabled`, rewrites the values (the verdicts, the triage verdicts, the
+   override decisions and their audit rows: `keep` -> `kept`, `skip` -> `cut`), drops
+   `pipeline_status`, `source_content_revision` and `source_content_changed_at`, makes
+   `application_id` unique, and commits only when every table keeps its row count and
+   the states match the dry run. A second run prints `already_migrated` and changes
+   nothing.
+5. `make db-push` (or `cd apps/web && npx prisma db push --skip-generate`): it must report
+   the database already in sync. If it asks to drop or change anything, answer `N` and
+   restore the backup.
+6. Rebuild and start the web, then start the worker.
+7. An AI client: MCP `override_triage` (and `POST /api/v1/jobs/{id}/triage`) takes
+   `kept`, `cut` or `clear`; `get_job` returns `state` in place of `stage` and `status`;
+   `get_ats_overview` returns `state_counts` in place of `stage_counts`.
+
 **Upgrading past the stage rename (#316)**: the worker refuses to start while it sees an
 old name, and names the new one. Nothing reads an old name.
 
@@ -414,6 +447,14 @@ config.yaml no longer set any runtime setting.
 
 ### Removed
 
+- **`job_postings.pipeline_status`, the content revision and the funnel stages (#318,
+  A17)**: the column `pipeline_status` and its legacy values (`scored`, `notified`,
+  `failed`, `removed`, `expired`, `discarded`), `source_content_revision` (on the posting
+  and the three verdict tables), `source_content_changed_at`, the web's requirements
+  freshness (`current`/`stale`), the stage `other`, `lib/job-stages.ts`, the filter key
+  `stage` and `db.get_by_status`. The triage summary's lifecycle conflict (`needs_review`
+  on an unknown or non-`new` lifecycle) went with the column.
+
 - **The flag `--triage`, the evaluation window and the evaluate-once guard (#317, A16)**:
   triage runs on every confirmed pass; `pipeline.EVALUATION_WINDOW_DAYS`, `db.age_out`
   and the pass record's `verdict.aged_out` tally are gone, and no posting becomes
@@ -528,6 +569,20 @@ config.yaml no longer set any runtime setting.
   session-boot; DEVELOPMENT keeps a model-neutral "Handoff and review".
 
 ### Changed
+
+- **One posting state, derived in one place (#318, A17, DEC-1)**: a stored posting is
+  `in_progress`, `kept`, `cut` or `closed`, or in no state once it has an application
+  (or was never evaluated). One SQL expression (`apps/web/src/lib/posting-state.mjs`)
+  derives it: an application or `not_evaluated` first, then closed at the source, then
+  the override, then the verdict. The web list, its filter (`state`, replacing `stage`),
+  the counts (`getStateCounts`, MCP `state_counts`), the Jobs badge, the intake funnel
+  (now with overrides applied, and `applied` beside `closed`) and MCP read it. Stored
+  words: verdicts `in_progress`/`kept`/`cut`, triage verdicts and override decisions
+  `kept`/`cut`; tables `requirements_verdicts`, `triage_verdicts`, `overrides`;
+  `worker_runs.triage_enabled`. `job_postings.application_id` is unique: an application
+  links to at most one posting. Closure rechecks now cover every open posting without an
+  application, whatever its old lifecycle value. The worker refuses to start, and a pass
+  fails before its first write, on a database in the old shape.
 
 - **The evaluation model (#317, A16, DEC-2)**: a posting that passed the requirements
   stage is in progress until triage judges it; passing the requirements stage is no

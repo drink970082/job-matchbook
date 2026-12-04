@@ -38,9 +38,10 @@ flowchart LR
   services, or the worker natively. Prisma owns DDL (the compose `schema` service pushes it).
 - A worker pass collects (boards, feed, closure checks), then runs the requirements stage
   and the triage stage.
-- `job_screenings` and `job_jev_assessments` are separate from `pipeline_status`. A
-  `new` posting can carry a completed disqualification or a triage verdict. Missing facts and
-  provider errors are not evidence of eligibility.
+- `requirements_verdicts` and `triage_verdicts` hold each stage's result; the posting
+  stores the verdict once, and its state is derived from the verdict, the override, the
+  source state and the application link (`apps/web/src/lib/posting-state.mjs`). Missing
+  facts and provider errors are not evidence of eligibility.
 - The web app serves MCP over streamable HTTP on its own loopback port (3001): bounded
   read tools and full text in chunks for any key, plus write tools for a read-write key.
   Every tool calls the server action the UI uses, so each rule has one implementation.
