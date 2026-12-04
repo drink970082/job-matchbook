@@ -71,7 +71,7 @@ test('the Jobs view states its mode and the 7-day window, and has no stage tabs'
     expect(screen.getByText(/Triage assesses postings from the last 7 days only/)).toBeInTheDocument()
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
     unmount()
-    render(<JobsView {...jobProps} mode="screen" />)
+    render(<JobsView {...jobProps} mode="requirements" />)
     expect(screen.getByText(/showing postings that passed your hard requirements/)).toBeInTheDocument()
 })
 

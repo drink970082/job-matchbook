@@ -48,17 +48,17 @@ const ERROR_CATEGORIES = new Set([
 
 export function sourceLifecycleSummary(
     posting: PostingEvidence,
-    screen?: RequirementsEvidence,
+    requirements?: RequirementsEvidence,
 ): SourceLifecycleSummary {
     const state = posting.source_state
     const outcome = posting.source_last_check_outcome
     const current = revision(posting.source_content_revision)
-    const requirementsState = screen?.state
+    const requirementsState = requirements?.state
     const requirementsFreshness: SourceFreshness = requirementsState === 'provider_error'
         ? 'provider_error'
         : requirementsState === 'complete'
-            ? assessFreshness(true, screen?.source_content_revision, current)
-            : screen == null ? 'not_assessed' : 'unknown'
+            ? assessFreshness(true, requirements?.source_content_revision, current)
+            : requirements == null ? 'not_assessed' : 'unknown'
     const errorCategory = posting.source_last_check_error_category
 
     return {

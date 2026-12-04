@@ -28,7 +28,7 @@ test('provider error summary does not imply that a retry is scheduled', () => {
     })
 
     expect(summary.outcome).toBe('provider_error')
-    expect(summary.reason).toBe('Screening provider failed.')
+    expect(summary.reason).toBe('Requirements provider failed.')
     expect(summary.reason).not.toMatch(/retry/i)
 })
 

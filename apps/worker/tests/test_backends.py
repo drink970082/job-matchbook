@@ -1,4 +1,4 @@
-"""Screen backends: the `extract(prompt, schema) -> dict` adapters."""
+"""Provider backends: the `extract(prompt, schema) -> dict` adapters."""
 import json
 import types
 
@@ -160,7 +160,7 @@ def test_codex_extract_raises_when_no_output_written():
     # out file, exercising the "err toward keep, don't swallow" guard around the
     # --output-last-message read.
     extract = backends_requirements.make_codex_extract(runner=_fake_runner(returncode=0))
-    with pytest.raises(ModelResponseError, match="codex screen wrote no output"):
+    with pytest.raises(ModelResponseError, match="codex extract wrote no output"):
         extract("p", {})
 
 

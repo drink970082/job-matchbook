@@ -1,7 +1,7 @@
 # systemd USER unit for the job-matchbook worker daemon.
 #
 # The native worker (advanced; the default install runs it as the compose `worker`
-# service, SPEC §6). The CLI screen backends (codex / claude-code) authenticate from the
+# service, SPEC §6). The CLI provider backends (codex / claude-code) authenticate from the
 # operator's own CLI login, so they run only here, and supervision is systemd's job.
 # Do not run this unit beside the compose `worker` service on one database.
 #
@@ -39,15 +39,15 @@
 # exactly like an unexplained gap in the job feed.
 
 [Unit]
-Description=job-matchbook worker (fetch -> screen [-> jev])
+Description=job-matchbook worker (fetch -> requirements [-> triage])
 Documentation=https://github.com/drink970082/job-matchbook/blob/main/docs/SPEC.md
 # NOTE this orders against nothing in practice: the USER manager has no
 # `network-online.target`, and even in the system manager `After=` without a matching
 # `Wants=` produces no wait. It is kept as documentation of intent, and it is harmless
 # because the daemon runs no pass at launch (SPEC §7.1) — the first pass is a wall-clock
 # slot away, long after the network is up. If you want real ordering against a host Ollama
-# you must name its unit: `After=ollama.service`. Nothing breaks without it — a dead screen
-# provider circuit-breaks the screen phase by design (SPEC §9).
+# you must name its unit: `After=ollama.service`. Nothing breaks without it — a dead requirements
+# provider circuit-breaks the requirements stage by design (SPEC §9).
 After=network-online.target
 # A crash loop should not be retried forever at a fixed rate: five failures inside 10
 # minutes means the problem is not transient, and a unit sitting in `failed` is visible to
@@ -70,7 +70,7 @@ WorkingDirectory=/home/YOU/ats/apps/worker
 # `--requirements-call-cap` caps provider calls per pass (unset = no cap); on a paid
 # `--provider-backend` it is the per-pass spend ceiling, and the daemon applies it to
 # EVERY slot. Add `--triage --triage-backend openrouter-native --triage-limit 300
-# --triage-spend-cap-usd 0.10` to run triage, the paid keep/skip stage, after the screen (needs a
+# --triage-spend-cap-usd 0.10` to run triage, the paid keep/skip stage, after the requirements stage (needs a
 # target role in the candidate profile + OPENROUTER_API_KEY). There is no default
 # provider: name one here (`--provider-backend`) or in the web. No runtime setting is
 # read from .env, and there is no config file; .env holds only keys and base URLs for a
@@ -82,9 +82,9 @@ ExecStart=/usr/bin/python3 -m ats_worker.run --provider-backend ollama --require
 # in 8KB lumps, minutes or hours late, and a pass that hung would look like a pass that
 # printed nothing. Python only line-buffers when stdout is a tty.
 Environment=PYTHONUNBUFFERED=1
-# EDIT: must reach `ollama` and, if the screen backend is a CLI, `codex`/`claude`. systemd
+# EDIT: must reach `ollama` and, if the provider backend is a CLI, `codex`/`claude`. systemd
 # gives a user unit a minimal PATH that does NOT include ~/.local/bin, where those CLIs
-# install, so leaving this out makes every CLI screen call fail at exec.
+# install, so leaving this out makes every CLI requirements call fail at exec.
 Environment=PATH=/home/YOU/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 Restart=always

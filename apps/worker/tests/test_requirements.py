@@ -1,4 +1,4 @@
-"""Hard-requirements screen: extraction seam, code-decided verdicts, sponsorship
+"""The requirements stage: extraction seam, code-decided verdicts, sponsorship
 retrieval, location. No real network (injected http)."""
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ class FakeResponse:
 class FakeHttp:
     """Records each POST and returns canned Ollama envelopes, in order.
 
-    evaluate_requirements makes at most ONE Ollama call per posting: SCREEN (only
+    evaluate_requirements makes at most ONE Ollama call per posting: the requirements call (only
     when a candidate is configured). Pass one
     response (reused for every call) or several if a test drives more than
     one call.
@@ -80,9 +80,9 @@ def test_evaluate_requirements_disqualifies_on_a_clearance_requirement():
     assert out["disqualification_reason"] == "clearance: requires security clearance"
 
 
-def test_requirements_parse_failure_falls_back_to_scored_not_screened():
-    # A garbled SCREEN response must NOT discard the posting: the design errs toward
-    # keep on garbled extraction — not disqualified, and the screen verdict is empty.
+def test_requirements_parse_failure_falls_back_to_scored_not_checked():
+    # A garbled requirements response must NOT discard the posting: the design errs toward
+    # keep on garbled extraction — not disqualified, and the requirements verdict is empty.
     http = FakeHttp("this is not json {{{")
     out = requirements_engine.evaluate_requirements(
         POSTING, extract=_ollama(http),
@@ -91,11 +91,11 @@ def test_requirements_parse_failure_falls_back_to_scored_not_screened():
     assert out["disqualified"] is False
     assert out["disqualification_reason"] == ""
     assert out["screen"] == {}
-    assert len(http.calls) == 1                    # the (failed) SCREEN call
+    assert len(http.calls) == 1                    # the (failed) requirements call
 
 
 def test_evaluate_requirements_uses_injected_extract():
-    # The screen's only backend-specific step is "give me JSON from this prompt".
+    # The requirements stage's only backend-specific step is "give me JSON from this prompt".
     seen = {}
 
     def extract(prompt, schema):
@@ -132,8 +132,8 @@ def test_extract_failure_errs_toward_keep():
 
 def test_extract_failure_is_flagged_provider_error():
     # Keeping the posting is right for ONE flaky call; it is wrong to then treat it
-    # as though it had been screened. The verdict carries the fact, so
-    # the caller can tell "screened and clean" from "never actually screened".
+    # as though it had been checked. The verdict carries the fact, so
+    # the caller can tell "checked and clean" from "never actually checked".
     def extract(prompt, schema):
         raise ModelResponseError("provider down")
 
@@ -194,7 +194,7 @@ def test_the_flat_shape_is_a_verdict_and_is_honoured():
 def test_the_observed_flat_response_is_kept_not_discarded():
     # The exact payload from the 2026-07-29 eval run. `["phd", "master's"]` under min(rank)
     # is a master's bar, so a Master's candidate passes -- and the point is that the row is
-    # SCREENED and kept, rather than deferred as a provider error.
+    # CHECKED and kept, rather than deferred as a provider error.
     seen = {"degree": {"degree_levels": ["phd", "master's"], "degree_required": True},
             "clearance": {"requires_clearance": False}}
     out = requirements_engine.evaluate_requirements(POSTING, extract=lambda p, s: seen,
@@ -230,7 +230,7 @@ def test_an_empty_requirements_object_is_a_verdict_and_keeps_the_floor():
 
 def test_provider_backend_none_is_not_a_provider_error():
     # --provider-backend none has no provider to fail: the deterministic gates run alone
-    # and the row is legitimately screened, exactly as documented. It must not be
+    # and the row is legitimately checked, exactly as documented. It must not be
     # mistaken for an outage.
     out = requirements_engine.evaluate_requirements(POSTING, extract=None,
                                candidate={"highest_degree": "Master's"})
@@ -279,7 +279,7 @@ def test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor():
     assert out["provider_error"] is True
     assert out["disqualified"] is False
     # The key stays ABSENT rather than recording a pass: the row is left `new`, so
-    # nothing downstream reads it and the next pass screens it properly.
+    # nothing downstream reads it and the next pass checks it properly.
     assert "authorization" not in out["screen"]
 
 
@@ -307,7 +307,7 @@ def test_requirements_request_sends_deterministic_options():
 
 def test_structured_candidate_renders_extraction_clauses_in_requirements_call():
     # locations is deliberately omitted: it's a code gate now (resolve_location off
-    # posting["location"]), so it renders no extraction clause in the SCREEN prompt.
+    # posting["location"]), so it renders no extraction clause in the requirements prompt.
     http = FakeHttp(json.dumps({"screen": {}}))
     # The authorization clause only renders when CODE retrieved something to classify,
     # so the JD has to mention sponsorship for all three clauses to appear.
@@ -320,7 +320,7 @@ def test_structured_candidate_renders_extraction_clauses_in_requirements_call():
             "security_clearance": "none",
         },
     )
-    prompt = http.calls[0][1]["json"]["prompt"]                # the SCREEN call
+    prompt = http.calls[0][1]["json"]["prompt"]                # the requirements call
     # each structured requirement asks the model to EXTRACT a job fact — degree asks for
     # the LEVELS the posting names plus a required/preferred bool, never for a "minimum",
     # which is a judgment CODE makes by taking the lowest rank.
@@ -329,12 +329,12 @@ def test_structured_candidate_renders_extraction_clauses_in_requirements_call():
     assert "sponsorship_labels" in prompt
     assert "requires_clearance" in prompt
     assert '"screen"' in prompt
-    assert RESUME not in prompt                               # no résumé in the screen call
+    assert RESUME not in prompt                               # no résumé in the requirements call
 
 
 def test_empty_candidate_fields_render_no_requirements_call():
     # No candidate at all, or a candidate with only blank/empty fields configured —
-    # either way there's no checklist to screen against, so no Ollama call is made
+    # either way there's no checklist to check against, so no Ollama call is made
     # and nothing is disqualified.
     for candidate in (None, {"highest_degree": "", "locations": []}):
         http = FakeHttp()
@@ -344,11 +344,11 @@ def test_empty_candidate_fields_render_no_requirements_call():
         assert out["disqualified"] is False, candidate
 
 
-def _requirements_resp(screen):
-    return json.dumps({"screen": screen})
+def _requirements_resp(checks):
+    return json.dumps({"screen": checks})
 
 
-# location: gated in CODE off posting["location"] (pycountry), not the LLM screen
+# location: gated in CODE off posting["location"] (pycountry), not the LLM call
 def test_foreign_location_disqualifies_from_board_string():
     posting = {**POSTING, "location": "Shanghai, China"}
     out = requirements_engine.evaluate_requirements(posting, extract=_ollama(FakeHttp()),
@@ -623,7 +623,7 @@ def test_intern_title_not_excluded_without_the_flag():
 
 def test_exclude_internships_only_makes_no_requirements_call():
     # The flag is deterministic (title-only), so a candidate that sets ONLY it does
-    # not trigger a SCREEN Ollama call.
+    # not trigger a requirements Ollama call.
     posting = {**POSTING, "job_title": "Backend Intern"}
     http = FakeHttp()
     out = requirements_engine.evaluate_requirements(posting, extract=_ollama(http),
@@ -663,7 +663,7 @@ def test_unconfigured_requirement_is_not_checked():
 
 def _raw_http(envelope=None, *, raise_exc=None):
     """An http stub whose POST returns a RAW Ollama envelope (or raises), so the
-    SCREEN call's transport branch is exercised (FakeHttp always wraps in a valid
+    requirements call's transport branch is exercised (FakeHttp always wraps in a valid
     {"response": ...} and never raises)."""
     resp = Mock()
     resp.raise_for_status.side_effect = raise_exc
@@ -740,7 +740,7 @@ _NEEDS_VISA = {"work_authorization": "needs visa sponsorship"}
 
 
 def _requirements_labels(labels, description):
-    """Screen `description` with the model returning `labels`, one per retrieved snippet."""
+    """Check `description` with the model returning `labels`, one per retrieved snippet."""
     http = FakeHttp(json.dumps({"screen": {"authorization": {"sponsorship_labels": labels}}}))
     posting = dict(POSTING, description=description)
     return requirements_engine.evaluate_requirements(posting, extract=_ollama(http), candidate=_NEEDS_VISA)

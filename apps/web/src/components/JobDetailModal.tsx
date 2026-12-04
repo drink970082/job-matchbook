@@ -116,7 +116,7 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                                     ` · Last seen ${sourceDate(job.source_lifecycle.last_seen_at)}`}
                             </p>
                             <p className="text-xs text-muted-foreground">
-                                Standalone screen: {sourceFreshnessLabel(job.source_lifecycle.requirements_freshness)}
+                                Requirements result: {sourceFreshnessLabel(job.source_lifecycle.requirements_freshness)}
                             </p>
                         </div>
                     )}
@@ -137,7 +137,7 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                     )}
 
                     <div className="rounded-md border p-3 space-y-1.5">
-                        <div className="text-xs font-semibold text-muted-foreground">Standalone advisory screen</div>
+                        <div className="text-xs font-semibold text-muted-foreground">Requirements stage (advisory)</div>
                         <div className="flex flex-wrap items-center gap-2">
                             <Badge variant="outline">Advisory · {standaloneOutcomeLabel(job.requirements_summary?.outcome)}</Badge>
                             {job.requirements_summary?.reason && (

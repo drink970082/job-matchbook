@@ -20,11 +20,11 @@ export const ACTORS = ['web', 'mcp'] as const
 export type Actor = (typeof ACTORS)[number]
 
 // candidate.work_authorization's closed vocabulary; must match the worker's
-// config.VALID_WORK_AUTHORIZATION (the screen reads the value by substring).
+// config.VALID_WORK_AUTHORIZATION (the requirements stage reads the value by substring).
 export const WORK_AUTHORIZATIONS = ['citizen', 'permanent resident', 'authorized-no-sponsorship', 'needs visa sponsorship'] as const
 
 // candidate_profile education degrees, ranked lowest first; must match the worker's
-// profile.DEGREES (the screen's DEGREE_RANK), which compares the highest one by rank.
+// profile.DEGREES (the requirements stage's DEGREE_RANK), which compares the highest one by rank.
 // Pinned on both sides by worker/tests/fixtures/candidate-profile-cases.json.
 export const DEGREES = ['none', 'high school', 'associate', "bachelor's", "master's", 'phd'] as const
 

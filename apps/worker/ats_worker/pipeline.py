@@ -1,8 +1,8 @@
-"""Orchestration: fetch postings ('new'), screen them against the candidate's hard
+"""Orchestration: fetch postings ('new'), check them against the candidate's hard
 requirements, and expire dead ones.
 
 WHY a per-stage, per-item try/except: each stage talks to a flaky external
-(board API, screen provider). ONE bad posting must never abort the whole batch — on any
+(board API, requirements-stage provider). ONE bad posting must never abort the whole batch — on any
 exception we record it and move on. Stages are pure functions over a db connection with
 injected worker callables and an explicit `now`, so the whole machine is deterministic
 and testable without network.
@@ -12,7 +12,7 @@ Stage gating:
                 store a requirements discard at ingest (run_feed applies the same gate)
   run_expire -> re-checks a capped batch of live rows from per-listing sources and
                 marks the 404/410 ones source_state='closed'
-  run_requirements -> hard-requirements screen of pending in-window 'new' rows, once each
+  run_requirements -> requirements stage of pending in-window 'new' rows, once each
   run_triage    -> triage (keep/skip) of pending in-window rows that passed, once each
 
 Each posting is evaluated at most once, inside one shared window (EVALUATION_WINDOW_DAYS);
@@ -168,7 +168,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                     _count_failed_checks(tally["discarded_by_reason"],
                                          p["requirements"]["result"])
             # A bodyless row is permanent (upsert is ON CONFLICT DO NOTHING) and would
-            # be screened and triaged blind. Drop it instead: a board whose
+            # be checked and triaged blind. Drop it instead: a board whose
             # list endpoint carries no JD simply yields nothing this cycle. Dropping
             # (not storing as 'discarded') keeps the id re-fetchable, so the board
             # self-heals if a later cycle returns the body. Each drop is recorded in
@@ -176,7 +176,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             # silently-broken scraper surfaces there (MCP list_sources) instead of
             # vanishing into a log line — the same visibility the feed path already
             # gives detail-fetch failures. Gate discards are exempt: the stub gate
-            # returns them deliberately un-hydrated and they never reach the screen.
+            # returns them deliberately un-hydrated and they never reach the requirements stage.
             # A URL the board returns with a body again leaves the list, kept or not.
             db.clear_empty_descriptions(conn, [p["job_url"] for p in postings
                                                if p.get("job_url") and _valid_posting(p)])
@@ -240,7 +240,7 @@ def _gate_discard(posting: dict, candidate, profile_version: int | None) -> bool
 
 
 def _count_failed_checks(by_reason: dict, verdict: dict) -> None:
-    """Count a disqualification under each screen check it failed (the check names
+    """Count a disqualification under each requirements check it failed (the check names
     are a closed set; the free-text reason is not). One posting can fail several."""
     for check, result in (verdict.get("screen") or {}).items():
         if isinstance(result, dict) and result.get("pass") is False:
@@ -289,7 +289,7 @@ def _log_board_health(company, h: dict) -> None:
 
     `_valid_posting` already catches a description that is EMPTY, which is how a moved
     selector announces itself. It cannot catch a board that serves a 250-character
-    summary — that reads as a healthy fetch and silently starves the screen and JEV, which
+    summary — that reads as a healthy fetch and silently starves the requirements and triage stages, which
     is why finding it took a manual query over the stored rows rather than a log. The
     median is the cheapest thing that would have said so. The same figures are stored on
     the watchlist row (db.record_board_health) for the Sources page and list_sources.
@@ -477,7 +477,7 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
         listings = list(feed_fn())
     except Exception as exc:  # noqa: BLE001 — a dead feed must not cost the pass
         # Recorded on the pass record under the closed board categories; the next pass
-        # downloads it again. The rest of the pass (boards, expiry, screen) goes on.
+        # downloads it again. The rest of the pass (boards, expiry, requirements) goes on.
         tally["download_failed"] = observation_error_category(exc)
         print(f"[feed] {feed_name}: download failed ({tally['download_failed']}): {exc}")
         return 0
@@ -487,9 +487,9 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
     for x in gated:
         # Same one-listing call shape as run_fetch's `_keep` stub gate. Dropping here
         # rather than at the ingest tail is the whole point: past this line the listing
-        # costs a resolve, a board detail fetch and a screen call. Be exact about the
+        # costs a resolve, a board detail fetch and a requirements call. Be exact about the
         # recurrence, because it is easy to overstate — a listing that INGESTS pays
-        # those once (`existing_external_ids` prunes it afterwards and the screen pass only
+        # those once (`existing_external_ids` prunes it afterwards and the requirements pass only
         # reads 'new'), so the win there is one-time and large. What recurs every pass
         # is the resolve for anything that never lands: an unresolvable URL, a board
         # that stops serving the id. A drop here is not recorded in `feed_unresolved` —
@@ -664,7 +664,7 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
     return expired
 
 
-# --- screen ---------------------------------------------------------------
+# --- requirements ---------------------------------------------------------------
 
 
 # A systemic provider outage looks like a run of failures with zero successes —
@@ -714,7 +714,7 @@ def window_start(now: str) -> str:
 def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_usd,
             clock: Callable[[], str] | None = None,
             profile_version: int | None = None) -> dict:
-    """Triage each pending, screened, not-disqualified in-window posting once; a
+    """Triage each pending, checked, not-disqualified in-window posting once; a
     completed keep/skip is its final verdict and records `profile_version`.
 
     Sequential, no retries within a pass. Stops at `limit` postings (None = no cap) or once settled
@@ -723,7 +723,7 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
     breaker. Failures are stored as provider_error and retried next pass.
     """
     if limit is not None and limit <= 0:
-        raise ValueError("jev limit must be positive")
+        raise ValueError("triage limit must be positive")
     rows = db.get_triage_candidates(conn, window_start(now))
     tally = {"attempted": 0, "keep": 0, "skip": 0, "errors": 0, "deferred": 0,
              "spent_usd": Decimal(0), "stopped": None, "errors_by_category": {}}
@@ -764,7 +764,7 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
                     reasons=out["reasons"], result=out["result"], error_category=None,
                     model=model, cost_usd=out["cost_usd"], now=saved_at,
                     profile_version=profile_version)
-    print(f"[jev] {tally['attempted']} assessed: {tally['keep']} keep, {tally['skip']} skip, "
+    print(f"[triage] {tally['attempted']} assessed: {tally['keep']} keep, {tally['skip']} skip, "
           f"{tally['errors']} error(s), {tally['deferred']} deferred, "
           f"USD {tally['spent_usd']}" + (f", stopped: {tally['stopped']}" if tally["stopped"] else ""))
     return tally
@@ -801,10 +801,10 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                model: str | None, effort: str | None, limit: int | None = 40,
                requirements_workers: int = 1, clock: Callable[[], str] | None = None,
                profile_version: int | None = None, triage: bool = False) -> dict:
-    """Screen each pending in-window `new` posting once, without touching its lifecycle.
+    """Check each pending in-window `new` posting once, without touching its lifecycle.
 
     Fresh eligible postings run newest-first. Provider errors are retried oldest-first
-    after the fresh queue; a completed screen is never re-run. Each result records
+    after the fresh queue; a completed requirements stage is never re-run. Each result records
     `profile_version`; a disqualification is the final verdict `discarded`, and a pass is
     the final `keep` unless `triage` (a triage stage follows this pass). ``limit`` reserves
     only actual extraction-provider calls; deterministic-only checks continue after the
@@ -812,7 +812,7 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
     DB reads/writes stay on this thread while provider work may overlap.
     """
     if limit is not None and limit <= 0:
-        raise ValueError("screen provider-call limit must be positive")
+        raise ValueError("requirements-stage provider-call limit must be positive")
     if requirements_fn is None:
         raise ValueError("run_requirements requires an injected requirements_fn")
     since = window_start(now)
@@ -905,7 +905,7 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                 persist(row, result, category, provider_attempted=provider_attempted)
 
     remaining = len(db.get_requirements_candidates(conn, since))
-    print(f"[screen] {tally['attempted']} provider call(s), {cached} cached, "
+    print(f"[requirements] {tally['attempted']} provider call(s), {cached} cached, "
           f"{tally['passed']} pass, {tally['disqualified']} disqualified, "
           f"{tally['unknown']} unknown, {tally['errors']} error(s), "
           f"{tally['uncalled']} provider call(s) deferred, {remaining} still eligible")

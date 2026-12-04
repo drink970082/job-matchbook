@@ -1,4 +1,4 @@
-"""Active standalone screening seam."""
+"""The requirements stage."""
 from __future__ import annotations
 
 from .errors import ModelResponseError

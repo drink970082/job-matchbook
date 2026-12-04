@@ -130,8 +130,8 @@ test('web triage summaries match the shared worker fixture', async () => {
     for (const item of triageFixture.cases) {
         const posting = await createPostingWithRequirements(
             item.name,
-            item.screening?.state ?? null,
-            item.screening?.result_json_raw ?? null,
+            item.requirements?.state ?? null,
+            item.requirements?.result_json_raw ?? null,
             {
                 pipeline_status: item.pipeline_status,
                 created_at: '2026-10-22T12:00:00.000Z',
@@ -156,7 +156,7 @@ test('web triage summaries match the shared worker fixture', async () => {
     expect(byId.get(expectedIds.get('no_assessment_evidence')!)?.requirements_summary.outcome)
         .toBe('not_run')
 
-    // The stage is the stored verdict's (all pending here), never the screen evidence.
+    // The stage is the stored verdict's (all pending here), never the requirements evidence.
     for (const item of triageFixture.cases) {
         expect([item.name, byId.get(expectedIds.get(item.name)!)!.stage])
             .toEqual([item.name, item.pipeline_status === 'new' ? 'pending' : 'other'])

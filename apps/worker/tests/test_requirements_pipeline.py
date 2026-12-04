@@ -38,7 +38,7 @@ def test_provider_preflight_matches_requirements_gates():
 
 
 def test_requirements_results_cache_and_leave_the_posting_row_unchanged(tmp_path):
-    path = bootstrap_db(tmp_path / "screen.db")
+    path = bootstrap_db(tmp_path / "requirements.db")
     conn = db.connect(path)
     try:
         db.upsert_postings(conn, [make_posting("old"), make_posting("new")], now=NOW)
@@ -74,7 +74,7 @@ def test_requirements_results_cache_and_leave_the_posting_row_unchanged(tmp_path
             "ON job_postings.id=job_screenings.job_posting_id WHERE external_id='new'"
         ).fetchone()[0]
 
-        # The older never-screened row is reached next; the successful row stays cached.
+        # The older never-checked row is reached next; the successful row stays cached.
         later_timestamp = "2026-06-04T10:00:00.000Z"
         clock_samples = []
 
@@ -100,7 +100,7 @@ def test_requirements_results_cache_and_leave_the_posting_row_unchanged(tmp_path
 
 
 def test_provider_cap_counts_failures_and_errors_retry_oldest_first(tmp_path):
-    path = bootstrap_db(tmp_path / "screen-errors.db")
+    path = bootstrap_db(tmp_path / "requirements-errors.db")
     conn = db.connect(path)
     try:
         db.upsert_postings(conn, [make_posting("one"), make_posting("two")], now=NOW)
@@ -135,7 +135,7 @@ def test_provider_cap_counts_failures_and_errors_retry_oldest_first(tmp_path):
 
 
 def test_deterministic_rows_finish_after_provider_cap(tmp_path):
-    path = bootstrap_db(tmp_path / "screen-deterministic.db")
+    path = bootstrap_db(tmp_path / "requirements-deterministic.db")
     conn = db.connect(path)
     try:
         # Insert the deterministic row first so the provider row is the newer queue head.
@@ -224,7 +224,7 @@ def test_the_requirements_runs_only_inside_the_window_and_only_on_pending_rows(t
 
 
 def test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call(tmp_path):
-    path = bootstrap_db(tmp_path / "screen-race.db")
+    path = bootstrap_db(tmp_path / "requirements-race.db")
     conn = db.connect(path)
     try:
         db.upsert_postings(conn, [make_posting("raced")], now=NOW)
@@ -246,7 +246,7 @@ def test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_c
 
 
 def test_provider_exception_text_is_not_persisted(tmp_path):
-    path = bootstrap_db(tmp_path / "screen-safe-error.db")
+    path = bootstrap_db(tmp_path / "requirements-safe-error.db")
     conn = db.connect(path)
     try:
         db.upsert_postings(conn, [make_posting("bad")], now=NOW)
@@ -274,7 +274,7 @@ def test_requirements_saves_sample_clock_after_each_result_on_the_db_thread(db_p
         sampled = []
         db_thread = threading.get_ident()
 
-        def screen(posting):
+        def check(posting):
             if posting["external_id"] == "second":
                 current_time[0] = "2026-06-04T08:30:00.000Z"
             else:
@@ -286,7 +286,7 @@ def test_requirements_saves_sample_clock_after_each_result_on_the_db_thread(db_p
             sampled.append((current_time[0], tuple(finished), threading.get_ident()))
             return current_time[0]
 
-        _run(conn, screen, candidate={"highest_degree": "bachelor"}, clock=clock)
+        _run(conn, check, candidate={"highest_degree": "bachelor"}, clock=clock)
         rows = conn.execute(
             "SELECT p.external_id,s.last_attempted_at,s.completed_at,s.created_at,s.updated_at "
             "FROM job_screenings s JOIN job_postings p ON p.id=s.job_posting_id"
@@ -307,12 +307,12 @@ def test_unlimited_requirements_exceeds_default_cap_and_still_caches_success(db_
     try:
         db.upsert_postings(conn, [make_posting(str(i)) for i in range(45)], now=NOW)
         calls = []
-        def screen(posting):
+        def check(posting):
             calls.append(posting["id"])
             return _requirements_result()
-        first = _run(conn, screen, candidate={"highest_degree": "bachelor"}, limit=None)
+        first = _run(conn, check, candidate={"highest_degree": "bachelor"}, limit=None)
         assert first["attempted"] == 45 and first["saved"] == 45
-        second = _run(conn, screen, candidate={"highest_degree": "bachelor"}, limit=None)
+        second = _run(conn, check, candidate={"highest_degree": "bachelor"}, limit=None)
         assert second["attempted"] == 0 and len(calls) == 45
     finally:
         conn.close()

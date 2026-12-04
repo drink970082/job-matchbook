@@ -545,7 +545,7 @@ STALE_EPOCH = 1767225600
 
 def test_run_feed_drops_a_title_excluded_listing_before_it_costs_anything(db_path):
     # The cost claim: a refused listing must be dropped BEFORE the resolve, because
-    # past that line it also buys a board detail fetch and a screen call, every pass.
+    # past that line it also buys a board detail fetch and a requirements call, every pass.
     conn = db.connect(db_path)
     resolves: list = []
 

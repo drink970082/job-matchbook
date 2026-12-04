@@ -68,7 +68,7 @@ def _stub_pass_record(monkeypatch):
 
 
 def test_run_once_fetch_only_stops_before_the_requirements(monkeypatch):
-    # --fetch-only must return BEFORE any screen call (a quota-free board refresh).
+    # --fetch-only must return BEFORE any requirements call (a quota-free board refresh).
     order = []
     for stage, ret in (("run_fetch", 0), ("run_expire", 0), ("run_requirements", None)):
         monkeypatch.setattr(run.pipeline, stage,
@@ -87,11 +87,11 @@ def test_run_once_fetch_only_stops_before_the_requirements(monkeypatch):
 
     run.run_once(db_path=":memory:", env=_ENV,
                  fetch_only=True)
-    assert order == ["run_fetch", "run_expire"]  # no screen
+    assert order == ["run_fetch", "run_expire"]  # no requirements stage
 
 
 def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
-    dbfile = bootstrap_db(tmp_path / "codex-screen.db")
+    dbfile = bootstrap_db(tmp_path / "codex-requirements.db")
     captured = {}
     extract = lambda *_args: {"screen": {}}
     monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_args, **_kwargs: 0)
@@ -151,7 +151,7 @@ def test_a_config_yaml_beside_the_worker_seeds_nothing(monkeypatch, tmp_path, ca
     seen = []
     monkeypatch.setattr(run.pipeline, "run_fetch",
                         lambda conn, companies, *a, **k: seen.append(companies) or 0)
-    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *a, **k: pytest.fail("screened"))
+    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *a, **k: pytest.fail("checked"))
     monkeypatch.chdir(tmp_path)
     (tmp_path / "config.yaml").write_text(
         "companies:\n  - { source: greenhouse, slug: a, name: A }\n"
@@ -300,7 +300,7 @@ def test_a_retired_environment_name_refuses_startup_and_names_the_new_one(
 
 
 def test_run_once_provider_backend_none_makes_no_provider_call(monkeypatch, tmp_path):
-    # A GPU-less user: the pass must complete with zero screen calls.
+    # A GPU-less user: the pass must complete with zero requirements calls.
     _stub_stages(monkeypatch)
     seen = {}
     monkeypatch.setattr(run, "make_extractor",
@@ -330,7 +330,7 @@ def test_run_once_uses_provider_model_override(monkeypatch, tmp_path):
 # --- run_once builds the candidate + plumbs Ollama env (the real wiring) ---
 
 def _run_once_capturing_requirements(monkeypatch, tmp_path, env, **profile_fields):
-    """Run run_once with the screen stage feeding one posting to the wired requirements_fn,
+    """Run run_once with the requirements stage feeding one posting to the wired requirements_fn,
     capturing the kwargs it passes to evaluate_requirements, plus the kwargs the REAL
     make_extractor (not mocked here) passes on to make_ollama_extract — that is where
     OLLAMA_HOST lands, since it is not a evaluate_requirements kwarg."""
@@ -527,7 +527,7 @@ def test_main_rejects_retired_backends_before_any_work(retired, tmp_path, monkey
 
 
 def test_make_extractor_rejects_unknown_backend():
-    with pytest.raises(ValueError, match="unknown screen backend"):
+    with pytest.raises(ValueError, match="unknown provider backend"):
         run.make_extractor("gpt9", env={}, http=None)
 
 
@@ -572,7 +572,7 @@ def test_run_once_empty_candidate_skips_requirements(monkeypatch, tmp_path):
     env = {"OLLAMA_HOST": "h", "ANTHROPIC_API_KEY": "k",
            "TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "c"}
     kw = _run_once_capturing_requirements(monkeypatch, tmp_path, env)["kwargs"]
-    assert kw["candidate"] is None                     # is_empty() -> no SCREEN call
+    assert kw["candidate"] is None                     # is_empty() -> no requirements call
     assert kw["num_ctx"] == 8192                        # default when env omits it
 
 
@@ -814,7 +814,7 @@ def test_a_filesystem_without_flock_is_not_reported_as_contention(monkeypatch, t
 def test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir(tmp_path, monkeypatch):
     # THE MONEY CASE. A systemd unit with PrivateTmp=yes, or a cron job with a sanitized
     # env, resolves a different temp dir than an interactive shell that exports TMPDIR.
-    # Keyed on the temp dir, both passes acquired and both screened the same rows on
+    # Keyed on the temp dir, both passes acquired and both checked the same rows on
     # the paid backend. Keyed on the db, the second one is refused however TMPDIR moves.
     db = tmp_path / "applications.db"
     db.touch()
@@ -1198,7 +1198,7 @@ def test_a_fresh_install_is_configured_by_the_row_alone(monkeypatch, tmp_path):
     assert dbmod.get_candidate_profile(dbmod.connect(str(dbfile))) is None
 
     # Configured only through the form / set_candidate_profile: the row drives the scope
-    # and the screen, with the degree derived from the education rows.
+    # and the requirements stage, with the degree derived from the education rows.
     _set(dbfile, "INSERT INTO candidate_profile (id, title_include, education, actor, "
                  "updated_at) VALUES (1, '[\"engineer\"]', '[{\"degree\":\"bachelor''s\",\"field\":\"CS\"},"
                  "{\"degree\":\"phd\",\"field\":\"Math\"}]', 'web', '2026-11-20T00:00:00Z')")

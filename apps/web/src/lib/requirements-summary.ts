@@ -161,7 +161,7 @@ export function standaloneRequirementsSummary(record: StandaloneRequirementsReco
             reason = null
             break
         case 'provider_error':
-            reason = sanitizeReason(record?.error_message) || 'Screening provider failed.'
+            reason = sanitizeReason(record?.error_message) || 'Requirements provider failed.'
             break
         case 'disqualified':
             reason = sanitizeReason(isRecord(parsed) ? parsed.disqualification_reason : null) ||

@@ -3,7 +3,7 @@
 Every stage reads its slice through `CandidateProfile`:
 
 - fetch:   `title_include`, `title_exclude`, `max_age_days` (the search scope)
-- screen:  `requirements_candidate()` (hard requirements + the derived highest degree)
+- requirements: `requirements_candidate()` (hard requirements + the derived highest degree)
 - triage:  `triage_texts()` (background + preferences, or a verbatim custom context,
            and the committed default packs unless custom packs are stored)
 
@@ -45,7 +45,7 @@ class ProfileError(ValueError):
 
 def highest_degree(education) -> str:
     """The highest DEGREES value over the education rows; '' when there are none
-    (the screen then does not check degree)."""
+    (the requirements stage then does not check degree)."""
     ranks = [DEGREES.index(e["degree"]) for e in education if e.get("degree") in DEGREES]
     return DEGREES[max(ranks)] if ranks else ""
 
@@ -91,7 +91,7 @@ class CandidateProfile:
         return total_years(self.experience)
 
     def requirements_candidate(self) -> dict | None:
-        """The screen's checklist, or None when no requirement is set (no screen call)."""
+        """The requirements stage checklist, or None when no requirement is set (no requirements call)."""
         cand = config_mod.Candidate(
             highest_degree=self.highest_degree, work_authorization=self.work_authorization,
             security_clearance=self.security_clearance, locations=list(self.locations),
@@ -132,7 +132,7 @@ def default_packs() -> dict:
 
 def render_triage_context(p: CandidateProfile) -> dict:
     """The triage context from the structured fields. Byte-for-byte the rendering of the
-    #206 JEV form (JSON.stringify(_, null, 2) and three yoe lines), so a profile that
+    #206 triage form (JSON.stringify(_, null, 2) and three yoe lines), so a profile that
     form wrote yields the same bytes."""
     education = [{"degree": e["degree"], "field": e.get("field", "")} for e in p.education]
     experience = [{"title": e.get("title", ""), "company": e.get("company", ""),
@@ -180,7 +180,7 @@ def _only_keys(entry: dict, field: str, keys: tuple[str, ...]) -> None:
 
 def from_row(row: dict) -> CandidateProfile:
     """Parse and validate a stored row (a sqlite3.Row as dict). Raises ProfileError on a
-    malformed or off-vocabulary value: the screen reads work authorization by substring
+    malformed or off-vocabulary value: the requirements stage reads work authorization by substring
     and the degree by rank, so a bad value must fail the pass, not disable a check."""
     lists = {k: _str_list(_json(row.get(k, "[]"), k), k) for k in LIST_FIELDS}
     education = []

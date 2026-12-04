@@ -217,7 +217,7 @@ function inventoryRow(row: RawInventoryPosting, open: UnlinkedApplications) {
         override_decision, override_reason, override_actor, override_set_at,
         ...posting
     } = row
-    const screening = requirements_id == null ? null : {
+    const requirements = requirements_id == null ? null : {
         id: requirements_id,
         state: requirements_state ?? 'unknown',
         result_json: requirements_result_json,
@@ -231,9 +231,9 @@ function inventoryRow(row: RawInventoryPosting, open: UnlinkedApplications) {
     }
     return {
         ...posting,
-        requirements_summary: standaloneRequirementsSummary(screening),
-        triage_summary: jobTriageSummary(posting.pipeline_status, screening),
-        source_lifecycle: sourceLifecycleSummary(posting, screening),
+        requirements_summary: standaloneRequirementsSummary(requirements),
+        triage_summary: jobTriageSummary(posting.pipeline_status, requirements),
+        source_lifecycle: sourceLifecycleSummary(posting, requirements),
         profile_version: profile_version == null ? null : Number(profile_version),
         applied_match: row.application_id == null ? bestApplication(row, open) : null,
         triage: {

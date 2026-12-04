@@ -11,7 +11,7 @@ const DAY = 86_400_000
 const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
 
 // "Is it running, what did it cost": the latest pass record (`worker_runs`, #249) plus
-// posting and JEV counts from their own columns. `lib/pass-record.ts` turns the pass
+// posting and triage counts from their own columns. `lib/pass-record.ts` turns the pass
 // into the strip's lines.
 export async function getActivityStatus() {
     const [run, new24h, new7d, assessed24h, failures24h, spend, agedOut7d, agedOutTotal] = await Promise.all([

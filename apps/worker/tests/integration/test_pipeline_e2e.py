@@ -1,6 +1,6 @@
-"""Integration: the real run_once screen pass over a real temp SQLite.
+"""Integration: the real run_once requirements pass over a real temp SQLite.
 
-Only the external seams are faked: fetch (board APIs) and the screen provider call.
+Only the external seams are faked: fetch (board APIs) and the requirements-stage provider call.
 Everything else is real: run_once's wiring, the pipeline stages and the SQLite DB.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from tests._helpers import bootstrap_db, make_posting, write_profile
 pytestmark = pytest.mark.integration
 
 
-def test_a_pass_screens_new_rows_and_leaves_their_lifecycle_alone(monkeypatch, tmp_path):
+def test_a_pass_checks_new_rows_and_leaves_their_lifecycle_alone(monkeypatch, tmp_path):
     dbfile = bootstrap_db(str(tmp_path / "applications.db"))
     postings = [make_posting("keep"), make_posting("dq")]
     monkeypatch.setattr(run.pipeline, "run_fetch",

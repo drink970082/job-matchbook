@@ -1,4 +1,4 @@
-"""Standalone screen prompt resources and rendering; no legacy fit prompt imports."""
+"""Standalone requirements prompt resources and rendering; no legacy fit prompt imports."""
 from __future__ import annotations
 
 import re
@@ -36,14 +36,14 @@ def _truncate(text: str, max_chars: int, label: str = "description") -> str:
     return text
 
 def _job_block(posting: dict, max_desc_chars: int) -> str:
-    """The JOB section of the screen prompt: title, company, location, description."""
+    """The JOB section of the requirements prompt: title, company, location, description."""
     description = _truncate(str(posting.get("description", "")), max_desc_chars)
     header = f"=== JOB: {posting.get('job_title', '')} at {posting.get('company_name', '')} ===\n"
     location = str(posting.get("location") or "").strip() or "(not specified)"
     return f"{header}Location: {location}\n{description}\n"
 
 def _candidate_block(candidate, sponsorship_snippets=()) -> str:
-    """Render the hard-requirement checklist for the SCREEN call, or '' if nothing
+    """Render the hard-requirement checklist for the requirements call, or '' if nothing
     is configured. Each configured structured field becomes one clause keyed to a
     "screen" key the model returns a fact under (prose lives in prompts/requirements_stage.txt).
     Only control flow + layout live here.

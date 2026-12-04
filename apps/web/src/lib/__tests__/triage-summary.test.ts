@@ -10,13 +10,13 @@ const fixture = JSON.parse(readFileSync(
 describe('job triage contract fixture', () => {
     it.each(fixture.cases)('$name', (...args: any[]) => {
         const item = args[0]
-        const screening = item.screening && {
+        const requirements = item.requirements && {
             id: 1,
-            state: item.screening.state,
-            result_json: item.screening.result_json_raw,
-            error_message: item.screening.error_message ?? null,
+            state: item.requirements.state,
+            result_json: item.requirements.result_json_raw,
+            error_message: item.requirements.error_message ?? null,
         }
-        const summary = jobTriageSummary(item.pipeline_status, screening)
+        const summary = jobTriageSummary(item.pipeline_status, requirements)
 
         expect(summary.status).toBe(item.expected_status)
         expect(summary.provenance).toBe(item.expected_provenance)

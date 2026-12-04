@@ -24,7 +24,7 @@ _FOLD = {"timeout": "provider_unreachable", "executable_missing": "provider_unre
 def classify(exc: BaseException) -> str:
     """The closed category for a failed check. A 404 anywhere in the cause chain is an
     unknown model (OpenAI-compatible endpoints and Ollama answer one); otherwise the
-    screen's own classification (types and status codes only), folded into CATEGORIES."""
+    requirements stage's own classification (types and status codes only), folded into CATEGORIES."""
     seen, cur = 0, exc
     while cur is not None and seen < 10:
         if getattr(getattr(cur, "response", None), "status_code", None) == 404:

@@ -1,4 +1,4 @@
-"""Provider-neutral active hard-requirement screen engine."""
+"""Provider-neutral active requirements stage engine."""
 from __future__ import annotations
 
 import json
@@ -50,44 +50,44 @@ _QUALIFIER_AFTER_COMMA = re.compile(
     r",\s*(?:part[\s-]?time|temporary|fixed[\s-]?term|per[\s-]?diem)\s*$", re.IGNORECASE)
 _QUALIFIER_LEADING = re.compile(r"^(?:part[\s-]?time|contract[\s-]to[\s-]hire)\b", re.IGNORECASE)
 
-def deterministic_requirements(screen: dict, posting: dict, candidate: dict | None) -> dict:
-    """Apply the three CODE-only screen gates — intern/co-op title, contract/part-time
-    title, and location string (resolve_location off posting['location']) — merging their verdicts into `screen`
-    in place. Shared by evaluate_requirements (after the LLM screen, preserving prior
-    degree/auth/clearance reasons) and the fetch-time gate (fresh empty screen). No
-    LLM. Returns `screen`."""
+def deterministic_requirements(result: dict, posting: dict, candidate: dict | None) -> dict:
+    """Apply the three CODE-only requirements gates — intern/co-op title, contract/part-time
+    title, and location string (resolve_location off posting['location']) — merging their verdicts into `result`
+    in place. Shared by evaluate_requirements (after the LLM call, preserving prior
+    degree/auth/clearance reasons) and the fetch-time gate (fresh empty result). No
+    LLM. Returns `result`."""
     if candidate and candidate.get("exclude_internships") and _is_internship(
         str(posting.get("job_title") or "")
     ):
-        screen.setdefault("screen", {})["internships"] = {"pass": False, "note": "internship/co-op role"}
-        prior = screen.get("disqualification_reason") or ""
-        screen["disqualified"] = True
-        screen["disqualification_reason"] = (
+        result.setdefault("screen", {})["internships"] = {"pass": False, "note": "internship/co-op role"}
+        prior = result.get("disqualification_reason") or ""
+        result["disqualified"] = True
+        result["disqualification_reason"] = (
             f"{prior}; internship/co-op role" if prior else "internship/co-op role"
         )
     if candidate and candidate.get("exclude_contract") and _is_non_fulltime(
         str(posting.get("job_title") or "")
     ):
-        screen.setdefault("screen", {})["employment_type"] = {
+        result.setdefault("screen", {})["employment_type"] = {
             "pass": False, "note": "contract/part-time/temporary role"}
-        prior = screen.get("disqualification_reason") or ""
+        prior = result.get("disqualification_reason") or ""
         reason = "contract/part-time/temporary role"
-        screen["disqualified"] = True
-        screen["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
+        result["disqualified"] = True
+        result["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
     if candidate and candidate.get("locations"):
         passed, note = resolve_location(posting.get("location"), candidate["locations"])
-        screen.setdefault("screen", {})["location"] = {"pass": passed, "note": note}
+        result.setdefault("screen", {})["location"] = {"pass": passed, "note": note}
         if not passed:
-            prior = screen.get("disqualification_reason") or ""
+            prior = result.get("disqualification_reason") or ""
             reason = f"location: {note}" if note else "location"
-            screen["disqualified"] = True
-            screen["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
-    return screen
+            result["disqualified"] = True
+            result["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
+    return result
 
 def requirements_need_provider(posting: dict, *, extract, candidate: dict | None) -> bool:
     """Return whether ``evaluate_requirements`` will invoke its extraction provider.
 
-    The screen queue uses this pure preflight to reserve its per-pass provider-call
+    The requirements queue uses this pure preflight to reserve its per-pass provider-call
     budget. Keep it aligned with the deterministic short-circuit and checklist gate in
     ``evaluate_requirements``; rows that need only code checks remain eligible after the hosted
     call cap is reached.
@@ -105,7 +105,7 @@ def requirements_need_provider(posting: dict, *, extract, candidate: dict | None
 
 def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None = None,
                    num_ctx: int = 8192) -> dict:
-    """Screen `posting` against the candidate's hard requirements — a cheap pass
+    """Check `posting` against the candidate's hard requirements — a cheap pass
     (no résumé, no profile). Combines three signals into one verdict:
 
       1. The LLM extraction call (`extract`) reports structured JOB facts (required
@@ -145,7 +145,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     # to LABEL. The model is never asked to find it — see `_check_authorization`.
     snippets = sponsorship_snippets(description)
     checklist = _candidate_block(candidate, snippets)
-    screen = {"screen": {}, "disqualified": False, "disqualification_reason": ""}
+    result = {"screen": {}, "disqualified": False, "disqualification_reason": ""}
     provider_error = False
     provider_error_category = None
     if checklist and extract is not None:
@@ -169,11 +169,11 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
             # broader check would contradict them).
             if verdict_block(data) is None:
                 raise ModelResponseError(f"blind response, no usable verdict: {data!r:.200}")
-            screen = _requirements_verdict(data, candidate or {}, description,
+            result = _requirements_verdict(data, candidate or {}, description,
                                      str(posting.get("job_title") or ""), snippets)
         except Exception as exc:  # noqa: BLE001 — exception may contain JD text
-            print("[screen] provider error, keeping posting unscreened")
-            screen = {"screen": {}, "disqualified": False, "disqualification_reason": ""}
+            print("[requirements] provider error, keeping posting unchecked")
+            result = {"screen": {}, "disqualified": False, "disqualification_reason": ""}
             provider_error = True
             provider_error_category = provider_failure_category(exc)
 
@@ -181,8 +181,8 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     # shared helper so the fetch-time pre-filter applies the SAME verdict. No LLM.
     # This second call can no longer CHANGE `disqualified`: anything these gates kill
     # returned at the top. It runs to record the PASSING `location`/`internships`
-    # entries into the model's screen dict, which the UI and the fallback merge read.
-    out = deterministic_requirements(screen, posting, candidate)
+    # entries into the model's `screen` dict, which the UI and the fallback merge read.
+    out = deterministic_requirements(result, posting, candidate)
     # `authorization` must ALWAYS record a verdict when the candidate configured it —
     # even when nothing was retrieved, so no clause was asked and no LLM call was made
     # at all. An absent key reads as "not checked", and a second model vote on a
@@ -197,7 +197,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     # backend the model's labels overrule it; on a dead one nothing does, so an Ollama
     # outage would terminally discard exactly the postings this check was rebuilt to
     # stop discarding. Keeping the key ABSENT here costs nothing: a provider_error row
-    # stays `new`, and the next pass screens it properly. The docstring's "a failure errs toward KEEP, never toward discard" and
+    # stays `new`, and the next pass checks it properly. The docstring's "a failure errs toward KEEP, never toward discard" and
     # docs/STAGES.md section 3.8 both say this out loud.
     if candidate and str(candidate.get("work_authorization") or "").strip() \
             and not provider_error \
@@ -210,9 +210,9 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
             reason = f"authorization: {note}"
             out["disqualified"] = True
             out["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
-    # Record that this posting was never actually screened. Keeping it is still the
+    # Record that this posting was never actually checked. Keeping it is still the
     # right per-item call (one flaky provider must not discard the queue), but the
-    # CALLER needs to tell "screened and clean" from "never screened": run_requirements reads
+    # CALLER needs to tell "checked and clean" from "never checked": run_requirements reads
     # this to store the provider error for a later retry and to detect a dead provider.
     if provider_error:
         out["provider_error"] = True
@@ -225,7 +225,7 @@ def make_ollama_extract(*, http, ollama_host: str, model: str | None = None,
                         temperature: float = 0.0, seed: int = 0,
                         num_ctx: int = 8192, timeout: int = 180):
     """Build the `extract(prompt, schema) -> dict` callable for the local Ollama
-    screen — the default backend, and the only free one.
+    provider — the default backend, and the only free one.
 
     `schema` is accepted and ignored: this call uses Ollama's `format="json"` mode,
     which constrains output to *some* JSON object rather than to a schema. Keeping
@@ -305,7 +305,7 @@ def _degree_stated(value) -> bool:
 _REQUIREMENT_KEYS = ("degree", "authorization", "clearance")
 
 def verdict_block(data) -> dict | None:
-    """The requirement dict inside a screen response, or None if there isn't one.
+    """The requirement dict inside a requirements response, or None if there isn't one.
 
     Accepts BOTH shapes, and the second one is not hypothetical: the local 4B drops the
     `screen` wrapper on roughly 1 call in 100 and returns the requirement keys at the top
@@ -331,7 +331,7 @@ def verdict_block(data) -> dict | None:
 
 def _requirements_verdict(data: dict, candidate: dict, description: str = "",
                     title: str = "", snippets: list[str] | None = None) -> dict:
-    """Decide disqualification from the SCREEN call's extracted JOB facts.
+    """Decide disqualification from the requirements call's extracted JOB facts.
 
     For each configured structured requirement the LLM only EXTRACTED a fact about
     the job; here CODE applies the candidate's constraint (degree rank, sponsorship,
@@ -347,7 +347,7 @@ def _requirements_verdict(data: dict, candidate: dict, description: str = "",
     the same query found (Jump Trading, "Campus AI Researcher, PhD/Postdoc") state
     their bar in the TITLE and nowhere else.
     """
-    screen = verdict_block(data) or {}
+    result = verdict_block(data) or {}
     clean: dict = {}
     failures: list[str] = []
 
@@ -358,7 +358,7 @@ def _requirements_verdict(data: dict, candidate: dict, description: str = "",
         if not passed:
             failures.append(f"{key}: {note}" if note else key)
 
-    entry = lambda k: screen.get(k) if isinstance(screen.get(k), dict) else {}
+    entry = lambda k: result.get(k) if isinstance(result.get(k), dict) else {}
 
     # degree/clearance are gated on the model ACTUALLY returning a VALUE, not just on
     # the candidate configuring the check. Both err toward pass on absent data, so
@@ -578,7 +578,7 @@ def _check_authorization(cand_auth, description: str = "",
         # have answered, so `[]` is the correct empty answer and the floor is the whole
         # verdict — that is the documented silence path, not a bad count.
         return True, ""
-    # NOTE, and it is an OPEN DESIGN FORK rather than an oversight (PROGRESS, SCREEN):
+    # NOTE, and it is an OPEN DESIGN FORK rather than an oversight (PROGRESS, requirements stage):
     # a live-but-blind response — `sponsorship_labels: null`, the key missing, or no
     # `screen` object at all — reaches this floor and can discard, and it is NOT flagged
     # `provider_error`. Four tests pin that on purpose: the floor is meant to be an
@@ -642,7 +642,7 @@ def _degree_rank(value) -> int:
         return 1
     return 0
 
-# Shared shape coercion for screen labels and legacy fallback fields.
+# Shared shape coercion for requirements labels and legacy fallback fields.
 def _as_str_list(value) -> list[str]:
     """Coerce the model's keyword field to a flat list of strings.
 

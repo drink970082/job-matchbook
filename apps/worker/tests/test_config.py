@@ -12,8 +12,8 @@ def test_feed_only_sources_are_not_watchlist_valid():
 
 
 def test_is_empty_false_when_any_single_field_set():
-    # run.py uses is_empty() to decide whether to build the screen checklist at all,
-    # so ANY one configured hard requirement must flip it to False (screening on).
+    # run.py uses is_empty() to decide whether to build the requirements stage checklist at all,
+    # so ANY one configured hard requirement must flip it to False (the requirements stage on).
     for kwargs in ({"highest_degree": "Bachelor's"}, {"work_authorization": "citizen"},
                    {"security_clearance": "Secret"}, {"locations": ["remote"]},
                    {"exclude_internships": True}, {"exclude_contract": True}):
@@ -22,6 +22,6 @@ def test_is_empty_false_when_any_single_field_set():
 
 def test_is_empty_true_for_blank_and_whitespace_only_fields():
     # Whitespace-only strings and empty lists must NOT count as configured, so an
-    # effectively-blank candidate still skips screening.
+    # effectively-blank candidate still skips the requirements stage.
     assert config.Candidate(highest_degree="   ", work_authorization="",
                             locations=[]).is_empty() is True

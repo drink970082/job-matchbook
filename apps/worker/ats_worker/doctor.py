@@ -2,7 +2,7 @@
 
 Prints one ASCII status line per check and exits non-zero ONLY when a universal
 prerequisite is missing (worker python deps + a set-up database). Every other row
-— screen backend, settings, ollama, codex CLI, claude CLI, screen api, node, docker,
+— provider backend, settings, ollama, codex CLI, claude CLI, provider api, node, docker,
 daemon dep, worker daemon — prints ok/no but never fails the exit code:
 which provider is "right" depends on the path the user picks.
 
@@ -24,10 +24,10 @@ from .providers import (  # stdlib-only
 
 Check = namedtuple("Check", "label ok detail core")
 
-# Imports needed to run one fetch -> screen pass; a miss means `make setup` was
+# Imports needed to run one fetch -> requirements pass; a miss means `make setup` was
 # skipped. `apscheduler` (cron daemon only) is deliberately excluded — it imports
 # lazily, so requiring it here would
-# false-fail a `--once` user on the default ollama screen.
+# false-fail a `--once` user on the default ollama provider.
 _WORKER_DEPS = ("requests", "bs4", "pycountry", "geonamescache")
 _DEFAULT_DB = "../web/prisma/applications.db"   # matches run.py --db default
 _DEFAULT_OLLAMA = "http://localhost:11434"
@@ -173,7 +173,7 @@ def _settings_row(db_path: str, connect) -> Check:
 def _api_row(env) -> Check:
     base = env.get("PROVIDER_API_BASE_URL") or DEFAULT_API_BASE_URL
     key = "key set" if env.get("PROVIDER_API_KEY") else "no key"
-    return Check("screen api", True,
+    return Check("provider api", True,
                  f"{base}, {key} (.env; used only for a typed --provider-backend api)",
                  core=False)
 
@@ -236,7 +236,7 @@ def main(argv=None) -> int:
               f"({', '.join(c.label for c in core_fail)}). Provider rows are informational.")
         return 1
     print("core prerequisites present. Provider rows above are informational: "
-          "read them to pick your screen path.")
+          "read them to pick your requirements path.")
     return 0
 
 

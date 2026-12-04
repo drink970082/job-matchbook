@@ -61,7 +61,7 @@ def db_path(tmp_path) -> str:
 @pytest.fixture(autouse=True)
 def _confirmed_profile(monkeypatch, request):
     """The pass tests model a confirmed install: the confirmation gate (#227) would
-    otherwise stop every pass before the screen. Tests of the gate itself are marked
+    otherwise stop every pass before the requirements stage. Tests of the gate itself are marked
     `real_gate` and read the stored `confirmed_at`."""
     if "real_gate" not in request.keywords:
         monkeypatch.setattr(run.db, "profile_confirmed", lambda conn: True)

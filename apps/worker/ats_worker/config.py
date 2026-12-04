@@ -30,21 +30,21 @@ DEFAULT_SCHEDULE_HOURS = 24
 DEFAULT_FEED_CATEGORIES = ("Software", "AI/ML/Data", "Quant")
 
 # The `work_authorization` vocabulary of the candidate profile. It is a CLOSED set
-# because the screen reads the value by substring ("sponsor"): an off-vocabulary string
+# because the requirements stage reads the value by substring ("sponsor"): an off-vocabulary string
 # like "F-1 OPT" reads as "does not need sponsorship" and silently disables the whole
-# authorization check. Blank stays legal — that means "don't screen on this".
+# authorization check. Blank stays legal — that means "don't check this".
 VALID_WORK_AUTHORIZATION = ("citizen", "permanent resident",
                             "authorized-no-sponsorship", "needs visa sponsorship")
 
 
 @dataclass(frozen=True)
 class Candidate:
-    """The candidate's hard-requirement facts as the screen reads them (built from the
+    """The candidate's hard-requirement facts as the requirements stage reads them (built from the
     candidate profile each pass). It decides disqualification in CODE: work
     authorization and location gate deterministically off the JD text / posting
     location, internships off the title, and degree / clearance compare the candidate's
     constraint against a fact the 4B model only *extracts* from the JD (the model never
-    makes the pass/fail call). Everything empty = no screen call, no disqualification.
+    makes the pass/fail call). Everything empty = no requirements call, no disqualification.
     Skills and fit are not here."""
     highest_degree: str = ""
     work_authorization: str = ""
@@ -58,7 +58,7 @@ class Candidate:
     exclude_contract: bool = False
 
     def is_empty(self) -> bool:
-        """True when nothing is configured, so screening stays disabled."""
+        """True when nothing is configured, so the requirements stage has nothing to check."""
         return not any((
             self.highest_degree.strip(),
             self.work_authorization.strip(),

@@ -78,7 +78,7 @@ def test_apply_replaces_the_description_and_leaves_the_status(seeded, monkeypatc
 def test_apply_moves_the_content_hash_and_revision_with_the_description(seeded,
                                                                          monkeypatch):
     """The hash covers the description, so a rewrite that left it would describe text the
-    row no longer holds, and a screen captured on the teaser would still read current."""
+    row no longer holds, and a requirements result captured on the teaser would still read current."""
     from ats_worker.source_lifecycle import assessment_input_hash
     mod = _load_tool()
     _fake_fetch(mod, monkeypatch, [make_posting("keep-me", description="F" * 4000)])

@@ -110,7 +110,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
             toast.success(done)
             setSelectedJob((cur: any) => (cur?.id === jobId ? null : cur))
         } else {
-            // E.g. the first JEV pass changed which postings are "for you" since this loaded.
+            // E.g. the first triage pass changed which postings are "for you" since this loaded.
             toast.error(result.error)
         }
         settleApply(jobId, () => null)

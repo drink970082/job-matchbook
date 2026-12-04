@@ -1,4 +1,4 @@
-"""The screen provider registry: invariants the rest of the worker relies on."""
+"""The requirements-stage provider registry: invariants the rest of the worker relies on."""
 import subprocess
 import sys
 from pathlib import Path

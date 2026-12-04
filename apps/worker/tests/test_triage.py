@@ -1,4 +1,4 @@
-"""Hermetic tests for the JEV keep/skip filter: verdict rule, transport, pipeline, CLI."""
+"""Hermetic tests for triage, the keep/skip stage: verdict rule, transport, pipeline, CLI."""
 from __future__ import annotations
 
 from decimal import Decimal
@@ -358,7 +358,7 @@ def test_run_triage_metadata_failure_skips_the_stage(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("extra,message", [
-    (["--fetch-only"], "--triage runs after the screen"),
+    (["--fetch-only"], "--triage runs after the requirements stage"),
     (["--triage-limit", "0"], "--triage-limit"),
     (["--triage-spend-cap-usd", "abc"], "--triage-spend-cap-usd"),
     (["--triage-spend-cap-usd", "0"], "--triage-spend-cap-usd"),

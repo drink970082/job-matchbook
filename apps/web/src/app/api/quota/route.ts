@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
-// Serves the subscription quota snapshot the worker writes after each screen pass
+// Serves the subscription quota snapshot the worker writes after each requirements pass
 // (used_percent / resets_at per window, read from the provider's own usage endpoint —
 // codex's /backend-api/codex/usage or Claude Code's /api/oauth/usage). The snapshot
 // records WHICH backend it describes so the bar can label itself. The Discovered
@@ -30,7 +30,7 @@ export async function GET() {
         return NextResponse.json({ ...snap, as_of: stat.mtime.toISOString() })
     } catch {
         // Missing or unparseable → empty state, not an error: the worker may not
-        // have run a screen pass yet. The bar shows "no usage recorded yet".
+        // have run a requirements pass yet. The bar shows "no usage recorded yet".
         return NextResponse.json({ backend: null, plan_type: null, limits: [], as_of: null })
     }
 }

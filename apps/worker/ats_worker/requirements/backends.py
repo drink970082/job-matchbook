@@ -1,4 +1,4 @@
-"""Screen backends — the `extract(prompt, schema) -> dict` adapters that
+"""Provider backends — the `extract(prompt, schema) -> dict` adapters that
 `requirements.engine.evaluate_requirements` consumes.
 
 Adapters behind the backend values (registry: ats_worker.providers):
@@ -34,9 +34,9 @@ def _parse(raw: str, provider: str) -> dict:
     try:
         data = json.loads(raw)
     except (json.JSONDecodeError, TypeError) as exc:
-        raise ModelResponseError(f"{provider} returned non-JSON screen: {raw!r}") from exc
+        raise ModelResponseError(f"{provider} returned non-JSON: {raw!r}") from exc
     if not isinstance(data, dict):
-        raise ModelResponseError(f"{provider} screen was not a JSON object: {data!r}")
+        raise ModelResponseError(f"{provider} response was not a JSON object: {data!r}")
     return data
 
 
@@ -54,7 +54,7 @@ def _strip_wrappers(text: str) -> str:
 
 def make_api_extract(*, base_url: str, api_key: str | None, model: str, http,
                      timeout: int = 60):
-    """Screen via any OpenAI-compatible chat/completions endpoint (OpenAI, OpenRouter,
+    """Extract via any OpenAI-compatible chat/completions endpoint (OpenAI, OpenRouter,
     Gemini's compatible endpoint, LM Studio, vLLM, ...) over plain `requests`. `http`
     is injected (the real `requests` module is bound only in run.py) so tests use a
     fake transport and no network. `api_key=None` sends no Authorization header (a
@@ -86,7 +86,7 @@ def make_api_extract(*, base_url: str, api_key: str | None, model: str, http,
             strict[0] = False
             resp = post(prompt, schema)
             if 200 <= resp.status_code < 300:
-                print(f"[screen] {base_url} rejected strict json_schema (HTTP 400); "
+                print(f"[requirements] {base_url} rejected strict json_schema (HTTP 400); "
                       "continuing without response_format")
             else:
                 strict[0] = True
@@ -101,7 +101,7 @@ def make_api_extract(*, base_url: str, api_key: str | None, model: str, http,
     return extract
 
 
-# The measured expanded screen-corpus comparison picked Luna; the evaluation's effort
+# The measured expanded requirements-corpus comparison picked Luna; the evaluation's effort
 # provenance is unknown, so its result does not establish medium-effort quality.
 DEFAULT_CODEX_MODEL = PROVIDERS["codex"].default_model
 
@@ -124,14 +124,14 @@ def _run_cli(runner, cmd, prompt, timeout, provider):
 def make_codex_extract(model: str = DEFAULT_CODEX_MODEL, *,
                        reasoning_effort: str | None = None,
                        codex_bin: str = "codex", timeout: int = 180, runner=None):
-    """Screen via the Codex CLI on the operator's ChatGPT subscription.
+    """Extract via the Codex CLI on the operator's ChatGPT subscription.
 
     Runs TOOL-LESS (`--disable shell_tool`, `web_search="disabled"`) — a security
     boundary, not a tuning choice: a JD is untrusted scraped text and `codex exec` is
     natively an agent holding a shell, so a posting could otherwise ask it to read
     ~/.codex/auth.json and echo a secret into the output. Same posture as the fit
     backend. `--ephemeral` suppresses the session rollout so a JD never lands on disk;
-    the screen does not capture quota usage (that rides the fit call).
+    the requirements stage does not capture quota usage (that rides the fit call).
     """
     runner = runner or subprocess.run
 
@@ -150,19 +150,19 @@ def make_codex_extract(model: str = DEFAULT_CODEX_MODEL, *,
                    "--output-last-message", out_path,
                    "--sandbox", "read-only", "--skip-git-repo-check",
                    "--ephemeral", "--color", "never", "-C", tmp, "-"]
-            _run_cli(runner, cmd, prompt, timeout, "codex screen")
+            _run_cli(runner, cmd, prompt, timeout, "codex extract")
             try:
                 with open(out_path, encoding="utf-8") as fh:
-                    return _parse(fh.read(), "codex screen")
+                    return _parse(fh.read(), "codex extract")
             except OSError as exc:
-                raise ModelResponseError(f"codex screen wrote no output: {exc}") from exc
+                raise ModelResponseError(f"codex extract wrote no output: {exc}") from exc
 
     return extract
 
 
 def make_claude_code_extract(model: str | None = None, *, claude_bin: str = "claude",
                              timeout: int = 180, runner=None):
-    """Screen via the Claude Code CLI on the operator's subscription.
+    """Extract via the Claude Code CLI on the operator's subscription.
 
     Runs TOOL-LESS, for the reason the codex adapter does: a JD is untrusted text, and
     `claude --print` otherwise keeps its default tool set (file reads in the working
@@ -199,8 +199,8 @@ def make_claude_code_extract(model: str | None = None, *, claude_bin: str = "cla
                "--output-format", "json"]
         if model:
             cmd += ["--model", model]
-        proc = _run_cli(runner, cmd, prompt, timeout, "claude-code screen")
-        envelope = _parse(proc.stdout, "claude-code screen")
-        return _parse(str(envelope.get("result", "")), "claude-code screen")
+        proc = _run_cli(runner, cmd, prompt, timeout, "claude-code extract")
+        envelope = _parse(proc.stdout, "claude-code extract")
+        return _parse(str(envelope.get("result", "")), "claude-code extract")
 
     return extract

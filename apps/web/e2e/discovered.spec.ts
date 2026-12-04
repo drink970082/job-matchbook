@@ -36,7 +36,7 @@ test('Discovered Jobs lists only postings for you, as job-board rows', async ({ 
 })
 
 test('Undo restores an earlier override instead of deleting it', async ({ page }) => {
-    await addOverride('Globex Analytics', 'keep')   // an MCP keep rescues Globex from its JEV skip
+    await addOverride('Globex Analytics', 'keep')   // an MCP keep rescues Globex from its triage skip
 
     await page.goto('/jobs')
     const row = page.locator('tr', { hasText: 'Globex Analytics' })
@@ -47,7 +47,7 @@ test('Undo restores an earlier override instead of deleting it', async ({ page }
 })
 
 test('a keep override rescues a requirements discard into postings for you', async ({ page }) => {
-    await addOverride('Initech Cloud', 'keep')   // an MCP keep on a posting the screen discarded
+    await addOverride('Initech Cloud', 'keep')   // an MCP keep on a posting the requirements stage discarded
 
     await page.goto('/jobs')
     await expect(page.locator('tr', { hasText: 'Initech Cloud' })).toBeVisible()

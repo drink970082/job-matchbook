@@ -1,4 +1,4 @@
-"""Fresh-process contracts for the screen/legacy dependency boundary."""
+"""Fresh-process contracts for the requirements stage/legacy dependency boundary."""
 from __future__ import annotations
 
 import os
@@ -30,7 +30,7 @@ def test_requirements_only_pass_avoids_legacy_imports_prompts_and_resume_reads()
         prompt_reads = []
         def reject_candidate_text_read(path, mode):
             if "r" in mode and path.suffix == ".txt" and path.name != "requirements_stage.txt":
-                raise AssertionError("the screen read a non-screen text resource: " + str(path))
+                raise AssertionError("the requirements stage read a non-requirements text resource: " + str(path))
 
         real_open = builtins.open
         def guarded_open(file, *args, **kwargs):
@@ -69,7 +69,7 @@ def test_requirements_only_pass_avoids_legacy_imports_prompts_and_resume_reads()
         run.make_extractor = fake_make_extractor
         run.db.profile_confirmed = lambda conn: True  # a confirmed install (#227)
         run.fetch_company = lambda *args, **kwargs: [{
-            "source": "greenhouse", "external_id": "screen-isolation",
+            "source": "greenhouse", "external_id": "requirements-isolation",
             "company_name": "Synthetic", "job_title": "Software Engineer",
             "location": "Remote", "job_url": "https://example.test/jobs/1",
             "description": "Build backend services in Python and Go. " * 12,
@@ -98,12 +98,12 @@ def test_requirements_only_pass_avoids_legacy_imports_prompts_and_resume_reads()
             connection = sqlite3.connect(db)
             posting = connection.execute(
                 "SELECT pipeline_status "
-                "FROM job_postings WHERE external_id='screen-isolation'").fetchone()
-            screening = connection.execute(
+                "FROM job_postings WHERE external_id='requirements-isolation'").fetchone()
+            requirements = connection.execute(
                 "SELECT state FROM job_screenings").fetchone()
             connection.close()
             assert posting == ("new",), posting
-            assert screening == ("complete",), screening
+            assert requirements == ("complete",), requirements
             assert len(calls) == 1, len(calls)
             assert prompt_reads and all(Path(p).name == "requirements_stage.txt" for p in prompt_reads)
             assert not any(name.startswith(blocked[0]) for name in sys.modules)

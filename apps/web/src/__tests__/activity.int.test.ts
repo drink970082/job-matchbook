@@ -42,7 +42,7 @@ test('same-day applications page without repeats or gaps (ids of different digit
     expect(new Set(seen).size).toBe(12)
 })
 
-test('the status strip counts postings, JEV work, failures and spend', async () => {
+test('the status strip counts postings, triage work, failures and spend', async () => {
     const now = new Date().toISOString()
     const p1 = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'a', created_at: now }) })
     const p2 = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'b', created_at: '2026-01-01T00:00:00.000Z' }) })

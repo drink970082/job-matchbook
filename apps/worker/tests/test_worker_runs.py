@@ -77,9 +77,9 @@ def test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted(
     assert row["finished_at"] and row["started_at"]
     assert row["fetch_only"] == 0 and row["jev_enabled"] == 0
     assert row["counts"]["fetch"]["inserted"] == 2
-    screen = row["counts"]["screen"]
-    assert screen["errors"] == 2 and screen["attempted"] == 2
-    assert screen["errors_by_category"] == {"provider_unreachable": 2}
+    tally = row["counts"]["screen"]
+    assert tally["errors"] == 2 and tally["attempted"] == 2
+    assert tally["errors_by_category"] == {"provider_unreachable": 2}
 
 
 def test_a_pass_raising_midway_is_marked_failed_crashed_at_once(
@@ -595,7 +595,7 @@ def test_run_feed_counts_listings_drops_resolution_and_inserts(tmp_path):
 
 def test_a_bodyless_feed_posting_is_rejected_like_a_board_one(tmp_path):
     # One validator on every insert path (#323): the feed's per-board fetch used to keep
-    # every surfaced id it found, body or not, and store it to be screened blind.
+    # every surfaced id it found, body or not, and store it to be checked blind.
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     blank = {**make_posting("1", description="  "),
              "job_url": "https://boards.greenhouse.io/acme/jobs/1"}
@@ -724,7 +724,7 @@ def test_cli_failures_are_categorized_from_stderr(stderr, category):
     def runner(cmd, **_):
         return subprocess.CompletedProcess(cmd, 1, stdout="", stderr=stderr)
     with pytest.raises(ModelResponseError) as info:
-        backends._run_cli(runner, ["codex"], "prompt", 5, "codex screen")
+        backends._run_cli(runner, ["codex"], "prompt", 5, "codex extract")
     assert info.value.category == category
 
 

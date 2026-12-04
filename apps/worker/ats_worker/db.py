@@ -62,7 +62,7 @@ def upsert_postings(conn: sqlite3.Connection, postings, *, now: str) -> int:
     A posting carrying `requirements` (`{"result", "evaluator_version",
     "profile_version"}`) is a fetch-time deterministic discard: on insert it also gets
     that completed requirements result (job_screenings, backend `deterministic`) and the
-    final verdict `discarded`, the same shape a screen-time rule discard has.
+    final verdict `discarded`, the same shape a rule discard at the requirements stage has.
     """
     inserted = 0
     for p in postings:
@@ -432,9 +432,9 @@ _PENDING = "p.pipeline_status='new' AND p.verdict='pending' AND p.source_state<>
 
 
 def get_requirements_candidates(conn: sqlite3.Connection, since: str) -> list[dict]:
-    """Return eligible standalone-screen work: pending in-window rows with no result,
+    """Return eligible standalone-requirements work: pending in-window rows with no result,
     newest-first, then provider errors oldest-attempt-first. A completed result is never
-    re-queued, and a posting closed at the source is never screened.
+    re-queued, and a posting closed at the source is never checked.
     """
     fresh = conn.execute(
         "SELECT p.* FROM job_postings p "
@@ -459,7 +459,7 @@ def _settle(conn: sqlite3.Connection, posting_id: int, verdict: str, *, now: str
 
 def needs_evaluate_once_migration(conn: sqlite3.Connection) -> bool:
     """True while the DB is in the shape that predates evaluate-once (#225): a row is
-    still in the retired `pipeline_status='discarded'` shape, or a pending posting carries a finished screen
+    still in the retired `pipeline_status='discarded'` shape, or a pending posting carries a finished requirements result
     discard or triage verdict. The worker settles both the moment it writes them, so
     neither exists in a current DB; a pass over the old shape would age them out as
     `not_evaluated`. run_once and the daemon both read this one test."""
@@ -491,23 +491,23 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
                    model: str | None, effort: str | None,
                    evaluator_version: str, now: str, profile_version: int | None = None,
                    final_on_pass: bool = False) -> bool:
-    """Persist one screen result if the posting is still pending, with the profile
+    """Persist one requirements result if the posting is still pending, with the profile
     version it ran under. A completed disqualification sets the verdict `discarded`; a
     completed pass sets `keep` when `final_on_pass` (no triage stage follows).
 
-    The result, the verdict and the eligibility check share a short transaction. Screen provider errors
+    The result, the verdict and the eligibility check share a short transaction. Provider errors
     deliberately carry only a fixed message and a closed category; raw provider output
     can contain job text or credentials and is never persisted here.
     """
     if state not in {"complete", "provider_error"}:
-        raise ValueError(f"invalid screen state: {state!r}")
+        raise ValueError(f"invalid requirements state: {state!r}")
     if state == "complete" and result is None:
-        raise ValueError("a completed screen requires a result")
+        raise ValueError("a completed requirements row requires a result")
     if state == "provider_error" and result is not None:
         raise ValueError("provider errors cannot be cached as successful results")
     safe_category = error_category if state == "provider_error" else None
     if safe_category is not None and safe_category not in PROVIDER_ERROR_CATEGORIES:
-        raise ValueError("invalid screen error category")
+        raise ValueError("invalid requirements error category")
     result_json = (json.dumps(result, ensure_ascii=False, separators=(",", ":"))
                    if result is not None else None)
     error_message = ("Screen provider failed; retry is pending."
@@ -561,7 +561,7 @@ _TRIAGE_ELIGIBLE = (
 
 
 def get_triage_candidates(conn: sqlite3.Connection, since: str) -> list[dict]:
-    """Pending, screened, not-disqualified in-window postings with no completed triage
+    """Pending, checked, not-disqualified in-window postings with no completed triage
     verdict (window start `since`, YYYY-MM-DD).
 
     Unassessed postings first, newest-first; then provider errors, oldest attempt first.
@@ -588,16 +588,16 @@ def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdic
              reasons: list[str] | None, result: dict | None, error_category: str | None,
              model: str | None, cost_usd: str | None, now: str,
              profile_version: int | None = None) -> bool:
-    """Persist one posting's JEV result if it is still `new` and pending, with the
+    """Persist one posting's triage result if it is still `new` and pending, with the
     profile version it ran under. A completed keep/skip is the posting's final verdict.
 
     Like save_requirements: provider errors store only a closed category, never provider
     output, and the source revision is captured in the same transaction.
     """
     if state not in {"complete", "provider_error"}:
-        raise ValueError(f"invalid jev state: {state!r}")
+        raise ValueError(f"invalid triage state: {state!r}")
     if state == "complete" and verdict not in {"keep", "skip"}:
-        raise ValueError("a completed jev assessment requires keep or skip")
+        raise ValueError("a completed triage assessment requires keep or skip")
     if state == "provider_error" and (verdict is not None or result is not None):
         raise ValueError("provider errors cannot carry a verdict")
     dump = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":")) if v is not None else None
@@ -639,7 +639,7 @@ def get_recheck_candidates(conn: sqlite3.Connection, sources, limit: int):
     """Live postings (new|scored|notified) from per-listing sources, least-recently
     checked first — the expiry re-check queue (pipeline.run_expire). A live check
     stamps source_last_check_attempted_at (`touch`), so the queue rotates itself
-    without touching updated_at, which orders the screen and JEV queues."""
+    without touching updated_at, which orders the requirements and triage queues."""
     sources = list(sources)
     if not sources or limit <= 0:
         return []
@@ -683,7 +683,7 @@ def record_check_found(conn, posting_id: int, *, now: str) -> None:
     """The listing's detail endpoint served the posting: a conclusive `found` check,
     clearing any earlier inconclusive category, and the row rotates to the back of
     get_recheck_candidates' queue. source_state, the content and updated_at are left
-    alone — bumping updated_at would move a `new` row to the front of the screen/JEV
+    alone — bumping updated_at would move a `new` row to the front of the requirements/triage
     queues."""
     conn.execute(
         "UPDATE job_postings SET source_last_check_attempted_at=?,source_last_checked_at=?,"
@@ -730,7 +730,7 @@ def latest_pass_failure(conn: sqlite3.Connection) -> str | None:
 
 def update_pass_config(conn: sqlite3.Connection, run_id: int, config: dict) -> None:
     """Replace the recorded config once the pass has resolved it (the profile's scope,
-    the screen model): the row is inserted before anything that can raise, so it starts
+    the requirements model): the row is inserted before anything that can raise, so it starts
     with what is known without reading the database."""
     conn.execute("UPDATE worker_runs SET config_json=? WHERE id=?", (_json(config), run_id))
     conn.commit()

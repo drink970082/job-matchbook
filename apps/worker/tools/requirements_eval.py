@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Hard-requirement accuracy eval for the SCREEN prompt — READ-ONLY, never writes the DB.
+"""Hard-requirement accuracy eval for the requirements prompt — READ-ONLY, never writes the DB.
 
-The gate `requirements_stage.txt` needs. Screen clauses shipped on inspection alone once, and on
+The gate `requirements_stage.txt` needs. Requirements clauses shipped on inspection alone once, and on
 2026-07-27 that cost four days of a clearance check running 83% wrong with nothing to
 surface it (no row is marked `failed`, and no eval existed).
 
@@ -89,7 +89,7 @@ def fact_is_a_bar(drawn_for: str, facts: dict) -> bool | None:
     return None
 
 
-# The screen verdict key each requirement lands under in `out["screen"]`.
+# The requirements verdict key each requirement lands under in `out["screen"]`.
 VERDICT_KEY = {"clearance": "clearance", "degree": "degree",
                "sponsorship": "authorization"}
 
@@ -103,7 +103,7 @@ VERDICT_KEY = {"clearance": "clearance", "degree": "degree",
 # Only the BAR direction is asserted. A `no bar` row legitimately contains nothing: for
 # clearance and sponsorship, absence of the vocabulary IS the evidence of no bar.
 #
-# `clearance` reuses the production floor's own tokens (`screen.CLEARANCE_TOKENS`) because
+# `clearance` reuses the production floor's own tokens (`requirements.CLEARANCE_TOKENS`) because
 # that regex is what decides whether the check may fire at all. The other two are stated
 # here rather than borrowed: the sponsorship set is deliberately WIDER than the production
 # retrieval vocabulary (`sponsor` alone), since a bar phrased without that word is a
@@ -135,7 +135,7 @@ def unsupportable_bars(rows: list[dict]) -> list[tuple]:
 
 
 def measured_bar(out: dict, drawn_for: str) -> bool:
-    """Did the screen disqualify on THIS requirement? A requirement that recorded no
+    """Did the requirements stage disqualify on THIS requirement? A requirement that recorded no
     verdict at all (a blind extraction) is not a disqualification — it is a miss."""
     entry = (out.get("screen") or {}).get(VERDICT_KEY[drawn_for])
     if not isinstance(entry, dict) or "pass" not in entry:
@@ -189,7 +189,7 @@ def render(results: list[dict], summary: dict, meta: dict) -> str:
               f"({100 * summary['recall_n'] / summary['recall_d']:.0f}%)"
               if summary["recall_d"] else "n/a")
     lines = [
-        f"# screen eval — {verdict}",
+        f"# requirements eval — {verdict}",
         "",
         f"- backend `{meta['backend']}` model `{meta['model']}`, K={K}",
         f"- {summary['rows']} corpus rows, {summary['gated']} gate-eligible",
@@ -382,7 +382,7 @@ def selftest() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Hard-requirement accuracy eval for the SCREEN prompt.")
+        description="Hard-requirement accuracy eval for the requirements prompt.")
     ap.add_argument("--selftest", action="store_true",
                     help="free, hermetic gate-logic check — no Ollama, no network")
     args = ap.parse_args()

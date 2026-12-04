@@ -97,7 +97,7 @@ test('fetch-only and triage-off passes, a skipped triage, a triage stopped early
     expect(fetchOnly.lines.slice(-2).map((l) => l.text)).toEqual(['Requirements: not run (fetch only)', 'Triage: off'])
     const skipped = describePass(pass({ counts: { triage: { skipped: 'quota_exhausted' } } }), at(1))
     expect(skipped.lines.at(-1)).toEqual({ stage: 'triage', text: 'Triage: skipped (quota_exhausted)', warn: true })
-    // The confirmation gate (#227) records the screen as skipped, not as zero screened.
+    // The confirmation gate (#227) records the requirements stage as skipped, not as zero checked.
     const gated = describePass(pass({ counts: { screen: { skipped: 'profile not confirmed' } } }), at(1))
     expect(gated.lines.find((l) => l.stage === 'requirements')).toEqual(
         { stage: 'requirements', text: 'Requirements: skipped (profile not confirmed)', warn: true })

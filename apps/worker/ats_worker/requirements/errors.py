@@ -1,10 +1,10 @@
-"""Provider response errors raised by the screen backends, and the closed category
+"""Provider response errors raised by the provider backends, and the closed category
 vocabulary a provider failure is recorded under."""
 from __future__ import annotations
 
 import re
 
-# Every category a screen provider failure can be stored or counted as. Names the
+# Every category a requirements-stage provider failure can be stored or counted as. Names the
 # cause so an expired login or a stopped Ollama reads as such, never as raw text.
 PROVIDER_ERROR_CATEGORIES = frozenset({
     "provider_error", "timeout", "executable_missing", "screen_error",

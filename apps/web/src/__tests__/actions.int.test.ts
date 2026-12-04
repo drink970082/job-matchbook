@@ -529,7 +529,7 @@ test('getCandidateProfile returns the row and no re-assessment count (look forwa
     const rows: [string, string, string][] = [
         [day(1), 'new', '{"disqualified":false}'],   // counted
         [day(9), 'new', '{"disqualified":false}'],   // too old
-        [day(1), 'new', '{"disqualified":true}'],    // discarded by the screen
+        [day(1), 'new', '{"disqualified":true}'],    // discarded by the requirements stage
         [day(1), 'applied', '{"disqualified":false}'], // not new
     ]
     for (const [i, [posted_at, pipeline_status, result_json]] of rows.entries()) {

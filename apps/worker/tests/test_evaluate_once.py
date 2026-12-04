@@ -1,4 +1,4 @@
-"""Evaluate once (#225), through whole passes: each posting is screened and triaged at
+"""Evaluate once (#225), through whole passes: each posting is checked and triaged at
 most once inside the shared window, and the stored verdict never moves afterwards."""
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def board(monkeypatch):
 
 @pytest.fixture
 def provider(monkeypatch):
-    """One fake extract serving both the screen and the triage packs; records calls."""
+    """One fake extract serving both the requirements stage and the triage packs; records calls."""
     calls = []
     picks = {"preference": "strong", "domain": "swe", "required_yoe_for_candidate": "within_candidate"}
 
@@ -169,7 +169,7 @@ def test_a_pass_refuses_while_legacy_discards_await_the_migration(tmp_path, boar
 def test_a_pass_refuses_with_no_legacy_discard_but_an_unsettled_verdict(
         tmp_path, board, provider, unsettled):
     """Zero legacy discards (or a migration killed after moving them): a pending posting
-    with a finished screen discard or triage verdict still needs the backfill, and a pass
+    with a finished requirements discard or triage verdict still needs the backfill, and a pass
     would age it out as not_evaluated. It refuses before it writes anything."""
     dbfile = _boot(tmp_path / "a.db")
     conn = db.connect(dbfile)
@@ -248,10 +248,10 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
     gated_pass()
     assert {v[0] for v in _state(dbfile).values()} == {"pending"}
     conn = db.connect(dbfile)
-    screen = json.loads(conn.execute(
+    tally = json.loads(conn.execute(
         "SELECT counts_json FROM worker_runs ORDER BY id DESC LIMIT 1").fetchone()[0])["screen"]
     assert conn.execute("SELECT COUNT(*) FROM job_screenings").fetchone()[0] == 0
-    assert (screen["checked"], screen["would_discard"], screen["would_discard_by_reason"]) == (
+    assert (tally["checked"], tally["would_discard"], tally["would_discard_by_reason"]) == (
         3, 1, {"internships": 1})
     conn.execute("UPDATE candidate_profile SET confirmed_at='2026-11-25T00:00:00.000Z'")
     conn.commit()

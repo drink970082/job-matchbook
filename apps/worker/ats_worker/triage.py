@@ -1,5 +1,5 @@
 """Triage, the keep/skip stage, with the JEV provider: two native OpenRouter JEV
-questions per screened posting.
+questions per posting that passed the requirements stage.
 
 A posting is `skip` when the preference question (policy C) answers `weak` OR the
 required-YOE side question answers `three_plus` or `above_candidate` (YOE_SKIP);
@@ -14,7 +14,7 @@ The four inputs (INPUT_TEXTS) come from the candidate profile
   c_pack        policy C pack (must contain a `preference` choice question)
   yoe_pack      side pack (must contain `required_yoe_for_candidate`)
   yoe_context   education/experience facts sent with the YOE question
-`--triage-backend extract` (see `assess_extract`) sends the same packs through the screen
+`--triage-backend extract` (see `assess_extract`) sends the same packs through the requirements stage
 provider instead. HTTP is injected; nothing here reads the environment.
 """
 from __future__ import annotations
@@ -187,7 +187,7 @@ def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple
             "result": {"policy_c": answers[0], "yoe": answers[1]}}
 
 
-# --- --triage-backend extract: the same packs through the shared screen `extract` seam ------
+# --- --triage-backend extract: the same packs through the shared `extract` seam ------
 # Each pack is one prompt + enum JSON schema, so the C and YOE questions stay in separate
 # contexts as on the native path. UNVALIDATED: the native measurements do not carry over.
 # The seam reports no cost, so --triage-limit (postings, two calls each) is the only cap here.
@@ -249,8 +249,8 @@ def _checked_answers(value: Any, pack: dict) -> dict:
 
 def assess_extract(posting: dict, *, inputs: TriageInputs, extract: Callable[[str, dict], dict],
                    max_description_chars: int | None = None) -> dict:
-    """`assess` over the screen seam; raise TriageError on any failure (cost is unknown: 0).
-    `max_description_chars` truncates the JD the way the screen does (num_ctx * 2); the
+    """`assess` over the requirements stage seam; raise TriageError on any failure (cost is unknown: 0).
+    `max_description_chars` truncates the JD the way the requirements stage does (num_ctx * 2); the
     questions go last so a context overflow drops the head of the data, not them."""
     calls = ((inputs.c_pack, inputs.profile_text), (inputs.yoe_pack, inputs.yoe_context))
     prompts = [extract_prompt(posting, pack, ctx, max_description_chars) for pack, ctx in calls]

@@ -39,7 +39,7 @@ describe('source lifecycle summary', () => {
         })
     })
 
-    it('reads a screen captured at an older content revision as stale', () => {
+    it('reads a requirements result captured at an older content revision as stale', () => {
         expect(sourceLifecycleSummary(posting, {
             state: 'complete', source_content_revision: 1,
         }).requirements_freshness).toBe('stale')
@@ -77,7 +77,7 @@ describe('source lifecycle summary', () => {
     )
 
     it.each([0, -1, true, Number.MAX_SAFE_INTEGER + 1])(
-        'treats invalid standalone screen revision %p as unknown',
+        'treats invalid standalone requirements stage revision %p as unknown',
         (requirementsRevision) => {
             expect(sourceLifecycleSummary(posting, {
                 state: 'complete', source_content_revision: requirementsRevision,

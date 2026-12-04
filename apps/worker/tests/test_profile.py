@@ -27,7 +27,7 @@ def test_from_row_refuses_what_the_web_refuses(case):
 
 
 def test_degree_vocabulary_is_the_requirements_ranking():
-    # The derived degree is compared by the screen's own matcher, so every DEGREES value
+    # The derived degree is compared by the requirements stage's own matcher, so every DEGREES value
     # must rank at its position; the web offers the same list (constants.ts DEGREES).
     assert [_degree_rank(d) for d in profile.DEGREES] == list(range(len(profile.DEGREES)))
     assert list(profile.DEGREES) == CASES["degrees"]
@@ -41,7 +41,7 @@ def test_degree_vocabulary_is_the_requirements_ranking():
 ])
 def test_load_accepts_each_work_authorization_value_case_insensitively(tmp_path, stored, loaded):
     # The closed vocabulary's accept side: every value loads, in any case, as its
-    # canonical lowercase form (the screen matches it by substring).
+    # canonical lowercase form (the requirements stage matches it by substring).
     conn = db.connect(bootstrap_db(tmp_path / "applications.db"))
     write_profile(conn, work_authorization=stored)
     assert profile.load(conn).work_authorization == loaded

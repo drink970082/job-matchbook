@@ -12,7 +12,7 @@ test('setup is complete once the default provider, requirements, a board, a post
         steps: { aiClient: false, provider: false, requirements: false, sources: false, triage: false, first_fetch: false, confirmed: false } })
     expect(await confirmCandidateProfile()).toEqual({ success: false, error: 'Fill in the candidate profile first' })
 
-    // A profile with only scope and preferences has no requirement to screen on (same rule
+    // A profile with only scope and preferences has no requirement to check (same rule
     // as MCP get_setup_status); target roles alone configure triage.
     await prisma.candidate_profile.create({ data: { id: 1, title_include: '["eng"]', target_roles: '["Backend"]', actor: 'web', updated_at: 'x' } })
     expect((await getSetupStatus()).steps).toMatchObject({ requirements: false, triage: true })
@@ -51,7 +51,7 @@ test('setup is complete once the default provider, requirements, a board, a post
     expect((await getSetupStatus()).steps.aiClient).toBe(true)
 })
 
-test('the Jobs badge counts only postings for you first fetched in the last 24h (JEV mode)', async () => {
+test('the Jobs badge counts only postings for you first fetched in the last 24h (triage mode)', async () => {
     const now = Date.now()
     const keep = async (external_id: string, created_at: string) => {
         const p = await prisma.job_postings.create({ data: makeJobPosting({ external_id, created_at, pipeline_status: 'new', verdict: 'keep', source_content_revision: 1 }) })

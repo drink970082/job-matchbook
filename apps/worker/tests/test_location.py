@@ -1,7 +1,7 @@
 """The location gate's own tier: `resolve_location` / `location_verdict` unit cases, plus
 the committed live corpus that gates the one-directional invariant.
 
-Screen-level wiring (does the gate reach `evaluate_requirements`, does it cost an Ollama call)
+Stage-level wiring (does the gate reach `evaluate_requirements`, does it cost an Ollama call)
 stays in `test_score.py` — this file tests the resolver, not its callers.
 """
 from __future__ import annotations
