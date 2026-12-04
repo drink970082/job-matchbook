@@ -139,7 +139,8 @@ read the card structure, and write CSS selectors:
     detail: { url_field: job_url, fields: { description: ".single-job-post-description" } }
 ```
 
-`browser` rows also need `enable_browser_sources: true` in config and the Playwright extra
+`browser` rows also need browser sources turned on (a runtime setting stored in the web;
+config.yaml's `enable_browser_sources` no longer applies) and the Playwright extra
 (`requirements-browser.txt`) — call this out to the user, since it's off by default.
 
 ## Step 3 — validate before you touch the live watchlist
@@ -183,7 +184,7 @@ more, "already on the watchlist" then means it was added): already on the watchl
 validation message, no key, web unreachable. A missing key or an unreachable web app is the
 user's to fix: relay the reason and stop. Then **tell the user the outcome in one
 line** — added / already there — and, for a `browser` row, that it needs
-`enable_browser_sources: true` + the Playwright extra to actually run (relay any `warning:`
+browser sources turned on in the web + the Playwright extra to actually run (relay any `warning:`
 line). **No success report.**
 The board now shows in the Sources tab; the worker fetches it next cycle. (The user can also
 add or remove boards through their AI client's MCP tools — this skill is the repo-side path.)

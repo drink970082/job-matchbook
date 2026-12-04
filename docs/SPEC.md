@@ -417,8 +417,8 @@ the MCP server's entry point (`mcp/server.py`).
   The pass is the sequence in `run_once`. Inputs: `config.yaml`, `.env`, and the database
   (the candidate profile, the watchlist). Outputs: stored postings, stage results,
   verdicts, and the pass record (§9 "Pass record"). Rules:
-  - The daemon fires on wall-clock slots every `schedule_hours` (00:00, then every N
-    hours) and runs no pass at launch (`--run-now` asks for one), so a restart cannot
+  - The daemon fires on wall-clock slots every pass interval (stored, else 24; 00:00,
+    then every N hours) and runs no pass at launch (`--run-now` asks for one), so a restart cannot
     re-phase the day.
   - One pass at a time per database: `pass_lock`, an `flock` on `<resolved db>.pass.lock`
     taken per pass (§9 "Failure handling and recovery limits").
@@ -433,10 +433,12 @@ the MCP server's entry point (`mcp/server.py`).
     CHANGELOG [Unreleased].
   - **Runtime settings (#252).** At the start of every pass, before anything is fetched,
     `run_once` reads the `runtime_settings` row (§8) and `settings.resolve` merges it with
-    the flag layer (the command line, the `.env` keys that become argparse defaults, and
-    config.yaml's `feeds`, `enable_browser_sources`, `schedule_hours`): a stored value
-    beats a flag, a flag beats the default, and the pass prints one `[settings]` line per
-    flag a stored value overrides. `--ignore-db-settings` runs on the flags alone. A
+    the flag layer, which is the typed command line only: a stored value beats a flag, a
+    flag beats the default, and the pass prints one `[settings]` line per flag a stored
+    value overrides. No runtime setting is read from `.env` (only `DB_PATH` is) or
+    config.yaml: the feeds, browser sources and pass interval have no flag, so they are
+    stored or default (no feed, off, 24h), and a config.yaml still setting
+    `feeds`/`enable_browser_sources`/`schedule_hours` is named as ignored every pass. `--ignore-db-settings` runs on the flags alone. A
     provider slot (the default provider, which serves both stages, or a stage's own)
     resolves as one unit: a stored backend brings its stored model, effort and base URL,
     never a flag's. There is no default provider and no default cap: with no provider
@@ -454,17 +456,18 @@ the MCP server's entry point (`mcp/server.py`).
     only reader; a key goes into that pass's per-stage env dict
     (`settings.stage_env`), never `os.environ`, and only to the base URL it was stored
     with. A `.env` key goes only to a provider the flags chose, so a base URL set in the
-    web never receives one.
+    web never receives one. With `OLLAMA_HOST` and `SCREEN_API_BASE_URL`, these keys are
+    the one remaining `.env` read for a provider.
   - The effective config is recorded in `worker_runs.config_json` from an allowlist, so no
     env value, key or base URL is recorded; `sources` names where each setting came from
     (`db`, `flag`, `default`), and `uncapped` the caps a metered stage ran without.
 - **`config.py` — `config.yaml`.** Loads and validates the file; a bad value fails startup
   with a `ConfigError` naming it. It owns `companies` (imported into `watched_companies` by
-  any pass that finds that table empty, and by `--import-companies`), `feeds`,
-  `schedule_hours` and `enable_browser_sources` (default off); the `runtime_settings` row
-  beats those three. `schedule_hours` must divide
-  24: a non-divisor would run tighter than configured across midnight, and a value over 24
-  would collapse to one daily slot. `title_filter`, `title_exclude`, `max_age_days`,
+  any pass that finds that table empty, and by `--import-companies`). It still parses
+  `feeds`, `schedule_hours` and `enable_browser_sources`, but only so a pass can name them
+  as ignored: those are runtime settings (`runtime_settings`). The pass interval must
+  divide 24: a non-divisor would run tighter than configured across midnight, and a value
+  over 24 would collapse to one daily slot. `title_filter`, `title_exclude`, `max_age_days`,
   `candidate` and `jev_dir` are seed-only: they fill the `candidate_profile` row when none
   exists; after that a key that differs is logged each pass and ignored. A slug must match
   the web's rule (`[A-Za-z0-9._/-]`, no `..`, no leading, trailing or doubled `/`), since
@@ -571,7 +574,7 @@ the MCP server's entry point (`mcp/server.py`).
   `deterministic_screen`), the prompt and schema (`prompts/screen.txt`,
   `screening/prompts.py`), the location resolver, the closed provider-error categories,
   and the backend adapters behind one `extract(prompt, schema) -> dict` seam;
-  `screen_providers.py` is the registry of the five `SCREEN_BACKEND` values. Inputs: a
+  `screen_providers.py` is the registry of the five `--screen-backend` values. Inputs: a
   posting and the profile's `screen_candidate()`. Output: one `job_screenings` row per
   posting, and the verdict on a cut or a final pass. The contract, every check's rule and
   the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3.
@@ -1413,7 +1416,7 @@ CI guard (`tools/check_schema_drift.mjs`, `make check-schema`).
   stands. A `_BackendBreaker` (`_BREAKER_LIMIT` provider errors with zero successes)
   stops the screen's provider calls for the pass; one success disarms it. **A backend that fails by answering blindly counts the
   same as one that raises** — a non-dict, or a dict with no `screen` object, is a
-  provider error ([STAGES](STAGES.md) section 3.6). `extract=None` (`SCREEN_BACKEND=none`) is **not** a provider
+  provider error ([STAGES](STAGES.md) section 3.6). `extract=None` (backend `none`) is **not** a provider
   error — there is no provider, and the deterministic gates run alone. (PRINCIPLES
   "the four kinds of uncertainty" — circuit break.)
 
@@ -1769,7 +1772,7 @@ form, the tracker-only vs. full-pipeline decision, and which settings live in
 3.11+ for local non-Docker dev/tests **and to run the worker**, which is native,
 not containerized (§6); for the hard-requirements screen, Ollama reachable — a
 local GPU, or a remote/cloud instance via `OLLAMA_HOST` — **or** one of the other
-`SCREEN_BACKEND` values (`codex`, `claude-code`, `api`, `none`; [STAGES](STAGES.md) section 3.4) if there is no
+`--screen-backend` values (`codex`, `claude-code`, `api`, `none`; [STAGES](STAGES.md) section 3.4) if there is no
 GPU and no Ollama at all.
 
 `make setup` bootstraps a checkout in one command (web + worker deps, `db-push`,
@@ -1795,15 +1798,15 @@ copies (only when the target is absent); then fill in the copied files. Longhand
    (`source` ∈ the eleven watchlist-capable boards {greenhouse, lever, ashby,
    workday, pinpoint, smartrecruiters, workable, icims, phenom, custom, browser},
    board `slug`, `name`), optional seed-only `title_filter` / `candidate` block (or set
-   the candidate profile in Settings later), `schedule_hours` (24). Workday's `slug` packs `tenant/datacenter/site`
+   the candidate profile in Settings later). Workday's `slug` packs `tenant/datacenter/site`
    (quote it).
 2. `cp apps/worker/.env.example apps/worker/.env` — fill `OLLAMA_HOST`
-   (`http://localhost:11434`), or for `--screen-backend api` `SCREEN_MODEL` plus
-   `SCREEN_API_BASE_URL`/`SCREEN_API_KEY`. Optional overrides: `OLLAMA_MODEL`, `SCREEN_BACKEND`, `SCREEN_MODEL`, `SCREEN_EFFORT`,
-   `SCREEN_LIMIT`, `SCREEN_WORKERS`, `OLLAMA_NUM_CTX`. The `codex`/`claude-code` screen
-   backends authenticate from the CLI's own login, not from `.env`.
+   (`http://localhost:11434`), or for `--screen-backend api`
+   `SCREEN_API_BASE_URL`/`SCREEN_API_KEY`; optional `OLLAMA_NUM_CTX`. The provider,
+   model, effort, caps and workers are typed flags or stored in the web, never `.env`.
+   The `codex`/`claude-code` screen backends authenticate from the CLI's own login.
 3. On the host: `ollama pull qwen3.5:4b && ollama serve` — only needed for
-   `SCREEN_BACKEND=ollama`; skip it entirely on one of the four other screen backends
+   `--screen-backend ollama`; skip it entirely on one of the four other screen backends
    ([STAGES](STAGES.md) section 3.4). There is no default backend: a pass with none
    stored or given fails `settings_invalid`.
 4. From the repo root: `HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up --build -d`
@@ -1815,10 +1818,10 @@ copies (only when the target is absent); then fill in the copied files. Longhand
    `apscheduler` from `requirements.txt`, which `requirements-dev.txt` omits — `--once`
    never imports it, so a tests-only checkout crash-loops as a daemon and `make doctor`
    flags that on its `daemon dep` row. It runs **no pass at launch** — passes
-   fire on wall-clock slots every `schedule_hours` (add `--run-now` for one immediately).
+   fire on wall-clock slots every pass interval (add `--run-now` for one immediately).
    It prints the resolved slots and timezone on startup, because with no eager pass a
    fresh daemon is otherwise indistinguishable from a hung one for up to
-   `schedule_hours`:
+   the pass interval:
    ```
    [schedule] passes at 0,4,8,12,16,20:00 America/New_York (every 4h, wall-clock)
    ```

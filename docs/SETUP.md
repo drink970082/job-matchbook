@@ -67,12 +67,12 @@ target role (plus open to / not interested) in Settings or with MCP
 `set_candidate_profile`. It uses the committed default question packs
 (`apps/worker/ats_worker/triage_packs/`); nothing else to set up.
 
-Then pick the keep/skip backend (`--jev-backend` / `JEV_BACKEND`):
+Then pick the keep/skip backend (`--jev-backend` on the command line):
 
 - `openrouter-native` — metered OpenRouter calls, needs `OPENROUTER_API_KEY`,
   `--jev-max-usd` caps settled spend per pass (unset = no cap). SPEC's measurements are for the
   operator's private packs; the default packs are unmeasured on either backend.
-- `extract` (the default when neither is set) — the screen backend answers the same
+- `extract` (the default when unset) — the screen backend answers the same
   packs (no OpenRouter key; it receives your profile). Unvalidated; `--jev-limit` is the
   only cap (unset = no cap).
 
@@ -90,15 +90,15 @@ skips a posting whose required minimum is above them.
 
 **What works with what you have** (screen = hard requirements; keep/skip = `--jev`):
 
-| You have | Screen (`SCREEN_BACKEND`) | Keep/skip |
+| You have | Screen (`--screen-backend`) | Keep/skip |
 |---|---|---|
 | nothing | `none` (deterministic gates only, low recall on sponsorship) | off |
 | a GPU, or any Ollama host | `ollama` (free) | `extract` |
 | ChatGPT subscription | `codex` (`codex login`) | `extract` |
 | Claude subscription | `claude-code` (`claude` logged in) | `extract` |
-| an API key (OpenAI, Gemini, ...) | `api` + `SCREEN_MODEL` + `SCREEN_API_KEY` (+ `SCREEN_API_BASE_URL` for non-OpenAI), metered | `extract` |
-| a local OpenAI-compatible server (LM Studio, vLLM) | `api` + `SCREEN_MODEL` + `SCREEN_API_BASE_URL`, no key | `extract` |
-| an OpenRouter key | `api` + `SCREEN_API_BASE_URL=https://openrouter.ai/api/v1` + `SCREEN_API_KEY` + `SCREEN_MODEL`, metered | `openrouter-native` (same key as `OPENROUTER_API_KEY`) or `extract` |
+| an API key (OpenAI, Gemini, ...) | `api` + `--screen-model` + `SCREEN_API_KEY` in `.env` (+ `SCREEN_API_BASE_URL` for non-OpenAI), metered | `extract` |
+| a local OpenAI-compatible server (LM Studio, vLLM) | `api` + `--screen-model` + `SCREEN_API_BASE_URL` in `.env`, no key | `extract` |
+| an OpenRouter key | `api` + `--screen-model` + `SCREEN_API_BASE_URL=https://openrouter.ai/api/v1` and `SCREEN_API_KEY` in `.env`, metered | `openrouter-native` (same key as `OPENROUTER_API_KEY`) or `extract` |
 
 ## Path D — AI-assistant access (MCP)
 

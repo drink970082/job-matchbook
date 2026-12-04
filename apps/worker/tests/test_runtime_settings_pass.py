@@ -153,12 +153,13 @@ def test_a_daemon_slot_without_a_provider_logs_and_carries_on(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("stored,ignore,expected", [
-    ({"pass_interval_hours": 6}, False, 6), ({"pass_interval_hours": 6}, True, 12),
-    ({}, False, 12), ({"pass_interval_hours": 5}, False, 12)])
+    ({"pass_interval_hours": 6}, False, 6), ({"pass_interval_hours": 6}, True, 24),
+    ({}, False, 24), ({"pass_interval_hours": 5}, False, 24)])
 def test_the_daemon_schedules_on_the_stored_interval(tmp_path, stored, ignore, expected):
     dbfile = bootstrap_db(tmp_path / "a.db")
     _store(dbfile, **stored)
     conn = db.connect(dbfile)
+    # config.yaml's schedule_hours no longer applies (#252, decision A3): stored, else 24.
     cfg = cfgmod.load_config("companies: []\nschedule_hours: 12\n")
     assert run._daemon_interval(conn, cfg, ignore_db=ignore) == expected
     conn.close()

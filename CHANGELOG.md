@@ -33,30 +33,43 @@ Only then check out this release. Every schema-push step below assumes that is d
 this release's push drops `score_detail`, which step 4 reads.
 
 **Upgrading a running worker past the runtime settings store (#252)**, with the worker
-stopped:
+stopped. Runtime settings now come from the web (the `runtime_settings` row), else a flag
+typed on the command line, else the default. Nothing else is a flag: `.env` and
+config.yaml no longer set any runtime setting.
 
 1. Remove `--screen-unlimited` from the worker's command line (the systemd unit or its
    drop-in): the flag is gone, and a unit that still passes it fails to start. With no
-   `--screen-limit`, `SCREEN_LIMIT` or stored cap there is no cap, which is what
-   `--screen-unlimited` meant.
-2. Name the provider: `--screen-backend` on the command line or `SCREEN_BACKEND` in
-   `apps/worker/.env`. There is no default backend any more; a pass without one fails
-   `settings_invalid`.
-3. **If you relied on a default cap, add it now, before upgrading.** The defaults are gone
+   `--screen-limit` or stored cap there is no cap, which is what `--screen-unlimited`
+   meant.
+2. Move every runtime setting in `apps/worker/.env` to a typed flag; the worker no longer
+   reads them, and `make doctor` names any left over: `SCREEN_BACKEND` ->
+   `--screen-backend`, `SCREEN_MODEL` -> `--screen-model`, `OLLAMA_MODEL` -> `--model`,
+   `SCREEN_EFFORT` -> `--screen-effort`, `SCREEN_LIMIT` -> `--screen-limit`,
+   `SCREEN_WORKERS` -> `--screen-workers`, `JEV_BACKEND` -> `--jev-backend`. There is no
+   default backend: a pass with none stored or typed fails `settings_invalid`. `.env`
+   keeps the keys and base URLs (`OLLAMA_HOST`, `SCREEN_API_BASE_URL`, `SCREEN_API_KEY`,
+   `OPENROUTER_API_KEY`), used only for a provider the command line names.
+3. config.yaml's `feeds`, `enable_browser_sources` and `schedule_hours` stop applying; a
+   pass names any still set as ignored. Until the web form (#254) ships they can be set
+   only in the `runtime_settings` row; unset, an install loses: the Simplify feed (no
+   feed is pulled), browser-source rows (not fetched, recorded `disabled`), and its pass
+   interval (the daemon runs every 24 hours).
+4. **If you relied on a default cap, add it now, before upgrading.** The defaults are gone
    and an unset cap is no cap: `--jev` on `openrouter-native` without `--jev-limit` /
    `--jev-max-usd` (what onboard-me set up) was 300 postings and $0.10 per pass and now
-   runs uncapped; a metered `SCREEN_BACKEND=api` without `--screen-limit` / `SCREEN_LIMIT`
-   was 40 calls per pass and now runs uncapped. Add `--jev-limit 300 --jev-max-usd 0.10`
-   and `--screen-limit 40` (or `SCREEN_LIMIT=40` in `.env`) to keep them. A pass that
-   runs a metered stage with no cap prints `[settings] WARNING <cap> is unset` and
-   records it in `worker_runs.config_json` (`uncapped`).
-4. If triage runs on OpenRouter, add `--jev-backend openrouter-native` (or
-   `JEV_BACKEND=openrouter-native` in `.env`): with neither, triage now uses the default
+   runs uncapped; a metered `--screen-backend api` without `--screen-limit` was 40 calls
+   per pass and now runs uncapped. Add `--jev-limit 300 --jev-max-usd 0.10` and
+   `--screen-limit 40` to keep them. A pass that runs a metered stage with no cap prints
+   `[settings] WARNING <cap> is unset` and records it in `worker_runs.config_json`
+   (`uncapped`).
+5. If triage runs on OpenRouter, add `--jev-backend openrouter-native` (a
+   `JEV_BACKEND` in `.env` no longer counts): without it, triage uses the default
    provider through `extract`, and a `--jev-max-usd` with `extract` fails every pass
    `settings_invalid`. The same holds once a triage provider other than
    `openrouter-native` is stored in the web: drop `--jev-max-usd` from the unit then.
-5. `make db-push` adds the `runtime_settings` and `runtime_secrets` tables; it is additive
-   and asks nothing. Until it runs, a pass reads no stored settings and runs on its flags.
+6. `make db-push` adds the `runtime_settings` and `runtime_secrets` tables; it is additive
+   and asks nothing. Until it runs, a pass reads no stored settings and runs on its flags
+   and the defaults.
 
 ### Fixed
 
@@ -108,7 +121,8 @@ stopped:
   stored key goes only to the base URL it was stored for, never into `os.environ`, and
   appears in no MCP read, pass record or audit row. The pass record names each setting's
   source (`db`, `flag`, `default`), and a metered stage that runs with no cap is warned
-  about every pass and recorded (`uncapped`). The web forms that write the tables are #253 and #254.
+  about every pass and recorded (`uncapped`). The flag layer is the typed command line
+  only. The web forms that write the tables are #253 and #254.
 - **Vocabulary check in CI (#307, A06)**: `make check-vocabulary` fails when a retired
   word of `docs/GLOSSARY.md` reappears in a tracked file, outside a pending list that
   names the issue removing each remaining use. Prose that used one was reworded.
@@ -224,6 +238,10 @@ stopped:
 - **`--screen-unlimited` and every built-in default cap and backend (#252)**: an unset
   cap is no cap (the screen's 40 calls, triage's 300 postings and $0.10 are gone), and
   there is no default `ollama` backend. See the upgrade note at the top of [Unreleased].
+- **Runtime settings in `.env` and config.yaml (#252)**: `SCREEN_BACKEND`,
+  `SCREEN_MODEL`, `OLLAMA_MODEL`, `SCREEN_EFFORT`, `SCREEN_LIMIT`, `SCREEN_WORKERS` and
+  `JEV_BACKEND` in `.env`, and config.yaml's `feeds`, `enable_browser_sources` and
+  `schedule_hours`, are no longer read. See the upgrade note.
 - **Finished one-time migrations and dead code** (#306). The upgrade note at the top of
   [Unreleased] runs every one of them from `5250125`.
   - Worker: `migrate_profile.py` (it read two tables no schema has), with

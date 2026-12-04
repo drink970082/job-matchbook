@@ -19,6 +19,15 @@ CFG = ("companies:\n  - { source: greenhouse, slug: a, name: A }\n"
        "candidate:\n  highest_degree: \"Master's\"\n")
 
 
+def _feed_on(dbfile, categories=None) -> None:
+    """The Simplify feed is a stored runtime setting (#252)."""
+    conn = db.connect(dbfile)
+    conn.execute("INSERT INTO runtime_settings (id, feeds_enabled, feed_categories) "
+                 "VALUES (1, 1, ?)", (categories,))
+    conn.commit()
+    conn.close()
+
+
 def _runs(dbfile) -> list[dict]:
     conn = db.connect(dbfile)
     try:
@@ -109,8 +118,12 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
     monkeypatch.setattr(run, "_run_jev", lambda *_a, **_k: {"skipped": "no_profile"})
     env = {"SCREEN_API_KEY": "sk-SECRET-screen", "OPENROUTER_API_KEY": "or-SECRET-jev",
            "SCREEN_API_BASE_URL": "https://user:pw-SECRET@example.test/v1"}
-    cfg = cfgmod.load_config(CFG + "max_age_days: 14\nenable_browser_sources: true\n"
-                             "schedule_hours: 6\nfeeds:\n  simplify:\n    enabled: false\n")
+    cfg = cfgmod.load_config(CFG + "max_age_days: 14\n")
+    conn = db.connect(dbfile)
+    conn.execute("INSERT INTO runtime_settings (id, browser_sources, pass_interval_hours, "
+                 "feeds_enabled) VALUES (1, 1, 6, 0)")
+    conn.commit()
+    conn.close()
     run.run_once(cfg, db_path=dbfile, env=env, screen_backend="api", screen_model="m-1",
                  screen_limit=7, screen_workers=2, jev_enabled=True, jev_limit=9,
                  jev_max_usd=Decimal("0.25"), jev_backend="openrouter-native")
@@ -124,8 +137,8 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
         "sources": {"provider": "flag", "requirements_provider": "default",
                     "triage_provider": "flag", "requirements_call_cap": "flag",
                     "requirements_workers": "flag", "triage_limit": "flag",
-                    "triage_spend_cap_usd": "flag", "browser_sources": "flag",
-                    "pass_interval_hours": "flag", "feeds": "flag"},
+                    "triage_spend_cap_usd": "flag", "browser_sources": "db",
+                    "pass_interval_hours": "db", "feeds": "db"},
         "uncapped": [],
     }
     assert row["jev_enabled"] == 1 and row["counts"]["triage"] == {"skipped": "no_profile"}
@@ -330,7 +343,8 @@ def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
         raise ReadTimeout("raw.githubusercontent.com timed out")
 
     monkeypatch.setattr(run.simplify, "fetch", dead_feed)
-    cfg = cfgmod.load_config(CFG + "feeds:\n  simplify:\n    enabled: true\n")
+    _feed_on(dbfile)
+    cfg = cfgmod.load_config(CFG)
     run.run_once(cfg, db_path=dbfile, env={}, screen_backend="ollama")
     [row] = _runs(dbfile)
     assert (row["status"], row["error_category"]) == ("ok", None)
@@ -388,9 +402,9 @@ def test_every_posting_a_pass_inserts_carries_the_pass_started_at(
     listing = {"url": "https://boards.greenhouse.io/feedco/jobs/3",
                "title": "Software Engineer", "active": True, "category": "Software"}
     monkeypatch.setattr(run.simplify, "fetch", lambda **_: [listing])
-    cfg = cfgmod.load_config(CFG + "feeds:\n  simplify:\n    enabled: true\n"
-                                   "    categories: [Software]\n")
+    cfg = cfgmod.load_config(CFG)
     dbfile = bootstrap_db(tmp_path / "a.db")
+    _feed_on(dbfile, '["Software"]')
     run.run_once(cfg, db_path=dbfile, env={}, fetch_only=True)
     boards["a"].append("4")                       # a second pass inserts one more
     run.run_once(cfg, db_path=dbfile, env={}, fetch_only=True)

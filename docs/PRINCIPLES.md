@@ -99,7 +99,7 @@ leaves.
 - *In this repo:* `pycountry` was accepted (offline data, small, keeps tests
   hermetic) over shipping a curated list; Playwright ships exactly this way — its own
   `requirements-browser.txt`, confined to `fetch/browser.py`, and off unless
-  `enable_browser_sources` is set; `tectonic`/`pypdf` were deleted with the tailoring
+  browser sources are on (a stored runtime setting); `tectonic`/`pypdf` were deleted with the tailoring
   feature.
 - *Smell:* `pip install` as the first move; a heavy dep imported at module top-level
   of core pipeline code; a dep that outlives its feature.

@@ -70,8 +70,8 @@ PROVIDERS: dict[str, Provider] = {p.name: p for p in (
     Provider("claude-code", _claude_code, None, paid=False, quota=True,
              doctor_hint="the claude CLI, logged in (Claude subscription)"),
     Provider("api", _api, None, paid=True, model_required=True,
-             doctor_hint="SCREEN_MODEL, plus SCREEN_API_BASE_URL (default OpenAI) and "
-                         "SCREEN_API_KEY (omit for a keyless local server)"),
+             doctor_hint="a model, plus a base URL (default OpenAI) and a key (omit for "
+                         "a keyless local server)"),
     Provider("none", lambda *_: None, None, paid=False,
              doctor_hint="nothing (deterministic gates only; LOW RECALL on sponsorship)"),
 )}

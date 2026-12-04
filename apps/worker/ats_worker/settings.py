@@ -2,9 +2,11 @@
 a flag beats the default.
 
 Pure: `run.py` reads the row and the `runtime_secrets` rows and calls `resolve` at the
-start of every pass, so a change in the web needs no restart. The flag layer is the
-command line plus the `.env` keys that become argparse defaults, and config.yaml for the
-feeds, browser sources and pass interval. A stage provider resolves as one unit: a slot
+start of every pass, so a change in the web needs no restart. The flag layer is what was
+typed on the command line, nothing else: no `.env` value and no config.yaml key. The
+feeds, browser sources and pass interval have no flag at all (stored, else the default).
+The one env read left: a provider the typed flags chose takes its base URL and key from
+`.env` (`stage_env`), until the web can store keys. A stage provider resolves as one unit: a slot
 whose backend is stored comes whole from the row (an unset model is that backend's
 default, never a flag's), else whole from the flags, so a model never pairs with another
 layer's backend. There is no default provider and no default cap: no provider anywhere
@@ -39,21 +41,18 @@ class SettingsInvalid(ValueError):
 
 @dataclass(frozen=True)
 class Flags:
-    """The flag layer. None = not given."""
-    backend: str | None = None            # --screen-backend / SCREEN_BACKEND
-    model: str | None = None              # --screen-model / SCREEN_MODEL
-    ollama_model: str | None = None       # --model / OLLAMA_MODEL
-    effort: str | None = None             # --screen-effort / SCREEN_EFFORT
-    api_base_url: str | None = None       # SCREEN_API_BASE_URL
-    ollama_host: str | None = None        # OLLAMA_HOST
-    triage_backend: str | None = None     # --jev-backend / JEV_BACKEND
-    requirements_call_cap: int | None = None   # --screen-limit / SCREEN_LIMIT
-    requirements_workers: int | None = None    # --screen-workers / SCREEN_WORKERS
+    """The flag layer: the typed command line. None = not typed."""
+    backend: str | None = None            # --screen-backend
+    model: str | None = None              # --screen-model
+    ollama_model: str | None = None       # --model
+    effort: str | None = None             # --screen-effort
+    api_base_url: str | None = None       # .env SCREEN_API_BASE_URL, for a typed api backend
+    ollama_host: str | None = None        # .env OLLAMA_HOST, for a typed ollama backend
+    triage_backend: str | None = None     # --jev-backend
+    requirements_call_cap: int | None = None   # --screen-limit
+    requirements_workers: int | None = None    # --screen-workers
     triage_limit: int | None = None            # --jev-limit
     triage_spend_cap_usd: Decimal | None = None  # --jev-max-usd
-    feeds: tuple | None = None                 # config.yaml feeds
-    browser_sources: bool | None = None        # config.yaml enable_browser_sources
-    pass_interval_hours: int | None = None     # config.yaml schedule_hours
 
 
 @dataclass(frozen=True)
@@ -195,11 +194,10 @@ def resolve(row: dict | None, flags: Flags, *, requirements: bool, triage: bool,
     limit = pick("triage_limit", row.get("triage_limit"), flags.triage_limit, None)
     spend = pick("triage_spend_cap_usd", _decimal(row.get("triage_spend_cap_usd")),
                  flags.triage_spend_cap_usd, None)
-    browser = pick("browser_sources", _bool(row.get("browser_sources")),
-                   flags.browser_sources, False)
-    interval = pick("pass_interval_hours", row.get("pass_interval_hours"),
-                    flags.pass_interval_hours, DEFAULT_SCHEDULE_HOURS)
-    feeds = _feeds(row, flags, sources, overridden)
+    browser = pick("browser_sources", _bool(row.get("browser_sources")), None, False)
+    interval = pick("pass_interval_hours", row.get("pass_interval_hours"), None,
+                    DEFAULT_SCHEDULE_HOURS)
+    feeds = _feeds(row, sources)
 
     for name, value in (("requirements_call_cap", cap), ("requirements_workers", workers)):
         if value is not None and value <= 0:
@@ -274,17 +272,13 @@ def _openrouter(source: str) -> StageProvider:
     return StageProvider(OPENROUTER_NATIVE, None, None, OPENROUTER_BASE_URL, source)
 
 
-def _feeds(row, flags, sources, overridden) -> tuple:
-    """The discovery feeds: the row's Simplify switch and categories, else config.yaml's."""
-    configured = tuple(flags.feeds or ())
+def _feeds(row, sources) -> tuple:
+    """The discovery feeds: the row's Simplify switch and categories; none when unset."""
     enabled, cats = _bool(row.get("feeds_enabled")), row.get("feed_categories")
     if enabled is None and cats is None:
-        sources["feeds"] = "flag" if flags.feeds else "default"
-        return configured
+        sources["feeds"] = "default"
+        return ()
     sources["feeds"] = "db"
-    if flags.feeds:
-        overridden.append("feeds")
-    base = next((f for f in configured if f.name == "simplify"), Feed("simplify"))
     if cats is not None:
         try:
             cats = json.loads(cats)
@@ -292,9 +286,9 @@ def _feeds(row, flags, sources, overridden) -> tuple:
             cats = None
         if not (isinstance(cats, list) and all(isinstance(c, str) for c in cats)):
             raise SettingsInvalid("feed_categories", "must be a JSON array of strings")
-    return (Feed("simplify", enabled=base.enabled if enabled is None else enabled,
-                 categories=list(base.categories if cats is None else cats),
-                 url=base.url),)
+    base = Feed("simplify")
+    return (Feed("simplify", enabled=bool(enabled),
+                 categories=list(base.categories if cats is None else cats)),)
 
 
 def _metered(stage: StageProvider) -> bool:

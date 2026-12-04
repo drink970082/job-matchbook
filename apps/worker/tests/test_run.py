@@ -192,8 +192,12 @@ def test_run_once_gates_browser_sources(monkeypatch, tmp_path):
         "SELECT * FROM watched_companies WHERE source='browser'").fetchone()
     assert (row["last_fetch_status"], dbmod.board_health(row)) == ("disabled", "disabled")
 
-    # enable_browser_sources: they pass through
-    run.run_once(cfgmod.load_config("companies: []\nenable_browser_sources: true\n"),
+    # browser sources stored on: they pass through
+    conn = dbmod.connect(str(dbfile))
+    conn.execute("INSERT INTO runtime_settings (id, browser_sources) VALUES (1, 1)")
+    conn.commit()
+    conn.close()
+    run.run_once(cfgmod.load_config("companies: []\n"),
                  db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert "browser" in seen["sources"]
 
@@ -228,16 +232,38 @@ def test_run_once_runs_enabled_feed_and_skips_disabled(monkeypatch, tmp_path):
     dbfile = tmp_path / "applications.db"
     bootstrap_db(str(dbfile))
 
-    cfg_on = cfgmod.load_config(
-        "companies: []\nfeeds:\n  simplify:\n    enabled: true\n    categories: [Software]\n"
-    )
-    run.run_once(cfg_on, db_path=str(dbfile), env=_ENV, screen_backend="ollama")
+    def store(sql):
+        conn = dbmod.connect(str(dbfile))
+        conn.execute(sql)
+        conn.commit()
+        conn.close()
+
+    cfg = cfgmod.load_config("companies: []\n")
+    store("INSERT INTO runtime_settings (id, feeds_enabled, feed_categories) "
+          "VALUES (1, 1, '[\"Software\"]')")
+    run.run_once(cfg, db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert calls == [("simplify", ["Software"])]
 
     calls.clear()
-    cfg_off = cfgmod.load_config("companies: []\nfeeds:\n  simplify:\n    enabled: false\n")
-    run.run_once(cfg_off, db_path=str(dbfile), env=_ENV, screen_backend="ollama")
+    store("UPDATE runtime_settings SET feeds_enabled=0")
+    run.run_once(cfg, db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert calls == []
+
+
+def test_config_yaml_runtime_keys_no_longer_apply_and_are_named(monkeypatch, tmp_path, capsys):
+    # #252 (operator decision A3): feeds, browser sources and the interval are stored in
+    # the web, else default; a config.yaml that still sets them is told so every pass.
+    _stub_stages(monkeypatch)
+    calls = []
+    monkeypatch.setattr(run.pipeline, "run_feed", lambda *a, **k: calls.append(1) or 0)
+    dbfile = tmp_path / "applications.db"
+    bootstrap_db(str(dbfile))
+    cfg = cfgmod.load_config("companies: []\nenable_browser_sources: true\nschedule_hours: 6\n"
+                             "feeds:\n  simplify:\n    enabled: true\n")
+    run.run_once(cfg, db_path=str(dbfile), env=_ENV, screen_backend="ollama")
+    assert calls == []
+    assert ("[settings] config.yaml feeds, enable_browser_sources, schedule_hours ignored"
+            in capsys.readouterr().out)
 
 
 def test_run_once_screen_backend_none_makes_no_provider_call(monkeypatch, tmp_path):
@@ -431,7 +457,7 @@ def test_make_screener_api_wires_base_url_key_and_model(monkeypatch):
 
 
 def test_make_screener_api_requires_a_model():
-    with pytest.raises(ValueError, match="needs SCREEN_MODEL"):
+    with pytest.raises(ValueError, match="needs a model"):
         run.make_screener("api", env={"SCREEN_API_KEY": "k"})
 
 
@@ -443,26 +469,23 @@ def test_ollama_ignores_a_leftover_screen_model():
 
 def test_main_rejects_api_without_a_model_before_any_work(tmp_path, monkeypatch, capsys):
     env_file = tmp_path / ".env"
-    env_file.write_text("SCREEN_BACKEND=api\n")
-    monkeypatch.setattr(run.os, "environ", dict(run.os.environ))
-    for k in ("SCREEN_BACKEND", "SCREEN_MODEL"):
-        run.os.environ.pop(k, None)
+    env_file.write_text("")
     monkeypatch.setattr(run, "run_once", lambda *a, **k: pytest.fail("must not run"))
     with pytest.raises(SystemExit):
-        run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "d.db")])
-    assert "needs SCREEN_MODEL" in capsys.readouterr().err
+        run.main(["--once", "--screen-backend", "api", "--env", str(env_file),
+                  "--db", str(tmp_path / "d.db")])
+    assert "needs --screen-model" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("retired", ["openai-api", "claude-api"])
 def test_main_rejects_retired_backends_before_any_work(retired, tmp_path, monkeypatch, capsys):
     env_file = tmp_path / ".env"
-    env_file.write_text(f"SCREEN_BACKEND={retired}\n")
-    monkeypatch.setattr(run.os, "environ", dict(run.os.environ))
-    run.os.environ.pop("SCREEN_BACKEND", None)
+    env_file.write_text("")
     monkeypatch.setattr(run, "run_once", lambda *a, **k: pytest.fail("must not run"))
     with pytest.raises(SystemExit):
-        run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "d.db")])
-    assert "SCREEN_BACKEND=api" in capsys.readouterr().err
+        run.main(["--once", "--screen-backend", retired, "--env", str(env_file),
+                  "--db", str(tmp_path / "d.db")])
+    assert "use --screen-backend api" in capsys.readouterr().err
 
 
 def test_make_screener_rejects_unknown_backend():
@@ -531,10 +554,10 @@ def test_run_once_empty_candidate_skips_screening(monkeypatch, tmp_path):
 
 # --- main() honors .env for argparse defaults -------------------------------
 
-def test_main_merges_env_file_into_argparse_defaults(monkeypatch, tmp_path):
-    # SCREEN_BACKEND / OLLAMA_MODEL / DB_PATH / SCREEN_MODEL set in .env must reach
-    # run_once — regression guard for the bug where load_env's dict was never merged
-    # into os.environ (so the os.environ-derived argparse defaults ignored .env).
+def test_main_reads_only_db_path_from_the_env_file(monkeypatch, tmp_path):
+    # DB_PATH in .env reaches run_once (the bug where load_env's dict was never merged
+    # into os.environ). No runtime setting is read from .env (#252, decision A3): a
+    # SCREEN_BACKEND / OLLAMA_MODEL / SCREEN_MODEL there is not a flag.
     import os as _os
     monkeypatch.setattr(_os, "environ", dict(_os.environ))
     for k in ("SCREEN_BACKEND", "OLLAMA_MODEL", "DB_PATH", "SCREEN_MODEL"):
@@ -560,10 +583,10 @@ def test_main_merges_env_file_into_argparse_defaults(monkeypatch, tmp_path):
 
     run.main(["--once", "--env", str(envfile)])
 
-    assert captured["screen_backend"] == "api"
-    assert captured["ollama_model"] == "custom:1b"
+    assert captured["screen_backend"] is None
+    assert captured["ollama_model"] is None
     assert captured["db_path"] == "/tmp/from-env.db"
-    assert captured["screen_model"] == "claude-from-env"
+    assert captured["screen_model"] is None
     assert captured["env"]["ANTHROPIC_API_KEY"] == "k"   # dict still plumbed to run_once
 
 
@@ -604,11 +627,10 @@ def test_main_env_merge_excludes_secrets(monkeypatch, tmp_path):
 
     run.main(["--once", "--env", str(envfile)])
 
-    # The argparse-read config keys must be promoted into os.environ.
+    # DB_PATH, the one argparse-read key, is promoted into os.environ; settings are not.
     assert _os.environ["DB_PATH"] == "/tmp/from-env.db"
-    assert _os.environ["OLLAMA_MODEL"] == "custom:1b"
-    assert _os.environ["SCREEN_BACKEND"] == "api"
-    assert _os.environ["SCREEN_MODEL"] == "claude-opus-4-8"
+    for setting in ("OLLAMA_MODEL", "SCREEN_BACKEND", "SCREEN_MODEL"):
+        assert setting not in _os.environ
     # Retired fit-scorer keys are no longer argparse defaults, so they stay out too.
     for retired in ("SCORE_BACKEND", "CODEX_SCORE_MODEL", "ANTHROPIC_SCORE_MODEL",
                     "CODEX_BATCH_SIZE"):
@@ -951,12 +973,13 @@ def _daemon_harness(monkeypatch, schedule_hours=4):
     monkeypatch.setattr(run.db, "connect", lambda path: type("C", (), {"close": lambda self: None})())
     monkeypatch.setattr(run.db, "has_table", lambda conn, name: True)
     monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: False)
-    monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: None)
+    # The pass interval is a stored runtime setting (#252).
+    monkeypatch.setattr(run.db, "get_runtime_settings",
+                        lambda conn: {"pass_interval_hours": schedule_hours})
     monkeypatch.setattr(run, "_profile_for_pass", lambda conn, cfg, now: None)
     real_load_config = cfgmod.load_config
     monkeypatch.setattr(run.config_mod, "load_config",
-                        lambda path: real_load_config(
-                            f"companies: []\nschedule_hours: {schedule_hours}\n"))
+                        lambda path: real_load_config("companies: []\n"))
     return started, passes, order
 
 
@@ -1097,20 +1120,17 @@ def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
         root.handlers = saved
 
 
-@pytest.mark.parametrize("environment_limit,expected", [(None, None), ("7", 7)])
-def test_the_screen_limit_is_the_environment_value_or_no_cap(
-        tmp_path, monkeypatch, environment_limit, expected):
-    # An empty cap is no cap (#252): with neither --screen-limit nor SCREEN_LIMIT the flag
-    # layer passes None, and the pass falls to the stored value or none.
-    monkeypatch.delenv("SCREEN_LIMIT", raising=False)
-    if environment_limit is not None:
-        monkeypatch.setenv("SCREEN_LIMIT", environment_limit)
+@pytest.mark.parametrize("typed,expected", [([], None), (["--screen-limit", "7"], 7)])
+def test_the_screen_limit_is_the_typed_value_or_no_cap(tmp_path, monkeypatch, typed, expected):
+    # An empty cap is no cap (#252): without a typed --screen-limit the flag layer passes
+    # None, and the pass falls to the stored value or none. SCREEN_LIMIT is not read.
+    monkeypatch.setenv("SCREEN_LIMIT", "3")
     env_file = tmp_path / ".env"
-    env_file.write_text("")
+    env_file.write_text("SCREEN_LIMIT=3\n")
     captured = {}
     monkeypatch.setattr(run.config_mod, "load_config", lambda _path: cfgmod.Config())
     monkeypatch.setattr(run, "run_once", lambda cfg, **kw: captured.update(kw))
-    run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
+    run.main(["--once", *typed, "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
     assert captured["screen_limit"] == expected
 
 

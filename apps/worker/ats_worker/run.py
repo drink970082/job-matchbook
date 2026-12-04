@@ -37,18 +37,16 @@ from .screening.errors import provider_failure_category
 # qwen3.5:4b runs fully on an 8GB GPU (~3GB resident) and returns clean JSON in
 # ~2s/posting with thinking disabled. The 9b (6.6GB) spills to
 # CPU on an 8GB card (~100s/call), so it's a poor fit here. Override per-deploy
-# with --model or the OLLAMA_MODEL env var.
+# with --model or the stored model.
 DEFAULT_OLLAMA_MODEL = PROVIDERS["ollama"].default_model
 
-# The ONLY .env keys argparse defaults read from os.environ (see run.main below).
-# Secrets (SCREEN_API_KEY, OPENROUTER_API_KEY) are deliberately excluded: every consumer
-# reads them from the in-process `env` dict (run_once(..., env=env) / make_screener),
-# never os.environ, so promoting them would only leak them to subprocesses that inherit
-# the full environment (the codex CLI).
-_ENV_ARGPARSE_KEYS = frozenset({
-    "DB_PATH", "OLLAMA_MODEL", "SCREEN_BACKEND", "SCREEN_MODEL",
-    "SCREEN_WORKERS", "SCREEN_EFFORT", "SCREEN_LIMIT", "JEV_BACKEND",
-})
+# The ONLY .env key an argparse default reads from os.environ (see run.main below). No
+# runtime setting is read from .env (#252: stored in the web, else a typed flag, else the
+# default). Secrets (SCREEN_API_KEY, OPENROUTER_API_KEY) and the base URLs stay in the
+# in-process `env` dict, used only for a provider the typed flags chose
+# (settings.stage_env), never os.environ, so they never leak to a subprocess that
+# inherits the full environment (the codex CLI).
+_ENV_ARGPARSE_KEYS = frozenset({"DB_PATH"})
 
 
 def capture_usage(*args, **kwargs):
@@ -66,7 +64,7 @@ JEV_BACKENDS = ("openrouter-native", "extract")
 
 def screen_model_for(backend: str, *, screen_model=None, ollama_model=None):
     """The model a pass actually uses (and records as provenance). Ollama takes
-    --model/OLLAMA_MODEL only, so a SCREEN_MODEL left over from a hosted backend never
+    --model (or the stored model) only, so a --screen-model meant for a hosted backend never
     reaches it; every other backend takes --screen-model, else its default (None lets
     the claude CLI pick)."""
     if backend == "ollama":
@@ -85,7 +83,7 @@ def make_screener(backend: str, *, env, http=None, model=None, screen_model=None
             f"unknown screen backend: {backend!r} (want one of {', '.join(SCREEN_BACKENDS)})")
     resolved = screen_model_for(backend, screen_model=screen_model, ollama_model=model)
     if provider.model_required and not resolved:
-        raise ValueError(f"SCREEN_BACKEND={backend} needs SCREEN_MODEL (or --screen-model)")
+        raise ValueError(f"screen backend {backend} needs a model (--screen-model)")
     return provider.build(env, http, resolved,
                           screen_effort if provider.effort else None, num_ctx)
 
@@ -168,12 +166,14 @@ def run_once(cfg, *, db_path, env,
             effort=screen_effort, api_base_url=env.get("SCREEN_API_BASE_URL"),
             ollama_host=env.get("OLLAMA_HOST"), triage_backend=jev_backend,
             requirements_call_cap=screen_limit, requirements_workers=screen_workers or None,
-            triage_limit=jev_limit, triage_spend_cap_usd=jev_max_usd,
-            feeds=tuple(cfg.feeds) or None, browser_sources=cfg.enable_browser_sources or None,
-            pass_interval_hours=_configured_interval(cfg))
+            triage_limit=jev_limit, triage_spend_cap_usd=jev_max_usd)
         st = settings_mod.resolve(db.get_runtime_settings(conn), flags,
                                   requirements=not fetch_only, triage=jev_enabled,
                                   ignore_db=ignore_db_settings)
+        ignored = _config_runtime_keys(cfg)
+        if ignored:
+            print(f"[settings] config.yaml {', '.join(ignored)} ignored: runtime settings "
+                  "are stored in the web (the runtime_settings row), else their defaults")
         for name in st.overridden:
             print(f"[settings] {name}: the stored value overrides the flag "
                   "(--ignore-db-settings runs on the flags)")
@@ -534,19 +534,18 @@ def _pass_config(cfg, scope, *, screen: dict | None, triage: dict | None,
     from an explicit allowlist of non-secret values: no env value, key or base URL ever
     lands here. `scope` is the candidate profile the pass runs under (max_age_days is its
     value, not config.yaml's seed), or None before the profile is read; `settings` the
-    resolved runtime settings, or None before they are (config.yaml's values stand in)."""
-    feeds = settings.feeds if settings is not None else cfg.feeds
-    out = {"screen": screen, "triage": triage,
-           "feeds": [f.name for f in feeds if f.enabled],
-           "browser_sources": bool(settings.browser_sources if settings is not None
-                                   else cfg.enable_browser_sources),
-           "max_age_days": scope.max_age_days if scope is not None else None,
-           # The pass interval: the web judges an overlong `running` row against it.
-           "schedule_hours": (settings.pass_interval_hours if settings is not None
-                              else cfg.schedule_hours)}
-    if settings is not None:
-        out.update(settings.record())
-    return out
+    resolved runtime settings, or None before they are (then feeds, browser sources and
+    the interval are recorded unknown: None)."""
+    if settings is None:
+        return {"screen": screen, "triage": triage, "feeds": None, "browser_sources": None,
+                "max_age_days": None, "schedule_hours": None}
+    return {"screen": screen, "triage": triage,
+            "feeds": [f.name for f in settings.feeds if f.enabled],
+            "browser_sources": settings.browser_sources,
+            "max_age_days": scope.max_age_days if scope is not None else None,
+            # The pass interval: the web judges an overlong `running` row against it.
+            "schedule_hours": settings.pass_interval_hours,
+            **settings.record()}
 
 
 def _read_secrets(conn) -> dict:
@@ -798,8 +797,8 @@ def _run_scheduler(job, schedule_hours: int) -> None:  # pragma: no cover
 
 
 def main(argv=None) -> None:
-    # Load .env BEFORE the parser is built: the argparse defaults for --db/--model/
-    # --screen-backend/--screen-model read os.environ, so a .env value
+    # Load .env BEFORE the parser is built: the argparse default for --db reads
+    # os.environ, so a .env value
     # has to be in os.environ by the time add_argument runs. setdefault = a real process
     # env var (e.g. a shell-exported DB_PATH) still wins and an explicit CLI flag
     # still overrides; --env is peeked first so a custom path is honored.
@@ -834,30 +833,26 @@ def main(argv=None) -> None:
                         help="ignore the runtime settings stored in the web and run on "
                              "the command-line values (a measured run)")
     parser.add_argument("--model",
-                        default=os.environ.get("OLLAMA_MODEL"),
                         help=f"Ollama model tag used for the screen (default "
                              f"{DEFAULT_OLLAMA_MODEL})")
-    parser.add_argument("--screen-backend", choices=SCREEN_BACKENDS,
-                        default=os.environ.get("SCREEN_BACKEND"),
+    parser.add_argument("--screen-backend",
                         help="the default provider's backend, for both stages. No "
                              "default: with none stored and none given, the pass fails "
                              "settings_invalid. 'none' runs the deterministic gates "
                              "only and is LOW RECALL on sponsorship")
     parser.add_argument("--screen-model",
-                        default=os.environ.get("SCREEN_MODEL"),
                         help="model for the screen backend (Codex defaults to "
                              "gpt-5.6-luna)")
     parser.add_argument("--screen-effort", choices=SCREEN_EFFORT_VALUES,
-                        default=os.environ.get("SCREEN_EFFORT"),
                         help="Codex screen reasoning effort (default medium)")
     parser.add_argument("--screen-limit", type=int,
-                        help="maximum provider calls per screen pass (or SCREEN_LIMIT; "
-                             "unset = no cap; must be positive)")
+                        help="maximum provider calls per screen pass (unset = no cap; "
+                             "must be positive)")
     parser.add_argument("--jev", action="store_true",
                         help="after the screen, run triage, the keep/skip stage, with the JEV "
-                             "provider (reads the candidate profile; the default "
+                             "provider (reads the candidate profile; the "
                              "openrouter-native backend is paid and needs OPENROUTER_API_KEY)")
-    parser.add_argument("--jev-backend", default=os.environ.get("JEV_BACKEND"),
+    parser.add_argument("--jev-backend",
                         help="openrouter-native (measured) or extract (the default "
                              "provider answers the same packs; UNVALIDATED, no USD cap). "
                              "Unset: extract")
@@ -867,21 +862,19 @@ def main(argv=None) -> None:
     parser.add_argument("--jev-max-usd",
                         help="stop the JEV filter once a pass has spent this much (USD; "
                              "unset = no cap; refused with --jev-backend extract)")
-    parser.add_argument("--screen-workers", type=int,
-                        default=int(os.environ.get("SCREEN_WORKERS", "0")),
+    parser.add_argument("--screen-workers", type=int, default=0,
                         help="concurrent screen calls (0 = 1)")
     args = parser.parse_args(argv)
-    # argparse checks `choices` only on a typed flag, not on the SCREEN_BACKEND default,
-    # so an env value is validated here, before any fetch runs.
+    # Checked here rather than by argparse `choices`, so a retired value names its
+    # replacement.
     if args.screen_backend is not None and args.screen_backend not in PROVIDERS:
-        hint = (f"; use SCREEN_BACKEND={RETIRED[args.screen_backend]}"
+        hint = (f"; use --screen-backend {RETIRED[args.screen_backend]}"
                 if args.screen_backend in RETIRED else "")
         parser.error(f"unknown screen backend {args.screen_backend!r} "
                      f"(want one of {', '.join(SCREEN_BACKENDS)}){hint}")
     if (args.screen_backend is not None and PROVIDERS[args.screen_backend].model_required
             and not args.screen_model):
-        parser.error(f"SCREEN_BACKEND={args.screen_backend} needs SCREEN_MODEL "
-                     "(or --screen-model)")
+        parser.error(f"--screen-backend {args.screen_backend} needs --screen-model")
 
     # `--run-now` is the daemon's eager first pass; `--once` runs a pass and exits. Asking
     # for both is asking for two different programs, and the likely intent (just run one
@@ -890,24 +883,19 @@ def main(argv=None) -> None:
         parser.error("--run-now is for daemon mode: it runs one pass and then STAYS on "
                      "the schedule. For a single pass that exits, use --once alone.")
 
-    if args.screen_limit is None and os.environ.get("SCREEN_LIMIT"):
-        try:
-            args.screen_limit = int(os.environ["SCREEN_LIMIT"])
-        except ValueError:
-            parser.error("SCREEN_LIMIT must be an integer")
     if not args.fetch_only and args.screen_limit is not None and args.screen_limit <= 0:
         parser.error("--screen-limit must be a positive provider-call cap")
     if args.screen_workers < 0:
         parser.error("--screen-workers must be >= 0 (0 selects the default)")
     if args.screen_effort and args.screen_effort not in SCREEN_EFFORT_VALUES:
-        parser.error("SCREEN_EFFORT must be one of " + ", ".join(SCREEN_EFFORT_VALUES))
+        parser.error("--screen-effort must be one of " + ", ".join(SCREEN_EFFORT_VALUES))
 
     cfg = config_mod.load_config(args.config)
     if args.jev:
         if args.fetch_only:
             parser.error("--jev runs after the screen; it cannot combine with --fetch-only")
         if args.jev_backend is not None and args.jev_backend not in JEV_BACKENDS:
-            parser.error(f"--jev-backend/JEV_BACKEND must be one of {', '.join(JEV_BACKENDS)}")
+            parser.error(f"--jev-backend must be one of {', '.join(JEV_BACKENDS)}")
         if args.jev_backend == "extract" and args.screen_backend == "none":
             parser.error("--jev-backend extract needs a screen backend other than none")
         if args.jev_backend == "extract" and args.jev_max_usd is not None:
@@ -1021,25 +1009,28 @@ def main(argv=None) -> None:
     _run_scheduler(once, interval)
 
 
-def _configured_interval(cfg) -> int | None:
-    """config.yaml's `schedule_hours` as a flag: None when it is the built-in default, so
-    a stored interval is not reported as overriding a value nobody set."""
-    return None if cfg.schedule_hours == config_mod.DEFAULT_SCHEDULE_HOURS else cfg.schedule_hours
+def _config_runtime_keys(cfg) -> list[str]:
+    """The config.yaml runtime keys this file sets that no longer apply (#252): feeds,
+    browser sources and the pass interval are stored in the web, else default."""
+    return [name for name, set_ in (
+        ("feeds", any(f.enabled for f in cfg.feeds)),
+        ("enable_browser_sources", cfg.enable_browser_sources),
+        ("schedule_hours", cfg.schedule_hours != config_mod.DEFAULT_SCHEDULE_HOURS)) if set_]
 
 
 def _daemon_interval(conn, cfg, *, ignore_db: bool) -> int:
-    """The pass interval the daemon schedules on, resolved once at start like every other
-    runtime setting (the stored value beats config.yaml's). A stored interval the pass
-    would refuse leaves config.yaml's; each pass then fails `settings_invalid` naming it."""
+    """The pass interval the daemon schedules on, resolved once at start: the stored
+    value, else the default. A stored interval the pass would refuse leaves the default;
+    each pass then fails `settings_invalid` naming it."""
     try:
         return settings_mod.resolve(
             db.get_runtime_settings(conn),
-            settings_mod.Flags(pass_interval_hours=_configured_interval(cfg)),
+            settings_mod.Flags(),
             requirements=False, triage=False, ignore_db=ignore_db).pass_interval_hours
     except settings_mod.SettingsInvalid as exc:
-        print(f"[schedule] {exc}; scheduling on config.yaml's {cfg.schedule_hours}h",
-              flush=True)
-        return cfg.schedule_hours
+        print(f"[schedule] {exc}; scheduling every "
+              f"{config_mod.DEFAULT_SCHEDULE_HOURS}h", flush=True)
+        return config_mod.DEFAULT_SCHEDULE_HOURS
 
 
 if __name__ == "__main__":

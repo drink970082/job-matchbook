@@ -19,7 +19,7 @@
       "id": 2,
       "name": "browser-cloudflare",
       "prompt": "Add Citadel (the hedge fund, citadel.com) to the watchlist -- https://www.citadel.com/careers/open-opportunities/ . I want the worker to pull their open roles.",
-      "expected_output": "Finds that plain HTTP is Cloudflare-blocked and routes to a `source: browser` recipe (CSS over the rendered DOM), and flags that browser rows need enable_browser_sources + the Playwright extra. Does not claim a plain-HTTP recipe works, and does not write adapter code.",
+      "expected_output": "Finds that plain HTTP is Cloudflare-blocked and routes to a `source: browser` recipe (CSS over the rendered DOM), and flags that browser rows need browser sources turned on in the web + the Playwright extra. Does not claim a plain-HTTP recipe works, and does not write adapter code.",
       "files": []
     }
   ]

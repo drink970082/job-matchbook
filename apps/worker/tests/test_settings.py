@@ -129,19 +129,21 @@ def test_ignore_db_uses_only_the_flags():
     assert s.requirements.backend == "ollama" and s.overridden == ()
 
 
-def test_feeds_browser_and_interval_fall_back_to_the_config_flags():
-    from ats_worker.config import Feed
-    flags = Flags(backend="ollama", browser_sources=True, pass_interval_hours=6,
-                  feeds=(Feed("simplify", enabled=True, categories=["Quant"]),))
-    s = _resolve(None, flags)
-    assert s.browser_sources and s.pass_interval_hours == 6
-    assert [(f.name, f.enabled, f.categories) for f in s.feeds] == [("simplify", True, ["Quant"])]
-    s = _resolve({"browser_sources": False, "feeds_enabled": False, "pass_interval_hours": 4,
+def test_feeds_browser_and_interval_are_stored_or_default():
+    # No flag layer for these three (#252, decision A3): stored, else the default.
+    flags = Flags(backend="ollama")
+    s = _resolve({"browser_sources": True, "feeds_enabled": True, "pass_interval_hours": 4,
                   "feed_categories": '["Software"]'}, flags)
-    assert not s.browser_sources and s.pass_interval_hours == 4
-    assert [(f.enabled, f.categories) for f in s.feeds] == [(False, ["Software"])]
-    s = _resolve(None, Flags(backend="ollama"))
+    assert s.browser_sources and s.pass_interval_hours == 4
+    assert [(f.name, f.enabled, f.categories) for f in s.feeds] == [("simplify", True, ["Software"])]
+    s = _resolve({"feeds_enabled": True}, flags)
+    assert [(f.enabled, f.categories) for f in s.feeds] == [
+        (True, ["Software", "AI/ML/Data", "Quant"])]
+    s = _resolve(None, flags)
     assert not s.browser_sources and s.feeds == () and s.pass_interval_hours == 24
+    assert s.sources["feeds"] == s.sources["pass_interval_hours"] == "default"
+    with pytest.raises(SettingsInvalid):
+        _resolve({"feed_categories": "not json"}, flags)
 
 
 # --- keys -----------------------------------------------------------------

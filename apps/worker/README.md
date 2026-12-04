@@ -69,8 +69,9 @@ stub-gate entry (that only costs a skipped optimization).
    reads (edit it in the web Settings page or with MCP `set_candidate_profile`); the
    screen records a verdict per posting in `job_screenings` and never deletes one. See
    the committed sample.
-2. `.env` — copy `.env.example` → `.env` and set `OLLAMA_HOST` (or pick another
-   `SCREEN_BACKEND`; only the metered API backends need a key).
+2. `.env` — copy `.env.example` → `.env` and set `OLLAMA_HOST` (only the metered API
+   backends need a key there). The provider itself is typed on the command line
+   (`--screen-backend`) or stored in the web; there is no default.
 
 ## Run
 
@@ -107,7 +108,7 @@ python -m ats_worker.run --once --screen-backend codex \
   --screen-model gpt-5.6-luna --screen-effort medium --screen-limit 40 --screen-workers 1
 ```
 
-There is no default cap: leave out `--screen-limit` (and `SCREEN_LIMIT`) to screen all
+There is no default cap: leave out `--screen-limit` to screen all
 eligible work, keeping success caching, the provider breaker and the per-DB pass lock.
 Zero is an invalid limit. A value stored in the web beats every flag here
 (`--ignore-db-settings` runs on the flags alone).
