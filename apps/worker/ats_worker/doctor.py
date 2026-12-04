@@ -4,8 +4,7 @@ Prints one ASCII status line per check and exits non-zero ONLY when a universal
 prerequisite is missing (worker python deps + a set-up database). Every other row
 — screen backend, settings, ollama, codex CLI, claude CLI, screen api, node, docker,
 daemon dep, worker daemon — prints ok/no but never fails the exit code:
-which provider is "right" depends on the path the user picks, and `onboard-me`
-Step 0 reads these lines to pick it.
+which provider is "right" depends on the path the user picks.
 
 Imports only the standard library at load time so it runs even on a checkout whose
 deps are missing — the exact state it exists to diagnose (importing `run`/`fetch`
@@ -124,7 +123,7 @@ def _daemon_row(run_cmd) -> Check:
 
 
 def _backend_row(env) -> Check:
-    """Lists the backend registry so the operator (or onboard-me Step 0) sees every choice
+    """Lists the backend registry so the operator sees every choice
     and which one is metered, and flags a `.env` setting the worker no longer reads."""
     choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items())
     stale = [k for k in RETIRED_ENV_SETTINGS if env.get(k)]
@@ -237,8 +236,8 @@ def main(argv=None) -> int:
         print(f"FAIL: {len(core_fail)} core prerequisite(s) missing "
               f"({', '.join(c.label for c in core_fail)}). Provider rows are informational.")
         return 1
-    print("core prerequisites present. Provider rows above are informational — "
-          "onboard-me Step 0 reads them to pick your screen path.")
+    print("core prerequisites present. Provider rows above are informational: "
+          "read them to pick your screen path.")
     return 0
 
 

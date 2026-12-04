@@ -81,14 +81,13 @@ of *what happened*. So, everywhere else:
 
 Reusable procedures live in `.claude/skills/` as `SKILL.md` files — the cross-agent
 format. `.agents/skills` is a symlink to that directory for agents that look there.
-**Verified on `codex-cli` 0.144.5 (2026-07-26):** Codex discovers all three skills
+**Verified on `codex-cli` 0.144.5 (2026-07-26):** Codex discovers the skills
 *through* the symlink, and finds **none** of them without it — it does not read
 `.claude/skills/` on its own, so the link is load-bearing rather than decorative.
 Other agents are untested; if yours does not follow it, read `.claude/skills/` directly.
 
-Current skills: `session-boot` (load repo state before substantive work), `onboard-me`
-(configure the tool for a user's job hunt), `onboard-board` (add a company to the fetch
-watchlist).
+Current skills: `session-boot` (load repo state before substantive work) and
+`onboard-board` (add a company to the fetch watchlist).
 
 ## What this is
 

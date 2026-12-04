@@ -5,16 +5,14 @@ is **gitignored** (personal data) — never committed or pushed. Each user suppl
 own.
 
 The worker reads nothing here: the screen and triage read the candidate profile in the
-DB. The screen never sees
-a résumé. The other files here are private material for your AI client and the
-`onboard-me` skill:
+DB. The screen never sees a résumé. The files here are private material for your AI
+client:
 
 | File | Purpose |
 |------|---------|
 | `resume.txt` | Your résumé as plain text. |
 | `resume_<label>.txt` | Optional role-targeted versions instead of one `resume.txt` (e.g. `resume_swe.txt`). |
 | `personal_profile.txt` | NOT a résumé. Optional about-me context (goals, constraints, preferences). |
-| `jev/` | Your JEV keep/skip packs, when you use `--jev`. |
 
 Files only need to be clean readable UTF-8 text (export from your `.tex`/`.docx`
 sources however you like).
