@@ -1,6 +1,6 @@
 # MCP read path: tunnel over HTTP, then option A or B (#209)
 
-**Status:** approved 2026-11-20 (option A; scope per section 6; decision 4 open). Gates #257.
+**Status:** approved 2026-11-20 (option A; scope per section 6). Gates #257.
 
 Research for epic #256. No code changes. Recommendation: **option A** (MCP server inside
 the web app). The tunnel can front a streamable-HTTP server, so A is not blocked.
