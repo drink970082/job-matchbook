@@ -65,6 +65,10 @@ application, or one stored before triage ran on every pass and never evaluated (
 - **application**: a record that the user applied, with its status history. A posting with
   an application leaves the four lists.
 - **link**: the tie between an application and its posting.
+- **match**: why an unlinked application may be an unlinked posting: `url` (the same job
+  URL), `title` (same company and title) or `company` (same company, another title). A
+  suggestion, except that a new application whose URL is exactly one stored posting's is
+  linked to it.
 - **remaining set**: the kept postings. What the AI client reads.
 
 ## Operation
@@ -99,4 +103,3 @@ more.
 | In code today | Glossary word | Removed by |
 |---|---|---|
 | the stored `screen` key of `result_json`, `counts_json` and `config_json`; the stored values `screen-v1`, `screen_error` and its message | requirements stage | [#360](https://github.com/drink970082/job-matchbook/issues/360) |
-| `MatchTier`, and the `tier` field (1 to 3) of MCP `list_link_suggestions` and `/api/v1/link-suggestions` | none yet: how strongly an application matches a posting, not how well a posting fits; the operator names it | A20 |

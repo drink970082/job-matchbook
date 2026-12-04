@@ -22,6 +22,7 @@ interface ApplicationsTabProps {
     onDelete: (id: number) => void
     onHistory: (id: number) => void
     onLink: (id: number) => void
+    onUnlink: (id: number) => void
 }
 
 export function ApplicationsTab({
@@ -39,6 +40,7 @@ export function ApplicationsTab({
     onDelete,
     onHistory,
     onLink,
+    onUnlink,
 }: ApplicationsTabProps) {
     return (
         <>
@@ -70,6 +72,7 @@ export function ApplicationsTab({
                         onDelete={onDelete}
                         onHistory={onHistory}
                         onLink={onLink}
+                        onUnlink={onUnlink}
                     />
                 </div>
             </div>

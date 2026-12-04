@@ -254,7 +254,7 @@ async function findPostingInView(client: JobScopeClient, id: number, scope: JobV
     return client.job_postings.findUnique({ where: { id } })
 }
 
-// When an unlinked application already matches the posting (tier 1 or 2, #241), nothing is
+// When an unlinked application already matches the posting (a url or title match, #241), nothing is
 // written: the answer carries that application as `match`, to link it or to mark again
 // with `createNew`.
 export async function markJobApplied(id: number, category: string | undefined, scope: JobViewScope, actor: Actor = 'web',

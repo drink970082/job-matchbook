@@ -71,7 +71,7 @@ test('get_job withholds the description, redacts URL secrets and folds source co
     // An unlinked application that matches the posting is shown with its URL redacted too.
     await prisma.applications.create({ data: makeApplication({ application_url: 'https://apply.test/a?token=apptok&ref=1' }) })
     const matched = (await call('get_job', { job_id: job.id })).data
-    expect(matched.applied_match.tier).toBe(2)
+    expect(matched.applied_match.match).toBe('title')
     expect(matched.applied_match.application_url).toContain('ref=1')
     expect(JSON.stringify(matched)).not.toContain('apptok')
 })
@@ -299,7 +299,7 @@ test('sources, profile, setup status and link suggestions read through the web a
     await prisma.job_postings.create({ data: makeJobPosting({ job_url: 'https://jobs.test/1?sig=jobsig' }) })
     const links = (await call('suggest_application_links')).data
     expect(links.applications).toHaveLength(1)
-    expect(links.applications[0].suggestions[0].tier).toBeLessThan(3)
+    expect(links.applications[0].suggestions[0].match).not.toBe('company')
     expect(links.applications[0].suggestions[0]).not.toHaveProperty('source_state')
     expect(JSON.stringify(links)).not.toMatch(/apptok|jobsig/)
 })

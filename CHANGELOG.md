@@ -269,6 +269,16 @@ config.yaml no longer set any runtime setting.
 
 ### Added
 
+- **An application links itself to a posting on an exact job URL (#321, A20, F16,
+  DEC-3)**: an application created without a posting (the web form, CSV import, MCP
+  `record_application`, `POST /api/v1/applications`) is linked to the one stored posting
+  whose job URL is the same (the suggestions' URL normalization), when exactly one has it
+  and no application has it yet; two postings with that URL, or one already linked, link
+  nothing and stay suggestions. Only creation links. `addApplication` (so
+  `record_application`) returns `linked_job_id`; CSV import reports `linked`, from one
+  posting lookup per import. A linked application has Unlink in the web Applications
+  table (audited `unlink`); MCP has no unlink.
+
 - **The web lists every state, shows the reason on a cut and rescues it (#319, A18, F14,
   F15, DEC-1)**: Discovered Jobs has a state filter (kept, the default and the remaining
   set; in progress; cut; closed), still newest posted first. A kept or cut row reads its
@@ -628,6 +638,12 @@ config.yaml no longer set any runtime setting.
   session-boot; DEVELOPMENT keeps a model-neutral "Handoff and review".
 
 ### Changed
+
+- **MCP and `/api/v1` contract: link suggestions name the match, not a tier (#321)**:
+  `suggest_application_links` and `GET /api/v1/link-suggestions` return
+  `match: "url" | "title" | "company"` (same URL; same company and title; same company,
+  another title) in place of `tier: 1 | 2 | 3`; so do `applied_match` on `list_jobs` and
+  `get_job` (`url` or `title`), and the `match` that `mark_job_applied` refuses with.
 
 - **The intake funnel in the glossary's words (#320, A19, F10)**: MCP
   `get_ats_overview.intake_funnel` (and the Activity page and setup checklist) name the

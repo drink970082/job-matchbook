@@ -818,7 +818,7 @@ through Prisma and writes only through Server Actions.
   fetched in the last 24 hours) and, while setup is incomplete, the `Onboarding`
   checklist. Each page loads only its own data.
   - **Applications** (`ApplicationsView`): the tracker. Add, edit, status changes with
-    history, delete, CSV import and export, link to postings, the KPI grid and the charts
+    history, delete, CSV import and export, link to postings and unlink, the KPI grid and the charts
     (heatmap and Sankey hand-rolled in SVG, the donut in Recharts).
   - **Jobs** (`JobsView`): the stored postings in one state at a time, the kept list by
     default, newest posted first ("The kept list", §9). Its writes are Mark Applied (with
@@ -1474,28 +1474,44 @@ to other adapters.
   `state` (null when in none), `verdict` (stored), `application_id`, `profile_version` and
   `triage {reasons, override}`.
 - **`markJobApplied(id, category?)`** runs in a `$transaction`: when an unlinked application
-  matches the posting at tier 1 or 2 (below) it writes nothing and returns it as `match`,
+  matches the posting by `url` or `title` (below) it writes nothing and returns it as `match`,
   unless `createNew`; else it creates the
   application (`status='Applied'`, dated `date`, default today, `category` chosen by the user at apply time from the
   configured vocabulary — free-form, default `Others` when blank — url from `job_url`) and atomically
   sets the posting's `application_id`, which takes it out of every state. Application and
   back-link are created together or not at all.
 - **Linking applications to postings** (`lib/application-match.ts`, `lib/link-actions.ts`,
-  #241). Nothing links by itself: a match is a suggestion, a link is one call naming both
-  ids. Tiers: **1** same posting URL (host and path, plus a fragment and the query
-  values that hold a digit and are not tracking parameters: many boards keep the posting id
-  there, where dropping it makes hundreds of postings one URL); **2** same company and same title,
+  #241). A suggestion carries `match`, best first: **`url`** same posting URL
+  (`urlIdentity`: host and path, plus a fragment and the query values that hold a digit
+  and are not tracking parameters: many boards keep the posting id there, where dropping
+  it makes hundreds of postings one URL); **`title`** same company and same title,
   normalized (company: case, punctuation and legal suffixes dropped, one name may contain
   the other on word boundaries; title: case, dashes and punctuation, with parentheticals,
-  `+` and `#` kept); **3** same company, another title: a picker only. Title similarity
-  orders tier 3 and is never a match; there is no date gate. Only unlinked applications and
-  unlinked postings are matched; tiers 1 and 2 are never cut, tier 3 is (5 per
-  application in the whole list, 50 for one) with the rest counted in `more`.
+  `+` and `#` kept); **`company`** same company, another title: a picker only. Title
+  similarity orders `company` matches and is never a match; there is no date gate. Only
+  unlinked applications and unlinked postings are matched; `url` and `title` are never
+  cut, `company` is (5 per application in the whole list, 50 for one) with the rest
+  counted in `more`.
   `linkApplication` (and `job_id` on `addApplication`, in the same transaction) sets
   `application_id` and refuses a missing posting and either side already linked
   elsewhere (`application_id` is unique, so the database refuses it too); the same pair
   again changes nothing.
-  There is no unlink action.
+  **A new application links itself on an exact URL** (`postingsByUrl`, #321). When an
+  application is created without a `job_id` (`addApplication`: the web form, `/api/v1`
+  and MCP `record_application`; CSV import), and exactly one stored posting has the same
+  `urlIdentity` and no application, the two are linked in the creating transaction
+  (audited `link`). Two postings with that URL (a feed and a board: dedup is
+  `(source, external_id)`), or one already linked to another application, link nothing;
+  they stay suggestions. The posting is resolved before the duplicate check, so an
+  application linked by URL is checked as one given that `job_id`. `addApplication`
+  returns `linked_job_id` (the posting, or null).
+  CSV import reads every posting URL once per import, links each added row it can (a
+  posting links once, so of two rows with its URL only the first links) and reports
+  `linked`; a posting linked elsewhere after that read leaves its row added unlinked, and
+  the import goes on. Only creation links: an edit never does.
+  `unlinkApplication` (the web Applications table's Unlink) clears the posting's
+  `application_id`, audited `unlink`; the posting returns to its state, and nothing links
+  the pair again by itself. MCP and `/api/v1` have no unlink.
 
 **Application invariants:**
 
@@ -1539,7 +1555,7 @@ to other adapters.
   (`web` | `mcp`) and write one `audit_log` row (`entity='applications'`, `entity_id` =
   application id) in the same transaction: action `add` (payload: the row), `update` /
   `status` / `remove_history` (`{before, after}`, plus `history` or `removed` for the
-  history row), `remove` (the row with its `status_history` and `job_posting_ids`), `link` (the row and the posting as it was). CSV
+  history row), `remove` (the row with its `status_history` and `job_posting_ids`), `link` and `unlink` (the row and the posting as it was). CSV
   import audits one `add` (actor `web`) per imported row. A rejected write writes none.
 - **KPIs** (`getKPIs`): `total` = every application; `active` = not Offer / Accepted /
   Rejected / Withdrew and the latest status-history date (else `date_applied`) within
@@ -1548,7 +1564,8 @@ to other adapters.
 - **CSV import** requires columns `company_name, job_title, date_applied`; a pre-#205
   status name is mapped through `LEGACY_STATUS_MAP`; other unknown
   `status`/`category` values fall back to `Applied`/`Others`; duplicates of stored or
-  earlier rows are skipped (reported in `{added, skipped, errors}`).
+  earlier rows are skipped (reported in `{added, linked, skipped, errors}`; `linked` counts
+  the rows linked by URL, above).
   The per-row loop runs in **chunked** `$transaction`s (100 rows each), so a large
   import doesn't hold SQLite's single write lock long enough to starve a concurrent
   worker pass; a mid-import DB error rolls back only the current chunk, and re-import is
@@ -1795,7 +1812,13 @@ changes it.
 | A browser board add warns unless the latest pass had browser sources on | `apps/web/src/__tests__/api-v1.int.test.ts::adding a browser board warns unless the latest pass recorded browser sources on (#233)` |
 | Mark Applied creates the application and the back-link together | `apps/web/src/__tests__/actions.int.test.ts::markJobApplied creates the application and links the posting` |
 | Mark Applied offers a matching unlinked application and writes nothing | `apps/web/src/__tests__/link.int.test.ts::mark applied offers the matching application instead of failing, and writes nothing` |
-| Link suggestions are tiers 1 to 3 and write nothing | `apps/web/src/__tests__/link.int.test.ts::suggestions for one application: tiers 1-3, best first, writing nothing` |
+| Link suggestions are `url`, `title`, `company` and write nothing | `apps/web/src/__tests__/link.int.test.ts::suggestions for one application: url, title, company, best first, writing nothing` |
+| A new application links itself on an exact URL; an unlink survives an edit | `apps/web/src/__tests__/link.int.test.ts::the web form links a new application to the one posting with its URL; unlink holds through an edit` |
+| No URL link when two postings share the URL or the posting is linked | `apps/web/src/__tests__/link.int.test.ts::no link when two postings share the URL, when the one posting is linked, or with no URL match` |
+| MCP `record_application` links on an exact URL | `apps/web/src/__tests__/mcp-write.int.test.ts::record_application links to the one stored posting with its URL (#321)` |
+| CSV import links by URL with one posting lookup and reports `linked` | `apps/web/src/__tests__/link.int.test.ts::a CSV import links each row with exactly one URL match, with one posting lookup, and counts them` |
+| A stale CSV URL lookup never fails a row | `apps/web/src/__tests__/link.int.test.ts::a CSV row whose posting was linked after the lookup is added unlinked; the import goes on` |
+| A URL-linked application is duplicate-checked as a linked one | `apps/web/src/__tests__/link.int.test.ts::a URL-linked application is checked for duplicates as one given its job_id` |
 | Status is the latest history row; a backdated change is not current | `apps/web/src/__tests__/actions.int.test.ts::a backdated status change does not become current; deleting either row recomputes` |
 | Creation writes the initial `Applied` row | `apps/web/src/__tests__/actions.int.test.ts::addApplication writes the initial Applied row dated date_applied` |
 | A status outside `STATUSES` is rejected | `apps/web/src/__tests__/actions.int.test.ts::updateApplicationStatus rejects an invalid status` |

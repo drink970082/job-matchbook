@@ -7,7 +7,7 @@ import { getLinkSuggestions, linkApplication, type LinkSuggestions } from '@/lib
 import { safeHref } from '@/lib/utils'
 import { toast } from 'sonner'
 
-const TIER_LABEL = { 1: 'Same posting', 2: 'Same company and title', 3: 'Same company' } as const
+const MATCH_LABEL = { url: 'Same posting', title: 'Same company and title', company: 'Same company' } as const
 
 const hasCandidates = (i: LinkSuggestions) => i.suggestions.length > 0 || i.more > 0
 
@@ -88,7 +88,7 @@ export function LinkPostingsDialog({ open, applicationId, onClose, onLinked }: L
                                                 <a href={safeHref(s.job_url)} target="_blank" rel="noopener noreferrer" className="hover:underline">{s.job_title}</a>
                                             )}
                                             <div className="text-xs text-muted-foreground">
-                                                {[TIER_LABEL[s.tier], s.company_name, s.location, s.posted_at && `posted ${s.posted_at}`,
+                                                {[MATCH_LABEL[s.match], s.company_name, s.location, s.posted_at && `posted ${s.posted_at}`,
                                                     s.source_state === 'closed' && 'closed'].filter(Boolean).join(', ')}
                                             </div>
                                         </div>

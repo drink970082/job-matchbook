@@ -29,8 +29,8 @@ the web's checklist, except that browser-source boards need `WORKER_TARGET` in `
 recipe boards the `onboard-board` skill (#239, phase 4). Step 4 holds for the same user:
 MCP `list_jobs` pages the remaining set, and every cut with its reason. Step 3 holds:
 the web lists the stored postings by state, each cut with its reason, and rescues a cut.
-Step 5 holds in the web for an application linked to its posting; an application recorded
-without a link moves nothing. Phase 3 closes it.
+Step 5 holds: an application leaves the remaining set once linked to its posting, and one
+recorded with the posting's exact job URL links itself.
 
 ## Feature readiness
 
@@ -44,7 +44,7 @@ without a link moves nothing. Phase 3 closes it.
 | Requirements stage | Shipped | Part of the product, not optional |
 | Triage stage (keep/skip) | Shipped: runs on every confirmed pass on every stored posting, whatever its age; a posting it has not judged is in progress, and one it fails for good on is kept with the reason. The `not_evaluated` rows stored before then stay outside the lists | Part of the product, not optional |
 | Posting states in web and MCP | Four, stored as words and derived in one place (`apps/web/src/lib/posting-state.mjs`); MCP `list_jobs` and the web's state filter list any one with its reason | Four: in progress, kept, cut (with reason), closed; the same word stored, in MCP and on the label |
-| Applications: posting links, status history, audited writes, CSV | Shipped; an application recorded without a posting links to nothing by itself | Core, kept minimal; an application links itself to a posting on an exact job-URL match |
+| Applications: posting links, status history, audited writes, CSV | Shipped; a new application links itself to a posting on an exact job-URL match | Core, kept minimal |
 | MCP read and write tools | Served by the web app over streamable HTTP on loopback port 3001 (a read-write key adds the write tools); `list_jobs` returns the remaining set by default, each posting with its state and reason | The downstream contract ([#256](https://github.com/drink970082/job-matchbook/issues/256)) |
 | Runtime settings | Shipped: Settings writes them (AI provider, keys, sources, pass interval); the worker reads `runtime_settings` and `runtime_secrets` every pass, DB > flag > default ([note](superpowers/specs/2026-11-24-runtime-settings-design.md)) | DB only, set in the web only ([#251](https://github.com/drink970082/job-matchbook/issues/251)) |
 | Daily Brief | Not runnable: the `daily_brief` prompt left with the worker's MCP server; `list_jobs`, which its instructions page, exists | An example downstream workflow, not a feature (A25, [#326](https://github.com/drink970082/job-matchbook/issues/326)) |
@@ -58,11 +58,10 @@ on the branch `docs/audit-session-b`.
 
 | Phase | Epic | Tickets, in order | Depends on | Size |
 |---|---|---|---|---|
-| 3. One state model | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A20 (exact-URL application links) | - | ~5 d |
 | 4. First run for a new user | [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203), [#236 Sources are easy to extend](https://github.com/drink970082/job-matchbook/issues/236) | #203 decision, then its build; #239; A23 (the first pass runs at launch) | #203 is undecided | #203 unsized; the rest ~1.5 d |
-| 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A25 (the Daily Brief as an example workflow over `list_jobs`, [#94](https://github.com/drink970082/job-matchbook/issues/94) re-scoped); A26 (README, SETUP, SECURITY and the worker README describe v2 as built); tag | Phases 3-4 | ~2 d |
+| 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A25 (the Daily Brief as an example workflow over `list_jobs`, [#94](https://github.com/drink970082/job-matchbook/issues/94) re-scoped); A26 (README, SETUP, SECURITY and the worker README describe v2 as built); tag | Phase 4 | ~2 d |
 
-Known build work is roughly 8.5 working days. #203 is the one
+Known build work is roughly 3.5 working days. #203 is the one
 unsized item.
 
 **Research and discussion (no build until decided):**

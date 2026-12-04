@@ -21,6 +21,7 @@ function renderTable(overrides: Partial<ComponentProps<typeof ApplicationTable>>
     onDelete: jest.fn(),
     onHistory: jest.fn(),
     onLink: jest.fn(),
+    onUnlink: jest.fn(),
     ...overrides,
   }
   render(<ApplicationTable {...props} />)
@@ -34,12 +35,16 @@ describe('ApplicationTable', () => {
     expect(screen.getByText('Meta')).toBeInTheDocument()
   })
 
-  it('offers Link only on an application with no posting', async () => {
-    const { onLink } = renderTable({ data: [{ ...mockApps[0], job_posting: null }, { ...mockApps[1], job_posting: { id: 5 } }] })
+  it('offers Link on an application with no posting, Unlink on a linked one', async () => {
+    const { onLink, onUnlink } = renderTable({ data: [{ ...mockApps[0], job_posting: null }, { ...mockApps[1], job_posting: { id: 5 } }] })
     const buttons = screen.getAllByRole('button', { name: /Link to a posting/ })
     expect(buttons).toHaveLength(1)
     await userEvent.click(buttons[0])
     expect(onLink).toHaveBeenCalledWith(1)
+    const unlink = screen.getAllByRole('button', { name: /Unlink from its posting/ })
+    expect(unlink).toHaveLength(1)
+    await userEvent.click(unlink[0])
+    expect(onUnlink).toHaveBeenCalledWith(2)
   })
 
   it('should handle pagination', async () => {

@@ -6,7 +6,7 @@ import { type Actor, STATUSES } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
 import { refused } from '@/lib/refusal'
 import { duplicateKey } from '@/lib/application-match'
-import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, linkPosting, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, linkPosting, postingsByUrl, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 
 // Header sort on the Applications table (#205): one column, server-side (paginated).
 export type ApplicationSort = { sort: 'company' | 'date' | 'status'; dir: 'asc' | 'desc' }
@@ -76,7 +76,7 @@ export async function addApplication(data: {
     status?: string
     application_url?: string
     notes?: string
-    job_id?: number // the posting it was made for (#241); refused like any other link
+    job_id?: number // the posting it was made for (#241); refused like any other link. Unset: linked by URL (#321)
 }, actor: Actor = 'web') {
     try {
         checkedActor(actor)
@@ -88,8 +88,13 @@ export async function addApplication(data: {
         const category = data.category?.trim() || CATEGORY_FALLBACK
 
         const newApp = await prisma.$transaction(async (tx) => {
+            // No posting named: the one stored posting with this URL, if exactly one has it
+            // and it has no application (#321). Only here, at creation: an edit never links.
+            // Resolved first, so an application linked by URL is checked for duplicates as
+            // one given that job_id.
+            const jobId = data.job_id ?? [...(await postingsByUrl(tx, [data.application_url])).values()][0] ?? null
             // Throw to roll back the transaction; surfaced as a failure below.
-            const existing = await findDuplicate(tx, data, data.job_id !== undefined)
+            const existing = await findDuplicate(tx, data, jobId !== null)
             if (existing) throw duplicateError(existing)
 
             const row = await tx.applications.create({
@@ -107,8 +112,8 @@ export async function addApplication(data: {
             })
             await writeInitialHistory(tx, row)
             await tx.audit_log.create({ data: applicationAudit(actor, 'add', row.id, row) })
-            if (data.job_id !== undefined) await linkPosting(tx, row.id, data.job_id, actor)
-            return row
+            if (jobId !== null) await linkPosting(tx, row.id, jobId, actor)
+            return { ...row, linked_job_id: jobId }
         })
 
         return { success: true, data: newApp }

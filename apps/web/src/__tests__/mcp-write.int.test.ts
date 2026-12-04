@@ -79,6 +79,15 @@ test('instructions and prompts follow the key scope', async () => {
 
 // --- applications --------------------------------------------------------------------------
 
+test('record_application links to the one stored posting with its URL (#321)', async () => {
+    const p = await prisma.job_postings.create({ data: makeJobPosting({ job_url: 'https://jobs.example.com/acme/7' }) })
+    const rec = await write('record_application', { company_name: 'Acme', job_title: 'Engineer',
+        application_url: 'https://jobs.example.com/acme/7?utm_source=mail' })
+    expect(rec.isError).toBe(false)
+    expect(rec.data.application).toMatchObject({ linked_job_id: p.id })
+    expect((await prisma.job_postings.findUnique({ where: { id: p.id } }))!.application_id).toBe(rec.data.application.id)
+})
+
 test('record_application, mark_job_applied and update_application_status write as mcp', async () => {
     const rec = await write('record_application', { company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-11-18' })
     expect(rec.isError).toBe(false)

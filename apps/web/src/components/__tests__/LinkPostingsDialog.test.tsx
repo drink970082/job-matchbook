@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 jest.mock('@/lib/link-actions')
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 
-const suggestion = (job_id: number, tier: 1 | 2 | 3, over = {}) => ({ job_id, tier, company_name: 'Acme', job_title: `Role ${job_id}`,
+const suggestion = (job_id: number, match: 'url' | 'title' | 'company', over = {}) => ({ job_id, match, company_name: 'Acme', job_title: `Role ${job_id}`,
     job_url: `https://x.test/${job_id}`, location: 'NYC', posted_at: '2026-11-01', source_state: 'available', ...over })
 const item = (id: number, suggestions: any[], more = 0) => ({ more, suggestions,
     application: { id, company_name: 'Acme', job_title: `App ${id}`, application_url: null, date_applied: '2026-11-02', status: 'Applied' } })
@@ -19,7 +19,7 @@ beforeEach(() => jest.clearAllMocks())
 
 test('lists each application with its labelled candidates and links only what is clicked', async () => {
     ;(getLinkSuggestions as jest.Mock).mockResolvedValue({ success: true, data: [
-        item(1, [suggestion(10, 1), suggestion(11, 3, { source_state: 'closed' })]), item(2, [suggestion(10, 2), suggestion(12, 3)], 4), item(3, [suggestion(10, 3)], 2), item(4, [suggestion(10, 3)])] })
+        item(1, [suggestion(10, 'url'), suggestion(11, 'company', { source_state: 'closed' })]), item(2, [suggestion(10, 'title'), suggestion(12, 'company')], 4), item(3, [suggestion(10, 'company')], 2), item(4, [suggestion(10, 'company')])] })
     ;(linkApplication as jest.Mock).mockResolvedValue({ success: true })
     show()
     const first = await screen.findByRole('region', { name: 'Acme - App 1' })
@@ -44,7 +44,7 @@ test('lists each application with its labelled candidates and links only what is
 })
 
 test('linking the last one closes the dialog', async () => {
-    ;(getLinkSuggestions as jest.Mock).mockResolvedValue({ success: true, data: [item(1, [suggestion(10, 2)])] })
+    ;(getLinkSuggestions as jest.Mock).mockResolvedValue({ success: true, data: [item(1, [suggestion(10, 'title')])] })
     ;(linkApplication as jest.Mock).mockResolvedValue({ success: true })
     show()
     fireEvent.click(await screen.findByRole('button', { name: /job 10/ }))
@@ -56,13 +56,13 @@ test('late replies leave the dialog alone once it shows another application', as
     let link!: (v: any) => void
     const at = (id: number) => <LinkPostingsDialog open applicationId={id} onClose={onClose} onLinked={onLinked} />
     ;(getLinkSuggestions as jest.Mock).mockReturnValueOnce(new Promise((r) => { load = r }))
-        .mockResolvedValueOnce({ success: true, data: [item(2, [suggestion(20, 2)])] })
-        .mockResolvedValueOnce({ success: true, data: [item(3, [suggestion(30, 2)])] })
+        .mockResolvedValueOnce({ success: true, data: [item(2, [suggestion(20, 'title')])] })
+        .mockResolvedValueOnce({ success: true, data: [item(3, [suggestion(30, 'title')])] })
     ;(linkApplication as jest.Mock).mockReturnValue(new Promise((r) => { link = r }))
     const { rerender } = render(at(1))
     rerender(at(2))
     await screen.findByRole('region', { name: 'Acme - App 2' })
-    await act(async () => { load({ success: true, data: [item(1, [suggestion(10, 2)])] }) })
+    await act(async () => { load({ success: true, data: [item(1, [suggestion(10, 'title')])] }) })
     expect(screen.queryByRole('region', { name: 'Acme - App 1' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /job 20/ }))
     rerender(at(3))
@@ -74,7 +74,7 @@ test('late replies leave the dialog alone once it shows another application', as
 })
 
 test('a refused link keeps the list and shows the reason', async () => {
-    ;(getLinkSuggestions as jest.Mock).mockResolvedValue({ success: true, data: [item(1, [suggestion(10, 2)])] })
+    ;(getLinkSuggestions as jest.Mock).mockResolvedValue({ success: true, data: [item(1, [suggestion(10, 'title')])] })
     ;(linkApplication as jest.Mock).mockResolvedValue({ success: false, error: 'Job 10 is already linked to application 5' })
     show(1)
     expect(getLinkSuggestions).toHaveBeenCalledWith({ applicationId: 1 })
