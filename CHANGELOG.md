@@ -267,10 +267,12 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Changed
 
-- **SPEC section 9 states two invariants #311 cut**: the stub gate changes which detail
-  calls a pass makes, never a stored verdict; MCP record reads redact recipe header values
+- **SPEC section 9 states two invariants #311 cut**: the stub gate decides which detail
+  calls a pass makes, and stores the verdicts an ungated board would only where the stub
+  carries what its detail would (a recipe detail field that overwrites the title,
+  location or date is judged on the list value); MCP record reads redact recipe header values
   and secret URL query values, and nothing else redacts a recipe (`remove_source` returns
-  the row as stored). Seven traceability rows cite their tests.
+  the row as stored). Nine traceability rows cite their tests.
 - **`docs/STAGES.md` replaces `docs/SCORING.md` (#312, A09)**: one document holds the
   contracts of the requirements stage and the triage stage, written from the code after
   #225 (the shared window, evaluate once, the verdict each stage settles, the

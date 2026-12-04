@@ -1114,14 +1114,17 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   `run_feed` apply the deterministic gate (location, intern, contract) whenever a hard
   requirement is set, whether or not `confirmed_at` is set; the confirmation gate holds
   back only the model stages. A cut made this way is rescued like any other.
-- **The stub gate changes which detail calls a pass makes, never a stored verdict.**
+- **The stub gate decides which detail calls a pass makes.**
   For `fetch.STUB_GATE_SOURCES` (§7.1 `fetch/`) `run_fetch` hands the adapter a `keep`
   predicate that judges each list stub before its detail call: a title or age miss is
   `drop` (no detail call, never stored), a deterministic requirements miss is `discard`
   (no detail call, stored un-hydrated), anything else `hydrate`. `run_fetch` re-runs both
-  filters and the requirements gate on what comes back, so a gated board stores the same
-  verdicts an ungated one would. workday and smartrecruiters honor only `drop`. A verdict
-  outside the three hydrates.
+  filters and the requirements gate on what comes back, so where the stub carries the
+  title, location and date its detail would (phenom, icims, a recipe whose
+  `detail.fields` sets only `description`) a gated board stores the verdicts an ungated
+  one would; a recipe detail field that overwrites `job_title`, `location` or
+  `posted_at` is judged on the list value. workday and smartrecruiters honor only
+  `drop`. A verdict outside the three hydrates.
 - **A posting with no date passes `max_age_days`** and is stored with the scrape day as
   its `posted_at` (§7.1 `fetch/`), so its age and its evaluation window count from the
   first pass that saw it.
@@ -1501,10 +1504,11 @@ changes it.
 | A result is saved only while its posting is still `new` and pending | `apps/worker/tests/test_screen_pipeline.py::test_screen_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
 | Concurrent screen calls write on the calling thread | `apps/worker/tests/test_screen_pipeline.py::test_screen_saves_sample_clock_after_each_result_on_the_db_thread` |
 | `now` is injected per run | (no test) |
-| The stub gate drops a title or age miss and discards a requirements miss before its detail call | `apps/worker/tests/test_pipeline.py::test_run_fetch_keep_predicate_classifies_stubs` |
-| A stub-gated board stores the same verdicts as an ungated one | `apps/worker/tests/test_pipeline.py::test_run_fetch_gated_batch_matches_the_ungated_statuses` |
+| The stub gate drops a title or age miss and discards a requirements miss | `apps/worker/tests/test_pipeline.py::test_run_fetch_keep_predicate_classifies_stubs` |
+| A dropped stub costs no detail call | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_skips_the_dropped_detail_call` |
+| Where the stub carries what its detail would, a stub-gated board stores the verdicts an ungated one would | `apps/worker/tests/test_pipeline.py::test_run_fetch_gated_batch_matches_the_ungated_statuses` |
 | workday honors only `drop`: a `discard` hydrates rather than storing a stub | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_hydrates_a_discard_instead_of_storing_it` |
-| A stub-gate verdict outside the three hydrates | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_fails_open_on_an_unknown_verdict` |
+| A stub-gate verdict outside the three hydrates | `apps/worker/tests/test_phenom.py::test_stub_gate_fails_open_on_an_unknown_verdict` |
 | A posting with no date is stored with the scrape day as `posted_at` | `apps/worker/tests/test_db.py::test_upsert_falls_back_to_scrape_date_when_no_posted_at` |
 | With no hard requirement the screen makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_screening` |
 | Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_screen_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
@@ -1544,7 +1548,8 @@ changes it.
 | Adds and removes are audited with the full row | `apps/web/src/__tests__/api-v1.int.test.ts::watchlist add and remove are audited with the full row and actor=mcp` |
 | MCP record reads redact recipe header values and secret URL query values | `apps/worker/tests/test_mcp_repository.py::test_all_ats_entities_are_allowlisted_and_json_is_reported` |
 | Secret query values are redacted in a malformed recipe URL, percent-encoded keys included | `apps/worker/tests/test_mcp_repository.py::test_malformed_url_query_secrets_are_redacted_in_all_recipe_reads` |
-| A recipe that is not valid JSON is withheld | `apps/worker/tests/test_mcp_repository.py::test_malformed_recipe_is_withheld_without_leaking_raw_value` |
+| A recipe that is not a JSON object (malformed) is withheld | `apps/worker/tests/test_mcp_repository.py::test_malformed_recipe_is_withheld_without_leaking_raw_value` |
+| A recipe that is not a JSON object (a JSON scalar) is withheld | `apps/worker/tests/test_mcp_repository.py::test_valid_json_that_is_not_a_recipe_object_is_withheld` |
 | A failing board records its category and the pass goes on | `apps/worker/tests/test_pipeline.py::test_a_failing_board_records_its_error_category_and_the_pass_goes_on` |
 | Board health is one rule in worker and web (shared fixture) | `apps/worker/tests/test_mcp_write.py::test_list_sources_returns_each_boards_last_pass_health` |
 | MCP `add_source` refuses a board its list read cannot verify | `apps/worker/tests/test_mcp_write.py::test_add_source_rejects_a_board_its_fetch_cannot_verify` |
@@ -1716,7 +1721,8 @@ changes it.
     ChatGPT workspace permissions govern who can connect; a shared workspace or plugin
     should therefore be limited to people trusted with the ATS data. Job descriptions,
     application notes, and recipe fields remain untrusted model input. Header values and
-    conventional secret URL query values are redacted, but all other returned ATS data
+    conventional secret URL query values are redacted (MCP record reads only;
+    `remove_source` returns the removed row as stored, BACKLOG), but all other returned ATS data
     is available to a caller with access.
 
 ---

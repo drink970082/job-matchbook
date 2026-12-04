@@ -12,6 +12,10 @@ data before selecting it.
   string argument typed `str | None` when it parses as JSON, so a note such as `{"a":1}`
   through `update_application_notes` (or `record_application`'s `notes`) fails
   validation. `set_candidate_profile` avoids it with plain `str`; the other text tools do not.
+- **MCP `remove_source` returns recipe secrets.** It relays the
+  `DELETE /api/v1/watchlist/{id}` response, the removed row as stored, so a `custom` or
+  `browser` recipe's header values and secret query values reach the AI client that
+  MCP's record reads redact them from (SPEC section 9, Watchlist).
 
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
   date fallbacks need per-source observation. Full-JD quality feeds the screen, JEV and
@@ -74,6 +78,11 @@ data before selecting it.
   empty description, and `upsert_postings` never re-hydrates, so a later
   `candidate.locations` edit cannot reclaim it. `run_fetch` already drops bodyless rows
   to keep them re-fetchable; doing the same (or a re-fetch marker) would fix it.
+- **A recipe's stub gate judges list values its detail would overwrite:** for `custom`
+  and `browser`, `_detail.apply_detail` lets `detail.fields` set `job_title`, `location`
+  or `posted_at`, but the stub gate drops or discards on the list stub's values and a
+  gated posting is never hydrated, so its verdict can differ from what the hydrated
+  posting would get.
 - **Feed coverage tail:** iCIMS and ByteDance feed listings need a `resolve_url` host
   router plus a per-listing `fetch_one`.
 - **`util.to_iso_date`** returns a 10-char slice of an unparseable string (and
@@ -124,10 +133,6 @@ data before selecting it.
   slugs (a live board belonging to another company) and render cost are the hazards
   `onboard-board` does not cover at scale.
 - A README screenshot of the read-only jobs view, from a seeded throwaway DB.
-- **MCP `remove_source` returns recipe secrets.** It relays the `/api/v1/watchlist`
-  response, the removed row as stored, so a `custom` or `browser` recipe's header values
-  and secret query values reach the AI client that MCP's record reads redact them from
-  (SPEC section 9, Watchlist).
 - **No web rescue for a wrong discard.** The web's only override is Not interested (skip);
   a `discarded` posting is rescued to keep only over MCP `override_triage`. Setup is meant
   to be web-only, so the intake review before confirming (#227) cannot act on a wrong
