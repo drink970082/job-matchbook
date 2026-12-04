@@ -717,8 +717,11 @@ through Prisma and writes only through Server Actions.
   `actor='mcp'`. Auth (`lib/api-v1.ts`): `Authorization: Bearer <key>` against
   `ATS_API_KEY_READ_WRITE` (scope `read_write`) or `ATS_API_KEY_READ` (scope `read`),
   compared in constant time; neither set is `503` (disabled, never open), a missing or
-  wrong key `401`, a read key on a write `403`, and an action's `{success: false}` a `400`
-  with the action's own error. No route deletes an application or a history row.
+  wrong key `401`, a read key on a write `403`, and an action's `{success: false}` or a
+  malformed field or id (`ApiInputError`) a `400` with its own text. Anything else thrown
+  (a database failure) is logged by the web and answered `500` with a fixed message, never
+  its text, which can name the database path. No route deletes an application or a
+  history row.
 - **`lib/mcp/` — the MCP server inside the web (#257, being ported).** Streamable HTTP,
   stateless, `POST /mcp` only (any other path `404`, another method `405`), on its own
   listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
@@ -1682,7 +1685,10 @@ changes it.
     loopback bind (or the operator's `WEB_BIND` mesh) and is off unless a key is set.
     The same keys open the MCP listener on `127.0.0.1:3001`, which `WEB_BIND` never
     moves; there a read key's guarantee is its session's tool set (read tools only),
-    enforced in code on the read-write Prisma connection, not a read-only connection;
+    enforced in code on the read-write Prisma connection, not a read-only connection.
+    An unexpected failure reaches neither caller as text (`/api/v1` answers `500`, MCP a
+    fixed tool error), but an action that catches a failure itself still returns its
+    message as a `400` `{success: false}`;
     the Server Actions beside it remain unauthenticated by design, so `actor` is an
     attribution aid, not proof: any loopback client of an action can stamp `mcp`.
   - **`autoheal` holds the Docker socket** — `docker-compose.yml` mounts

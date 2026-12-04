@@ -38,7 +38,10 @@ this release's push drops `score_detail`, which step 4 reads.
   `_` as wildcards (Prisma's `contains` passes them to SQLite `LIKE`), so `%` listed every
   application. It now matches them as text, as the job search already did. The status
   history and link suggestion reads no longer return a database error's text (it names the
-  database path); the web shows "Could not load the status history" instead.
+  database path); the web shows "Could not load the status history" instead. `/api/v1`
+  answers an unexpected failure with `500` and a fixed message, logging the error in the
+  web, where it used to return the error's text as a `400`; a malformed field or id and an
+  action's own refusal stay `400` with their text. The worker's MCP shows that message.
 - **An unattended pass survives its inputs (#323)**: a feed download that fails (a
   timeout, an HTTP error, a body that is not a JSON array of objects) no longer fails the
   whole pass: the feed ingests nothing, its tally records `download_failed` with a
