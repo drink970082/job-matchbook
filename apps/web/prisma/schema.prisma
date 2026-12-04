@@ -205,7 +205,8 @@ model feed_unresolved {
 
 // Key-value store for web-app user preferences. The code writes one key, 'categories',
 // whose `value` is a JSON string array: the user-chosen application category vocabulary
-// (src/lib/category-actions.ts getCategories/setCategories). A worker pass never reads it; MCP returns the categories value only.
+// (src/lib/category-actions.ts getCategories/setCategories). A worker pass never reads it;
+// MCP returns the categories value only.
 model app_settings {
   key        String  @id
   value      String
