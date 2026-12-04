@@ -100,7 +100,12 @@ After that the daemon runs a pass every interval (Settings, Sources; the slots a
 
 ## Path A — tracker only
 
+Needs Node 24. From the repository root (nothing sets `DATABASE_URL` for `apps/web`
+until you do):
+
 ```bash
+mkdir -p db
+echo "DATABASE_URL=file:$PWD/db/applications.db" > apps/web/.env
 make install && make db-push && make dev
 ```
 
@@ -113,12 +118,20 @@ Without `COMPOSE_PROFILES=worker` in the root `.env`, `docker compose up` starts
 and autoheal only; run the worker on the host:
 
 ```bash
+python3 -m venv .venv && . .venv/bin/activate   # a distribution's python3 refuses a system-wide pip install (PEP 668)
+mkdir -p db
+echo "DATABASE_URL=file:$PWD/db/applications.db" > apps/web/.env
 make setup
+echo "DB_PATH=$PWD/db/applications.db" >> apps/worker/.env
 make doctor
 make up
 cd apps/worker
 python3 -m ats_worker.run
 ```
+
+The two `echo` lines point the web and the worker at the database the Docker web uses;
+without `DB_PATH`, the worker opens `apps/web/prisma/applications.db`, which no install
+step creates.
 
 Set the watchlist (Sources page), the candidate profile and the sources (Settings) in the
 web first; there is no config file. `make setup` copies only `apps/worker/.env.example`

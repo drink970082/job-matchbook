@@ -245,7 +245,7 @@ export function ProviderSettings() {
                 </ul>}
                 {check?.timedOut && <p className="text-sm text-destructive">
                     No answer from the worker within two minutes: its daemon may not be running, or the check is
-                    still slow. Without a daemon, run <code>python -m ats_worker.run --test-connection</code> where
+                    still slow. Without a daemon, run <code>python3 -m ats_worker.run --test-connection</code> where
                     the worker runs.
                 </p>}
                 {check?.lost && <p className="text-sm text-destructive">

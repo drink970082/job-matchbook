@@ -654,8 +654,10 @@ config.yaml no longer set any runtime setting.
   launch pass on a new install fails before a provider is set. Gone: the All-jobs
   inventory, `yoe-context.txt` (the years come from the profile's experience), the
   one-shot re-run of the requirements stage, provider settings in `.env`, and bare
-  `python`. SECURITY lists every accepted residual SPEC lists, now including the provider
-  keys stored in plain text, which SPEC adds.
+  `python`. The tracker-only and native paths set `DATABASE_URL` for `apps/web` and the
+  worker's `DB_PATH` (nothing else did, so `make db-push` failed on a clean clone) and use a
+  venv. SECURITY lists every accepted residual SPEC lists, now including the provider keys
+  stored in plain text, which SPEC adds; prompt injection can skew a triage verdict too.
 
 - **The daemon runs a pass at launch (#324, A23, F64)**: when no pass that did work
   (any but a `settings_invalid` or `profile_invalid` failure) started within the last

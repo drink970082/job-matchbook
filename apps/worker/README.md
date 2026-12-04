@@ -76,14 +76,16 @@ stub-gate entry (that only costs a skipped optimization).
 
 The default install runs the worker as the compose `worker` service (`docs/SETUP.md`).
 Natively on the host (advanced, and the only path for `codex`/`claude-code`), it needs
-Python 3.11+ and the deps, and the schema pushed from the repository root first
-(`make db-push`; the worker issues no DDL). A database from v1.0.0 (before #225), or one
-in the shape before #318, first takes the upgrade notes at the top of `CHANGELOG.md`
-[Unreleased]. Ollama, if it is your provider, runs on the **host** (it uses the GPU):
+Python 3.11+ and the deps, and the schema pushed from the repository root first (SETUP
+Path A: `DATABASE_URL` for `apps/web`, then `make db-push`; the worker issues no DDL). A
+database from v1.0.0 (before #225), or one in the shape before #318, first takes the
+upgrade notes at the top of `CHANGELOG.md` [Unreleased]. Ollama, if it is your provider, runs on the **host** (it uses the GPU):
 
 ```bash
 ollama pull qwen3.5:4b && ollama serve   # only for the ollama provider
+python3 -m venv .venv && . .venv/bin/activate   # PEP 668: no system-wide pip install
 python3 -m pip install -r requirements.txt
+cp .env.example .env && echo "DB_PATH=$(cd ../.. && pwd)/db/applications.db" >> .env
 python3 -m ats_worker.run --once     # one pass
 python3 -m ats_worker.run            # daemon: a pass at launch, then wall-clock slots
 python3 -m ats_worker.run --run-now  # ... a launch pass even after a recent one

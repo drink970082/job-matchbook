@@ -36,7 +36,7 @@ directly.
 ```bash
 make test           # both suites
 make test-web       # Jest  (cd apps/web && npm test)
-make test-worker    # pytest (cd apps/worker && python -m pytest)
+make test-worker    # pytest (cd apps/worker && python3 -m pytest)
 ```
 
 The worker suite is **fully dependency-injected** — every external service

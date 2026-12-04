@@ -65,8 +65,7 @@ evaluates on every pass. [SETUP](docs/SETUP.md#docker-install-default) walks the
 steps and the providers, and the native worker for the `codex` and `claude-code`
 subscription providers.
 
-**Tracker only** (applications, no worker or model; needs Node 24):
-`make install && make db-push && make dev`.
+**Tracker only** (applications, no worker or model; needs Node 24): [SETUP Path A](docs/SETUP.md#path-a--tracker-only).
 
 **Connect your AI client:** [SETUP Path D](docs/SETUP.md#path-d--ai-assistant-access-mcp)
 connects Claude Code, Codex, Claude Desktop or ChatGPT to the web app's MCP endpoint.

@@ -88,7 +88,7 @@ what remains, and why it is acceptable in
 - The `autoheal` sidecar holds the Docker socket (root-equivalent host control).
 - The SSRF guard is a string check with no DNS resolution: one discarded redirect GET on
   the `browser` path, DNS rebinding, and a hostname that resolves internal stay reachable.
-- A hostile job description can skew a requirements verdict; what else it can reach
+- A hostile job description can skew a requirements or triage verdict; what else it can reach
   depends on the provider, as above.
 - MCP deliberately sends the ATS data its tools return to the connected model, with no
   per-record or per-user authorization beyond the key.
