@@ -235,3 +235,10 @@ CREATE TABLE "runtime_secrets" (
     "base_url" TEXT NOT NULL,
     "updated_at" TEXT NOT NULL
 );
+
+CREATE TABLE "connection_tests" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "requested_at" TEXT NOT NULL,
+    "finished_at" TEXT,
+    "result_json" TEXT
+);

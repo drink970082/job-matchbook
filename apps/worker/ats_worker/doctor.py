@@ -2,7 +2,7 @@
 
 Prints one ASCII status line per check and exits non-zero ONLY when a universal
 prerequisite is missing (worker python deps + a set-up database). Every other row
-— screen backend, ollama, codex CLI, claude CLI, screen api, node, docker,
+— screen backend, settings, ollama, codex CLI, claude CLI, screen api, node, docker,
 daemon dep, worker daemon — prints ok/no but never fails the exit code:
 which provider is "right" depends on the path the user picks, and `onboard-me`
 Step 0 reads these lines to pick it.
@@ -138,6 +138,40 @@ def _backend_row(env) -> Check:
                  f"fails settings_invalid). Choices: {choices}", core=False)
 
 
+def _settings_row(db_path: str, connect) -> Check:
+    """The providers a pass would use, by the pass's own `settings.resolve` over the
+    stored row. A flag typed on the worker's command line is not seen here."""
+    try:
+        from . import settings  # lazy: it imports config -> yaml, which may be missing
+    except ImportError as exc:
+        return Check("settings", False, f"cannot resolve: {exc} — run: make setup",
+                     core=False)
+    if not os.path.exists(db_path):
+        return Check("settings", False, "no database", core=False)
+    try:
+        conn = connect(db_path)
+        try:
+            conn.row_factory = sqlite3.Row
+            found = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                 "AND name='runtime_settings'").fetchone() and \
+                conn.execute("SELECT * FROM runtime_settings WHERE id=1").fetchone()
+        finally:
+            conn.close()
+        st = settings.resolve(dict(found) if found else None, settings.Flags(),
+                              requirements=True, triage=True)
+    except settings.SettingsInvalid as exc:
+        return Check("settings", False, f"{exc} — set it in the web (Settings, AI "
+                     "provider), or type it on the worker's command line", core=False)
+    except Exception as exc:  # noqa: BLE001
+        return Check("settings", False, f"cannot read: {exc}", core=False)
+
+    def provider(p):
+        return f"{p.backend} {p.model or '(default model)'}"
+    return Check("settings", True, f"stored in the web: requirements {provider(st.requirements)}, "
+                 f"triage {provider(st.triage)}. Test the connection from the web or "
+                 "with `python -m ats_worker.run --test-connection`", core=False)
+
+
 def _api_row(env) -> Check:
     base = env.get("SCREEN_API_BASE_URL") or DEFAULT_API_BASE_URL
     key = "key set" if env.get("SCREEN_API_KEY") else "no key"
@@ -154,6 +188,7 @@ def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd) ->
         _dep_row(find_spec),
         _db_row(db_path, connect),
         _backend_row(env),
+        _settings_row(db_path, connect),
         _ollama_row(env.get("OLLAMA_HOST", _DEFAULT_OLLAMA), http_get),
         _which_row("codex CLI", "codex", which),
         _which_row("claude CLI", "claude", which),

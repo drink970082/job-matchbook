@@ -1,7 +1,9 @@
 """settings.resolve: the runtime settings row beats a flag, a flag beats the default (#252)."""
 from __future__ import annotations
 
+import json
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -230,3 +232,27 @@ def test_a_paid_stage_without_a_cap_is_named(row, flags, triage, expected):
 def test_an_override_names_the_provider_when_only_a_flag_model_is_dropped():
     s = _resolve({"provider_backend": "codex"}, Flags(model="flag-model"))
     assert s.overridden == ("provider",)
+
+
+# The rules the web shares as the writer (#253): the same cases run in the web's
+# lib/__tests__/provider-settings.test.ts.
+CASES = json.loads((Path(__file__).parent / "fixtures" / "runtime-settings-cases.json")
+                   .read_text())
+
+
+@pytest.mark.parametrize("case", CASES["secret_name"],
+                         ids=lambda c: f"{c['backend']}@{c['base_url']}")
+def test_secret_name_matches_the_shared_cases(case):
+    assert settings.secret_name(case["backend"], case["base_url"]) == case["name"]
+
+
+@pytest.mark.parametrize("case", CASES["valid"], ids=lambda c: c["name"])
+def test_a_row_the_web_saves_resolves(case):
+    resolve(case["row"], Flags(), requirements=True, triage=True)
+
+
+@pytest.mark.parametrize("case", CASES["invalid"], ids=lambda c: c["name"])
+def test_a_row_the_web_refuses_fails_the_pass_naming_the_same_setting(case):
+    with pytest.raises(SettingsInvalid) as exc:
+        resolve(case["row"], Flags(), requirements=True, triage=True)
+    assert exc.value.setting == case["setting"]

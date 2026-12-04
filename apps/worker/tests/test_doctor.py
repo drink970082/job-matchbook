@@ -24,10 +24,15 @@ def _by_label(checks):
     return {c.label: c for c in checks}
 
 
-def _make_db(path, *, with_table=True):
+def _make_db(path, *, with_table=True, provider="codex"):
     conn = sqlite3.connect(path)
     if with_table:
         conn.execute("CREATE TABLE job_postings (id INTEGER PRIMARY KEY)")
+        conn.execute("CREATE TABLE runtime_settings (id INTEGER PRIMARY KEY, "
+                     "provider_backend TEXT, triage_backend TEXT)")
+        if provider:
+            conn.execute("INSERT INTO runtime_settings VALUES (1, ?, 'openrouter-native')",
+                         (provider,))
     conn.commit()
     conn.close()
 
@@ -162,3 +167,23 @@ def test_backend_row_lists_the_registry_and_flags_an_unknown_value():
     # .env runtime settings are no longer read (#252): name them rather than pretend.
     stale = _by_label(_run(env={"SCREEN_BACKEND": "api"}))["screen backend"]
     assert not stale.ok and not stale.core and "SCREEN_BACKEND in .env" in stale.detail
+
+
+def test_the_settings_row_resolves_the_stored_row_like_a_pass(tmp_path):
+    db = tmp_path / "applications.db"
+    _make_db(str(db))
+    row = _by_label(_run(db_path=str(db)))["settings"]
+    assert row.ok and not row.core
+    assert "requirements codex gpt-5.6-luna" in row.detail
+    assert "triage openrouter-native" in row.detail
+
+    unset = tmp_path / "unset.db"
+    _make_db(str(unset), provider=None)
+    row = _by_label(_run(db_path=str(unset)))["settings"]
+    assert not row.ok and not row.core and "no default provider" in row.detail
+    assert "Settings, AI provider" in row.detail
+
+    assert not _by_label(_run(db_path=str(tmp_path / "nope.db")))["settings"].ok
+    bare = tmp_path / "bare.db"
+    _make_db(str(bare), with_table=False)
+    assert "no default provider" in _by_label(_run(db_path=str(bare)))["settings"].detail
