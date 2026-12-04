@@ -639,6 +639,16 @@ config.yaml no longer set any runtime setting.
 
 ### Changed
 
+- **The daemon runs a pass at launch (#324, A23, F64)**: when no pass that did work
+  (any but a `settings_invalid` or `profile_invalid` failure) started within the last
+  pass interval, so a restart loop runs at most one such pass per interval. A due slot is
+  skipped when a pass started less than min(1h, half the interval) before it, so a launch
+  at 23:55 is not followed by a second pass at 00:00. Confirming the profile gets a pass
+  at the next hourly tick, so a new install judges postings within an hour of confirming,
+  without a second command. `--run-now` now forces the launch pass after a recent one. SETUP's
+  native first command is the daemon (`python -m ats_worker.run`), not
+  `--fetch-only --once`.
+
 - **MCP and `/api/v1` contract: link suggestions name the match, not a tier (#321)**:
   `suggest_application_links` and `GET /api/v1/link-suggestions` return
   `match: "url" | "title" | "company"` (same URL; same company and title; same company,

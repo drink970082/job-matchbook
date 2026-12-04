@@ -440,8 +440,23 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     grace under an hour keeps a late tick inside its own hour). On the spring-forward
     night the skipped local hour has no tick, so a slot on it (02:00 at an interval of 1
     or 2) runs no pass that day; the fall-back night ticks the repeated hour twice, an
-    hour apart. The daemon runs no pass at launch (`--run-now` asks for one), so a restart cannot re-phase
-    the day.
+    hour apart. A restart cannot re-phase the day: the slots stay where they are.
+  - A **counted** pass is a pass record row of any status except `failed` with
+    `settings_invalid` or `profile_invalid`: those stop before any fetch or provider call
+    (`db.last_pass_started`). In an evaluating daemon a fetch-only pass is not counted at a
+    tick or for the catch-up below.
+  - The daemon runs a pass at launch when no counted pass started within the last pass
+    interval (`launch_due`); otherwise it prints `[schedule] no pass at launch` and waits,
+    so a restart loop runs at most one pass that does work per interval. `--run-now` runs
+    the launch pass regardless.
+  - A due slot is skipped when a counted pass (a launch pass, a hand `--once`) started
+    less than min(1h, half the interval) before it (`slot_taken`): a launch at 23:55 runs
+    that pass and skips 00:00. The longest gap between passes is the interval + 1h.
+  - A pass is evaluated only once the profile is confirmed (the confirmation gate below),
+    which the web setup checklist says. When `candidate_profile.confirmed_at` is later
+    than the newest counted start, the launch, or else the next hourly tick, runs one pass
+    (`catch_up_due`), so postings are judged within an hour of confirming. That pass
+    starts after the confirmation, so it runs once.
   - The worker reads the candidate profile and the watchlist and never writes either:
     the web and MCP do. With no profile row a pass fetches unfiltered and stops at the
     confirmation gate below (`[gate] no candidate profile is stored`); an empty watchlist
@@ -1616,7 +1631,9 @@ worker natively never gets a second one from `docker compose up`. Every service 
   skips rather than queues.** Passes land on fixed wall-clock slots
   (every pass interval from 00:00: 00:00/04:00/08:00... at 4), not at launch time + N. An operator who habitually
   runs `--once` at 08:00 will therefore kill the 08:00 *scheduled* pass every single day
-  — `pass_lock` refuses the second one outright, and a skipped slot is not made up. This
+  — `pass_lock` refuses the second one outright, and a skipped slot is not made up. A
+  hand pass started less than min(1h, half the interval) before a slot takes that slot
+  too (`slot_taken`); a hand `--fetch-only` pass never takes an evaluating daemon's slot. This
   is accepted, not a defect: jitter would reintroduce exactly the drift wall-clock slots
   exist to remove. The mitigation is visibility — the skip logs at `WARNING` — and the
   workaround is to hand-run off the slot times.
@@ -1846,7 +1863,11 @@ changes it.
 | A renamed flag is refused and names its new name | `apps/worker/tests/test_run.py::test_a_renamed_flag_is_refused_and_names_its_new_name` |
 | A refused scheduled pass skips its slot and stays scheduled | `apps/worker/tests/test_run.py::test_a_scheduled_pass_skips_the_slot_instead_of_dying` |
 | Wall-clock slots are evenly spaced and tile the day | `apps/worker/tests/test_run.py::test_the_schedule_is_evenly_spaced_wall_clock_slots` |
-| The daemon runs no pass at launch | `apps/worker/tests/test_run.py::test_starting_the_daemon_runs_no_pass_at_launch` |
+| A daemon start with no pass record runs a pass at launch | `apps/worker/tests/test_run.py::test_a_daemon_start_with_no_pass_record_runs_a_pass_at_launch` |
+| A daemon start within an interval of the last pass waits for the slots | `apps/worker/tests/test_run.py::test_a_daemon_start_soon_after_a_pass_waits_for_the_slots` |
+| A pass that failed before any work does not hold back the next slot | `apps/worker/tests/test_worker_runs.py::test_a_settings_invalid_launch_pass_does_not_skip_the_next_slot` |
+| Confirming the profile runs one pass at the next hourly tick | `apps/worker/tests/test_worker_runs.py::test_confirming_the_profile_runs_one_pass_at_the_next_tick` |
+| A launch just before a slot runs one pass, not two | `apps/worker/tests/test_run.py::test_a_launch_just_before_a_slot_runs_one_pass_not_two` |
 | Sponsorship: zero false disqualifications over the labeled corpus (`make eval-requirements`, manual) | (no test) |
 | Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
 | Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
@@ -2083,11 +2104,11 @@ when the target is absent). Longhand:
    restarted, and does not appear in `make doctor`'s daemon row. Note the daemon needs
    `apscheduler` from `requirements.txt`, which `requirements-dev.txt` omits — `--once`
    never imports it, so a tests-only checkout crash-loops as a daemon and `make doctor`
-   flags that on its `daemon dep` row. It runs **no pass at launch** — passes
-   fire on wall-clock slots every pass interval (add `--run-now` for one immediately).
-   It prints the slots and timezone on startup, because with no eager pass a
-   fresh daemon is otherwise indistinguishable from a hung one for up to
-   the pass interval:
+   flags that on its `daemon dep` row. It runs a pass at launch unless one started
+   within the last pass interval (§6), then passes fire on wall-clock slots every pass
+   interval. It prints the slots and timezone on startup, because a daemon that ran
+   no launch pass is otherwise indistinguishable from a hung one for up to the pass
+   interval:
    ```
    [schedule] passes at 0,4,8,12,16,20:00 America/New_York (every 4h, wall-clock; the interval is re-read every hour)
    ```
