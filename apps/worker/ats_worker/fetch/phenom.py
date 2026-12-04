@@ -33,7 +33,8 @@ SOURCE = "phenom"
 # or up to 3 x 30s when the board's Retry-After asks for that. Bounded on purpose -
 # a board that keeps throttling must terminate, not stall the serial loop. A
 # Retry-After above 30s, or one that cannot be read, is not clamped and retried
-# sooner than asked (DEC-7): the board stops for this pass.
+# sooner than asked (DEC-7): the board stops paginating for this pass, keeps the
+# pages already walked, and reports the error through `stopped`.
 RATE_LIMIT_STATUS = 429
 # 403 joins it, measured 2026-07-31. `careers.qualcomm.com` fails EVERY live pass with a
 # 403 deep in pagination at a VARYING offset (start=990 / 1060 / 1220), so the board is
@@ -101,7 +102,8 @@ def parse_position(pos: dict, company_name: str, description: str = "",
 
 
 def fetch(slug: str, company_name: str, session: requests.Session | None = None,
-          timeout: int = 20, keep=None, sleep=None, clock=None) -> list[dict]:
+          timeout: int = 20, keep=None, sleep=None, clock=None,
+          stopped: list | None = None) -> list[dict]:
     """List a phenom board. `keep(stub) -> 'drop' | 'discard' | 'hydrate'` is an
     OPTIONAL fetch-cost optimization: the search stub already carries the title and
     location, which is everything the deterministic gates read, so a rejected
@@ -114,7 +116,11 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
     `sleep(seconds)` is the wait mechanism for the 429 backoff, injected like
     `session` so tests drive it without wall-clock delay; None means real sleeping.
     `clock()` is the wall clock (epoch seconds) an HTTP-date Retry-After is read
-    against; None means time.time."""
+    against; None means time.time.
+
+    `stopped`, when given, receives the HTTPError of a search page past the first whose
+    Retry-After asks for more than RETRY_MAX_WAIT, and the postings walked before it are
+    returned. Without it that error raises."""
     host, domain = _parts(slug)
     search_url = f"https://{host}/api/pcsx/search"
     detail_url = f"https://{host}/api/pcsx/position_details"
@@ -150,14 +156,21 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
         if refused:
             # The server asked for a longer wait than a pass gives one board, or for
             # one it did not state legibly. Retrying sooner is not compliance (DEC-7),
-            # so the board stops for this pass, pages already walked included: the
-            # raise records its error category (http_429 / http_403) in board health,
-            # and run_fetch goes on to the next board.
+            # so the board stops paginating for this pass. Past the first page the
+            # pages already walked are kept and the error goes to `stopped`, whose
+            # category (http_429 / http_403) run_fetch records as board health; on
+            # the first page, or with no `stopped` to report into, it raises.
             asked = (getattr(resp, "headers", None) or {}).get("Retry-After")
             print(f"[fetch] {SOURCE}/{slug}: Retry-After {asked!r} at start={start} "
                   f"asks for more than {RETRY_MAX_WAIT:.0f}s; this board stops for "
                   "this pass")
-            resp.raise_for_status()
+            if start == 0 or stopped is None:
+                resp.raise_for_status()
+            try:
+                resp.raise_for_status()
+            except requests.HTTPError as exc:
+                stopped.append(exc)
+            return [], None
         if getattr(resp, "status_code", None) in THROTTLE_STATUSES and start > 0:
             # Still throttled after the bounded retries, but earlier pages are
             # already collected: report an empty page so paged_details ends the

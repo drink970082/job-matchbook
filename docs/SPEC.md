@@ -481,7 +481,10 @@ the MCP server's entry point (`mcp/server.py`).
     cut short; on the first page it raises. On both, a `Retry-After` over 30 s, or one that
     cannot be read, is not retried: the host (workday) or the board (phenom) stops for the
     pass, since retrying sooner than the server asked is not compliance with a rate limit.
-    The other adapters do not retry.
+    A phenom board stopped past its first page keeps the pages already walked and reports
+    the error through `stopped` (`fetch.REPORTS_STOP_SOURCES`): `run_fetch` stores those
+    postings, records the error's category as the board's health, and counts no absence
+    from the short list. The other adapters do not retry.
   - **Recipes.** `custom` (plain HTTP, `json` or `next-data`) and `browser` (headless
     Chromium and CSS selectors) fetch a board from a stored recipe with no per-site code;
     a board a recipe cannot express is a `browser` recipe, never a new adapter.
@@ -1099,7 +1102,8 @@ Triage evidence with duplicate object members at its root, screen map, or check 
 - **`expired` is a legacy status nothing writes**; it is in the `other` stage, and
   Mark Applied and linking still move such a row to `applied`. Closure is `source_state='closed'`, written by `run_expire` (only on an
   unambiguous 404/410 from the board's own per-job endpoint — never on a timeout, bot
-  wall, or 5xx), and by absence from 3 consecutive successful board lists. A closed posting is not screened, not JEV-assessed, not
+  wall, or 5xx), and by absence from 3 consecutive successful board lists (a board
+  stopped early is not one). A closed posting is not screened, not JEV-assessed, not
   rechecked, and not in "Postings for you"; a later list observation reopens it.
 
 - **Stage gating is strict:** `run_screen` processes eligible `new` rows without
@@ -1217,7 +1221,9 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= kept= new= bodyless= detail_failed= desc_median=` line
   prints, or a failed fetch's closed error category with NULL counts, and the pass goes
-  on to the next board (PRINCIPLES 6). `fetched` is what the board listed (a stub-gate
+  on to the next board (PRINCIPLES 6). A board stopped early (phenom past its first
+  page) stores what it walked and records the stopping error's category with the
+  figures. `fetched` is what the board listed (a stub-gate
   board: the stubs the gate judged); `kept` is postings stored with a description — a
   gate discard is stored as a requirements miss and is not kept, nor is a bodyless
   posting; `new` is how many of the kept were inserted; `detail_failed` is stubs the gate
@@ -1490,6 +1496,7 @@ changes it.
 | Every other recheck outcome is inconclusive and leaves the posting live | `apps/worker/tests/test_pipeline.py::test_run_expire_keeps_row_on_any_non_gone_error` |
 | The third consecutive successful, non-empty list without an id closes it | `apps/worker/tests/test_closure.py::test_dropped_id_closes_after_third_successful_pass_not_second` |
 | A failed or empty list never counts toward absence | `apps/worker/tests/test_closure.py::test_failed_and_empty_fetches_do_not_advance_the_count` |
+| A list from a board stopped early never counts toward absence | `apps/worker/tests/test_closure.py::test_a_board_stopped_early_counts_no_absence` |
 | A relisted posting reopens | `apps/worker/tests/test_closure.py::test_relisting_resets_the_count_and_reopens` |
 | Sources whose list can be short without raising never close by absence | `apps/worker/tests/test_closure.py::test_sources_without_a_complete_id_list_never_close_by_absence` |
 | A closed posting leaves the screen and triage queues | `apps/worker/tests/test_closure.py::test_closed_rows_leave_the_screen_and_jev_queues` |
@@ -1521,6 +1528,7 @@ changes it.
 | An empty watchlist is seeded from `config.yaml` | `apps/worker/tests/test_run.py::test_run_once_seeds_watchlist_from_config_when_empty` |
 | Adds and removes are audited with the full row | `apps/web/src/__tests__/api-v1.int.test.ts::watchlist add and remove are audited with the full row and actor=mcp` |
 | A failing board records its category and the pass goes on | `apps/worker/tests/test_pipeline.py::test_a_failing_board_records_its_error_category_and_the_pass_goes_on` |
+| A board stopped early keeps what it walked and records the stopping error's category | `apps/worker/tests/test_phenom.py::test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error` |
 | Board health is one rule in worker and web (shared fixture) | `apps/worker/tests/test_mcp_write.py::test_list_sources_returns_each_boards_last_pass_health` |
 | MCP `add_source` refuses a board its list read cannot verify | `apps/worker/tests/test_mcp_write.py::test_add_source_rejects_a_board_its_fetch_cannot_verify` |
 | A web add is not fetched until the next pass | `apps/web/src/__tests__/watchlist.int.test.ts::a board just added is never fetched until a worker pass records it` |

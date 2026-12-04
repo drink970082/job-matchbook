@@ -150,6 +150,23 @@ def test_sources_without_a_complete_id_list_never_close_by_absence(db_path, sour
     assert _row(conn, "kept", source=source)["source_last_seen_at"] == PASS_TIMES[4]
 
 
+def test_a_board_stopped_early_counts_no_absence(db_path, monkeypatch):
+    # A board that stops paginating keeps its walked pages, but the ids on the pages it
+    # never fetched are not absent: its list must count nothing toward closure.
+    monkeypatch.setattr(pipeline, "REPORTS_STOP_SOURCES", frozenset({"greenhouse"}))
+    conn = db.connect(db_path)
+    _seed(conn, ["kept", "unfetched"])
+
+    def fetch_fn(source, slug, name, stopped=None, **kw):
+        stopped.append(RuntimeError("stopped early"))
+        return [make_posting("kept", source=source)]
+
+    _passes(conn, fetch_fn, 3)
+    row = _row(conn, "unfetched")
+    assert (row["source_state"], row["source_absent_count"]) == ("available", 0)
+    assert _row(conn, "kept")["source_last_seen_at"] == PASS_TIMES[2]
+
+
 def test_absence_closure_sources_are_complete_list_boards():
     assert ABSENCE_CLOSURE_SOURCES == {"greenhouse", "lever", "ashby", "pinpoint",
                                        "workable"}

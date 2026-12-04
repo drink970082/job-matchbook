@@ -241,7 +241,7 @@ def test_run_fetch_keep_predicate_classifies_stubs(db_path):
     conn = db.connect(db_path)
     verdicts = {}
 
-    def fetch_fn(source, slug, name, keep=None):
+    def fetch_fn(source, slug, name, keep=None, **_kw):
         for stub in (_posting("a", job_title="Sales Rep", location="Remote"),
                      _posting("b", job_title="Python Engineer", location="Shanghai, China"),
                      _posting("c", job_title="Python Engineer", location="Remote"),
@@ -272,7 +272,7 @@ def test_run_fetch_gated_batch_matches_the_ungated_statuses(db_path, tmp_path):
             _posting("3", job_title="Sales Rep", location="Remote")]
     cand = {"locations": ["remote", "USA"]}
 
-    def gated_fetch_fn(source, slug, name, keep=None):
+    def gated_fetch_fn(source, slug, name, keep=None, **_kw):
         # Mimics the adapter: 'drop' never comes back, 'discard' comes back
         # un-hydrated, survivors come back whole.
         return [dict(r, description="") if keep(r) == "discard" else r

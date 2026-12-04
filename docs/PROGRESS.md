@@ -12,6 +12,9 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- `fix/phenom-retry-after-keep-pages`: a phenom board stopped by a long `Retry-After`
+  keeps its walked pages and records the error in board health.
+
 ## Do next — the pick order
 
 The target is the next release: a stranger can install it and get the direction's
