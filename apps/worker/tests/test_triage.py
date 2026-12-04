@@ -271,8 +271,8 @@ def test_run_triage_errors_are_stored_and_retried_after_fresh_work(tmp_path):
     assert row["error_category"] == "provider_error"
     order = [r["external_id"] for r in db.get_triage_candidates(conn)]
     assert order == ["a"]
-    # The pass landed a verdict ("b"), so "a" failed for itself: one counted attempt.
-    assert row["failed_attempts"] == 1 and tally["waiting"] == 1
+    # "a" failed last: no later verdict proves it was its own failure, so nothing counts.
+    assert row["failed_attempts"] == 0 and tally["waiting"] == 1
     assert _run(conn, _assess_with())["keep"] == 1
 
 

@@ -122,9 +122,9 @@ stages run on every confirmed pass. The stage rules:
   is deterministic (the request is built locally, and the same posting is always too
   large): kept at once. `provider_error` (an HTTP 400, 413 or 422: the request itself)
   and `invalid_response` are retried on later passes, and count one attempt
-  (`failed_attempts`) only on a pass where triage landed at least one verdict and outside
-  a run that tripped the breaker, since either says the provider, not the posting,
-  failed. The third counted attempt keeps the posting. Either way the triage row is
+  (`failed_attempts`) only when a later verdict in the same pass ends its run of
+  failures; a run at the tail of the queue, on a pass with no verdict, or one that
+  tripped the breaker may be the provider's failure, so it counts nothing. The third counted attempt keeps the posting. Either way the triage row is
   `given_up` with `error_category` and the reason code `triage_given_up`.
 - **The confirmation gate.** Until the candidate profile is confirmed (`confirmed_at`), a
   pass builds and calls no model stage. The pass record holds a dry run of the

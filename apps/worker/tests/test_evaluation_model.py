@@ -27,20 +27,31 @@ FAILS = {"provider_error", "provider_unavailable", "invalid_response", "request_
 BACKLOG = {"once then fails": 4, "down then recovers": 2}
 
 
-def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None) -> dict | None:
+def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None,
+          tail: bool = True) -> dict | None:
     """One confirmed pass at the stage level. A fresh posting (`ctl<i>`) is stored on
     every pass and triage answers it keep, so a pass with a live provider lands a verdict.
     `triage` is what happens to the target posting `p`: keep, skip, a TriageError
     category, `dead` (every call fails), `skipped` (the stage does not run), `once then
     fails` (the pass's first call succeeds, every later one fails on the request) or `down
-    then recovers` (the provider is down for the pass's first two calls)."""
+    then recovers` (the provider is down for the pass's first two calls).
+
+    With `tail`, a retried posting (`tail<i>`) is queued last and triage answers it keep:
+    a verdict after `p`, so a failure of `p`'s own request is proven to be its own."""
     now = f"2026-06-{i + 4:02d}T08:00:00.000Z"
-    db.upsert_postings(conn, [make_posting(f"ctl{i}")], now=now)
+    db.upsert_postings(conn, [make_posting(f"ctl{i}")] + ([make_posting(f"tail{i}")] if tail else []),
+                       now=now)
     pipeline.run_requirements(
         conn, now=now, extract=None, backend="codex", model="m", effort="medium", limit=None,
         requirements_fn=lambda p: {"screen": {}, "disqualified": cut and p["external_id"] == "p"})
     if triage == "skipped":
         return None
+    if tail:  # a retry attempted last far ahead: the error queue serves it after `p`
+        tid = conn.execute("SELECT id FROM job_postings WHERE external_id=?",
+                           (f"tail{i}",)).fetchone()[0]
+        db.save_triage(conn, tid, state="provider_error", verdict=None, reasons=None,
+                       result=None, error_category="provider_unavailable", model="m",
+                       cost_usd="0", now="2099-01-01T00:00:00.000Z")
 
     n = len(calls)
 
@@ -164,7 +175,7 @@ def test_the_tally_names_what_waits(tmp_path):
                        now="2026-06-04T07:00:00.000Z")
     calls: list = []
     tally = _pass(conn, 0, triage="provider_error", cut=False, calls=calls)
-    assert (tally["keep"], tally["errors"], tally["given_up"], tally["waiting"]) == (2, 1, 0, 1)
+    assert (tally["keep"], tally["errors"], tally["given_up"], tally["waiting"]) == (3, 1, 0, 1)
 
 
 def test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict(tmp_path):
@@ -174,7 +185,7 @@ def test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict(tm
     db.upsert_postings(conn, [make_posting(f"q{j}") for j in range(9)],
                        now="2026-06-04T07:00:00.000Z")
     calls: list = []
-    tally = _pass(conn, 0, triage="once then fails", cut=False, calls=calls)
+    tally = _pass(conn, 0, triage="once then fails", cut=False, calls=calls, tail=False)
     assert (tally["keep"], tally["errors"], tally["stopped"]) == (1, pipeline._BREAKER_LIMIT,
                                                                   "breaker")
     assert tally["deferred"] == 10 - 1 - pipeline._BREAKER_LIMIT
@@ -187,3 +198,16 @@ def test_a_short_failure_run_between_verdicts_counts(tmp_path):
     db.upsert_postings(conn, [make_posting("p")], now="2026-06-04T07:00:00.000Z")
     _pass(conn, 0, triage="provider_error", cut=False, calls=[])
     assert _target(conn)[2] == 1
+
+
+def test_a_lone_failure_at_the_tail_counts_nothing_and_waits(tmp_path):
+    """No verdict after it proves the provider was alive: retried on every pass (one call
+    each), never given up, shown waiting."""
+    conn = db.connect(bootstrap_db(tmp_path / "e.db"))
+    db.upsert_postings(conn, [make_posting("p")], now="2026-06-04T07:00:00.000Z")
+    calls: list = []
+    for i in range(4):
+        tally = _pass(conn, i, triage="provider_error", cut=False, calls=calls, tail=False)
+        assert tally["waiting"] == 1
+    assert _target(conn) == ("pending", "provider_error", 0, "provider_error", None)
+    assert calls.count("p") == 4

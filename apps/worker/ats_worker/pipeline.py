@@ -711,10 +711,11 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
 
     A failure is kept for good (`given_up`, the posting kept with the reason) when it is
     deterministic (`request_too_large`: the same posting is always too large), or on the
-    third pass its request fails (`provider_error`, `invalid_response`) where triage landed
-    at least one verdict. Every failure is stored and retried next pass. No attempt is
-    counted for the provider's fault (`provider_unavailable`), for a pass with no verdict,
-    for the consecutive run that tripped the breaker, for `unknown_charge` (the charge, not
+    third pass its request fails (`provider_error`, `invalid_response`) and a later verdict
+    in the same pass ends its run of failures. Every failure is stored and retried next
+    pass. No attempt is counted for the provider's fault (`provider_unavailable`), for a
+    run no later verdict ends (the tail of the queue, a pass with no verdict, the run that
+    tripped the breaker), for `unknown_charge` (the charge, not
     the posting, is what failed) or for a posting the caps never reached (DEC-2 (b)).
     """
     if limit is not None and limit <= 0:
@@ -722,7 +723,6 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
     rows = db.get_triage_candidates(conn)
     tally = {"attempted": 0, "keep": 0, "skip": 0, "errors": 0, "given_up": 0, "deferred": 0,
              "spent_usd": Decimal(0), "stopped": None, "errors_by_category": {}}
-    successes = 0
     failed: list[int] = []      # counted failures, final
     run: list[int | None] = []  # failures since the last success; None = not countable
     for row in rows:
@@ -759,7 +759,6 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
             else:
                 run.append(None if exc.category == "provider_unavailable" else int(row["id"]))
             continue
-        successes += 1
         failed += [pid for pid in run if pid is not None]
         run = []
         tally["spent_usd"] += Decimal(out["cost_usd"])
@@ -768,9 +767,8 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
                     reasons=out["reasons"], result=out["result"], error_category=None,
                     model=model, cost_usd=out["cost_usd"], now=saved_at,
                     profile_version=profile_version)
-    if len(run) < _BREAKER_LIMIT:  # a run that would have tripped the breaker counts none
-        failed += [pid for pid in run if pid is not None]
-    if successes:
+    # A trailing run counts nothing: no later verdict proves the provider was alive.
+    if failed:
         tally["given_up"] += db.count_triage_failures(
             conn, failed, now=clock() if clock is not None else now)
     tally["waiting"] = len(db.get_triage_candidates(conn))

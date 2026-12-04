@@ -1253,17 +1253,19 @@ to other adapters.
   | (a) triage answers | `keep` or `skip` | `complete`, the reasons |
   | (b) triage cannot run: no provider, no target role and no custom context, invalid packs, a profile too large for any request (`context_too_large`), no key, model metadata unavailable, `provider_unavailable`, the breaker, the triage limit or spend cap, `unknown_charge` | `pending` | unchanged, or `provider_error`; `failed_attempts` unchanged |
   | (c) `request_too_large` (deterministic) | `keep` at once | `given_up`, `error_category`, reasons `["triage_given_up"]` |
-  | (c) `provider_error` or `invalid_response` on a pass where triage landed at least one verdict | `pending`; at the third counted attempt `keep` | `provider_error`, `failed_attempts` + 1; at 3 `given_up` as above |
+  | (c) `provider_error` or `invalid_response` with a later verdict in the same pass | `pending`; at the third counted attempt `keep` | `provider_error`, `failed_attempts` + 1; at 3 `given_up` as above |
 
   A failure is the posting's own only when it points at its request: on the native path an
   HTTP 400, 413 or 422 (`provider_error`) or a reply that breaks the contract
   (`invalid_response`). Any other status (429, 5xx, 401, 402, 403), a connect timeout,
   and every exception from the `extract` seam is `provider_unavailable`: the provider's
-  fault, never an attempt. No attempt is counted either on a pass on which triage landed
-  no verdict, or for a run of five consecutive failures, which stops the stage as the
-  breaker whatever succeeded before it. Before the first call, both requests are sized
+  fault, never an attempt. A failure counts only when a later verdict in the same pass
+  ends its run of failures: a run at the tail of the queue, on a pass with no verdict, or
+  of five consecutive failures (which stops the stage as the breaker whatever succeeded
+  before it) counts nothing. Before the first call, both requests are sized
   with an empty posting; over 32 KB, the stage is skipped as `context_too_large`. A posting
-  that fails only in these ways is retried on every pass with no bound: at most one call
+  that fails only in these ways (including one that fails last in the queue every pass) is
+  retried on every pass with no bound: at most one call
   per pass (and, on `unknown_charge`, an uncounted charge), shown as waiting. The pass
   record's triage tally names the skip or stop reason and `waiting`, the postings still
   in progress for triage after the stage; the Activity strip shows "Waiting for triage".
@@ -1704,6 +1706,7 @@ changes it.
 | Triage that cannot run on a pass leaves its postings in progress, counted in the pass record | `apps/worker/tests/test_evaluate_once.py::test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait` |
 | A default provider of `none` still collects; triage is skipped and its postings wait | `apps/worker/tests/test_evaluate_once.py::test_a_default_provider_of_none_still_collects_and_leaves_triage_waiting` |
 | A posting the caps never reach counts no triage attempt | `apps/worker/tests/test_evaluation_model.py::test_a_deferred_posting_counts_no_attempt` |
+| A failure at the tail of the triage queue counts no attempt and waits | `apps/worker/tests/test_evaluation_model.py::test_a_lone_failure_at_the_tail_counts_nothing_and_waits` |
 | A provider outage, before or after a verdict, counts no triage attempt; a breaker-long run of failures stops the stage and counts none | `apps/worker/tests/test_evaluation_model.py::test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict` |
 | Only a status that points at the request counts as the posting's attempt | `apps/worker/tests/test_triage.py::test_client_failures_map_to_closed_categories` |
 | A profile too large for any request skips triage before any call | `apps/worker/tests/test_triage.py::test_a_profile_too_large_for_any_request_skips_triage_and_counts_nothing` |

@@ -532,11 +532,13 @@ config.yaml no longer set any runtime setting.
 - **The evaluation model (#317, A16, DEC-2)**: a posting that passed the requirements
   stage is in progress until triage judges it; passing the requirements stage is no
   longer the final `keep`, and nothing is finalized by the calendar. Triage that cannot
-  run on a pass (no provider, no target role, invalid packs, no key, a dead endpoint, the
-  breaker, a cap, an uncountable charge) leaves its postings waiting and counts no
-  attempt. Triage that fails for good keeps the posting with the reason `triage_given_up`
-  (`job_jev_assessments.state` `given_up`): a request over the size limit at once, or the
-  third failed attempt on a pass where triage landed a verdict (`failed_attempts`). Both
+  run on a pass (no provider, no target role, invalid packs, a profile too large for any
+  request, no key, a provider outage, the breaker, a cap, an uncountable charge) leaves
+  its postings waiting and counts no attempt. Triage that gives up keeps the posting with
+  the reason `triage_given_up` (`job_jev_assessments.state` `given_up`): a request over
+  the size limit at once, or the third failure of the posting's own request (HTTP
+  400/413/422 or an invalid reply) that a later verdict in the same pass follows
+  (`failed_attempts`). Both
   stages take every pending posting, whatever its age. A default provider of `none`
   skips triage instead of failing the pass. The web's setup checklist requires triage
   (target roles), and the Jobs view no longer speaks of a 7-day window.
