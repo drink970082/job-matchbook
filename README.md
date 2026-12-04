@@ -8,8 +8,8 @@
 Job Matchbook collects jobs from official company boards, stores their descriptions,
 and tracks applications in a self-hosted SQLite database. Its MCP tools let an AI
 assistant such as ChatGPT inspect jobs and application history for personal analysis, or
-workflows such as the example [daily brief](docs/examples/daily-brief.md). A requirements stage and a triage keep/skip stage are available
-as **optional assistance**.
+workflows such as the example [Daily Brief](docs/examples/daily-brief.md). A requirements
+stage and a triage keep/skip stage are available as **optional assistance**.
 
 > **Collect and preserve job evidence → query with your AI assistant → review and apply by hand → track.**
 
@@ -97,7 +97,7 @@ See [current and target architecture](docs/ARCHITECTURE.md) and the detailed
 | Document | Purpose |
 |---|---|
 | [Setup](docs/SETUP.md) | Tracker, discovery, optional requirements and triage stages, connecting an assistant (MCP) and the write API |
-| [Daily brief](docs/examples/daily-brief.md) | Example workflow: a scheduled daily job brief over the remaining set |
+| [Daily Brief](docs/examples/daily-brief.md) | Example workflow: a scheduled daily job brief over the remaining set |
 | [Security](SECURITY.md) | Accepted-risk scope and reporting |
 
 **Contributing**

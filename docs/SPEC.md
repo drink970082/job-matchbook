@@ -792,7 +792,7 @@ through Prisma and writes only through Server Actions.
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
   `list_sources`, `get_setup_status`, `get_candidate_profile`; and the prompt `daily_brief`
-  (optional `since`): read-only instructions that page the remaining set with `list_jobs`
+  (optional `since`, YYYY-MM-DD, refused otherwise): read-only instructions that page the remaining set with `list_jobs`
   and leave the order to the client, the short form of
   [the example workflow](examples/daily-brief.md). A `read_write` key adds
   nine write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,

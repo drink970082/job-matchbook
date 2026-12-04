@@ -273,7 +273,7 @@ config.yaml no longer set any runtime setting.
   `docs/DAILY_BRIEF.md` moved to `docs/examples/daily-brief.md` without its acceptance
   checklist and run record, and its retrieval block reads the remaining set through
   `list_jobs` (offset pages, each row's state and reason). The web MCP server serves the
-  `daily_brief` prompt (optional `since`) to both key scopes: read-only instructions over
+  `daily_brief` prompt (optional `since`, a YYYY-MM-DD date) to both key scopes: read-only instructions over
   `list_jobs`, the order left to the client. The delivery-ledger limitation and the
   recommendation-history backlog item are gone (direction N9): the product keeps no
   delivery state for any workflow.

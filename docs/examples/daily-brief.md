@@ -55,9 +55,13 @@ steps below set it up as a ChatGPT Scheduled Task; the times are an example, pic
     - Call list_jobs with no state: its default, kept, is the remaining set, the postings
       open at their source, not applied to and not cut by the requirements stage, triage
       or the operator. Pass posted_since (YYYY-MM-DD, the day before the previous run)
-      to read only the newer ones. Follow page 0, 1, 2 ... until has_more is false, and
-      report when paging stopped early. The order is newest posted first; the product
-      never orders by fit.
+      to read only the newer ones. That window covers the board's posted date only: a
+      posting that became kept after the previous run (triaged later, or rescued by the
+      operator) or was collected with an older posted date is missed. Overlap the window
+      by a few days, or read the whole remaining set now and then. With no posted_since,
+      list_jobs pages the whole remaining set, which can be hundreds of postings. Follow
+      page 0, 1, 2 ... until has_more is false, and report when paging stopped early.
+      The order is newest posted first; the product never orders by fit.
     - Each row carries state and reason {by, codes, text}: why it is kept (by triage, or a
       human rescue). A kept posting has passed the product's elimination; whether it is
       worth the candidate's time is this brief's judgment.
