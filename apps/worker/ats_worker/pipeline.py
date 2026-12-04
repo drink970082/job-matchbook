@@ -31,8 +31,8 @@ from . import db, screening
 from .jev import JevError
 from .screening.errors import provider_failure_category
 from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SOURCES,
-                    REPORTS_STOP_SOURCES, STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES, STUB_OBSERVES_SOURCES,
-                    prefilter_postings, recheck_id)
+                    REPORTS_STOP_SOURCES, STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES,
+                    STUB_OBSERVES_SOURCES, prefilter_postings, recheck_id)
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
 from .source_lifecycle import observation_error_category

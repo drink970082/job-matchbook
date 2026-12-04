@@ -1223,7 +1223,8 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   prints, or a failed fetch's closed error category with NULL counts, and the pass goes
   on to the next board (PRINCIPLES 6). A board stopped early (phenom past its first
   page) stores what it walked and records the stopping error's category with the
-  figures. `fetched` is what the board listed (a stub-gate
+  figures; the web Sources tab shows it as `fetch_failed` (any status but `ok`), though
+  its postings were stored. `fetched` is what the board listed (a stub-gate
   board: the stubs the gate judged); `kept` is postings stored with a description — a
   gate discard is stored as a requirements miss and is not kept, nor is a bodyless
   posting; `new` is how many of the kept were inserted; `detail_failed` is stubs the gate

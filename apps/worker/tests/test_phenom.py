@@ -415,6 +415,9 @@ def test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error(db_path
                        None, now="2026-07-24T00:00:00Z", fetch_fn=fetch_fn)
     status = dict(conn.execute("SELECT source, last_fetch_status FROM watched_companies"))
     assert status == {"phenom": "http_429", "greenhouse": "ok"}
+    fetched = conn.execute("SELECT last_fetched FROM watched_companies "
+                           "WHERE source='phenom'").fetchone()[0]
+    assert fetched == len(SEARCH["data"]["positions"])
     stored = {r[0] for r in conn.execute("SELECT external_id FROM job_postings")}
     assert stored == {"g1", *(str(p["id"]) for p in SEARCH["data"]["positions"])}
 

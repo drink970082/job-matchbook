@@ -327,13 +327,13 @@ this release's push drops `score_detail`, which step 4 reads.
   the posting's text, with a stored reason. The feed gate keeps `active` and `category`
   only, so a pass stores and screens more feed postings; its `prefilter_dropped` count and
   the funnel's feed gate fall by the same number.
-- **A long `Retry-After` stops the board for the pass (A24, #325)**: phenom clamped a
-  `Retry-After` to 30s and retried sooner than the server asked. A value above 30s now
-  stops the board's pagination for this pass with `http_429` (or `http_403`) in its board
-  health; the postings from the pages already walked are kept (on the first page nothing
-  is), they count no absence toward closure, and the next board still runs. Phenom and the Workday
-  pacer both read `Retry-After` as delta-seconds or an HTTP-date, and a value that cannot
-  be read counts as over the cap, where before both fell back to the 2s/4s/8s backoff.
+- **A long `Retry-After` stops the board's pagination for the pass (A24, #325)**: phenom
+  clamped a `Retry-After` to 30s and retried sooner than the server asked. A value above
+  30s now stops the board's pagination for this pass with `http_429` (or `http_403`) in
+  its board health; the postings from the pages already walked are kept (on the first
+  page nothing is), and the next board still runs. Phenom and the Workday pacer both read
+  `Retry-After` as delta-seconds or an HTTP-date, and a value that cannot be read counts
+  as over the cap, where before both fell back to the 2s/4s/8s backoff.
   Within the cap nothing changes. PRINCIPLES' smell now names unbounded, early or
   identity-changing retries instead of any retry against a 403/429.
 - **Agent guidance leads to the direction**: `AGENTS.md` is the single source and

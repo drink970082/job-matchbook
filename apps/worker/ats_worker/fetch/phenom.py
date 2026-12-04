@@ -164,11 +164,11 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
             print(f"[fetch] {SOURCE}/{slug}: Retry-After {asked!r} at start={start} "
                   f"asks for more than {RETRY_MAX_WAIT:.0f}s; this board stops for "
                   "this pass")
-            if start == 0 or stopped is None:
-                resp.raise_for_status()
             try:
                 resp.raise_for_status()
             except requests.HTTPError as exc:
+                if start == 0 or stopped is None:
+                    raise
                 stopped.append(exc)
             return [], None
         if getattr(resp, "status_code", None) in THROTTLE_STATUSES and start > 0:
