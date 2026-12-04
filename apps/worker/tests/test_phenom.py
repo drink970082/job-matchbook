@@ -352,8 +352,9 @@ def test_a_date_form_retry_after_within_the_cap_is_waited_and_retried():
 @pytest.mark.parametrize("throttle_first_page", [False, True])
 def test_a_retry_after_over_the_cap_or_unreadable_stops_the_board(header, throttle_first_page):
     # Retrying sooner than the server asked is not compliance (DEC-7): no clamped
-    # retry, and no salvage either - the board stops for this pass, loudly, and the
-    # raise carries the status the board-health record categorizes.
+    # retry - the board stops for this pass, loudly. With no `stopped` list to report
+    # into (or on the first page, with nothing to keep) the raise carries the status
+    # the board-health record categorizes.
     waits: list[float] = []
     sess = _ThrottledSearchSession(throttles=99, retry_after=header,
                                    throttle_first_page=throttle_first_page)
@@ -366,7 +367,34 @@ def test_a_retry_after_over_the_cap_or_unreadable_stops_the_board(header, thrott
     assert err.value.response.status_code == 429
 
 
-def test_a_long_retry_after_stops_the_board_and_the_pass_goes_on(db_path):
+@pytest.mark.parametrize("header", ["3600", "soon"])
+def test_a_retry_after_over_the_cap_keeps_the_pages_already_walked(header):
+    # Page 0 succeeds, the next page answers 429 with a wait the pass will not give:
+    # the board stops paginating but returns what it walked, and reports the
+    # stopping error into `stopped` for board health.
+    waits: list[float] = []
+    stopped: list = []
+    sess = _ThrottledSearchSession(throttles=99, retry_after=header)
+    out = phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append,
+                       clock=lambda: _WALL, stopped=stopped)
+
+    assert [o["external_id"] for o in out] == [str(p["id"]) for p in SEARCH["data"]["positions"]]
+    assert all(o["description"] for o in out)
+    assert waits == [] and sess.starts == [0, 2]
+    assert len(stopped) == 1 and stopped[0].response.status_code == 429
+
+
+def test_a_retry_after_over_the_cap_on_the_first_page_still_raises():
+    # Nothing walked yet: a raise, not an empty board reported as stopped.
+    stopped: list = []
+    sess = _ThrottledSearchSession(throttles=99, retry_after="3600", throttle_first_page=True)
+    with pytest.raises(requests.HTTPError):
+        phenom.fetch(SLUG, "Microsoft", session=sess, sleep=lambda _s: None,
+                     stopped=stopped)
+    assert stopped == []
+
+
+def test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error(db_path):
     conn = db.connect(db_path)
     for source, slug in (("phenom", SLUG), ("greenhouse", "fine")):
         conn.execute("INSERT INTO watched_companies (source, slug, name, created_at) "
@@ -379,7 +407,7 @@ def test_a_long_retry_after_stops_the_board_and_the_pass_goes_on(db_path):
 
     def fetch_fn(source, slug, name, **kw):
         if source == "phenom":
-            return phenom.fetch(slug, name, session=sess, sleep=lambda _s: None)
+            return phenom.fetch(slug, name, session=sess, sleep=lambda _s: None, **kw)
         return [fine]
 
     pipeline.run_fetch(conn, [{"source": "phenom", "slug": SLUG, "name": "Microsoft"},
@@ -387,7 +415,11 @@ def test_a_long_retry_after_stops_the_board_and_the_pass_goes_on(db_path):
                        None, now="2026-07-24T00:00:00Z", fetch_fn=fetch_fn)
     status = dict(conn.execute("SELECT source, last_fetch_status FROM watched_companies"))
     assert status == {"phenom": "http_429", "greenhouse": "ok"}
-    assert [r[0] for r in conn.execute("SELECT external_id FROM job_postings")] == ["g1"]
+    fetched = conn.execute("SELECT last_fetched FROM watched_companies "
+                           "WHERE source='phenom'").fetchone()[0]
+    assert fetched == len(SEARCH["data"]["positions"])
+    stored = {r[0] for r in conn.execute("SELECT external_id FROM job_postings")}
+    assert stored == {"g1", *(str(p["id"]) for p in SEARCH["data"]["positions"])}
 
 
 def test_persistent_429_on_the_very_first_page_raises_and_terminates():

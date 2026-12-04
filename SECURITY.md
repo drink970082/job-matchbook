@@ -31,8 +31,10 @@ not written to disk. The `claude-code` backend passes `--tools ""`,
 `--strict-mcp-config` and `--disallowedTools "mcp__*"`, which leave only the
 `StructuredOutput` tool Claude Code adds for `--json-schema`, and
 `--no-session-persistence` so no session transcript is saved under `~/.claude`. These
-flags are read from `claude --help` and the CLI reference; no live call has run with
-them. A test pins each CLI command line ([`docs/SPEC.md`](./docs/SPEC.md) §7.1).
+flags are read from `claude --help` and the CLI reference. Three live calls with them
+(2026-12-03, CLI 2.1.332) returned the schema output; none tried to read a file, so the
+file-read boundary rests on the CLI's documentation.
+A test pins each CLI command line ([`docs/SPEC.md`](./docs/SPEC.md) §7.1).
 
 An optional ATS MCP process is launched locally over stdio and reads the shared
 database through SQLite `mode=ro` plus `query_only`; it does not bind a listener.
