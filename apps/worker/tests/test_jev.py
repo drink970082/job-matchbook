@@ -324,7 +324,7 @@ def test_save_jev_validates_state_and_skips_non_new_rows(tmp_path):
 # --- run.py wiring --------------------------------------------------------
 
 def test_run_jev_without_a_key_skips_loudly(capsys):
-    assert run._run_jev(None, None, env={}, limit=1, max_usd=Decimal("1"),
+    assert run._run_jev(None, None, key="", limit=1, max_usd=Decimal("1"),
                         now=NOW) == {"skipped": "no_api_key"}
     assert "OPENROUTER_API_KEY" in capsys.readouterr().out
 
@@ -343,7 +343,7 @@ def test_run_jev_wires_the_client_into_the_pipeline(monkeypatch, tmp_path):
 
         post = staticmethod(fake_post("plausible", "three_plus"))
     monkeypatch.setattr(jev, "OpenRouterClient", Client)
-    tally = run._run_jev(conn, None, env={"OPENROUTER_API_KEY": "sk-x"}, limit=5,
+    tally = run._run_jev(conn, None, key="sk-x", limit=5,
                          max_usd=Decimal("1"), now=NOW)
     assert tally["model"] == MODEL and tally["skip"] == 1
     row = _rows(conn)["a"]
@@ -360,7 +360,7 @@ def test_run_jev_metadata_failure_skips_the_stage(monkeypatch, capsys):
         def resolve_model(self):
             raise ConnectionError("down")
     monkeypatch.setattr(jev, "OpenRouterClient", Client)
-    assert run._run_jev(None, None, env={"OPENROUTER_API_KEY": "k"}, limit=1,
+    assert run._run_jev(None, None, key="k", limit=1,
                         max_usd=Decimal("1"), now=NOW) == {"skipped": "provider_unreachable"}
     assert "metadata unavailable" in capsys.readouterr().out
 
@@ -504,9 +504,9 @@ def test_stored_profile_wins_over_an_edited_jev_dir_and_is_reported(tmp_path, ca
 def test_a_profile_without_a_target_role_skips_triage(tmp_path, capsys):
     conn = db.connect(bootstrap_db(tmp_path / "p.db"))
     _insert_profile(conn, locations='["USA"]', education='[{"degree":"phd","field":""}]')
-    run._run_jev(conn, profile.load(conn), env={"OPENROUTER_API_KEY": "k"}, limit=1,
+    run._run_jev(conn, profile.load(conn), key="k", limit=1,
                  max_usd=Decimal("1"), now=NOW)
-    run._run_jev(conn, None, env={"OPENROUTER_API_KEY": "k"}, limit=1,
+    run._run_jev(conn, None, key="k", limit=1,
                  max_usd=Decimal("1"), now=NOW)
     assert capsys.readouterr().out.count("no target role") == 2
 
@@ -652,24 +652,31 @@ def test_extract_prompt_neutralises_tags_and_truncates_the_jd():
     assert prompt.index("</posting>") < prompt.index("Questions:")
 
 
-@pytest.mark.parametrize("kw", [{"jev_backend": "bogus"},
+@pytest.mark.parametrize("kw", [{"jev_backend": "bogus", "screen_backend": "ollama"},
                                 {"jev_backend": "extract", "screen_backend": "none"}])
 def test_run_once_refuses_a_bad_jev_backend(kw, tmp_path):
     from ats_worker import config as cfgmod
-    with pytest.raises(ValueError):
-        run.run_once(cfgmod.load_config("companies: []\n"), db_path=str(tmp_path / "x.db"),
+    from ats_worker.settings import SettingsInvalid
+    dbfile = bootstrap_db(tmp_path / "x.db")
+    with pytest.raises(SettingsInvalid):
+        run.run_once(cfgmod.load_config("companies: []\n"), db_path=dbfile,
                      env={}, jev_enabled=True, **kw)
+    conn = db.connect(dbfile)
+    row = conn.execute("SELECT status, error_category FROM worker_runs").fetchone()
+    conn.close()
+    assert tuple(row) == ("failed", "settings_invalid")
 
 
-@pytest.mark.parametrize("backend,limit", [("extract", 40), ("openrouter-native", 300)])
-def test_cli_jev_limit_default_depends_on_backend(backend, limit, monkeypatch, tmp_path):
+@pytest.mark.parametrize("backend,limit", [("extract", None), ("openrouter-native", None)])
+def test_cli_jev_limit_has_no_default_cap(backend, limit, monkeypatch, tmp_path):
     cfg = tmp_path / "config.yaml"
     cfg.write_text("jev_dir: /tmp/x\n")
     seen = {}
     monkeypatch.setattr(run, "run_once", lambda *_a, **k: seen.update(k))
     run.main(["--once", "--config", str(cfg), "--db", str(tmp_path / "x.db"),
               "--jev", "--jev-backend", backend])
-    assert seen["jev_limit"] == limit and seen["jev_backend"] == backend
+    assert seen["jev_limit"] is limit and seen["jev_backend"] == backend
+    assert seen["jev_max_usd"] is None
 
 
 # --- the committed default packs run on a fresh install --------------------------

@@ -275,6 +275,15 @@ def get_candidate_profile(conn: sqlite3.Connection) -> dict | None:
     return dict(row) if row else None
 
 
+def get_runtime_settings(conn: sqlite3.Connection) -> dict | None:
+    """The `runtime_settings` row (#252) as a dict, or None when none is stored or the
+    schema predates the table. Never `runtime_secrets`: run.py alone reads keys."""
+    if not has_table(conn, "runtime_settings"):
+        return None
+    row = conn.execute("SELECT * FROM runtime_settings WHERE id=1").fetchone()
+    return dict(row) if row else None
+
+
 def profile_confirmed(conn: sqlite3.Connection) -> bool:
     """The confirmation gate (#227): the operator confirmed the stored profile."""
     row = get_candidate_profile(conn)
@@ -717,7 +726,7 @@ def finish_pass(conn: sqlite3.Connection, run_id: int, *, now: str, counts: dict
 
 
 PASS_FAILURE_CATEGORIES = frozenset({"abandoned", "crashed", "profile_invalid",
-                                     "needs_migration"})
+                                     "settings_invalid", "needs_migration"})
 
 
 def fail_pass(conn: sqlite3.Connection, run_id: int, *, now: str,

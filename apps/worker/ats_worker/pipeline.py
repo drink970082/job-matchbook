@@ -703,18 +703,18 @@ def window_start(now: str) -> str:
             - timedelta(days=EVALUATION_WINDOW_DAYS)).date().isoformat()
 
 
-def run_jev(conn, *, now: str, jev_fn, model: str, limit: int, max_usd,
+def run_jev(conn, *, now: str, jev_fn, model: str, limit: int | None, max_usd,
             clock: Callable[[], str] | None = None,
             profile_version: int | None = None) -> dict:
     """Triage each pending, screened, not-disqualified in-window posting once; a
     completed keep/skip is its final verdict and records `profile_version`.
 
-    Sequential, no retries within a pass. Stops at `limit` postings or once settled
+    Sequential, no retries within a pass. Stops at `limit` postings (None = no cap) or once settled
     spend reaches `max_usd` (a Decimal). An unknown charge stops the pass outright:
     spend that cannot be counted must not keep spending. A dead backend trips the
     breaker. Failures are stored as provider_error and retried next pass.
     """
-    if limit <= 0:
+    if limit is not None and limit <= 0:
         raise ValueError("jev limit must be positive")
     rows = db.get_jev_candidates(conn, window_start(now))
     tally = {"attempted": 0, "keep": 0, "skip": 0, "errors": 0, "deferred": 0,
@@ -723,7 +723,7 @@ def run_jev(conn, *, now: str, jev_fn, model: str, limit: int, max_usd,
     for row in rows:
         if breaker.tripped:
             tally["stopped"] = "breaker"
-        elif tally["attempted"] >= limit:
+        elif limit is not None and tally["attempted"] >= limit:
             tally["stopped"] = "limit"
         elif tally["spent_usd"] >= max_usd:
             tally["stopped"] = "max_usd"

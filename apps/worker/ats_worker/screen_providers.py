@@ -9,8 +9,8 @@ Backends: two subscription CLIs (`codex`, `claude-code`), the local free default
 OpenAI-compatible `api` backend for every hosted vendor (OpenAI, OpenRouter, Gemini,
 LM Studio, vLLM, ...), and `none` (deterministic gates only).
 
-AUTO-DETECTION MUST NEVER SELECT A PAID BACKEND: the default stays `ollama` and the
-operator opts in to anything else explicitly.
+AUTO-DETECTION MUST NEVER SELECT A PAID BACKEND: there is no default backend (#252); the
+operator names one in the web or on the command line, and a pass with none fails.
 """
 from __future__ import annotations
 
