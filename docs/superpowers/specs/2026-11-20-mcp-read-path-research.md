@@ -1,6 +1,6 @@
 # MCP read path: tunnel over HTTP, then option A or B (#209)
 
-**Status:** approved 2026-11-20 (option A; scope per section 6; decision 5 open). Gates #257.
+**Status:** approved 2026-11-20 (option A; scope per section 6). Gates #257.
 
 Research for epic #256. No code changes. Recommendation: **option A** (MCP server inside
 the web app). The tunnel can front a streamable-HTTP server, so A is not blocked.
@@ -41,15 +41,16 @@ the proxy's ingress URL:
 `tools/list` returned all 14 read tools of that build, and each chunk had the right length. The tunnel
 added about 1.5 ms per call on loopback.
 
-**Not tested:**
-- The hosted OpenAI control plane (ChatGPT -> tunnel). It needs a Platform tunnel id
-  and a runtime API key on the operator's account.
-- The `--mcp.extra-headers` injection.
-- A plain `http://` target under `run` (as opposed to `dev proxy`). The docs only show
-  `http://127.0.0.1` for the demo stub, so a `doctor --explain` check belongs in #257.
+**Hosted check (2026-12-03): passed.** ChatGPT (MCP connector) -> hosted OpenAI tunnel
+-> `tunnel-client` 0.0.15 `run` -> a plain `http://127.0.0.1:<port>/mcp` streamable-HTTP
+target, a scratch FastMCP server with one `ping` tool. `doctor --explain` passed, and
+`ping` reported that the `Authorization` header matched. That verifies the hosted control
+plane, the `--mcp.extra-headers 'Authorization: file:...'` injection, and a plain
+`http://` target under `run`. One harmless warning: OAuth discovery got a non-JSON 404
+body from the no-auth server, and the session still reached ready.
 
-The dev proxy is the vendor's own local integration harness, so it is good evidence
-that the transport works. It does not stand in for the hosted path.
+The dev proxy is the vendor's own local integration harness; the hosted check covers the
+path it does not.
 
 ## 2. Inventory: MCP tool -> web action
 
@@ -69,7 +70,7 @@ filters or fields, or returns a different shape.
 | `get_application` | none | One application without its notes, URL redacted, with `linked_job_ids`. |
 | `get_application_notes` | none | Chunking, as for the description. |
 | `list_application_history` | `getApplicationHistory` partial | Web is unpaginated, newest first; MCP is keyset-paged, oldest first. |
-| `list_ats_records` / `get_ats_record` | none | Seven entities with an identifier allowlist, `redact_url` / `_redact_recipe` (header values, secret query keys, malformed-URL keys), the withheld-setting policy and raw/parsed legacy JSON. About 250 lines of Python, and the most security-sensitive code to port. Deferred (section 6, decision 2). |
+| `list_ats_records` / `get_ats_record` | none | Seven entities with an identifier allowlist, `redact_url` / `_redact_recipe` (header values, secret query keys, malformed-URL keys), the withheld-setting policy and raw/parsed legacy JSON. About 250 lines of Python, and the most security-sensitive code to port. Deferred (section 6, decision 1). |
 | `list_sources` | `getWatchedCompanies` partial | Same `postings_30d` and `health` rules (`board-health-cases.json`). Web returns the raw recipe (MCP must not; it returns `has_recipe`), sorts by name and has a total; MCP sorts by id and adds `unresolved_30d` and the unresolved groups with redacted example URLs. |
 | `get_setup_status` | `getSetupStatus` partial | Same `setupSteps` rule (`candidate-profile-cases.json`), different shape. Web: `steps` (with `aiClient`, true once MCP has written), the intake funnel only between the first fetch and confirmation, `wouldDiscard`. MCP: `missing` (the next tools to call), profile version and times, `new_postings_screened_before_change`, the source count, `categories_customized`, and the intake funnel always. |
 | `get_candidate_profile` | `getCandidateProfile` partial | Same fields and derivations (`highest_degree`, `total_years`). MCP adds the pack question ids and `triage.configured`; web has `triage_configured` and `packs`. |
@@ -162,7 +163,7 @@ calls an action through `/api/v1`, so under option A it becomes a direct call:
 | Templates, SETUP, tunnel profile change, delete `ats_worker/mcp/` | 0.5 |
 | **Total** | **~5-5.5** |
 
-That is above #257's 3 days. The separate port (section 6, decision 4) costs 0.5-1 day
+That is above #257's 3 days. The separate port (section 6, decision 3) costs 0.5-1 day
 more than a route inside Next.js. Two scope calls recover about 1-1.5 days:
 1. Defer or drop the record tools (do any consumers use them?).
 2. Let #258's consumer-shaped `list_jobs` replace the five-vocabulary filter set instead
@@ -183,19 +184,14 @@ tunnel-origin mitigation from section 3.
 
 Option A, scoped for #257:
 
-1. **Hosted check first.** Before #257 starts, the operator runs one hosted tunnel check
-   against a scratch HTTP server (profile `sample_mcp_remote_no_auth`,
-   `--mcp-server-url http://127.0.0.1:<port>/mcp`,
-   `--mcp.extra-headers 'Authorization: file:...'`). It needs the Platform tunnel id and
-   runtime key.
-2. **Record tools deferred.** `list_ats_records` / `get_ats_record` are not ported in
+1. **Record tools deferred.** `list_ats_records` / `get_ats_record` are not ported in
    #257. They come back only if a consumer is shown to use them.
-3. **`list_jobs` ported once.** It is ported in #258's new shape, not the current
+2. **`list_jobs` ported once.** It is ported in #258's new shape, not the current
    five-vocabulary filter set.
-4. **Separate loopback port.** MCP listens on its own loopback port, and the tunnel points
+3. **Separate loopback port.** MCP listens on its own loopback port, and the tunnel points
    only at that port. The web origin and its server actions are never behind the tunnel.
-5. **Tunnel key scope: read-write.** The ChatGPT tunnel keeps the read-write key it runs
+4. **Tunnel key scope: read-write.** The ChatGPT tunnel keeps the read-write key it runs
    with today, matching `apps/web/templates/mcp/chatgpt.txt` and `docs/SETUP.md` Path D.
    #257's HTTP transport carries the same scope.
 
-With 2, 3 and 4, A is about 4-4.5 days.
+With 1, 2 and 3, A is about 4-4.5 days.

@@ -267,6 +267,12 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Changed
 
+- **SPEC section 9 states two invariants #311 cut**: the stub gate decides which detail
+  calls a pass makes, and stores the verdicts an ungated board would only where the stub
+  carries what its detail would (a recipe detail field that overwrites the title,
+  location or date is judged on the list value); MCP record reads redact recipe header values
+  and secret URL query values, and nothing else redacts a recipe (`remove_source` returns
+  the row as stored). Nine traceability rows cite their tests.
 - **`docs/STAGES.md` replaces `docs/SCORING.md` (#312, A09)**: one document holds the
   contracts of the requirements stage and the triage stage, written from the code after
   #225 (the shared window, evaluate once, the verdict each stage settles, the
@@ -327,12 +333,13 @@ this release's push drops `score_detail`, which step 4 reads.
   the posting's text, with a stored reason. The feed gate keeps `active` and `category`
   only, so a pass stores and screens more feed postings; its `prefilter_dropped` count and
   the funnel's feed gate fall by the same number.
-- **A long `Retry-After` stops the board for the pass (A24, #325)**: phenom clamped a
-  `Retry-After` to 30s and retried sooner than the server asked. A value above 30s now
-  stops the board for this pass, pages already walked included, with `http_429` (or
-  `http_403`) in its board health; the next board still runs. Phenom and the Workday
-  pacer both read `Retry-After` as delta-seconds or an HTTP-date, and a value that cannot
-  be read counts as over the cap, where before both fell back to the 2s/4s/8s backoff.
+- **A long `Retry-After` stops the board's pagination for the pass (A24, #325)**: phenom
+  clamped a `Retry-After` to 30s and retried sooner than the server asked. A value above
+  30s now stops the board's pagination for this pass with `http_429` (or `http_403`) in
+  its board health; the postings from the pages already walked are kept (on the first
+  page nothing is), and the next board still runs. Phenom and the Workday pacer both read
+  `Retry-After` as delta-seconds or an HTTP-date, and a value that cannot be read counts
+  as over the cap, where before both fell back to the 2s/4s/8s backoff.
   Within the cap nothing changes. PRINCIPLES' smell now names unbounded, early or
   identity-changing retries instead of any retry against a 403/429.
 - **Agent guidance leads to the direction**: `AGENTS.md` is the single source and
