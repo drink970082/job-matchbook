@@ -1679,8 +1679,10 @@ changes it.
     `--sandbox read-only`, the command line the operator's deployment runs. `claude-code`
     passes `--tools ""`, `--strict-mcp-config` and `--disallowedTools "mcp__*"`, which by
     the CLI's documentation leave only the `StructuredOutput` tool it adds for
-    `--json-schema`; no live call has run with them, so that this backend can read no
-    file is not verified. Tests pin both command lines (`test_backends_screen.py`).
+    `--json-schema`. Three live calls (2026-12-03, CLI 2.1.332) with these flags returned
+    the schema output in two turns with no permission denial; none of them tried to read
+    a file, so that this backend can read no file rests on the CLI's documentation. Tests
+    pin both command lines (`test_backends_screen.py`).
   - **The optional ATS MCP deliberately sends selected business data to the connected
     model through Secure MCP Tunnel.** Its local process is stdio-only. Without
     `ATS_API_KEY` it registers read tools only; with it, nine write tools that change
