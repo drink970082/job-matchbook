@@ -392,11 +392,11 @@ export async function markJobApplied(id: number, category: string | undefined, s
 const MAX_OVERRIDE_REASON = 500
 
 export async function setTriageOverride(jobId: number, decision: string, reason: string | undefined, actor: Actor = 'web') {
-    checkedActor(actor)
     if (decision !== 'keep' && decision !== 'skip') return { success: false, error: 'decision must be keep or skip' }
     const why = reason?.trim() || null
     if (why && why.length > MAX_OVERRIDE_REASON) return { success: false, error: `reason is over ${MAX_OVERRIDE_REASON} characters` }
     try {
+        checkedActor(actor)
         const data = await prisma.$transaction(async (tx) => {
             const job = await tx.job_postings.findUnique({
                 where: { id: jobId }, select: { source_content_revision: true },
@@ -425,8 +425,8 @@ export async function setTriageOverride(jobId: number, decision: string, reason:
 }
 
 export async function clearTriageOverride(jobId: number, actor: Actor = 'web') {
-    checkedActor(actor)
     try {
+        checkedActor(actor)
         const removed = await prisma.$transaction(async (tx) => {
             const row = await tx.job_triage_overrides.findUnique({ where: { job_posting_id: jobId } })
             if (!row) return null

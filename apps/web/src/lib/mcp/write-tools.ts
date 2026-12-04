@@ -183,8 +183,10 @@ export function addWriteTools(server: McpServer) {
             'Sources tab) or `source` + `slug`, not both. Known-ATS boards only; a site that needs a custom ' +
             "recipe fails with that message (use the onboard-board skill). Fails with the web UI's message on " +
             "an unknown source, an invalid slug, or a duplicate. The worker reads the board's list once before " +
-            'it is added (this call waits up to a minute for it): a 404, a board that lists no postings, a ' +
-            'fetch error or no answer from the worker is refused with the reason, and nothing is added.',
+            'it is added (this call waits up to 40 seconds for it): a 404, a board that lists no postings, a ' +
+            'fetch error or no answer from the worker is refused with the reason, and nothing is added. ' +
+            'If your client timed out first, the board may have been added anyway: list_sources before ' +
+            "retrying (a retry then fails as 'already on the watchlist').",
         inputSchema: {
             name: z.string().min(1).max(300),
             url: z.string().max(2000).optional().describe("The company's careers or job URL; the web resolves it to a board."),

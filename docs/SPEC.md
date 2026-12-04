@@ -497,7 +497,7 @@ the MCP server's entry point (`mcp/server.py`).
     before the calls so a result that cannot be written is never retried (the row then
     reads finished with no result); it deletes requests older than a day.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
-    web MCP `add_source`'s `board_checks` rows younger than a minute: one read of the
+    web MCP `add_source`'s `board_checks` rows younger than 40 s: one read of the
     board's list (`source_lifecycle.verify_board` over `fetch.board_has_listings`, no
     detail call), storing the refusal reason or NULL when the board lists a posting. Each
     row is claimed before its fetch, so an answer that cannot be written is not fetched
@@ -820,8 +820,8 @@ through Prisma and writes only through Server Actions.
   reading the notes and writing the field back, with no version check), `override_triage`,
   `set_candidate_profile`, `add_source`, `remove_source`; and the prompts
   `log_application` and `update_from_email`. Each write calls the action the web writes
-  with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to a
-  minute for the worker daemon's board check (`lib/board-check.ts`, a `board_checks` row,
+  with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
+  40 s for the worker daemon's board check (`lib/board-check.ts`, a `board_checks` row,
   §7.1 `run.py`), and adds the board only if it lists a posting; no answer in time is a
   refusal too. `add_source` and `remove_source` return the row with its recipe only as
   `has_recipe`. `get_ats_overview` counts postings per stage (`getJobStageCounts`),
@@ -1469,7 +1469,7 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   a known-ATS board's list once and add it only if it lists a posting, never making a
   per-posting detail call; the script adds a recipe board unfetched (the skill validates
   the recipe first). The web's MCP `add_source` has the worker daemon read it
-  (`board_checks`, §7.1) and refuses when no answer comes within a minute. The Sources
+  (`board_checks`, §7.1) and refuses when no answer comes within 40 s. The Sources
   tab's add is not fetched, so its row reads `never_fetched` until the next pass records it.
 - **A browser board added while browser sources are off is warned about, not refused
   (#233).** `addWatchedCompany` (Sources tab, `/api/v1/watchlist`, dry run included) reads

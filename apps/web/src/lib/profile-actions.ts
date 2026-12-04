@@ -44,8 +44,8 @@ export async function confirmCandidateProfile() {
 }
 
 export async function setCandidateProfile(input: Record<string, unknown>, actor: Actor = 'web') {
-    checkedActor(actor)
     try {
+        checkedActor(actor)
         const current = await prisma.candidate_profile.findUnique({ where: { id: 1 }, select: { custom_triage_context: true } })
         const storedText = current?.custom_triage_context
             ? (JSON.parse(current.custom_triage_context) as { profile_text: string }).profile_text : undefined

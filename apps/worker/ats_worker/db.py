@@ -274,7 +274,7 @@ def pending_connection_tests(conn: sqlite3.Connection, *, since: str) -> list[in
 def claim_connection_tests(conn: sqlite3.Connection, ids: list[int], *, now: str) -> None:
     """Mark the requests `ids` taken before any provider call, so a result that cannot be
     written never sends them round again (a finished row with no result)."""
-    conn.executemany("UPDATE connection_tests SET finished_at=? WHERE id=?",
+    conn.executemany("UPDATE connection_tests SET finished_at=? WHERE id=? AND finished_at IS NULL",
                      [(now, i) for i in ids])
     conn.commit()
 
@@ -304,11 +304,14 @@ def pending_board_checks(conn: sqlite3.Connection, *, since: str) -> list[sqlite
         "AND requested_at >= ? ORDER BY id", (since,)).fetchall()
 
 
-def claim_board_check(conn: sqlite3.Connection, check_id: int, *, now: str) -> None:
+def claim_board_check(conn: sqlite3.Connection, check_id: int, *, now: str) -> bool:
     """Mark a check taken before its fetch, so an answer that cannot be written never
-    sends it round again (a claimed row that never finishes)."""
-    conn.execute("UPDATE board_checks SET claimed_at=? WHERE id=?", (now, check_id))
+    sends it round again (a claimed row that never finishes). False when another worker
+    on this database claimed it first: that one fetches."""
+    claimed = conn.execute("UPDATE board_checks SET claimed_at=? WHERE id=? AND claimed_at IS NULL",
+                           (now, check_id)).rowcount
     conn.commit()
+    return claimed == 1
 
 
 def finish_board_check(conn: sqlite3.Connection, check_id: int, reason: str | None,

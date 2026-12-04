@@ -6,7 +6,7 @@ import { type Actor, STATUSES } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
 import { refused } from '@/lib/refusal'
 import { duplicateKey } from '@/lib/application-match'
-import { applicationAudit, checkedActor, duplicateError, findDuplicate, linkPosting, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, linkPosting, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 
 // Header sort on the Applications table (#205): one column, server-side (paginated).
 export type ApplicationSort = { sort: 'company' | 'date' | 'status'; dir: 'asc' | 'desc' }
@@ -174,6 +174,8 @@ export async function updateApplicationStatus(id: number, status: string, date?:
         if (!STATUSES.includes(status as any)) {
             return { success: false, error: 'Invalid status' }
         }
+        // A malformed or impossible day (2026-02-31) is refused, never rolled over.
+        if (date) checkedDate(date)
 
         // A past date is stamped noon UTC (no day shift in local timezones), never later
         // than now: a future stamp would outrank every later change until it passed. No

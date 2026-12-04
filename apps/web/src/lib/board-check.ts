@@ -6,8 +6,10 @@ import { prisma } from '@/lib/db'
 // source_lifecycle.verify_board) and writes `reason`, NULL when the board lists a posting.
 // Not 'use server': no UI calls it.
 
-// The worker polls every 5 s and answers requests up to a minute old (run.BOARD_CHECK_WINDOW_S).
-export const boardCheckTiming = { waitMs: 60_000, pollMs: 500 }
+// The worker polls every 5 s and answers requests up to 40 s old (run.BOARD_CHECK_WINDOW_S).
+// 40 s, not a minute: the whole tool call (dry run, wait, add) must answer inside the 60 s
+// request timeout MCP clients commonly default to, so the refusal reaches the caller.
+export const boardCheckTiming = { waitMs: 40_000, pollMs: 500 }
 
 // Why the board must not be added, or null when it lists a posting. No answer in time (no
 // worker daemon running, or a board that hangs) is a reason too: an unverified board is

@@ -630,8 +630,8 @@ def answer_connection_tests(db_path, *, env, flags, ignore_db=False, http=reques
         conn.close()
 
 
-# The web's add_source waits a minute for an answer (apps/web/src/lib/board-check.ts).
-BOARD_CHECK_WINDOW_S = 60
+# The web's add_source waits 40 s for an answer (apps/web/src/lib/board-check.ts).
+BOARD_CHECK_WINDOW_S = 40
 
 
 def answer_board_checks(db_path, *, has_listings=None, now=None) -> int:
@@ -646,12 +646,14 @@ def answer_board_checks(db_path, *, has_listings=None, now=None) -> int:
     conn = db.connect(db_path)
     try:
         db.prune_board_checks(conn, before=stamp(now - CHECK_KEEP_S))
-        rows = db.pending_board_checks(conn, since=stamp(now - BOARD_CHECK_WINDOW_S))
-        for row in rows:
-            db.claim_board_check(conn, row["id"], now=_now())
+        answered = 0
+        for row in db.pending_board_checks(conn, since=stamp(now - BOARD_CHECK_WINDOW_S)):
+            if not db.claim_board_check(conn, row["id"], now=_now()):
+                continue
             reason = verify_board(has_listings, row["source"], row["slug"], row["name"])
             db.finish_board_check(conn, row["id"], reason, now=_now())
-        return len(rows)
+            answered += 1
+        return answered
     finally:
         conn.close()
 

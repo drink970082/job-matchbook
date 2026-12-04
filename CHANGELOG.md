@@ -159,7 +159,7 @@ config.yaml no longer set any runtime setting.
   writes with, and the prompts `log_application` and `update_from_email`. A read key's
   session has neither. Both scopes gain `get_ats_overview`. `add_source` keeps its board
   check (#231): the web inserts a `board_checks` row and the worker daemon reads the
-  board's list on a 5-second poll; no answer within a minute refuses the add. Differences
+  board's list on a 5-second poll; no answer within 40 seconds refuses the add. Differences
   from the stdio server:
   - `get_ats_overview` counts postings per stage (keep, skip, discarded, pending,
     not_evaluated, other, closed) and applications per status, and returns the Activity

@@ -115,6 +115,11 @@ test('refusals come back as tool errors with the action text, and write nothing'
     // Outside the vocabulary or the date shape: refused before any action runs.
     expect((await write('update_application_status', { application_id: app.id, status: 'Offerr' })).isError).toBe(true)
     expect((await write('mark_job_applied', { job_id: 1, date: 'Nov 2' })).isError).toBe(true)
+    // A day that does not exist is the action's refusal, not a write failure or a rollover.
+    for (const day of ['2026-02-31', '2026-13-01']) {
+        const bad = await write('update_application_status', { application_id: app.id, status: 'Offer', date: day })
+        expect([bad.isError, bad.text]).toEqual([true, 'date must be a YYYY-MM-DD date'])
+    }
     expect(await prisma.applications.count()).toBe(1)
     expect(await prisma.status_history.count()).toBe(0)
     expect(await prisma.audit_log.count()).toBe(0)

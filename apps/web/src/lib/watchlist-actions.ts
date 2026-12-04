@@ -71,8 +71,8 @@ export async function addWatchedCompany(input: {
     recipe?: string
     dryRun?: boolean
 }, actor: Actor = 'web') {
-    checkedActor(actor)
     try {
+        checkedActor(actor)
         const url = (input.url || '').trim()
         if (url && (input.source || input.slug)) return { success: false, error: 'give a url or a source and slug, not both' }
         const resolved = url ? resolveBoardUrl(url) : null
@@ -141,8 +141,8 @@ export async function addWatchedCompany(input: {
 }
 
 export async function removeWatchedCompany(id: number, actor: Actor = 'web') {
-    checkedActor(actor)
     try {
+        checkedActor(actor)
         // The full row goes into the audit so the removal can be re-added from web.
         const removed = await prisma.$transaction(async (tx) => {
             const row = await tx.watched_companies.delete({ where: { id } })
@@ -152,6 +152,6 @@ export async function removeWatchedCompany(id: number, actor: Actor = 'web') {
         return { success: true, data: removed }
     } catch (error: any) {
         if (error?.code === 'P2025') return { success: false, error: `Watchlist entry ${id} not found` }
-        throw error
+        return refused(error)
     }
 }

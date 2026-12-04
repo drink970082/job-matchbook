@@ -88,6 +88,23 @@ def test_an_answer_that_cannot_be_written_is_not_fetched_again(tmp_path, monkeyp
     assert len(calls) == 1 and row["claimed_at"] and row["finished_at"] is None
 
 
+def test_a_check_another_worker_claimed_is_not_fetched_twice(tmp_path, monkeypatch):
+    path = bootstrap_db(tmp_path / "a.db")
+    _request(path, fmt(time.time() - 5))
+    pending = db.pending_board_checks
+
+    def raced(conn, **kw):
+        rows = pending(conn, **kw)
+        conn.execute("UPDATE board_checks SET claimed_at='other'")  # the other worker won
+        conn.commit()
+        return rows
+
+    monkeypatch.setattr(run.db, "pending_board_checks", raced)
+    calls = []
+    assert run.answer_board_checks(path, has_listings=lambda *a: calls.append(a)) == 0
+    assert calls == [] and _rows(path)[0]["finished_at"] is None
+
+
 def test_a_recipe_board_is_refused_without_a_fetch(tmp_path):
     path = bootstrap_db(tmp_path / "a.db")
     _request(path, fmt(time.time() - 5), source="custom")

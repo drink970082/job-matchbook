@@ -24,7 +24,8 @@ beforeEach(() => {
 
 describe('the provider key: write-only', () => {
     it('the status read selects only name and updated_at', async () => {
-        db.runtime_secrets.findMany.mockResolvedValue([{ name: 'api', updated_at: '2026-12-03T00:00:00.000Z' }])
+        // The select returns these two columns only.
+        db.runtime_secrets.findMany.mockResolvedValue([{ name: 'api', updated_at: '2026-12-03T00:00:00.000Z' }] as Awaited<ReturnType<typeof db.runtime_secrets.findMany>>)
         const out = await getProviderSettings()
         expect(db.runtime_secrets.findMany).toHaveBeenCalledWith({ select: { name: true, updated_at: true } })
         expect(out.keys).toEqual([{ name: 'api', updated_at: '2026-12-03T00:00:00.000Z' }])

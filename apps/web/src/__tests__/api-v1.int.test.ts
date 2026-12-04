@@ -186,8 +186,8 @@ test('UI watchlist writes are audited as web, newest first in the activity list'
         ['web', 'Removed board Beta'],
         ['web', 'Added board Beta'],
     ])
-    await expect(addWatchedCompany({ source: 'lever', slug: 'x', name: 'X' }, 'root' as any))
-        .rejects.toThrow('Invalid actor')
+    expect(await addWatchedCompany({ source: 'lever', slug: 'x', name: 'X' }, 'root' as any))
+        .toEqual({ success: false, error: 'Invalid actor' })
 })
 
 test('an unknown status on create is a 400, not a silent Applied', async () => {
@@ -401,6 +401,16 @@ test('an unexpected failure is a 500 with a fixed message; the driver text stays
     const badId = await getLinkSuggestionsRoute(new Request('http://127.0.0.1:3000/api/v1/link-suggestions?job_id=x',
         { headers: { authorization: `Bearer ${READ}` } }))
     expect(badId.status).toBe(400)
+})
+
+test('a malformed status date is a 400 with its text, never a 500', async () => {
+    const app = await prisma.applications.create({ data: makeApplication() })
+    for (const date of ['abc', '2026-02-31']) {
+        const res = await postStatus(req({ status: 'Offer', date }, RW), params(app.id))
+        expect(res.status).toBe(400)
+        expect((await res.json()).error).toBe('date must be a YYYY-MM-DD date')
+    }
+    expect(await prisma.status_history.count()).toBe(0)
 })
 
 test('a database failure inside any write action is a 500 with the fixed message, never a 400 with driver text', async () => {
