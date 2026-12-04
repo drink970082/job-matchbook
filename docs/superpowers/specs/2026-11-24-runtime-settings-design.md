@@ -1,8 +1,8 @@
 # Runtime settings store (#252): design note
 
-Status: forks decided by the operator on 2026-11-25, by the audit's DEC-2 (a) and DEC-8
-(items 6-8 below) and by the direction's N13 (item 9); nothing built. Three questions stay
-open ("Open" at the end).
+Status: forks decided by the operator on 2026-11-25 and 2026-12-03 (items 8, 10-14), by
+the audit's DEC-2 (a) and DEC-8 (items 6-7) and by the direction's N13 (item 9); nothing
+built. No question stays open.
 Parent: epic #251 (write-only keys; precedence DB > flag > default, which replaces the
 epic's DB > env > default).
 Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
@@ -26,7 +26,8 @@ Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
 ## Decided
 
 1. One typed row `runtime_settings` (id = 1, every column nullable, NULL = not set).
-2. A separate table `runtime_secrets (name PK, value, base_url, updated_at)`.
+2. A separate table `runtime_secrets (name PK, value, base_url, updated_at)`, one row per
+   provider (item 10).
 3. One pure function, `settings.resolve(row, secrets, args) -> Settings`, called by `run.py`
    at the start of every pass. `doctor` calls the same function.
 4. The DB is the only source of these settings: no `config.yaml` layer and no seed. Every
@@ -37,9 +38,31 @@ Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
 7. The requirements stage's backend `none` is not offered in the web's settings (DEC-8). It
    remains a flag value for tests and development. A profile with no hard requirement
    still makes no model call: a stage with nothing to check is not an optional stage.
-8. One provider setting serves both stages, and setup is not complete without it (DEC-8).
+8. One default provider (backend, base URL, model, effort), set once, serves both stages;
+   setup is not complete without it. Either stage may set its own provider instead, e.g.
+   the triage stage on `openrouter-native`. This replaces DEC-8's "one provider setting
+   serves both stages", which gave no stage a provider of its own. A provider slot (the
+   default or a stage's) resolves as one unit: a stored backend brings its stored model,
+   effort and base URL, never a flag's, so a model never pairs with another layer's
+   backend. DB > flag > default picks the slot as a whole, not field by field.
 9. One age setting: the maximum posting age, part of the candidate profile's scope (N13).
    There is no evaluation window beside it, and no setting here adds one.
+10. Keys are stored per provider, not per stage: two stages on one provider share its key.
+11. A provider is its key row. `openrouter-native` and an `api` provider at OpenRouter's
+    base URL are one provider and share one key.
+12. Caps are optional on both stages: an empty field stores NULL, which is no cap, and the
+    worker has no built-in cap default. The settings form pre-fills 40 (requirements stage
+    call cap), 300 and $0.10 (triage stage limit and spend cap) as initial values; clearing
+    a field stores no cap. This replaces `--screen-unlimited` and the positive-only
+    `--jev-limit` / `--jev-max-usd`.
+13. A default provider set neither in the DB nor by a flag fails the pass as
+    `settings_invalid`; there is no built-in default backend, so nothing falls back to
+    `ollama`.
+14. `config.yaml` and the `.env` settings are not a fallback layer: resolution is DB >
+    typed flag > default only. A secret key in `.env` is read only for a provider chosen
+    by a typed flag, until the web stores keys (#253). An existing install therefore fails
+    its passes as `settings_invalid` until the provider is set in the web, and its feeds,
+    browser sources and interval take their defaults until they are entered there.
 
 ## Forks
 
@@ -86,8 +109,9 @@ Recommended: split the flags.
 A systemd unit that passes a flag (the example passes `--screen-limit 40`) then keeps its
 value until the web sets one.
 
-Triage is not a switch (Decided 6): `--jev` goes, and triage runs on every pass. The
-setting is its backend, `openrouter-native | extract`.
+Triage is not a switch (Decided 6): `--jev` goes, and triage runs on every pass. With no
+stage provider set, the triage stage uses the default provider (`extract`); its own
+provider may be any provider, e.g. `openrouter-native`.
 
 ### 4. No `config.yaml` layer, no seed
 
@@ -118,23 +142,27 @@ base URL query string. This is what #253 reads to show what the last pass used.
 
 ## Settings in scope
 
-| Setting | Fallback today | Default |
+| Setting | Read today from (not a fallback: Decided 14) | Default |
 |---|---|---|
-| provider (both stages): backend, model, effort | `SCREEN_BACKEND`, `SCREEN_MODEL` / `OLLAMA_MODEL`, `SCREEN_EFFORT` | `ollama`, per provider |
+| default provider (both stages): backend, model, effort | `SCREEN_BACKEND`, `SCREEN_MODEL` / `OLLAMA_MODEL`, `SCREEN_EFFORT` | none: set neither in the DB nor by a flag, the pass fails `settings_invalid` (Decided 13) |
 | provider base URL | `SCREEN_API_BASE_URL`, `OLLAMA_HOST` | per provider |
-| screen call cap, workers | `SCREEN_LIMIT` / `--screen-limit`, `SCREEN_WORKERS` | 40, 1 |
-| triage backend (no `off`) | `JEV_BACKEND` | unset until setup (see "Open") |
-| triage limit, spend cap | `--jev-limit`, `--jev-max-usd` | 300 (40 `extract`), 0.10 |
+| requirements stage provider | none | unset: the default provider |
+| triage stage provider (no `off`) | `JEV_BACKEND` | unset: the default provider (`extract`) |
+| requirements stage call cap, workers | `SCREEN_LIMIT` / `--screen-limit`, `SCREEN_WORKERS` | none (no cap; the form pre-fills 40), 1 |
+| triage stage limit, spend cap (the spend cap applies only to `openrouter-native`) | `--jev-limit`, `--jev-max-usd` | none (no cap; the form pre-fills 300 and $0.10) |
 | Simplify feed on/off, categories | `config.yaml` | off |
 | browser sources | `config.yaml` | off |
 | pass interval | `config.yaml` | `config.DEFAULT_SCHEDULE_HOURS` |
-| secrets | `SCREEN_API_KEY`, `OPENROUTER_API_KEY` | none |
+| secrets, one per provider | `SCREEN_API_KEY`, `OPENROUTER_API_KEY` | none |
 
 A hosted triage model is fixed by the packs' measurement; "triage model" in the issue
-applies to `extract`, which uses the screen's model. Recommend no separate triage model
-column until a second one is measured.
+applies to `extract`, which uses the triage stage's provider's model. Recommend no
+separate triage model column until a second one is measured.
 
-`--screen-unlimited` has no DB value: an unlimited paid cap should need a shell.
+The spend cap applies only to `openrouter-native`; with `extract` (which reports no cost)
+a stored spend cap is an invalid combination.
+
+`--screen-unlimited` goes: an empty cap is no cap (Decided 12).
 
 ## Proof
 
@@ -144,7 +172,10 @@ column until a second one is measured.
   and read action, and dump `audit_log` and `worker_runs`; the sentinel appears nowhere. Also
   assert it is not in `os.environ` during a pass.
 - Changing the base URL clears the key.
-- An invalid row: pass `failed / settings_invalid`, no HTTP call.
+- An invalid row, and no default provider: pass `failed / settings_invalid`, no
+  HTTP call.
+- Both stages on one provider read the one stored key; a stage on another provider reads
+  that provider's key.
 
 ## Size
 
@@ -156,20 +187,4 @@ column until a second one is measured.
 | Docs | 1 |
 
 About 10 h, so the issue's 1 day holds only if the forms stay in #253 and #254. No data
-migration: an empty table changes nothing for an existing install.
-
-## Open
-
-- **An existing install's values.** With no seed and no file layer, a deployed install's
-  current `.env` / `config.yaml` values (screen backend and model, feeds, browser
-  sources, interval) fall back to defaults on the first pass after the change, unless
-  they are entered in the web first. Whether env vars stay a fallback during that
-  cutover, or the operator re-enters them before deploying, is the operator's call.
-- **Triage's backend under one provider.** `openrouter-native` calls OpenRouter with its
-  own key (`OPENROUTER_API_KEY`); `extract` goes through the provider. Whether
-  `openrouter-native` is offered only when the provider is OpenRouter, or keeps a second
-  key, is the operator's call. The secrets row lists both keys until it is decided.
-- **Defaults before setup.** Setup is not complete without the provider (Decided 8), yet
-  the provider row falls back to `ollama` and the triage backend has no default. Whether
-  an unset provider or triage backend falls back to a default, or fails the pass as
-  `settings_invalid`, is the operator's call.
+migration: an existing install sets its provider in the web (Decided 14).
