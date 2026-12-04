@@ -89,9 +89,11 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     def _keep(stub):
         """Fetch-cost gate handed to the two-step adapters: decide from the search
         stub alone (title + location) whether a posting is worth its detail call.
-        Pure optimization — the loop below still re-runs both filters over whatever
-        comes back and owns every status decision, so a wrong verdict here can only
-        cost or save HTTP requests."""
+        The loop below still re-runs both filters over whatever comes back and owns
+        every status decision. Where the stub carries the title, location and date its
+        detail would, a verdict here only costs or saves HTTP requests; a recipe whose
+        `detail.fields` overwrites `job_title`, `location` or `posted_at` is judged on
+        the list value, since a drop or discard is never hydrated."""
         if not _coarse([stub]):
             return "drop"
         if candidate:
