@@ -41,7 +41,10 @@ Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
 8. One default provider (backend, base URL, model, effort), set once, serves both stages;
    setup is not complete without it. Either stage may set its own provider instead, e.g.
    the triage stage on `openrouter-native`. This replaces DEC-8's "one provider setting
-   serves both stages", which gave no stage a provider of its own.
+   serves both stages", which gave no stage a provider of its own. A provider slot (the
+   default or a stage's) resolves as one unit: a stored backend brings its stored model,
+   effort and base URL, never a flag's, so a model never pairs with another layer's
+   backend. DB > flag > default picks the slot as a whole, not field by field.
 9. One age setting: the maximum posting age, part of the candidate profile's scope (N13).
    There is no evaluation window beside it, and no setting here adds one.
 10. Keys are stored per provider, not per stage: two stages on one provider share its key.
