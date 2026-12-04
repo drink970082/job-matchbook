@@ -92,7 +92,7 @@ states and is not shown.
 | Promise | Meaning | Gap today |
 |---|---|---|
 | Nothing missed, within scope | Every in-scope posting from the user's sources and feeds is collected, and a failing source is shown as failing. This is not a claim of market coverage. | Adding recipe boards needs a local checkout (#236); cold-start scope for a new user is undecided (#203) |
-| Nothing wrongly cut | Every cut on a stored posting has a stated reason, is visible, and can be rescued | Triage is measured on one profile (0 of 7 real applications skipped); when the profile's maximum age exceeds the evaluation window, the postings in between are stored, finalized as `not_evaluated` and hidden; a pass run without triage writes `keep`; web and MCP expose `skip` and `discarded` as separate states |
+| Nothing wrongly cut | Every cut on a stored posting has a stated reason, is visible, and can be rescued | Triage is measured on one profile (0 of 7 real applications skipped); web and MCP expose `skip` and `discarded` as separate states |
 | Nothing stale | Everything shown was on the company's board at the last successful check. This is not a claim that the employer is still hiring. | Absence closes postings only on greenhouse, lever, ashby, pinpoint and workable boards |
 
 The **intake funnel** is the product's main view: listed -> out of scope -> cut by

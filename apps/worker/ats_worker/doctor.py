@@ -193,7 +193,7 @@ def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd) ->
         _api_row(env),
         Check("openrouter api key", openrouter_ok,
               "set" if openrouter_ok
-              else "unset (needed only for the --triage keep/skip filter)", core=False),
+              else "unset (needed only for --triage-backend openrouter-native)", core=False),
         _which_row("node", "node", which),
         _which_row("docker", "docker", which),
         _daemon_dep_row(find_spec),

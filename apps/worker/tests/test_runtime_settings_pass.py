@@ -198,7 +198,7 @@ def test_both_stages_on_one_provider_read_the_one_stored_key_and_never_os_enviro
     monkeypatch.setattr(run, "make_extractor", make)
     monkeypatch.setattr(run, "_run_triage", lambda conn, prof, *, key, **_k: (
         seen.update(triage_key=key) or {"skipped": "no_api_key"}))
-    run.run_once(db_path=dbfile, env={}, triage_enabled=True)
+    run.run_once(db_path=dbfile, env={})
     assert seen == {"requirements_key": SENTINEL, "in_os_environ": False, "triage_key": SENTINEL}
     assert SENTINEL not in json.dumps(_runs(dbfile))
 
@@ -215,7 +215,7 @@ def test_a_stage_on_another_provider_reads_that_providers_key(tmp_path, offline,
         requirements_key=env.get("PROVIDER_API_KEY")))
     monkeypatch.setattr(run, "_run_triage", lambda conn, prof, *, key, **_k: (
         seen.update(triage_key=key) or {"skipped": "no_api_key"}))
-    run.run_once(db_path=dbfile, env={}, triage_enabled=True)
+    run.run_once(db_path=dbfile, env={})
     assert seen == {"requirements_key": "sk-openai", "triage_key": "sk-or"}
 
 
@@ -223,7 +223,7 @@ def test_a_triage_provider_of_its_own_gets_its_own_extractor(tmp_path, offline, 
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _store(dbfile, provider_backend="ollama", triage_backend="codex")
-    run.run_once(db_path=dbfile, env={}, triage_enabled=True)
+    run.run_once(db_path=dbfile, env={})
     assert [b for b, _ in extractor] == ["ollama", "codex"]
 
 
@@ -235,12 +235,15 @@ def test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded(
     _confirm_profile(dbfile)
     _store(dbfile, provider_backend="api", provider_model="m")
     run.run_once(db_path=dbfile, env={})
-    _store(dbfile, provider_backend="api", provider_model="m", requirements_call_cap=40)
+    _store(dbfile, provider_backend="api", provider_model="m", requirements_call_cap=40,
+           triage_limit=300)
     run.run_once(db_path=dbfile, env={})
     out = capsys.readouterr().out
     assert out.count("[settings] WARNING requirements_call_cap is unset") == 1
     first, second = (json.loads(r["config_json"]) for r in _runs(dbfile))
-    assert first["uncapped"] == ["requirements_call_cap"] and second["uncapped"] == []
+    # Triage runs on every confirmed pass (#317), here through the same metered provider.
+    assert first["uncapped"] == ["requirements_call_cap", "triage_limit"]
+    assert second["uncapped"] == []
 
 
 def test_a_stored_key_appears_in_no_pass_or_audit_row(

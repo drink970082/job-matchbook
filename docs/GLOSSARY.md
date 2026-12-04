@@ -49,7 +49,8 @@ it, or list it under "Not yet renamed" with the issue that will.
 A stored posting with no application is in exactly one state.
 
 - **in progress**: evaluation has not finished.
-- **kept**: evaluation finished and nothing cut it, or the human rescued it.
+- **kept**: evaluation finished and nothing cut it, or the human rescued it. A posting
+  triage failed for good on is kept with the reason that triage did not run.
 - **cut**: see above.
 - **closed**: the source no longer lists it.
 
@@ -92,9 +93,9 @@ more.
 | the table `job_screenings` (Prisma relation `job_screening`); the stored `screen` key of `result_json`, `counts_json` and `config_json`; the stored values `screen-v1`, `screen_error` and its message | requirements stage | A17 |
 | the table `job_jev_assessments` (Prisma relation `jev_assessment`) and the column `worker_runs.jev_enabled` | triage stage | A17 |
 | verdict `pending` | in progress | A17 |
-| verdict `keep` | kept; also written when a pass runs without triage | A16, A17 |
+| verdict `keep` | kept | A17 |
 | verdicts `skip` (triage or the human) and `discarded` (requirements stage) | cut | A17 |
-| verdict `not_evaluated` | none: a stored posting that was never evaluated | A16 |
+| verdict `not_evaluated` | none: a posting stored before triage ran on every pass and never evaluated; nothing writes it, and it is never listed or queued | A17 |
 | `stage` for a posting's state (`JOB_STAGES`, `job-stages.ts`) and its value `other` | state | A17 |
 | `pipeline_status='applied'` | has an application | A17 |
 | `job_triage_overrides`, `override_triage` | override | A17, #258 |

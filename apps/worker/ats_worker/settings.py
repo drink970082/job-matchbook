@@ -210,7 +210,14 @@ def resolve(row: dict | None, flags: Flags, *, requirements: bool, triage: bool,
         raise SettingsInvalid("pass_interval_hours",
                               f"must be a whole number of hours that divides 24 (got {interval})")
 
-    if triage:
+    # The default provider `none` (tests and development; the web does not offer it) gives
+    # triage no provider: the stage is skipped and its postings wait (DEC-2 (a)). A
+    # triage provider set to `none` on its own is refused below.
+    if triage and tri is not None and tri.backend == "none" \
+            and sources["triage_provider"] == "default":
+        tri = None
+        triage = False
+    elif triage:
         if tri is None:
             raise SettingsInvalid("provider", "no default provider is set for the triage stage")
         if tri.backend == "none":

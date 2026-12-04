@@ -29,21 +29,19 @@
   passing the requirements stage is the final keep. The decision (direction N8): a
   posting whose triage has not run is in progress, not kept and not hidden; setup is not
   complete without a provider; `off` for triage and `none` for the requirements stage are
-  not user settings. The code still runs triage only under `--jev` and accepts the screen
-  backend `none`; ROADMAP lists the gap (A12, A16).
+  not user settings. `none` remains a backend for tests and development: there triage is
+  skipped and its postings wait.
 - **A separate evaluation window beside the scope age — rejected · do not re-derive.**
   Measured on the operator's instance (2026-11): with a maximum posting age of 30 days and
   a 7-day evaluation window, 281 of the 282 postings finalized `not_evaluated` after
   2026-11-19 had been stored at an age of 8-30 days: collected and never judged. The
-  decision (direction N13): one age setting, and every stored posting is evaluated. The
-  code still has the window (`EVALUATION_WINDOW_DAYS`); ROADMAP lists the gap (A16).
+  decision (direction N13): one age setting, and every stored posting is evaluated.
 - **Finalizing an unjudged posting by the calendar — rejected · do not re-derive.** With
   triage enabled and no API key, a dead model endpoint or invalid packs, every posting
   that passed the requirements stage waits as `pending` and is finalized `not_evaluated`
   once its date leaves the window. The decision: a posting whose triage cannot run stays
   in progress and is retried; when triage fails for good on a posting (a deterministic
-  failure, or three failed attempts) the posting is kept with a stored reason. The code
-  still finalizes by the calendar; ROADMAP lists the gap (A16).
+  failure, or three failed attempts) the posting is kept with a stored reason.
 - **Dropping feed listings on the feed's sponsorship label — rejected · do not
   re-derive.** It was a requirement cut made as a scope drop: no stored reason, no rescue,
   applied to every candidate whatever their work authorization, on third-party metadata.

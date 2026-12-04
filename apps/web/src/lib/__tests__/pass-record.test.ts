@@ -9,10 +9,9 @@ const COUNTS = {
     fetch: { boards_attempted: 168, boards_failed: 31, inserted: 12 },
     feed: { simplify: { listings: 900, resolved: 40, inserted: 5 } },
     expire: { checked: 50, closed: 2, inconclusive: 47 },
-    verdict: { aged_out: 3 },
     screen: { attempted: 69, errors: 2, uncalled: 4, errors_by_category: { provider_auth: 2 } },
-    triage: { attempted: 262, keep: 100, skip: 160, deferred: 0, errors: 2, spent_usd: '0.067', stopped: null,
-        errors_by_category: { provider_unreachable: 2 } },
+    triage: { attempted: 262, keep: 100, skip: 160, not_run: 1, deferred: 0, errors: 2, spent_usd: '0.067', stopped: null,
+        errors_by_category: { provider_unreachable: 2 }, waiting: 2 },
 }
 
 const pass = (over: Partial<PassRecord> = {}): PassRecord => ({
@@ -32,9 +31,9 @@ test('a finished pass: when, how long, what it ran with, one line per stage', ()
         'Fetch: 168 boards, 31 failed; 12 new postings',
         'Feed simplify: 900 listings, 40 resolved; 5 new postings',
         'Closures: 2 closed of 50 re-checked, 47 inconclusive',
-        'Aged out unevaluated: 3',
         'Requirements: 69 checked, 2 errors (provider_auth 2), 4 deferred by the call cap',
-        'Triage: 262 assessed (100 keep, 160 skip), 2 errors (provider_unreachable 2), 0 deferred, USD 0.067',
+        'Triage: 262 assessed (100 keep, 160 skip), 2 errors (provider_unreachable 2), 1 kept without a verdict, '
+            + '0 deferred, USD 0.067; 2 waiting',
     ])
     expect(d.lines.filter((l) => l.warn).map((l) => l.stage)).toEqual(['fetch', 'requirements', 'triage'])
 })
@@ -90,13 +89,15 @@ test('no pass within the interval means the worker may be stopped; none at all s
     expect(describePass(null, at(0)).problem).toMatch(/No pass recorded yet/)
 })
 
-test('fetch-only and triage-off passes, a skipped triage, a triage stopped early', () => {
+test('a fetch-only pass, a skipped triage and what waits, a triage stopped early', () => {
     const fetchOnly = describePass(pass({ fetchOnly: true, triageEnabled: false, config: {},
         counts: { fetch: COUNTS.fetch } }), at(1))
     expect(fetchOnly.ranWith).toBe('fetch only; every 24h')
-    expect(fetchOnly.lines.slice(-2).map((l) => l.text)).toEqual(['Requirements: not run (fetch only)', 'Triage: off'])
-    const skipped = describePass(pass({ counts: { triage: { skipped: 'quota_exhausted' } } }), at(1))
-    expect(skipped.lines.at(-1)).toEqual({ stage: 'triage', text: 'Triage: skipped (quota_exhausted)', warn: true })
+    expect(fetchOnly.lines.slice(-2).map((l) => l.text)).toEqual(['Requirements: not run (fetch only)',
+        'Triage: not run (fetch only)'])
+    // Triage that cannot run leaves its postings in progress (#317): the line counts them.
+    const skipped = describePass(pass({ counts: { triage: { skipped: 'no_api_key', waiting: 14 } } }), at(1))
+    expect(skipped.lines.at(-1)).toEqual({ stage: 'triage', text: 'Triage: skipped (no_api_key); 14 waiting', warn: true })
     // The confirmation gate (#227) records the requirements stage as skipped, not as zero checked.
     const gated = describePass(pass({ counts: { screen: { skipped: 'profile not confirmed' } } }), at(1))
     expect(gated.lines.find((l) => l.stage === 'requirements')).toEqual(
@@ -104,7 +105,9 @@ test('fetch-only and triage-off passes, a skipped triage, a triage stopped early
     const previewed = describePass(pass({ counts: { screen: { skipped: 'profile not confirmed', checked: 9, would_discard: 4 } } }), at(1))
     expect(previewed.lines.find((l) => l.stage === 'requirements')?.text).toBe(
         'Requirements: skipped (profile not confirmed); the current profile would discard 4 waiting posting(s)')
-    const stopped = describePass(pass({ counts: { triage: { ...COUNTS.triage, errors: 0, errors_by_category: {}, deferred: 40, stopped: 'max_usd' } } }), at(1))
+    const stopped = describePass(pass({ counts: { triage: { ...COUNTS.triage, errors: 0, errors_by_category: {}, not_run: 0,
+        deferred: 40, stopped: 'max_usd', waiting: 40 } } }), at(1))
     expect(stopped.lines.at(-1)).toEqual({ stage: 'triage', warn: true,
-        text: 'Triage: 262 assessed (100 keep, 160 skip), 0 errors, 40 deferred, USD 0.067, stopped: max_usd' })
+        text: 'Triage: 262 assessed (100 keep, 160 skip), 0 errors, 0 kept without a verdict, 40 deferred, USD 0.067, '
+            + 'stopped: max_usd; 40 waiting' })
 })

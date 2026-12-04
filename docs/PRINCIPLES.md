@@ -37,9 +37,9 @@ set over MCP and does not own elimination. Neither is a deterministic source fac
 
 **3. Err toward keep.** Missing facts keep a posting: ambiguous or unparseable input is
 kept, not cut. Scope: *opportunity* uncertainty only — see
-[the four kinds of uncertainty](#the-four-kinds-of-uncertainty). One exception stands
-today: a posting that leaves the evaluation window unfinished (its requirements stage
-or its triage stage never ran) ends `not_evaluated`, not kept (ROADMAP phase 3 removes it).
+[the four kinds of uncertainty](#the-four-kinds-of-uncertainty). A posting triage
+fails for good on (a request over the size limit, or three failed attempts) is kept with
+the reason that triage did not run.
 - *Why:* a lost job is unrecoverable and invisible; a wrong cut costs one rescue
   (`override_triage` over MCP), because every cut is stored with its reason.
 - *In this repo:* requirements parse failure → keep; a location string that resolves to no
@@ -59,9 +59,8 @@ a downstream AI client. Subscription inclusion is not unlimited allowance.
   verdict. A score promises a precision nobody delivers (measured here as rubric
   noise); a stated, rescuable cut is checkable.
 - *In this repo:* a worker pass collects, then runs the requirements stage, on the provider
-  the user named (no default); the triage stage runs only when `--triage` is passed
-  (capped per pass only when a cap is set), a gap ROADMAP phase 3 closes; fetch-only stops
-  before both stages. There is no fit scorer. MCP exposes facts and each stage's verdict
+  the user named (no default), then the triage stage (capped per pass only when a cap
+  is set); fetch-only stops before both stages. There is no fit scorer. MCP exposes facts and each stage's verdict
   separately.
 - *Smell:* deleting useful assistance just to claim zero cost; hiding a posting because
   a model call did not happen; a ranked "best match" list; treating a requirements result

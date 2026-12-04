@@ -97,9 +97,9 @@ shared SQLite database:**
 
 - **`apps/worker`**: Python 3.11. Each pass collects postings (board adapters, recipe
   executors, a feed), then runs the requirements stage and the triage stage. Both stages
-  are the product's own judgment and store a verdict with its reasons. Today triage runs
-  only when `--triage` is passed; the direction rules that out and ROADMAP phase 3 removes
-  it. The worker schedules itself.
+  are the product's own judgment and store a verdict with its reasons; both run on every
+  confirmed pass, and a posting is in progress until triage judges it. The worker
+  schedules itself.
 - **`apps/web`**: Next.js 14 and Prisma. Setup, the kept postings, applications, sources,
   the pass record, the key-scoped loopback `/api/v1` write API, and the MCP server
   (`src/lib/mcp/`, streamable HTTP on its own loopback port 3001).

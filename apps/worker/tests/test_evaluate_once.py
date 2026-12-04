@@ -1,5 +1,6 @@
 """Evaluate once (#225), through whole passes: each posting is checked and triaged at
-most once inside the shared window, and the stored verdict never moves afterwards."""
+most once, whatever its age, and the stored verdict never moves afterwards. A posting
+stays in progress until triage judges it (#317)."""
 from __future__ import annotations
 
 import json
@@ -73,7 +74,7 @@ def _state(dbfile) -> dict:
 
 def _pass(dbfile, **kw):
     run.run_once(db_path=dbfile, env={}, provider_backend="ollama",
-                 triage_enabled=True, triage_backend="extract", **kw)
+                 triage_backend="extract", **kw)
 
 
 def test_editing_the_profile_requeues_nothing(tmp_path, board, provider):
@@ -104,20 +105,41 @@ def test_editing_the_profile_requeues_nothing(tmp_path, board, provider):
     assert provider[calls_before:].count("triage") == 2
 
 
-def test_without_triage_a_passing_requirements_is_the_final_keep(tmp_path, board, provider):
-    dbfile = _boot(tmp_path / "a.db")
-    _profile(dbfile)
-    run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
-    assert {k: v[0] for k, v in _state(dbfile).items()} == {"1": "keep", "2": "keep"}
-    assert "triage" not in provider
+def _last_counts(dbfile) -> dict:
+    conn = db.connect(dbfile)
+    try:
+        return json.loads(conn.execute(
+            "SELECT counts_json FROM worker_runs ORDER BY id DESC LIMIT 1").fetchone()[0])
+    finally:
+        conn.close()
 
 
-def test_a_triage_pass_without_a_target_role_keeps_what_passed(tmp_path, board, provider):
-    # Triage is enabled but has nothing to judge against: requirements are the last stage.
+def test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait(
+        tmp_path, board, provider):
+    # Nothing to judge against (no target role): passing the requirements is no verdict.
+    # The postings wait in progress, counted, and the first pass that can triage them does.
     dbfile = _boot(tmp_path / "a.db")
-    _profile(dbfile, target_roles="[]")
+    _profile(dbfile, target_roles="[]", confirmed_at="2026-11-25T00:00:00.000Z")
     _pass(dbfile)
-    assert {k: v[0] for k, v in _state(dbfile).items()} == {"1": "keep", "2": "keep"}
+    assert {k: v[0] for k, v in _state(dbfile).items()} == {"1": "pending", "2": "pending"}
+    assert "triage" not in provider
+    assert _last_counts(dbfile)["triage"] == {"skipped": "no_profile", "waiting": 2}
+    conn = db.connect(dbfile)
+    conn.execute("UPDATE candidate_profile SET target_roles='[\"Backend engineer\"]'")
+    conn.commit()
+    conn.close()
+    _pass(dbfile)
+    assert {v[0] for v in _state(dbfile).values()} <= {"keep", "skip"}
+    assert _last_counts(dbfile)["triage"]["waiting"] == 0
+
+
+def test_a_default_provider_of_none_still_collects_and_leaves_triage_waiting(
+        tmp_path, board, provider):
+    dbfile = _boot(tmp_path / "a.db")
+    _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z")
+    run.run_once(db_path=dbfile, env={}, provider_backend="none")
+    assert {v[0] for v in _state(dbfile).values()} == {"pending"}
+    assert _last_counts(dbfile)["triage"] == {"skipped": "no_provider", "waiting": 2}
 
 
 def test_a_fetch_discard_is_final_and_counted(tmp_path, board, provider):
@@ -130,73 +152,18 @@ def test_a_fetch_discard_is_final_and_counted(tmp_path, board, provider):
     assert _state(dbfile)["far"] == ("discarded", 1, None)
 
 
-def test_postings_that_leave_the_window_unevaluated_are_final_and_counted(tmp_path, board, provider):
+def test_an_old_posting_is_evaluated_and_nothing_ages_out(tmp_path, board, provider):
+    # One age setting (the profile's max_age_days, at fetch): no evaluation window.
     dbfile = _boot(tmp_path / "a.db")
-    _profile(dbfile)
+    _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z")
     _pass(dbfile, fetch_only=True)
     conn = db.connect(dbfile)
     conn.execute("UPDATE job_postings SET posted_at='2020-01-01' WHERE external_id='1'")
     conn.commit()
     conn.close()
     _pass(dbfile)
-    state = _state(dbfile)
-    assert state["1"] == ("not_evaluated", None, None)
-    assert state["2"][0] in {"keep", "skip"}
-    conn = db.connect(dbfile)
-    counts = [json.loads(r[0]) for r in conn.execute("SELECT counts_json FROM worker_runs ORDER BY id")]
-    conn.close()
-    assert counts[-1]["verdict"]["aged_out"] == 1
-
-
-def test_a_pass_refuses_while_legacy_discards_await_the_migration(tmp_path, board, provider):
-    dbfile = _boot(tmp_path / "a.db")
-    conn = db.connect(dbfile)
-    db.upsert_postings(conn, [make_posting("old")], now="2026-06-04T08:00:00.000Z")
-    conn.execute("UPDATE job_postings SET pipeline_status='discarded'")
-    conn.commit()
-    conn.close()
-    with pytest.raises(RuntimeError, match="migrate_evaluate_once"):
-        _pass(dbfile)
-
-
-@pytest.mark.parametrize("unsettled", [
-    "INSERT INTO job_screenings (job_posting_id, state, result_json, backend, evaluator_version, "
-    "last_attempted_at, completed_at, created_at) VALUES (1, 'complete', "
-    "'{\"screen\":{},\"disqualified\":true}', 'ollama', 'v', 'x', 'x', 'x')",
-    "INSERT INTO job_jev_assessments (job_posting_id, state, verdict, model, "
-    "last_attempted_at, created_at) VALUES (1, 'complete', 'keep', 'm', 'x', 'x')",
-])
-def test_a_pass_refuses_with_no_legacy_discard_but_an_unsettled_verdict(
-        tmp_path, board, provider, unsettled):
-    """Zero legacy discards (or a migration killed after moving them): a pending posting
-    with a finished requirements discard or triage verdict still needs the backfill, and a pass
-    would age it out as not_evaluated. It refuses before it writes anything."""
-    dbfile = _boot(tmp_path / "a.db")
-    conn = db.connect(dbfile)
-    db.upsert_postings(conn, [make_posting("old")], now="2026-06-04T08:00:00.000Z")
-    conn.execute(unsettled)
-    conn.commit()
-    conn.close()
-    with pytest.raises(RuntimeError, match="migrate_evaluate_once"):
-        _pass(dbfile)
-    conn = db.connect(dbfile)
-    assert conn.execute("SELECT COUNT(*) FROM candidate_profile").fetchone()[0] == 0
-    assert conn.execute("SELECT verdict FROM job_postings").fetchone()[0] == "pending"
-    conn.close()
-
-
-def test_the_daemon_refuses_to_start_while_legacy_discards_remain(monkeypatch, tmp_path):
-    dbfile = _boot(tmp_path / "a.db")
-    conn = db.connect(dbfile)
-    db.upsert_postings(conn, [make_posting("old")], now="2026-06-04T08:00:00.000Z")
-    conn.execute("UPDATE job_postings SET pipeline_status='discarded'")
-    conn.commit()
-    conn.close()
-    started = []
-    monkeypatch.setattr(run, "_run_scheduler", lambda job, hours: started.append(hours))
-    with pytest.raises(SystemExit, match="migrate_evaluate_once"):
-        run.main(["--db", dbfile, "--env", str(tmp_path / "none.env")])
-    assert started == []
+    assert {v[0] for v in _state(dbfile).values()} <= {"keep", "skip"}
+    assert "verdict" not in _last_counts(dbfile)
 
 
 @pytest.mark.real_gate
@@ -209,7 +176,7 @@ def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provi
     _profile(dbfile)  # confirmed_at NULL, as the web form and set_candidate_profile write it
     _pass(dbfile)
     run.run_once(db_path=dbfile, env={}, provider_backend="ollama",
-                 triage_enabled=True, triage_backend="openrouter-native")
+                 triage_backend="openrouter-native")
     assert provider == []
     assert {v[0] for v in _state(dbfile).values()} == {"pending"}
     conn = db.connect(dbfile)
@@ -242,7 +209,7 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
 
     def gated_pass():
         run.run_once(db_path=dbfile, env={}, provider_backend="codex",
-                     triage_enabled=True, triage_backend="extract")
+                     triage_backend="extract")
     gated_pass()
     _profile(dbfile, exclude_internships=1)
     gated_pass()

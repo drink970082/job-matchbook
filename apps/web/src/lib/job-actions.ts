@@ -88,8 +88,8 @@ const PROFILE_VERSION_SQL = `CASE WHEN j.state='complete' THEN j.profile_version
 // `new`, else its effective status.
 const STAGE_SQL = `CASE WHEN p.source_state='closed' THEN 'closed' WHEN p.pipeline_status<>'new' THEN 'other'
     ELSE ${STATUS_SQL} END`
-// "Postings for you" (#207): the keep stage. Without triage the worker stores keep once
-// the hard requirements pass, so one rule serves both modes.
+// "Postings for you" (#207): the keep stage. Triage writes keep, or keep with the reason
+// `triage_not_run` when it failed for good on the posting (#317).
 const FOR_YOU_SQL = `(${STAGE_SQL})='keep'`
 
 // Which line the list shows above "for you": triage is configured in the profile (a
@@ -237,7 +237,7 @@ function inventoryRow(row: RawInventoryPosting, open: UnlinkedApplications) {
         profile_version: profile_version == null ? null : Number(profile_version),
         applied_match: row.application_id == null ? bestApplication(row, open) : null,
         triage: {
-            reasons: triage_state === 'complete' ? triageReasons(triage_reasons_json) : [],
+            reasons: triage_state === 'complete' || triage_state === 'not_run' ? triageReasons(triage_reasons_json) : [],
             override: override_decision == null ? null : {
                 decision: override_decision, reason: override_reason, actor: override_actor,
                 set_at: override_set_at,

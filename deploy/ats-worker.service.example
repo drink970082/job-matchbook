@@ -69,9 +69,11 @@ WorkingDirectory=/home/YOU/ats/apps/worker
 # EDIT the flags too. They are the fallback layer: a value stored in the web beats them.
 # `--requirements-call-cap` caps provider calls per pass (unset = no cap); on a paid
 # `--provider-backend` it is the per-pass spend ceiling, and the daemon applies it to
-# EVERY slot. Add `--triage --triage-backend openrouter-native --triage-limit 300
-# --triage-spend-cap-usd 0.10` to run triage, the paid keep/skip stage, after the requirements stage (needs a
-# target role in the candidate profile + OPENROUTER_API_KEY). There is no default
+# EVERY slot. Triage, the keep/skip stage, runs after the requirements stage on every
+# confirmed pass; without a triage provider it answers the packs on the default provider
+# (UNVALIDATED). Add `--triage-backend openrouter-native --triage-limit 300
+# --triage-spend-cap-usd 0.10` for the measured, paid JEV provider (needs a target role in
+# the candidate profile + an OpenRouter key). There is no default
 # provider: name one here (`--provider-backend`) or in the web. No runtime setting is
 # read from .env, and there is no config file; .env holds only keys and base URLs for a
 # provider named here.

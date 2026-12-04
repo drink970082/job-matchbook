@@ -33,10 +33,9 @@ ARG GID=1000
 USER ${UID}:${GID}
 
 ENTRYPOINT ["python", "-m", "ats_worker.run"]
-# The daemon: an hourly tick runs a pass on the interval stored in the web. `--triage` runs
-# the triage stage after the requirements stage on every pass, on the providers stored in
-# the web (no `--triage` flag remains once triage runs on every pass, ROADMAP phase 3).
-CMD ["--triage"]
+# The daemon: an hourly tick runs a pass on the interval stored in the web. Every confirmed
+# pass runs the requirements stage, then triage, on the providers stored in the web.
+CMD []
 
 FROM worker AS worker-browser
 USER root

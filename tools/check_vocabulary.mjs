@@ -50,10 +50,9 @@ const PENDING = [
         'apps/worker/tests/fixtures/job_triage_contract.json', 'apps/worker/tests/test_pipeline.py',
         'docs/SPEC.md',
     ]],
-    // A database keeps the column until its operator pushes the schema: the upgrade
-    // refusal names it, and a test proves a read does not return it.
+    // A database keeps the column until its operator pushes the schema: a test proves a
+    // read does not return it.
     ['score_detail', 'A17', [
-        'apps/worker/ats_worker/run.py',
         'apps/web/src/__tests__/inventory-contract.int.test.ts',
     ]],
 ]

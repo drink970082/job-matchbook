@@ -12,18 +12,18 @@ Stage gating:
                 store a requirements discard at ingest (run_feed applies the same gate)
   run_expire -> re-checks a capped batch of live rows from per-listing sources and
                 marks the 404/410 ones source_state='closed'
-  run_requirements -> requirements stage of pending in-window 'new' rows, once each
-  run_triage    -> triage (keep/skip) of pending in-window rows that passed, once each
+  run_requirements -> requirements stage of pending 'new' rows, once each
+  run_triage    -> triage (keep/skip) of pending rows that passed, once each
 
-Each posting is evaluated at most once, inside one shared window (EVALUATION_WINDOW_DAYS);
-the stage that finishes it writes job_postings.verdict, and db.age_out finalizes what
-left the window unfinished as `not_evaluated`.
+Each posting is evaluated once, whatever its age; the stage that finishes it writes
+job_postings.verdict. A posting stays in progress until then: a requirements pass is not
+a verdict, and triage that cannot run on a pass is retried on the next (run_triage).
 """
 from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 from urllib.parse import urlparse
 
@@ -698,36 +698,30 @@ class _BackendBreaker:
 REQUIREMENTS_EVALUATOR_VERSION = "screen-v1"
 
 
-# The evaluation window both stages share: a posting is evaluated only while posted_at
-# (else created_at) is within this many days; one that leaves it unfinished is final
-# `not_evaluated` (db.age_out), so no backlog ever queues.
-# ponytail: a constant; make it a CLI flag if another install wants a different window.
-EVALUATION_WINDOW_DAYS = 7
-
-
-def window_start(now: str) -> str:
-    """The first in-window date (YYYY-MM-DD) for the pass clock `now`."""
-    return (datetime.fromisoformat(now.replace("Z", "+00:00"))
-            - timedelta(days=EVALUATION_WINDOW_DAYS)).date().isoformat()
-
-
 def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_usd,
             clock: Callable[[], str] | None = None,
             profile_version: int | None = None) -> dict:
-    """Triage each pending, checked, not-disqualified in-window posting once; a
-    completed keep/skip is its final verdict and records `profile_version`.
+    """Triage each pending, checked, not-disqualified posting once; a completed keep/skip
+    is its final verdict and records `profile_version`.
 
-    Sequential, no retries within a pass. Stops at `limit` postings (None = no cap) or once settled
-    spend reaches `max_usd` (a Decimal). An unknown charge stops the pass outright:
-    spend that cannot be counted must not keep spending. A dead backend trips the
-    breaker. Failures are stored as provider_error and retried next pass.
+    Sequential, no retries within a pass. Stops at `limit` postings (None = no cap) or once
+    settled spend reaches `max_usd` (a Decimal). An unknown charge stops the stage outright:
+    spend that cannot be counted must not keep spending. A dead backend trips the breaker.
+
+    A failure is kept for good (`not_run`, the posting kept with the reason) when it is
+    deterministic (`request_too_large`: the same posting is always too large), or on the
+    third pass it fails where triage landed at least one verdict. Any other failure is
+    stored as provider_error and retried next pass. A pass with no verdict at all (dead
+    provider, breaker) counts no attempt, nor does `unknown_charge` (the charge, not the
+    posting, is what failed) nor a posting the caps never reached (DEC-2 (b)).
     """
     if limit is not None and limit <= 0:
         raise ValueError("triage limit must be positive")
-    rows = db.get_triage_candidates(conn, window_start(now))
-    tally = {"attempted": 0, "keep": 0, "skip": 0, "errors": 0, "deferred": 0,
+    rows = db.get_triage_candidates(conn)
+    tally = {"attempted": 0, "keep": 0, "skip": 0, "errors": 0, "not_run": 0, "deferred": 0,
              "spent_usd": Decimal(0), "stopped": None, "errors_by_category": {}}
     breaker = _BackendBreaker()
+    failed: list[int] = []
     for row in rows:
         if breaker.tripped:
             tally["stopped"] = "breaker"
@@ -747,15 +741,21 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
             tally["errors"] += 1
             by = tally["errors_by_category"]
             by[exc.category] = by.get(exc.category, 0) + 1
-            if exc.category != "request_too_large":
+            deterministic = exc.category == "request_too_large"
+            if not deterministic:
                 breaker.record_failure()
-            db.save_triage(conn, int(row["id"]), state="provider_error", verdict=None, reasons=None,
-                        result=None, error_category=exc.category, model=model,
-                        cost_usd=str(exc.cost), now=saved_at, profile_version=profile_version)
-            if exc.category == "unknown_charge":
+            db.save_triage(conn, int(row["id"]), state="not_run" if deterministic else "provider_error",
+                        verdict=None, reasons=None, result=None, error_category=exc.category,
+                        model=model, cost_usd=str(exc.cost), now=saved_at,
+                        profile_version=profile_version)
+            if deterministic:
+                tally["not_run"] += 1
+            elif exc.category == "unknown_charge":
                 tally["stopped"] = "unknown_charge"
                 tally["deferred"] = len(rows) - tally["attempted"]
                 break
+            else:
+                failed.append(int(row["id"]))
             continue
         breaker.record_success()
         tally["spent_usd"] += Decimal(out["cost_usd"])
@@ -764,9 +764,14 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
                     reasons=out["reasons"], result=out["result"], error_category=None,
                     model=model, cost_usd=out["cost_usd"], now=saved_at,
                     profile_version=profile_version)
+    if breaker.successes:
+        tally["not_run"] += db.count_triage_failures(
+            conn, failed, now=clock() if clock is not None else now)
+    tally["waiting"] = len(db.get_triage_candidates(conn))
     print(f"[triage] {tally['attempted']} assessed: {tally['keep']} keep, {tally['skip']} skip, "
-          f"{tally['errors']} error(s), {tally['deferred']} deferred, "
-          f"USD {tally['spent_usd']}" + (f", stopped: {tally['stopped']}" if tally["stopped"] else ""))
+          f"{tally['errors']} error(s), {tally['not_run']} kept without a verdict, "
+          f"{tally['deferred']} deferred, {tally['waiting']} waiting, USD {tally['spent_usd']}"
+          + (f", stopped: {tally['stopped']}" if tally["stopped"] else ""))
     return tally
 
 
@@ -780,14 +785,14 @@ def _requirements_error_category(exc: Exception | None) -> str:
 
 def preview_gate(conn, *, now: str, candidate) -> dict:
     """For a pass before the profile is confirmed (#227): what the free deterministic gate
-    would discard among the pending in-window postings under the current profile. A dry
+    would discard among the pending postings under the current profile. A dry
     run: nothing is written. The first confirmed pass applies the same gate for real
     (run_requirements). run_fetch and run_feed apply it to newly fetched postings whether or
     not the profile is confirmed."""
     tally = {"checked": 0, "would_discard": 0, "would_discard_by_reason": {}}
     if not candidate:
         return tally
-    for row in db.get_requirements_candidates(conn, window_start(now)):
+    for row in db.get_requirements_candidates(conn):
         tally["checked"] += 1
         verdict = requirements.deterministic_requirements(
             {"screen": {}, "disqualified": False, "disqualification_reason": ""}, row, candidate)
@@ -800,13 +805,13 @@ def preview_gate(conn, *, now: str, candidate) -> dict:
 def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None, backend: str,
                model: str | None, effort: str | None, limit: int | None = 40,
                requirements_workers: int = 1, clock: Callable[[], str] | None = None,
-               profile_version: int | None = None, triage: bool = False) -> dict:
-    """Check each pending in-window `new` posting once, without touching its lifecycle.
+               profile_version: int | None = None) -> dict:
+    """Check each pending `new` posting once, without touching its lifecycle.
 
     Fresh eligible postings run newest-first. Provider errors are retried oldest-first
     after the fresh queue; a completed requirements stage is never re-run. Each result records
-    `profile_version`; a disqualification is the final verdict `discarded`, and a pass is
-    the final `keep` unless `triage` (a triage stage follows this pass). ``limit`` reserves
+    `profile_version`; a disqualification is the final verdict `discarded`, and a pass
+    leaves the posting in progress for triage. ``limit`` reserves
     only actual extraction-provider calls; deterministic-only checks continue after the
     cap. ``None`` explicitly removes that cap while retaining the provider breaker.
     DB reads/writes stay on this thread while provider work may overlap.
@@ -815,8 +820,7 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
         raise ValueError("requirements-stage provider-call limit must be positive")
     if requirements_fn is None:
         raise ValueError("run_requirements requires an injected requirements_fn")
-    since = window_start(now)
-    rows = db.get_requirements_candidates(conn, since)
+    rows = db.get_requirements_candidates(conn)
     cached = conn.execute(
         "SELECT COUNT(*) FROM job_screenings s JOIN job_postings p "
         "ON p.id=s.job_posting_id WHERE p.pipeline_status='new' AND s.state='complete'"
@@ -871,7 +875,7 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
             conn, int(row["id"]), state=state, result=stored,
             error_category=category, backend=backend, model=model, effort=effort,
             evaluator_version=REQUIREMENTS_EVALUATOR_VERSION, now=saved_at,
-            profile_version=profile_version, final_on_pass=not triage,
+            profile_version=profile_version,
         )
         tally["saved" if saved else "changed"] += 1
 
@@ -904,7 +908,7 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                 result, category = future.result()
                 persist(row, result, category, provider_attempted=provider_attempted)
 
-    remaining = len(db.get_requirements_candidates(conn, since))
+    remaining = len(db.get_requirements_candidates(conn))
     print(f"[requirements] {tally['attempted']} provider call(s), {cached} cached, "
           f"{tally['passed']} pass, {tally['disqualified']} disqualified, "
           f"{tally['unknown']} unknown, {tally['errors']} error(s), "

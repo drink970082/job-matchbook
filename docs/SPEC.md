@@ -83,8 +83,8 @@ loopback write API (`/api/v1`), and serves MCP over streamable HTTP on its own l
 port for an AI assistant's research.
 
 A worker pass fetches postings and checks them against the candidate's hard
-requirements (`--fetch-only` stops before the requirements stage), then, with `--triage`, runs the
-paid triage keep/skip stage over checked survivors. Until the candidate profile is
+requirements (`--fetch-only` stops before the requirements stage), then runs the triage
+keep/skip stage over checked survivors; a survivor is in progress until triage judges it. Until the candidate profile is
 confirmed (`confirmed_at`, set once in the web checklist after the intake summary), a
 pass also stops before the requirements stage: no model stage is built or called and the postings
 stay `pending`. The pass record shows requirements (and triage) `skipped: profile not
@@ -92,7 +92,7 @@ confirmed`, plus a dry run of the free deterministic gate over the pending in-wi
 postings (`preview_gate`: `would_discard` by reason; the dry run writes nothing). The
 requirements gate at fetch time does write: a posting fetched before confirmation that
 fails a hard requirement already set is stored as a cut (§9 "Stage gating"). A
-`--fetch-only` pass records no preview. The first confirmed pass evaluates the pending postings still in the window.
+`--fetch-only` pass records no preview. The first confirmed pass evaluates the pending postings.
 There is no fit scorer and no notification stage.
 
 ---
@@ -126,10 +126,9 @@ Two pains, addressed by the two services:
 - **Privacy first.** Resume, secrets, target-company list, and the database are all
   gitignored; the repo ships only `*.example` templates so a clean clone runs
   without exposing personal data.
-- **Cheap judgment; eliminate, don't recommend.** The requirements stage runs on every
-  pass and triage only under `--triage`, each on the cheapest adequate provider, and both
-  take only postings inside the 7-day evaluation window. The direction has both stages
-  judge every stored posting; ROADMAP phase 3 closes that gap. See PRINCIPLES 4.
+- **Cheap judgment on every stored posting; eliminate, don't recommend.** Both stages run
+  on every confirmed pass, each on the cheapest adequate provider, and judge every stored
+  posting whatever its age. See PRINCIPLES 4.
 
 ---
 
@@ -246,14 +245,14 @@ phases: it promotes a `job_postings` row into an `applications` row.
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
 | Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
-| fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--triage` |
+| fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--triage-backend openrouter-native` |
 | schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | Ollama | **host** (GPU) — not containerized | — |
 | SQLite db | `./db` directory, bind-mounted into the `web`, `schema` and `worker` containers | — |
 
 **Operator runtime:** the native worker service uses explicit
 Codex `gpt-5.6-luna`, medium effort, no requirements call cap and one requirements stage worker,
-plus `--triage --triage-backend openrouter-native --triage-limit 300 --triage-spend-cap-usd 0.10`. Quota refresh is disabled in this mode.
+plus `--triage-backend openrouter-native --triage-limit 300 --triage-spend-cap-usd 0.10`. Quota refresh is disabled in this mode.
 It runs from a separate persistent deployment checkout with the existing private
 configuration and shared database, and a dedicated tunnel serves the web's MCP port to
 the AI assistant. The `ats-web` container (compose project `ats`) is built from that same
@@ -265,7 +264,7 @@ emits React hydration errors 418/423 before recovering on the client. These depl
 choices do not change CLI defaults.
 
 **The worker service** (`apps/worker/Dockerfile`, build context `apps/` so the web-owned
-`recipe.schema.json` resolves) runs the daemon with `--triage` on `DB_PATH=/data/applications.db`,
+`recipe.schema.json` resolves) runs the daemon on `DB_PATH=/data/applications.db`,
 as the host UID/GID. It starts only under the compose profile `worker`, which the root
 `.env.example` sets (`COMPOSE_PROFILES=worker`): a root `.env` without it (a native-worker
 host) starts web and autoheal only, so `docker compose up` never adds a second worker
@@ -455,9 +454,6 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     (`pipeline.preview_gate`). The fetch-time gate cuts newly fetched postings whether or
     not the profile is confirmed (§9 "Stage gating"). `--fetch-only` stops at the same
     point and records no dry run.
-  - A pass fails as `needs_migration` while `db.needs_evaluate_once_migration` holds: a
-    database from before evaluate-once (#225). The upgrade path is the note at the top of
-    CHANGELOG [Unreleased].
   - **Runtime settings (#252).** At the start of every pass, before anything is fetched,
     `run_once` reads the `runtime_settings` row (§8) and `settings.resolve` merges it with
     the flag layer, which is the typed command line only: a stored value beats a flag, a
@@ -539,7 +535,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - **Postings without a date.** icims, smartrecruiters, pinpoint, workable and oracle
     return no posting date, and `custom` and `browser` return one only when the recipe
     maps `posted_at`. `max_age_days` keeps a posting with no date, and `upsert_postings`
-    stores the scrape day as its `posted_at`, which the evaluation window then reads. A
+    stores the scrape day as its `posted_at`. A
     workday list stub is dated from its relative prose ("Posted 30+ Days Ago"); a form
     that does not parse leaves it undated.
   - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, icims,
@@ -657,7 +653,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `set_candidate_profile` and by the worker when it reads the stored row. It is closed
   because the requirements stage reads it by substring: an off-vocabulary `F-1 OPT`
   would read as "needs no sponsorship" and switch the sponsorship check off.
-- **`triage.py`, `jev_contract.py` — the triage stage**, opt-in with `--triage`. JEV is its one
+- **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
   provider: `triage.py` builds the requests, decides keep or skip and holds the two
   transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question
   packs and the native replies. The contract and the measured basis are
@@ -866,8 +862,9 @@ through Prisma and writes only through Server Actions.
     boards themselves are on the Sources page.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
     `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`):
-    a default provider stored, a hard requirement set, a board watched, a posting
-    fetched, the profile confirmed.
+    a default provider stored, a hard requirement set, triage set up (a target role or a
+    custom triage context), a board watched, a posting fetched, the profile confirmed. The
+    AI client step is the one optional step.
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
     without a hard requirement and sets `confirmed_at` once. It carries copy-paste MCP
     client configs from `apps/web/templates/mcp/`, each pointed at
@@ -932,8 +929,8 @@ model job_postings {
   location        String?
   job_url         String
   description     String        // full JD text (fed to the LLM)
-  pipeline_status String        @default("new") // new|applied are written; scored|notified|failed|removed|expired|discarded are legacy values nothing writes (a DB that still holds `discarded` is refused, §7.1)
-  verdict         String        @default("pending") // pending|keep|skip|discarded|not_evaluated; written once by the worker (#225)
+  pipeline_status String        @default("new") // new|applied are written; scored|notified|failed|removed|expired|discarded are legacy values nothing writes
+  verdict         String        @default("pending") // pending|keep|skip|discarded; written once by the worker (#225); not_evaluated only on rows stored before triage ran on every pass (never queued)
   verdict_at      String?       // when the verdict left pending
   application_id  Int?          // back-link once marked applied
   application     applications? @relation(fields: [application_id], references: [id], onDelete: SetNull)
@@ -997,11 +994,12 @@ model job_triage_overrides {     // operator keep/skip over the stored verdict; 
 model job_jev_assessments {
   id                      Int          @id @default(autoincrement())
   job_posting_id          Int          @unique
-  state                   String       // complete | provider_error
-  verdict                 String?      // keep | skip; null on provider error
-  reasons_json            String?      // JSON array of closed reason codes
+  state                   String       // complete | provider_error (retried) | not_run (failed for good; posting kept)
+  verdict                 String?      // keep | skip; null on provider_error and not_run
+  reasons_json            String?      // JSON array of closed reason codes; ["triage_not_run"] on not_run
   result_json             String?      // native answers of both questions
-  error_category          String?
+  error_category          String?      // the latest failure; on not_run, why triage did not run
+  failed_attempts         Int          @default(0) // counted on passes where triage landed a verdict (§9 "Triage outcomes")
   model                   String?
   source_content_revision Int?
   profile_version         Int?         // candidate_profile.version it ran under (display only)
@@ -1135,9 +1133,9 @@ model worker_runs {              // one row per worker pass (§7.1 run.py); work
   started_at     String
   finished_at    String?          // null while running and on an abandoned (killed) pass
   status         String           // running | ok | failed
-  error_category String?          // abandoned | crashed | profile_invalid | settings_invalid | needs_migration
+  error_category String?          // abandoned | crashed | profile_invalid | settings_invalid
   fetch_only     Boolean @default(false)
-  jev_enabled    Boolean @default(false)
+  jev_enabled    Boolean @default(false) // true on every pass that is not fetch-only
   config_json    String           // effective runtime config; never secrets
   counts_json    String           // per-stage tallies
   @@index([started_at])
@@ -1229,11 +1227,10 @@ them when changing behavior.
 fetch:        (new posting)            → new            (verdict pending, or discarded with
                                                          a requirements result on a gate miss)
 feed:         (surfaced posting, JD via board adapter) → new   (same gate; alongside fetch)
-requirements: new, pending, in window  → new            (result in job_screenings; verdict
-                                                         discarded, or keep without triage)
-triage:       new, pending, passed     → new            (job_jev_assessments; verdict keep|skip;
-                                                         --triage only)
-age-out:      pending, outside window  → unchanged      (verdict not_evaluated)
+requirements: new, pending            → new            (result in job_screenings; verdict
+                                                         discarded on a cut, else still pending)
+triage:       new, pending, passed     → new            (job_jev_assessments; every confirmed
+                                                         pass; see "Triage outcomes" below)
 expire:       new|scored|notified, detail source, board 404/410 → unchanged
                                                         (source_state='closed'; capped at
                                                          50/pass, least-recently-checked
@@ -1248,11 +1245,27 @@ the adapter boundary; it does not close the row or advance its source-seen time.
 missing `active` value remains compatible with normal ingestion. This does not extend
 to other adapters.
 
+- **Triage outcomes** (#317, DEC-2). A posting that passed the requirements stage is in
+  progress (`pending`) until one of these settles it; nothing settles it by the calendar.
+
+  | On a pass | Posting | `job_jev_assessments` |
+  |---|---|---|
+  | (a) triage answers | `keep` or `skip` | `complete`, the reasons |
+  | (b) triage cannot run: no provider, no target role and no custom context, invalid packs, no key, model metadata unavailable, the breaker, the triage limit or spend cap, `unknown_charge` | `pending` | unchanged, or `provider_error`; `failed_attempts` unchanged |
+  | (c) `request_too_large` (deterministic) | `keep` at once | `not_run`, `error_category`, reasons `["triage_not_run"]` |
+  | (c) `provider_error` or `invalid_response` on a pass where triage landed at least one verdict | `pending`; at the third counted attempt `keep` | `provider_error`, `failed_attempts` + 1; at 3 `not_run` as above |
+
+  A pass on which triage landed no verdict counts no attempt for any posting: its failures
+  are the provider's, not the posting's. The pass record's triage tally names the skip or
+  stop reason and `waiting`, the postings still in progress for triage after the stage;
+  the Activity strip shows "Waiting for triage". The `not_evaluated` rows stored before
+  triage ran on every pass stay stored, are never listed and are never queued.
+
 - **Postings for you** (`stage` `for_you`, the default; #207) is the funnel stage
-  `keep`: still `new`, not closed at its source, effective status `keep`. Without triage
-  the worker stores `keep` once the hard requirements pass, so one rule serves both
-  modes; `getJobsMode` (triage configured in the profile: a target role or a custom
-  triage context) only picks the line above the list. The Jobs nav badge counts this
+  `keep`: still `new`, not closed at its source, effective status `keep`. A posting kept
+  because triage failed for good on it is listed with the reason `triage_not_run`;
+  `getJobsMode` (triage configured in the profile: a target role or a custom triage
+  context) only picks the line above the list. The Jobs nav badge counts this
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
   sort is newest posted. The web never lists filtered-out postings; MCP reads one by id
   (`get_job`) and lists none until #258.
@@ -1294,11 +1307,10 @@ Triage evidence with duplicate object members at its root, `screen` map, or chec
   `posted_at` is judged on the list value. workday and smartrecruiters honor only
   `drop`. A verdict outside the three hydrates.
 - **A posting with no date passes `max_age_days`** and is stored with the scrape day as
-  its `posted_at` (§7.1 `fetch/`), so its age and its evaluation window count from the
-  first pass that saw it.
-- **Each posting is evaluated at most once, inside the window.** A stored verdict never
-  leaves its value; a profile edit, a content change or a model change re-queues
-  nothing; a pending posting outside the window becomes `not_evaluated`.
+  its `posted_at` (§7.1 `fetch/`), so its age counts from the first pass that saw it.
+  `max_age_days` is the one age setting: a stored posting is evaluated whatever its age.
+- **Each posting is evaluated once.** A stored verdict never leaves its value; a profile
+  edit, a content change or a model change re-queues nothing.
 - **Concurrent requirements calls never reorder or mis-associate a write.** Every `db.*`
   write stays on the calling thread.
 - **`now` is injected** per run (ISO-8601 UTC ms), making the pipeline
@@ -1556,7 +1568,7 @@ worker natively never gets a second one from `docker compose up`. Every service 
 - **A provider failure is not a verdict, and a dead provider circuit-breaks the
   requirements stage.** A failed call is stored as a retryable `provider_error` with a closed
   category, and the posting stays pending: it is retried oldest-attempt-first on a later
-  pass, and one that leaves the window unfinished becomes `not_evaluated`. A
+  pass, with no attempt limit (triage's attempt limit is "Triage outcomes" above). A
   **deterministic** gate (location, intern, contract) that disqualified the posting still
   stands. A `_BackendBreaker` (`_BREAKER_LIMIT` provider errors with zero successes)
   stops the requirements stage's provider calls for the pass; one success disarms it. **A backend that fails by answering blindly counts the
@@ -1639,7 +1651,7 @@ leave none: `run_once`'s argument checks, `db.connect`, and a database with no
 `worker_runs` table. A failed daemon startup check leaves a `failed` row too. A pass
 whose provider backend fails on every call, or whose feed download fails, still finishes `ok`, with the failures counted
 by closed category; a pass that raises is marked `failed` at once with its category
-(`profile_invalid`, `settings_invalid`, `needs_migration`, else `crashed`); a killed
+(`profile_invalid`, `settings_invalid`, else `crashed`); a killed
 pass stays `running` and the next pass marks it `failed` / `abandoned`. The recorded config never contains a secret.
 A stored provider key appears in no web or MCP read, pass record or audit row. The Activity strip
 reads the pass record, not posting timestamps: a `failed` row newer than the last `ok`
@@ -1677,11 +1689,17 @@ changes it.
 | The fetch-time requirements gate cuts newly fetched postings before the profile is confirmed | (no test) |
 | No model stage runs before the profile is confirmed | `apps/worker/tests/test_evaluate_once.py::test_nothing_is_spent_before_the_profile_is_confirmed` |
 | Before confirmation the pending postings get a dry run of the gate, not a cut | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_the_gate_is_previewed_not_applied` |
-| A finished requirements stage writes the verdict and the profile version it ran under | `apps/worker/tests/test_requirements_pipeline.py::test_a_finished_requirements_writes_the_verdict_and_its_profile_version` |
-| Without triage a passing requirements result is the final `keep` | `apps/worker/tests/test_evaluate_once.py::test_without_triage_a_passing_requirements_is_the_final_keep` |
-| With triage next, a passing requirements result leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_passing_requirements_stays_pending_when_triage_is_next` |
-| Both stages take only pending postings inside the window | `apps/worker/tests/test_requirements_pipeline.py::test_the_requirements_runs_only_inside_the_window_and_only_on_pending_rows` |
-| A pending posting that leaves the window becomes `not_evaluated` and is counted | `apps/worker/tests/test_evaluate_once.py::test_postings_that_leave_the_window_unevaluated_are_final_and_counted` |
+| A requirements cut is the verdict `discarded` with the profile version it ran under; a pass leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_finished_requirements_cuts_and_leaves_a_pass_for_triage` |
+| Triage outcomes: a, b and c, a requirements cut and a closed posting, as one transition table | `apps/worker/tests/test_evaluation_model.py::test_transition_table` |
+| A requirements pass alone is never a verdict | `apps/worker/tests/test_evaluation_model.py::test_a_requirements_pass_alone_is_never_a_verdict` |
+| Triage that cannot run on a pass leaves its postings in progress, counted in the pass record | `apps/worker/tests/test_evaluate_once.py::test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait` |
+| A default provider of `none` still collects; triage is skipped and its postings wait | `apps/worker/tests/test_evaluate_once.py::test_a_default_provider_of_none_still_collects_and_leaves_triage_waiting` |
+| A posting the caps never reach counts no triage attempt | `apps/worker/tests/test_evaluation_model.py::test_a_deferred_posting_counts_no_attempt` |
+| An oversized triage request keeps the posting at once with the reason | `apps/worker/tests/test_triage.py::test_an_oversized_request_is_kept_at_once_with_the_reason` |
+| Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
+| The removed `--triage` flag refuses the start and says to drop it | `apps/worker/tests/test_triage.py::test_the_removed_triage_flag_refuses_the_start_and_says_to_drop_it` |
+| The Activity strip counts the postings waiting for triage | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the postings waiting for triage and the old never-evaluated rows (#317)` |
+| Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A profile edit re-queues nothing | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
 | A completed triage keep or skip is the verdict and leaves the lifecycle alone | `apps/worker/tests/test_triage.py::test_run_triage_persists_verdicts_and_leaves_lifecycle_alone` |
 | Triage skips only on a weak preference or a YOE skip key | `apps/worker/tests/test_triage.py::test_decide_skips_only_weak_preference_or_three_plus_years` |
@@ -1777,7 +1795,7 @@ changes it.
 | A provider backend that fails every call still finishes `ok` | `apps/worker/tests/test_worker_runs.py::test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted` |
 | A pass that raises is marked `failed` at once | `apps/worker/tests/test_worker_runs.py::test_a_pass_raising_midway_is_marked_failed_crashed_at_once` |
 | A malformed profile fails the pass as `profile_invalid` | `apps/worker/tests/test_worker_runs.py::test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons` |
-| A database from before evaluate-once fails the pass as `needs_migration` | `apps/worker/tests/test_worker_runs.py::test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration` |
+| A failed daemon startup check leaves a `failed` row | `apps/worker/tests/test_worker_runs.py::test_a_daemon_whose_startup_check_fails_leaves_a_failed_row` |
 | The recorded config holds no secret | `apps/worker/tests/test_worker_runs.py::test_the_recorded_config_is_the_effective_one_and_never_a_secret` |
 | A stored setting beats a flag, read at every pass start | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_provider_beats_the_typed_flag_and_clearing_it_falls_back` |
 | A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
@@ -1976,7 +1994,7 @@ pushes the Prisma schema into `db/applications.db` (creating it on a new install
 on a change that would lose data, and then neither web nor the worker starts; SETUP
 has the backup and `--accept-data-loss` step), and the `worker`
 service runs the daemon. No host Node, Python or `DATABASE_URL`. A hand-run pass:
-`docker compose run --rm worker --triage --once`.
+`docker compose run --rm worker --once`.
 
 **Full pipeline, native worker (advanced):** `make setup` does deps, `db-push`, and step 2's `.env` copy (only
 when the target is absent). Longhand:

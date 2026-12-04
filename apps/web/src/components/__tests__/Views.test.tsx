@@ -66,13 +66,13 @@ test('the Applications view shows the KPI grid and the CSV actions', () => {
     expect(screen.getByRole('button', { name: /Import CSV/i })).toBeInTheDocument()
 })
 
-test('the Jobs view states its mode and the 7-day window, and has no stage tabs', () => {
+test('the Jobs view states its mode and what waits, and has no stage tabs', () => {
     const { unmount } = render(<JobsView {...jobProps} />)
-    expect(screen.getByText(/Triage assesses postings from the last 7 days only/)).toBeInTheDocument()
+    expect(screen.getByText(/A posting still waiting for triage is not listed yet/)).toBeInTheDocument()
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
     unmount()
     render(<JobsView {...jobProps} mode="requirements" />)
-    expect(screen.getByText(/showing postings that passed your hard requirements/)).toBeInTheDocument()
+    expect(screen.getByText(/Triage is not set up: add target roles in Settings/)).toBeInTheDocument()
 })
 
 test('Not interested writes a skip override and offers Undo', async () => {
@@ -269,7 +269,7 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
         { stage: 'requirements', input: 33, removed: 30, reasons: { authorization: 30, degree: 1 } as Record<string, number>, output: 3 },
     ] }
     const status = { lastPass, lastFailure, new24h: 3, new7d: 40, assessed24h: 12, failures24h: 1, spend7dUsd: 0.0042,
-        agedOut7d: 2, agedOutTotal: 9, funnel: { latest_pass: funnelWindow, last_7_days: { ...funnelWindow, passes: 4, passes_without_intake: 1 } } }
+        waitingForTriage: 7, neverEvaluated: 9, funnel: { latest_pass: funnelWindow, last_7_days: { ...funnelWindow, passes: 4, passes_without_intake: 1 } } }
     const initial = { items: [
         { key: 'c9', at: '2026-11-19T00:00:00Z', actor: 'web', text: 'Updated the candidate profile' },
         { key: 'a5', at: '2026-11-18', actor: 'mcp', text: 'Applied to Acme - Engineer' },
@@ -278,7 +278,8 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
         hasMore: false, nextOffset: 3, capped: false })
     render(<ActivityTab status={status} initial={initial} loadMore={loadMore} />)
     expect(screen.getByText('USD 0.0042')).toBeInTheDocument()
-    expect(screen.getByText('2 in 7d, 9 total')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for triage').nextSibling).toHaveTextContent('7')
+    expect(screen.getByText('Never evaluated (stored before triage ran on every pass)')).toBeInTheDocument()
     expect(screen.getByText(/^A pass failed since the last finished one, 24h 0m ago: abandoned/)).toBeInTheDocument()
     expect(screen.getByText(/^running for/)).toBeInTheDocument()
     expect(screen.getByText('Fetch: 5 boards, 1 failed; 2 new postings')).toBeInTheDocument()

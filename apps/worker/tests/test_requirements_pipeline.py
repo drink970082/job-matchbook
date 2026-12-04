@@ -173,7 +173,7 @@ def _verdicts(conn):
         "SELECT external_id, verdict FROM job_postings ORDER BY id")}
 
 
-def test_a_finished_requirements_writes_the_verdict_and_its_profile_version(tmp_path):
+def test_a_finished_requirements_cuts_and_leaves_a_pass_for_triage(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "verdict.db"))
     db.upsert_postings(conn, [make_posting("pass"), make_posting("fail")], now=NOW)
 
@@ -182,35 +182,19 @@ def test_a_finished_requirements_writes_the_verdict_and_its_profile_version(tmp_
 
     pipeline.run_requirements(conn, now=NOW, requirements_fn=requirements_fn, extract=object(),
                         candidate={"highest_degree": "bachelor"}, backend="codex",
-                        model="m", effort=None, profile_version=5, triage=False)
-    # No triage stage configured: passing the requirements is the final keep.
-    assert _verdicts(conn) == {"pass": "keep", "fail": "discarded"}
-    assert {r[0] for r in conn.execute("SELECT profile_version FROM job_screenings")} == {5}
-    assert {r[0] for r in conn.execute("SELECT verdict_at FROM job_postings")} == {NOW}
-
-
-def test_a_passing_requirements_stays_pending_when_triage_is_next(tmp_path):
-    conn = db.connect(bootstrap_db(tmp_path / "pending.db"))
-    db.upsert_postings(conn, [make_posting("pass"), make_posting("fail")], now=NOW)
-
-    def requirements_fn(posting):
-        return _requirements_result(disqualified=posting["external_id"] == "fail")
-
-    pipeline.run_requirements(conn, now=NOW, requirements_fn=requirements_fn, extract=object(),
-                        candidate={"highest_degree": "bachelor"}, backend="codex",
-                        model="m", effort=None, triage=True)
+                        model="m", effort=None, profile_version=5)
+    # A cut is final; a pass is no verdict: the posting waits for triage.
     assert _verdicts(conn) == {"pass": "pending", "fail": "discarded"}
+    assert {r[0] for r in conn.execute("SELECT profile_version FROM job_screenings")} == {5}
+    assert conn.execute("SELECT verdict_at FROM job_postings WHERE external_id='fail'"
+                        ).fetchone()[0] == NOW
 
 
-def test_the_requirements_runs_only_inside_the_window_and_only_on_pending_rows(tmp_path):
-    conn = db.connect(bootstrap_db(tmp_path / "window.db"))
-    # NOW is 2026-06-04: the 7-day window starts 2026-05-28.
-    db.upsert_postings(conn, [make_posting("edge", posted_at="2026-05-28"),
-                              make_posting("old", posted_at="2026-05-27"),
-                              make_posting("dated-by-ingest", posted_at=None),
+def test_the_requirements_runs_on_every_pending_row_whatever_its_age(tmp_path):
+    conn = db.connect(bootstrap_db(tmp_path / "age.db"))
+    db.upsert_postings(conn, [make_posting("new", posted_at="2026-06-01"),
+                              make_posting("old", posted_at="2020-01-01"),
                               make_posting("settled")], now=NOW)
-    conn.execute("UPDATE job_postings SET posted_at=NULL, created_at='2026-05-01T00:00:00.000Z' "
-                 "WHERE external_id='dated-by-ingest'")
     conn.execute("UPDATE job_postings SET verdict='keep' WHERE external_id='settled'")
     conn.commit()
     calls = []
@@ -220,7 +204,7 @@ def test_the_requirements_runs_only_inside_the_window_and_only_on_pending_rows(t
         return _requirements_result()
 
     _run(conn, requirements_fn, candidate={"highest_degree": "bachelor"})
-    assert calls == ["edge"]
+    assert sorted(calls) == ["new", "old"]
 
 
 def test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call(tmp_path):

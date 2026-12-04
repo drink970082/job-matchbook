@@ -74,6 +74,7 @@ CREATE TABLE "job_jev_assessments" (
     "reasons_json" TEXT,
     "result_json" TEXT,
     "error_category" TEXT,
+    "failed_attempts" INTEGER NOT NULL DEFAULT 0,
     "model" TEXT,
     "source_content_revision" INTEGER,
     "profile_version" INTEGER,
