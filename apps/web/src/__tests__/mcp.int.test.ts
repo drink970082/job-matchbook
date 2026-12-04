@@ -7,41 +7,13 @@ import type { AddressInfo } from 'node:net'
 import { handleMcpRequest } from '@/lib/mcp/server'
 import { startMcpListener } from '@/lib/mcp/listen'
 import { prisma, resetDb } from '@/test-utils/db'
+import { READ, RW, call, listTools, post, rpc } from '@/test-utils/mcp'
 import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchedCompany } from '@/test-utils/factories'
 
-const READ = 'read-key-0123456789'
-const RW = 'rw-key-0123456789'
 const READ_TOOLS = [
-    'get_application', 'get_application_notes', 'get_candidate_profile', 'get_job', 'get_job_description',
+    'get_application', 'get_application_notes', 'get_ats_overview', 'get_candidate_profile', 'get_job', 'get_job_description',
     'get_setup_status', 'list_application_history', 'list_applications', 'list_sources', 'suggest_application_links',
 ]
-
-function post(body: unknown, key: string | null = READ, path = '/mcp', method = 'POST') {
-    const headers: Record<string, string> = {
-        'content-type': 'application/json', accept: 'application/json, text/event-stream',
-    }
-    if (key) headers.authorization = `Bearer ${key}`
-    return new Request(`http://127.0.0.1:3001${path}`, {
-        method, headers, body: method === 'POST' ? JSON.stringify(body) : undefined,
-    })
-}
-const rpc = (method: string, params: unknown = {}) => ({ jsonrpc: '2.0', id: 1, method, params })
-
-async function listTools(key = READ) {
-    const res = await handleMcpRequest(post(rpc('tools/list'), key))
-    expect(res.status).toBe(200)
-    return (await res.json()).result.tools as Array<{ name: string; annotations: Record<string, unknown> }>
-}
-
-// A tool result: structuredContent on success, the error text otherwise.
-async function call(name: string, args: Record<string, unknown> = {}, key = READ) {
-    const res = await handleMcpRequest(post(rpc('tools/call', { name, arguments: args }), key))
-    expect(res.status).toBe(200)
-    const body = await res.json()
-    if (body.error) return { isError: true, text: String(body.error.message), data: undefined as any }
-    const r = body.result
-    return { isError: r.isError === true, text: String(r.content?.[0]?.text ?? ''), data: r.structuredContent as any }
-}
 
 beforeEach(async () => {
     await resetDb()
@@ -72,8 +44,6 @@ test("a read key's tools/list holds read-only tools only, and a write tool name 
         expect(res.isError).toBe(true)
     }
     expect(await prisma.status_history.count()).toBe(0)
-    // The read_write key reaches the same reads (its write tools are #257 part 2).
-    expect((await listTools(RW)).map((t) => t.name).sort()).toEqual(READ_TOOLS)
 })
 
 test('get_job withholds the description, redacts URL secrets and folds source columns', async () => {
@@ -227,6 +197,34 @@ test('sources, profile, setup status and link suggestions read through the web a
     expect(links.applications[0].suggestions[0].tier).toBeLessThan(3)
     expect(links.applications[0].suggestions[0]).not.toHaveProperty('source_state')
     expect(JSON.stringify(links)).not.toMatch(/apptok|jobsig/)
+})
+
+test('get_ats_overview counts postings by state, applications by status, and carries the last pass and intake funnel', async () => {
+    const posting = (external_id: string, over: Record<string, unknown>) =>
+        prisma.job_postings.create({ data: makeJobPosting({ external_id, pipeline_status: 'new', ...over }) })
+    await posting('k1', { verdict: 'keep' })
+    await posting('k2', { verdict: 'keep' })
+    const skipped = await posting('s1', { verdict: 'skip' })
+    await posting('d1', { verdict: 'discarded' })
+    await posting('c1', { verdict: 'keep', source_state: 'closed' })
+    await posting('o1', { verdict: 'keep', pipeline_status: 'applied' })
+    await posting('r1', { verdict: 'keep', pipeline_status: 'removed' })
+    // An override wins over the stored verdict, as everywhere else.
+    await prisma.job_triage_overrides.create({ data: { job_posting_id: skipped.id, decision: 'keep', actor: 'web',
+        created_at: '2026-11-01T00:00:00.000Z' } })
+    await prisma.applications.create({ data: makeApplication() })
+    await prisma.applications.create({ data: makeApplication({ company_name: 'B', status: 'Offer' }) })
+    await prisma.watched_companies.create({ data: makeWatchedCompany() })
+
+    const { isError, data } = await call('get_ats_overview')
+    expect(isError).toBe(false)
+    expect(data.stage_counts).toEqual({ keep: 3, skip: 0, discarded: 1, pending: 0, not_evaluated: 0, other: 1, closed: 1 })
+    expect(data.application_status_counts).toEqual({ Applied: 1, Offer: 1 })
+    expect(data.sources).toBe(1)
+    expect(data.last_pass).toBeNull()
+    expect(data.last_failure).toBeNull()
+    expect(data.intake_funnel).toMatchObject({ latest_pass: null })
+    expect(Date.parse(data.generated_at)).not.toBeNaN()
 })
 
 test('the listener serves /mcp on its own port', async () => {

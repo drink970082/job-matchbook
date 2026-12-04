@@ -12,6 +12,7 @@ import { POST as setTriage, DELETE as clearTriage } from '@/app/api/v1/jobs/[id]
 import { DELETE as removeWatch } from '@/app/api/v1/watchlist/[id]/route'
 import { PUT as putProfile } from '@/app/api/v1/candidate-profile/route'
 import { GET as getLinkSuggestionsRoute } from '@/app/api/v1/link-suggestions/route'
+import { POST as linkRoute } from '@/app/api/v1/applications/[id]/link/route'
 import { write } from '@/lib/api-v1'
 import { updateApplicationStatus } from '@/lib/application-actions'
 import { addWatchedCompany, removeWatchedCompany } from '@/lib/watchlist-actions'
@@ -400,4 +401,41 @@ test('an unexpected failure is a 500 with a fixed message; the driver text stays
     const badId = await getLinkSuggestionsRoute(new Request('http://127.0.0.1:3000/api/v1/link-suggestions?job_id=x',
         { headers: { authorization: `Bearer ${READ}` } }))
     expect(badId.status).toBe(400)
+})
+
+test('a database failure inside any write action is a 500 with the fixed message, never a 400 with driver text', async () => {
+    const app = await prisma.applications.create({ data: makeApplication() })
+    const job = await prisma.job_postings.create({ data: makeJobPosting({ pipeline_status: 'new' }) })
+    const boom = new Error('Invalid `prisma.create()` invocation: /data/applications.db Error code 14')
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const calls: Array<() => Promise<Response>> = [
+        () => createApplication(req({ ...NEW_APP, company_name: 'Beta' }, RW)),
+        () => patchApplication(req({ notes: 'x' }, RW, 'PATCH'), params(app.id)),
+        () => postStatus(req({ status: 'Offer' }, RW), params(app.id)),
+        () => postApplied(req({}, RW), params(job.id)),
+        () => linkRoute(req({ job_id: job.id }, RW), params(app.id)),
+        () => setTriage(req({ decision: 'skip' }, RW), params(job.id)),
+        () => clearTriage(req(undefined, RW, 'DELETE'), params(job.id)),
+        () => putProfile(req({ locations: ['remote'] }, RW, 'PUT')),
+        () => addWatch(req({ source: 'lever', slug: 'beta', name: 'Beta' }, RW)),
+        () => removeWatch(req(undefined, RW, 'DELETE'), params(1)),
+    ]
+    try {
+        for (const run of calls) {
+            const spies = [
+                jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(boom),
+                jest.spyOn(prisma.watched_companies, 'findFirst').mockRejectedValueOnce(boom),
+                jest.spyOn(prisma.candidate_profile, 'findUnique').mockRejectedValueOnce(boom),
+            ]
+            try {
+                const res = await run()
+                const body = JSON.stringify(await res.json())
+                expect([res.status, body.includes('/data')]).toEqual([500, false])
+            } finally {
+                for (const spy of spies) spy.mockRestore()
+            }
+        }
+    } finally {
+        errors.mockRestore()
+    }
 })

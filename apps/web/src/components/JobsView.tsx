@@ -14,6 +14,8 @@ import { toast } from 'sonner'
 // which calls getJobPostings with the action's default size).
 const JOB_PAGE_SIZE = 25
 const DEFAULT_JOB_FILTERS: JobTableFilters = { search: '', searchScope: 'metadata' }
+// A write action throws only when it fails unexpectedly (a refusal is {success:false}).
+const writeFailed = () => ({ success: false as const, error: 'The change could not be saved' })
 
 interface JobsViewProps {
     initialJobPostings: any[]
@@ -117,7 +119,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
 
     const handleConfirmApply = async (category: string, date: string, createNew: boolean) => {
         if (!applyJob) return
-        const result = await markJobApplied(applyJob.id, category, applyJob.__viewScope, 'web', { date, createNew })
+        const result = await markJobApplied(applyJob.id, category, applyJob.__viewScope, 'web', { date, createNew }).catch(writeFailed)
         // An application was recorded since this list loaded: offer linking it (#241).
         const match: AppliedMatch | undefined = 'match' in result ? result.match : undefined
         if (match) return settleApply(applyJob.id, (cur: any) => ({ ...cur, applied_match: match }))
@@ -126,7 +128,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
 
     const handleLinkApplied = async (applicationId: number) => {
         if (!applyJob) return
-        await finishApply(applyJob.id, await linkApplication(applicationId, applyJob.id), `Linked to application #${applicationId}`)
+        await finishApply(applyJob.id, await linkApplication(applicationId, applyJob.id).catch(writeFailed), `Linked to application #${applicationId}`)
     }
 
     // Not interested (#207): a triage skip override, actor web, with Undo.
@@ -137,7 +139,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         hiding.current.add(id)
         const before = jobPostings.find((j: any) => j.id === id)?.jev?.override
         try {
-            const result = await setTriageOverride(id, 'skip', 'Not interested (web)')
+            const result = await setTriageOverride(id, 'skip', 'Not interested (web)').catch(writeFailed)
             if (!result.success) return toast.error(result.error)
             await refreshJobPostings()
         } finally {
@@ -146,8 +148,8 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         toast.success('Hidden: not interested', {
             action: { label: 'Undo', onClick: async () => {
                 const undo = before
-                    ? await setTriageOverride(id, before.decision, before.reason ?? undefined)
-                    : await clearTriageOverride(id)
+                    ? await setTriageOverride(id, before.decision, before.reason ?? undefined).catch(writeFailed)
+                    : await clearTriageOverride(id).catch(writeFailed)
                 if (!undo.success) return toast.error(undo.error)
                 await refreshJobPostings()
             } },

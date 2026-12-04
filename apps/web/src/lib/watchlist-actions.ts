@@ -3,6 +3,7 @@
 import { prisma } from '@/lib/db'
 import { type Actor, VALID_SOURCES, RECIPE_SOURCES } from '@/lib/constants'
 import { checkedActor } from '@/lib/action-helpers'
+import { refused } from '@/lib/refusal'
 import { resolveBoardUrl, SLUG_OK } from '@/lib/board-url'
 import { recipeErrors } from '@/lib/recipe-schema'
 import { boardHealth } from '@/lib/board-health'
@@ -57,8 +58,8 @@ async function browserWarning(source: string): Promise<string | null> {
 // /api/v1/watchlist) or by explicit source + slug. The web cannot fetch a board, so a
 // web add is unverified: the row reads `never_fetched` until the next worker pass
 // records its health. `dryRun` runs every check and returns the resolved board without
-// adding it: MCP add_source calls it, fetches that board through the worker's adapter,
-// and adds only a board that lists postings (#231). A browser board carries a
+// adding it: MCP add_source calls it, has the worker read that board's list through its
+// adapter (lib/board-check.ts), and adds only a board that lists postings (#231). A browser board carries a
 // `warning` in the returned data, dry run included, unless the flag is known to be on.
 const NEEDS_RECIPE = 'This site needs a custom recipe - set it up from your AI client with the onboard-board skill.'
 
@@ -134,8 +135,8 @@ export async function addWatchedCompany(input: {
             return row
         })
         return { success: true, data: { ...created, ...warned } }
-    } catch (error: any) {
-        return { success: false, error: error.message }
+    } catch (error) {
+        return refused(error)
     }
 }
 
@@ -151,6 +152,6 @@ export async function removeWatchedCompany(id: number, actor: Actor = 'web') {
         return { success: true, data: removed }
     } catch (error: any) {
         if (error?.code === 'P2025') return { success: false, error: `Watchlist entry ${id} not found` }
-        return { success: false, error: error.message }
+        throw error
     }
 }
