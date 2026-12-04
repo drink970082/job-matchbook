@@ -7,9 +7,9 @@
 
 Job Matchbook collects jobs from official company boards, stores their descriptions,
 and tracks applications in a self-hosted SQLite database. Its MCP tools let an AI
-assistant such as ChatGPT inspect jobs and application history for personal analysis and
-a Daily Job Brief. A requirements stage and a triage keep/skip stage are available
-as **optional assistance**.
+assistant such as ChatGPT inspect jobs and application history for personal analysis, or
+workflows such as the example [Daily Brief](docs/examples/daily-brief.md). A requirements
+stage and a triage keep/skip stage are available as **optional assistance**.
 
 > **Collect and preserve job evidence → query with your AI assistant → review and apply by hand → track.**
 
@@ -37,9 +37,7 @@ feature is implemented; see the [feature readiness matrix](docs/ROADMAP.md#featu
   through the provider backend).
 - **Write API:** a key-scoped loopback `/api/v1` for scripts, off until a key is set.
 
-A scheduled assistant task must be configured and tested separately for unattended daily
-delivery. A read key (`ATS_API_KEY_READ`) gets the MCP read tools only. Cross-day deduplication is best-effort until a
-persistent delivery ledger exists.
+A read key (`ATS_API_KEY_READ`) gets the MCP read tools only.
 
 No auto-apply, no public multi-tenant service and no CAPTCHA workarounds. Private
 configuration, résumé files and databases are gitignored. A hosted provider backend
@@ -99,7 +97,7 @@ See [current and target architecture](docs/ARCHITECTURE.md) and the detailed
 | Document | Purpose |
 |---|---|
 | [Setup](docs/SETUP.md) | Tracker, discovery, optional requirements and triage stages, connecting an assistant (MCP) and the write API |
-| [Daily Brief](docs/DAILY_BRIEF.md) | Prompt template and checklist for a scheduled daily job brief |
+| [Daily Brief](docs/examples/daily-brief.md) | Example workflow: a scheduled daily job brief over the remaining set |
 | [Security](SECURITY.md) | Accepted-risk scope and reporting |
 
 **Contributing**

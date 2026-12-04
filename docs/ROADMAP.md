@@ -47,7 +47,6 @@ recorded with the posting's exact job URL links itself.
 | Applications: posting links, status history, audited writes, CSV | Shipped; a new application links itself to a posting on an exact job-URL match | Core, kept minimal |
 | MCP read and write tools | Served by the web app over streamable HTTP on loopback port 3001 (a read-write key adds the write tools); `list_jobs` returns the remaining set by default, each posting with its state and reason | The downstream contract ([#256](https://github.com/drink970082/job-matchbook/issues/256)) |
 | Runtime settings | Shipped: Settings writes them (AI provider, keys, sources, pass interval); the worker reads `runtime_settings` and `runtime_secrets` every pass, DB > flag > default ([note](superpowers/specs/2026-11-24-runtime-settings-design.md)) | DB only, set in the web only ([#251](https://github.com/drink970082/job-matchbook/issues/251)) |
-| Daily Brief | Not runnable: the `daily_brief` prompt left with the worker's MCP server; `list_jobs`, which its instructions page, exists | An example downstream workflow, not a feature (A25, [#326](https://github.com/drink970082/job-matchbook/issues/326)) |
 
 ## Delivery order
 
@@ -59,9 +58,9 @@ on the branch `docs/audit-session-b`.
 | Phase | Epic | Tickets, in order | Depends on | Size |
 |---|---|---|---|---|
 | 4. First run for a new user | [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203), [#236 Sources are easy to extend](https://github.com/drink970082/job-matchbook/issues/236) | #203 decision, then its build; #239 | #203 is undecided | #203 unsized; the rest ~1 d |
-| 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A25 (the Daily Brief as an example workflow over `list_jobs`, [#94](https://github.com/drink970082/job-matchbook/issues/94) re-scoped); A26 (README, SETUP, SECURITY and the worker README describe v2 as built); tag | Phase 4 | ~2 d |
+| 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A26 (README, SETUP, SECURITY and the worker README describe v2 as built); tag | Phase 4 | ~1.5 d |
 
-Known build work is roughly 3 working days. #203 is the one
+Known build work is roughly 2.5 working days. #203 is the one
 unsized item.
 
 **Research and discussion (no build until decided):**

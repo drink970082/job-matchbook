@@ -141,11 +141,11 @@ data before selecting it.
 
 The open workflow gate and conditional extensions are linked in ROADMAP.
 Their status/dependencies live on GitHub; this file retains background and unselected
-ideas. Recommendation history (#95) is conditional on observed repeats.
+ideas.
 
 ## Deferred extensions
 
-- MCP writes beyond epic #152's scope: saved assessments or Brief delivery history.
+- MCP writes beyond epic #152's scope: saved assessments.
 - Agent-invoked official-page refresh and existing-fetch interaction, with bounded inputs
   and explicit mutation/authorization semantics.
 - Standard search/fetch compatibility for clients that require it.

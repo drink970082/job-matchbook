@@ -20,7 +20,7 @@ The target is the next release: a stranger can install it and get the direction'
 promise ([ROADMAP](ROADMAP.md#the-next-release)).
 
 1. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239.
-2. Release: the Daily Brief as an example workflow (#94, re-scoped; A25), README and setup documents describe v2 as built (A26), tag.
+2. Release: README and setup documents describe v2 as built (A26), tag.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229); deploy #227
 (#223); the deployed ChatGPT tunnel moves to the web's MCP port, an operator step (#257).
@@ -43,8 +43,6 @@ owns active branch claims. Documentation plans do not launch agents or deploy se
   of boards off the watchlist, nor legacy rows with no `company_slug`.
 - Imported/manual applications may have no posting link. Deduplicate against the
   applications table, not only `application_id`.
-- No persistent Brief delivery ledger. Cross-day deduplication is
-  best-effort; background task/tunnel access still needs workflow-level acceptance.
 - `--triage-backend extract` is unmeasured and has no shadow mode: every posting triaged
   while it runs keeps that verdict for good (nothing re-evaluates). Do not switch
   production to it before a measurement path exists.
