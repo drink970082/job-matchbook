@@ -11,7 +11,7 @@ const DAY = 86_400_000
 const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
 
 // "Is it running, what did it cost": the latest pass record (`worker_runs`, #249) plus
-// posting and JEV counts from their own columns. `lib/pass-record.ts` turns the pass
+// posting and triage counts from their own columns. `lib/pass-record.ts` turns the pass
 // into the strip's lines.
 export async function getActivityStatus() {
     const [run, new24h, new7d, assessed24h, failures24h, spend, agedOut7d, agedOutTotal] = await Promise.all([
@@ -41,7 +41,7 @@ export async function getActivityStatus() {
         && { startedAt: failed.started_at, errorCategory: failed.error_category, since: failedCount }
     const lastPass: PassRecord | null = run && {
         startedAt: run.started_at, finishedAt: run.finished_at, status: run.status, errorCategory: run.error_category,
-        fetchOnly: run.fetch_only, jevEnabled: run.jev_enabled, config: parseObject(run.config_json),
+        fetchOnly: run.fetch_only, triageEnabled: run.jev_enabled, config: parseObject(run.config_json),
         counts: parseObject(run.counts_json),
     }
     return {

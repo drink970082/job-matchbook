@@ -1,6 +1,6 @@
 export const TRIAGE_STATUSES = [
     'rule_disqualified',
-    'screen_disqualified',
+    'requirements_disqualified',
     'candidate',
     'needs_review',
 ] as const
@@ -9,7 +9,7 @@ export type TriageStatus = (typeof TRIAGE_STATUSES)[number]
 
 export const TRIAGE_STATUS_LABELS: Record<TriageStatus, string> = {
     rule_disqualified: 'Rule-based rejection',
-    screen_disqualified: 'Standalone screening rejection',
+    requirements_disqualified: 'Requirements stage rejection',
     candidate: 'Candidate · retained for fit research',
     needs_review: 'Needs review',
 }
@@ -20,7 +20,7 @@ export interface JobTriageSummary {
     provenance: 'job_screenings' | 'none'
 }
 
-export interface TriageScreenRecord {
+export interface TriageRequirementsRecord {
     state: string
     result_json: string | null
 }
@@ -29,10 +29,10 @@ const KNOWN_PIPELINE_STATUSES = new Set([
     'new', 'scored', 'notified', 'applied', 'discarded', 'failed', 'removed', 'expired',
 ])
 const ACTIVE_CANDIDATE_STATUSES = new Set(['new', 'scored', 'notified'])
-const SUPPORTED_SCREEN_CHECKS = new Set([
+const SUPPORTED_REQUIREMENTS_CHECKS = new Set([
     'location', 'internships', 'employment_type', 'degree', 'authorization', 'clearance',
 ])
-const DETERMINISTIC_SCREEN_CHECKS = new Set(['location', 'internships', 'employment_type'])
+const DETERMINISTIC_REQUIREMENTS_CHECKS = new Set(['location', 'internships', 'employment_type'])
 const MAX_TRIAGE_REASON_CHARS = 300
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -142,16 +142,16 @@ function hasOnlyKeys(value: Record<string, unknown>, keys: Set<string>): boolean
 }
 
 function checkShape(
-    screen: unknown,
+    checks: unknown,
     supported: Set<string>,
 ): { valid: boolean; hasFailure: boolean; hasPass: boolean; failingKeys: string[] } {
-    if (!isRecord(screen) || Object.keys(screen).length === 0) {
+    if (!isRecord(checks) || Object.keys(checks).length === 0) {
         return { valid: false, hasFailure: false, hasPass: false, failingKeys: [] }
     }
     let hasFailure = false
     let hasPass = false
     const failingKeys: string[] = []
-    for (const [key, rawCheck] of Object.entries(screen)) {
+    for (const [key, rawCheck] of Object.entries(checks)) {
         if (!supported.has(key) || !isRecord(rawCheck) || typeof rawCheck.pass !== 'boolean') {
             return { valid: false, hasFailure: false, hasPass: false, failingKeys: [] }
         }
@@ -179,12 +179,12 @@ function standaloneResult(raw: unknown): {
         ('disqualification_reason' in result && typeof result.disqualification_reason !== 'string')) {
         return { status: 'unknown', failingKeys: [] }
     }
-    const checks = checkShape(result.screen, SUPPORTED_SCREEN_CHECKS)
+    const checks = checkShape(result.screen, SUPPORTED_REQUIREMENTS_CHECKS)
     if (!checks.valid) return { status: 'unknown', failingKeys: [] }
     if (result.disqualified === true && checks.hasFailure) {
         return {
             status: Object.keys(result.screen as Record<string, unknown>)
-                .every((key) => DETERMINISTIC_SCREEN_CHECKS.has(key))
+                .every((key) => DETERMINISTIC_REQUIREMENTS_CHECKS.has(key))
                 ? 'rule_disqualified' : 'disqualified',
             failingKeys: checks.failingKeys,
         }
@@ -200,9 +200,9 @@ function standaloneResult(raw: unknown): {
 // worker/tests/fixtures/job_triage_contract.json.
 export function jobTriageSummary(
     pipelineStatus: string | null | undefined,
-    screening: TriageScreenRecord | null | undefined,
+    requirements: TriageRequirementsRecord | null | undefined,
 ): JobTriageSummary {
-    const provenance: JobTriageSummary['provenance'] = screening ? 'job_screenings' : 'none'
+    const provenance: JobTriageSummary['provenance'] = requirements ? 'job_screenings' : 'none'
     const summary = (status: TriageStatus, reason: string): JobTriageSummary => ({
         status,
         reason: reason.slice(0, MAX_TRIAGE_REASON_CHARS),
@@ -212,11 +212,11 @@ export function jobTriageSummary(
     if (!pipelineStatus || !KNOWN_PIPELINE_STATUSES.has(pipelineStatus)) {
         return summary('needs_review', 'Stored lifecycle state is unrecognized.')
     }
-    if (!screening) return summary('needs_review', 'No requirements result is stored.')
-    if (screening.state !== 'complete') {
-        return summary('needs_review', 'Standalone screening did not complete successfully.')
+    if (!requirements) return summary('needs_review', 'No requirements result is stored.')
+    if (requirements.state !== 'complete') {
+        return summary('needs_review', 'The requirements stage did not complete successfully.')
     }
-    const result = standaloneResult(screening.result_json)
+    const result = standaloneResult(requirements.result_json)
     if (result.status === 'rule_disqualified') {
         return summary(
             'rule_disqualified',
@@ -224,11 +224,11 @@ export function jobTriageSummary(
         )
     }
     if (result.status === 'disqualified') {
-        return summary('screen_disqualified', 'Standalone screening recorded a supported failing requirement.')
+        return summary('requirements_disqualified', 'The requirements stage recorded a supported failing requirement.')
     }
     if (result.status === 'candidate') {
         if (ACTIVE_CANDIDATE_STATUSES.has(pipelineStatus)) {
-            return summary('candidate', 'Standalone screening found no disqualifier; retained for fit research, not qualified.')
+            return summary('candidate', 'The requirements stage found no disqualifier; retained for fit research, not qualified.')
         }
         return summary('needs_review', 'A standalone pass conflicts with the stored lifecycle state.')
     }

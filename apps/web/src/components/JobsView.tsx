@@ -21,7 +21,7 @@ interface JobsViewProps {
     initialJobPostings: any[]
     totalJobPostings: number
     categoryOptions: string[]
-    mode: 'jev' | 'screen'
+    mode: 'triage' | 'requirements'
 }
 
 // The /jobs page: the Discovered Jobs table, JD modal and the Mark-applied flow.
@@ -110,7 +110,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
             toast.success(done)
             setSelectedJob((cur: any) => (cur?.id === jobId ? null : cur))
         } else {
-            // E.g. the first JEV pass changed which postings are "for you" since this loaded.
+            // E.g. the first triage pass changed which postings are "for you" since this loaded.
             toast.error(result.error)
         }
         settleApply(jobId, () => null)
@@ -137,7 +137,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
     const handleNotInterested = async (id: number) => {
         if (hiding.current.has(id)) return
         hiding.current.add(id)
-        const before = jobPostings.find((j: any) => j.id === id)?.jev?.override
+        const before = jobPostings.find((j: any) => j.id === id)?.triage?.override
         try {
             const result = await setTriageOverride(id, 'skip', 'Not interested (web)').catch(writeFailed)
             if (!result.success) return toast.error(result.error)
@@ -161,7 +161,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
             <CardHeader className="pb-3">
                 <CardTitle className="text-lg">Discovered Jobs</CardTitle>
                 <p className="text-sm text-muted-foreground">
-                    {mode === 'jev'
+                    {mode === 'triage'
                         ? 'Postings triage marked keep. Triage assesses postings from the last 7 days only, so older ones are not listed.'
                         : 'Triage is not set up: showing postings that passed your hard requirements.'}
                 </p>

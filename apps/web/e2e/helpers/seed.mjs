@@ -7,8 +7,8 @@ import { DATABASE_URL } from './db-path.mjs'
 
 // A candidate profile with a target role exists, so Discovered Jobs states the triage line
 // (#207): only Acme (stored verdict keep) is "for you". Globex (skip), Recent Synthetic
-// (pending), Initech (discarded by the screen) and the 30 legacy `scored` rows are not.
-// `screening` and `jev` are created as related rows in seed().
+// (pending), Initech (discarded by the requirements stage) and the 30 legacy `scored` rows are not.
+// `requirements` and `triage` are created as related rows in seed().
 export const POSTINGS = [
     {
         source: 'synthetic', external_id: 'e2e-inventory-new', company_slug: 'inventory-new', company_name: 'Recent Synthetic Systems',
@@ -33,8 +33,8 @@ export const POSTINGS = [
             'services, write tests, and ship production code that supports our core product.',
         source_content_revision: 1,
         pipeline_status: 'new', verdict: 'keep', created_at: '2026-01-02T00:00:00.000Z',
-        screening: '{"disqualified":false,"screen":{"location":{"pass":true}}}',
-        jev: { verdict: 'keep', reasons_json: '[]' },
+        requirements: '{"disqualified":false,"screen":{"location":{"pass":true}}}',
+        triage: { verdict: 'keep', reasons_json: '[]' },
     },
     {
         source: 'lever', external_id: 'e2e-2', company_slug: 'globex', company_name: 'Globex Analytics',
@@ -46,15 +46,15 @@ export const POSTINGS = [
             'collaborate with backend and data teams to ship reliable, well-tested models at scale.',
         source_content_revision: 1,
         pipeline_status: 'new', verdict: 'skip', created_at: '2026-01-01T00:00:00.000Z',
-        screening: '{"disqualified":false,"screen":{"location":{"pass":true}}}',
-        jev: { verdict: 'skip', reasons_json: '["preference_weak"]' },
+        requirements: '{"disqualified":false,"screen":{"location":{"pass":true}}}',
+        triage: { verdict: 'skip', reasons_json: '["preference_weak"]' },
     },
     {
         source: 'ashby', external_id: 'e2e-3', company_slug: 'initech', company_name: 'Initech Cloud',
         job_title: 'Platform Engineer', location: 'Austin',
         job_url: 'https://initech.example/jobs/3', description: 'Run the platform.',
         pipeline_status: 'new', verdict: 'discarded', created_at: '2026-01-01T00:00:00.000Z',
-        screening: '{"disqualified":true,"disqualification_reason":"degree: requires a PhD","screen":{"degree":{"pass":false,"note":"requires a PhD"}}}',
+        requirements: '{"disqualified":true,"disqualification_reason":"degree: requires a PhD","screen":{"degree":{"pass":false,"note":"requires a PhD"}}}',
     },
 ]
 
@@ -104,16 +104,16 @@ export async function seed(url = DATABASE_URL) {
         await prisma.applications.create({ data: EXISTING_APPLICATION })
         await prisma.candidate_profile.create({ data: { id: 1, target_roles: '["Engineer"]',
             actor: 'config', updated_at: '2026-01-01T00:00:00.000Z' } })
-        for (const { screening, jev, ...p } of POSTINGS) {
+        for (const { requirements, triage, ...p } of POSTINGS) {
             const row = await prisma.job_postings.create({ data: p })
-            if (screening) {
+            if (requirements) {
                 await prisma.job_screenings.create({ data: { job_posting_id: row.id, state: 'complete',
-                    result_json: screening, backend: 'synthetic', evaluator_version: 'screen-v1',
+                    result_json: requirements, backend: 'synthetic', evaluator_version: 'screen-v1',
                     last_attempted_at: '2026-01-03T00:00:00.000Z', completed_at: '2026-01-03T00:00:00.000Z',
                     source_content_revision: p.source_content_revision ?? null, created_at: '2026-01-03T00:00:00.000Z' } })
             }
-            if (jev) {
-                await prisma.job_jev_assessments.create({ data: { job_posting_id: row.id, state: 'complete', ...jev,
+            if (triage) {
+                await prisma.job_jev_assessments.create({ data: { job_posting_id: row.id, state: 'complete', ...triage,
                     source_content_revision: p.source_content_revision ?? null,
                     last_attempted_at: '2026-01-03T00:00:00.000Z', created_at: '2026-01-03T00:00:00.000Z' } })
             }

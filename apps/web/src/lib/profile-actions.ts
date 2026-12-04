@@ -21,7 +21,7 @@ export async function getCandidateProfile() {
 // The audit snapshot: the custom pack texts are private and long, so only their presence.
 const snapshot = (row: Record<string, unknown>) => ({ ...row, custom_packs: row.custom_packs ? '(custom)' : null })
 
-// The confirmation gate (#227): no screen or triage call runs until the operator confirms
+// The confirmation gate (#227): no requirements stage or triage call runs until the operator confirms
 // the profile here, after reading the intake summary. No /api/v1 route and no MCP tool:
 // the human who pays confirms. It needs a hard requirement, as setup completion does;
 // without one every title-filter survivor would go straight to paid triage. Once set it

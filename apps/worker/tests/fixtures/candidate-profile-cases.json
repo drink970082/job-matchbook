@@ -10,7 +10,7 @@
      "experience": [{"title": "SWE", "company": "A", "years": 1.1},
                     {"title": "TA", "company": "U", "years": 2.2}],
      "highest_degree": "phd", "total_years": 3.3},
-    {"name": "no degree still screens on degree", "education": [{"degree": "none", "field": ""}],
+    {"name": "no degree still checks degree", "education": [{"degree": "none", "field": ""}],
      "experience": [{"title": "", "company": "", "years": 0.125}, {"title": "", "company": "", "years": 0.125}],
      "highest_degree": "none", "total_years": 0.25},
     {"name": "whole years", "education": [{"degree": "associate", "field": ""}, {"degree": "high school", "field": ""}],

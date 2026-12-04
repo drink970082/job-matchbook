@@ -1,4 +1,4 @@
-import { validOffsetTimestamp } from './screen-summary'
+import { validOffsetTimestamp } from './requirements-summary'
 
 export type SourceFreshness = 'not_assessed' | 'current' | 'stale' | 'unknown' | 'provider_error'
 
@@ -10,7 +10,7 @@ export interface SourceLifecycleSummary {
     last_check_outcome: 'not_checked' | 'found' | 'confirmed_closed' | 'inconclusive'
     last_check_error_category: string | null
     content_revision: number | null
-    screen_freshness: SourceFreshness
+    requirements_freshness: SourceFreshness
 }
 
 type PostingEvidence = {
@@ -23,7 +23,7 @@ type PostingEvidence = {
     source_content_revision?: unknown
 }
 
-type ScreenEvidence = {
+type RequirementsEvidence = {
     state?: unknown
     source_content_revision?: unknown
 } | null | undefined
@@ -48,17 +48,17 @@ const ERROR_CATEGORIES = new Set([
 
 export function sourceLifecycleSummary(
     posting: PostingEvidence,
-    screen?: ScreenEvidence,
+    requirements?: RequirementsEvidence,
 ): SourceLifecycleSummary {
     const state = posting.source_state
     const outcome = posting.source_last_check_outcome
     const current = revision(posting.source_content_revision)
-    const screenState = screen?.state
-    const screenFreshness: SourceFreshness = screenState === 'provider_error'
+    const requirementsState = requirements?.state
+    const requirementsFreshness: SourceFreshness = requirementsState === 'provider_error'
         ? 'provider_error'
-        : screenState === 'complete'
-            ? assessFreshness(true, screen?.source_content_revision, current)
-            : screen == null ? 'not_assessed' : 'unknown'
+        : requirementsState === 'complete'
+            ? assessFreshness(true, requirements?.source_content_revision, current)
+            : requirements == null ? 'not_assessed' : 'unknown'
     const errorCategory = posting.source_last_check_error_category
 
     return {
@@ -71,6 +71,6 @@ export function sourceLifecycleSummary(
         last_check_error_category: typeof errorCategory === 'string' && ERROR_CATEGORIES.has(errorCategory)
             ? errorCategory : null,
         content_revision: current,
-        screen_freshness: screenFreshness,
+        requirements_freshness: requirementsFreshness,
     }
 }

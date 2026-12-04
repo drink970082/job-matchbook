@@ -15,8 +15,8 @@ commands, and [ARCHITECTURE](ARCHITECTURE.md) distinguishes implemented paths fr
 | Node 24+ | Web development/tests or running web without Docker |
 | Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
-| A selected screen backend | Optional screening; no model needed for fetch-only |
-| Target roles in the candidate profile + OpenRouter key or a screen backend | Optional triage (JEV keep/skip) |
+| A selected provider backend | Optional requirements stage; no model needed for fetch-only |
+| Target roles in the candidate profile + OpenRouter key or a provider backend | Optional triage (keep/skip) |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
 | `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP and the loopback write API `/api/v1` (both off without a key) |
 
@@ -58,7 +58,7 @@ checklist. `docker compose logs -f worker` shows each pass.
   (nothing re-evaluates them).
 - **Browser sources** need the Playwright image: set `WORKER_TARGET=worker-browser` in
   `.env`, then `docker compose up -d --build worker`.
-- **A hand-run pass**: `docker compose run --rm worker --jev --once` (the daemon keeps
+- **A hand-run pass**: `docker compose run --rm worker --triage --once` (the daemon keeps
   its schedule; the pass lock beside the database refuses a second pass at once).
 - **Stopping**: the worker stops on SIGINT (`stop_signal`). Idle, it exits at once; a
   pass the daemon is running can be killed at the end of the stop timeout and the next pass
@@ -93,7 +93,7 @@ web first; there is no config file. `make setup` copies only `apps/worker/.env.e
 to `apps/worker/.env` and does not overwrite an existing one. The root `.env.example` is
 the Docker install's template: copying it to the root `.env` (for example for the MCP
 keys of Path D) turns the worker profile on, and `docker compose up` then starts a second
-worker beside the native one. Delete its `COMPOSE_PROFILES` line on a native install. Doctor reports the broader installation; a missing optional screen backend
+worker beside the native one. Delete its `COMPOSE_PROFILES` line on a native install. Doctor reports the broader installation; a missing optional provider backend
 is not a requirement to enable it. Fetch-only still applies the profile's title/candidate/age
 filters and runs the existing expiry/retry behavior. Dropping `--once` runs the daemon on
 the pass interval set under Settings, Sources. The web's All-jobs inventory lists every fetched posting.
@@ -111,39 +111,39 @@ make one minimal call per stage (a metered provider charges for it); without a d
 run `python -m ats_worker.run --test-connection` in `apps/worker`. The flags below still
 work for a hand run.
 
-## Path C — optional standalone screening
+## Path C — optional requirements stage
 
 ```bash
 cd apps/worker
-python -m ats_worker.run --screen-backend codex \
-  --screen-model gpt-5.6-luna --screen-effort medium --screen-limit 40 --once
+python -m ats_worker.run --provider-backend codex \
+  --provider-model gpt-5.6-luna --provider-effort medium --requirements-call-cap 40 --once
 ```
 
 Authenticate the Codex CLI on the host. Results live in `job_screenings` without changing posting lifecycle status. Completed
 is not synonymous with passed. Numeric limits count provider calls; deterministic checks
-need none. Without `--screen-limit` (or a cap stored in the web) there is no cap; the
+need none. Without `--requirements-call-cap` (or a cap stored in the web) there is no cap; the
 breaker still applies, and subscription limits are the provider's.
 
-## Path C2 — optional triage (JEV keep/skip)
+## Path C2 — optional triage (keep/skip)
 
 Triage reads the candidate profile: fill in your education, experience and at least one
 target role (plus open to / not interested) in Settings or with MCP
 `set_candidate_profile`. It uses the committed default question packs
 (`apps/worker/ats_worker/triage_packs/`); nothing else to set up.
 
-Then pick the keep/skip backend (`--jev-backend` on the command line):
+Then pick the keep/skip backend (`--triage-backend` on the command line):
 
 - `openrouter-native` — metered OpenRouter calls, needs `OPENROUTER_API_KEY`,
-  `--jev-max-usd` caps settled spend per pass (unset = no cap). SPEC's measurements are for the
+  `--triage-spend-cap-usd` caps settled spend per pass (unset = no cap). SPEC's measurements are for the
   operator's private packs; the default packs are unmeasured on either backend.
-- `extract` (the default when unset) — the screen backend answers the same
-  packs (no OpenRouter key; it receives your profile). Unvalidated; `--jev-limit` is the
+- `extract` (the default when unset) — the provider backend answers the same
+  packs (no OpenRouter key; it receives your profile). Unvalidated; `--triage-limit` is the
   only cap (unset = no cap).
 
 ```bash
-python -m ats_worker.run ... --jev --jev-backend openrouter-native \
-  --jev-limit 300 --jev-max-usd 0.10 --once                                # native
-python -m ats_worker.run ... --jev --jev-backend extract --jev-limit 40 --once  # extract
+python -m ats_worker.run ... --triage --triage-backend openrouter-native \
+  --triage-limit 300 --triage-spend-cap-usd 0.10 --once                                # native
+python -m ats_worker.run ... --triage --triage-backend extract --triage-limit 40 --once  # extract
 ```
 
 Verdicts live in `job_jev_assessments`; the web lists only `keep`, and MCP `get_job`
@@ -153,17 +153,17 @@ logs a line and skips the stage.
 State your years of experience in `yoe-context.txt`: the example experience question
 skips a posting whose required minimum is above them.
 
-**What works with what you have** (screen = hard requirements; keep/skip = `--jev`):
+**What works with what you have** (requirements = hard requirements; keep/skip = `--triage`):
 
-| You have | Screen (`--screen-backend`) | Keep/skip |
+| You have | Requirements (`--provider-backend`) | Keep/skip |
 |---|---|---|
 | nothing | `none` (deterministic gates only, low recall on sponsorship) | off |
 | a GPU, or any Ollama host | `ollama` (free) | `extract` |
 | ChatGPT subscription | `codex` (`codex login`) | `extract` |
 | Claude subscription | `claude-code` (`claude` logged in) | `extract` |
-| an API key (OpenAI, Gemini, ...) | `api` + `--screen-model` + `SCREEN_API_KEY` in `.env` (+ `SCREEN_API_BASE_URL` for non-OpenAI), metered | `extract` |
-| a local OpenAI-compatible server (LM Studio, vLLM) | `api` + `--screen-model` + `SCREEN_API_BASE_URL` in `.env`, no key | `extract` |
-| an OpenRouter key | `api` + `--screen-model` + `SCREEN_API_BASE_URL=https://openrouter.ai/api/v1` and `SCREEN_API_KEY` in `.env`, metered | `openrouter-native` (same key as `OPENROUTER_API_KEY`) or `extract` |
+| an API key (OpenAI, Gemini, ...) | `api` + `--provider-model` + `PROVIDER_API_KEY` in `.env` (+ `PROVIDER_API_BASE_URL` for non-OpenAI), metered | `extract` |
+| a local OpenAI-compatible server (LM Studio, vLLM) | `api` + `--provider-model` + `PROVIDER_API_BASE_URL` in `.env`, no key | `extract` |
+| an OpenRouter key | `api` + `--provider-model` + `PROVIDER_API_BASE_URL=https://openrouter.ai/api/v1` and `PROVIDER_API_KEY` in `.env`, metered | `openrouter-native` (same key as `OPENROUTER_API_KEY`) or `extract` |
 
 ## Path D — AI-assistant access (MCP)
 

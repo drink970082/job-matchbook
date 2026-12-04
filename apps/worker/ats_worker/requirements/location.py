@@ -1,5 +1,5 @@
 """Location gazetteer: deterministic country/US-state/subdivision/city resolution backing
-the LOCATION screen gate (`location_verdict` / `resolve_location`) — no LLM. Country and
+the LOCATION requirements gate (`location_verdict` / `resolve_location`) — no LLM. Country and
 subdivision data comes from pycountry (countries at import, subdivisions lazily); the city
 index (geonamescache) is a heavier payload and also stays lazy, built on first use.
 
@@ -16,7 +16,7 @@ read off the strongest evidence present:
            Subdivision outranks city within the tier, which is what makes "Ontario" read
            as the Canadian province rather than Ontario, California.
   neither — no verdict is recorded at all. The gate stays silent rather than guessing,
-           which is what lets a later tier (the free screen extraction) answer instead.
+           which is what lets a later tier (the free requirements extraction) answer instead.
 
 The tiering is what fixes the 2026-07-29 leak survey's six mechanical failure classes at
 once: informal country names, the remote hint firing before resolution, city-derived US

@@ -50,7 +50,7 @@ const appProps = {
     initialCategories: [],
     categoryOptions: ['SWE', 'Others'],
 }
-const jobProps = { initialJobPostings: [], totalJobPostings: 0, categoryOptions: ['SWE', 'Others'], mode: 'jev' as const }
+const jobProps = { initialJobPostings: [], totalJobPostings: 0, categoryOptions: ['SWE', 'Others'], mode: 'triage' as const }
 
 function deferred<T>() {
     let resolve!: (value: T) => void
@@ -71,7 +71,7 @@ test('the Jobs view states its mode and the 7-day window, and has no stage tabs'
     expect(screen.getByText(/Triage assesses postings from the last 7 days only/)).toBeInTheDocument()
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
     unmount()
-    render(<JobsView {...jobProps} mode="screen" />)
+    render(<JobsView {...jobProps} mode="requirements" />)
     expect(screen.getByText(/showing postings that passed your hard requirements/)).toBeInTheDocument()
 })
 
@@ -233,7 +233,7 @@ test('overlapping inventory requests never show stale rows under newer filters',
     const initialRow = {
         id: 1, source: 'synthetic', company_name: 'Old', job_title: 'Old page row', job_url: 'https://example.test/old',
         description: 'Old synthetic description', pipeline_status: 'new', created_at: '2026-10-22T10:00:00Z',
-        screen_summary: { outcome: 'not_screened', is_advisory: true, reason: null, assessment_time: null,
+        requirements_summary: { outcome: 'not_run', is_advisory: true, reason: null, assessment_time: null,
             backend: null, model: null, effort: null, evaluator_version: null, origin: 'none' },
     }
     render(<JobsView {...jobProps} initialJobPostings={[initialRow]} totalJobPostings={1} />)
@@ -262,7 +262,7 @@ test('overlapping inventory requests never show stale rows under newer filters',
 test('the Activity view: status strip, one timeline marking only MCP, Load more', async () => {
     // The shape a dying pass leaves: it is marked abandoned as the next one starts running.
     const lastPass = { startedAt: new Date().toISOString(), finishedAt: null, status: 'running', errorCategory: null,
-        fetchOnly: true, jevEnabled: false, config: {}, counts: { fetch: { boards_attempted: 5, boards_failed: 1, inserted: 2 } } }
+        fetchOnly: true, triageEnabled: false, config: {}, counts: { fetch: { boards_attempted: 5, boards_failed: 1, inserted: 2 } } }
     const lastFailure = { startedAt: new Date(Date.now() - 86_400_000).toISOString(), errorCategory: 'abandoned', since: 1 }
     const funnelWindow = { passes: 1, passes_without_intake: 0, since: '2026-11-24T05:00:00.000Z', open: 3, stages: [
         { stage: 'filters', input: 1070, removed: 1037, reasons: { title: 1019, age: 8, feed_gate: 10 } as Record<string, number>, output: 33 },
@@ -282,7 +282,7 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     expect(screen.getByText(/^A pass failed since the last finished one, 24h 0m ago: abandoned/)).toBeInTheDocument()
     expect(screen.getByText(/^running for/)).toBeInTheDocument()
     expect(screen.getByText('Fetch: 5 boards, 1 failed; 2 new postings')).toBeInTheDocument()
-    expect(screen.getByText('Screen: not run (fetch only)')).toBeInTheDocument()
+    expect(screen.getByText('Requirements: not run (fetch only)')).toBeInTheDocument()
     expect(screen.getByText(/fetch only; every 24h/)).toBeInTheDocument()
     expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Listings seen1,070')
     expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Removed by a requirementauthorization 30, degree 1-30')

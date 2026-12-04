@@ -6,7 +6,7 @@ import json
 import pytest
 
 from ats_worker import profile
-from ats_worker.screening.engine import _degree_rank
+from ats_worker.requirements.engine import _degree_rank
 from tests._helpers import FIXTURES, bootstrap_db, write_profile
 from ats_worker import db
 
@@ -26,8 +26,8 @@ def test_from_row_refuses_what_the_web_refuses(case):
         profile.from_row({case["field"]: value})
 
 
-def test_degree_vocabulary_is_the_screen_ranking():
-    # The derived degree is compared by the screen's own matcher, so every DEGREES value
+def test_degree_vocabulary_is_the_requirements_ranking():
+    # The derived degree is compared by the requirements stage's own matcher, so every DEGREES value
     # must rank at its position; the web offers the same list (constants.ts DEGREES).
     assert [_degree_rank(d) for d in profile.DEGREES] == list(range(len(profile.DEGREES)))
     assert list(profile.DEGREES) == CASES["degrees"]
@@ -41,15 +41,15 @@ def test_degree_vocabulary_is_the_screen_ranking():
 ])
 def test_load_accepts_each_work_authorization_value_case_insensitively(tmp_path, stored, loaded):
     # The closed vocabulary's accept side: every value loads, in any case, as its
-    # canonical lowercase form (the screen matches it by substring).
+    # canonical lowercase form (the requirements stage matches it by substring).
     conn = db.connect(bootstrap_db(tmp_path / "applications.db"))
     write_profile(conn, work_authorization=stored)
     assert profile.load(conn).work_authorization == loaded
 
 
-def test_screen_candidate_is_none_until_a_requirement_is_set():
-    assert profile.CandidateProfile(target_roles=("x",), title_include=("eng",)).screen_candidate() is None
-    cand = profile.from_row({"education": '[{"degree":"master\'s","field":""}]'}).screen_candidate()
+def test_requirements_candidate_is_none_until_a_requirement_is_set():
+    assert profile.CandidateProfile(target_roles=("x",), title_include=("eng",)).requirements_candidate() is None
+    cand = profile.from_row({"education": '[{"degree":"master\'s","field":""}]'}).requirements_candidate()
     assert cand == {"highest_degree": "master's", "work_authorization": "", "security_clearance": "",
                     "locations": [], "exclude_internships": False, "exclude_contract": False}
 
@@ -61,7 +61,7 @@ def test_triage_needs_a_target_role_or_a_custom_context():
 
 
 def test_render_matches_the_206_form_bytes():
-    # The exact bytes apps/web renderJevProfile wrote (#206) for the same form.
+    # The exact bytes apps/web renderTriageProfile wrote (#206) for the same form.
     p = profile.CandidateProfile(target_roles=("Backend",), open_to=(), not_interested=("Sales",),
                                  education=({"degree": "master's", "field": "CS"},),
                                  experience=({"title": "SWE", "company": "Acme", "years": 2.0},))

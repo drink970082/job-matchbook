@@ -18,7 +18,7 @@ The target is the next release: a stranger can install it and get the direction'
 promise ([ROADMAP](ROADMAP.md#the-next-release)).
 
 1. [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256): the web app is the only MCP server (#257). Left: `list_jobs` in #258's shape, which follows phase 3's state model.
-2. One state model ([#304](https://github.com/drink970082/job-matchbook/issues/304); A15-A20): the `screen`/`jev` rename, triage on every pass with one age setting, one posting state derived in one place, then #258 and the web's list of every state.
+2. One state model ([#304](https://github.com/drink970082/job-matchbook/issues/304); A16-A20): triage on every pass with one age setting, one posting state derived in one place, then #258 and the web's list of every state.
 3. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239; A23.
 4. Release: the Daily Brief as an example workflow (#94, re-scoped; A25), README and setup documents describe v2 as built (A26), tag.
 
@@ -45,10 +45,10 @@ owns active branch claims. Documentation plans do not launch agents or deploy se
   applications table, not only `application_id`.
 - No persistent Brief delivery ledger. Cross-day deduplication is
   best-effort; background task/tunnel access still needs workflow-level acceptance.
-- `--jev-backend extract` is unmeasured and has no shadow mode: every posting triaged
+- `--triage-backend extract` is unmeasured and has no shadow mode: every posting triaged
   while it runs keeps that verdict for good (nothing re-evaluates). Do not switch
   production to it before a measurement path exists.
-- Model-stage quality remains bounded by corpus provenance. Luna/medium screening
+- Model-stage quality remains bounded by corpus provenance. Luna/medium requirements
   lacks an effort-identified accuracy run.
   These limitations matter for judgment changes, not as blockers for unrelated work.
 
@@ -59,7 +59,7 @@ artifacts. Subscription-backed Luna assistance is
 acceptable; its allowance is finite, and old strong-fit token/cache measurements are not
 current Luna/medium budget forecasts. The roadmap does not require draining every row.
 
-A worker pass is fetch -> screen, plus the JEV keep/skip filter under `--jev`. Current operational mode is in
+A worker pass is fetch -> requirements, plus triage, the keep/skip stage under `--triage`. Current operational mode is in
 [SPEC §6](SPEC.md#6-architecture). Use fresh telemetry before making workload decisions.
 
 ## Other work

@@ -545,7 +545,7 @@ STALE_EPOCH = 1767225600
 
 def test_run_feed_drops_a_title_excluded_listing_before_it_costs_anything(db_path):
     # The cost claim: a refused listing must be dropped BEFORE the resolve, because
-    # past that line it also buys a board detail fetch and a screen call, every pass.
+    # past that line it also buys a board detail fetch and a requirements call, every pass.
     conn = db.connect(db_path)
     resolves: list = []
 
@@ -695,13 +695,13 @@ def test_a_listing_labelled_no_sponsorship_is_stored_and_reaches_the_requirement
 
     seen: list = []
 
-    def screen_fn(posting):
+    def requirements_fn(posting):
         seen.append(posting["external_id"])
         return {"screen": {"authorization": {"pass": False, "note": "no sponsorship"}},
                 "disqualified": True, "disqualification_reason": "no sponsorship"}
 
-    pipeline.run_screen(
-        conn, now=NOW, screen_fn=screen_fn, extract=object(),
+    pipeline.run_requirements(
+        conn, now=NOW, requirements_fn=requirements_fn, extract=object(),
         candidate={"work_authorization": "needs visa sponsorship"},
         backend="codex", model="gpt-5.6-luna", effort="medium")
     assert seen == ["aaaa-1111"]

@@ -112,7 +112,7 @@ def backfill(conn, board, *, apply_changes, min_gain, only_ids=None):
         after.append(len(new))
         if apply_changes:
             # The content hash covers the description, so it and the revision move with
-            # it; a screen captured on the teaser then reads `stale`. pipeline_status and
+            # it; a requirements result captured on the teaser then reads `stale`. pipeline_status and
             # the stored verdict are deliberately untouched: re-evaluating is a quota
             # decision, not this tool's call.
             content_hash = assessment_input_hash({**row, "description": new})

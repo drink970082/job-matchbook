@@ -4,8 +4,8 @@ This repo ships only **`*.example` templates** here. Everything else in this dir
 is **gitignored** (personal data) — never committed or pushed. Each user supplies their
 own.
 
-The worker reads nothing here: the screen and triage read the candidate profile in the
-DB. The screen never sees a résumé. The files here are private material for your AI
+The worker reads nothing here: the requirements stage and triage read the candidate profile in the
+DB. The requirements stage never sees a résumé. The files here are private material for your AI
 client:
 
 | File | Purpose |

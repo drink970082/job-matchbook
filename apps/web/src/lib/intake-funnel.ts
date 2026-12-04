@@ -109,9 +109,9 @@ function total(reasons: Record<string, number>): number {
 
 // The requirement checks a discard failed; one posting can fail several.
 function failedChecks(raw: string | null): string[] {
-    let screen: unknown
-    try { screen = JSON.parse(raw ?? '')?.screen } catch { screen = null }
-    const failed = isObject(screen) ? Object.keys(screen).filter((k) => (screen as any)[k]?.pass === false) : []
+    let checks: unknown
+    try { checks = JSON.parse(raw ?? '')?.screen } catch { checks = null }
+    const failed = isObject(checks) ? Object.keys(checks).filter((k) => (checks as any)[k]?.pass === false) : []
     return failed.length ? failed : ['unknown']
 }
 

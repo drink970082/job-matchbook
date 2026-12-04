@@ -1,16 +1,16 @@
-"""The screen provider registry: invariants the rest of the worker relies on."""
+"""The requirements-stage provider registry: invariants the rest of the worker relies on."""
 import subprocess
 import sys
 from pathlib import Path
 
 from ats_worker import run, usage
-from ats_worker.screen_providers import PROVIDERS, RETIRED
+from ats_worker.providers import PROVIDERS, RETIRED
 
 
 def test_registry_imports_stdlib_only():
     # doctor lists the rows on a checkout with missing deps, so importing the registry
     # must not pull in any adapter dependency.
-    code = ("import sys, ats_worker.screen_providers; "
+    code = ("import sys, ats_worker.providers; "
             "bad = {'requests', 'pycountry', 'bs4', 'yaml'} & set(sys.modules); "
             "assert not bad, bad")
     subprocess.run([sys.executable, "-c", code], check=True, cwd=Path(__file__).parents[1])
@@ -21,7 +21,7 @@ def test_quota_rows_have_a_usage_fetcher():
 
 
 def test_cli_choices_are_the_registry_and_retired_names_are_gone():
-    assert run.SCREEN_BACKENDS == tuple(PROVIDERS)
+    assert run.PROVIDER_BACKENDS == tuple(PROVIDERS)
     assert not set(RETIRED) & set(PROVIDERS)
 
 

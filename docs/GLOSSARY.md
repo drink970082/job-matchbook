@@ -89,8 +89,8 @@ more.
 
 | In code today | Glossary word | Removed by |
 |---|---|---|
-| `screen`, `screening`, `job_screenings` | requirements stage | A15, A17 |
-| `jev` as a stage name (`run_jev`, `--jev`, `job_jev_assessments`) | triage stage | A15, A17 |
+| the table `job_screenings` (Prisma relation `job_screening`); the stored `screen` key of `result_json`, `counts_json` and `config_json`; the stored values `screen-v1`, `screen_error` and its message | requirements stage | A17 |
+| the table `job_jev_assessments` (Prisma relation `jev_assessment`) and the column `worker_runs.jev_enabled` | triage stage | A17 |
 | verdict `pending` | in progress | A17 |
 | verdict `keep` | kept; also written when a pass runs without triage | A16, A17 |
 | verdicts `skip` (triage or the human) and `discarded` (requirements stage) | cut | A17 |

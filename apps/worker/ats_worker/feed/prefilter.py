@@ -1,8 +1,8 @@
-"""Cheap metadata pre-filter for feed listings, run BEFORE any JD fetch/screen.
+"""Cheap metadata pre-filter for feed listings, run BEFORE any JD fetch or requirements call.
 
 A discovery feed is a firehose (~18k Simplify listings). The feed hands us
 structured metadata for free, so we drop what is out of scope here, before
-spending a board fetch or an LLM screen on it:
+spending a board fetch or an LLM requirements call on it:
   - active:   keep only live postings (most of the firehose is filled/expired).
   - category: keep only the role families you want (drops Product / Hardware).
 

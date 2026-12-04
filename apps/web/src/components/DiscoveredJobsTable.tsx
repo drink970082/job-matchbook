@@ -6,14 +6,14 @@ import { Input } from '@/components/ui/input'
 import { Pagination } from './Pagination'
 import { safeHref } from '@/lib/utils'
 import type { JobStage, JobViewScope } from '@/lib/job-actions'
-import type { ScreenSummary } from '@/lib/screen-summary'
+import type { RequirementsSummary } from '@/lib/requirements-summary'
 import type { JobTriageSummary } from '@/lib/triage-summary'
 import type { SourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { ExternalLink, FileText, CheckCircle2, EyeOff } from 'lucide-react'
 
 // The triage reasons and the operator's override; the posting's effective status is
 // JobPosting.status (the override if one exists, else the stored verdict).
-export interface JobJev {
+export interface JobTriage {
     reasons: string[]
     override: { decision: string; reason: string | null; actor: string | null; set_at: string | null } | null
 }
@@ -36,9 +36,9 @@ export interface JobPosting {
     status?: string
     verdict?: string
     profile_version?: number | null
-    jev?: JobJev
+    triage?: JobTriage
     applied_match?: AppliedMatch | null
-    screen_summary?: ScreenSummary
+    requirements_summary?: RequirementsSummary
     triage_summary?: JobTriageSummary
     source_lifecycle?: SourceLifecycleSummary
 }

@@ -1,4 +1,4 @@
-import { sanitizeUrl, standaloneScreenSummary } from '@/lib/screen-summary'
+import { sanitizeUrl, standaloneRequirementsSummary } from '@/lib/requirements-summary'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -10,12 +10,12 @@ const contract: {
         expected_summary_time: string | null
     }>
 } = JSON.parse(readFileSync(
-    resolve(__dirname, '../../../../worker/tests/fixtures/standalone_screen_contract.json'),
+    resolve(__dirname, '../../../../worker/tests/fixtures/standalone_requirements_contract.json'),
     'utf8',
 ))
 
 test('provider error summary does not imply that a retry is scheduled', () => {
-    const summary = standaloneScreenSummary({
+    const summary = standaloneRequirementsSummary({
         id: 1,
         state: 'provider_error',
         result_json: null,
@@ -28,14 +28,14 @@ test('provider error summary does not imply that a retry is scheduled', () => {
     })
 
     expect(summary.outcome).toBe('provider_error')
-    expect(summary.reason).toBe('Screening provider failed.')
+    expect(summary.reason).toBe('Requirements provider failed.')
     expect(summary.reason).not.toMatch(/retry/i)
 })
 
 test.each(contract.assessment_time_cases)(
     'assessment time contract case $name',
     (timeCase) => {
-        const summary = standaloneScreenSummary({
+        const summary = standaloneRequirementsSummary({
             id: 1,
             state: 'provider_error',
             result_json: null,
@@ -52,7 +52,7 @@ test.each(contract.assessment_time_cases)(
 )
 
 test('a stored reason is bounded to 300 characters and its URL secrets are redacted', () => {
-    const summary = standaloneScreenSummary({
+    const summary = standaloneRequirementsSummary({
         id: 1,
         state: 'complete',
         result_json: JSON.stringify({

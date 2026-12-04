@@ -27,7 +27,7 @@ describe('JobDetailModal', () => {
             ...props,
             job: {
                 ...workerShapedJob,
-                screen_summary: {
+                requirements_summary: {
                     outcome: 'disqualified',
                     is_advisory: true,
                     reason: 'requires 8+ years (candidate is entry-level)',
@@ -43,14 +43,14 @@ describe('JobDetailModal', () => {
     })
 
     it('shows standalone outcome provenance', () => {
-        const screened = {
+        const checked = {
             ...props,
             job: {
                 ...workerShapedJob,
-                screen_summary: {
+                requirements_summary: {
                     outcome: 'provider_error',
                     is_advisory: true,
-                    reason: 'Screening provider failed.',
+                    reason: 'Requirements provider failed.',
                     assessment_time: null,
                     backend: 'codex',
                     model: null,
@@ -60,7 +60,7 @@ describe('JobDetailModal', () => {
                 },
             },
         }
-        render(<JobDetailModal {...screened} />)
+        render(<JobDetailModal {...checked} />)
         expect(screen.getByText('Advisory · Provider error')).toBeInTheDocument()
         expect(screen.getByText(/codex · medium/)).toBeInTheDocument()
         expect(screen.queryByText(/assessed/)).not.toBeInTheDocument()
@@ -71,8 +71,8 @@ describe('JobDetailModal', () => {
             ...props,
             job: {
                 ...workerShapedJob,
-                screen_summary: {
-                    outcome: 'not_screened',
+                requirements_summary: {
+                    outcome: 'not_run',
                     is_advisory: true,
                     reason: null,
                     assessment_time: null,
@@ -84,7 +84,7 @@ describe('JobDetailModal', () => {
                 },
                 triage_summary: {
                     status: 'candidate',
-                    reason: 'Standalone screening found no disqualifier; retained for fit research, not qualified.',
+                    reason: 'The requirements stage found no disqualifier; retained for fit research, not qualified.',
                     provenance: 'job_screenings',
                 },
             },
@@ -96,16 +96,16 @@ describe('JobDetailModal', () => {
         expect(screen.getByText(/Advisory · No standalone record/)).toBeInTheDocument()
     })
 
-    it('shows a stale standalone screen as stale', () => {
+    it('shows a stale requirements result as stale', () => {
         render(<JobDetailModal {...props} job={{
             ...workerShapedJob,
             source_lifecycle: {
                 state: 'available', last_seen_at: null, last_check_attempted_at: null,
                 last_checked_at: null, last_check_outcome: 'not_checked',
-                last_check_error_category: null, content_revision: 2, screen_freshness: 'stale',
+                last_check_error_category: null, content_revision: 2, requirements_freshness: 'stale',
             },
         }} />)
-        expect(screen.getByText(/Standalone screen: Stale: assessment uses older source content/)).toBeInTheDocument()
+        expect(screen.getByText(/Requirements result: Stale: assessment uses older source content/)).toBeInTheDocument()
     })
 
     it('distinguishes missing and empty descriptions', () => {
@@ -115,7 +115,7 @@ describe('JobDetailModal', () => {
         expect(screen.getByText('Description is empty.')).toBeInTheDocument()
     })
 
-    it('shows confirmed source state, failed retry, and screen freshness', () => {
+    it('shows confirmed source state, failed retry, and requirements freshness', () => {
         render(<JobDetailModal {...props} job={{
             ...workerShapedJob,
             source_lifecycle: {
@@ -126,19 +126,19 @@ describe('JobDetailModal', () => {
                 last_check_outcome: 'inconclusive',
                 last_check_error_category: 'timeout',
                 content_revision: 2,
-                screen_freshness: 'provider_error',
+                requirements_freshness: 'provider_error',
             },
         }} />)
         expect(screen.getByText('Available at source')).toBeInTheDocument()
         expect(screen.getByText(/Latest detail attempt inconclusive \(timeout\).*Attempted 2026-10-25.*Last conclusive detail check 2026-10-22.*Last seen 2026-10-24/)).toBeInTheDocument()
-        expect(screen.getByText(/Standalone screen: Provider error/)).toBeInTheDocument()
+        expect(screen.getByText(/Requirements result: Provider error/)).toBeInTheDocument()
     })
 })
 
-describe('JobDetailModal JEV and actions', () => {
+describe('JobDetailModal triage and actions', () => {
     it('shows the effective status, its profile version, reasons and the override', () => {
         render(<JobDetailModal {...props} job={{ ...workerShapedJob, status: 'keep', verdict: 'discarded', profile_version: 4,
-            jev: { reasons: ['preference_weak'], override: { decision: 'keep', reason: 'liked it', actor: 'mcp', set_at: 'x' } } } as any} />)
+            triage: { reasons: ['preference_weak'], override: { decision: 'keep', reason: 'liked it', actor: 'mcp', set_at: 'x' } } } as any} />)
         expect(screen.getByText('Status')).toBeInTheDocument()
         expect(screen.getByText('keep')).toBeInTheDocument()
         expect(screen.getByText('judged under profile v4')).toBeInTheDocument()

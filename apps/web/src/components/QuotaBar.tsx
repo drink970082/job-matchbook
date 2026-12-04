@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 
 // Subscription quota bar, fed by /api/quota (the snapshot the worker captures once
-// per screen pass from the provider's own usage endpoint). Reflects the
+// per requirements pass from the provider's own usage endpoint). Reflects the
 // LAST pass — a budget indicator, not a live meter. Polls the local route while
 // mounted (free — reads a local file, never calls a provider). The snapshot names the
 // backend it describes, so switching backends relabels the bar on the next capture
@@ -79,7 +79,7 @@ export function QuotaBar({ pollMs = 60000 }: { pollMs?: number }) {
     if (usage?.auth_required) {
         return (
             <div role="status" className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-                <p>{backendLabel(usage.backend)} login needs attention. Re-login to resume ATS screening:</p>
+                <p>{backendLabel(usage.backend)} login needs attention. Re-login to resume ATS evaluation:</p>
                 {usage.login_command && (
                     <code className="mt-2 block overflow-x-auto text-xs">{usage.login_command}</code>
                 )}

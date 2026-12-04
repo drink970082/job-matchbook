@@ -9,9 +9,9 @@ from decimal import Decimal
 import pytest
 
 from ats_worker import db, pipeline, run
-from ats_worker.jev import JevError
-from ats_worker.screening import backends
-from ats_worker.screening.errors import ModelResponseError, provider_failure_category
+from ats_worker.triage import TriageError
+from ats_worker.requirements import backends
+from ats_worker.requirements.errors import ModelResponseError, provider_failure_category
 from tests._helpers import NOW, bootstrap_db, insert_boards, make_posting, write_profile
 
 
@@ -67,32 +67,32 @@ def _dead_backend(*_a, **_k):
     return extract
 
 
-def test_a_pass_with_a_failing_screen_backend_records_ok_with_errors_counted(
+def test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted(
         monkeypatch, tmp_path, offline):
     dbfile = _boot(tmp_path / "a.db")
-    monkeypatch.setattr(run, "make_screener", _dead_backend)
-    run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
+    monkeypatch.setattr(run, "make_extractor", _dead_backend)
+    run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
     [row] = _runs(dbfile)
     assert row["status"] == "ok" and row["error_category"] is None
     assert row["finished_at"] and row["started_at"]
     assert row["fetch_only"] == 0 and row["jev_enabled"] == 0
     assert row["counts"]["fetch"]["inserted"] == 2
-    screen = row["counts"]["screen"]
-    assert screen["errors"] == 2 and screen["attempted"] == 2
-    assert screen["errors_by_category"] == {"provider_unreachable": 2}
+    tally = row["counts"]["screen"]
+    assert tally["errors"] == 2 and tally["attempted"] == 2
+    assert tally["errors_by_category"] == {"provider_unreachable": 2}
 
 
 def test_a_pass_raising_midway_is_marked_failed_crashed_at_once(
         monkeypatch, tmp_path, offline):
     dbfile = _boot(tmp_path / "a.db")
-    monkeypatch.setattr(run, "make_screener", _dead_backend)
+    monkeypatch.setattr(run, "make_extractor", _dead_backend)
 
     def boom(*_a, **_k):
         raise RuntimeError("worker killed mid-pass")
 
     monkeypatch.setattr(run.pipeline, "run_expire", boom)
     with pytest.raises(RuntimeError, match="killed mid-pass"):
-        run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
+        run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
     [dead] = _runs(dbfile)
     assert (dead["status"], dead["error_category"]) == ("failed", "crashed")
     assert dead["finished_at"] is not None
@@ -103,14 +103,14 @@ def test_a_pass_stopped_by_sigint_is_marked_failed_at_once(monkeypatch, tmp_path
     # The compose worker stops with SIGINT (docker-compose.yml stop_signal): Python raises
     # KeyboardInterrupt mid-pass, and the pass record closes instead of staying running.
     dbfile = _boot(tmp_path / "a.db")
-    monkeypatch.setattr(run, "make_screener", _dead_backend)
+    monkeypatch.setattr(run, "make_extractor", _dead_backend)
 
     def stop(*_a, **_k):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(run.pipeline, "run_expire", stop)
     with pytest.raises(KeyboardInterrupt):
-        run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
+        run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
     [dead] = _runs(dbfile)
     assert (dead["status"], dead["error_category"]) == ("failed", "crashed")
     assert dead["finished_at"] is not None
@@ -126,12 +126,12 @@ def test_a_crash_that_cannot_mark_the_row_still_raises_the_original(
     monkeypatch.setattr(run.pipeline, "run_expire", boom)
     monkeypatch.setattr(run.db, "fail_pass", lambda *_a, **_k: 1 / 0)
     with pytest.raises(RuntimeError, match="original"):
-        run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
+        run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
     [dead] = _runs(dbfile)
     assert dead["status"] == "running"   # the next pass marks it abandoned
 
 
-def test_a_fetch_only_pass_records_its_mode_and_no_screen(monkeypatch, tmp_path, offline):
+def test_a_fetch_only_pass_records_its_mode_and_no_requirements(monkeypatch, tmp_path, offline):
     dbfile = _boot(tmp_path / "a.db")
     run.run_once(db_path=dbfile, env={}, fetch_only=True)
     [row] = _runs(dbfile)
@@ -142,20 +142,20 @@ def test_a_fetch_only_pass_records_its_mode_and_no_screen(monkeypatch, tmp_path,
 def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
         monkeypatch, tmp_path, offline):
     dbfile = _boot(tmp_path / "a.db", {"education": _MASTERS, "max_age_days": 14})
-    monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: None)
-    monkeypatch.setattr(run, "_run_jev", lambda *_a, **_k: {"skipped": "no_profile"})
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: None)
+    monkeypatch.setattr(run, "_run_triage", lambda *_a, **_k: {"skipped": "no_profile"})
     monkeypatch.setattr(run, "in_container", lambda: True)
-    env = {"SCREEN_API_KEY": "sk-SECRET-screen", "OPENROUTER_API_KEY": "or-SECRET-jev",
-           "SCREEN_API_BASE_URL": "https://user:pw-SECRET@example.test/v1"}
+    env = {"PROVIDER_API_KEY": "sk-SECRET-screen", "OPENROUTER_API_KEY": "or-SECRET-jev",
+           "PROVIDER_API_BASE_URL": "https://user:pw-SECRET@example.test/v1"}
     monkeypatch.setattr(run, "playwright_available", lambda: False)
     conn = db.connect(dbfile)
     conn.execute("INSERT INTO runtime_settings (id, browser_sources, pass_interval_hours, "
                  "feeds_enabled) VALUES (1, 1, 6, 0)")
     conn.commit()
     conn.close()
-    run.run_once(db_path=dbfile, env=env, screen_backend="api", screen_model="m-1",
-                 screen_limit=7, screen_workers=2, jev_enabled=True, jev_limit=9,
-                 jev_max_usd=Decimal("0.25"), jev_backend="openrouter-native")
+    run.run_once(db_path=dbfile, env=env, provider_backend="api", provider_model="m-1",
+                 requirements_call_cap=7, requirements_workers=2, triage_enabled=True, triage_limit=9,
+                 triage_spend_cap_usd=Decimal("0.25"), triage_backend="openrouter-native")
     [row] = _runs(dbfile)
     assert "SECRET" not in json.dumps(row)
     assert row["config"] == {
@@ -189,23 +189,23 @@ def test_the_recorded_max_age_days_is_the_profiles(monkeypatch, tmp_path, offlin
 
 def test_triage_skip_reasons_follow_the_profile(monkeypatch):
     from ats_worker import profile
-    assert run._run_jev_extract(None, None, extract=None, limit=1, model="m", now="x") == {
+    assert run._run_triage_extract(None, None, extract=None, limit=1, model="m", now="x") == {
         "skipped": "no_profile"}
     no_role = profile.CandidateProfile()
-    assert run._run_jev(None, no_role, key="k", limit=1,
+    assert run._run_triage(None, no_role, key="k", limit=1,
                         max_usd=Decimal("1"), now="x") == {"skipped": "no_profile"}
     bad = profile.CandidateProfile(target_roles=("SWE",),
                                    custom_packs={"preference_pack": "{}", "yoe_pack": "{}"})
-    assert run._run_jev_extract(None, bad, extract=None, limit=1, model="m", now="x") == {
+    assert run._run_triage_extract(None, bad, extract=None, limit=1, model="m", now="x") == {
         "skipped": "invalid_packs"}
 
 
 def test_start_pass_abandons_only_running_rows(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
-    first = db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False, config={})
+    first = db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False, config={})
     db.finish_pass(conn, first, now=NOW, counts={"fetch": {}})
-    second = db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False, config={})
-    third = db.start_pass(conn, now=NOW, fetch_only=True, jev_enabled=False, config={})
+    second = db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False, config={})
+    third = db.start_pass(conn, now=NOW, fetch_only=True, triage_enabled=False, config={})
     rows = {r["id"]: (r["status"], r["error_category"])
             for r in conn.execute("SELECT * FROM worker_runs")}
     assert rows == {first: ("ok", None), second: ("failed", "abandoned"),
@@ -230,11 +230,11 @@ def test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons(
     # start_pass still marks a killed pass's `running` row abandoned on the way.
     dbfile = _boot(tmp_path / "a.db", False)
     conn = db.connect(dbfile)
-    killed = db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False, config={})
+    killed = db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False, config={})
     conn.close()
     _store_profile(dbfile, title_include="[1]")
     with pytest.raises(run.profile.ProfileError, match="title_include"):
-        run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
+        run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
     old, new = _runs(dbfile)
     assert old["id"] == killed and (old["status"], old["error_category"]) == (
         "failed", "abandoned")
@@ -248,7 +248,7 @@ def test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration(
     dbfile = _boot(tmp_path / "a.db")
     monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
     with pytest.raises(run.LegacyDatabase):
-        run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
+        run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
     [row] = _runs(dbfile)
     assert (row["status"], row["error_category"]) == ("failed", "needs_migration")
 
@@ -283,11 +283,11 @@ def test_a_daemon_restart_loop_records_its_startup_failure_once(monkeypatch, tmp
 def test_a_different_startup_failure_or_a_pass_in_between_records_again(
         monkeypatch, tmp_path):
     dbfile = _boot(tmp_path / "a.db")
-    args = type("Args", (), {"db": dbfile, "fetch_only": False, "jev": False})()
+    args = type("Args", (), {"db": dbfile, "fetch_only": False, "triage": False})()
     conn = db.connect(dbfile)
     run._record_startup_failure(conn, args, run.profile.ProfileError("bad"))
     run._record_startup_failure(conn, args, run.LegacyDatabase("old"))
-    db.finish_pass(conn, db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False,
+    db.finish_pass(conn, db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False,
                                        config={}), now=NOW, counts={})
     run._record_startup_failure(conn, args, run.LegacyDatabase("old"))
     conn.close()
@@ -309,7 +309,7 @@ def test_a_daemon_startup_failure_is_not_recorded_while_a_pass_holds_the_lock(
 
 def test_an_unknown_failure_category_is_stored_as_crashed(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
-    run_id = db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False, config={})
+    run_id = db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False, config={})
     db.fail_pass(conn, run_id, now=NOW, category="something else")
     assert conn.execute("SELECT error_category FROM worker_runs").fetchone()[0] == "crashed"
 
@@ -340,7 +340,7 @@ def test_the_pass_record_is_written_under_the_pass_lock(monkeypatch, tmp_path, o
 def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
         monkeypatch, tmp_path, offline):
     dbfile = _boot(tmp_path / "a.db")
-    monkeypatch.setattr(run, "make_screener", _dead_backend)
+    monkeypatch.setattr(run, "make_extractor", _dead_backend)
 
     class ReadTimeout(Exception):
         pass
@@ -350,7 +350,7 @@ def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
 
     monkeypatch.setattr(run.simplify, "fetch", dead_feed)
     _feed_on(dbfile)
-    run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
+    run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
     [row] = _runs(dbfile)
     assert (row["status"], row["error_category"]) == ("ok", None)
     assert row["counts"]["feed"]["simplify"]["download_failed"] == "timeout"
@@ -366,7 +366,7 @@ def test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass(
     # killed pass left `running` must come out abandoned.
     dbfile = _boot(tmp_path / "applications.db")
     conn = db.connect(dbfile)
-    dead = db.start_pass(conn, now=NOW, fetch_only=True, jev_enabled=False, config={})
+    dead = db.start_pass(conn, now=NOW, fetch_only=True, triage_enabled=False, config={})
     conn.close()
     real_start_pass = db.start_pass
     held: list = []
@@ -595,7 +595,7 @@ def test_run_feed_counts_listings_drops_resolution_and_inserts(tmp_path):
 
 def test_a_bodyless_feed_posting_is_rejected_like_a_board_one(tmp_path):
     # One validator on every insert path (#323): the feed's per-board fetch used to keep
-    # every surfaced id it found, body or not, and store it to be screened blind.
+    # every surfaced id it found, body or not, and store it to be checked blind.
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     blank = {**make_posting("1", description="  "),
              "job_url": "https://boards.greenhouse.io/acme/jobs/1"}
@@ -641,33 +641,33 @@ def test_run_expire_counts_checked_and_closed(tmp_path):
     assert counts == {"checked": 2, "closed": 1, "inconclusive": 0}
 
 
-def test_run_screen_counts_disqualifications_by_check(tmp_path):
+def test_run_requirements_counts_disqualifications_by_check(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     db.upsert_postings(conn, [make_posting("a"), make_posting("b")], now=NOW)
 
-    def screen_fn(posting):
+    def requirements_fn(posting):
         if posting["external_id"] == "a":
             return {"disqualified": True, "disqualification_reason": "x",
                     "screen": {"degree": {"pass": False}, "location": {"pass": False}}}
         return {"disqualified": False, "screen": {"degree": {"pass": True}}}
 
-    tally = pipeline.run_screen(conn, now=NOW, screen_fn=screen_fn, extract=None,
+    tally = pipeline.run_requirements(conn, now=NOW, requirements_fn=requirements_fn, extract=None,
                                 backend="none", model=None, effort=None)
     assert tally["disqualified_by_reason"] == {"degree": 1, "location": 1}
     assert tally["errors_by_category"] == {}
 
 
-def test_run_jev_counts_errors_by_category(tmp_path):
+def test_run_triage_counts_errors_by_category(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     db.upsert_postings(conn, [make_posting("a", posted_at=NOW[:10])], now=NOW)
     pid = conn.execute("SELECT id FROM job_postings").fetchone()[0]
-    db.save_screening(conn, pid, state="complete", result={"screen": {}}, error_category=None,
+    db.save_requirements(conn, pid, state="complete", result={"screen": {}}, error_category=None,
                       backend="none", model=None, effort=None, evaluator_version="v", now=NOW)
 
-    def jev_fn(posting):
-        raise JevError("invalid_response")
+    def triage_fn(posting):
+        raise TriageError("invalid_response")
 
-    tally = pipeline.run_jev(conn, now=NOW, jev_fn=jev_fn, model="m",
+    tally = pipeline.run_triage(conn, now=NOW, triage_fn=triage_fn, model="m",
                              limit=5, max_usd=Decimal("1"))
     assert tally["errors_by_category"] == {"invalid_response": 1}
 
@@ -724,23 +724,23 @@ def test_cli_failures_are_categorized_from_stderr(stderr, category):
     def runner(cmd, **_):
         return subprocess.CompletedProcess(cmd, 1, stdout="", stderr=stderr)
     with pytest.raises(ModelResponseError) as info:
-        backends._run_cli(runner, ["codex"], "prompt", 5, "codex screen")
+        backends._run_cli(runner, ["codex"], "prompt", 5, "codex extract")
     assert info.value.category == category
 
 
-def test_a_categorized_screen_failure_is_stored_on_the_screening(tmp_path):
-    from ats_worker.screening import screen_posting
+def test_a_categorized_requirements_failure_is_stored_on_the_requirements(tmp_path):
+    from ats_worker.requirements import evaluate_requirements
     posting = make_posting("a")
 
     def extract(prompt, schema):
         raise _HTTPError(401)
 
-    out = screen_posting(posting, extract=extract, candidate={"highest_degree": "Master's"})
+    out = evaluate_requirements(posting, extract=extract, candidate={"highest_degree": "Master's"})
     assert out["provider_error_category"] == "provider_auth"
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     db.upsert_postings(conn, [posting], now=NOW)
     pid = conn.execute("SELECT id FROM job_postings").fetchone()[0]
-    db.save_screening(conn, pid, state="provider_error", result=None,
+    db.save_requirements(conn, pid, state="provider_error", result=None,
                       error_category="provider_auth", backend="api", model="m",
                       effort=None, evaluator_version="v", now=NOW)
 

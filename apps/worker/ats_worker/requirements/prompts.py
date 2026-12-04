@@ -1,4 +1,4 @@
-"""Standalone screen prompt resources and rendering; no legacy fit prompt imports."""
+"""Standalone requirements prompt resources and rendering; no legacy fit prompt imports."""
 from __future__ import annotations
 
 import re
@@ -16,13 +16,13 @@ def _sections(filename: str) -> dict[str, str]:
         out[mark.group(1)] = text[mark.end():end].strip("\n")
     return out
 
-_screen = _sections("screen.txt")
-SCREEN_HEADER: str = _screen["screen_header"] + "\n"
-SCREEN_LIST_HEADER: str = _screen["screen_list_header"]
-SCREEN_C_DEGREE: str = _screen["c_degree"]
-SCREEN_C_AUTHORIZATION: str = _screen["c_authorization"]
-SCREEN_C_CLEARANCE: str = _screen["c_clearance"]
-SCREEN_FOOTER: str = _screen["screen_footer"]
+_prompt = _sections("requirements_stage.txt")
+REQUIREMENTS_HEADER: str = _prompt["requirements_header"] + "\n"
+REQUIREMENTS_LIST_HEADER: str = _prompt["requirements_list_header"]
+REQUIREMENTS_C_DEGREE: str = _prompt["c_degree"]
+REQUIREMENTS_C_AUTHORIZATION: str = _prompt["c_authorization"]
+REQUIREMENTS_C_CLEARANCE: str = _prompt["c_clearance"]
+REQUIREMENTS_FOOTER: str = _prompt["requirements_footer"]
 
 def _truncate(text: str, max_chars: int, label: str = "description") -> str:
     """Cap a blob so it can't blow the context window.
@@ -36,16 +36,16 @@ def _truncate(text: str, max_chars: int, label: str = "description") -> str:
     return text
 
 def _job_block(posting: dict, max_desc_chars: int) -> str:
-    """The JOB section of the screen prompt: title, company, location, description."""
+    """The JOB section of the requirements prompt: title, company, location, description."""
     description = _truncate(str(posting.get("description", "")), max_desc_chars)
     header = f"=== JOB: {posting.get('job_title', '')} at {posting.get('company_name', '')} ===\n"
     location = str(posting.get("location") or "").strip() or "(not specified)"
     return f"{header}Location: {location}\n{description}\n"
 
 def _candidate_block(candidate, sponsorship_snippets=()) -> str:
-    """Render the hard-requirement checklist for the SCREEN call, or '' if nothing
+    """Render the hard-requirement checklist for the requirements call, or '' if nothing
     is configured. Each configured structured field becomes one clause keyed to a
-    "screen" key the model returns a fact under (prose lives in prompts/screen.txt).
+    "screen" key the model returns a fact under (prose lives in prompts/requirements_stage.txt).
     Only control flow + layout live here.
 
     `sponsorship_snippets` are the `sponsor` sentences CODE already retrieved from the
@@ -64,20 +64,20 @@ def _candidate_block(candidate, sponsorship_snippets=()) -> str:
     # JOB fact; code compares it to the candidate config), so they carry no {value}.
     clauses: list[str] = []
     if degree:
-        clauses.append(SCREEN_C_DEGREE)
+        clauses.append(REQUIREMENTS_C_DEGREE)
     if auth and sponsorship_snippets:
         numbered = "\n".join(f"  {n}. {s}"
                              for n, s in enumerate(sponsorship_snippets, 1))
-        clauses.append(SCREEN_C_AUTHORIZATION + "\n" + numbered)
+        clauses.append(REQUIREMENTS_C_AUTHORIZATION + "\n" + numbered)
     if clearance:
-        clauses.append(SCREEN_C_CLEARANCE)
+        clauses.append(REQUIREMENTS_C_CLEARANCE)
 
     if not clauses:
         return ""
-    lines = ["", SCREEN_LIST_HEADER, *clauses, SCREEN_FOOTER]
+    lines = ["", REQUIREMENTS_LIST_HEADER, *clauses, REQUIREMENTS_FOOTER]
     return "\n".join(lines) + "\n"
 
-SCREEN_SCHEMA = {
+REQUIREMENTS_SCHEMA = {
     "type": "object",
     "properties": {
         "screen": {

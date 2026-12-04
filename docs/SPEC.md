@@ -82,12 +82,12 @@ that data. The web app holds tracking, setup and the kept postings, serves a key
 loopback write API (`/api/v1`), and serves MCP over streamable HTTP on its own loopback
 port for an AI assistant's research.
 
-A worker pass fetches postings and screens them against the candidate's hard
-requirements (`--fetch-only` stops before the screen), then, with `--jev`, runs the
-paid JEV keep/skip filter over screened survivors. Until the candidate profile is
+A worker pass fetches postings and checks them against the candidate's hard
+requirements (`--fetch-only` stops before the requirements stage), then, with `--triage`, runs the
+paid triage keep/skip stage over checked survivors. Until the candidate profile is
 confirmed (`confirmed_at`, set once in the web checklist after the intake summary), a
-pass also stops before the screen: no model stage is built or called and the postings
-stay `pending`. The pass record shows screen (and triage) `skipped: profile not
+pass also stops before the requirements stage: no model stage is built or called and the postings
+stay `pending`. The pass record shows requirements (and triage) `skipped: profile not
 confirmed`, plus a dry run of the free deterministic gate over the pending in-window
 postings (`preview_gate`: `would_discard` by reason; the dry run writes nothing). The
 requirements gate at fetch time does write: a posting fetched before confirmation that
@@ -121,13 +121,13 @@ Two pains, addressed by the two services:
 - **Single, self-hosting user.** No multi-tenant accounts, no auth layer — you run
   it on your own machine against your own data.
 - **Human always in the loop.** The pipeline invests *nothing* in auto-apply. It
-  prepares (fetch, screen); you review and submit by hand, then
+  prepares (fetch, requirements); you review and submit by hand, then
   one-click "Mark Applied" records it.
 - **Privacy first.** Resume, secrets, target-company list, and the database are all
   gitignored; the repo ships only `*.example` templates so a clean clone runs
   without exposing personal data.
 - **Cheap judgment; eliminate, don't recommend.** The requirements stage runs on every
-  pass and triage only under `--jev`, each on the cheapest adequate provider, and both
+  pass and triage only under `--triage`, each on the cheapest adequate provider, and both
   take only postings inside the 7-day evaluation window. The direction has both stages
   judge every stored posting; ROADMAP phase 3 closes that gap. See PRINCIPLES 4.
 
@@ -141,7 +141,7 @@ Two pains, addressed by the two services:
 
 - Track applications end-to-end with status history and visual analytics.
 - Discover jobs from company ATS boards on a schedule; support explicitly selected
-  screening without requiring it for discovery or MCP access.
+  the requirements stage without requiring it for discovery or MCP access.
 - Keep the two services safely co-writing one SQLite database.
 - Stay runnable on a single host: `docker compose up` brings up the web, the worker
   and autoheal (§12); a native worker is the advanced path.
@@ -173,13 +173,13 @@ Two pains, addressed by the two services:
 The two-phase workflow:
 
 ```
-Phase 1 — Discovery & screening (apps/worker, scheduled)
+Phase 1 — Discovery & requirements (apps/worker, scheduled)
   watchlist (DB) ─► fetch (9 watchlist platform adapters + custom/browser recipes) ────┐
   feed (Simplify) ─► prefilter ─► resolve URL→board ─► fetch/fetch_one (reuse) ────────┤
                     (per-listing detail sources: Oracle/Jobvite)                       │
                     (unresolvable URL → feed_unresolved backlog)                       │
             (both paths upsert job_postings, deduped on source+id) ◄──┘
-            ─► screen (hard requirements; result in job_screenings)
+            ─► requirements (hard requirements; result in job_screenings)
                      [location: deterministic code gate off the board field, not the LLM]
 
 Phase 2 — Triage & tracking (apps/web, browser)
@@ -198,9 +198,9 @@ The watchlist path additionally runs deterministic, no-LLM filtering **at fetch*
 before either ingestion path ever reaches Ollama: `fetch.prefilter_postings` (the
 candidate profile's `title_include` keep-list + `title_exclude` drop + `max_age_days` freshness drop)
 narrows what each company fetch returns, and the same intern/location gate the
-screen stage uses (`screening.deterministic_screen`) runs immediately after — a gate
+requirements stage uses (`requirements.deterministic_requirements`) runs immediately after — a gate
 miss is stored `new` with a completed requirements result (`job_screenings`, backend
-`deterministic`, the same shape as a screen-time rule discard) and the final verdict
+`deterministic`, the same shape as a rule discard at the requirements stage) and the final verdict
 `discarded`, skipping the Ollama call entirely. The feed runs the same
 `prefilter_postings` over its listings' own metadata before resolving them (§9 "Feed
 ingestion"), and the same gate (`pipeline._gate_discard`) before its upsert, so a
@@ -223,7 +223,7 @@ phases: it promotes a `job_postings` row into an `applications` row.
                   │                    ▼                 ▼
    ┌──────────────┴────────────────────────────────────────────────────┐
    │  apps/worker  (Python 3.11, APScheduler)                          │
-   │     fetch ──► screen                                              │
+   │     fetch ──► requirements                                            │
    └───────────────┬───────────────────────────────────────────────────┘
                    │ writes job_postings rows
                    ▼
@@ -246,14 +246,14 @@ phases: it promotes a `job_postings` row into an `applications` row.
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
 | Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
-| fetch / screen / JEV | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the screen backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--jev` |
+| fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--triage` |
 | schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | Ollama | **host** (GPU) — not containerized | — |
 | SQLite db | `./db` directory, bind-mounted into the `web`, `schema` and `worker` containers | — |
 
 **Operator runtime:** the native worker service uses explicit
-Codex `gpt-5.6-luna`, medium effort, no screen call cap and one screen worker,
-plus `--jev --jev-backend openrouter-native --jev-limit 300 --jev-max-usd 0.10`. Quota refresh is disabled in this mode.
+Codex `gpt-5.6-luna`, medium effort, no requirements call cap and one requirements stage worker,
+plus `--triage --triage-backend openrouter-native --triage-limit 300 --triage-spend-cap-usd 0.10`. Quota refresh is disabled in this mode.
 It runs from a separate persistent deployment checkout with the existing private
 configuration and shared database, and a dedicated tunnel serves the web's MCP port to
 the AI assistant. The `ats-web` container (compose project `ats`) is built from that same
@@ -265,7 +265,7 @@ emits React hydration errors 418/423 before recovering on the client. These depl
 choices do not change CLI defaults.
 
 **The worker service** (`apps/worker/Dockerfile`, build context `apps/` so the web-owned
-`recipe.schema.json` resolves) runs the daemon with `--jev` on `DB_PATH=/data/applications.db`,
+`recipe.schema.json` resolves) runs the daemon with `--triage` on `DB_PATH=/data/applications.db`,
 as the host UID/GID. It starts only under the compose profile `worker`, which the root
 `.env.example` sets (`COMPOSE_PROFILES=worker`): a root `.env` without it (a native-worker
 host) starts web and autoheal only, so `docker compose up` never adds a second worker
@@ -410,7 +410,7 @@ a single-user localhost app, not a strict script CSP.
 | UI | React 18, Tailwind CSS 4, Radix UI primitives | — |
 | Charts | Recharts (donut) + hand-rolled SVG (heatmap, Sankey) | — |
 | Forms | react-hook-form + Zod | — |
-| External | — | Ollama HTTP, Codex/Claude CLI subprocesses, any OpenAI-compatible API (the metered `api` screen backend) |
+| External | — | Ollama HTTP, Codex/Claude CLI subprocesses, any OpenAI-compatible API (the metered `api` provider backend) |
 | Tests | Jest + Testing Library + jest-mock-extended; Playwright e2e | pytest (fully mocked) |
 | Container | Alpine multi-stage, non-root | `python:3.11-slim`, non-root (`worker`, `worker-browser` targets) |
 
@@ -428,7 +428,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
 ### 7.1 Worker (`apps/worker/ats_worker/`)
 
 - **`run.py` — entry point and wiring.** Runs one pass (`--once`) or the daemon, and is
-  the one module that binds the real network callables, the screen backend and the clock.
+  the one module that binds the real network callables, the provider backend and the clock.
   The pass is the sequence in `run_once`. Inputs: the typed flags, `.env` (`DB_PATH`, and
   keys and base URLs for a typed provider), and the database (the runtime settings, the
   candidate profile, the watchlist). There is no config file. Outputs: stored postings, stage results,
@@ -450,7 +450,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - One pass at a time per database: `pass_lock`, an `flock` on `<resolved db>.pass.lock`
     taken per pass (§9 "Failure handling and recovery limits").
   - Until the candidate profile is confirmed (`confirmed_at`), a pass stops after fetch,
-    feed, expire and age-out: no model stage is built or called, and the screen tally
+    feed, expire and age-out: no model stage is built or called, and the requirements tally
     holds a dry run of the deterministic requirements gate over the pending postings
     (`pipeline.preview_gate`). The fetch-time gate cuts newly fetched postings whether or
     not the profile is confirmed (§9 "Stage gating"). `--fetch-only` stops at the same
@@ -464,8 +464,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     flag beats the default, and the pass prints one `[settings]` line per flag a stored
     value overrides. No runtime setting is read from `.env` (only `DB_PATH` is): the
     feeds, browser sources and pass interval have no flag, so they are stored (Settings,
-    Sources) or default (no feed, off, 24h), and a `.env` still setting one of
-    `settings.RETIRED_ENV_SETTINGS` is named as ignored every pass. `--ignore-db-settings` runs on the flags alone. A
+    Sources) or default (no feed, off, 24h). A retired environment name
+    (`providers.RETIRED_ENV`: the runtime settings that left `.env`, and `SCREEN_API_KEY`
+    / `SCREEN_API_BASE_URL`, now `PROVIDER_API_KEY` / `PROVIDER_API_BASE_URL`) set in
+    `.env` or the process environment stops `run.main` before any pass, naming its
+    replacement, and `doctor` fails on it; nothing reads an old name. A renamed flag
+    (`run.RETIRED_FLAGS`, e.g. `--screen-backend`, `--jev`) is refused the same way.
+    `--ignore-db-settings` runs on the flags alone. A
     provider slot (the default provider, which serves both stages, or a stage's own)
     resolves as one unit: a stored backend brings its stored model, effort and base URL,
     never a flag's. There is no default provider and no default cap: with no provider
@@ -482,11 +487,11 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     only reader; a key goes into that pass's per-stage env dict
     (`settings.stage_env`), never `os.environ`, and only to the base URL it was stored
     with. A `.env` key goes only to a provider the flags chose, so a base URL set in the
-    web never receives one. With `OLLAMA_HOST` and `SCREEN_API_BASE_URL`, these keys are
+    web never receives one. With `OLLAMA_HOST` and `PROVIDER_API_BASE_URL`, these keys are
     the one remaining `.env` read for a provider.
   - **Test connection (#253).** `check_providers` resolves the settings a pass would use
     (stored, else typed) and makes one minimal call per stage through the adapter a pass
-    builds (`make_screener`; for `openrouter-native`, OpenRouter's free key endpoint and
+    builds (`make_extractor`; for `openrouter-native`, OpenRouter's free key endpoint and
     the model lookup), with the key a pass would send; two stages on one provider make one
     call. Each stage reports ok or one closed category (`provider_check.CATEGORIES`:
     `provider_auth`, `provider_unreachable`, `model_not_found` for any 404, which includes a wrong base path,
@@ -617,12 +622,12 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `now`. An insert dedups on `(source, external_id)` and never replaces stored content: a
   repeated identity updates only its source availability and last-seen time. A stage
   result is saved in a transaction that re-checks that the posting is still eligible.
-- **`screening/` — the requirements stage.** The engine (`screen_posting`,
-  `deterministic_screen`), the prompt and schema (`prompts/screen.txt`,
-  `screening/prompts.py`), the location resolver, the closed provider-error categories,
+- **`requirements/` — the requirements stage.** The engine (`evaluate_requirements`,
+  `deterministic_requirements`), the prompt and schema (`prompts/requirements_stage.txt`,
+  `requirements/prompts.py`), the location resolver, the closed provider-error categories,
   and the backend adapters behind one `extract(prompt, schema) -> dict` seam;
-  `screen_providers.py` is the registry of the five `--screen-backend` values. Inputs: a
-  posting and the profile's `screen_candidate()`. Output: one `job_screenings` row per
+  `providers.py` is the registry of the five `--provider-backend` values. Inputs: a
+  posting and the profile's `requirements_candidate()`. Output: one `job_screenings` row per
   posting, and the verdict on a cut or a final pass. The contract, every check's rule and
   the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3.
 - **`profile.py` — the candidate profile** (#224). One `candidate_profile` row (§8), the only
@@ -630,10 +635,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   scope: `title_include` (keep a title containing any keyword, substring), `title_exclude`
   (drop a title carrying any keyword **as a whole word**; the deliberate asymmetry) and
   `max_age_days` (drop a parsed `posted_at` older than N days; `0` = off; a
-  null/unparseable date is kept). The screen reads `screen_candidate()`: the hard
+  null/unparseable date is kept). The requirements stage reads `requirements_candidate()`: the hard
   requirements plus the **derived** highest degree (`profile.highest_degree`, the
   highest `DEGREES` value over the education rows, `''` with none, so degree is then not
-  screened); `None` when nothing is set (no gate, no screen call). Triage reads
+  checked); `None` when nothing is set (no gate, no requirements call). Triage reads
   `triage_texts()`: the background and preferences rendered as the context (the #206
   form's exact bytes: `profile_text` a JSON document of target roles, open to, not
   interested, education and experience; `yoe_context` three lines ending in the derived
@@ -641,19 +646,19 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   set; the committed default packs (`ats_worker/triage_packs/`) unless `custom_packs` is
   set. Triage has nothing to judge, and is skipped with a log line, without a target role
   or a custom context. `DEGREES` (`none`, `high school`, `associate`, `bachelor's`,
-  `master's`, `phd`) is the screen's own `DEGREE_RANK`; the web derives both fields with
+  `master's`, `phd`) is the requirements stage's own `DEGREE_RANK`; the web derives both fields with
   the same rule, and both sides run `tests/fixtures/candidate-profile-cases.json`. A
   malformed or off-vocabulary stored row raises (`profile.ProfileError`) and fails the
   pass. The worker never writes the row: the web (Settings, onboarding) and MCP
   `set_candidate_profile` do.
   `work_authorization` is a **closed vocabulary** (`citizen` | `permanent resident` |
   `authorized-no-sponsorship` | `needs visa sponsorship`, case-insensitive; blank = do
-  not screen on it), validated by the web API on
+  not check it), validated by the web API on
   `set_candidate_profile` and by the worker when it reads the stored row. It is closed
   because the requirements stage reads it by substring: an off-vocabulary `F-1 OPT`
   would read as "needs no sponsorship" and switch the sponsorship check off.
-- **`jev.py`, `jev_contract.py` — the triage stage**, opt-in with `--jev`. JEV is its one
-  provider: `jev.py` builds the requests, decides keep or skip and holds the two
+- **`triage.py`, `jev_contract.py` — the triage stage**, opt-in with `--triage`. JEV is its one
+  provider: `triage.py` builds the requests, decides keep or skip and holds the two
   transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question
   packs and the native replies. The contract and the measured basis are
   [STAGES](STAGES.md) sections 2, 4 and 5.6.
@@ -689,7 +694,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     `chatgpt-account-id` from `$CODEX_HOME/auth.json`. Yields `plan_type` and
     `rate_limit.primary_window`/`secondary_window` (`used_percent`,
     `limit_window_seconds` → `window_minutes`, `reset_at`). The observed `primary` is
-    the **weekly** window (10080 min). This is the budget the `codex` screen spends.
+    the **weekly** window (10080 min). This is the budget the `codex` provider spends.
     chatgpt.com is behind Cloudflare, which 403s urllib's default `Python-urllib/3.x`
     (and a browser-looking `Mozilla/5.0`), so an honest client `User-Agent` is sent.
   - **claude** — `GET https://api.anthropic.com/api/oauth/usage`, bearer token from
@@ -698,17 +703,17 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     `scope.model.display_name` for the model-scoped weekly row) and falls back to the
     flat named buckets (`five_hour`, `seven_day`, …). ISO reset strings are parsed to
     epoch seconds so both backends share one field.
-    This is the Claude Code subscription budget the `claude-code` screen spends. The
+    This is the Claude Code subscription budget the `claude-code` provider spends. The
     metered `api` backend has no percent-of-quota endpoint and writes no snapshot.
 - **`pipeline.py` — the stages.** Stage functions over a connection, with injected
-  callables and an explicit `now`: `run_fetch`, `run_feed`, `run_expire`, `run_screen`,
-  `run_jev` and `preview_gate`. A board, listing or posting that raises is logged or
+  callables and an explicit `now`: `run_fetch`, `run_feed`, `run_expire`, `run_requirements`,
+  `run_triage` and `preview_gate`. A board, listing or posting that raises is logged or
   recorded and the stage goes on; a feed download that raises costs only the feed (§9).
   Rules:
   - **`run_fetch`** records each board's listing before any filter
     (`db.record_board_listing`), applies the scope filter and then, when hard requirements
-    are set, the deterministic requirements gate (`screening.deterministic_screen`, the
-    screen's own code) before the upsert: a gate miss is stored with its requirements
+    are set, the deterministic requirements gate (`requirements.deterministic_requirements`, the
+    requirements stage's own code) before the upsert: a gate miss is stored with its requirements
     result and the verdict `discarded`, and makes no model call. A posting with no
     description is not stored: it is recorded in `feed_unresolved` (`feed="watchlist"`,
     `reason="empty_description"`) and stays re-fetchable, and the record clears once the
@@ -727,8 +732,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     pinpoint and workable close by absence, workday, smartrecruiters, oracle and jobvite by
     a 404 or 410, and phenom, icims, custom and browser never close.
   - **`run_feed`** is specified in §9 "Feed ingestion". Its network calls run in a thread
-    pool; every database read and write stays on the calling thread, as in `run_screen`.
-  - **`run_screen`** and **`run_jev`**: the evaluation lifecycle in
+    pool; every database read and write stays on the calling thread, as in `run_requirements`.
+  - **`run_requirements`** and **`run_triage`**: the evaluation lifecycle in
     [STAGES](STAGES.md) section 2.
 
 - **`write_client.py` — the `/api/v1` client of onboard-board's `add_watched.py`.** It
@@ -945,7 +950,7 @@ model job_postings {
   source_last_check_outcome        String  @default("not_checked") // not_checked|found|confirmed_closed|inconclusive
   source_last_check_error_category String? // fixed safe category; never raw provider output
   source_content_hash              String? // SHA-256 of company/title/location/description
-  source_content_revision           Int?    // revision of the screen inputs
+  source_content_revision           Int?    // revision of the requirements stage inputs
   source_content_changed_at         String? // when the current revision replaced prior inputs
 
   @@unique([source, external_id])  // dedup key
@@ -967,7 +972,7 @@ model job_screenings {
   evaluator_version String
   last_attempted_at String
   completed_at      String?
-  source_content_revision Int? // posting revision used by this completed screen (provenance)
+  source_content_revision Int? // posting revision used by this completed requirements result (provenance)
   profile_version   Int?         // candidate_profile.version it ran under (display only)
   created_at        String
   updated_at        String?
@@ -987,7 +992,7 @@ model job_triage_overrides {     // operator keep/skip over the stored verdict; 
   job_posting             job_postings @relation(fields: [job_posting_id], references: [id], onDelete: Cascade)
 }
 
-// JEV keep/skip filter (worker `run_jev`). One assessment per posting, made once; a
+// triage keep/skip stage (worker `run_triage`). One assessment per posting, made once; a
 // completed one sets job_postings.verdict. It never changes pipeline_status.
 model job_jev_assessments {
   id                      Int          @id @default(autoincrement())
@@ -1065,7 +1070,7 @@ model candidate_profile {        // the one candidate input (§7.1 `profile.py`)
   title_include         String  @default("[]") // search scope (fetch): JSON string arrays
   title_exclude         String  @default("[]")
   max_age_days          Int     @default(0)    // 0 = off
-  locations             String  @default("[]") // hard requirements (screen)
+  locations             String  @default("[]") // hard requirements (the requirements stage)
   work_authorization    String  @default("")   // closed vocabulary (§7.1)
   security_clearance    String  @default("")
   exclude_internships   Boolean @default(false)
@@ -1153,13 +1158,13 @@ error category. `source_content_hash` is SHA-256 over stable JSON containing onl
 company, title, location, and description. A complete new posting starts at revision 1;
 an incomplete JD has no revision. No worker stage rewrites a stored posting's content.
 The one writer that does, `tools/backfill_descriptions.py --apply`, sets the new hash and
-advances the revision in the same statement as the description, so a screening captured
+advances the revision in the same statement as the description, so a requirements result captured
 on the old text reads `stale`; it re-evaluates nothing. The completed
-standalone screening's revision lives in `job_screenings.source_content_revision`.
+requirements result's revision lives in `job_screenings.source_content_revision`.
 Freshness is derived per assessment: no assessment → `not_assessed`, matching revision
 → `current`, older revision → `stale`, and a missing, non-positive, non-integer, boolean, or JavaScript-unsafe
 captured revision → `unknown`. Provider errors remain `provider_error` and do
-not claim a screen verdict. The tracker separates the
+not claim a requirements verdict. The tracker separates the
 current positive source observation and its last-seen time from the last conclusive
 exact-ID detail-check time; a newer inconclusive attempt shows its attempt time without
 assigning the older detail-check time to a possibly newer list-based source state.
@@ -1221,19 +1226,19 @@ them when changing behavior.
 **Pipeline state machine** (`pipeline.py`):
 
 ```
-fetch:   (new posting)            → new            (verdict pending, or discarded with
-                                                    a requirements result on a gate miss)
-feed:    (surfaced posting, JD via board adapter) → new   (same gate; alongside fetch)
-screen:  new, pending, in window  → new            (result in job_screenings; verdict
-                                                    discarded, or keep without triage)
-jev:     new, pending, passed     → new            (job_jev_assessments; verdict keep|skip;
-                                                    --jev only)
-age-out: pending, outside window  → unchanged      (verdict not_evaluated)
-expire:  new|scored|notified, detail source, board 404/410 → unchanged
-                                                   (source_state='closed'; capped at
-                                                    50/pass, least-recently-checked
-                                                    first; any other error → left alone)
-(legacy) removed                → removed        (terminal; the retired bulk Remove wrote it)
+fetch:        (new posting)            → new            (verdict pending, or discarded with
+                                                         a requirements result on a gate miss)
+feed:         (surfaced posting, JD via board adapter) → new   (same gate; alongside fetch)
+requirements: new, pending, in window  → new            (result in job_screenings; verdict
+                                                         discarded, or keep without triage)
+triage:       new, pending, passed     → new            (job_jev_assessments; verdict keep|skip;
+                                                         --triage only)
+age-out:      pending, outside window  → unchanged      (verdict not_evaluated)
+expire:       new|scored|notified, detail source, board 404/410 → unchanged
+                                                        (source_state='closed'; capped at
+                                                         50/pass, least-recently-checked
+                                                         first; any other error → left alone)
+(legacy)      removed                → removed        (terminal; the retired bulk Remove wrote it)
 ```
 `scored`, `notified` and `failed` are written by nothing today; rows in those states
 are the retired fit scorer's history.
@@ -1252,9 +1257,9 @@ to other adapters.
   sort is newest posted. The web never lists filtered-out postings; MCP reads one by id
   (`get_job`) and lists none until #258.
 
-- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, which MCP reads through the same actions, pinned by `worker/tests/fixtures/effective-status-cases.json`. The worker never reads `job_triage_overrides`: a posting the human skipped is still screened and triaged, and its stored verdict sits under the override. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome summaries use only `job_screenings`: no row is `not_screened`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. The outcome summary is for display; a screen disqualification is the posting's verdict `discarded`. The display-only triage summary of the requirements result is `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, pinned by `worker/tests/fixtures/job_triage_contract.json`; unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and screen freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time (`standalone_screen_contract.json`). Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
+- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, which MCP reads through the same actions, pinned by `worker/tests/fixtures/effective-status-cases.json`. The worker never reads `job_triage_overrides`: a posting the human skipped is still screened and triaged, and its stored verdict sits under the override. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome summaries use only `job_screenings`: no row is `not_run`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. The outcome summary is for display; a requirements stage disqualification is the posting's verdict `discarded`. The display-only triage summary of the requirements result is `rule_disqualified`, `requirements_disqualified`, `candidate`, or `needs_review`, pinned by `worker/tests/fixtures/job_triage_contract.json`; unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and requirements freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time (`standalone_requirements_contract.json`). Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
 
-Triage evidence with duplicate object members at its root, screen map, or check object is ambiguous and maps to `needs_review`.
+Triage evidence with duplicate object members at its root, `screen` map, or check object is ambiguous and maps to `needs_review`.
 
 - **`removed` is a legacy status nothing writes, and no code moves a row out of it:** Mark Applied and linking refuse it, and the Discovered Jobs view hides it from every stage.
 
@@ -1262,15 +1267,15 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   Mark Applied and linking still move such a row to `applied`. Closure is `source_state='closed'`, written by `run_expire` (only on an
   unambiguous 404/410 from the board's own per-job endpoint — never on a timeout, bot
   wall, or 5xx), and by absence from 3 consecutive successful board lists (a board
-  stopped early is not one). A closed posting is not screened, not JEV-assessed, not
+  stopped early is not one). A closed posting is not checked, not triaged, not
   rechecked, and not in "Postings for you"; a later list observation reopens it.
 
-- **Stage gating is strict:** `run_screen` processes eligible `new` rows without
+- **Stage gating is strict:** `run_requirements` processes eligible `new` rows without
   changing their lifecycle; `run_expire` only live `new`/`scored`/`notified`
   rows from detail sources. A failure in one posting never aborts the batch. An empty
   `candidate` block skips the model call; deterministic location/internship gates still
   run. Provider calls are capped only when a call cap is set (stored or
-  `--screen-limit`); with none, success caching and the provider breaker still apply. An
+  `--requirements-call-cap`); with none, success caching and the provider breaker still apply. An
   ingest-gate discard stores its requirements result (including
   `disqualification_reason`) in `job_screenings`, so the cut has its reason.
 - **The fetch-time requirements gate runs before confirmation.** `run_fetch` and
@@ -1294,7 +1299,7 @@ Triage evidence with duplicate object members at its root, screen map, or check 
 - **Each posting is evaluated at most once, inside the window.** A stored verdict never
   leaves its value; a profile edit, a content change or a model change re-queues
   nothing; a pending posting outside the window becomes `not_evaluated`.
-- **Concurrent screen calls never reorder or mis-associate a write.** Every `db.*`
+- **Concurrent requirements calls never reorder or mis-associate a write.** Every `db.*`
   write stays on the calling thread.
 - **`now` is injected** per run (ISO-8601 UTC ms), making the pipeline
   deterministic and testable without a clock or network.
@@ -1312,7 +1317,7 @@ Triage evidence with duplicate object members at its root, screen map, or check 
 - **A failed download costs the feed, not the pass.** A feed download that raises (a
   timeout, an HTTP error, a body that is not a JSON array of objects) ingests nothing
   this pass and records `download_failed` with its category in the pass record's feed
-  tally; the boards, expiry, screen and triage run as usual, and the next pass
+  tally; the boards, expiry, requirements and triage run as usual, and the next pass
   downloads the feed again.
 - **Pre-filter then resolve then keep-only-surfaced.** Listings are gated on
   `active` + `category` keep-list *before* any fetch,
@@ -1320,7 +1325,7 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   through the **same** `fetch.prefilter_postings` `run_fetch` uses — one ingest rule
   for both paths, so they cannot drift apart. Both gates run *before* the resolve,
   the earliest point that saves anything: a refused listing costs no URL resolve, no
-  board detail fetch and no screen call. For a listing that would have *ingested*
+  board detail fetch and no requirements call. For a listing that would have *ingested*
   those are one-time costs (`existing_external_ids` prunes it next pass); what recurs every pass is the resolve for whatever
   never lands. A listing the operator's config refuses is dropped outright,
   **not** recorded in `feed_unresolved` (nothing about it is unresolved). The feed's
@@ -1436,7 +1441,7 @@ Triage evidence with duplicate object members at its root, screen map, or check 
 - **Discovered-jobs views** (`getJobPostings`, `stage` ∈ `for_you` (default), the funnel
   stages or `all`; `getJobsMode`). `bucket`, `minScore`, `cause`, `triageStatus` and the
   `score` sort are rejected filter keys. Every row carries `stage`, `status` (effective),
-  `verdict` (stored), `profile_version` and `jev {reasons, override}`.
+  `verdict` (stored), `profile_version` and `triage {reasons, override}`.
 - **`markJobApplied(id, category?)`** runs in a `$transaction`: when an unlinked application
   matches the posting at tier 1 or 2 (below) it writes nothing and returns it as `match`,
   unless `createNew`; else it creates the
@@ -1549,12 +1554,12 @@ worker natively never gets a second one from `docker compose up`. Every service 
   read over MCP `get_job` by id (no tool lists postings until #258); the Activity intake
   funnel counts cuts by reason.
 - **A provider failure is not a verdict, and a dead provider circuit-breaks the
-  screen.** A failed call is stored as a retryable `provider_error` with a closed
+  requirements stage.** A failed call is stored as a retryable `provider_error` with a closed
   category, and the posting stays pending: it is retried oldest-attempt-first on a later
   pass, and one that leaves the window unfinished becomes `not_evaluated`. A
   **deterministic** gate (location, intern, contract) that disqualified the posting still
   stands. A `_BackendBreaker` (`_BREAKER_LIMIT` provider errors with zero successes)
-  stops the screen's provider calls for the pass; one success disarms it. **A backend that fails by answering blindly counts the
+  stops the requirements stage's provider calls for the pass; one success disarms it. **A backend that fails by answering blindly counts the
   same as one that raises** — a non-dict, or a dict with no `screen` object, is a
   provider error ([STAGES](STAGES.md) section 3.6). `extract=None` (backend `none`) is **not** a provider
   error — there is no provider, and the deterministic gates run alone. (PRINCIPLES
@@ -1580,7 +1585,7 @@ worker natively never gets a second one from `docker compose up`. Every service 
   symlink to `db/applications.db`. APScheduler's `max_instances=1`
   stops the scheduler overlapping *itself* (a long pass makes the next firing skip), but
   not a hand-run pass landing inside a scheduled one — likelier the higher the cadence.
-  A duplicated pass re-spends screen-provider quota. `run.pass_lock` wraps
+  A duplicated pass re-spends provider quota. `run.pass_lock` wraps
   the whole pass in a non-blocking exclusive `flock`. It is an `flock`, not a PID file,
   because that makes **staleness self-solving**: the kernel drops the lock when the
   holder dies, so a host killed mid-pass leaves a file the next pass takes immediately —
@@ -1599,13 +1604,13 @@ worker natively never gets a second one from `docker compose up`. Every service 
 deterministic gate; treat it as an *intention backed by the human in the loop*, not a
 guarantee:
 
-- **Hard-constraint screening**: work authorization is **retrieve-then-classify**
+- **Hard-constraint checks**: work authorization is **retrieve-then-classify**
   (**D1**, [STAGES](STAGES.md) section 3.7.2) — CODE retrieves the `sponsor` sentences, the model only labels them,
   so it cannot supply text and hallucination cannot disqualify by construction. It is
-  **gated** by hand: `make eval-screen` measures 0 false disqualifications over 21 labeled
+  **gated** by hand: `make eval-requirements` measures 0 false disqualifications over 21 labeled
   live rows (2026-07-28). What stays unenforced is **recall** — the `sponsor`-only
   vocabulary gives up bars phrased without that word, deliberately, and each is a miss
-  that keeps the posting for JEV or the human; **clearance** remains an LLM *semantic* extraction with a
+  that keeps the posting for triage or the human; **clearance** remains an LLM *semantic* extraction with a
   code check, floored on JD evidence (`CLEARANCE_TOKENS` over description + title,
   [STAGES](STAGES.md) section 3.7.3) so an ungrounded `requires_clearance` cannot discard — the residual is a
   **miss**: a clearance bar phrased in none of those words keeps the posting.
@@ -1632,7 +1637,7 @@ web read, route, MCP read, pass record or audit row carries it.
 exactly one row, inserted as its first write. Three failures come before that insert and
 leave none: `run_once`'s argument checks, `db.connect`, and a database with no
 `worker_runs` table. A failed daemon startup check leaves a `failed` row too. A pass
-whose screen backend fails on every call, or whose feed download fails, still finishes `ok`, with the failures counted
+whose provider backend fails on every call, or whose feed download fails, still finishes `ok`, with the failures counted
 by closed category; a pass that raises is marked `failed` at once with its category
 (`profile_invalid`, `settings_invalid`, `needs_migration`, else `crashed`); a killed
 pass stays `running` and the next pass marks it `failed` / `abandoned`. The recorded config never contains a secret.
@@ -1672,16 +1677,16 @@ changes it.
 | The fetch-time requirements gate cuts newly fetched postings before the profile is confirmed | (no test) |
 | No model stage runs before the profile is confirmed | `apps/worker/tests/test_evaluate_once.py::test_nothing_is_spent_before_the_profile_is_confirmed` |
 | Before confirmation the pending postings get a dry run of the gate, not a cut | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_the_gate_is_previewed_not_applied` |
-| A finished screen writes the verdict and the profile version it ran under | `apps/worker/tests/test_screen_pipeline.py::test_a_finished_screen_writes_the_verdict_and_its_profile_version` |
-| Without triage a passing screen is the final `keep` | `apps/worker/tests/test_evaluate_once.py::test_without_triage_a_passing_screen_is_the_final_keep` |
-| With triage next, a passing screen leaves the posting pending | `apps/worker/tests/test_screen_pipeline.py::test_a_passing_screen_stays_pending_when_triage_is_next` |
-| Both stages take only pending postings inside the window | `apps/worker/tests/test_screen_pipeline.py::test_the_screen_runs_only_inside_the_window_and_only_on_pending_rows` |
+| A finished requirements stage writes the verdict and the profile version it ran under | `apps/worker/tests/test_requirements_pipeline.py::test_a_finished_requirements_writes_the_verdict_and_its_profile_version` |
+| Without triage a passing requirements result is the final `keep` | `apps/worker/tests/test_evaluate_once.py::test_without_triage_a_passing_requirements_is_the_final_keep` |
+| With triage next, a passing requirements result leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_passing_requirements_stays_pending_when_triage_is_next` |
+| Both stages take only pending postings inside the window | `apps/worker/tests/test_requirements_pipeline.py::test_the_requirements_runs_only_inside_the_window_and_only_on_pending_rows` |
 | A pending posting that leaves the window becomes `not_evaluated` and is counted | `apps/worker/tests/test_evaluate_once.py::test_postings_that_leave_the_window_unevaluated_are_final_and_counted` |
 | A profile edit re-queues nothing | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
-| A completed triage keep or skip is the verdict and leaves the lifecycle alone | `apps/worker/tests/test_jev.py::test_run_jev_persists_verdicts_and_leaves_lifecycle_alone` |
-| Triage skips only on a weak preference or a YOE skip key | `apps/worker/tests/test_jev.py::test_decide_skips_only_weak_preference_or_three_plus_years` |
-| A result is saved only while its posting is still `new` and pending | `apps/worker/tests/test_screen_pipeline.py::test_screen_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
-| Concurrent screen calls write on the calling thread | `apps/worker/tests/test_screen_pipeline.py::test_screen_saves_sample_clock_after_each_result_on_the_db_thread` |
+| A completed triage keep or skip is the verdict and leaves the lifecycle alone | `apps/worker/tests/test_triage.py::test_run_triage_persists_verdicts_and_leaves_lifecycle_alone` |
+| Triage skips only on a weak preference or a YOE skip key | `apps/worker/tests/test_triage.py::test_decide_skips_only_weak_preference_or_three_plus_years` |
+| A result is saved only while its posting is still `new` and pending | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
+| Concurrent requirements calls write on the calling thread | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_saves_sample_clock_after_each_result_on_the_db_thread` |
 | `now` is injected per run | (no test) |
 | The stub gate drops a title or age miss and discards a requirements miss | `apps/worker/tests/test_pipeline.py::test_run_fetch_keep_predicate_classifies_stubs` |
 | A dropped stub costs no detail call | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_skips_the_dropped_detail_call` |
@@ -1689,8 +1694,8 @@ changes it.
 | workday honors only `drop`: a `discard` hydrates rather than storing a stub | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_hydrates_a_discard_instead_of_storing_it` |
 | A stub-gate verdict outside the three hydrates | `apps/worker/tests/test_phenom.py::test_stub_gate_fails_open_on_an_unknown_verdict` |
 | A posting with no date is stored with the scrape day as `posted_at` | `apps/worker/tests/test_db.py::test_upsert_falls_back_to_scrape_date_when_no_posted_at` |
-| With no hard requirement the screen makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_screening` |
-| Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_screen_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
+| With no hard requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
+| Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
 | Only a 404 or 410 closes a per-listing posting | `apps/worker/tests/test_pipeline.py::test_run_expire_closes_gone_listings_at_the_source` |
 | Every other recheck outcome is inconclusive and leaves the posting live | `apps/worker/tests/test_pipeline.py::test_run_expire_keeps_row_on_any_non_gone_error` |
 | The third consecutive successful, non-empty list without an id closes it | `apps/worker/tests/test_closure.py::test_dropped_id_closes_after_third_successful_pass_not_second` |
@@ -1698,7 +1703,7 @@ changes it.
 | A list from a board stopped early never counts toward absence | `apps/worker/tests/test_closure.py::test_a_board_stopped_early_counts_no_absence` |
 | A relisted posting reopens | `apps/worker/tests/test_closure.py::test_relisting_resets_the_count_and_reopens` |
 | Sources whose list can be short without raising never close by absence | `apps/worker/tests/test_closure.py::test_sources_without_a_complete_id_list_never_close_by_absence` |
-| A closed posting leaves the screen and triage queues | `apps/worker/tests/test_closure.py::test_closed_rows_leave_the_screen_and_jev_queues` |
+| A closed posting leaves the requirements stage and triage queues | `apps/worker/tests/test_closure.py::test_closed_rows_leave_the_requirements_and_triage_queues` |
 | An explicitly inactive SmartRecruiters detail does not reopen a closed posting | `apps/worker/tests/test_feed_pipeline.py::test_run_fetch_does_not_reopen_closed_smartrecruiters_row_from_inactive_detail` |
 | The web's effective status is the override, else the stored verdict (shared cases) | `apps/web/src/__tests__/effective-status-parity.int.test.ts::every row reports the shared effective status and stage` |
 | Each posting is in exactly one stage; "postings for you" is the `keep` stage | `apps/web/src/__tests__/effective-status-parity.int.test.ts::each stage lists exactly its shared cases; postings for you is the keep stage` |
@@ -1726,7 +1731,7 @@ changes it.
 | Adds and removes are audited with the full row | `apps/web/src/__tests__/api-v1.int.test.ts::watchlist add and remove are audited with the full row and actor=mcp` |
 | MCP `list_sources` returns a recipe only as `has_recipe` | `apps/web/src/__tests__/mcp.int.test.ts::sources, profile, setup status and link suggestions read through the web actions` |
 | MCP `add_source` and `remove_source` return a recipe only as `has_recipe` | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source adds a board only after the worker verified it; remove_source returns the row` |
-| Secret URL query values are redacted in a URL that parses and in one that does not, percent-encoded keys included | `apps/web/src/lib/__tests__/screen-summary.test.ts::sanitizeUrl redacts secret query values in a URL that parses and in one that does not, percent-encoded keys included` |
+| Secret URL query values are redacted in a URL that parses and in one that does not, percent-encoded keys included | `apps/web/src/lib/__tests__/requirements-summary.test.ts::sanitizeUrl redacts secret query values in a URL that parses and in one that does not, percent-encoded keys included` |
 | A failing board records its category and the pass goes on | `apps/worker/tests/test_pipeline.py::test_a_failing_board_records_its_error_category_and_the_pass_goes_on` |
 | A board stopped early keeps what it walked and records the stopping error's category | `apps/worker/tests/test_phenom.py::test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error` |
 | Board health is one rule in worker and web (shared fixture) | `apps/worker/tests/test_pipeline.py::test_board_health_follows_the_cases_the_web_reads` |
@@ -1750,24 +1755,26 @@ changes it.
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
 | The worker's SQL fixture matches `schema.prisma` | `apps/worker/tests/test_schema_sync.py::test_schema_sql_matches_prisma_models` |
 | The worker issues no DDL | (no test) |
-| A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_screen_pipeline.py::test_provider_exception_text_is_not_persisted` |
-| A blind response is a provider error, not a verdict | `apps/worker/tests/test_screen.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
-| A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_screen.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
-| A dead triage provider trips the breaker | `apps/worker/tests/test_jev.py::test_run_jev_breaker_trips_on_a_dead_backend` |
+| A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
+| A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
+| A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_requirements.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
+| A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
 | MCP sets and clears an override | `apps/web/src/__tests__/mcp-write.int.test.ts::override_triage sets and clears through the action` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
 | The pass lock is keyed on the resolved database path | `apps/worker/tests/test_run.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |
+| A retired environment name stops the worker before any pass and names its replacement | `apps/worker/tests/test_run.py::test_a_retired_environment_name_refuses_startup_and_names_the_new_one` |
+| A renamed flag is refused and names its new name | `apps/worker/tests/test_run.py::test_a_renamed_flag_is_refused_and_names_its_new_name` |
 | A refused scheduled pass skips its slot and stays scheduled | `apps/worker/tests/test_run.py::test_a_scheduled_pass_skips_the_slot_instead_of_dying` |
 | Wall-clock slots are evenly spaced and tile the day | `apps/worker/tests/test_run.py::test_the_schedule_is_evenly_spaced_wall_clock_slots` |
 | The daemon runs no pass at launch | `apps/worker/tests/test_run.py::test_starting_the_daemon_runs_no_pass_at_launch` |
-| Sponsorship: zero false disqualifications over the labeled corpus (`make eval-screen`, manual) | (no test) |
-| Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_screen.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
-| Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_screen.py::test_ungrounded_clearance_claim_keeps_the_posting` |
+| Sponsorship: zero false disqualifications over the labeled corpus (`make eval-requirements`, manual) | (no test) |
+| Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
+| Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |
 | Location: the residual leak set is pinned exactly | `apps/worker/tests/test_location.py::test_the_leak_set_is_pinned_exactly` |
 | One row per pass, written under the pass lock; a killed pass is abandoned | `apps/worker/tests/test_worker_runs.py::test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass` |
-| A screen backend that fails every call still finishes `ok` | `apps/worker/tests/test_worker_runs.py::test_a_pass_with_a_failing_screen_backend_records_ok_with_errors_counted` |
+| A provider backend that fails every call still finishes `ok` | `apps/worker/tests/test_worker_runs.py::test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted` |
 | A pass that raises is marked `failed` at once | `apps/worker/tests/test_worker_runs.py::test_a_pass_raising_midway_is_marked_failed_crashed_at_once` |
 | A malformed profile fails the pass as `profile_invalid` | `apps/worker/tests/test_worker_runs.py::test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons` |
 | A database from before evaluate-once fails the pass as `needs_migration` | `apps/worker/tests/test_worker_runs.py::test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration` |
@@ -1786,7 +1793,7 @@ changes it.
 | The hourly tick re-reads the stored interval: a change needs no restart | `apps/worker/tests/test_run.py::test_the_hourly_tick_reads_the_stored_interval_at_every_firing` |
 | Browser sources on without Playwright are reported in the output and the pass record | `apps/worker/tests/test_run.py::test_browser_sources_on_without_playwright_are_reported` |
 | No module under the worker names `config.yaml` | `apps/worker/tests/test_run.py::test_nothing_in_the_worker_names_config_yaml` |
-| Test connection: one call per stage, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_screen_adapter_with_the_stored_key` |
+| Test connection: one call per stage, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_requirements_adapter_with_the_stored_key` |
 | The Activity strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |
@@ -1814,7 +1821,7 @@ changes it.
   the MCP tools call them, so there
   is one write path; `GET /api/health` is an HTTP-status probe for the Docker
   healthcheck.
-- **The screen extracts, code decides.** The hard-requirements SCREEN defaults to local
+- **The requirements stage extracts, code decides.** The requirements stage defaults to local
   Ollama on the GPU, free and rate-limit-free, `qwen3.5:4b` (fits an 8 GB card,
   `think:false` so reasoning models still return JSON). It only extracts JOB facts; CODE
   applies the candidate's constraints, since a 4B model is unreliable at the pass/fail
@@ -1823,7 +1830,7 @@ changes it.
   directly so they render exactly right on dark backgrounds without per-library
   theming; only the donut uses Recharts. The Sankey palette is deliberately
   desaturated so flow geometry leads, not color.
-- **Fully dependency-injected worker.** Every external (board APIs, screen providers) is
+- **Fully dependency-injected worker.** Every external (board APIs, requirements-stage providers) is
   injected, so the pytest suite runs anywhere with no network and no keys; real
   wiring lives only in `run.py`.
 - **UID/GID passthrough.** Containers run as the host user so bind-mount writes work
@@ -1844,18 +1851,18 @@ changes it.
   only `*.example` templates; real resume files are untracked, so no extra git
   steps are needed for *new* work (see `CONTRIBUTING.md`).
 - **Reliability / error recovery:** one bad posting or flaky external never aborts a
-  batch — the failure is recorded and processing continues. A *systemic* screen-provider
+  batch — the failure is recorded and processing continues. A *systemic* provider
   outage circuit-breaks the pass, leaving rows retryable, rather than convicting every
   posting (contract in §9, "Failure handling and recovery limits").
 - **Concurrency safety:** WAL + `busy_timeout=5000` ms + the directory mount, as
   §6/§10 describe — safe under low write-contention, not a guarantee under sustained
   dual-write load.
-- **Performance:** the local hard-requirements screen runs ~2 s/posting on an 8 GB
-  GPU; a hosted screen backend is one call per posting.
+- **Performance:** the local requirements stage runs ~2 s/posting on an 8 GB
+  GPU; a hosted provider backend is one call per posting.
   The root page is `force-dynamic` (no stale cache).
 - **Time zone:** the heatmap uses the server's local "today"; set `TZ` on the
   container if deploying in a different zone from where you live.
-- **Security:** the JOB text is marked as *data, not instructions* in the screen
+- **Security:** the JOB text is marked as *data, not instructions* in the requirements stage
   prompt (a posting can't inject directives); secrets live only in the gitignored
   `.env`, read by `run.py`.
   Watchlist **slugs** are structurally validated at both write boundaries
@@ -1905,7 +1912,7 @@ changes it.
     worker fetching a curated board list with `browser` sources gated off by
     default; the feed/custom paths re-validate every redirect hop before it is
     requested (`util.get_redirect_safe`, §7.1).
-  - **JD prompt-injection can skew a screen verdict.** A hostile JD can talk the model
+  - **JD prompt-injection can skew a requirements verdict.** A hostile JD can talk the model
     into a wrong extraction, and code decides pass/fail from it. Whether it can reach
     anything else depends on the backend. `ollama` and `api` send a request that declares
     no tool. `codex` runs with `--disable shell_tool`, `web_search="disabled"` and
@@ -1915,7 +1922,7 @@ changes it.
     `--json-schema`. Three live calls (2026-12-03, CLI 2.1.332) with these flags returned
     the schema output in two turns with no permission denial; none of them tried to read
     a file, so that this backend can read no file rests on the CLI's documentation. Tests
-    pin both command lines (`test_backends_screen.py`).
+    pin both command lines (`test_backends.py`).
   - **MCP deliberately sends selected business data to the connected model.** The web
     serves it on its own loopback port (§7.2 `lib/mcp/`); a tunnel pointed at that port
     reaches no other web route. A read key's session has the read tools only; a
@@ -1941,10 +1948,10 @@ form, the tracker-only vs. full-pipeline decision, and where each setting lives 
 and links back here for the commands themselves.
 
 **Prerequisites:** Docker + Compose (≥ 24) for the Docker install; Node 24+ and Python
-3.11+ for local non-Docker dev/tests and a native worker (§6); for the hard-requirements
-screen, Ollama reachable — a
+3.11+ for local non-Docker dev/tests and a native worker (§6); for the requirements
+stage, Ollama reachable — a
 local GPU, or a remote/cloud instance via `OLLAMA_HOST` — **or** one of the other
-`--screen-backend` values (`codex`, `claude-code`, `api`, `none`; [STAGES](STAGES.md) section 3.4) if there is no
+`--provider-backend` values (`codex`, `claude-code`, `api`, `none`; [STAGES](STAGES.md) section 3.4) if there is no
 GPU and no Ollama at all.
 
 `make setup` bootstraps a checkout in one command (web + worker deps, `db-push`,
@@ -1969,7 +1976,7 @@ pushes the Prisma schema into `db/applications.db` (creating it on a new install
 on a change that would lose data, and then neither web nor the worker starts; SETUP
 has the backup and `--accept-data-loss` step), and the `worker`
 service runs the daemon. No host Node, Python or `DATABASE_URL`. A hand-run pass:
-`docker compose run --rm worker --jev --once`.
+`docker compose run --rm worker --triage --once`.
 
 **Full pipeline, native worker (advanced):** `make setup` does deps, `db-push`, and step 2's `.env` copy (only
 when the target is absent). Longhand:
@@ -1978,12 +1985,12 @@ when the target is absent). Longhand:
    Sources page (the watchlist boards), or the setup checklist that walks them. There is
    no config file.
 2. `cp apps/worker/.env.example apps/worker/.env` — fill `OLLAMA_HOST`
-   (`http://localhost:11434`), or for `--screen-backend api`
-   `SCREEN_API_BASE_URL`/`SCREEN_API_KEY`; optional `OLLAMA_NUM_CTX`. The provider,
+   (`http://localhost:11434`), or for `--provider-backend api`
+   `PROVIDER_API_BASE_URL`/`PROVIDER_API_KEY`; optional `OLLAMA_NUM_CTX`. The provider,
    model, effort, caps and workers are typed flags or stored in the web, never `.env`.
-   The `codex`/`claude-code` screen backends authenticate from the CLI's own login.
+   The `codex`/`claude-code` provider backends authenticate from the CLI's own login.
 3. On the host: `ollama pull qwen3.5:4b && ollama serve` — only needed for
-   `--screen-backend ollama`; skip it entirely on one of the four other screen backends
+   `--provider-backend ollama`; skip it entirely on one of the four other provider backends
    ([STAGES](STAGES.md) section 3.4). There is no default backend: a pass with none
    stored or given fails `settings_invalid`.
 4. From the repo root, with no `COMPOSE_PROFILES=worker` in the root `.env`:
@@ -2039,7 +2046,7 @@ wrap all of this — see §[13](#13-testing-and-quality) and `make help`.
 | `make test-e2e` | Playwright (builds web, seeds a throwaway DB) |
 | `make test-coverage` | both suites with coverage gates |
 | `make check-schema` | fail if the worker SQL fixture drifts from `schema.prisma` |
-| `make eval-screen` | hard-requirement accuracy gate for the **screen** prompt vs `apps/worker/eval/screen_golden.jsonl` — **PASS = zero false disqualification**, judged on *any* of K=3 draws, not the majority: a check that discards a good posting one time in three is not a passing check. Recall and flip-rate are **reported, never gated** — a miss reaches the human, a false discard is reviewed by nobody. 83 rows / 249 calls on local Ollama, free, ~10 min (**manual, not a CI gate** — CI has no Ollama). `SCREEN_BACKEND` A/Bs a hosted backend, and the run mirrors production's model resolution exactly — `OLLAMA_MODEL` / `SCREEN_MODEL` **and** `OLLAMA_NUM_CTX`, which feeds both the screener and `screen_posting`'s `num_ctx*2` JD cap; the report header names the model actually used (the real `DEFAULT_*_SCREEN_MODEL`, not "backend default"), since that is what an A/B is diffed on. `--selftest` is a free hermetic check of the gate logic and the corpus's own invariants — including that a row labeled as a **bar** carries that requirement's vocabulary in its own excerpt+title (`unsupportable_bars`). That is a check on the CORPUS, not the model: an excerpt truncated before the sentence its label rests on is a guaranteed miss for any model or prompt, so recall computed over it is meaningless. Only the bar direction is asserted — for clearance and sponsorship, absence of the vocabulary *is* the evidence of no bar. The corpus is gitignored (`apps/worker/eval/`), so the gate is only reproducible with the operator's local files |
+| `make eval-requirements` | hard-requirement accuracy gate for the **requirements** prompt vs `apps/worker/eval/screen_golden.jsonl` — **PASS = zero false disqualification**, judged on *any* of K=3 draws, not the majority: a check that discards a good posting one time in three is not a passing check. Recall and flip-rate are **reported, never gated** — a miss reaches the human, a false discard is reviewed by nobody. 83 rows / 249 calls on local Ollama, free, ~10 min (**manual, not a CI gate** — CI has no Ollama). `SCREEN_BACKEND` A/Bs a hosted backend, and the run mirrors production's model resolution exactly — `OLLAMA_MODEL` / `SCREEN_MODEL` **and** `OLLAMA_NUM_CTX`, which feeds both the extractor and `evaluate_requirements`'s `num_ctx*2` JD cap; the report header names the model actually used (the real `DEFAULT_*_SCREEN_MODEL`, not "backend default"), since that is what an A/B is diffed on. `--selftest` is a free hermetic check of the gate logic and the corpus's own invariants — including that a row labeled as a **bar** carries that requirement's vocabulary in its own excerpt+title (`unsupportable_bars`). That is a check on the CORPUS, not the model: an excerpt truncated before the sentence its label rests on is a guaranteed miss for any model or prompt, so recall computed over it is meaningless. Only the bar direction is asserted — for clearance and sponsorship, absence of the vocabulary *is* the evidence of no bar. The corpus is gitignored (`apps/worker/eval/`), so the gate is only reproducible with the operator's local files |
 | `make db-push` | sync Prisma schema into SQLite |
 | `make up` / `make down` | Docker Compose stack up/down |
 

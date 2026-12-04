@@ -1,5 +1,5 @@
 """Triage, the keep/skip stage, with the JEV provider: two native OpenRouter JEV
-questions per screened posting.
+questions per posting that passed the requirements stage.
 
 A posting is `skip` when the preference question (policy C) answers `weak` OR the
 required-YOE side question answers `three_plus` or `above_candidate` (YOE_SKIP);
@@ -14,7 +14,7 @@ The four inputs (INPUT_TEXTS) come from the candidate profile
   c_pack        policy C pack (must contain a `preference` choice question)
   yoe_pack      side pack (must contain `required_yoe_for_candidate`)
   yoe_context   education/experience facts sent with the YOE question
-`JEV_BACKEND=extract` (see `assess_extract`) sends the same packs through the screen
+`--triage-backend extract` (see `assess_extract`) sends the same packs through the requirements stage
 provider instead. HTTP is injected; nothing here reads the environment.
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .jev_contract import JevContractError, jev_question_set_from_value, validate_jev_response
-from .screening.prompts import _truncate
+from .requirements.prompts import _truncate
 
 REQUESTED_MODEL = "typesafe/jev-1.13"
 CALL_URL = "https://openrouter.ai/api/v1/systemone"
@@ -39,7 +39,7 @@ ERROR_CATEGORIES = frozenset({"provider_error", "request_too_large",
                               "invalid_response", "unknown_charge"})
 
 
-class JevError(Exception):
+class TriageError(Exception):
     """One posting's assessment failed; `category` is a fixed safe code."""
 
     def __init__(self, category: str):
@@ -54,7 +54,7 @@ def enc(value: Any) -> bytes:
 
 
 @dataclass(frozen=True)
-class JevInputs:
+class TriageInputs:
     profile_text: str
     c_pack: dict
     yoe_pack: dict
@@ -76,8 +76,8 @@ def _pack(text: str, name: str, required_question: str, skip_keys: set[str]) -> 
 INPUT_TEXTS = ("profile_text", "c_pack", "yoe_pack", "yoe_context")
 
 
-def inputs_from_texts(texts: dict[str, str]) -> JevInputs:
-    return JevInputs(
+def inputs_from_texts(texts: dict[str, str]) -> TriageInputs:
+    return TriageInputs(
         profile_text=texts["profile_text"],
         c_pack=_pack(texts["c_pack"], "question-pack.json", PREFERENCE_Q, {"weak"}),
         yoe_pack=_pack(texts["yoe_pack"], "yoe-pack.json", YOE_Q, set(YOE_SKIP)),
@@ -124,7 +124,7 @@ class OpenRouterClient:
     def resolve_model(self) -> str:
         data = self._session.get(META_URL, timeout=self._timeout).json()["data"]
         if data.get("id") != REQUESTED_MODEL or not data.get("canonical_slug"):
-            raise JevError("invalid_response")
+            raise TriageError("invalid_response")
         return data["canonical_slug"]
 
     def check_key(self) -> None:
@@ -144,33 +144,33 @@ class OpenRouterClient:
             # a mid-body read timeout or a dropped connection as ConnectionError, so
             # every other failure may have been charged: count it unknown (stops the pass).
             if type(exc).__name__ == "ConnectTimeout":
-                raise JevError("provider_error") from None
-            raise JevError("unknown_charge") from None
+                raise TriageError("provider_error") from None
+            raise TriageError("unknown_charge") from None
         if response.status_code != 200:
-            raise JevError("provider_error")
+            raise TriageError("provider_error")
         try:
             value = response.json()
             usage = value["usage"]
             cost = Decimal(str(usage["cost"]))
         except (ValueError, KeyError, TypeError, InvalidOperation):
-            raise JevError("unknown_charge") from None
+            raise TriageError("unknown_charge") from None
         if usage.get("is_byok", False) or not cost.is_finite() or cost < 0:
-            raise JevError("unknown_charge")
+            raise TriageError("unknown_charge")
         return value, cost
 
 
-def assess(posting: dict, *, inputs: JevInputs, post: Callable[[bytes], tuple[dict, Decimal]],
+def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple[dict, Decimal]],
            resolved_model: str) -> dict:
-    """Ask both questions for one posting; raise JevError on any failure."""
+    """Ask both questions for one posting; raise TriageError on any failure."""
     calls = ((inputs.c_pack, inputs.profile_text), (inputs.yoe_pack, inputs.yoe_context))
     bodies = [request_body(posting, pack, ctx) for pack, ctx in calls]
     if any(len(b) > MAX_REQUEST_BYTES for b in bodies):
-        raise JevError("request_too_large")
+        raise TriageError("request_too_large")
     answers, cost = [], Decimal(0)
     for (pack, _), body in zip(calls, bodies):
         try:
             value, charge = post(body)
-        except JevError as exc:
+        except TriageError as exc:
             exc.cost = cost
             raise
         cost += charge
@@ -178,7 +178,7 @@ def assess(posting: dict, *, inputs: JevInputs, post: Callable[[bytes], tuple[di
             native = validate_jev_response(value, jev_question_set_from_value(pack),
                                            expected_model=resolved_model)
         except JevContractError:
-            error = JevError("invalid_response")
+            error = TriageError("invalid_response")
             error.cost = cost
             raise error from None
         answers.append({a.question_id: a.value for a in native.answers})
@@ -187,10 +187,10 @@ def assess(posting: dict, *, inputs: JevInputs, post: Callable[[bytes], tuple[di
             "result": {"policy_c": answers[0], "yoe": answers[1]}}
 
 
-# --- JEV_BACKEND=extract: the same packs through the shared screen `extract` seam ------
+# --- --triage-backend extract: the same packs through the shared `extract` seam ------
 # Each pack is one prompt + enum JSON schema, so the C and YOE questions stay in separate
 # contexts as on the native path. UNVALIDATED: the native measurements do not carry over.
-# The seam reports no cost, so --jev-limit (postings, two calls each) is the only cap here.
+# The seam reports no cost, so --triage-limit (postings, two calls each) is the only cap here.
 # Ollama ignores the schema (format="json"): there the enum lives in the prompt only.
 
 
@@ -237,31 +237,31 @@ def answer_schema(pack: dict) -> dict:
 
 def _checked_answers(value: Any, pack: dict) -> dict:
     if not isinstance(value, dict) or set(value) != {q["id"] for q in pack["questions"]}:
-        raise JevError("invalid_response")
+        raise TriageError("invalid_response")
     for q in pack["questions"]:
         v = value[q["id"]]
         ok = (isinstance(v, str) and v in q["criteria"] if q["type"] == "choice" else
               type(v) in (int, float) and 0 <= v <= 1)
         if not ok:
-            raise JevError("invalid_response")
+            raise TriageError("invalid_response")
     return value
 
 
-def assess_extract(posting: dict, *, inputs: JevInputs, extract: Callable[[str, dict], dict],
+def assess_extract(posting: dict, *, inputs: TriageInputs, extract: Callable[[str, dict], dict],
                    max_description_chars: int | None = None) -> dict:
-    """`assess` over the screen seam; raise JevError on any failure (cost is unknown: 0).
-    `max_description_chars` truncates the JD the way the screen does (num_ctx * 2); the
+    """`assess` over the requirements stage seam; raise TriageError on any failure (cost is unknown: 0).
+    `max_description_chars` truncates the JD the way the requirements stage does (num_ctx * 2); the
     questions go last so a context overflow drops the head of the data, not them."""
     calls = ((inputs.c_pack, inputs.profile_text), (inputs.yoe_pack, inputs.yoe_context))
     prompts = [extract_prompt(posting, pack, ctx, max_description_chars) for pack, ctx in calls]
     if any(len(p.encode()) > MAX_REQUEST_BYTES for p in prompts):
-        raise JevError("request_too_large")
+        raise TriageError("request_too_large")
     answers = []
     for (pack, _), prompt in zip(calls, prompts):
         try:
             value = extract(prompt, answer_schema(pack))
         except Exception:  # noqa: BLE001 - exception text may echo job data
-            raise JevError("provider_error") from None
+            raise TriageError("provider_error") from None
         answers.append(_checked_answers(value, pack))
     verdict, reasons = decide(answers[0][PREFERENCE_Q], answers[1][YOE_Q])
     return {"verdict": verdict, "reasons": reasons, "cost_usd": "0",

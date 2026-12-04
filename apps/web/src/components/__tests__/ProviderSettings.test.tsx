@@ -85,7 +85,7 @@ it('a key is written, never read back: set sends the typed value once, then the 
 
 it('subscription CLIs are marked native deploy only when the worker runs in a container', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, lastPass: { started_at: 'x', container: true,
-        screen: { backend: 'api', model: 'm-1' }, triage: { backend: 'openrouter-native' }, sources: { provider: 'db' } } }) as any)
+        requirements: { backend: 'api', model: 'm-1' }, triage: { backend: 'openrouter-native' }, sources: { provider: 'db' } } }) as any)
     render(<ProviderSettings />)
     const select = await screen.findByLabelText('Default provider')
     expect(within(select).getByRole('option', { name: 'codex (native deploy only)' })).toBeInTheDocument()

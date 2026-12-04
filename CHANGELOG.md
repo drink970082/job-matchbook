@@ -32,6 +32,29 @@ below (this release deletes them).
 Only then check out this release. Every schema-push step below assumes that is done:
 this release's push drops `score_detail`, which step 4 reads.
 
+**Upgrading past the stage rename (#316)**: the worker refuses to start while it sees an
+old name, and names the new one. Nothing reads an old name.
+
+1. In the worker's command line (the systemd unit, any drop-in, any script), rename each
+   flag: `--screen-backend` -> `--provider-backend`, `--screen-model` ->
+   `--provider-model`, `--screen-effort` -> `--provider-effort`, `--screen-limit` ->
+   `--requirements-call-cap`, `--screen-workers` -> `--requirements-workers`, `--jev` ->
+   `--triage`, `--jev-backend` -> `--triage-backend`, `--jev-limit` -> `--triage-limit`,
+   `--jev-max-usd` -> `--triage-spend-cap-usd`.
+2. In `apps/worker/.env` (and the unit's `Environment=` lines): `SCREEN_API_KEY` ->
+   `PROVIDER_API_KEY`, `SCREEN_API_BASE_URL` -> `PROVIDER_API_BASE_URL`. Delete any of
+   `SCREEN_BACKEND`, `SCREEN_MODEL`, `SCREEN_EFFORT`, `SCREEN_LIMIT`, `SCREEN_WORKERS`,
+   `OLLAMA_MODEL`, `JEV_BACKEND` still there: #252 stopped reading them, and the worker now
+   refuses to start on one. `make doctor` names each.
+3. `make eval-screen` is `make eval-requirements`. Its tool reads its own names:
+   `SCREEN_BACKEND` -> `REQUIREMENTS_EVAL_BACKEND`, `SCREEN_MODEL` ->
+   `REQUIREMENTS_EVAL_MODEL`, `OLLAMA_MODEL` -> `REQUIREMENTS_EVAL_OLLAMA_MODEL`,
+   `SCREEN_EVAL_OUT` -> `REQUIREMENTS_EVAL_OUT`. Set them on the command line, not in
+   the worker's `.env`, which refuses the old names. The corpus path
+   (`apps/worker/eval/screen_golden.jsonl`) is unchanged.
+4. An AI client reading MCP `get_job` reads the renamed fields (Changed, below). No
+   `make db-push`: the schema is unchanged.
+
 **Upgrading past the worker's MCP server (#257)**: the stdio server
 (`python -m ats_worker.mcp`) is gone. Repoint every AI client at the web's MCP endpoint,
 `http://127.0.0.1:3001/mcp`, with the key as a Bearer header (`ATS_API_KEY_READ_WRITE`,
@@ -474,6 +497,20 @@ config.yaml no longer set any runtime setting.
 
 ### Changed
 
+- **`screen` is `requirements` and `jev` is `triage` as a stage name, in code, flags,
+  environment names, MCP and the documents (#316, A15).** Flags and environment names: see
+  the upgrade note above. Modules: `ats_worker.screening` -> `ats_worker.requirements`,
+  `screen_providers` -> `providers`, `jev` -> `triage`, `prompts/screen.txt` ->
+  `prompts/requirements_stage.txt`, `tools/screen_eval.py` -> `tools/requirements_eval.py`.
+  MCP `get_job`: `screen_summary` -> `requirements_summary` (its `outcome` value
+  `not_screened` -> `not_run`), `jev` -> `triage` (`reasons`, `override`),
+  `source_lifecycle.screen_freshness` -> `source_lifecycle.requirements_freshness`,
+  `triage_summary.status` value `screen_disqualified` -> `requirements_disqualified`. The
+  worker's log prefixes are `[requirements]` and `[triage]`; the pass record's stage line
+  reads Requirements. A retired environment name now stops the worker (before, one of the
+  #252 runtime settings was printed as ignored). Table and column names and stored values
+  keep the old words until A17. `jev_contract.py` keeps its name: it is the JEV
+  provider's wire contract.
 - **SPEC section 9 states two invariants #311 cut**: the stub gate decides which detail
   calls a pass makes, and stores the verdicts an ungated board would only where the stub
   carries what its detail would (a recipe detail field that overwrites the title,

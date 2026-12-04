@@ -162,11 +162,19 @@ def test_the_daemon_dep_row_flags_apscheduler_before_the_unit_crash_loops():
 
 
 def test_backend_row_lists_the_registry_and_flags_an_unknown_value():
-    row = _by_label(_run(env={}))["screen backend"]
-    assert row.ok and "api (metered)" in row.detail and "--screen-backend" in row.detail
-    # .env runtime settings are no longer read (#252): name them rather than pretend.
-    stale = _by_label(_run(env={"SCREEN_BACKEND": "api"}))["screen backend"]
-    assert not stale.ok and not stale.core and "SCREEN_BACKEND in .env" in stale.detail
+    row = _by_label(_run(env={}))["provider backend"]
+    assert row.ok and "api (metered)" in row.detail and "--provider-backend" in row.detail
+    # A retired name in .env stops the worker (#252, #316): name it and its replacement.
+    stale = _by_label(_run(env={"SCREEN_API_KEY": "k"}))["provider backend"]
+    assert not stale.ok and stale.core
+    assert "SCREEN_API_KEY is no longer read: use PROVIDER_API_KEY" in stale.detail
+
+
+def test_backend_row_fails_on_a_retired_name_in_the_process_environment(monkeypatch):
+    # A unit's Environment= line reaches the worker too, which refuses to start on it.
+    monkeypatch.setenv("JEV_BACKEND", "extract")
+    stale = _by_label(_run(env={}))["provider backend"]
+    assert not stale.ok and "JEV_BACKEND is no longer read" in stale.detail
 
 
 def test_the_settings_row_resolves_the_stored_row_like_a_pass(tmp_path):

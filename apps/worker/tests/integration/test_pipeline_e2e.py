@@ -1,6 +1,6 @@
-"""Integration: the real run_once screen pass over a real temp SQLite.
+"""Integration: the real run_once requirements pass over a real temp SQLite.
 
-Only the external seams are faked: fetch (board APIs) and the screen provider call.
+Only the external seams are faked: fetch (board APIs) and the requirements-stage provider call.
 Everything else is real: run_once's wiring, the pipeline stages and the SQLite DB.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from tests._helpers import bootstrap_db, make_posting, write_profile
 pytestmark = pytest.mark.integration
 
 
-def test_a_pass_screens_new_rows_and_leaves_their_lifecycle_alone(monkeypatch, tmp_path):
+def test_a_pass_checks_new_rows_and_leaves_their_lifecycle_alone(monkeypatch, tmp_path):
     dbfile = bootstrap_db(str(tmp_path / "applications.db"))
     postings = [make_posting("keep"), make_posting("dq")]
     monkeypatch.setattr(run.pipeline, "run_fetch",
@@ -22,19 +22,19 @@ def test_a_pass_screens_new_rows_and_leaves_their_lifecycle_alone(monkeypatch, t
                             dbmod.upsert_postings(conn, postings, now=now))
     monkeypatch.setattr(run.pipeline, "run_expire", lambda *a, **k: 0)
 
-    def fake_screen_posting(posting, **_):
+    def fake_evaluate_requirements(posting, **_):
         if posting["external_id"] == "dq":
             return {"disqualified": True, "disqualification_reason": "degree: PhD",
                     "screen": {"degree": {"pass": False, "note": "PhD"}}}
         return {"disqualified": False, "disqualification_reason": "",
                 "screen": {"degree": {"pass": True, "note": ""}}}
 
-    monkeypatch.setattr(run, "screen_posting", fake_screen_posting)
+    monkeypatch.setattr(run, "evaluate_requirements", fake_evaluate_requirements)
     conn = dbmod.connect(dbfile)
     write_profile(conn, education=[{"degree": "master's", "field": ""}])
     conn.close()
 
-    run.run_once(db_path=dbfile, env={"OLLAMA_HOST": "h"}, screen_backend="ollama")
+    run.run_once(db_path=dbfile, env={"OLLAMA_HOST": "h"}, provider_backend="ollama")
 
     conn = dbmod.connect(dbfile)
     rows = conn.execute(

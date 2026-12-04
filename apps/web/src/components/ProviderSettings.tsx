@@ -189,8 +189,8 @@ export function ProviderSettings() {
                     A change applies from the next worker pass. Any provider and model may be chosen; one that is not the
                     measured default is labelled unvalidated.
                 </p>
-                {loaded.lastPass?.screen && <Help>
-                    The last pass ran the requirements stage on {loaded.lastPass.screen.backend} {loaded.lastPass.screen.model ?? ''}
+                {loaded.lastPass?.requirements && <Help>
+                    The last pass ran the requirements stage on {loaded.lastPass.requirements.backend} {loaded.lastPass.requirements.model ?? ''}
                     {loaded.lastPass.triage ? ` and triage on ${loaded.lastPass.triage.provider ?? loaded.lastPass.triage.backend}` : ''}.
                 </Help>}
                 {container && <Help>The worker runs in a container: codex and claude-code need the CLI on the host and work on a native deploy only. For Ollama on the host, set the base URL to http://host.docker.internal:11434.</Help>}

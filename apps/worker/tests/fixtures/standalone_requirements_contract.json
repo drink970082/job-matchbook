@@ -1,10 +1,10 @@
 {
   "cases": [
     {
-      "name": "not_screened",
+      "name": "not_run",
       "state": null,
       "result_json_raw": null,
-      "expected_outcome": "not_screened"
+      "expected_outcome": "not_run"
     },
     {
       "name": "successful_checked_result",
@@ -55,7 +55,7 @@
       "expected_outcome": "unknown"
     },
     {
-      "name": "wrong_screen_shape",
+      "name": "wrong_requirements_shape",
       "state": "complete",
       "result_json_raw": "{\"screen\":[{\"pass\":false}],\"disqualified\":true}",
       "expected_outcome": "unknown"

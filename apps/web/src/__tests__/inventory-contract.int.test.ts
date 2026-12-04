@@ -5,7 +5,7 @@ import { prisma, resetDb } from '@/test-utils/db'
 import { makeJobPosting } from '@/test-utils/factories'
 
 const sharedFixture = JSON.parse(readFileSync(
-    resolve(__dirname, '../../../worker/tests/fixtures/standalone_screen_contract.json'),
+    resolve(__dirname, '../../../worker/tests/fixtures/standalone_requirements_contract.json'),
     'utf8',
 ))
 const triageFixture = JSON.parse(readFileSync(
@@ -16,7 +16,7 @@ const triageFixture = JSON.parse(readFileSync(
 beforeEach(resetDb)
 afterAll(() => prisma.$disconnect())
 
-async function createScreenedPosting(name: string, state: string | null, resultJson: string | null, extra: Record<string, unknown> = {}) {
+async function createPostingWithRequirements(name: string, state: string | null, resultJson: string | null, extra: Record<string, unknown> = {}) {
     const posting = await prisma.job_postings.create({
         data: makeJobPosting({
             external_id: name,
@@ -71,7 +71,7 @@ test('All stage: puts a recent unscored row ahead of more than one page of older
 
     expect(firstPage.total).toBe(31)
     expect(firstPage.data[0].id).toBe(recent.id)
-    expect(firstPage.data[0].screen_summary.outcome).toBe('not_screened')
+    expect(firstPage.data[0].requirements_summary.outcome).toBe('not_run')
     expect(firstPage.data).toHaveLength(25)
 })
 
@@ -113,25 +113,25 @@ test('a large view counts in SQL without binding one ID per posting', async () =
 
 test('web standalone summaries match the shared worker contract fixture', async () => {
     for (const item of sharedFixture.cases) {
-        await createScreenedPosting(item.name, item.state, item.result_json_raw)
+        await createPostingWithRequirements(item.name, item.state, item.result_json_raw)
     }
     const all = await getJobPostings({ stage: 'all', size: 100 })
     const byName = new Map(all.data.map((item) => [item.job_title, item]))
     for (const item of sharedFixture.cases) {
         const row = byName.get(item.name)!
-        expect(row.screen_summary.outcome).toBe(item.expected_outcome)
-        expect(row.screen_summary.is_advisory).toBe(true)
-        expect(row.screen_summary.origin).toBe(item.state === null ? 'none' : 'job_screenings')
+        expect(row.requirements_summary.outcome).toBe(item.expected_outcome)
+        expect(row.requirements_summary.is_advisory).toBe(true)
+        expect(row.requirements_summary.origin).toBe(item.state === null ? 'none' : 'job_screenings')
     }
 })
 
 test('web triage summaries match the shared worker fixture', async () => {
     const expectedIds = new Map<string, number>()
     for (const item of triageFixture.cases) {
-        const posting = await createScreenedPosting(
+        const posting = await createPostingWithRequirements(
             item.name,
-            item.screening?.state ?? null,
-            item.screening?.result_json_raw ?? null,
+            item.requirements?.state ?? null,
+            item.requirements?.result_json_raw ?? null,
             {
                 pipeline_status: item.pipeline_status,
                 created_at: '2026-10-22T12:00:00.000Z',
@@ -149,14 +149,14 @@ test('web triage summaries match the shared worker fixture', async () => {
         expect(row.triage_summary.provenance).toBe(item.expected_provenance)
         expect(row.triage_summary.reason).not.toContain('Synthetic private error text')
     }
-    expect(byId.get(expectedIds.get('standalone_unrecognized_check')!)?.screen_summary.outcome)
+    expect(byId.get(expectedIds.get('standalone_unrecognized_check')!)?.requirements_summary.outcome)
         .toBe('disqualified')
-    expect(byId.get(expectedIds.get('standalone_duplicate_root_member')!)?.screen_summary.outcome)
+    expect(byId.get(expectedIds.get('standalone_duplicate_root_member')!)?.requirements_summary.outcome)
         .toBe('unknown')
-    expect(byId.get(expectedIds.get('no_assessment_evidence')!)?.screen_summary.outcome)
-        .toBe('not_screened')
+    expect(byId.get(expectedIds.get('no_assessment_evidence')!)?.requirements_summary.outcome)
+        .toBe('not_run')
 
-    // The stage is the stored verdict's (all pending here), never the screen evidence.
+    // The stage is the stored verdict's (all pending here), never the requirements evidence.
     for (const item of triageFixture.cases) {
         expect([item.name, byId.get(expectedIds.get(item.name)!)!.stage])
             .toEqual([item.name, item.pipeline_status === 'new' ? 'pending' : 'other'])

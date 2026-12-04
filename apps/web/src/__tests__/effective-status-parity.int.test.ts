@@ -71,7 +71,7 @@ test('a requirements discard rescued by keep enters postings for you and the bad
     await prisma.job_postings.update({ where: { id: p.id }, data: { source_content_revision: 3, verdict: 'skip' } })
     const { data } = await getJobPostings({})
     expect(ids(data)).toEqual(['gone'])
-    expect(data[0].jev.override).toMatchObject({ decision: 'keep', reason: 'wrong discard', actor: 'web' })
+    expect(data[0].triage.override).toMatchObject({ decision: 'keep', reason: 'wrong discard', actor: 'web' })
     expect(await getNewJobsCount()).toBe(1)
     // Not interested hides it again.
     await setTriageOverride(p.id, 'skip', 'Not interested (web)')
@@ -92,7 +92,7 @@ test('each row shows the profile version its verdict was judged under', async ()
     const byName = Object.fromEntries(data.map((j: any) => [j.external_id, j]))
     expect([byName.triaged.profile_version, byName.discarded.profile_version, byName.waiting.profile_version])
         .toEqual([3, 2, null])
-    expect(byName.triaged.jev.reasons).toEqual(['role_match'])
+    expect(byName.triaged.triage.reasons).toEqual(['role_match'])
 })
 
 test('mark applied is limited to the view that offered it', async () => {
@@ -112,11 +112,11 @@ test('the filter rejects retired stages and keys', async () => {
 })
 
 test('the mode line follows whether triage is configured in the profile', async () => {
-    expect(await getJobsMode()).toBe('screen')
+    expect(await getJobsMode()).toBe('requirements')
     await prisma.candidate_profile.create({ data: { id: 1, actor: 'config', updated_at: 'x' } })
-    expect(await getJobsMode()).toBe('screen')
+    expect(await getJobsMode()).toBe('requirements')
     await prisma.candidate_profile.update({ where: { id: 1 }, data: { custom_triage_context: '{"profile_text":"{}","yoe_context":""}' } })
-    expect(await getJobsMode()).toBe('jev')
+    expect(await getJobsMode()).toBe('triage')
     await prisma.candidate_profile.update({ where: { id: 1 }, data: { custom_triage_context: null, target_roles: '["Engineer"]' } })
-    expect(await getJobsMode()).toBe('jev')
+    expect(await getJobsMode()).toBe('triage')
 })

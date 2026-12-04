@@ -28,7 +28,7 @@ const DEGREE_LABELS: Record<(typeof DEGREES)[number], string> = {
 const CLEARANCES = [['none', 'I have none (skip postings that require one)'], ['secret', 'Secret'],
     ['top secret', 'Top Secret'], ['ts/sci', 'TS/SCI']] as const
 
-// A select with "(do not screen)" first; a stored value outside the options stays selectable.
+// A select with "(do not check)" first; a stored value outside the options stays selectable.
 function Choice({ id, value, onChange, options }: {
     id: string; value: string; onChange: (v: string) => void; options: readonly (readonly [string, string])[]
 }) {
@@ -37,7 +37,7 @@ function Choice({ id, value, onChange, options }: {
     return (
         <select id={id} value={selected} onChange={(e) => onChange(e.target.value)}
             className="flex h-9 w-full rounded-md border bg-transparent px-3 text-sm">
-            <option value="">(do not screen)</option>
+            <option value="">(do not check)</option>
             {options.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             {!known && value && <option value={value}>{value}</option>}
         </select>
@@ -127,7 +127,7 @@ export function SettingsPanel() {
             <div className="space-y-1">
                 <h2 className="text-xl font-semibold">Candidate profile</h2>
                 <p className="text-sm text-muted-foreground">
-                    The one profile every stage reads: fetch, the hard-requirement screen and triage.
+                    The one profile every stage reads: fetch, the requirements stage and triage.
                     {stored ? ` Version ${stored.version}, last set by ${stored.actor}.` : ' Nothing is set yet.'}
                     {' '}A change applies to postings evaluated from the next worker pass on; postings already evaluated keep their verdict.
                 </p>
@@ -161,7 +161,7 @@ export function SettingsPanel() {
                 <h3 className="text-lg font-semibold">Hard requirements</h3>
                 <p className="text-sm text-muted-foreground">
                     A posting failing any of these is discarded, free, before any paid model reads it.
-                    Blank means &quot;do not screen on it&quot; - nothing is assumed about you.
+                    Blank means &quot;do not check it&quot; - nothing is assumed about you.
                 </p>
                 <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
@@ -181,7 +181,7 @@ export function SettingsPanel() {
                             placeholder={'USA\nToronto'} />
                         <Help>
                             {placeList.length === 0 && !d.remote
-                                ? 'Open to anywhere (no location screening).'
+                                ? 'Open to anywhere (no location check).'
                                 : 'List every country or state you will work in; on-site postings anywhere else are skipped.'}
                         </Help>
                         <label className="flex items-center gap-2 text-sm">
@@ -206,7 +206,7 @@ export function SettingsPanel() {
 
             <section className="space-y-3 border-t pt-8">
                 <h3 className="text-lg font-semibold">Background</h3>
-                <p className="text-sm text-muted-foreground">Entered once; the screen and triage both read it.</p>
+                <p className="text-sm text-muted-foreground">Entered once; the requirements stage and triage both read it.</p>
                 <fieldset className="space-y-2">
                     <legend className="text-sm font-medium">Education</legend>
                     {d.education.map((e, i) => (
@@ -225,7 +225,7 @@ export function SettingsPanel() {
                     <Button type="button" variant="outline" size="sm"
                         onClick={() => set('education', [...d.education, { degree: "bachelor's", field: '' }])}>Add education</Button>
                     <Help>
-                        Highest degree: {degree ? DEGREE_LABELS[degree as Education['degree']] : '(none listed: degree is not screened)'}.
+                        Highest degree: {degree ? DEGREE_LABELS[degree as Education['degree']] : '(none listed: degree is not checked)'}.
                         {degree && ' Postings requiring a higher degree are discarded.'}
                     </Help>
                 </fieldset>

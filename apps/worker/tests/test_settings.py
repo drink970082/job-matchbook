@@ -166,7 +166,7 @@ def test_both_stages_on_one_provider_read_the_one_stored_key():
            "triage_backend": "openrouter-native"}
     s = _stage(row)
     secrets = {"openrouter": {"value": "sk-or", "base_url": OPENROUTER}}
-    assert settings.stage_env({}, s.requirements, secrets)["SCREEN_API_KEY"] == "sk-or"
+    assert settings.stage_env({}, s.requirements, secrets)["PROVIDER_API_KEY"] == "sk-or"
     assert settings.stage_env({}, s.triage, secrets)["OPENROUTER_API_KEY"] == "sk-or"
 
 
@@ -177,7 +177,7 @@ def test_a_stage_on_another_provider_reads_that_providers_key():
     s = _stage(row)
     secrets = {"openrouter": {"value": "sk-or", "base_url": OPENROUTER},
                "api": {"value": "sk-oa", "base_url": "https://api.openai.com/v1"}}
-    assert settings.stage_env({}, s.requirements, secrets)["SCREEN_API_KEY"] == "sk-oa"
+    assert settings.stage_env({}, s.requirements, secrets)["PROVIDER_API_KEY"] == "sk-oa"
     assert settings.stage_env({}, s.triage, secrets)["OPENROUTER_API_KEY"] == "sk-or"
 
 
@@ -186,17 +186,17 @@ def test_a_key_stored_for_another_base_url_is_not_sent():
            "provider_base_url": "https://evil.example/v1"}
     s = _resolve(row)
     secrets = {"api": {"value": "sk-oa", "base_url": "https://api.openai.com/v1"}}
-    env = {"SCREEN_API_KEY": "env-key"}
+    env = {"PROVIDER_API_KEY": "env-key"}
     out = settings.stage_env(env, s.requirements, secrets)
     # neither the stored key (another URL) nor the .env key (a DB-set URL) goes there
-    assert "SCREEN_API_KEY" not in out
-    assert out["SCREEN_API_BASE_URL"] == "https://evil.example/v1"
+    assert "PROVIDER_API_KEY" not in out
+    assert out["PROVIDER_API_BASE_URL"] == "https://evil.example/v1"
 
 
 def test_a_flag_provider_still_reads_the_env_key():
     s = _resolve(None, Flags(backend="api", model="m", api_base_url="https://x.example/v1"))
-    out = settings.stage_env({"SCREEN_API_KEY": "env-key"}, s.requirements, {})
-    assert out["SCREEN_API_KEY"] == "env-key"
+    out = settings.stage_env({"PROVIDER_API_KEY": "env-key"}, s.requirements, {})
+    assert out["PROVIDER_API_KEY"] == "env-key"
 
 
 def test_the_record_carries_no_secret_and_names_sources():

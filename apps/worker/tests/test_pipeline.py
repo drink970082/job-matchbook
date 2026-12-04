@@ -139,7 +139,7 @@ def test_run_fetch_stores_a_location_miss_as_a_requirements_discard(db_path):
     assert result["disqualified"] is True
     assert result["screen"]["location"]["pass"] is False
     assert tuple(req)[0:1] + tuple(req)[2:] == (
-        "complete", "deterministic", None, None, pipeline.SCREEN_EVALUATOR_VERSION, 3,
+        "complete", "deterministic", None, None, pipeline.REQUIREMENTS_EVALUATOR_VERSION, 3,
         NOW)
     assert _requirements(conn, "2") is None
 
@@ -160,7 +160,7 @@ def test_run_fetch_drops_stale_by_max_age(db_path):
 
 def test_run_fetch_drops_bodyless_postings(db_path, capsys):
     # A title-only row is permanent (ON CONFLICT DO NOTHING) and would reach the
-    # screen and triage with no JD. It must be dropped at the board insert path, logged, and
+    # the requirements stage and triage with no JD. It must be dropped at the board insert path, logged, and
     # recorded in feed_unresolved so the broken scraper surfaces (not just a log line).
     conn = db.connect(db_path)
 
@@ -323,7 +323,7 @@ def _statuses(conn):
 @pytest.mark.parametrize("status", [404, 410])
 def test_run_expire_closes_gone_listings_at_the_source(db_path, status):
     # Closure is source state: a 404/410 writes source_state='closed' and leaves the
-    # lifecycle (and updated_at, which orders the screen/JEV queues) alone.
+    # lifecycle (and updated_at, which orders the requirements/triage queues) alone.
     conn = db.connect(db_path)
     _seed_live(conn, ["dead"])
 
@@ -444,7 +444,7 @@ def test_run_expire_touches_live_rows_to_rotate_the_queue(db_path):
 
 
 def test_run_expire_live_check_leaves_updated_at_alone(db_path):
-    # updated_at orders the screen and JEV queues newest-first; a liveness check on a
+    # updated_at orders the requirements and triage queues newest-first; a liveness check on a
     # `new` row must not move it to the front of them.
     conn = db.connect(db_path)
     db.upsert_postings(conn, [_posting("old", source=DETAIL_SRC)], now=NOW)

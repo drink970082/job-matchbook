@@ -35,7 +35,7 @@ export async function getProviderSettings() {
         keys: keys.map(({ name, updated_at }) => ({ name, updated_at })),
         lastPass: pass && config ? {
             started_at: pass.started_at,
-            screen: config.screen ?? null, triage: config.triage ?? null,
+            requirements: config.screen ?? null, triage: config.triage ?? null,
             sources: config.sources ?? null, container: config.container === true,
         } : null,
     }

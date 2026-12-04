@@ -1,8 +1,8 @@
 # Evaluation policy
 
 Evaluation protects the capability being changed; it is not a requirement to assess the
-whole database. The model-backed stages are the requirements stage (the screen) and the
-triage stage (JEV). [STAGES](STAGES.md) holds their contracts and the measured constraints
+whole database. The model-backed stages are the requirements stage and the
+triage stage. [STAGES](STAGES.md) holds their contracts and the measured constraints
 on LLM judges. [DEVELOPMENT](DEVELOPMENT.md#5-verify-gate--evidence-not-assertion) owns
 verification for code changes.
 
@@ -12,8 +12,8 @@ verification for code changes.
 |---|---|
 | Documentation/roadmap only | Relative links, accurate current/target distinctions and privacy/diff checks; no model run |
 | Fetch/MCP/UI/write API with unchanged judgment | Applicable hermetic worker/web/integration tests and runtime behavior; no model run |
-| Requirements stage: model, effort, prompt or verdict policy | Representative screen facts, repeated draws, false-disqualification and recall report, explicit backend/model/effort/version |
-| Triage stage: question packs, the triage context rendering, model or verdict rule | Hermetic `tests/test_jev.py` plus a fresh proxy measurement on real candidates: skip rate, real applications skipped (must stay 0), required-experience agreement against a blind review, observed cost. Nothing re-queues: the change applies only to postings evaluated afterwards, and stored verdicts stay under the old rule |
+| Requirements stage: model, effort, prompt or verdict policy | Representative requirements facts, repeated draws, false-disqualification and recall report, explicit backend/model/effort/version |
+| Triage stage: question packs, the triage context rendering, model or verdict rule | Hermetic `tests/test_triage.py` plus a fresh proxy measurement on real candidates: skip rate, real applications skipped (must stay 0), required-experience agreement against a blind review, observed cost. Nothing re-queues: the change applies only to postings evaluated afterwards, and stored verdicts stay under the old rule |
 
 Unit/integration tests, parser/identity checks, isolation, privacy, circuit breaking and
 schema checks remain required where applicable. A model evaluation is not a substitute.
@@ -32,13 +32,13 @@ Ordering the kept postings is not a product goal.
 
 | Tool / target | Use | Status |
 |---|---|---|
-| `make eval-screen` / `tools/screen_eval.py` | Screen fact/verdict accuracy; zero false disqualification in any draw, recall reported | Manual, provider-using; needs the private `apps/worker/eval/` corpus and `SCREEN_BACKEND` in the environment (no default) |
+| `make eval-requirements` / `tools/requirements_eval.py` | Requirements fact/verdict accuracy; zero false disqualification in any draw, recall reported | Manual, provider-using; needs the private `apps/worker/eval/` corpus and `REQUIREMENTS_EVAL_BACKEND` in the environment (no default) |
 | `--selftest` on that tool | Gate/parser/rule checks without model calls | Does not certify model quality; reads the same private corpus |
 | `backfill_descriptions.py` | Explicit JD hydration maintenance | Data-quality tool |
 
 Tool paths are relative to `apps/worker/tools`. The eval corpora are gitignored, so a
-fresh clone can run neither `eval-screen` nor `--selftest`, and CI runs neither. The tool
-builds the screen with the production `make_screener` and `screen_posting`, but passes no
+fresh clone can run neither `eval-requirements` nor `--selftest`, and CI runs neither. The tool
+builds the requirements stage with the production `make_extractor` and `evaluate_requirements`, but passes no
 reasoning effort: a `codex` run uses the CLI's default effort, not the deployed `medium`.
 
 ## Corpus inventory and interpretation
@@ -47,7 +47,7 @@ Private corpora are gitignored and host-local. Counts describe the recorded arti
 not a freshly audited copy on every host; read and validate the actual file before
 proposing or spending on a run. Never repair ID-only labels by fuzzy title remapping.
 
-- **Screen facts:** 103 real-JD excerpts with fixed candidate facts. A K=3 comparison
+- **Requirements facts:** 103 real-JD excerpts with fixed candidate facts. A K=3 comparison
   has local qwen3.5:4b at 7 false disqualifications (recall 31/37) and Codex
   gpt-5.6-luna at 0 (recall 30/37, flip 3), effort unrecorded, so it does not certify the
   deployed **medium** effort. One passing run is insufficient; use repeated draws.

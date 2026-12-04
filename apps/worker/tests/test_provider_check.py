@@ -8,7 +8,7 @@ import time
 import pytest
 
 from ats_worker import db, provider_check, run
-from ats_worker.screening.errors import ModelResponseError
+from ats_worker.requirements.errors import ModelResponseError
 from ats_worker.settings import Flags
 from tests._helpers import bootstrap_db
 
@@ -146,7 +146,7 @@ def _tests(dbfile):
     return rows
 
 
-def test_the_api_check_goes_through_the_screen_adapter_with_the_stored_key(tmp_path):
+def test_the_api_check_goes_through_the_requirements_adapter_with_the_stored_key(tmp_path):
     dbfile = bootstrap_db(tmp_path / "a.db")
     _store(dbfile, {"provider_backend": "api", "provider_model": "m-1",
                     "provider_base_url": "https://llm.example/v1"},
@@ -292,7 +292,7 @@ def test_test_connection_on_the_command_line_prints_each_stage_and_exits(
                  "category": "provider_auth"}]
 
     monkeypatch.setattr(run, "check_providers", fake)
-    argv = ["--test-connection", "--screen-backend", "api", "--screen-model", "m",
+    argv = ["--test-connection", "--provider-backend", "api", "--provider-model", "m",
             "--db", str(tmp_path / "a.db"), "--env", str(tmp_path / "none.env")]
     with pytest.raises(SystemExit) as exc:
         run.main(argv)

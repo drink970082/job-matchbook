@@ -2,7 +2,7 @@
 
 Prints one ASCII status line per check and exits non-zero ONLY when a universal
 prerequisite is missing (worker python deps + a set-up database). Every other row
-— screen backend, settings, ollama, codex CLI, claude CLI, screen api, node, docker,
+— provider backend, settings, ollama, codex CLI, claude CLI, provider api, node, docker,
 daemon dep, worker daemon — prints ok/no but never fails the exit code:
 which provider is "right" depends on the path the user picks.
 
@@ -19,15 +19,15 @@ import sqlite3
 import sys
 from collections import namedtuple
 
-from .screen_providers import (  # stdlib-only
-    DEFAULT_API_BASE_URL, PROVIDERS, RETIRED_ENV_SETTINGS)
+from .providers import (  # stdlib-only
+    DEFAULT_API_BASE_URL, PROVIDERS, retired_env)
 
 Check = namedtuple("Check", "label ok detail core")
 
-# Imports needed to run one fetch -> screen pass; a miss means `make setup` was
+# Imports needed to run one fetch -> requirements pass; a miss means `make setup` was
 # skipped. `apscheduler` (cron daemon only) is deliberately excluded — it imports
 # lazily, so requiring it here would
-# false-fail a `--once` user on the default ollama screen.
+# false-fail a `--once` user on the default ollama provider.
 _WORKER_DEPS = ("requests", "bs4", "pycountry", "geonamescache")
 _DEFAULT_DB = "../web/prisma/applications.db"   # matches run.py --db default
 _DEFAULT_OLLAMA = "http://localhost:11434"
@@ -123,17 +123,16 @@ def _daemon_row(run_cmd) -> Check:
 
 
 def _backend_row(env) -> Check:
-    """Lists the backend registry so the operator sees every choice
-    and which one is metered, and flags a `.env` setting the worker no longer reads."""
+    """Lists the backend registry so the operator sees every choice and which one is
+    metered, and fails on a retired environment name: the worker refuses to start on one."""
     choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items())
-    stale = [k for k in RETIRED_ENV_SETTINGS if env.get(k)]
+    stale = retired_env(env, os.environ)
     if stale:
-        return Check("screen backend", False,
-                     f"{', '.join(stale)} in .env no longer apply: choose the provider in "
-                     f"the web or with --screen-backend (no default). Choices: {choices}",
-                     core=False)
-    return Check("screen backend", True,
-                 f"chosen in the web or with --screen-backend (no default; a pass with none "
+        return Check("provider backend", False,
+                     f"in .env or the environment: {'; '.join(stale)}. The worker does not start until it is "
+                     f"removed. Choices: {choices}", core=True)
+    return Check("provider backend", True,
+                 f"chosen in the web or with --provider-backend (no default; a pass with none "
                  f"fails settings_invalid). Choices: {choices}", core=False)
 
 
@@ -141,7 +140,7 @@ def _settings_row(db_path: str, connect) -> Check:
     """The providers a pass would use, by the pass's own `settings.resolve` over the
     stored row. A flag typed on the worker's command line is not seen here."""
     try:
-        from . import settings  # lazy: it imports screen_providers, which may be missing a dep
+        from . import settings  # lazy: it imports providers, which may be missing a dep
     except ImportError as exc:
         return Check("settings", False, f"cannot resolve: {exc} — run: make setup",
                      core=False)
@@ -172,10 +171,10 @@ def _settings_row(db_path: str, connect) -> Check:
 
 
 def _api_row(env) -> Check:
-    base = env.get("SCREEN_API_BASE_URL") or DEFAULT_API_BASE_URL
-    key = "key set" if env.get("SCREEN_API_KEY") else "no key"
-    return Check("screen api", True,
-                 f"{base}, {key} (.env; used only for a typed --screen-backend api)",
+    base = env.get("PROVIDER_API_BASE_URL") or DEFAULT_API_BASE_URL
+    key = "key set" if env.get("PROVIDER_API_KEY") else "no key"
+    return Check("provider api", True,
+                 f"{base}, {key} (.env; used only for a typed --provider-backend api)",
                  core=False)
 
 
@@ -194,7 +193,7 @@ def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd) ->
         _api_row(env),
         Check("openrouter api key", openrouter_ok,
               "set" if openrouter_ok
-              else "unset (needed only for the --jev keep/skip filter)", core=False),
+              else "unset (needed only for the --triage keep/skip filter)", core=False),
         _which_row("node", "node", which),
         _which_row("docker", "docker", which),
         _daemon_dep_row(find_spec),
@@ -237,7 +236,7 @@ def main(argv=None) -> int:
               f"({', '.join(c.label for c in core_fail)}). Provider rows are informational.")
         return 1
     print("core prerequisites present. Provider rows above are informational: "
-          "read them to pick your screen path.")
+          "read them to pick your requirements path.")
     return 0
 
 

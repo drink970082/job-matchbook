@@ -94,7 +94,7 @@ describe('SettingsPanel (the one candidate profile form)', () => {
     it('blank locations read as open to anywhere and the remote box is off', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue({ ...LOADED, profile: { ...PROFILE, locations: [] } } as any)
         render(<SettingsPanel />)
-        expect(await screen.findByText('Open to anywhere (no location screening).')).toBeInTheDocument()
+        expect(await screen.findByText('Open to anywhere (no location check).')).toBeInTheDocument()
         expect(screen.getByLabelText('Include remote-eligible postings')).toBeDisabled()
     })
 
@@ -102,7 +102,7 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         jest.mocked(getCandidateProfile).mockResolvedValue({ profile: null } as any)
         render(<SettingsPanel />)
         expect(await screen.findByText(/Nothing is set yet/)).toBeInTheDocument()
-        expect(screen.getByText(/degree is not screened/)).toBeInTheDocument()
+        expect(screen.getByText(/degree is not checked/)).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'Add education' }))
         fireEvent.change(screen.getByLabelText('Degree 1'), { target: { value: 'phd' } })
         fireEvent.click(screen.getByRole('button', { name: 'Add experience' }))

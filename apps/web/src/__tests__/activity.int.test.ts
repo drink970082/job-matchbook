@@ -42,14 +42,14 @@ test('same-day applications page without repeats or gaps (ids of different digit
     expect(new Set(seen).size).toBe(12)
 })
 
-test('the status strip counts postings, JEV work, failures and spend', async () => {
+test('the status strip counts postings, triage work, failures and spend', async () => {
     const now = new Date().toISOString()
     const p1 = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'a', created_at: now }) })
     const p2 = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'b', created_at: '2026-01-01T00:00:00.000Z' }) })
-    const jev = (id: number, state: string, cost: string | null) => prisma.job_jev_assessments.create({ data: {
+    const triageRow = (id: number, state: string, cost: string | null) => prisma.job_jev_assessments.create({ data: {
         job_posting_id: id, state, cost_usd: cost, last_attempted_at: now, created_at: now } })
-    await jev(p1.id, 'complete', '0.0003')
-    await jev(p2.id, 'provider_error', '0.0001')
+    await triageRow(p1.id, 'complete', '0.0003')
+    await triageRow(p2.id, 'provider_error', '0.0001')
     expect(await getActivityStatus()).toEqual({ lastPass: null, lastFailure: null, new24h: 1, new7d: 1, assessed24h: 1, failures24h: 1,
         spend7dUsd: 0.0004, agedOut7d: 0, agedOutTotal: 0, funnel: expect.objectContaining({ latest_pass: null }) })
 })
@@ -72,7 +72,7 @@ test('the status strip reads the latest pass record, not the newest posting', as
     await run('2026-11-22T00:00:00.000Z', 'failed', { error_category: 'abandoned', fetch_only: true, counts_json: 'not json' })
     expect((await getActivityStatus()).lastPass).toEqual({
         startedAt: '2026-11-22T00:00:00.000Z', finishedAt: null, status: 'failed', errorCategory: 'abandoned',
-        fetchOnly: true, jevEnabled: false, config: { schedule_hours: 6 }, counts: {} })
+        fetchOnly: true, triageEnabled: false, config: { schedule_hours: 6 }, counts: {} })
 })
 
 // start_pass marks the dead row abandoned and inserts the new running row in one

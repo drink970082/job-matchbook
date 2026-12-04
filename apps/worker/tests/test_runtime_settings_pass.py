@@ -56,13 +56,13 @@ def offline(monkeypatch):
 
 
 @pytest.fixture
-def screener(monkeypatch):
+def extractor(monkeypatch):
     built = []
 
     def make(backend, **kw):
         built.append((backend, kw))
         return None
-    monkeypatch.setattr(run, "make_screener", make)
+    monkeypatch.setattr(run, "make_extractor", make)
     return built
 
 
@@ -73,33 +73,33 @@ def _confirm_profile(dbfile):
 
 
 def test_a_stored_provider_beats_the_typed_flag_and_clearing_it_falls_back(
-        tmp_path, offline, screener, capsys):
+        tmp_path, offline, extractor, capsys):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _store(dbfile, provider_backend="codex", requirements_call_cap=3)
-    run.run_once(db_path=dbfile, env={}, screen_backend="ollama", screen_limit=40)
+    run.run_once(db_path=dbfile, env={}, provider_backend="ollama", requirements_call_cap=40)
     out = capsys.readouterr().out
     assert "[settings] provider: the stored value overrides the flag" in out
     assert "[settings] requirements_call_cap: the stored value overrides" in out
     # The same process, the row cleared between passes: no restart, the flag is back.
     _store(dbfile)
-    run.run_once(db_path=dbfile, env={}, screen_backend="ollama", screen_limit=40)
+    run.run_once(db_path=dbfile, env={}, provider_backend="ollama", requirements_call_cap=40)
     assert "[settings]" not in capsys.readouterr().out
     first, second = (json.loads(r["config_json"]) for r in _runs(dbfile))
     assert (first["screen"]["backend"], first["screen"]["limit"]) == ("codex", 3)
     assert first["sources"]["provider"] == "db"
     assert (second["screen"]["backend"], second["screen"]["limit"]) == ("ollama", 40)
     assert second["sources"]["provider"] == "flag"
-    assert [b for b, _ in screener] == ["codex", "ollama"]
+    assert [b for b, _ in extractor] == ["codex", "ollama"]
 
 
-def test_ignore_db_settings_runs_on_the_flags(tmp_path, offline, screener):
+def test_ignore_db_settings_runs_on_the_flags(tmp_path, offline, extractor):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _store(dbfile, provider_backend="codex")
-    run.run_once(db_path=dbfile, env={}, screen_backend="ollama",
+    run.run_once(db_path=dbfile, env={}, provider_backend="ollama",
                  ignore_db_settings=True)
-    assert [b for b, _ in screener] == ["ollama"]
+    assert [b for b, _ in extractor] == ["ollama"]
 
 
 def test_main_passes_ignore_db_settings_through(tmp_path, monkeypatch):
@@ -107,7 +107,7 @@ def test_main_passes_ignore_db_settings_through(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "run_once", lambda **kw: seen.update(kw))
     env_file = tmp_path / ".env"
     env_file.write_text("")
-    run.main(["--once", "--ignore-db-settings", "--screen-backend", "ollama",
+    run.main(["--once", "--ignore-db-settings", "--provider-backend", "ollama",
               "--env", str(env_file), "--db", str(tmp_path / "d.db")])
     assert seen["ignore_db_settings"] is True
 
@@ -115,7 +115,7 @@ def test_main_passes_ignore_db_settings_through(tmp_path, monkeypatch):
 @pytest.mark.parametrize("stored", [{}, {"provider_backend": "api"},
                                     {"provider_backend": "codex", "requirements_call_cap": 0}])
 def test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call(
-        tmp_path, offline, screener, stored):
+        tmp_path, offline, extractor, stored):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _store(dbfile, **stored)
@@ -123,12 +123,11 @@ def test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call(
         run.run_once(db_path=dbfile, env={})
     [row] = _runs(dbfile)
     assert (row["status"], row["error_category"]) == ("failed", "settings_invalid")
-    assert offline == [] and screener == []
+    assert offline == [] and extractor == []
 
 
 def test_a_hand_run_without_a_provider_exits_naming_the_setting(tmp_path, monkeypatch, offline):
     dbfile = _boot(tmp_path / "a.db")
-    monkeypatch.delenv("SCREEN_BACKEND", raising=False)
     env_file = tmp_path / ".env"
     env_file.write_text("")
     with pytest.raises(SystemExit, match="provider: no default provider"):
@@ -138,7 +137,6 @@ def test_a_hand_run_without_a_provider_exits_naming_the_setting(tmp_path, monkey
 
 def test_a_daemon_slot_without_a_provider_logs_and_carries_on(tmp_path, monkeypatch, capsys):
     dbfile = _boot(tmp_path / "a.db")
-    monkeypatch.delenv("SCREEN_BACKEND", raising=False)
     monkeypatch.setattr(run, "run_once", lambda *_a, **_k: (_ for _ in ()).throw(
         settings.SettingsInvalid("provider", "no default provider is set")))
     slots = []
@@ -168,13 +166,13 @@ def test_a_fetch_only_pass_needs_no_provider(tmp_path, offline):
     assert _runs(dbfile)[0]["status"] == "ok" and offline == ["a"]
 
 
-def test_a_database_without_the_tables_runs_on_the_flags(tmp_path, offline, screener):
+def test_a_database_without_the_tables_runs_on_the_flags(tmp_path, offline, extractor):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _exec(dbfile, "DROP TABLE runtime_settings")
     _exec(dbfile, "DROP TABLE runtime_secrets")
-    run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
-    assert [b for b, _ in screener] == ["ollama"]
+    run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
+    assert [b for b, _ in extractor] == ["ollama"]
 
 
 # --- keys --------------------------------------------------------------------
@@ -194,14 +192,14 @@ def test_both_stages_on_one_provider_read_the_one_stored_key_and_never_os_enviro
     seen = {}
 
     def make(backend, *, env, **_kw):
-        seen["screen_key"] = env.get("SCREEN_API_KEY")
+        seen["requirements_key"] = env.get("PROVIDER_API_KEY")
         seen["in_os_environ"] = any(SENTINEL in v for v in os.environ.values())
         return None
-    monkeypatch.setattr(run, "make_screener", make)
-    monkeypatch.setattr(run, "_run_jev", lambda conn, prof, *, key, **_k: (
+    monkeypatch.setattr(run, "make_extractor", make)
+    monkeypatch.setattr(run, "_run_triage", lambda conn, prof, *, key, **_k: (
         seen.update(triage_key=key) or {"skipped": "no_api_key"}))
-    run.run_once(db_path=dbfile, env={}, jev_enabled=True)
-    assert seen == {"screen_key": SENTINEL, "in_os_environ": False, "triage_key": SENTINEL}
+    run.run_once(db_path=dbfile, env={}, triage_enabled=True)
+    assert seen == {"requirements_key": SENTINEL, "in_os_environ": False, "triage_key": SENTINEL}
     assert SENTINEL not in json.dumps(_runs(dbfile))
 
 
@@ -213,26 +211,26 @@ def test_a_stage_on_another_provider_reads_that_providers_key(tmp_path, offline,
     _store_key(dbfile, "api", "sk-openai", "https://api.openai.com/v1")
     _store_key(dbfile, "openrouter", "sk-or", settings.OPENROUTER_BASE_URL)
     seen = {}
-    monkeypatch.setattr(run, "make_screener", lambda backend, *, env, **_k: seen.update(
-        screen_key=env.get("SCREEN_API_KEY")))
-    monkeypatch.setattr(run, "_run_jev", lambda conn, prof, *, key, **_k: (
+    monkeypatch.setattr(run, "make_extractor", lambda backend, *, env, **_k: seen.update(
+        requirements_key=env.get("PROVIDER_API_KEY")))
+    monkeypatch.setattr(run, "_run_triage", lambda conn, prof, *, key, **_k: (
         seen.update(triage_key=key) or {"skipped": "no_api_key"}))
-    run.run_once(db_path=dbfile, env={}, jev_enabled=True)
-    assert seen == {"screen_key": "sk-openai", "triage_key": "sk-or"}
+    run.run_once(db_path=dbfile, env={}, triage_enabled=True)
+    assert seen == {"requirements_key": "sk-openai", "triage_key": "sk-or"}
 
 
-def test_a_triage_provider_of_its_own_gets_its_own_screener(tmp_path, offline, screener):
+def test_a_triage_provider_of_its_own_gets_its_own_extractor(tmp_path, offline, extractor):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _store(dbfile, provider_backend="ollama", triage_backend="codex")
-    run.run_once(db_path=dbfile, env={}, jev_enabled=True)
-    assert [b for b, _ in screener] == ["ollama", "codex"]
+    run.run_once(db_path=dbfile, env={}, triage_enabled=True)
+    assert [b for b, _ in extractor] == ["ollama", "codex"]
 
 
 # --- a secret appears in no read path ------------------------------------------
 
 def test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded(
-        tmp_path, offline, screener, capsys):
+        tmp_path, offline, extractor, capsys):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _store(dbfile, provider_backend="api", provider_model="m")
@@ -256,7 +254,7 @@ def test_a_stored_key_appears_in_no_pass_or_audit_row(
            provider_base_url=settings.OPENROUTER_BASE_URL)
     _store_key(dbfile, "openrouter", SENTINEL, settings.OPENROUTER_BASE_URL)
     _exec(dbfile, "INSERT INTO app_settings (key, value) VALUES ('categories', '[\"x\"]')")
-    monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: None)
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: None)
     run.run_once(db_path=dbfile, env={})
     out = capsys.readouterr()
     assert SENTINEL not in out.out + out.err

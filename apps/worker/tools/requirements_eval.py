@@ -1,12 +1,12 @@
 #!/usr/bin/env python
-"""Hard-requirement accuracy eval for the SCREEN prompt — READ-ONLY, never writes the DB.
+"""Hard-requirement accuracy eval for the requirements prompt — READ-ONLY, never writes the DB.
 
-The gate `screen.txt` needs. Screen clauses shipped on inspection alone once, and on
+The gate `requirements_stage.txt` needs. Requirements clauses shipped on inspection alone once, and on
 2026-07-27 that cost four days of a clearance check running 83% wrong with nothing to
 surface it (no row is marked `failed`, and no eval existed).
 
-Reuses the production wiring (`run.make_screener` -> `screening.engine.screen_posting` ->
-`_screen_verdict`), draws each golden row K=3x, and judges the MAJORITY verdict for the
+Reuses the production wiring (`run.make_extractor` -> `requirements.engine.evaluate_requirements` ->
+`_requirements_verdict`), draws each golden row K=3x, and judges the MAJORITY verdict for the
 requirement that row was drawn for against a hand-labeled JD FACT.
 
 WHAT IT GATES, and only this: **zero false disqualification.** A row whose golden fact
@@ -20,15 +20,16 @@ is genuinely ambiguous (see the corpus `_readme`), and a gate is worthless if it
 argued with.
 
 The gate is meaningful only when eval-model == production-model, so the backend is
-`SCREEN_BACKEND` (and `SCREEN_MODEL` / `OLLAMA_MODEL`), set to what production runs. There
-is no default backend (#252): unset, the tool exits 2. `SCREEN_BACKEND=ollama` is free.
+`REQUIREMENTS_EVAL_BACKEND` (and `REQUIREMENTS_EVAL_MODEL` /
+`REQUIREMENTS_EVAL_OLLAMA_MODEL`), set to what production runs. There is no default
+backend (#252): unset, the tool exits 2. `REQUIREMENTS_EVAL_BACKEND=ollama` is free.
 
 Corpus: apps/worker/eval/screen_golden.jsonl — real postings, EXCERPTS only (the repo is
 public). Its `_readme` carries the rebuild query and the labeling rules.
 
-Run:  SCREEN_BACKEND=ollama PYTHONPATH=. python3 tools/screen_eval.py  # LIVE (free: local Ollama)
-      PYTHONPATH=. python3 tools/screen_eval.py --selftest # free, hermetic gate-logic check
-      make eval-screen
+Run:  REQUIREMENTS_EVAL_BACKEND=ollama PYTHONPATH=. python3 tools/requirements_eval.py  # LIVE (free: local Ollama)
+      PYTHONPATH=. python3 tools/requirements_eval.py --selftest # free, hermetic gate-logic check
+      make eval-requirements
 """
 from __future__ import annotations
 
@@ -43,7 +44,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "apps" / "worker"))
 from ats_worker import run  # noqa: E402
-from ats_worker.screening import engine as screen_engine  # noqa: E402  (needs apps/worker on the path)
+from ats_worker.requirements import engine as requirements_engine  # noqa: E402  (needs apps/worker on the path)
 
 K = 3
 GOLDEN = ROOT / "apps/worker/eval/screen_golden.jsonl"
@@ -51,7 +52,7 @@ GOLDEN = ROOT / "apps/worker/eval/screen_golden.jsonl"
 # on 2026-07-31 two runs of this tool overwrote each other's report, and a third process
 # read the survivor as its own result. A backend comparison is the normal use of this
 # tool, so the shared default path is a footgun rather than a convenience.
-OUT = Path(os.environ.get("SCREEN_EVAL_OUT") or ROOT / "apps/worker/eval/last_screen_run.md")
+OUT = Path(os.environ.get("REQUIREMENTS_EVAL_OUT") or ROOT / "apps/worker/eval/last_screen_run.md")
 
 # The eval candidate. FIXED here rather than read from the stored profile: the golden labels are
 # JD facts, and turning a fact into a verdict needs a stable constraint to compare against
@@ -79,7 +80,7 @@ def fact_is_a_bar(drawn_for: str, facts: dict) -> bool | None:
         required = facts.get("required_degree")
         if required in (None, "unclear"):
             return None
-        return screen_engine._degree_rank(required) > screen_engine._degree_rank(
+        return requirements_engine._degree_rank(required) > requirements_engine._degree_rank(
             CANDIDATE["highest_degree"])
     if drawn_for == "sponsorship":
         label = facts.get("sponsorship")
@@ -89,7 +90,7 @@ def fact_is_a_bar(drawn_for: str, facts: dict) -> bool | None:
     return None
 
 
-# The screen verdict key each requirement lands under in `out["screen"]`.
+# The requirements verdict key each requirement lands under in `out["screen"]`.
 VERDICT_KEY = {"clearance": "clearance", "degree": "degree",
                "sponsorship": "authorization"}
 
@@ -103,13 +104,13 @@ VERDICT_KEY = {"clearance": "clearance", "degree": "degree",
 # Only the BAR direction is asserted. A `no bar` row legitimately contains nothing: for
 # clearance and sponsorship, absence of the vocabulary IS the evidence of no bar.
 #
-# `clearance` reuses the production floor's own tokens (`screen.CLEARANCE_TOKENS`) because
+# `clearance` reuses the production floor's own tokens (`requirements.CLEARANCE_TOKENS`) because
 # that regex is what decides whether the check may fire at all. The other two are stated
 # here rather than borrowed: the sponsorship set is deliberately WIDER than the production
 # retrieval vocabulary (`sponsor` alone), since a bar phrased without that word is a
 # pinned, accepted recall loss — a corpus premise the eval measures, not a corpus defect.
 BAR_VOCAB = {
-    "clearance": screen_engine.CLEARANCE_TOKENS,
+    "clearance": requirements_engine.CLEARANCE_TOKENS,
     "sponsorship": re.compile(
         r"sponsor|visa|citizen|authoriz|right to work|immigration|work permit|"
         r"green card|permanent resident|\bh-?1b\b|\bead\b|opt\b", re.IGNORECASE),
@@ -135,7 +136,7 @@ def unsupportable_bars(rows: list[dict]) -> list[tuple]:
 
 
 def measured_bar(out: dict, drawn_for: str) -> bool:
-    """Did the screen disqualify on THIS requirement? A requirement that recorded no
+    """Did the requirements stage disqualify on THIS requirement? A requirement that recorded no
     verdict at all (a blind extraction) is not a disqualification — it is a miss."""
     entry = (out.get("screen") or {}).get(VERDICT_KEY[drawn_for])
     if not isinstance(entry, dict) or "pass" not in entry:
@@ -189,7 +190,7 @@ def render(results: list[dict], summary: dict, meta: dict) -> str:
               f"({100 * summary['recall_n'] / summary['recall_d']:.0f}%)"
               if summary["recall_d"] else "n/a")
     lines = [
-        f"# screen eval — {verdict}",
+        f"# requirements eval — {verdict}",
         "",
         f"- backend `{meta['backend']}` model `{meta['model']}`, K={K}",
         f"- {summary['rows']} corpus rows, {summary['gated']} gate-eligible",
@@ -242,32 +243,32 @@ def load_golden() -> list[dict]:
 
 
 def run_live() -> int:
-    backend = os.environ.get("SCREEN_BACKEND")
+    backend = os.environ.get("REQUIREMENTS_EVAL_BACKEND")
     if not backend:
-        print("set SCREEN_BACKEND to the backend production runs (there is no default; "
-              "SCREEN_BACKEND=ollama is free and local).", file=sys.stderr)
+        print("set REQUIREMENTS_EVAL_BACKEND to the backend production runs (there is no default; "
+              "REQUIREMENTS_EVAL_BACKEND=ollama is free and local).", file=sys.stderr)
         return 2
     if backend == "none":
-        print("SCREEN_BACKEND=none makes no LLM call — there is nothing to gate.",
+        print("REQUIREMENTS_EVAL_BACKEND=none makes no LLM call — there is nothing to gate.",
               file=sys.stderr)
         return 2
     import requests
-    # Mirror run.main's model resolution EXACTLY (run.screen_model_for): `make_screener`
+    # Mirror run.main's model resolution EXACTLY (run.provider_model_for): `make_extractor`
     # takes the model as a KEYWORD, never from `env`. Passing neither ran every eval on
     # the built-in defaults while the report header printed whatever the env said —
     # which silently voids this tool's one premise, that eval-model == production-model.
-    ollama_model = os.environ.get("OLLAMA_MODEL") or run.DEFAULT_OLLAMA_MODEL
-    screen_model = os.environ.get("SCREEN_MODEL") or None
-    # Same reason, same premise: run.main threads OLLAMA_NUM_CTX into BOTH the screener
-    # and screen_posting (the JD truncation cap is num_ctx*2), so an eval that ignored it
+    ollama_model = os.environ.get("REQUIREMENTS_EVAL_OLLAMA_MODEL") or run.DEFAULT_OLLAMA_MODEL
+    provider_model = os.environ.get("REQUIREMENTS_EVAL_MODEL") or None
+    # Same reason, same premise: run.main threads OLLAMA_NUM_CTX into BOTH the extractor
+    # and evaluate_requirements (the JD truncation cap is num_ctx*2), so an eval that ignored it
     # would run a different context window than production wherever it is set.
     num_ctx = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
-    extract = run.make_screener(backend, env=dict(os.environ), http=requests,
-                                model=ollama_model, screen_model=screen_model,
+    extract = run.make_extractor(backend, env=dict(os.environ), http=requests,
+                                model=ollama_model, provider_model=provider_model,
                                 num_ctx=num_ctx)
     # Name the model the run will ACTUALLY use. "{backend} default" is what a reader
     # diffs across A/B runs, and it names nothing.
-    model = run.screen_model_for(backend, screen_model=screen_model,
+    model = run.provider_model_for(backend, provider_model=provider_model,
                                  ollama_model=ollama_model) or f"{backend} default"
 
     rows = load_golden()
@@ -276,7 +277,7 @@ def run_live() -> int:
         posting = posting_of(row)
         draws = []
         for _ in range(K):
-            out = screen_engine.screen_posting(posting, extract=extract, candidate=CANDIDATE,
+            out = requirements_engine.evaluate_requirements(posting, extract=extract, candidate=CANDIDATE,
                                        num_ctx=num_ctx)
             if out.get("provider_error"):
                 print(f"\nprovider error on row {row['id']} — the backend is down; "
@@ -382,7 +383,7 @@ def selftest() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Hard-requirement accuracy eval for the SCREEN prompt.")
+        description="Hard-requirement accuracy eval for the requirements prompt.")
     ap.add_argument("--selftest", action="store_true",
                     help="free, hermetic gate-logic check — no Ollama, no network")
     args = ap.parse_args()
