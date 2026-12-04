@@ -60,7 +60,7 @@ test("the funnel matches the shared case and every stage takes the previous stag
     expectReconciled(funnel.last_7_days)
 })
 
-test("the funnel's open is the remaining set, and its cuts are counted by the reason MCP gives", async () => {
+test("the funnel's open is the kept postings its passes stored, and its cuts are counted by the reason MCP gives", async () => {
     process.env.ATS_API_KEY_READ = READ
     process.env.ATS_API_KEY_READ_WRITE = RW
     const started = new Date(Date.now() - 3_600_000).toISOString()
@@ -88,13 +88,17 @@ test("the funnel's open is the remaining set, and its cuts are counted by the re
     await add('applied', 'kept', { applied: true })
     await add('closed', 'kept', { closed: true })
     await add('in-progress', 'in_progress')
+    // Kept, but stored by an earlier pass: in the remaining set, not in this pass's funnel.
+    await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'earlier', job_url: 'https://x/earlier',
+        created_at: new Date(Date.now() - 7_200_000).toISOString(), verdict: 'kept' }) })
 
     const { funnel } = await getActivityStatus()
     const { total } = await getJobPostings({ state: 'kept' })
     const overview = await call('get_ats_overview')
     const listed = await call('list_jobs', {})
-    expect([funnel.latest_pass!.open, overview.data.intake_funnel.latest_pass.open, listed.data.total]).toEqual([2, 2, 2])
-    expect(total).toBe(2)
+    expect([funnel.latest_pass!.open, funnel.last_7_days.open, overview.data.intake_funnel.latest_pass.open]).toEqual([2, 2, 2])
+    // The remaining set holds those two and the earlier pass's one.
+    expect([listed.data.total, total]).toEqual([3, 3])
     const cuts = (await call('list_jobs', { state: 'cut' })).data.items as { reason: { by: string } }[]
     const byReason = { requirements: 0, triage: 0, human: 0 } as Record<string, number>
     for (const c of cuts) byReason[c.reason.by] += 1

@@ -94,7 +94,8 @@ function summary({ rows, changes }) {
     const keys = {}
     for (const c of changes) {
         for (const k of c.renamed) {
-            const key = k.replace(/^run \d+ /, '').replace(/^feed\.[^.]+/, 'feed.*')
+            // A feed's name may hold a dot: the renamed key is the last segment.
+            const key = k.replace(/^run \d+ /, '').replace(/^feed\..*\.(\w+)$/, 'feed.*.$1')
             keys[key] = (keys[key] ?? 0) + 1
         }
     }

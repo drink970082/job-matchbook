@@ -77,8 +77,9 @@ node:24 node apps/web/prisma/migrate-one-state-318.mjs /repo/db/applications.db`
    `get_ats_overview` returns `state_counts` in place of `stage_counts`.
 
 **Upgrading past the intake funnel's words (#320, A19)**: the pass record's tally keys
-are renamed once in the stored rows; no reader knows the old ones, so an old pass shows
-no gate cuts and no triage split until this runs. No schema change, no `make db-push`.
+are renamed once in the stored rows; no reader knows the old ones. Until this runs, the
+one visible effect is an old pass's triage line on the Activity page reading "0 kept, 0
+cut". No schema change, no `make db-push`.
 With Node 24, from a checkout of this release:
 
 1. Deploy the web and the worker of this release first, so every new pass writes the new

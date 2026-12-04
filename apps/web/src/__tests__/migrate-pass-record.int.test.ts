@@ -23,13 +23,13 @@ function migrate(path: string, apply = false) {
 
 const OLD = {
     fetch: { listed: 4, discarded: 1, discarded_by_reason: { location: 1 }, inserted: 2 },
-    feed: { simplify: { listings: 3, discarded: 0, inserted: 1 }, other: { download_failed: 'timeout' } },
+    feed: { simplify: { listings: 3, discarded: 0, inserted: 1 }, 'jobs.example': { discarded: 1 }, other: { download_failed: 'timeout' } },
     screen: { attempted: 2, would_discard: 0 },
     triage: { attempted: 3, keep: 2, skip: 1, spent_usd: '0.01' },
 }
 const NEW = {
     fetch: { listed: 4, cut: 1, cut_by_reason: { location: 1 }, inserted: 2 },
-    feed: { simplify: { listings: 3, cut: 0, inserted: 1 }, other: { download_failed: 'timeout' } },
+    feed: { simplify: { listings: 3, cut: 0, inserted: 1 }, 'jobs.example': { cut: 1 }, other: { download_failed: 'timeout' } },
     screen: { attempted: 2, would_discard: 0 },
     triage: { attempted: 3, kept: 2, cut: 1, spent_usd: '0.01' },
 }
@@ -63,7 +63,7 @@ test('a dry run writes nothing; --apply renames every old key once; a second run
     const before = stored(path)
     const dry = migrate(path)
     expect(dry.result).toEqual({ status: 'dry_run', rows: 5, rewritten: 2, running: [],
-        keys: { 'fetch.discarded': 2, 'fetch.discarded_by_reason': 2, 'feed.*.discarded': 1, 'triage.keep': 1, 'triage.skip': 1 } })
+        keys: { 'fetch.discarded': 2, 'fetch.discarded_by_reason': 2, 'feed.*.discarded': 2, 'triage.keep': 1, 'triage.skip': 1 } })
     expect(stored(path)).toEqual(before)
 
     expect(migrate(path, true).result).toMatchObject({ status: 'migrated', rewritten: 2 })
