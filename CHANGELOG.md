@@ -32,6 +32,22 @@ below (this release deletes them).
 Only then check out this release. Every schema-push step below assumes that is done:
 this release's push drops `score_detail`, which step 4 reads.
 
+**Upgrading a running worker past the removal of config.yaml (#314, #254)**, after the
+#252 note below. The worker no longer reads `config.yaml` at all: it no longer seeds an
+empty watchlist or a missing candidate profile from it, and `--config` and
+`--import-companies` are gone.
+
+1. Check that the worker's command line (the systemd unit and any drop-in) passes neither
+   `--config` nor `--import-companies`; a unit that still does fails to start.
+2. Check that the web shows your watchlist (Sources page), your candidate profile and your
+   source settings (Settings, Sources: the Simplify feed, browser sources, the pass
+   interval). A database that has run a pass already holds the first two (the removed
+   seed wrote them then); set the third in the form if it is empty. A `config.yaml` left
+   on disk is ignored.
+3. Restart the daemon. It now ticks every hour and re-reads the pass interval at each
+   tick, so a later change to the interval needs no restart. No `make db-push`: the schema
+   is unchanged.
+
 **Upgrading a running worker past the runtime settings store (#252)**, with the worker
 stopped. Runtime settings now come from the web (the `runtime_settings` row), else a flag
 typed on the command line, else the default. Nothing else is a flag: `.env` and
@@ -55,14 +71,8 @@ config.yaml no longer set any runtime setting.
 4. config.yaml's `feeds`, `enable_browser_sources` and `schedule_hours` stop applying; a
    pass names any still set as ignored. Unset, an install loses the Simplify feed (no
    feed is pulled), browser-source rows (not fetched, recorded `disabled`) and its pass
-   interval (the daemon runs every 24 hours). Until the web form (#254) ships they can be
-   set only in the `runtime_settings` row (step 3 creates it). The host needs no sqlite3
-   CLI; from the repo root, with the database path your deployment uses and the values
-   copied from config.yaml:
-
-   ```bash
-   python3 -c "import sqlite3; c=sqlite3.connect('db/applications.db'); c.execute(\"INSERT INTO runtime_settings (id, feeds_enabled, feed_categories, browser_sources, pass_interval_hours) VALUES (1, 1, '[\\\"Software\\\"]', 0, 24) ON CONFLICT(id) DO UPDATE SET feeds_enabled=excluded.feeds_enabled, feed_categories=excluded.feed_categories, browser_sources=excluded.browser_sources, pass_interval_hours=excluded.pass_interval_hours\"); c.commit()"
-   ```
+   interval (the daemon runs every 24 hours). Set them in the web under Settings, Sources
+   (#254).
 5. **If you relied on a default cap, add it now, before upgrading.** The defaults are gone
    and an unset cap is no cap: `--jev` on `openrouter-native` without `--jev-limit` /
    `--jev-max-usd` (what onboard-me set up) was 300 postings and $0.10 per pass and now
@@ -130,6 +140,13 @@ config.yaml no longer set any runtime setting.
 
 ### Added
 
+- **Source settings in the web (#254)**: Settings, Sources turns the Simplify feed on or
+  off and edits its category keep-list, turns browser sources on or off (with the
+  Playwright install line) and sets the pass interval (1, 2, 3, 4, 6, 8, 12 or 24 hours).
+  A save is audited and applies from the next pass. The daemon now ticks every hour and
+  re-reads the interval at each tick, so a change needs no restart. The pass record
+  carries `playwright` while browser sources are on, and the form warns when the last
+  pass ran them without Playwright installed.
 - **AI provider settings in the web (#253)**: Settings, AI provider sets the default
   provider (both stages), a stage's own provider, the caps (a new install's form starts
   at 40 calls, 300 postings and $0.10; empty is no cap) and one key per provider. Keys
@@ -299,6 +316,12 @@ config.yaml no longer set any runtime setting.
 
 ### Removed
 
+- **`config.yaml` (#314)**: the worker reads no config file. The watchlist and the
+  candidate profile are written only by the web and MCP; an empty watchlist stays empty
+  and a missing profile stops the pass at the confirmation gate. `--config`,
+  `--import-companies`, `config.yaml.example`, the profile seed (`profile.seed_values`)
+  and the worker's PyYAML dependency are gone; `make setup` copies only `.env`. See the
+  upgrade note at the top of [Unreleased].
 - **`--screen-unlimited` and every built-in default cap and backend (#252)**: an unset
   cap is no cap (the screen's 40 calls, triage's 300 postings and $0.10 are gone), and
   there is no default `ollama` backend. See the upgrade note at the top of [Unreleased].

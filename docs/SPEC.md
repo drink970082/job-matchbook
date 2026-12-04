@@ -414,12 +414,21 @@ the MCP server's entry point (`mcp/server.py`).
 
 - **`run.py` — entry point and wiring.** Runs one pass (`--once`) or the daemon, and is
   the one module that binds the real network callables, the screen backend and the clock.
-  The pass is the sequence in `run_once`. Inputs: `config.yaml`, `.env`, and the database
-  (the candidate profile, the watchlist). Outputs: stored postings, stage results,
+  The pass is the sequence in `run_once`. Inputs: the typed flags, `.env` (`DB_PATH`, and
+  keys and base URLs for a typed provider), and the database (the runtime settings, the
+  candidate profile, the watchlist). There is no config file. Outputs: stored postings, stage results,
   verdicts, and the pass record (§9 "Pass record"). Rules:
-  - The daemon fires on wall-clock slots every pass interval (stored, else 24; 00:00,
-    then every N hours) and runs no pass at launch (`--run-now` asks for one), so a restart cannot
-    re-phase the day.
+  - The daemon's trigger fires every hour on the hour; the tick re-reads the stored pass
+    interval (else 24) and runs a pass only when `hour % interval == 0` (`slot_due`), so
+    passes land on wall-clock slots (00:00, then every N hours), a changed interval
+    applies from the next hour with no restart, and a skipped hour writes no pass record.
+    A tick that starts more than 30 minutes late is dropped (`MISFIRE_GRACE_S`). The
+    daemon runs no pass at launch (`--run-now` asks for one), so a restart cannot re-phase
+    the day.
+  - The worker reads the candidate profile and the watchlist and never writes either:
+    the web and MCP do. With no profile row a pass fetches unfiltered and stops at the
+    confirmation gate below (`[gate] no candidate profile is stored`); an empty watchlist
+    fetches no board.
   - One pass at a time per database: `pass_lock`, an `flock` on `<resolved db>.pass.lock`
     taken per pass (§9 "Failure handling and recovery limits").
   - Until the candidate profile is confirmed (`confirmed_at`), a pass stops after fetch,
@@ -435,11 +444,10 @@ the MCP server's entry point (`mcp/server.py`).
     `run_once` reads the `runtime_settings` row (§8) and `settings.resolve` merges it with
     the flag layer, which is the typed command line only: a stored value beats a flag, a
     flag beats the default, and the pass prints one `[settings]` line per flag a stored
-    value overrides. No runtime setting is read from `.env` (only `DB_PATH` is) or
-    config.yaml: the feeds, browser sources and pass interval have no flag, so they are
-    stored or default (no feed, off, 24h), and a config.yaml still setting
-    `feeds`/`enable_browser_sources`/`schedule_hours`, or a `.env` still setting one of
-    `settings.RETIRED_ENV_SETTINGS`, is named as ignored every pass. `--ignore-db-settings` runs on the flags alone. A
+    value overrides. No runtime setting is read from `.env` (only `DB_PATH` is): the
+    feeds, browser sources and pass interval have no flag, so they are stored (Settings,
+    Sources) or default (no feed, off, 24h), and a `.env` still setting one of
+    `settings.RETIRED_ENV_SETTINGS` is named as ignored every pass. `--ignore-db-settings` runs on the flags alone. A
     provider slot (the default provider, which serves both stages, or a stage's own)
     resolves as one unit: a stored backend brings its stored model, effort and base URL,
     never a flag's. There is no default provider and no default cap: with no provider
@@ -448,8 +456,7 @@ the MCP server's entry point (`mcp/server.py`).
     `none`, an interval that does not divide 24), the pass fails `settings_invalid` naming
     the setting; a hand `--once` exits non-zero, the daemon logs it and waits for the
     next slot. A `--fetch-only` pass needs no provider. The triage stage without a
-    provider of its own uses the default provider (`extract`). The daemon reads the pass
-    interval once, at start. A stage on a metered provider (`api`, `openrouter-native`)
+    provider of its own uses the default provider (`extract`). A stage on a metered provider (`api`, `openrouter-native`)
     with its cap unset prints `[settings] WARNING <cap> is unset` every pass.
   - **Provider keys.** `runtime_secrets` holds one key per provider; a provider is its
     key row (`settings.secret_name`: `openrouter-native` and an `api` provider at
@@ -475,20 +482,16 @@ the MCP server's entry point (`mcp/server.py`).
     `settings.resolve` and names the providers, or the invalid setting.
   - The effective config is recorded in `worker_runs.config_json` from an allowlist, so no
     env value, key or base URL is recorded; `sources` names where each setting came from
-    (`db`, `flag`, `default`), `uncapped` the caps a metered stage ran without, and
-    `container` whether the worker runs in a container (`/.dockerenv`).
-- **`config.py` — `config.yaml`.** Loads and validates the file; a bad value fails startup
-  with a `ConfigError` naming it. It owns `companies` (imported into `watched_companies` by
-  any pass that finds that table empty, and by `--import-companies`). It still parses
-  `feeds`, `schedule_hours` and `enable_browser_sources`, but only so a pass can name them
-  as ignored: those are runtime settings (`runtime_settings`). The pass interval must
-  divide 24: a non-divisor would run tighter than configured across midnight, and a value
-  over 24 would collapse to one daily slot. `title_filter`, `title_exclude`, `max_age_days`,
-  `candidate` and `jev_dir` are seed-only: they fill the `candidate_profile` row when none
-  exists; after that a key that differs is logged each pass and ignored. A slug must match
-  the web's rule (`[A-Za-z0-9._/-]`, no `..`, no leading, trailing or doubled `/`), since
-  the worker interpolates it into a fetch URL; a `custom` or `browser` row must carry a
-  recipe that passes the recipe schema.
+    (`db`, `flag`, `default`), `uncapped` the caps a metered stage ran without,
+    `container` whether the worker runs in a container (`/.dockerenv`), and `playwright`
+    whether the Playwright extra is installed (checked only while browser sources are on,
+    else null). Browser sources on without Playwright print a `[browser]` line; each
+    browser-source board then fails with the install hint.
+- **`config.py` — fixed vocabularies.** The watchlist sources (`VALID_SOURCES`,
+  `RECIPE_SOURCES`), the default pass interval and feed categories, the work-authorization
+  vocabulary, and the `Candidate` and `Feed` value types. No file is read. The pass
+  interval must divide 24 (`settings.resolve`): a non-divisor would run tighter than
+  configured across midnight, and a value over 24 would collapse to one daily slot.
 - **`fetch/` — board adapters.** One module per platform, registered in `fetch.ADAPTERS`.
   Each returns posting dicts with the keys of `util.POSTING_FIELDS` (`source`,
   `external_id`, `company_name`, `job_title`, `location`, `job_url`, `description`,
@@ -535,7 +538,7 @@ the MCP server's entry point (`mcp/server.py`).
     a board a recipe cannot express is a `browser` recipe, never a new adapter.
     [`apps/web/src/lib/recipe.schema.json`](../apps/web/src/lib/recipe.schema.json) is the
     recipe documentation and the one definition of both grammars; it is checked at the
-    web add path, the `config.yaml` seed and `fetch_company`, so an invalid stored recipe
+    web add path and in `fetch_company`, so an invalid stored recipe
     fails only its own board, and `worker/tests/fixtures/recipe-cases.json` runs through
     both validators. An optional `detail` block hydrates a board whose list carries only a
     teaser, through the shared detail stage (`fetch/_detail.py`). Its circuit breaker is
@@ -616,14 +619,11 @@ the MCP server's entry point (`mcp/server.py`).
   `master's`, `phd`) is the screen's own `DEGREE_RANK`; the web derives both fields with
   the same rule, and both sides run `tests/fixtures/candidate-profile-cases.json`. A
   malformed or off-vocabulary stored row raises (`profile.ProfileError`) and fails the
-  pass. **Seeding:** `profile.seed_values` builds the one-time row from config.yaml and
-  the `jev_dir` files (`actor` `config`). The configured degree becomes one education row
-  at the same `_degree_rank` (none when it was blank); the triage context is rendered
-  from the fields only when that reproduces the `jev_dir` bytes, else carried verbatim;
-  packs equal to the defaults are dropped, others carried.
+  pass. The worker never writes the row: the web (Settings, onboarding) and MCP
+  `set_candidate_profile` do.
   `work_authorization` is a **closed vocabulary** (`citizen` | `permanent resident` |
   `authorized-no-sponsorship` | `needs visa sponsorship`, case-insensitive; blank = do
-  not screen on it), validated at config load, by the web API on
+  not screen on it), validated by the web API on
   `set_candidate_profile` and by the worker when it reads the stored row. It is closed
   because the requirements stage reads it by substring: an off-vocabulary `F-1 OPT`
   would read as "needs no sponsorship" and switch the sponsorship check off.
@@ -820,7 +820,8 @@ through Prisma and writes only through Server Actions.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and one
     timeline of applications, status changes and audited writes.
-  - **Settings**: the AI provider (`ProviderSettings`, below), the one candidate profile
+  - **Settings**: the AI provider (`ProviderSettings`, below), the sources
+    (`SourceSettings`, below), the one candidate profile
     form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
     re-evaluates nothing.
   - **AI provider** (`ProviderSettings`, `lib/provider-actions.ts`, the rules in
@@ -842,6 +843,16 @@ through Prisma and writes only through Server Actions.
     when the last pass recorded `container`. "Test connection" inserts a
     `connection_tests` row and polls it for two minutes; the worker answers it (§7.1
     `run.py`), so the web never holds a key.
+  - **Sources** (`SourceSettings`, `lib/source-settings-actions.ts`, the rules in
+    `lib/source-settings.ts`): the web is the only writer of `runtime_settings`' source
+    columns: the Simplify feed on or off with its category keep-list (a JSON array; the
+    feed on with none is refused), browser sources on or off (with the Playwright install
+    line), and the pass interval (a divisor of 24). A save writes only these four
+    columns, is audited as `runtime_settings` ("Updated the source settings"), and is
+    validated by the `sources_*` cases of `runtime-settings-cases.json`, which the worker
+    runs through `settings.resolve`. When the last pass recorded browser sources on and
+    `playwright: false`, the form says every browser-source board failed. The watchlist
+    boards themselves are on the Sources page.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, the web side of MCP
     `get_setup_status`; both run the `setup` cases of `candidate-profile-cases.json`):
     a default provider stored, a hard requirement set, a board watched, a posting
@@ -1059,8 +1070,8 @@ model candidate_profile {        // the one candidate input (§7.1 `profile.py`)
   custom_packs          String?                // {preference_pack, yoe_pack} texts; null = defaults
   custom_triage_context String?                // {profile_text, yoe_context} verbatim; null = rendered
   version               Int     @default(1)    // +1 per actual change
-  actor                 String                 // config | migration (seeds) | web | mcp
-  changed_at            String?                // last change after the seed; null = seeded values
+  actor                 String                 // web | mcp (config | migration: rows written by removed seeds)
+  changed_at            String?                // last change after the row was first written; null = never changed
   confirmed_at          String?                // the confirmation gate (#227): null = no model stage runs
   updated_at            String
 }
@@ -1346,10 +1357,9 @@ Triage evidence with duplicate object members at its root, screen map, or check 
 
 **Watchlist** (`watched_companies`):
 
-- **DB-owned, single source of truth.** The worker reads its watchlist from the DB,
-  not `config.yaml`. On a pass where `watched_companies` is empty, it is **seeded
-  once** from `config.companies` (idempotent); thereafter config edits are ignored
-  (`--import-companies` forces a re-seed). Dedup on `(source, slug)`.
+- **DB-owned, single source of truth.** The worker only reads `watched_companies`; the
+  web's Sources page and MCP `add_source`/`remove_source` write it. An empty table
+  fetches no board and is never refilled. Dedup on `(source, slug)`.
 - **Adds and removes are audited.** `addWatchedCompany`/`removeWatchedCompany` write
   an `audit_log` row (actor, full row as JSON) in the same transaction; the Activity tab
   lists them, and the payload keeps what a re-add through MCP needs. The worker never
@@ -1688,7 +1698,7 @@ changes it.
 | A watchlist record outranks a feed's | `apps/worker/tests/test_watchlist_db.py::test_a_watchlist_finding_takes_over_a_feed_row` |
 | A failing feed board is isolated | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_isolates_a_failing_board` |
 | A detail posting that fails validation is recorded as `empty_description` | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_detail_records_invalid_posting` |
-| An empty watchlist is seeded from `config.yaml` | `apps/worker/tests/test_run.py::test_run_once_seeds_watchlist_from_config_when_empty` |
+| An empty watchlist stays empty, and no profile is written, with a `config.yaml` beside the worker | `apps/worker/tests/test_run.py::test_a_config_yaml_beside_the_worker_seeds_nothing` |
 | Adds and removes are audited with the full row | `apps/web/src/__tests__/api-v1.int.test.ts::watchlist add and remove are audited with the full row and actor=mcp` |
 | MCP record reads redact recipe header values and secret URL query values | `apps/worker/tests/test_mcp_repository.py::test_all_ats_entities_are_allowlisted_and_json_is_reported` |
 | Secret query values are redacted in a malformed recipe URL, percent-encoded keys included | `apps/worker/tests/test_mcp_repository.py::test_malformed_url_query_secrets_are_redacted_in_all_recipe_reads` |
@@ -1746,6 +1756,11 @@ changes it.
 | Only one web file queries the key table, and it never reads a value | `apps/web/src/__tests__/provider-actions.test.ts::only provider-actions.ts queries runtime_secrets, and never reads a value` |
 | Changing a provider's base URL clears its key in the same write | `apps/web/src/__tests__/provider-settings.int.test.ts::changing a provider base URL clears its key in the same write; keeping the URL keeps it` |
 | The web refuses what a pass would fail on, naming the same setting | `apps/worker/tests/test_settings.py::test_a_row_the_web_refuses_fails_the_pass_naming_the_same_setting` |
+| The source form refuses what a pass would fail on, naming the same setting | `apps/worker/tests/test_settings.py::test_a_source_row_the_web_refuses_fails_the_pass_naming_the_same_setting` |
+| Disabling the Simplify feed stops the next pass from fetching it | `apps/worker/tests/test_run.py::test_run_once_runs_enabled_feed_and_skips_disabled` |
+| The hourly tick re-reads the stored interval: a change needs no restart | `apps/worker/tests/test_run.py::test_the_hourly_tick_reads_the_stored_interval_at_every_firing` |
+| Browser sources on without Playwright are reported in the output and the pass record | `apps/worker/tests/test_run.py::test_browser_sources_on_without_playwright_are_reported` |
+| No module under the worker names `config.yaml` | `apps/worker/tests/test_run.py::test_nothing_in_the_worker_names_config_yaml` |
 | Test connection: one call per stage, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_screen_adapter_with_the_stored_key` |
 | The Activity strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
@@ -1897,8 +1912,8 @@ changes it.
 
 This section is the authoritative command list.
 [`SETUP.md`](./SETUP.md) is the friendlier front door — prerequisites in table
-form, the tracker-only vs. full-pipeline decision, and which settings live in
-`config.yaml` vs. the DB — and links back here for the commands themselves.
+form, the tracker-only vs. full-pipeline decision, and where each setting lives —
+and links back here for the commands themselves.
 
 **Prerequisites:** Docker + Compose (≥ 24) for the web app; Node 24+ and Python
 3.11+ for local non-Docker dev/tests **and to run the worker**, which is native,
@@ -1923,15 +1938,12 @@ npx prisma db push          # if db/applications.db doesn't exist yet
 HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up web --build -d
 ```
 
-**Full pipeline:** `make setup` does deps, `db-push`, and steps 1 and 2's **config**
-copies (only when the target is absent); then fill in the copied files. Longhand:
+**Full pipeline:** `make setup` does deps, `db-push`, and step 2's `.env` copy (only
+when the target is absent). Longhand:
 
-1. `cp apps/worker/config.yaml.example apps/worker/config.yaml` — set `companies`
-   (`source` ∈ the eleven watchlist-capable boards {greenhouse, lever, ashby,
-   workday, pinpoint, smartrecruiters, workable, icims, phenom, custom, browser},
-   board `slug`, `name`), optional seed-only `title_filter` / `candidate` block (or set
-   the candidate profile in Settings later). Workday's `slug` packs `tenant/datacenter/site`
-   (quote it).
+1. In the web: Settings (the AI provider, the sources, the candidate profile) and the
+   Sources page (the watchlist boards), or the setup checklist that walks them. There is
+   no config file.
 2. `cp apps/worker/.env.example apps/worker/.env` — fill `OLLAMA_HOST`
    (`http://localhost:11434`), or for `--screen-backend api`
    `SCREEN_API_BASE_URL`/`SCREEN_API_KEY`; optional `OLLAMA_NUM_CTX`. The provider,
@@ -1951,11 +1963,11 @@ copies (only when the target is absent); then fill in the copied files. Longhand
    never imports it, so a tests-only checkout crash-loops as a daemon and `make doctor`
    flags that on its `daemon dep` row. It runs **no pass at launch** — passes
    fire on wall-clock slots every pass interval (add `--run-now` for one immediately).
-   It prints the resolved slots and timezone on startup, because with no eager pass a
+   It prints the slots and timezone on startup, because with no eager pass a
    fresh daemon is otherwise indistinguishable from a hung one for up to
    the pass interval:
    ```
-   [schedule] passes at 0,4,8,12,16,20:00 America/New_York (every 4h, wall-clock)
+   [schedule] passes at 0,4,8,12,16,20:00 America/New_York (every 4h, wall-clock; the interval is re-read every hour)
    ```
    **The timezone comes from `tzlocal`**, so a host running UTC defeats the point of
    wall-clock slots. `TZ=America/New_York` in the environment is the no-code override.
@@ -1969,8 +1981,8 @@ trusted users. Client connection steps (OpenAI Secure MCP Tunnel, Claude Code, C
 are in [SETUP Path D](./SETUP.md#path-d--ai-assistant-access-mcp).
 
 **One-off test pass:**
-`cd apps/worker && python -m ats_worker.run --once` (defaults to `config.yaml`/`.env`
-in the cwd; pass `--config`/`--env` for a different path).
+`cd apps/worker && python -m ats_worker.run --once` (reads `.env` in the cwd; pass
+`--env` for a different path).
 
 **Volumes & env:** `./db` → `/data` (directory mount; the web container reads
 `DATABASE_URL=file:/data/applications.db`). The native worker defaults to

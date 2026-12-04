@@ -62,8 +62,7 @@ verdict with `{site}` means only the Workday host was found: get the site from a
 The authoritative recipe shapes live in the recipe JSON Schema,
 `apps/web/src/lib/recipe.schema.json`: every key each executor reads, with one example
 per mode. Any other key is rejected, so a typo fails the add naming the key.
-Also skim: `apps/worker/config.yaml.example` (worked examples of every source),
-`apps/worker/ats_worker/fetch/custom.py` + `browser.py` (the executors), and
+Also skim: `apps/worker/ats_worker/fetch/custom.py` + `browser.py` (the executors), and
 `fetch/_recipe.py` (the field extractor: dotted paths, `url` templates, the tolerant
 date normalizer). Every posting the executors emit has exactly these 8 keys:
 `source, external_id, company_name, job_title, location, job_url, description, posted_at`.
@@ -139,9 +138,9 @@ read the card structure, and write CSS selectors:
     detail: { url_field: job_url, fields: { description: ".single-job-post-description" } }
 ```
 
-`browser` rows also need browser sources turned on (a runtime setting stored in the web;
-config.yaml's `enable_browser_sources` no longer applies) and the Playwright extra
-(`requirements-browser.txt`) — call this out to the user, since it's off by default.
+`browser` rows also need browser sources turned on (web Settings, Sources) and the
+Playwright extra on the worker (`requirements-browser.txt`) — call this out to the user,
+since it's off by default.
 
 ## Step 3 — validate before you touch the live watchlist
 
@@ -164,8 +163,7 @@ add a broken row; write the failure report instead (see below).
 ## Step 4 — add it (the watchlist is a DB, not a file)
 
 The watchlist lives in the DB table `watched_companies`, which the web **Sources tab**
-shows and the Sources tab (add by careers URL, remove) and MCP `add_source`/`remove_source` tools write; a custom/browser recipe row is only added here. `config.yaml` `companies:` is ONLY a one-time seed — editing it after the
-first run does nothing and never reaches the UI. Add the board with the bundled helper, which
+shows and the Sources tab (add by careers URL, remove) and MCP `add_source`/`remove_source` tools write; a custom/browser recipe row is only added here. There is no config file. Add the board with the bundled helper, which
 goes through the web's write API (`POST /api/v1/watchlist`): the web validates it, refuses a
 duplicate `(source, slug)`, and audits the add. **Never insert the row into the database
 yourself.** It needs the web app running and its write key, from `ATS_API_KEY` or
