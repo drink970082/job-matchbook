@@ -37,22 +37,21 @@ export async function getLinkSuggestions(filter: { applicationId?: number; jobId
     Promise<{ success: true; data: LinkSuggestions[] } | { success: false; error: string }> {
     const { applicationId, jobId } = filter
     if (applicationId !== undefined) {
-        const app = await prisma.applications.findUnique({ where: { id: applicationId }, include: { job_postings: { select: { id: true } } } })
+        const app = await prisma.applications.findUnique({ where: { id: applicationId }, include: { job_posting: { select: { id: true } } } })
         if (!app) return { success: false, error: 'Application not found' }
-        if (app.job_postings.length) {
-            return { success: false, error: `Application ${applicationId} is already linked to job ${app.job_postings[0].id}` }
+        if (app.job_posting) {
+            return { success: false, error: `Application ${applicationId} is already linked to job ${app.job_posting.id}` }
         }
     }
     if (jobId !== undefined) {
-        const job = await prisma.job_postings.findUnique({ where: { id: jobId }, select: { application_id: true, pipeline_status: true } })
+        const job = await prisma.job_postings.findUnique({ where: { id: jobId }, select: { application_id: true } })
         if (!job) return { success: false, error: 'Job posting not found' }
-        if (job.pipeline_status === 'removed') return { success: false, error: 'Job was removed and cannot be linked' }
         if (job.application_id != null) return { success: false, error: `Job ${jobId} is already linked to application ${job.application_id}` }
     }
     const [apps, postings] = await Promise.all([
         unlinkedApplications(prisma, applicationId),
         prisma.job_postings.findMany({
-            where: { application_id: null, pipeline_status: { not: 'removed' }, ...(jobId === undefined ? {} : { id: jobId }) },
+            where: { application_id: null, ...(jobId === undefined ? {} : { id: jobId }) },
             select: { id: true, company_name: true, job_title: true, job_url: true, location: true, posted_at: true, source_state: true },
         }),
     ])

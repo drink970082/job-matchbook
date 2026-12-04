@@ -29,7 +29,7 @@ export interface RequirementsSummary {
     model: string | null
     effort: string | null
     evaluator_version: string | null
-    origin: 'job_screenings' | 'none'
+    origin: 'requirements_verdicts' | 'none'
 }
 
 const MAX_REASON_CHARS = 300
@@ -183,6 +183,6 @@ export function standaloneRequirementsSummary(record: StandaloneRequirementsReco
         model: bounded(record?.model),
         effort: bounded(record?.effort),
         evaluator_version: bounded(record?.evaluator_version),
-        origin: record ? 'job_screenings' : 'none',
+        origin: record ? 'requirements_verdicts' : 'none',
     }
 }

@@ -217,13 +217,13 @@ describe('Backend Actions', () => {
   })
 
   describe('markJobApplied', () => {
-    it('should create an application, backfill the link and set status=applied atomically', async () => {
+    it('should create an application, backfill the link atomically', async () => {
       const posting = {
         id: 7,
         company_name: 'Acme',
         job_title: 'Backend Engineer',
         job_url: 'https://acme.example/jobs/7',
-        pipeline_status: 'scored',
+        application_id: null,
       }
       mockPrisma.$queryRaw.mockResolvedValue([{ id: 7 }] as any)
       mockPrisma.job_postings.findUnique.mockResolvedValue(posting as any)
@@ -234,7 +234,7 @@ describe('Backend Actions', () => {
         date_applied: '2026-01-05', status: 'Applied', actor: 'web' } as any)
       mockPrisma.job_postings.updateMany.mockResolvedValue({ count: 1 } as any)
 
-      const result = await markJobApplied(7, undefined, { stage: 'all' })
+      const result = await markJobApplied(7, undefined, { state: 'all' })
 
       expect(result.success).toBe(true)
       expect(mockPrisma.status_history.create).toHaveBeenCalledWith({ data: {
@@ -254,7 +254,6 @@ describe('Backend Actions', () => {
         expect.objectContaining({
           where: expect.objectContaining({ id: 7 }),
           data: expect.objectContaining({
-            pipeline_status: 'applied',
             application_id: 42,
           }),
         })
@@ -262,7 +261,7 @@ describe('Backend Actions', () => {
     })
 
     it('keeps the chosen category, defaulting a blank one to Others', async () => {
-      const posting = { id: 7, company_name: 'Acme', job_title: 'Backend Engineer', job_url: 'u', pipeline_status: 'scored' }
+      const posting = { id: 7, company_name: 'Acme', job_title: 'Backend Engineer', job_url: 'u', application_id: null }
       mockPrisma.$queryRaw.mockResolvedValue([{ id: 7 }] as any)
       mockPrisma.job_postings.findUnique.mockResolvedValue(posting as any)
       mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma))
@@ -270,13 +269,13 @@ describe('Backend Actions', () => {
       mockPrisma.applications.create.mockResolvedValue({ id: 42 } as any)
       mockPrisma.job_postings.updateMany.mockResolvedValue({ count: 1 } as any)
 
-      await markJobApplied(7, 'MLE', { stage: 'all' })
+      await markJobApplied(7, 'MLE', { state: 'all' })
       expect(mockPrisma.applications.create).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ category: 'MLE' }) })
       )
 
       mockPrisma.applications.create.mockClear()
-      await markJobApplied(7, '   ', { stage: 'all' })
+      await markJobApplied(7, '   ', { state: 'all' })
       expect(mockPrisma.applications.create).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ category: 'Others' }) })
       )
@@ -288,7 +287,7 @@ describe('Backend Actions', () => {
         company_name: 'Acme',
         job_title: 'Backend Engineer',
         job_url: 'https://acme.example/jobs/7',
-        pipeline_status: 'scored',
+        application_id: null,
       }
       mockPrisma.$queryRaw.mockResolvedValue([{ id: 7 }] as any)
       mockPrisma.job_postings.findUnique.mockResolvedValue(posting as any)
@@ -296,7 +295,7 @@ describe('Backend Actions', () => {
       mockPrisma.applications.findMany.mockResolvedValue([{ id: 1, company_name: 'acme inc', job_title: 'Backend engineer',
         application_url: '', date_applied: '2026-01-01', status: 'Applied' }] as any) // duplicate
 
-      const result = await markJobApplied(7, undefined, { stage: 'all' })
+      const result = await markJobApplied(7, undefined, { state: 'all' })
 
       expect(result.success).toBe(false)
       expect(mockPrisma.job_postings.updateMany).not.toHaveBeenCalled()
@@ -307,7 +306,7 @@ describe('Backend Actions', () => {
       mockPrisma.$transaction.mockImplementation(async (callback: any) => callback(mockPrisma))
       mockPrisma.job_postings.findUnique.mockResolvedValue(null)
 
-      const result = await markJobApplied(123, undefined, { stage: 'all' })
+      const result = await markJobApplied(123, undefined, { state: 'all' })
 
       expect(result.success).toBe(false)
       expect(mockPrisma.$transaction).toHaveBeenCalled()

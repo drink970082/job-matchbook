@@ -8,6 +8,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+// @ts-ignore -- @types/node 20 has no node:sqlite; the test runs on Node 24 (ponytail: drop with @types/node 22.13+)
 import { DatabaseSync } from 'node:sqlite'
 
 const WEB = join(__dirname, '..', '..')
@@ -60,7 +61,7 @@ function oldDb(extra: (db: DatabaseSync) => void = () => {}) {
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     for (const p of rows) {
         insert.run(p.id, p.source, p.external_id, p.company_name, p.job_title, p.job_url, p.description, p.created_at,
-            p.verdict, p.pipeline_status, p.source_state as string, p.source_content_revision, (p.application_id ?? null) as number | null)
+            p.verdict, p.pipeline_status, p.source_state as string, p.source_content_revision, ((p as { application_id?: number | null }).application_id ?? null) as number | null)
     }
     const screening = db.prepare(`INSERT INTO job_screenings (job_posting_id, state, result_json, backend, evaluator_version,
         last_attempted_at, created_at, source_content_revision) VALUES (?, ?, ?, 'codex', 'screen-v1', 't', 't', 1)`)
@@ -76,7 +77,9 @@ function oldDb(extra: (db: DatabaseSync) => void = () => {}) {
     db.exec(`INSERT INTO job_triage_overrides (job_posting_id, decision, actor, created_at, source_content_revision) VALUES
         (15, 'keep', 'mcp', 't', 1), (2, 'skip', 'web', 't', 1)`)
     db.exec(`INSERT INTO audit_log (at, actor, action, entity, entity_id, payload) VALUES
-        ('t', 'web', 'add', 'job_triage_overrides', 2, '{}'), ('t', 'web', 'add', 'watched_companies', 1, '{}')`)
+        ('t', 'web', 'add', 'job_triage_overrides', 2, '{"decision":"skip"}'),
+        ('t', 'web', 'add', 'watched_companies', 1, '{"decision":"keep"}'),
+        ('t', 'mcp', 'update', 'job_triage_overrides', 15, '{"before":{"decision":"skip"},"after":{"decision":"keep"}}')`)
     db.exec(`INSERT INTO worker_runs (started_at, status, fetch_only, jev_enabled, config_json, counts_json) VALUES
         ('t', 'ok', 0, 1, '{}', '{}'), ('t2', 'running', 0, 1, '{}', '{}')`)
     extra(db)
@@ -121,7 +124,7 @@ describe('migrate-one-state-318', () => {
         expect(status).toBe(0)
         expect(result.status).toBe('migrated')
         expect(result.report.rows).toEqual({ job_postings: 16, requirements_verdicts: 6, triage_verdicts: 4, overrides: 2,
-            applications: 2, audit_log: 2, worker_runs: 2 })
+            applications: 2, audit_log: 3, worker_runs: 2 })
         expect(read(path, 'SELECT id, verdict FROM job_postings ORDER BY id').map((r: any) => r.verdict)).toEqual([
             'in_progress', 'kept', 'cut', 'cut', 'not_evaluated', 'kept', 'cut', 'kept', 'cut', 'not_evaluated',
             'kept', 'cut', 'kept', 'cut', 'cut', 'cut'])
@@ -133,7 +136,11 @@ describe('migrate-one-state-318', () => {
         ])
         expect(read(path, 'SELECT job_posting_id AS id, decision FROM overrides ORDER BY job_posting_id')).toEqual([
             { id: 2, decision: 'cut' }, { id: 15, decision: 'kept' }])
-        expect(read(path, 'SELECT entity FROM audit_log ORDER BY id').map((r: any) => r.entity)).toEqual(['overrides', 'watched_companies'])
+        // An override's audit payload carries the decision too; another entity's is untouched.
+        expect(read(path, 'SELECT entity, payload FROM audit_log ORDER BY id')).toEqual([
+            { entity: 'overrides', payload: '{"decision":"cut"}' },
+            { entity: 'watched_companies', payload: '{"decision":"keep"}' },
+            { entity: 'overrides', payload: '{"before":{"decision":"cut"},"after":{"decision":"kept"}}' }])
         expect(read(path, 'SELECT triage_enabled FROM worker_runs ORDER BY id')).toEqual([{ triage_enabled: 1 }, { triage_enabled: 1 }])
         expect(read(path, 'SELECT application_id FROM job_postings WHERE application_id IS NOT NULL ORDER BY id'))
             .toEqual([{ application_id: 1 }, { application_id: 2 }])

@@ -50,14 +50,13 @@ test('markJobApplied creates the application and links the posting', async () =>
     const jp = await prisma.job_postings.create({
         data: makeJobPosting({ external_id: 'm1', company_name: 'Acme', job_title: 'Eng' }),
     })
-    const res = await markJobApplied(jp.id, 'MLE', { stage: 'all' })
+    const res = await markJobApplied(jp.id, 'MLE', { state: 'all' })
     expect(res.success).toBe(true)
 
     const apps = await prisma.applications.findMany()
     expect(apps).toHaveLength(1)
     expect(apps[0].category).toBe('MLE')                          // chosen category, not 'Others'
     const updated = await prisma.job_postings.findUnique({ where: { id: jp.id } })
-    expect(updated!.pipeline_status).toBe('applied')
     expect(updated!.application_id).toBe(apps[0].id)
 })
 
@@ -68,16 +67,15 @@ test('markJobApplied rolls back when a matching application already exists', asy
     await prisma.applications.create({ data: makeApplication({ company_name: 'Dup', job_title: 'Eng' }) })
     const before = await prisma.applications.count()
 
-    const res = await markJobApplied(jp.id, undefined, { stage: 'all' })
+    const res = await markJobApplied(jp.id, undefined, { state: 'all' })
     expect(res.success).toBe(false)
     expect(await prisma.applications.count()).toBe(before)        // no new app (rolled back)
     const after = await prisma.job_postings.findUnique({ where: { id: jp.id } })
-    expect(after!.pipeline_status).toBe('scored')                 // posting untouched
-    expect(after!.application_id).toBeNull()
+    expect(after!.application_id).toBeNull()                      // posting untouched
 })
 
 test('markJobApplied returns not-found for a missing id', async () => {
-    expect(await markJobApplied(99999, undefined, { stage: 'all' })).toEqual({ success: false, error: 'Job posting not found' })
+    expect(await markJobApplied(99999, undefined, { state: 'all' })).toEqual({ success: false, error: 'Job posting not found' })
 })
 
 
@@ -121,7 +119,7 @@ test('the initial Applied row is never dated after now, so a same-day change sta
 
 test('markJobApplied and CSV import write the initial Applied row', async () => {
     const jp = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'h1' }) })
-    expect((await markJobApplied(jp.id, undefined, { stage: 'all' })).success).toBe(true)
+    expect((await markJobApplied(jp.id, undefined, { state: 'all' })).success).toBe(true)
     const marked = await prisma.applications.findFirstOrThrow()
     expect((await historyOf(marked.id)).map((h) => h.status)).toEqual(['Applied'])
 
@@ -317,11 +315,11 @@ test('getApplications sorts by company or status on request, and ignores an unkn
 })
 
 
-// --- getJobPostings: ordering and paging (the funnel stages: effective-status-parity.int) --
+// --- getJobPostings: ordering and paging (the states: posting-state.int) --
 
 test('getJobPostings returns created_at and posted_at for each row', async () => {
     await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'dt', created_at: '2026-06-03T00:00:00.000Z', posted_at: '2026-06-01' }) })
-    const { data } = await getJobPostings({ stage: 'all' })
+    const { data } = await getJobPostings({ state: 'all' })
     expect(data[0].created_at).toBe('2026-06-03T00:00:00.000Z')
     expect(data[0].posted_at).toBe('2026-06-01')
 })
@@ -330,18 +328,18 @@ test('getJobPostings paginates', async () => {
     for (let i = 0; i < 7; i++) {
         await prisma.job_postings.create({ data: makeJobPosting({ external_id: `p${i}` }) })
     }
-    const p0 = await getJobPostings({ stage: 'all', page: 0, size: 5 })
+    const p0 = await getJobPostings({ state: 'all', page: 0, size: 5 })
     expect(p0.data).toHaveLength(5)
     expect(p0.total).toBe(7)
-    const p1 = await getJobPostings({ stage: 'all', page: 1, size: 5 })
+    const p1 = await getJobPostings({ state: 'all', page: 1, size: 5 })
     expect(p1.data).toHaveLength(2)                       // skip 5 -> 2 remain
 })
 
 test('getJobPostings sorts newest posted only', async () => {
     await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'old', posted_at: '2026-01-01', created_at: '2026-06-02T00:00:00.000Z' }) })
     await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'new', posted_at: '2026-06-01', created_at: '2026-06-01T00:00:00.000Z' }) })
-    expect((await getJobPostings({ stage: 'all' })).data.map((d) => d.external_id)).toEqual(['new', 'old'])
-    await expect(getJobPostings({ stage: 'all', sort: 'created' } as any)).rejects.toThrow('Unsupported job filter: sort')
+    expect((await getJobPostings({ state: 'all' })).data.map((d) => d.external_id)).toEqual(['new', 'old'])
+    await expect(getJobPostings({ state: 'all', sort: 'created' } as any)).rejects.toThrow('Unsupported job filter: sort')
 })
 
 test('the (source, external_id) unique constraint is enforced', async () => {
@@ -358,7 +356,7 @@ test('deleteApplication cascades status_history and nulls the posting back-link'
     const app = await prisma.applications.create({ data: makeApplication() })
     await prisma.status_history.create({ data: makeStatusHistory({ application_id: app.id }) })
     const jp = await prisma.job_postings.create({
-        data: makeJobPosting({ external_id: 'd1', application_id: app.id, pipeline_status: 'applied' }),
+        data: makeJobPosting({ external_id: 'd1', application_id: app.id }),
     })
 
     await deleteApplication(app.id)
@@ -526,15 +524,17 @@ test('getCandidateProfile returns the row and no re-assessment count (look forwa
     await prisma.candidate_profile.create({ data: { id: 1, locations: '["remote"]', actor: 'config', updated_at: 'x',
         custom_packs: '{"preference_pack":"private","yoe_pack":"private"}' } })
     const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10)
-    const rows: [string, string, string][] = [
-        [day(1), 'new', '{"disqualified":false}'],   // counted
-        [day(9), 'new', '{"disqualified":false}'],   // too old
-        [day(1), 'new', '{"disqualified":true}'],    // discarded by the requirements stage
-        [day(1), 'applied', '{"disqualified":false}'], // not new
+    const rows: [string, boolean, string][] = [
+        [day(1), false, '{"disqualified":false}'],   // counted
+        [day(9), false, '{"disqualified":false}'],   // too old
+        [day(1), false, '{"disqualified":true}'],    // cut by the requirements stage
+        [day(1), true, '{"disqualified":false}'],    // applied
     ]
-    for (const [i, [posted_at, pipeline_status, result_json]] of rows.entries()) {
-        const p = await prisma.job_postings.create({ data: makeJobPosting({ external_id: `set-${i}`, posted_at, pipeline_status }) })
-        await prisma.job_screenings.create({ data: { job_posting_id: p.id, state: 'complete', result_json, backend: 'ollama',
+    for (const [i, [posted_at, applied, result_json]] of rows.entries()) {
+        const app = applied ? await prisma.applications.create({ data: makeApplication({ company_name: `set-${i}` }) }) : null
+        const p = await prisma.job_postings.create({ data: makeJobPosting({ external_id: `set-${i}`, posted_at,
+            application_id: app?.id ?? null }) })
+        await prisma.requirements_verdicts.create({ data: { job_posting_id: p.id, state: 'complete', result_json, backend: 'ollama',
             evaluator_version: 'screen-v1', last_attempted_at: 'x', created_at: 'x' } })
     }
     const s = await getCandidateProfile()

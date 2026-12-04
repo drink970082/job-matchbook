@@ -7,12 +7,12 @@ import path from 'node:path'
 import { getActivityStatus } from '@/lib/activity-actions'
 import type { FunnelWindow, IntakeFunnel } from '@/lib/intake-funnel'
 import { prisma, resetDb } from '@/test-utils/db'
-import { makeJobPosting } from '@/test-utils/factories'
+import { makeApplication, makeJobPosting } from '@/test-utils/factories'
 
 interface Case {
     now: string
     runs: { started_at: string; status: string; counts: unknown }[]
-    postings: { created_at: string; verdict: string; source_state: string; pipeline_status: string
+    postings: { created_at: string; verdict: string; source_state: string; applied?: boolean
         override: string | null; requirements_result: string | null; requirements_state?: string }[]
     expected: IntakeFunnel
 }
@@ -38,15 +38,16 @@ test("the funnel matches the shared case and every stage takes the previous stag
             counts_json: typeof r.counts === 'string' ? r.counts : JSON.stringify(r.counts) } })
     }
     for (const [i, p] of Array.from(CASE.postings.entries())) {
+        const app = p.applied ? await prisma.applications.create({ data: makeApplication({ company_name: `f${i}` }) }) : null
         const row = await prisma.job_postings.create({ data: makeJobPosting({ external_id: `f${i}`, created_at: p.created_at,
-            verdict: p.verdict, source_state: p.source_state, pipeline_status: p.pipeline_status }) })
+            verdict: p.verdict, source_state: p.source_state, application_id: app?.id ?? null }) })
         if (p.requirements_result !== null) {
-            await prisma.job_screenings.create({ data: { job_posting_id: row.id, state: p.requirements_state ?? 'complete', result_json: p.requirements_result,
+            await prisma.requirements_verdicts.create({ data: { job_posting_id: row.id, state: p.requirements_state ?? 'complete', result_json: p.requirements_result,
                 backend: 'ollama', evaluator_version: 'v', last_attempted_at: 'x', created_at: 'x' } })
         }
         if (p.override) {
-            await prisma.job_triage_overrides.create({ data: { job_posting_id: row.id, decision: p.override,
-                actor: 'mcp', source_content_revision: 1, created_at: 'x' } })
+            await prisma.overrides.create({ data: { job_posting_id: row.id, decision: p.override,
+                actor: 'mcp', created_at: 'x' } })
         }
     }
     jest.spyOn(Date, 'now').mockReturnValue(Date.parse(CASE.now))

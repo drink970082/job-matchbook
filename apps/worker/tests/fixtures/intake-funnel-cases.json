@@ -1,5 +1,5 @@
 {
- "_doc": "Intake funnel (#248): passes and postings read by the web (lib/intake-funnel.ts, src/__tests__/intake-funnel.int.test.ts), whose MCP get_ats_overview returns the same funnel. A pass counts once it recorded both fetch and feed; passes_without_intake are the other finished passes in the window. A posting belongs to the pass whose started_at is its created_at. The older pass has no already_stored or inactive tally, so its remainder is unaccounted.",
+ "_doc": "Intake funnel (#248): passes and postings read by the web (lib/intake-funnel.ts, src/__tests__/intake-funnel.int.test.ts), whose MCP get_ats_overview returns the same funnel. A pass counts once it recorded both fetch and feed; passes_without_intake are the other finished passes in the window. A posting belongs to the pass whose started_at is its created_at. Each stored posting sits in its state (lib/posting-state.mjs): a cut whose complete requirements result is disqualified is the requirements stage's, any other cut is triage's or the human's, and an applied posting leaves at the last stage with the closed ones. The older pass has no already_stored or inactive tally, so its remainder is unaccounted.",
  "now": "2026-11-24T12:00:00.000Z",
  "runs": [
   {
@@ -144,49 +144,43 @@
  "postings": [
   {
    "created_at": "2026-11-24T05:00:00.000Z",
-   "verdict": "discarded",
+   "verdict": "cut",
    "source_state": "available",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": "{\"screen\": {\"location\": {\"pass\": false, \"note\": \"\"}}, \"disqualified\": true}"
   },
   {
    "created_at": "2026-11-24T05:00:00.000Z",
-   "verdict": "discarded",
+   "verdict": "cut",
    "source_state": "available",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": "{\"screen\": {\"authorization\": {\"pass\": false, \"note\": \"\"}, \"degree\": {\"pass\": false, \"note\": \"\"}, \"clearance\": {\"pass\": true, \"note\": \"\"}}, \"disqualified\": true}"
   },
   {
    "created_at": "2026-11-24T05:00:00.000Z",
-   "verdict": "discarded",
+   "verdict": "cut",
    "source_state": "available",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": "not json"
   },
   {
    "created_at": "2026-11-24T05:00:00.000Z",
-   "verdict": "skip",
+   "verdict": "cut",
    "source_state": "available",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": null
   },
   {
    "created_at": "2026-11-24T05:00:00.000Z",
-   "verdict": "skip",
+   "verdict": "cut",
    "source_state": "available",
-   "pipeline_status": "new",
-   "override": "keep",
+   "override": "kept",
    "requirements_result": null
   },
   {
    "created_at": "2026-11-24T05:00:00.000Z",
-   "verdict": "pending",
+   "verdict": "in_progress",
    "source_state": "available",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": null
   },
@@ -194,80 +188,71 @@
    "created_at": "2026-11-24T05:00:00.000Z",
    "verdict": "not_evaluated",
    "source_state": "available",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": null
   },
   {
    "created_at": "2026-11-24T05:00:00.000Z",
-   "verdict": "keep",
+   "verdict": "kept",
    "source_state": "available",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": null
   },
   {
    "created_at": "2026-11-24T05:00:00.000Z",
-   "verdict": "keep",
+   "verdict": "kept",
    "source_state": "available",
-   "pipeline_status": "applied",
    "override": null,
-   "requirements_result": null
+   "requirements_result": null,
+   "applied": true
   },
   {
    "created_at": "2026-11-24T05:00:00.000Z",
-   "verdict": "keep",
+   "verdict": "kept",
    "source_state": "available",
-   "pipeline_status": "new",
-   "override": "skip",
+   "override": "cut",
    "requirements_result": "{\"screen\": {\"degree\": {\"pass\": true, \"note\": \"\"}}, \"disqualified\": true}"
   },
   {
    "created_at": "2026-11-24T05:00:00.000Z",
-   "verdict": "keep",
+   "verdict": "kept",
    "source_state": "closed",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": null
   },
   {
    "created_at": "2026-11-20T05:00:00.000Z",
-   "verdict": "keep",
+   "verdict": "kept",
    "source_state": "unknown",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": null
   },
   {
    "created_at": "2026-11-20T05:00:00.000Z",
-   "verdict": "skip",
+   "verdict": "cut",
    "source_state": "closed",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": null
   },
   {
    "created_at": "2026-11-20T05:00:00.000Z",
-   "verdict": "discarded",
+   "verdict": "cut",
    "source_state": "available",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": "{\"screen\": {\"degree\": {\"pass\": false, \"note\": \"\"}}, \"disqualified\": true}",
    "requirements_state": "provider_error"
   },
   {
    "created_at": "2026-11-24T05:00:00.001Z",
-   "verdict": "keep",
+   "verdict": "kept",
    "source_state": "available",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": null
   },
   {
    "created_at": "2026-11-17T11:59:59.999Z",
-   "verdict": "keep",
+   "verdict": "kept",
    "source_state": "available",
-   "pipeline_status": "new",
    "override": null,
    "requirements_result": null
   }
@@ -277,7 +262,7 @@
    "passes": 1,
    "passes_without_intake": 0,
    "since": "2026-11-24T05:00:00.000Z",
-   "open": 3,
+   "open": 2,
    "stages": [
     {
      "stage": "filters",
@@ -337,11 +322,12 @@
     {
      "stage": "closed",
      "input": 4,
-     "removed": 1,
+     "removed": 2,
      "reasons": {
-      "closed": 1
+      "closed": 1,
+      "applied": 1
      },
-     "output": 3
+     "output": 2
     }
    ]
   },
@@ -349,7 +335,7 @@
    "passes": 3,
    "passes_without_intake": 2,
    "since": "2026-11-17T12:00:00.000Z",
-   "open": 4,
+   "open": 3,
    "stages": [
     {
      "stage": "filters",
@@ -388,32 +374,33 @@
     {
      "stage": "requirements",
      "input": 12,
-     "removed": 4,
+     "removed": 3,
      "reasons": {
       "location": 1,
       "authorization": 1,
       "degree": 1,
-      "unknown": 2
+      "unknown": 1
      },
-     "output": 8
+     "output": 9
     },
     {
      "stage": "triage",
-     "input": 8,
+     "input": 9,
      "removed": 3,
      "reasons": {
       "skip": 3
      },
-     "output": 5
+     "output": 6
     },
     {
      "stage": "closed",
-     "input": 5,
-     "removed": 1,
+     "input": 6,
+     "removed": 3,
      "reasons": {
-      "closed": 1
+      "closed": 2,
+      "applied": 1
      },
-     "output": 4
+     "output": 3
     }
    ]
   }

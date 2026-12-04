@@ -34,17 +34,17 @@ test('a read_write key lists the write tools; a read key lists none and its writ
     for (const name of WRITE_TOOLS) expect(read).not.toContain(name)
 
     const app = await prisma.applications.create({ data: makeApplication() })
-    const job = await prisma.job_postings.create({ data: makeJobPosting({ pipeline_status: 'new' }) })
+    const job = await prisma.job_postings.create({ data: makeJobPosting() })
     for (const [name, args] of [
         ['record_application', { company_name: 'Beta', job_title: 'Dev' }],
         ['update_application_status', { application_id: app.id, status: 'Offer' }],
-        ['override_triage', { job_id: job.id, decision: 'skip' }],
+        ['override_triage', { job_id: job.id, decision: 'cut' }],
     ] as const) {
         expect((await call(name, args, READ)).isError).toBe(true)
     }
     expect(await prisma.applications.count()).toBe(1)
     expect(await prisma.status_history.count()).toBe(0)
-    expect(await prisma.job_triage_overrides.count()).toBe(0)
+    expect(await prisma.overrides.count()).toBe(0)
     expect(await prisma.audit_log.count()).toBe(0)
 })
 
@@ -86,7 +86,7 @@ test('record_application, mark_job_applied and update_application_status write a
     const defaulted = await write('record_application', { company_name: 'Beta', job_title: 'Dev' })
     expect(defaulted.data.application.date_applied).toBe(todayISO())
 
-    const job = await prisma.job_postings.create({ data: makeJobPosting({ company_name: 'Gamma', job_title: 'SRE', pipeline_status: 'new' }) })
+    const job = await prisma.job_postings.create({ data: makeJobPosting({ company_name: 'Gamma', job_title: 'SRE' }) })
     const marked = await write('mark_job_applied', { job_id: job.id, category: 'SWE' })
     expect(marked.data.application).toMatchObject({ company_name: 'Gamma', category: 'SWE', actor: 'mcp' })
     expect((await prisma.job_postings.findUnique({ where: { id: job.id } }))!.application_id).toBe(marked.data.application.id)
@@ -126,7 +126,7 @@ test('refusals come back as tool errors with the action text, and write nothing'
 
 test('mark_job_applied names a matching unlinked application; link_application and create_new settle it', async () => {
     const app = await prisma.applications.create({ data: makeApplication() })
-    const job = await prisma.job_postings.create({ data: makeJobPosting({ pipeline_status: 'new' }) })
+    const job = await prisma.job_postings.create({ data: makeJobPosting() })
     const asked = await write('mark_job_applied', { job_id: job.id })
     expect(asked.isError).toBe(true)
     expect(asked.text).toContain(`application #${app.id}`)
@@ -137,7 +137,7 @@ test('mark_job_applied names a matching unlinked application; link_application a
     const again = await write('link_application', { application_id: app.id, job_id: job.id + 1 })
     expect(again.text).toContain('Job posting not found')
 
-    const other = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'e2', pipeline_status: 'new' }) })
+    const other = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'e2' }) })
     const created = await write('mark_job_applied', { job_id: other.id, date: '2026-11-02', create_new: true })
     expect(created.data.application).toMatchObject({ date_applied: '2026-11-02' })
     const withJob = await write('record_application', { company_name: 'Acme', job_title: 'Engineer', job_id: 999 })
@@ -176,14 +176,16 @@ test('update_application_notes reads notes longer than one chunk whole, and refu
 // --- triage override and profile -------------------------------------------------------------
 
 test('override_triage sets and clears through the action', async () => {
-    const job = await prisma.job_postings.create({ data: makeJobPosting({ pipeline_status: 'new', verdict: 'skip' }) })
-    const set = await write('override_triage', { job_id: job.id, decision: 'keep', reason: 'wanted' })
-    expect(set.data).toMatchObject({ job_id: job.id, override: { decision: 'keep', reason: 'wanted', actor: 'mcp' } })
+    const job = await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'cut' }) })
+    const set = await write('override_triage', { job_id: job.id, decision: 'kept', reason: 'wanted' })
+    expect(set.data).toMatchObject({ job_id: job.id, override: { decision: 'kept', reason: 'wanted', actor: 'mcp' } })
     const cleared = await write('override_triage', { job_id: job.id, decision: 'clear' })
-    expect(cleared.data).toMatchObject({ job_id: job.id, cleared: { decision: 'keep' } })
-    expect((await write('override_triage', { job_id: job.id, decision: 'clear' })).text).toContain('has no triage override')
-    expect((await write('override_triage', { job_id: job.id, decision: 'maybe' })).isError).toBe(true)
-    expect((await write('override_triage', { job_id: 999, decision: 'skip' })).text).toContain('Job 999 not found')
+    expect(cleared.data).toMatchObject({ job_id: job.id, cleared: { decision: 'kept' } })
+    expect((await write('override_triage', { job_id: job.id, decision: 'clear' })).text).toContain('has no override')
+    for (const decision of ['maybe', 'keep', 'skip']) {
+        expect((await write('override_triage', { job_id: job.id, decision })).isError).toBe(true)
+    }
+    expect((await write('override_triage', { job_id: 999, decision: 'cut' })).text).toContain('Job 999 not found')
 })
 
 test('set_candidate_profile writes only the given fields', async () => {

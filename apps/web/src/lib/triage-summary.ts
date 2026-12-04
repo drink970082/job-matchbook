@@ -17,7 +17,7 @@ export const TRIAGE_STATUS_LABELS: Record<TriageStatus, string> = {
 export interface JobTriageSummary {
     status: TriageStatus
     reason: string
-    provenance: 'job_screenings' | 'none'
+    provenance: 'requirements_verdicts' | 'none'
 }
 
 export interface TriageRequirementsRecord {
@@ -25,10 +25,6 @@ export interface TriageRequirementsRecord {
     result_json: string | null
 }
 
-const KNOWN_PIPELINE_STATUSES = new Set([
-    'new', 'scored', 'notified', 'applied', 'discarded', 'failed', 'removed', 'expired',
-])
-const ACTIVE_CANDIDATE_STATUSES = new Set(['new', 'scored', 'notified'])
 const SUPPORTED_REQUIREMENTS_CHECKS = new Set([
     'location', 'internships', 'employment_type', 'degree', 'authorization', 'clearance',
 ])
@@ -195,23 +191,17 @@ function standaloneResult(raw: unknown): {
     return { status: 'unknown', failingKeys: [] }
 }
 
-// A bounded summary of the requirements result (job_screenings); display only, the
-// posting's status is its effective status (job-actions STATUS_SQL). Pinned by
+// A bounded summary of the requirements result (requirements_verdicts); display only, the
+// posting's state is lib/posting-state.mjs. Pinned by
 // worker/tests/fixtures/job_triage_contract.json.
-export function jobTriageSummary(
-    pipelineStatus: string | null | undefined,
-    requirements: TriageRequirementsRecord | null | undefined,
-): JobTriageSummary {
-    const provenance: JobTriageSummary['provenance'] = requirements ? 'job_screenings' : 'none'
+export function jobTriageSummary(requirements: TriageRequirementsRecord | null | undefined): JobTriageSummary {
+    const provenance: JobTriageSummary['provenance'] = requirements ? 'requirements_verdicts' : 'none'
     const summary = (status: TriageStatus, reason: string): JobTriageSummary => ({
         status,
         reason: reason.slice(0, MAX_TRIAGE_REASON_CHARS),
         provenance,
     })
 
-    if (!pipelineStatus || !KNOWN_PIPELINE_STATUSES.has(pipelineStatus)) {
-        return summary('needs_review', 'Stored lifecycle state is unrecognized.')
-    }
     if (!requirements) return summary('needs_review', 'No requirements result is stored.')
     if (requirements.state !== 'complete') {
         return summary('needs_review', 'The requirements stage did not complete successfully.')
@@ -227,10 +217,7 @@ export function jobTriageSummary(
         return summary('requirements_disqualified', 'The requirements stage recorded a supported failing requirement.')
     }
     if (result.status === 'candidate') {
-        if (ACTIVE_CANDIDATE_STATUSES.has(pipelineStatus)) {
-            return summary('candidate', 'The requirements stage found no disqualifier; retained for fit research, not qualified.')
-        }
-        return summary('needs_review', 'A standalone pass conflicts with the stored lifecycle state.')
+        return summary('candidate', 'The requirements stage found no disqualifier; retained for fit research, not qualified.')
     }
     return summary('needs_review', 'Stored standalone assessment is malformed, contradictory, or unsupported.')
 }

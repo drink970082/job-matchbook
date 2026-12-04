@@ -54,17 +54,17 @@ test('setup is complete once the default provider, requirements, triage, a board
     expect((await getSetupStatus()).steps.aiClient).toBe(true)
 })
 
-test('the Jobs badge counts only postings for you first fetched in the last 24h (triage mode)', async () => {
+test('the Jobs badge counts only kept postings first fetched in the last 24h (triage mode)', async () => {
     const now = Date.now()
     const keep = async (external_id: string, created_at: string) => {
-        const p = await prisma.job_postings.create({ data: makeJobPosting({ external_id, created_at, pipeline_status: 'new', verdict: 'keep', source_content_revision: 1 }) })
-        await prisma.job_jev_assessments.create({ data: { job_posting_id: p.id, state: 'complete', verdict: 'keep',
-            reasons_json: '[]', source_content_revision: 1, last_attempted_at: 'x', created_at: 'x' } })
+        const p = await prisma.job_postings.create({ data: makeJobPosting({ external_id, created_at, verdict: 'kept' }) })
+        await prisma.triage_verdicts.create({ data: { job_posting_id: p.id, state: 'complete', verdict: 'kept',
+            reasons_json: '[]', last_attempted_at: 'x', created_at: 'x' } })
     }
     await prisma.candidate_profile.create({ data: { id: 1, target_roles: '["Engineer"]', actor: 'config', updated_at: 'x' } })
     await keep('fresh', new Date(now - 3_600_000).toISOString())
     await keep('old', new Date(now - 2 * 86_400_000).toISOString())
-    await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'unassessed', pipeline_status: 'new', created_at: new Date(now).toISOString() }) })
+    await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'unassessed', created_at: new Date(now).toISOString() }) })
     expect(await getNewJobsCount()).toBe(1)
 })
 

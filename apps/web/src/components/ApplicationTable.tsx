@@ -33,7 +33,7 @@ interface Application {
     date_applied: string
     notes: string
     application_url?: string | null
-    job_postings?: Array<{ id: number }>
+    job_posting?: { id: number } | null
 }
 
 type SortKey = ApplicationSort['sort']
@@ -204,7 +204,7 @@ export function ApplicationTable({
                                         </TableCell>
                                         <TableCell className="text-right">
                                             <div className="flex justify-end gap-0.5">
-                                                {app.job_postings?.length === 0 && (
+                                                {app.job_posting === null && (
                                                     <Button variant="ghost" size="icon" className="h-7 w-7" title="Link to a posting"
                                                         aria-label={`Link to a posting: ${app.company_name} - ${app.job_title}`} onClick={() => onLink(app.id)}>
                                                         <Link2 className="h-3.5 w-3.5" />

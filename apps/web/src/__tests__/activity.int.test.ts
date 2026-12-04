@@ -14,18 +14,18 @@ test('one timeline: applications, status changes and audited changes, newest fir
     const audit = (at: string, entity: string, action: string, entity_id: number, payload: unknown) => prisma.audit_log.create({ data: {
         at, actor: 'web', action, entity, entity_id, payload: typeof payload === 'string' ? payload : JSON.stringify(payload) } })
     await audit('2026-11-19T01:00:00Z', 'watched_companies', 'add', 1, { name: 'Stripe', source: 'greenhouse', slug: 'stripe' })
-    await audit('2026-11-19T02:00:00Z', 'job_triage_overrides', 'add', job.id, { job_posting_id: job.id, decision: 'skip' })
+    await audit('2026-11-19T02:00:00Z', 'overrides', 'add', job.id, { job_posting_id: job.id, decision: 'cut' })
     await audit('2026-11-19T03:00:00Z', 'candidate_profile', 'update', 1, { before: {}, after: { version: 3 } })
     await audit('2026-11-19T04:00:00Z', 'odd', 'add', 1, 'not json')
 
     const { items, hasMore } = await getActivityTimeline()
     expect(items.map((i) => i.text)).toEqual([
-        'add odd', 'Updated the candidate profile', 'Hid Acme - Data Engineer', 'Added board Stripe',
+        'add odd', 'Updated the candidate profile', 'Cut Acme - Data Engineer', 'Added board Stripe',
         'Applied to New - Eng', 'Old - Eng -> Interviewing', 'Applied to Old - Eng',
     ])
     expect(hasMore).toBe(false)
     const page = await getActivityTimeline(2, 3)
-    expect([page.items.map((i) => i.text), page.hasMore, page.nextOffset]).toEqual([['Hid Acme - Data Engineer', 'Added board Stripe', 'Applied to New - Eng'], true, 5])
+    expect([page.items.map((i) => i.text), page.hasMore, page.nextOffset]).toEqual([['Cut Acme - Data Engineer', 'Added board Stripe', 'Applied to New - Eng'], true, 5])
 })
 
 test('same-day applications page without repeats or gaps (ids of different digit counts)', async () => {
@@ -46,7 +46,7 @@ test('the status strip counts postings, triage work, failures and spend', async 
     const now = new Date().toISOString()
     const p1 = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'a', created_at: now }) })
     const p2 = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'b', created_at: '2026-01-01T00:00:00.000Z' }) })
-    const triageRow = (id: number, state: string, cost: string | null) => prisma.job_jev_assessments.create({ data: {
+    const triageRow = (id: number, state: string, cost: string | null) => prisma.triage_verdicts.create({ data: {
         job_posting_id: id, state, cost_usd: cost, last_attempted_at: now, created_at: now } })
     await triageRow(p1.id, 'complete', '0.0003')
     await triageRow(p2.id, 'provider_error', '0.0001')
@@ -57,15 +57,15 @@ test('the status strip counts postings, triage work, failures and spend', async 
 test('the status strip counts the postings waiting for triage and the old never-evaluated rows (#317)', async () => {
     const now = new Date().toISOString()
     const posting = (external_id: string, over: object = {}) => prisma.job_postings.create({ data: makeJobPosting({
-        external_id, created_at: now, pipeline_status: 'new', ...over }) })
+        external_id, created_at: now, ...over }) })
     const passed = async (external_id: string, over: object = {}) => {
         const p = await posting(external_id, over)
-        await prisma.job_screenings.create({ data: { job_posting_id: p.id, state: 'complete', result_json: '{"screen":{}}',
+        await prisma.requirements_verdicts.create({ data: { job_posting_id: p.id, state: 'complete', result_json: '{"screen":{}}',
             backend: 'codex', evaluator_version: 'screen-v1', last_attempted_at: now, created_at: now } })
     }
     await passed('waits')                                     // passed, triage has not judged it
     await passed('closed', { source_state: 'closed' })       // closed at the source: not waiting
-    await passed('kept', { verdict: 'keep', verdict_at: now })
+    await passed('kept', { verdict: 'kept', verdict_at: now })
     await posting('unchecked')                                // the requirements stage has not run yet
     await posting('old', { verdict: 'not_evaluated', verdict_at: '2026-01-09T00:00:00.000Z' })
     expect(await getActivityStatus()).toMatchObject({ waitingForTriage: 1, neverEvaluated: 1 })

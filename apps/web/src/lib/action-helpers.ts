@@ -73,27 +73,27 @@ export function applicationAudit(actor: Actor, action: string, entityId: number,
 // Applications with no posting: the only ones a link is ever suggested for (#241).
 export function unlinkedApplications(client: Pick<Prisma.TransactionClient, 'applications'>, id?: number) {
     return client.applications.findMany({
-        where: { job_postings: { none: {} }, ...(id === undefined ? {} : { id }) },
+        where: { job_posting: { is: null }, ...(id === undefined ? {} : { id }) },
         select: { id: true, company_name: true, job_title: true, application_url: true, date_applied: true, status: true },
     })
 }
 
-// Link one application to one posting: the posting becomes `applied` and points at it,
-// audited with what the posting was before. Refuses rather than re-points: neither side
-// may already be linked elsewhere. Linking the same pair again changes nothing.
+// Link one application to one posting: the posting points at it (and leaves the four
+// lists), audited with what the posting was before. Refuses rather than re-points: neither
+// side may already be linked elsewhere (the unique application_id enforces it too).
+// Linking the same pair again changes nothing.
 export async function linkPosting(tx: Prisma.TransactionClient, applicationId: number, jobId: number, actor: Actor) {
-    const app = await tx.applications.findUnique({ where: { id: applicationId }, include: { job_postings: { select: { id: true } } } })
+    const app = await tx.applications.findUnique({ where: { id: applicationId }, include: { job_posting: { select: { id: true } } } })
     if (!app) throw new Refusal('Application not found')
     const job = await tx.job_postings.findUnique({ where: { id: jobId },
-        select: { id: true, company_name: true, job_title: true, pipeline_status: true, application_id: true } })
+        select: { id: true, company_name: true, job_title: true, verdict: true, application_id: true } })
     if (!job) throw new Refusal('Job posting not found')
     if (job.application_id === applicationId) return
     if (job.application_id != null) throw new Refusal(`Job ${jobId} is already linked to application ${job.application_id}`)
-    const { job_postings: linked, ...row } = app
-    if (linked.length) throw new Refusal(`Application ${applicationId} is already linked to job ${linked[0].id}`)
-    if (job.pipeline_status === 'removed') throw new Refusal('Job was removed and cannot be linked')
+    const { job_posting: linked, ...row } = app
+    if (linked) throw new Refusal(`Application ${applicationId} is already linked to job ${linked.id}`)
     const updated = await tx.job_postings.updateMany({ where: { id: jobId, application_id: null }, data: {
-        pipeline_status: 'applied', application_id: applicationId, updated_at: new Date().toISOString() } })
+        application_id: applicationId, updated_at: new Date().toISOString() } })
     if (updated.count !== 1) throw new Refusal(`Job ${jobId} was linked by another write`)
     await tx.audit_log.create({ data: applicationAudit(actor, 'link', applicationId, { ...row, job_posting: job }) })
 }
@@ -111,8 +111,8 @@ export function checkedDate(date: string): string {
 export async function findDuplicate(tx: Prisma.TransactionClient, app: { company_name: string; job_title: string }, linked: boolean) {
     const key = duplicateKey(app)
     const rows = await tx.applications.findMany({
-        select: { id: true, company_name: true, job_title: true, job_postings: { select: { id: true } } } })
-    return rows.find((r) => !(linked && r.job_postings.length) && duplicateKey(r) === key) ?? null
+        select: { id: true, company_name: true, job_title: true, job_posting: { select: { id: true } } } })
+    return rows.find((r) => !(linked && r.job_posting) && duplicateKey(r) === key) ?? null
 }
 
 export function duplicateError(dup: { id: number; company_name: string; job_title: string }) {

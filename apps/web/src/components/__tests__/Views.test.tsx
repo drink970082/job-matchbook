@@ -75,19 +75,19 @@ test('the Jobs view states its mode and what waits, and has no stage tabs', () =
     expect(screen.getByText(/Triage is not set up: add target roles in Settings/)).toBeInTheDocument()
 })
 
-test('Not interested writes a skip override and offers Undo', async () => {
-    const row = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7', pipeline_status: 'new' }
-    ;(jobActions.setTriageOverride as jest.Mock).mockResolvedValue({ success: true })
+test('Not interested writes a cut override and offers Undo', async () => {
+    const row = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7' }
+    ;(jobActions.setOverride as jest.Mock).mockResolvedValue({ success: true })
     render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
     fireEvent.click(screen.getByRole('button', { name: 'Not interested: Eng' }))
     fireEvent.click(screen.getByRole('button', { name: 'Not interested: Eng' }))    // double click: one write
     await waitFor(() => expect(jobActions.getJobPostings).toHaveBeenCalled())
-    expect(jobActions.setTriageOverride).toHaveBeenCalledTimes(1)
-    expect(jobActions.setTriageOverride).toHaveBeenCalledWith(7, 'skip', 'Not interested (web)')
+    expect(jobActions.setOverride).toHaveBeenCalledTimes(1)
+    expect(jobActions.setOverride).toHaveBeenCalledWith(7, 'cut', 'Not interested (web)')
 })
 
 const MATCH = { id: 9, tier: 2 as const, company_name: 'ACME', job_title: 'eng', date_applied: '2026-11-02' }
-const applyRow = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7', pipeline_status: 'new' }
+const applyRow = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7' }
 
 test('a posting that matches an application says so and offers to link it', async () => {
     ;(linkActions.linkApplication as jest.Mock).mockResolvedValue({ success: true })
@@ -232,7 +232,7 @@ test('overlapping inventory requests never show stale rows under newer filters',
     )
     const initialRow = {
         id: 1, source: 'synthetic', company_name: 'Old', job_title: 'Old page row', job_url: 'https://example.test/old',
-        description: 'Old synthetic description', pipeline_status: 'new', created_at: '2026-10-22T10:00:00Z',
+        description: 'Old synthetic description', created_at: '2026-10-22T10:00:00Z',
         requirements_summary: { outcome: 'not_run', is_advisory: true, reason: null, assessment_time: null,
             backend: null, model: null, effort: null, evaluator_version: null, origin: 'none' },
     }

@@ -1,7 +1,9 @@
 'use server'
 
 import { prisma } from '@/lib/db'
-import { funnelStarts, intakeFunnel, type IntakeFunnel } from '@/lib/intake-funnel'
+import { Prisma } from '@prisma/client'
+import { funnelStarts, intakeFunnel, type FunnelPosting, type IntakeFunnel } from '@/lib/intake-funnel'
+import { STATE_SQL } from '@/lib/posting-state.mjs'
 import { parseObject, type PassFailure, type PassRecord } from '@/lib/pass-record'
 
 // The Activity tab (#210): a system status strip and one merged timeline of who wrote
@@ -18,14 +20,14 @@ export async function getActivityStatus() {
         prisma.worker_runs.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }] }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(DAY) } } }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(7 * DAY) } } }),
-        prisma.job_jev_assessments.count({ where: { state: 'complete', last_attempted_at: { gte: iso(DAY) } } }),
-        prisma.job_jev_assessments.count({ where: { state: 'provider_error', last_attempted_at: { gte: iso(DAY) } } }),
-        prisma.job_jev_assessments.findMany({ where: { last_attempted_at: { gte: iso(7 * DAY) }, cost_usd: { not: null } },
+        prisma.triage_verdicts.count({ where: { state: 'complete', last_attempted_at: { gte: iso(DAY) } } }),
+        prisma.triage_verdicts.count({ where: { state: 'provider_error', last_attempted_at: { gte: iso(DAY) } } }),
+        prisma.triage_verdicts.findMany({ where: { last_attempted_at: { gte: iso(7 * DAY) }, cost_usd: { not: null } },
             select: { cost_usd: true } }),
         // Passed the requirements stage, still in progress: triage has not judged them yet
         // (#317). The pass record's triage line says why.
-        prisma.job_postings.count({ where: { pipeline_status: 'new', verdict: 'pending', source_state: { not: 'closed' },
-            job_screening: { is: { state: 'complete' } } } }),
+        prisma.job_postings.count({ where: { application_id: null, verdict: 'in_progress', source_state: { not: 'closed' },
+            requirements_verdict: { is: { state: 'complete' } } } }),
         // Stored before triage ran on every pass and never evaluated: never listed, never queued.
         prisma.job_postings.count({ where: { verdict: 'not_evaluated' } }),
     ])
@@ -44,7 +46,7 @@ export async function getActivityStatus() {
         && { startedAt: failed.started_at, errorCategory: failed.error_category, since: failedCount }
     const lastPass: PassRecord | null = run && {
         startedAt: run.started_at, finishedAt: run.finished_at, status: run.status, errorCategory: run.error_category,
-        fetchOnly: run.fetch_only, triageEnabled: run.jev_enabled, config: parseObject(run.config_json),
+        fetchOnly: run.fetch_only, triageEnabled: run.triage_enabled, config: parseObject(run.config_json),
         counts: parseObject(run.counts_json),
     }
     return {
@@ -60,11 +62,15 @@ export async function readIntakeFunnel(): Promise<IntakeFunnel> {
         select: { started_at: true, status: true, counts_json: true } }))
         .map((r) => ({ started_at: r.started_at, status: r.status, counts: parseObject(r.counts_json) }))
     const starts = funnelStarts(runs, now)
-    const rows = starts.length ? await prisma.job_postings.findMany({ where: { created_at: { in: starts } },
-        select: { created_at: true, verdict: true, source_state: true,
-            job_screening: { select: { state: true, result_json: true } } } }) : []
-    return intakeFunnel(runs, rows.map(({ job_screening: s, ...p }) => ({ ...p,
-        result_json: s?.state === 'complete' ? s.result_json : null })), now)
+    // Each posting's state from the one derivation (lib/posting-state.mjs), and whether a
+    // requirements result cut it.
+    const rows = starts.length ? await prisma.$queryRaw<FunnelPosting[]>(Prisma.sql`
+        SELECT p.created_at, (${Prisma.raw(STATE_SQL)}) AS state, p.application_id IS NOT NULL AS applied,
+            CASE WHEN s.state = 'complete' THEN s.result_json END AS result_json
+        FROM job_postings p LEFT JOIN overrides o ON o.job_posting_id = p.id
+            LEFT JOIN requirements_verdicts s ON s.job_posting_id = p.id
+        WHERE p.created_at IN (${Prisma.join(starts)})`) : []
+    return intakeFunnel(runs, rows.map((r) => ({ ...r, applied: Boolean(r.applied) })), now)
 }
 
 export interface ActivityItem { key: string; at: string; text: string; actor: string }
@@ -91,7 +97,7 @@ export async function getActivityTimeline(offset = 0, limit = 30) {
         prisma.audit_log.findMany({ where: { NOT: { entity: 'applications', action: { in: ['add', 'status'] } } },
             orderBy: [{ at: 'desc' }, { id: 'desc' }], take }),
     ])
-    const jobIds = audits.filter((a) => a.entity === 'job_triage_overrides').map((a) => a.entity_id)
+    const jobIds = audits.filter((a) => a.entity === 'overrides').map((a) => a.entity_id)
     const jobs = new Map((jobIds.length ? await prisma.job_postings.findMany({ where: { id: { in: jobIds } },
         select: { id: true, company_name: true, job_title: true } }) : []).map((j) => [j.id, `${j.company_name} - ${j.job_title}`]))
 
@@ -120,10 +126,10 @@ function auditText(c: { entity: string; action: string; entity_id: number; paylo
     switch (c.entity) {
         case 'watched_companies':
             return `${c.action === 'remove' ? 'Removed' : 'Added'} board ${row.name ?? `${row.source}/${row.slug}`}`
-        case 'job_triage_overrides': {
+        case 'overrides': {
             const job = jobs.get(c.entity_id) ?? `job ${c.entity_id}`
-            if (c.action === 'remove') return `Cleared the keep/skip override on ${job}`
-            return row.decision === 'skip' ? `Hid ${job}` : `Kept ${job}`
+            if (c.action === 'remove') return `Cleared the override on ${job}`
+            return row.decision === 'cut' ? `Cut ${job}` : `Kept ${job}`
         }
         case 'applications': {
             const app = `${row.company_name} - ${row.job_title}`

@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useRef, useState } from 'react'
-import { clearTriageOverride, getJobPostings, markJobApplied, setTriageOverride } from '@/lib/job-actions'
+import { clearOverride, getJobPostings, markJobApplied, setOverride } from '@/lib/job-actions'
 import type { JobViewScope } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -110,7 +110,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
             toast.success(done)
             setSelectedJob((cur: any) => (cur?.id === jobId ? null : cur))
         } else {
-            // E.g. the first triage pass changed which postings are "for you" since this loaded.
+            // E.g. the first triage pass changed which postings are kept since this loaded.
             toast.error(result.error)
         }
         settleApply(jobId, () => null)
@@ -131,15 +131,15 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         await finishApply(applyJob.id, await linkApplication(applicationId, applyJob.id).catch(writeFailed), `Linked to application #${applicationId}`)
     }
 
-    // Not interested (#207): a triage skip override, actor web, with Undo.
-    // Undo restores the override that was there before (e.g. an MCP keep), else clears it.
+    // Not interested (#207): a cut override, actor web, with Undo.
+    // Undo restores the override that was there before (e.g. an MCP rescue), else clears it.
     const hiding = useRef(new Set<number>())
     const handleNotInterested = async (id: number) => {
         if (hiding.current.has(id)) return
         hiding.current.add(id)
         const before = jobPostings.find((j: any) => j.id === id)?.triage?.override
         try {
-            const result = await setTriageOverride(id, 'skip', 'Not interested (web)').catch(writeFailed)
+            const result = await setOverride(id, 'cut', 'Not interested (web)').catch(writeFailed)
             if (!result.success) return toast.error(result.error)
             await refreshJobPostings()
         } finally {
@@ -148,8 +148,8 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         toast.success('Hidden: not interested', {
             action: { label: 'Undo', onClick: async () => {
                 const undo = before
-                    ? await setTriageOverride(id, before.decision, before.reason ?? undefined).catch(writeFailed)
-                    : await clearTriageOverride(id).catch(writeFailed)
+                    ? await setOverride(id, before.decision, before.reason ?? undefined).catch(writeFailed)
+                    : await clearOverride(id).catch(writeFailed)
                 if (!undo.success) return toast.error(undo.error)
                 await refreshJobPostings()
             } },

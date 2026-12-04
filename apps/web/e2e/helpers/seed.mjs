@@ -6,8 +6,9 @@ import { PrismaClient } from '@prisma/client'
 import { DATABASE_URL } from './db-path.mjs'
 
 // A candidate profile with a target role exists, so Discovered Jobs states the triage line
-// (#207): only Acme (stored verdict keep) is "for you". Globex (skip), Recent Synthetic
-// (pending), Initech (discarded by the requirements stage) and the 30 legacy `scored` rows are not.
+// (#207): only Acme (verdict kept) is in the kept list. Globex (cut by triage), Recent
+// Synthetic (in progress), Initech (cut by the requirements stage) and the 30 older rows
+// (in progress) are not.
 // `requirements` and `triage` are created as related rows in seed().
 export const POSTINGS = [
     {
@@ -21,7 +22,7 @@ export const POSTINGS = [
             'view and includes operating production services, writing design documents, reviewing ' +
             'code, mentoring engineers, and partnering with security and product teams. ' +
             'SYNTHETIC FULL JD END.',
-        pipeline_status: 'new', created_at: '2026-01-03T00:00:00.000Z',
+        created_at: '2026-01-03T00:00:00.000Z',
     },
     {
         source: 'greenhouse', external_id: 'e2e-1', company_slug: 'acme', company_name: 'Acme Robotics',
@@ -31,10 +32,9 @@ export const POSTINGS = [
             'We are looking for a Backend Engineer to design, build, and operate backend ' +
             "systems using Python and AWS. You'll partner with the platform team to scale " +
             'services, write tests, and ship production code that supports our core product.',
-        source_content_revision: 1,
-        pipeline_status: 'new', verdict: 'keep', created_at: '2026-01-02T00:00:00.000Z',
+        verdict: 'kept', created_at: '2026-01-02T00:00:00.000Z',
         requirements: '{"disqualified":false,"screen":{"location":{"pass":true}}}',
-        triage: { verdict: 'keep', reasons_json: '[]' },
+        triage: { verdict: 'kept', reasons_json: '[]' },
     },
     {
         source: 'lever', external_id: 'e2e-2', company_slug: 'globex', company_name: 'Globex Analytics',
@@ -44,16 +44,15 @@ export const POSTINGS = [
             'Train and deploy machine learning models for production workloads, working ' +
             'across the full lifecycle from data pipelines to monitoring. You will ' +
             'collaborate with backend and data teams to ship reliable, well-tested models at scale.',
-        source_content_revision: 1,
-        pipeline_status: 'new', verdict: 'skip', created_at: '2026-01-01T00:00:00.000Z',
+        verdict: 'cut', created_at: '2026-01-01T00:00:00.000Z',
         requirements: '{"disqualified":false,"screen":{"location":{"pass":true}}}',
-        triage: { verdict: 'skip', reasons_json: '["preference_weak"]' },
+        triage: { verdict: 'cut', reasons_json: '["preference_weak"]' },
     },
     {
         source: 'ashby', external_id: 'e2e-3', company_slug: 'initech', company_name: 'Initech Cloud',
         job_title: 'Platform Engineer', location: 'Austin',
         job_url: 'https://initech.example/jobs/3', description: 'Run the platform.',
-        pipeline_status: 'new', verdict: 'discarded', created_at: '2026-01-01T00:00:00.000Z',
+        verdict: 'cut', created_at: '2026-01-01T00:00:00.000Z',
         requirements: '{"disqualified":true,"disqualification_reason":"degree: requires a PhD","screen":{"degree":{"pass":false,"note":"requires a PhD"}}}',
     },
 ]
@@ -93,7 +92,7 @@ async function clear(prisma) {
     await prisma.feed_unresolved.deleteMany()
     await prisma.app_settings.deleteMany()
     await prisma.app_settings.create({ data: CATEGORIES })
-    await prisma.job_triage_overrides.deleteMany()
+    await prisma.overrides.deleteMany()
     await prisma.candidate_profile.deleteMany()
 }
 
@@ -107,14 +106,13 @@ export async function seed(url = DATABASE_URL) {
         for (const { requirements, triage, ...p } of POSTINGS) {
             const row = await prisma.job_postings.create({ data: p })
             if (requirements) {
-                await prisma.job_screenings.create({ data: { job_posting_id: row.id, state: 'complete',
+                await prisma.requirements_verdicts.create({ data: { job_posting_id: row.id, state: 'complete',
                     result_json: requirements, backend: 'synthetic', evaluator_version: 'screen-v1',
                     last_attempted_at: '2026-01-03T00:00:00.000Z', completed_at: '2026-01-03T00:00:00.000Z',
-                    source_content_revision: p.source_content_revision ?? null, created_at: '2026-01-03T00:00:00.000Z' } })
+                    created_at: '2026-01-03T00:00:00.000Z' } })
             }
             if (triage) {
-                await prisma.job_jev_assessments.create({ data: { job_posting_id: row.id, state: 'complete', ...triage,
-                    source_content_revision: p.source_content_revision ?? null,
+                await prisma.triage_verdicts.create({ data: { job_posting_id: row.id, state: 'complete', ...triage,
                     last_attempted_at: '2026-01-03T00:00:00.000Z', created_at: '2026-01-03T00:00:00.000Z' } })
             }
         }
@@ -127,7 +125,6 @@ export async function seed(url = DATABASE_URL) {
                 job_title: `Synthetic Engineer ${String(i).padStart(2, '0')}`,
                 location: 'Remote', job_url: `https://synthetic.example/jobs/old-${i}`,
                 description: `Synthetic older listing ${i}.`,
-                pipeline_status: 'scored',
                 created_at: `2025-12-${String(31 - Math.floor((i - 1) / 1)).padStart(2, '0')}T00:00:00.000Z`,
             } })
         }
@@ -146,13 +143,13 @@ export async function seedEmpty(url = DATABASE_URL) {
     }
 }
 
-// A triage override on a seeded posting, as MCP override_triage would write it.
+// An override on a seeded posting, as MCP override_triage would write it.
 export async function addOverride(companyName, decision, url = DATABASE_URL) {
     const prisma = client(url)
     try {
         const p = await prisma.job_postings.findFirstOrThrow({ where: { company_name: companyName } })
-        await prisma.job_triage_overrides.create({ data: { job_posting_id: p.id, decision, actor: 'mcp',
-            source_content_revision: p.source_content_revision, created_at: '2026-01-04T00:00:00.000Z' } })
+        await prisma.overrides.create({ data: { job_posting_id: p.id, decision, actor: 'mcp',
+            created_at: '2026-01-04T00:00:00.000Z' } })
     } finally {
         await prisma.$disconnect()
     }

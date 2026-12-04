@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db'
 import { STATUSES, WORK_AUTHORIZATIONS } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
 import { addApplication, updateApplicationDetails, updateApplicationStatus } from '@/lib/application-actions'
-import { clearTriageOverride, markJobApplied, setTriageOverride } from '@/lib/job-actions'
+import { clearOverride, markJobApplied, setOverride } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
 import { setCandidateProfile } from '@/lib/profile-actions'
 import { addWatchedCompany, removeWatchedCompany } from '@/lib/watchlist-actions'
@@ -68,7 +68,7 @@ export function addWriteTools(server: McpServer) {
         annotations: WRITE,
     }, ({ job_id, category, date: day, create_new }) => write(async () => ({
         // Scope 'all': the caller names one posting by id, not a filtered view.
-        application: data(await markJobApplied(job_id, category, { stage: 'all' }, 'mcp', { date: day, createNew: create_new })),
+        application: data(await markJobApplied(job_id, category, { state: 'all' }, 'mcp', { date: day, createNew: create_new })),
     })))
 
     server.registerTool('link_application', {
@@ -109,19 +109,20 @@ export function addWriteTools(server: McpServer) {
     }))
 
     server.registerTool('override_triage', {
-        description: "Override one posting's verdict ('restore that one' -> keep), or clear the " +
-            'override to return to the stored verdict. keep also rescues a posting a hard requirement ' +
-            "discarded. It holds until cleared, whatever the worker or the posting's content does; get_job " +
-            'shows the effective status, the stored verdict and the override. Audited in web.',
+        description: "Override one posting's verdict ('restore that one' -> kept, a rescue; 'not " +
+            "interested' -> cut), or clear the override to return to the stored verdict. kept also " +
+            "rescues a posting a hard requirement cut. It holds until cleared, whatever the worker or the " +
+            "posting's content does; get_job shows the state, the stored verdict and the override. " +
+            'Audited in web.',
         inputSchema: {
             job_id: id,
-            decision: z.enum(['keep', 'skip', 'clear']),
+            decision: z.enum(['kept', 'cut', 'clear']),
             reason: z.string().max(500).optional(),
         },
         annotations: WRITE,
     }, ({ job_id, decision, reason }) => write(async () => (decision === 'clear'
-        ? { job_id, cleared: data(await clearTriageOverride(job_id, 'mcp')) }
-        : { job_id, override: data(await setTriageOverride(job_id, decision, reason, 'mcp')) })))
+        ? { job_id, cleared: data(await clearOverride(job_id, 'mcp')) }
+        : { job_id, override: data(await setOverride(job_id, decision, reason, 'mcp')) })))
 
     server.registerTool('set_candidate_profile', {
         description: 'Update the candidate profile, only as the operator states it. Omitted fields ' +

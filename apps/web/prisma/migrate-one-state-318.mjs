@@ -186,6 +186,12 @@ function migrate(db) {
     db.exec(`UPDATE job_jev_assessments SET verdict = ${CASE('verdict', DECISIONS)}`)
     db.exec(`UPDATE job_triage_overrides SET decision = ${CASE('decision', DECISIONS)}`)
     db.exec("UPDATE audit_log SET entity = 'overrides' WHERE entity = 'job_triage_overrides'")
+    // An override's audit payload is the row (`$`) or {before, after}: its decision too.
+    for (const path of ['$.decision', '$.before.decision', '$.after.decision']) {
+        db.exec(`UPDATE audit_log SET payload = json_set(payload, '${path}',
+            CASE json_extract(payload, '${path}') WHEN 'keep' THEN 'kept' ELSE 'cut' END)
+            WHERE entity = 'overrides' AND json_valid(payload) AND json_extract(payload, '${path}') IN ('keep', 'skip')`)
+    }
 
     // 2. The three verdict tables: renamed with their rows, indexes under Prisma's names.
     db.exec(`

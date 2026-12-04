@@ -9,7 +9,7 @@ results over MCP; you apply by hand and record it there or with the web's "Mark 
 
 ```
 fetch ──► requirements ──► triage
-(boards)  (hard requirements; job_screenings)  (keep/skip; job_jev_assessments)
+(boards)  (hard requirements; requirements_verdicts)  (kept/cut; triage_verdicts)
 ```
 
 Postings live in the `job_postings` table of the SQLite db shared with the
@@ -67,7 +67,7 @@ stub-gate entry (that only costs a skipped optimization).
 1. The web: the watchlist (Sources page), the candidate profile, the AI provider and the
    sources (Settings). The worker reads them from the database at every pass and writes
    none of them; there is no config file. The requirements stage records a verdict per posting in
-   `job_screenings` and never deletes one.
+   `requirements_verdicts` and never deletes one.
 2. `.env` — copy `.env.example` → `.env` and set `OLLAMA_HOST` (only the metered API
    backends need a key there). The provider itself is typed on the command line
    (`--provider-backend`) or stored in the web; there is no default.
@@ -92,13 +92,13 @@ web stack, so a native worker never runs beside a containerized one. See `docs/S
 ## The requirements pass
 
 Every pass fetches as usual, runs the requirements stage and records the result in
-`job_screenings`. It needs no résumé. Successful
+`requirements_verdicts`. It needs no résumé. Successful
 results are cached until an explicit one-shot re-run of the requirements stage; provider errors can retry on a
 later pass. Codex selection defaults to Luna at medium:
 
 Before the first use against an existing database, apply the Prisma-owned schema from
-the repository root with `make db-push`; this adds the `job_screenings` table. A database
-from v1.0.0 (before #225) first takes the upgrade note at the top of `CHANGELOG.md`
+the repository root with `make db-push`. A database from v1.0.0 (before #225), or one
+in the shape before #318, first takes the upgrade notes at the top of `CHANGELOG.md`
 [Unreleased]. The worker does not issue DDL.
 
 ```bash

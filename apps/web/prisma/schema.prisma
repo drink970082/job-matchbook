@@ -39,7 +39,7 @@ model job_postings {
   location        String?
   job_url         String
   description     String // full JD text (fed to the LLM)
-  verdict         String        @default("in_progress") // in_progress|kept|cut, and not_evaluated on rows stored before triage ran on every pass (never written now, never queued, in no state): the product's verdict (#225), written once by the worker: cut by the requirements stage (at fetch or in the stage) or by triage, kept by triage, kept when triage failed for good on it (triage_verdicts.state given_up); in_progress until then; never changes after. The posting's state is derived from it (lib/posting-state.ts); the human's decision is `overrides`
+  verdict         String        @default("in_progress") // in_progress|kept|cut, and not_evaluated on rows stored before triage ran on every pass (never written now, never queued, in no state): the product's verdict (#225), written once by the worker: cut by the requirements stage (at fetch or in the stage) or by triage, kept by triage, kept when triage failed for good on it (triage_verdicts.state given_up); in_progress until then; never changes after. The posting's state is derived from it (lib/posting-state.mjs); the human's decision is `overrides`
   verdict_at      String? // when the verdict left in_progress
   application_id  Int?          @unique // the application, once marked applied or linked; one application has at most one posting. A posting with one is in no state
   application     applications? @relation(fields: [application_id], references: [id], onDelete: SetNull)
@@ -112,7 +112,7 @@ model triage_verdicts {
 
 // The human's decision over the product's verdict (#155, #226): `kept` (a rescue) or `cut`.
 // The derived state reads this decision if a row exists, else job_postings.verdict
-// (lib/posting-state.ts). The worker never reads or writes it. Set/clear are audited in
+// (lib/posting-state.mjs). The worker never reads or writes it. Set/clear are audited in
 // audit_log (entity overrides).
 model overrides {
   id                      Int          @id @default(autoincrement())
