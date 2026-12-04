@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { useState } from 'react'
-import { DiscoveredJobsTable, localDateDaysAgo, postedAgo, type JobTableFilters } from '@/components/DiscoveredJobsTable'
+import { DiscoveredJobsTable, localDateDaysAgo, postedAgo, reasonLine, type JobTableFilters } from '@/components/DiscoveredJobsTable'
 
 const mockJobs: any[] = [
   {
@@ -8,7 +8,7 @@ const mockJobs: any[] = [
     job_url: 'https://acme.example/jobs/1', description: 'x'.repeat(600),
     posted_at: '2026-06-01', created_at: '2026-06-03T00:00:00.000Z',
     state: 'kept', verdict: 'kept', profile_version: 2,
-    triage: { reasons: [], override: null },
+    reason: { by: 'triage', codes: [], text: null }, override: null,
   },
   {
     id: 2, source: 'lever', company_name: 'Globex', job_title: 'ML Engineer', location: 'NYC',
@@ -23,7 +23,7 @@ function renderTable(overrides: Partial<React.ComponentProps<typeof DiscoveredJo
   const props = {
     data: mockJobs, total: 2, page: 0, size: 25, filters: initialFilters, loading: false, loadError: false,
     onPageChange: jest.fn(), onFilterChange: jest.fn(), onMarkApplied: jest.fn(), onViewJD: jest.fn(),
-    onNotInterested: jest.fn(), ...overrides,
+    onNotInterested: jest.fn(), onRescue: jest.fn(), ...overrides,
   }
   function ControlledTable() {
     const [filters, setFilters] = useState(initialFilters)
@@ -67,6 +67,43 @@ test('row actions call back with the posting id', () => {
   expect(props.onViewJD).toHaveBeenCalledWith(1, BASE)
 })
 
+test('a cut row shows who cut it and why, and offers Rescue instead of Not interested', () => {
+  const cut = (id: number, title: string, reason: any) => ({
+    id, source: 's', company_name: 'C', job_title: title, job_url: `https://c.test/${id}`, state: 'cut' as const, reason })
+  const props = renderTable({ filters: { ...BASE, state: 'cut' }, data: [
+    cut(1, 'Req', { by: 'requirements', codes: ['degree'], text: null }),
+    cut(2, 'Tri', { by: 'triage', codes: ['preference_weak'], text: null }),
+    cut(3, 'Hum', { by: 'human', codes: [], text: 'Not interested (web)' }),
+  ] })
+  expect(screen.getByText('Cut by the requirements stage: degree')).toBeInTheDocument()
+  expect(screen.getByText('Cut by triage: preference_weak')).toBeInTheDocument()
+  expect(screen.getByText('Cut by you: Not interested (web)')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Not interested/ })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Rescue: Tri' }))
+  expect(props.onRescue).toHaveBeenCalledWith(2)
+})
+
+test('reasonLine: a kept posting shows a rescue or a reason code, never an empty triage keep', () => {
+  expect(reasonLine('kept', { by: 'triage', codes: [], text: null })).toBeNull()
+  expect(reasonLine('kept', { by: 'triage', codes: ['triage_given_up'], text: null })).toBe('Kept by triage: triage_given_up')
+  expect(reasonLine('kept', { by: 'human', codes: [], text: null })).toBe('Kept by you')
+  expect(reasonLine('in_progress', null)).toBeNull()
+})
+
+test('a closed row offers neither Rescue nor Not interested', () => {
+  renderTable({ data: [{ id: 4, source: 's', company_name: 'C', job_title: 'Gone', job_url: 'https://c.test/4', state: 'closed' as const }] })
+  expect(screen.queryByRole('button', { name: /Rescue|Not interested/ })).not.toBeInTheDocument()
+})
+
+test('the state filter lists the four states, kept (the remaining set) by default', () => {
+  const props = renderTable()
+  const select = screen.getByLabelText('State')
+  expect(select).toHaveValue('kept')
+  expect([...(select as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['Kept', 'In progress', 'Cut', 'Closed'])
+  fireEvent.change(select, { target: { value: 'cut' } })
+  expect(props.onFilterChange).toHaveBeenLastCalledWith({ ...BASE, state: 'cut' })
+})
+
 test('filters: search, Search in JD, posted within', () => {
   const props = renderTable()
   fireEvent.change(screen.getByPlaceholderText(/Search companies/), { target: { value: 'acme' } })
@@ -81,6 +118,11 @@ test('filters: search, Search in JD, posted within', () => {
 test('empty states distinguish filtered from no postings', () => {
   renderTable({ data: [], total: 0 })
   expect(screen.getByText('No postings for you yet.')).toBeInTheDocument()
+})
+
+test('an empty state other than kept names the state', () => {
+  renderTable({ data: [], total: 0, filters: { ...BASE, state: 'closed' } })
+  expect(screen.getByText('No closed postings.')).toBeInTheDocument()
 })
 
 test('each row shows the profile version its verdict was judged under', () => {

@@ -10,25 +10,13 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ExternalLink, CheckCircle2 } from 'lucide-react'
 import { safeHref } from '@/lib/utils'
-import type { JobPosting } from './DiscoveredJobsTable'
-import type { RequirementsOutcome } from '@/lib/requirements-summary'
-import { TRIAGE_STATUS_LABELS } from '@/lib/triage-summary'
+import { reasonLine, type JobPosting } from './DiscoveredJobsTable'
 
 interface JobDetailModalProps {
     isOpen: boolean
     onClose: () => void
     job: JobPosting
     onMarkApplied: (id: number) => void
-}
-
-function standaloneOutcomeLabel(outcome?: RequirementsOutcome): string {
-    switch (outcome) {
-        case 'not_run': return 'No standalone record'
-        case 'provider_error': return 'Provider error'
-        case 'disqualified': return 'Disqualified'
-        case 'no_disqualifier_found': return 'No disqualifier found'
-        default: return 'Unknown'
-    }
 }
 
 // The web label of each state: the stored word, in words (GLOSSARY "State").
@@ -60,7 +48,7 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                 </DialogHeader>
 
                 <div className="space-y-4 max-h-[70vh] overflow-y-auto">
-                    {job.triage && job.state && (
+                    {job.state && (
                         <div className="rounded-md border p-3 space-y-1.5">
                             <div className="text-xs font-semibold text-muted-foreground">State</div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -70,16 +58,9 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                                 {job.profile_version != null && (
                                     <span className="text-xs text-muted-foreground">judged under profile v{job.profile_version}</span>
                                 )}
-                                {job.triage.reasons.length > 0 && (
-                                    <span className="text-sm text-muted-foreground">{job.triage.reasons.join(', ')}</span>
-                                )}
                             </div>
-                            {job.triage.override && (
-                                <p className="text-xs text-muted-foreground">
-                                    Override {job.triage.override.decision}
-                                    {` (stored verdict: ${job.verdict})`}
-                                    {job.triage.override.reason ? ` - ${job.triage.override.reason}` : ''}
-                                </p>
+                            {reasonLine(job.state, job.reason) && (
+                                <p className="text-sm text-muted-foreground">{reasonLine(job.state, job.reason)}</p>
                             )}
                         </div>
                     )}
@@ -110,41 +91,6 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                             </p>
                         </div>
                     )}
-
-                    {job.triage_summary && (
-                        <div className="rounded-md border p-3 space-y-1.5">
-                            <div className="text-xs font-semibold text-muted-foreground">Job triage</div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <Badge variant="secondary">
-                                    {TRIAGE_STATUS_LABELS[job.triage_summary.status]}
-                                </Badge>
-                                <span className="text-sm text-muted-foreground">{job.triage_summary.reason}</span>
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                                Evidence: {job.triage_summary.provenance}. Candidate status means retained for fit research, not qualified.
-                            </p>
-                        </div>
-                    )}
-
-                    <div className="rounded-md border p-3 space-y-1.5">
-                        <div className="text-xs font-semibold text-muted-foreground">Requirements stage (advisory)</div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Badge variant="outline">Advisory · {standaloneOutcomeLabel(job.requirements_summary?.outcome)}</Badge>
-                            {job.requirements_summary?.reason && (
-                                <span className="text-sm text-muted-foreground">{job.requirements_summary.reason}</span>
-                            )}
-                        </div>
-                        {job.requirements_summary?.origin === 'none' && (
-                            <p className="text-xs text-muted-foreground">No standalone record.</p>
-                        )}
-                        {(job.requirements_summary?.backend || job.requirements_summary?.model || job.requirements_summary?.effort || job.requirements_summary?.assessment_time) && (
-                            <p className="text-xs text-muted-foreground">
-                                {[job.requirements_summary.backend, job.requirements_summary.model, job.requirements_summary.effort,
-                                    job.requirements_summary.assessment_time && `assessed ${job.requirements_summary.assessment_time}`]
-                                    .filter(Boolean).join(' · ')}
-                            </p>
-                        )}
-                    </div>
 
                     {/* Job description */}
                     <div className="space-y-2">

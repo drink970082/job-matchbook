@@ -5,20 +5,18 @@ import { Prisma } from '@prisma/client'
 import { type Actor } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
 import { Refusal, refused } from '@/lib/refusal'
-import { standaloneRequirementsSummary } from '@/lib/requirements-summary'
 import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
-import { jobTriageSummary } from '@/lib/triage-summary'
 import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, likeLiteral, unlinkedApplications, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 import { bestApplication } from '@/lib/application-match'
 import { POSTING_STATES, STATE_SQL } from '@/lib/posting-state.mjs'
-import { postingReason, triageReasons } from '@/lib/posting-reason'
+import { postingReason } from '@/lib/posting-reason'
 
 // A stored posting's state, derived in one place: lib/posting-state.mjs.
 export type PostingState = (typeof POSTING_STATES)[number]
 export type JobSearchScope = 'metadata' | 'all_text'
 
-// `kept` (the default) is the remaining set, the Discovered Jobs view (#207); `all` is
-// every stored posting, in a state or not, the MCP routes' scope.
+// `kept` (the default) is the remaining set; the Discovered Jobs view lists one state at a
+// time. `all` is every stored posting, in a state or not, the MCP routes' scope.
 export type JobView = PostingState | 'all'
 
 export interface JobPostingsFilter {
@@ -141,15 +139,7 @@ function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
 }
 
 type RawInventoryPosting = Prisma.job_postingsGetPayload<{}> & {
-    requirements_id: number | null
-    requirements_state: string | null
     requirements_result_json: string | null
-    requirements_error_message: string | null
-    requirements_backend: string | null
-    requirements_model: string | null
-    requirements_effort: string | null
-    requirements_evaluator_version: string | null
-    requirements_updated_at: string | null
     state: PostingState | null
     profile_version: number | bigint | null
     triage_state: string | null
@@ -163,15 +153,7 @@ type RawInventoryPosting = Prisma.job_postingsGetPayload<{}> & {
 // The SELECT list and the row mapping every posting read shares: the list below and
 // getJobPosting (MCP get_job), so a posting reads the same in both.
 const INVENTORY_SELECT_SQL = `${POSTING_COLUMNS_SQL},
-    s.id AS requirements_id,
-    s.state AS requirements_state,
     s.result_json AS requirements_result_json,
-    s.error_message AS requirements_error_message,
-    s.backend AS requirements_backend,
-    s.model AS requirements_model,
-    s.effort AS requirements_effort,
-    s.evaluator_version AS requirements_evaluator_version,
-    s.updated_at AS requirements_updated_at,
     (${STATE_SQL}) AS state,
     (${PROFILE_VERSION_SQL}) AS profile_version,
     j.state AS triage_state, j.reasons_json AS triage_reasons_json,
@@ -182,28 +164,12 @@ type UnlinkedApplications = Awaited<ReturnType<typeof unlinkedApplications>>
 
 function inventoryRow(row: RawInventoryPosting, open: UnlinkedApplications) {
     const {
-        requirements_id, requirements_state, requirements_result_json, requirements_error_message,
-        requirements_backend, requirements_model, requirements_effort, requirements_evaluator_version,
-        requirements_updated_at,
-        profile_version, triage_state, triage_reasons_json,
+        requirements_result_json, profile_version, triage_state, triage_reasons_json,
         override_decision, override_reason, override_actor, override_set_at,
         ...posting
     } = row
-    const requirements = requirements_id == null ? null : {
-        id: requirements_id,
-        state: requirements_state ?? 'unknown',
-        result_json: requirements_result_json,
-        error_message: requirements_error_message,
-        backend: requirements_backend ?? '',
-        model: requirements_model,
-        effort: requirements_effort,
-        evaluator_version: requirements_evaluator_version ?? '',
-        updated_at: requirements_updated_at,
-    }
     return {
         ...posting,
-        requirements_summary: standaloneRequirementsSummary(requirements),
-        triage_summary: jobTriageSummary(requirements),
         source_lifecycle: sourceLifecycleSummary(posting),
         reason: postingReason({
             state: posting.state, requirements_result_json, triage_state, triage_reasons_json,
@@ -211,12 +177,10 @@ function inventoryRow(row: RawInventoryPosting, open: UnlinkedApplications) {
         }),
         profile_version: profile_version == null ? null : Number(profile_version),
         applied_match: row.application_id == null ? bestApplication(row, open) : null,
-        triage: {
-            reasons: triageReasons(triage_state, triage_reasons_json),
-            override: override_decision == null ? null : {
-                decision: override_decision, reason: override_reason, actor: override_actor,
-                set_at: override_set_at,
-            },
+        // The human's override, whatever the state; Undo restores it.
+        override: override_decision == null ? null : {
+            decision: override_decision, reason: override_reason, actor: override_actor,
+            set_at: override_set_at,
         },
     }
 }

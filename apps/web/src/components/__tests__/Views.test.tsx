@@ -10,6 +10,7 @@ import * as jobActions from '@/lib/job-actions'
 import * as linkActions from '@/lib/link-actions'
 import * as watchlistActions from '@/lib/watchlist-actions'
 import * as activityActions from '@/lib/activity-actions'
+import { toast } from 'sonner'
 
 // Smoke tests of the per-route views (#211): each page renders its own view.
 // Stub the server actions (no real Prisma) and the recharts-based charts (jsdom
@@ -25,6 +26,7 @@ const refresh = jest.fn()
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
 jest.mock('@/lib/category-actions')
 jest.mock('@/lib/activity-actions')
+jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 jest.mock('@/components/QuotaBar', () => ({ QuotaBar: () => <div data-testid="quota" /> }))
 jest.mock('@/components/SankeyChart', () => ({ SankeyChart: () => <div data-testid="sankey" /> }))
 jest.mock('@/components/TimelineHeatmap', () => ({ TimelineHeatmap: () => <div data-testid="heatmap" /> }))
@@ -68,7 +70,7 @@ test('the Applications view shows the KPI grid and the CSV actions', () => {
 
 test('the Jobs view states its mode and what waits, and has no stage tabs', () => {
     const { unmount } = render(<JobsView {...jobProps} />)
-    expect(screen.getByText(/A posting still waiting for triage is not listed yet/)).toBeInTheDocument()
+    expect(screen.getByText(/A posting still waiting for triage is in progress/)).toBeInTheDocument()
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
     unmount()
     render(<JobsView {...jobProps} mode="requirements" />)
@@ -84,6 +86,21 @@ test('Not interested writes a cut override and offers Undo', async () => {
     await waitFor(() => expect(jobActions.getJobPostings).toHaveBeenCalled())
     expect(jobActions.setOverride).toHaveBeenCalledTimes(1)
     expect(jobActions.setOverride).toHaveBeenCalledWith(7, 'cut', 'Not interested (web)')
+})
+
+test('Rescue writes a kept override; Undo restores the cut override it replaced', async () => {
+    const row = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7', state: 'cut',
+        reason: { by: 'human', codes: [], text: 'Not interested (web)' },
+        override: { decision: 'cut', reason: 'Not interested (web)', actor: 'web', set_at: 'x' } }
+    ;(jobActions.setOverride as jest.Mock).mockReset().mockResolvedValue({ success: true })
+    ;(jobActions.getJobPostings as jest.Mock).mockResolvedValue({ data: [], total: 0 })
+    render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Rescue: Eng' }))
+    await waitFor(() => expect(jobActions.setOverride).toHaveBeenCalledWith(7, 'kept', 'Rescued (web)'))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Rescued: back in the kept list', expect.anything()))
+    await act(async () => { (toast.success as jest.Mock).mock.calls.at(-1)[1].action.onClick() })
+    await waitFor(() => expect(jobActions.setOverride).toHaveBeenLastCalledWith(7, 'cut', 'Not interested (web)'))
+    expect(jobActions.clearOverride).not.toHaveBeenCalled()
 })
 
 const MATCH = { id: 9, tier: 2 as const, company_name: 'ACME', job_title: 'eng', date_applied: '2026-11-02' }
@@ -233,8 +250,6 @@ test('overlapping inventory requests never show stale rows under newer filters',
     const initialRow = {
         id: 1, source: 'synthetic', company_name: 'Old', job_title: 'Old page row', job_url: 'https://example.test/old',
         description: 'Old synthetic description', created_at: '2026-10-22T10:00:00Z',
-        requirements_summary: { outcome: 'not_run', is_advisory: true, reason: null, assessment_time: null,
-            backend: null, model: null, effort: null, evaluator_version: null, origin: 'none' },
     }
     render(<JobsView {...jobProps} initialJobPostings={[initialRow]} totalJobPostings={1} />)
     expect(screen.getByText('Old page row')).toBeInTheDocument()

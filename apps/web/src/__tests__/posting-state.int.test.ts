@@ -78,7 +78,7 @@ test('a requirements cut rescued by kept enters the kept list and the badge', as
     await prisma.job_postings.update({ where: { id: p.id }, data: { description: 'changed' } })
     const { data } = await getJobPostings({})
     expect(ids(data)).toEqual(['gone'])
-    expect(data[0].triage.override).toMatchObject({ decision: 'kept', reason: 'wrong cut', actor: 'web' })
+    expect(data[0].override).toMatchObject({ decision: 'kept', reason: 'wrong cut', actor: 'web' })
     expect(await getNewJobsCount()).toBe(1)
     // Not interested cuts it again.
     await setOverride(p.id, 'cut', 'Not interested (web)')
@@ -100,7 +100,7 @@ test('each row shows the profile version its verdict was judged under', async ()
     const byName = Object.fromEntries(data.map((j: any) => [j.external_id, j]))
     expect([byName.triaged.profile_version, byName.cut.profile_version, byName.waiting.profile_version])
         .toEqual([3, 2, null])
-    expect(byName.triaged.triage.reasons).toEqual(['role_match'])
+    expect(byName.triaged.reason).toEqual({ by: 'triage', codes: ['role_match'], text: null })
 })
 
 test('mark applied is limited to the view that offered it, and the posting leaves every state', async () => {
