@@ -10,13 +10,20 @@ export type Scope = 'read' | 'read_write'
 const digest = (s: string) => createHash('sha256').update(s).digest()
 const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b))
 
-export function authorize(req: Request, need: Scope): NextResponse | null {
+// The scope a request's bearer key grants: null for a missing or wrong key, 'disabled'
+// when no key is configured. The MCP listener (lib/mcp/server.ts) authorizes with it too.
+export function keyScope(req: Request): Scope | 'disabled' | null {
     const rw = process.env.ATS_API_KEY_READ_WRITE || ''
     const read = process.env.ATS_API_KEY_READ || ''
-    if (!rw && !read) return NextResponse.json({ error: 'API disabled: no key configured' }, { status: 503 })
+    if (!rw && !read) return 'disabled'
     const m = /^Bearer (.+)$/.exec(req.headers.get('authorization') || '')
     const key = m?.[1] ?? ''
-    const scope: Scope | null = rw && same(key, rw) ? 'read_write' : read && same(key, read) ? 'read' : null
+    return rw && same(key, rw) ? 'read_write' : read && same(key, read) ? 'read' : null
+}
+
+export function authorize(req: Request, need: Scope): NextResponse | null {
+    const scope = keyScope(req)
+    if (scope === 'disabled') return NextResponse.json({ error: 'API disabled: no key configured' }, { status: 503 })
     if (!scope) return NextResponse.json({ error: 'Invalid or missing API key' }, { status: 401 })
     if (need === 'read_write' && scope !== 'read_write') {
         return NextResponse.json({ error: 'Key lacks read_write scope' }, { status: 403 })

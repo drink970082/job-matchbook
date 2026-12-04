@@ -51,6 +51,22 @@ export async function getApplications(params: {
     return { data, total }
 }
 
+// One application with its linked posting ids, or null. Columns named, never `*` (a
+// column the schema dropped stays in a database until it is pushed).
+export async function getApplication(id: number) {
+    const row = await prisma.applications.findUnique({
+        where: { id },
+        select: {
+            id: true, company_name: true, job_title: true, application_url: true, date_applied: true,
+            category: true, status: true, notes: true, last_updated: true, actor: true,
+            job_postings: { select: { id: true }, orderBy: { id: 'asc' } },
+        },
+    })
+    if (!row) return null
+    const { job_postings, ...application } = row
+    return { ...application, linked_job_ids: job_postings.map((p) => p.id) }
+}
+
 export async function addApplication(data: {
     company_name: string
     job_title: string

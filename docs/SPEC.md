@@ -244,7 +244,7 @@ phases: it promotes a `job_postings` row into an `applications` row.
 
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
-| Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` (§7.2) |
+| Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
 | fetch / screen / JEV | **host** — `python -m ats_worker.run`, not containerized | board APIs, the screen backend (host Ollama or a CLI/API provider), OpenRouter with `--jev` |
 | ATS MCP (reads `mode=ro`; writes via web `/api/v1` when `ATS_API_KEY` is set) | **host** — stdio child of its dedicated tunnel-client user service | shared SQLite (`mode=ro`, `query_only`) |
 | Ollama | **host** (GPU) — not containerized | — |
@@ -719,6 +719,28 @@ through Prisma and writes only through Server Actions.
   compared in constant time; neither set is `503` (disabled, never open), a missing or
   wrong key `401`, a read key on a write `403`, and an action's `{success: false}` a `400`
   with the action's own error. No route deletes an application or a history row.
+- **`lib/mcp/` — the MCP server inside the web (#257, being ported).** Streamable HTTP,
+  stateless, `POST /mcp` only (any other path `404`, another method `405`), on its own
+  listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
+  default `127.0.0.1`). The image sets `MCP_PORT=3001` and `MCP_HOST=0.0.0.0`; compose
+  publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
+  other web route. Keys are read as `/api/v1` reads them (`keyScope`): none set `503`, a
+  missing or wrong key `401`. Each request builds a server for its key's scope; the write
+  tools are not ported yet, so both scopes list the same ten read tools: `get_job`,
+  `get_job_description`, `list_applications`, `get_application`,
+  `get_application_notes`, `list_application_history`, `suggest_application_links`,
+  `list_sources`, `get_setup_status`, `get_candidate_profile`. Each calls the action the
+  web reads with (`getJobPosting`, `getApplications`, `getApplication`,
+  `getApplicationHistory`, `getLinkSuggestions`, `getWatchedCompanies`, `getSetupStatus`,
+  `getCandidateProfile`) and only shapes the result: description and notes bodies are
+  withheld (`*_is_null`, `*_chars`) and read in chunks of up to 16,000 code points, null
+  and empty kept apart; URL secret query values are redacted (`sanitizeUrl`); a posting's
+  `source_*` columns appear only as `source_lifecycle`; a recipe only as `has_recipe`.
+  `list_applications` pages by offset (`page`, `limit` at most 100, `total`); history is
+  unpaged, newest first. An error the caller can act on (not found, an action's own error,
+  an invalid argument) is returned as a tool error; any other is logged by type and
+  returned as a fixed message, never driver text or a database path. The worker's stdio
+  server (§7.1 `mcp/`) still serves every tool until this one has them.
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table

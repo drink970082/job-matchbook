@@ -3,7 +3,8 @@ const nextConfig = {
     output: 'standalone',
     // Every tab is its own dynamic route (#211); re-read it on each navigation instead of
     // serving a 30s client-cached copy that predates a write made on another tab.
-    experimental: { staleTimes: { dynamic: 0 } },
+    // instrumentationHook: src/instrumentation.ts starts the MCP listener (#257).
+    experimental: { staleTimes: { dynamic: 0 }, instrumentationHook: true },
     async headers() {
         // Minimal hardening for a single-user localhost app. CSP intentionally permits
         // Next's inline runtime ('unsafe-inline'/'unsafe-eval'); the high-value wins here

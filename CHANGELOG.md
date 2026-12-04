@@ -72,6 +72,16 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Added
 
+- **MCP inside the web app, read tools (#257, part 1)**: the web container serves MCP over
+  streamable HTTP at `http://127.0.0.1:3001/mcp`, its own port, with the `/api/v1` bearer
+  keys; no host Python or checkout needed. Ten read tools, each calling the action the web
+  reads with: `get_job`, `get_job_description`, `list_applications`, `get_application`,
+  `get_application_notes`, `list_application_history`, `suggest_application_links`,
+  `list_sources`, `get_setup_status`, `get_candidate_profile`. Shapes follow the web:
+  `list_applications` pages by offset, history is unpaged, setup status and sources carry
+  the web's fields (no `missing` list, no unresolved-listing groups). The worker's stdio
+  server is unchanged and still serves every tool. New dependencies:
+  `@modelcontextprotocol/sdk`, `@hono/node-server`.
 - **Vocabulary check in CI (#307, A06)**: `make check-vocabulary` fails when a retired
   word of `docs/GLOSSARY.md` reappears in a tracked file, outside a pending list that
   names the issue removing each remaining use. Prose that used one was reworded.

@@ -29,6 +29,10 @@ services:
       # published on WINDOWS, so the right value is the Windows node's mesh IP, not the
       # WSL node's. `docker info` naming "Docker Desktop" means you are in that case.
       - "${WEB_BIND:-127.0.0.1}:3000:3000"
+      # MCP over streamable HTTP (POST /mcp, bearer keys below; SPEC §7.2). Its own port so a
+      # tunnel pointed here reaches MCP and no other web route. Host loopback only: WEB_BIND
+      # never applies to it.
+      - "127.0.0.1:3001:3001"
     environment:
       # Absolute path on the DIRECTORY-mounted shared volume. A directory mount
       # (not a single-file mount) is REQUIRED so SQLite's WAL -wal/-shm sidecars
@@ -44,8 +48,9 @@ services:
       # gitignored root `.env` to your own zone (e.g. TZ=America/New_York) and they
       # agree; leave it unset and the server keeps its previous UTC behavior.
       TZ: "${TZ:-UTC}"
-      # Bearer keys for the /api/v1 write API the MCP server calls (SPEC §7.2). Set them
-      # in the gitignored root `.env`; both empty = the API answers 503 (disabled).
+      # Bearer keys for the /api/v1 write API the MCP server calls and for MCP on port 3001
+      # (SPEC §7.2). Set them in the gitignored root `.env`; both empty = both answer 503
+      # (disabled).
       ATS_API_KEY_READ_WRITE: "${ATS_API_KEY_READ_WRITE:-}"
       ATS_API_KEY_READ: "${ATS_API_KEY_READ:-}"
     volumes:
