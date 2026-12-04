@@ -62,11 +62,11 @@ export async function readIntakeFunnel(): Promise<IntakeFunnel> {
         select: { started_at: true, status: true, counts_json: true } }))
         .map((r) => ({ started_at: r.started_at, status: r.status, counts: parseObject(r.counts_json) }))
     const starts = funnelStarts(runs, now)
-    // Each posting's state from the one derivation (lib/posting-state.mjs), and whether a
-    // requirements result cut it.
+    // Each posting's state from the one derivation (lib/posting-state.mjs), and the
+    // evidence its reason is read from (lib/posting-reason.ts), as MCP reads them.
     const rows = starts.length ? await prisma.$queryRaw<FunnelPosting[]>(Prisma.sql`
         SELECT p.created_at, (${Prisma.raw(STATE_SQL)}) AS state, p.application_id IS NOT NULL AS applied,
-            CASE WHEN s.state = 'complete' THEN s.result_json END AS result_json
+            s.result_json AS requirements_result_json, o.decision AS override_decision
         FROM job_postings p LEFT JOIN overrides o ON o.job_posting_id = p.id
             LEFT JOIN requirements_verdicts s ON s.job_posting_id = p.id
         WHERE p.created_at IN (${Prisma.join(starts)})`) : []

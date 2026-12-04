@@ -1,19 +1,23 @@
 // The intake funnel (#248): where every listing a pass saw went. The figures before a
 // posting is stored come from the pass record (`worker_runs.counts_json`); the rest are
 // the states (lib/posting-state.mjs) of the postings that pass inserted (`created_at` =
-// the pass's `started_at`). Pinned by worker/tests/fixtures/intake-funnel-cases.json.
-// Pure: activity-actions reads the rows.
+// the pass's `started_at`), each cut counted under its reason's `by`
+// (lib/posting-reason.ts), and `open` is the kept ones. Pinned by
+// worker/tests/fixtures/intake-funnel-cases.json. Pure: activity-actions reads the rows.
 
-import { disqualified, failedChecks } from '@/lib/posting-reason'
+import { failedChecks, postingReason, type ReasonEvidence } from '@/lib/posting-reason'
 
 export const FUNNEL_WINDOW_MS = 7 * 86_400_000
 
 export interface FunnelRun { started_at: string; status: string; counts: Record<string, any> }
-// `state` null: in no state (`applied`: an application; else never evaluated). A cut with
-// a disqualifying requirements result is the requirements stage's; any other cut,
-// triage's or the human's.
-export interface FunnelPosting { created_at: string; state: string | null; applied: boolean; result_json: string | null }
-export interface FunnelStage { stage: string; input: number; removed: number; reasons: Record<string, number>; output: number }
+// `state` null: in no state (`applied`: an application; else never evaluated).
+export type FunnelPosting = Pick<ReasonEvidence, 'state' | 'requirements_result_json' | 'override_decision'>
+    & { created_at: string; applied: boolean }
+// A stage takes `input - output` listings or postings, split by `reasons`; the `cut`
+// stage adds `checks`, its requirements cuts by failed check (one posting can fail several).
+export interface FunnelStage {
+    stage: string; input: number; reasons: Record<string, number>; output: number; checks?: Record<string, number>
+}
 export interface FunnelWindow {
     passes: number
     passes_without_intake: number
@@ -85,10 +89,14 @@ function funnelWindow(passes: FunnelRun[], all: FunnelPosting[], missed: number)
     const starts = passes.map((p) => p.started_at).sort()
     const postings = all.filter((p) => starts.includes(p.created_at))
     const inState = (v: string) => postings.filter((p) => p.state === v)
-    const requirementsCut = inState('cut').filter((p) => disqualified(p.result_json))
-    const requirements: Record<string, number> = {}
-    for (const p of requirementsCut) {
-        for (const check of failedChecks(p.result_json)) requirements[check] = (requirements[check] ?? 0) + 1
+    const cut = { requirements: 0, triage: 0, human: 0 }
+    const checks: Record<string, number> = {}
+    for (const p of inState('cut')) {
+        const { by } = postingReason({ ...p, triage_state: null, triage_reasons_json: null, override_reason: null })!
+        cut[by] += 1
+        if (by === 'requirements') {
+            for (const check of failedChecks(p.requirements_result_json)) checks[check] = (checks[check] ?? 0) + 1
+        }
     }
     // `new` is the postings themselves, so a record that claims more or fewer inserts
     // than the store holds shows here too.
@@ -96,18 +104,19 @@ function funnelWindow(passes: FunnelRun[], all: FunnelPosting[], missed: number)
 
     const stages: FunnelStage[] = []
     let left = listed
-    const stage = (name: string, reasons: Record<string, number>, removed = total(reasons)) => {
-        stages.push({ stage: name, input: left, removed, reasons, output: left - removed })
-        left -= removed
+    const stage = (name: string, reasons: Record<string, number>, extra: Partial<FunnelStage> = {}) => {
+        stages.push({ stage: name, input: left, reasons, output: left - total(reasons), ...extra })
+        left -= total(reasons)
     }
-    stage('filters', filters)
+    stage('dropped', filters)
     stage('new', notNew)
     const none = postings.filter((p) => p.state === null)
-    stage('evaluated', { pending: inState('in_progress').length, not_evaluated: none.filter((p) => !p.applied).length })
-    stage('requirements', requirements, requirementsCut.length)
-    stage('triage', { skip: inState('cut').length - requirementsCut.length })
+    stage('in_progress', { in_progress: inState('in_progress').length, not_evaluated: none.filter((p) => !p.applied).length })
+    stage('cut', cut, { checks })
     stage('closed', { closed: inState('closed').length, applied: none.filter((p) => p.applied).length })
-    return { passes: passes.length, passes_without_intake: missed, since: starts[0] ?? null, stages, open: left }
+    // What is left is the kept postings: the remaining set of these passes.
+    return { passes: passes.length, passes_without_intake: missed, since: starts[0] ?? null, stages,
+        open: inState('kept').length }
 }
 
 function total(reasons: Record<string, number>): number {
@@ -117,19 +126,25 @@ function total(reasons: Record<string, number>): number {
 // How the Activity page names the stages and reasons; a reason not named here (a
 // requirement check) is shown as recorded.
 export const STAGE_LABEL: Record<string, string> = {
-    filters: 'Dropped by title, age or the feed gate',
+    dropped: 'Dropped by title, age or the feed gate',
     new: 'Not a new posting',
-    evaluated: 'Not evaluated',
-    requirements: 'Removed by a requirement',
-    triage: 'Removed by triage',
+    in_progress: 'In progress or never evaluated',
+    cut: 'Cut',
     closed: 'Closed or applied since',
 }
 const REASON_LABEL: Record<string, string> = {
     feed_gate: 'feed gate (inactive, category)', already_stored: 'already stored', duplicate: 'listed twice in the feed', unreadable: 'could not be read',
-    closed: 'closed', applied: 'applied', unaccounted: 'unaccounted', pending: 'in progress', not_evaluated: 'never evaluated',
+    closed: 'closed', applied: 'applied', unaccounted: 'unaccounted', in_progress: 'in progress', not_evaluated: 'never evaluated',
+    requirements: 'by a requirement', triage: 'by triage', human: 'by you',
 }
 
+const listText = (counts: Record<string, number>, checks?: Record<string, number>): string =>
+    Object.entries(counts).filter(([, count]) => count !== 0)
+        .map(([reason, count]) => `${REASON_LABEL[reason] ?? reason} ${count.toLocaleString('en-US')}`
+            // A requirements cut's failed checks follow it in parentheses.
+            + (reason === 'requirements' && checks ? ` (${listText(checks)})` : ''))
+        .join(', ')
+
 export function reasonText(stage: FunnelStage): string {
-    return Object.entries(stage.reasons).filter(([, count]) => count !== 0)
-        .map(([reason, count]) => `${REASON_LABEL[reason] ?? reason} ${count.toLocaleString('en-US')}`).join(', ')
+    return listText(stage.reasons, stage.checks)
 }

@@ -280,8 +280,9 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
         fetchOnly: true, triageEnabled: false, config: {}, counts: { fetch: { boards_attempted: 5, boards_failed: 1, inserted: 2 } } }
     const lastFailure = { startedAt: new Date(Date.now() - 86_400_000).toISOString(), errorCategory: 'abandoned', since: 1 }
     const funnelWindow = { passes: 1, passes_without_intake: 0, since: '2026-11-24T05:00:00.000Z', open: 3, stages: [
-        { stage: 'filters', input: 1070, removed: 1037, reasons: { title: 1019, age: 8, feed_gate: 10 } as Record<string, number>, output: 33 },
-        { stage: 'requirements', input: 33, removed: 30, reasons: { authorization: 30, degree: 1 } as Record<string, number>, output: 3 },
+        { stage: 'dropped', input: 1070, reasons: { title: 1019, age: 8, feed_gate: 10 } as Record<string, number>, output: 33 },
+        { stage: 'cut', input: 33, reasons: { requirements: 29, triage: 0, human: 1 } as Record<string, number>,
+            checks: { authorization: 29, degree: 1 }, output: 3 },
     ] }
     const status = { lastPass, lastFailure, new24h: 3, new7d: 40, assessed24h: 12, failures24h: 1, spend7dUsd: 0.0042,
         waitingForTriage: 7, neverEvaluated: 9, funnel: { latest_pass: funnelWindow, last_7_days: { ...funnelWindow, passes: 4, passes_without_intake: 1 } } }
@@ -301,8 +302,8 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     expect(screen.getByText('Requirements: not run (fetch only)')).toBeInTheDocument()
     expect(screen.getByText(/fetch only; every 24h/)).toBeInTheDocument()
     expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Listings seen1,070')
-    expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Removed by a requirementauthorization 30, degree 1-30')
-    expect(screen.getByRole('table', { name: 'Last 7 days, passes: 4' })).toHaveTextContent('Open and eligible3')
+    expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Cutby a requirement 29 (authorization 29, degree 1), by you 1-30')
+    expect(screen.getByRole('table', { name: 'Last 7 days, passes: 4' })).toHaveTextContent('Kept3')
     expect(screen.getByText(/stopped before recording their intake: 1/)).toBeInTheDocument()
     expect(screen.getAllByText('via MCP')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
@@ -331,9 +332,9 @@ test('after the first fetch the checklist shows the intake summary and confirms 
     profileActions.confirmCandidateProfile.mockResolvedValueOnce({ success: false, error: 'Fill in the candidate profile first' })
         .mockResolvedValueOnce({ success: true })
     const window: FunnelWindow = { passes: 2, passes_without_intake: 0, since: 'x', open: 5, stages: [
-        { stage: 'filters', input: 40, removed: 30, reasons: { title: 30 }, output: 10 },
-        { stage: 'evaluated', input: 10, removed: 4, reasons: { pending: 4, not_evaluated: 0 }, output: 6 },
-        { stage: 'requirements', input: 6, removed: 5, reasons: { location: 5 }, output: 1 }] }
+        { stage: 'dropped', input: 40, reasons: { title: 30 }, output: 10 },
+        { stage: 'in_progress', input: 10, reasons: { in_progress: 4, not_evaluated: 0 }, output: 6 },
+        { stage: 'cut', input: 6, reasons: { requirements: 5, triage: 0, human: 0 }, checks: { location: 5 }, output: 1 }] }
     const steps = { aiClient: true, provider: true, requirements: true, sources: true, triage: false, first_fetch: true, confirmed: false }
     // No requirement yet: no button, and the step says why.
     const { unmount } = render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }}
@@ -343,7 +344,7 @@ test('after the first fetch the checklist shows the intake summary and confirms 
     unmount()
     render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }} wouldDiscard={3} steps={steps} />)
     expect(screen.getByText('Last 7 days, passes: 2')).toBeInTheDocument()
-    expect(screen.getByText('location 5')).toBeInTheDocument()
+    expect(screen.getByText('by a requirement 5 (location 5)')).toBeInTheDocument()
     expect(screen.getByText(/let 4 posting\(s\) through so far/)).toHaveTextContent(
         'Your current requirements would cut 3 of them for free first.')
     const button = screen.getByRole('button', { name: 'Confirm profile and start evaluating' })

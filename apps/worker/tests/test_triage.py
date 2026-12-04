@@ -236,7 +236,7 @@ def test_run_triage_persists_verdicts_and_leaves_lifecycle_alone(tmp_path):
     conn = _passed_requirements_db(tmp_path, ["a", "b", "dq"], disqualified={"dq"})
     tally = _run(conn, _assess_with("weak"), profile_version=6)
     rows = _rows(conn)
-    assert set(rows) == {"a", "b"} and tally["skip"] == 2
+    assert set(rows) == {"a", "b"} and tally["cut"] == 2
     assert rows["a"]["verdict"] == "cut" and json.loads(rows["a"]["reasons_json"]) == ["preference_weak"]
     assert rows["a"]["application_id"] is None and rows["a"]["cost_usd"] == "0.0002"
     assert rows["a"]["profile_version"] == 6
@@ -265,7 +265,7 @@ def test_run_triage_errors_are_stored_and_retried_after_fresh_work(tmp_path):
             raise triage.TriageError("provider_error")
         return _assess_with()(posting)
     tally = _run(conn, flaky)
-    assert tally["errors"] == 1 and tally["keep"] == 1
+    assert tally["errors"] == 1 and tally["kept"] == 1
     row = _rows(conn)["a"]
     assert row["state"] == "provider_error" and row["verdict"] is None
     assert row["error_category"] == "provider_error"
@@ -273,7 +273,7 @@ def test_run_triage_errors_are_stored_and_retried_after_fresh_work(tmp_path):
     assert order == ["a"]
     # "a" failed last: no later verdict proves it was its own failure, so nothing counts.
     assert row["failed_attempts"] == 0 and tally["waiting"] == 1
-    assert _run(conn, _assess_with())["keep"] == 1
+    assert _run(conn, _assess_with())["kept"] == 1
 
 
 def test_run_triage_unknown_charge_stops_the_pass(tmp_path):
@@ -346,7 +346,7 @@ def test_run_triage_wires_the_client_into_the_pipeline(monkeypatch, tmp_path):
     monkeypatch.setattr(triage, "OpenRouterClient", Client)
     tally = run._run_triage(conn, None, key="sk-x", limit=5,
                          max_usd=Decimal("1"), now=NOW)
-    assert tally["model"] == MODEL and tally["skip"] == 1
+    assert tally["model"] == MODEL and tally["cut"] == 1
     row = _rows(conn)["a"]
     assert row["verdict"] == "cut"
 

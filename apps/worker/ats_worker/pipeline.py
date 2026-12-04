@@ -62,17 +62,17 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     listed, counts no absence, and records the stopping error's category as its health.
 
     `counts`, when given, is filled with this pass's tallies for the pass record:
-    listings by drop cause, discards by failed check, inserted. Listings are counted
-    every pass, including ones already stored: listed = dropped_title + dropped_age +
-    bodyless + detail_failed + inactive + already_stored + inserted, and a failed board
-    adds nothing to any of them.
+    listings by drop cause, gate cuts by failed check (`cut`, `cut_by_reason`),
+    inserted. Listings are counted every pass, including ones already stored: listed =
+    dropped_title + dropped_age + bodyless + detail_failed + inactive + already_stored +
+    inserted, and a failed board adds nothing to any of them.
     """
     if fetch_fn is None:
         raise ValueError("run_fetch requires an injected fetch_fn (wired in run.py)")
     tally = counts if counts is not None else {}
     tally.update({"boards_attempted": 0, "boards_failed": 0, "listed": 0,
-                  "dropped_title": 0, "dropped_age": 0, "discarded": 0,
-                  "discarded_by_reason": {}, "bodyless": 0, "detail_failed": 0,
+                  "dropped_title": 0, "dropped_age": 0, "cut": 0,
+                  "cut_by_reason": {}, "bodyless": 0, "detail_failed": 0,
                   "inactive": 0, "already_stored": 0, "closed_by_absence": 0,
                   "inserted": 0})
 
@@ -106,7 +106,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
 
     for c in companies:
         tally["boards_attempted"] += 1
-        before = {**tally, "discarded_by_reason": dict(tally["discarded_by_reason"])}
+        before = {**tally, "cut_by_reason": dict(tally["cut_by_reason"])}
         try:
             # Pass recipe only for recipe-driven rows so a plain 3-arg fetch_fn
             # (and every non-recipe adapter) is called exactly as before.
@@ -164,8 +164,8 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             for p in kept:
                 p["company_slug"] = c["slug"]
                 if _gate_discard(p, candidate, profile_version):
-                    tally["discarded"] += 1
-                    _count_failed_checks(tally["discarded_by_reason"],
+                    tally["cut"] += 1
+                    _count_failed_checks(tally["cut_by_reason"],
                                          p["requirements"]["result"])
             # A bodyless row is permanent (upsert is ON CONFLICT DO NOTHING) and would
             # be checked and triaged blind. Drop it instead: a board whose
@@ -437,14 +437,14 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
     sum(unresolved_by_reason) + duplicate + already_stored + not_on_board + resolved,
     where `resolved` counts postings actually fetched from their board (a list or
     detail failure is under unresolved_by_reason instead), and resolved =
-    dropped_age_board + inserted (+ any the upsert finds already stored). `discarded`
-    counts the fetched postings the requirements gate discarded (a subset of resolved).
+    dropped_age_board + inserted (+ any the upsert finds already stored). `cut`
+    counts the fetched postings the requirements gate cut (a subset of resolved).
     """
     tally = counts if counts is not None else {}
     tally.update({"listings": 0, "prefilter_dropped": 0, "dropped_title": 0,
                   "dropped_age": 0, "no_url": 0, "unresolved_by_reason": {},
                   "duplicate": 0, "already_stored": 0, "not_on_board": 0,
-                  "resolved": 0, "dropped_age_board": 0, "discarded": 0, "inserted": 0})
+                  "resolved": 0, "dropped_age_board": 0, "cut": 0, "inserted": 0})
     unresolved = tally["unresolved_by_reason"]
     # The feed is I/O-bound: hundreds of board/listing fetches dominate the runtime.
     # So network work is run CONCURRENTLY (ThreadPoolExecutor) while every DB call
@@ -586,7 +586,7 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
         # keep (an all-stale board is not a broken scraper).
         fresh = prefilter_postings(keep, max_age_days=max_age_days, now=now)
         tally["dropped_age_board"] += len(keep) - len(fresh)
-        tally["discarded"] += sum(_gate_discard(p, candidate, profile_version) for p in fresh)
+        tally["cut"] += sum(_gate_discard(p, candidate, profile_version) for p in fresh)
         tally["inserted"] += db.upsert_postings(conn, fresh, now=now)
         for p in keep:  # a URL that once failed now resolves — clear its stale row.
             m = meta.get(p["external_id"])
@@ -721,7 +721,7 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
     if limit is not None and limit <= 0:
         raise ValueError("triage limit must be positive")
     rows = db.get_triage_candidates(conn)
-    tally = {"attempted": 0, "keep": 0, "skip": 0, "errors": 0, "given_up": 0, "deferred": 0,
+    tally = {"attempted": 0, "kept": 0, "cut": 0, "errors": 0, "given_up": 0, "deferred": 0,
              "spent_usd": Decimal(0), "stopped": None, "errors_by_category": {}}
     failed: list[int] = []      # counted failures, final
     run: list[int | None] = []  # failures since the last success; None = not countable
@@ -762,8 +762,7 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
         failed += [pid for pid in run if pid is not None]
         run = []
         tally["spent_usd"] += Decimal(out["cost_usd"])
-        # The pass record's tally keys stay `keep` and `skip` until A19 renames them.
-        tally["keep" if out["verdict"] == "kept" else "skip"] += 1
+        tally["kept" if out["verdict"] == "kept" else "cut"] += 1
         db.save_triage(conn, int(row["id"]), state="complete", verdict=out["verdict"],
                     reasons=out["reasons"], result=out["result"], error_category=None,
                     model=model, cost_usd=out["cost_usd"], now=saved_at,
@@ -773,7 +772,7 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
         tally["given_up"] += db.count_triage_failures(
             conn, failed, now=clock() if clock is not None else now)
     tally["waiting"] = len(db.get_triage_candidates(conn))
-    print(f"[triage] {tally['attempted']} assessed: {tally['keep']} keep, {tally['skip']} skip, "
+    print(f"[triage] {tally['attempted']} assessed: {tally['kept']} kept, {tally['cut']} cut, "
           f"{tally['errors']} error(s), {tally['given_up']} given up (kept), "
           f"{tally['deferred']} deferred, {tally['waiting']} waiting, USD {tally['spent_usd']}"
           + (f", stopped: {tally['stopped']}" if tally["stopped"] else ""))
