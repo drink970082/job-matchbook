@@ -107,7 +107,8 @@ config.yaml no longer set any runtime setting.
   `{success: false}`, so `/api/v1` sent driver text naming the database path as a `400`.
   They now return `{success: false}` only for a refusal (`lib/refusal.ts`) and let anything
   else throw: `/api/v1` answers `500` with its fixed message, and the Applications and Jobs
-  pages show "The change could not be saved".
+  pages show "The change could not be saved". A status change dated a day that does not
+  exist (`2026-02-31`) is refused instead of rolling over to another date.
 - **MCP `remove_source` no longer returns the recipe as stored.** It relayed the web's
   deleted row, so recipe header values and secret URL query values reached the AI client
   that `get_ats_record` hides them from. `remove_source` and `add_source` now redact the
