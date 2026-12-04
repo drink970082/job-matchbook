@@ -1,8 +1,8 @@
 # Runtime settings store (#252): design note
 
-Status: forks decided by the operator on 2026-11-25 and 2026-12-03 (items 8, 10-12), by
+Status: forks decided by the operator on 2026-11-25 and 2026-12-03 (items 8, 10-14), by
 the audit's DEC-2 (a) and DEC-8 (items 6-7) and by the direction's N13 (item 9); nothing
-built. One question stays open ("Open" at the end).
+built. No question stays open.
 Parent: epic #251 (write-only keys; precedence DB > flag > default, which replaces the
 epic's DB > env > default).
 Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
@@ -48,11 +48,21 @@ Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
 9. One age setting: the maximum posting age, part of the candidate profile's scope (N13).
    There is no evaluation window beside it, and no setting here adds one.
 10. Keys are stored per provider, not per stage: two stages on one provider share its key.
-11. Caps are optional on both stages: empty is no cap. This replaces `--screen-unlimited`
-    and the positive-only `--jev-limit` / `--jev-max-usd`.
-12. A default provider set neither in the DB nor by a flag fails the pass as
+11. A provider is its key row. `openrouter-native` and an `api` provider at OpenRouter's
+    base URL are one provider and share one key.
+12. Caps are optional on both stages: an empty field stores NULL, which is no cap, and the
+    worker has no built-in cap default. The settings form pre-fills 40 (requirements stage
+    call cap), 300 and $0.10 (triage stage limit and spend cap) as initial values; clearing
+    a field stores no cap. This replaces `--screen-unlimited` and the positive-only
+    `--jev-limit` / `--jev-max-usd`.
+13. A default provider set neither in the DB nor by a flag fails the pass as
     `settings_invalid`; there is no built-in default backend, so nothing falls back to
     `ollama`.
+14. `config.yaml` and the `.env` settings are not a fallback layer: resolution is DB >
+    typed flag > default only. A secret key in `.env` is read only for a provider chosen
+    by a typed flag, until the web stores keys (#253). An existing install therefore fails
+    its passes as `settings_invalid` until the provider is set in the web, and its feeds,
+    browser sources and interval take their defaults until they are entered there.
 
 ## Forks
 
@@ -132,14 +142,14 @@ base URL query string. This is what #253 reads to show what the last pass used.
 
 ## Settings in scope
 
-| Setting | Fallback today | Default |
+| Setting | Read today from (not a fallback: Decided 14) | Default |
 |---|---|---|
-| default provider (both stages): backend, model, effort | `SCREEN_BACKEND`, `SCREEN_MODEL` / `OLLAMA_MODEL`, `SCREEN_EFFORT` | none: set neither in the DB nor by a flag, the pass fails `settings_invalid` (Decided 12) |
+| default provider (both stages): backend, model, effort | `SCREEN_BACKEND`, `SCREEN_MODEL` / `OLLAMA_MODEL`, `SCREEN_EFFORT` | none: set neither in the DB nor by a flag, the pass fails `settings_invalid` (Decided 13) |
 | provider base URL | `SCREEN_API_BASE_URL`, `OLLAMA_HOST` | per provider |
 | requirements stage provider | none | unset: the default provider |
 | triage stage provider (no `off`) | `JEV_BACKEND` | unset: the default provider (`extract`) |
-| requirements stage call cap, workers | `SCREEN_LIMIT` / `--screen-limit`, `SCREEN_WORKERS` | empty (no cap), 1 |
-| triage stage limit, spend cap (the spend cap applies only to `openrouter-native`) | `--jev-limit`, `--jev-max-usd` | empty (no cap) |
+| requirements stage call cap, workers | `SCREEN_LIMIT` / `--screen-limit`, `SCREEN_WORKERS` | none (no cap; the form pre-fills 40), 1 |
+| triage stage limit, spend cap (the spend cap applies only to `openrouter-native`) | `--jev-limit`, `--jev-max-usd` | none (no cap; the form pre-fills 300 and $0.10) |
 | Simplify feed on/off, categories | `config.yaml` | off |
 | browser sources | `config.yaml` | off |
 | pass interval | `config.yaml` | `config.DEFAULT_SCHEDULE_HOURS` |
@@ -152,7 +162,7 @@ separate triage model column until a second one is measured.
 The spend cap applies only to `openrouter-native`; with `extract` (which reports no cost)
 a stored spend cap is an invalid combination.
 
-`--screen-unlimited` goes: an empty cap is no cap (Decided 11).
+`--screen-unlimited` goes: an empty cap is no cap (Decided 12).
 
 ## Proof
 
@@ -177,14 +187,4 @@ a stored spend cap is an invalid combination.
 | Docs | 1 |
 
 About 10 h, so the issue's 1 day holds only if the forms stay in #253 and #254. No data
-migration: an empty table changes nothing for an existing install.
-
-## Open
-
-- **An existing install's values.** With no seed and no file layer, a deployed install's
-  current `.env` / `config.yaml` values are not read after the change. Unless env vars
-  stay a fallback during the cutover, the pass fails as `settings_invalid` until the
-  provider is set in the web (Decided 12), and feeds, browser sources and the interval
-  fall back to defaults unless they are entered first. Whether
-  env vars stay a fallback during that cutover, or the operator re-enters them before
-  deploying, is the operator's call.
+migration: an existing install sets its provider in the web (Decided 14).
