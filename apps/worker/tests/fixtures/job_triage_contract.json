@@ -8,7 +8,7 @@
         "result_json_raw": "{\"screen\":{\"location\":{\"pass\":false,\"note\":\"Synthetic location mismatch\"}},\"disqualified\":true,\"disqualification_reason\":\"location: synthetic mismatch\"}"
       },
       "expected_status": "rule_disqualified",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_rule_internship_on_new_row",
@@ -18,7 +18,7 @@
         "result_json_raw": "{\"screen\":{\"internships\":{\"pass\":false,\"note\":\"internship/co-op role\"}},\"disqualified\":true}"
       },
       "expected_status": "rule_disqualified",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_model_rejection",
@@ -28,7 +28,7 @@
         "result_json_raw": "{\"screen\":{\"authorization\":{\"pass\":false,\"note\":\"Synthetic sponsorship check\"}},\"disqualified\":true}"
       },
       "expected_status": "requirements_disqualified",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_rule_plus_model_rejection",
@@ -38,7 +38,7 @@
         "result_json_raw": "{\"screen\":{\"location\":{\"pass\":false,\"note\":\"Synthetic location mismatch\"},\"degree\":{\"pass\":true,\"note\":\"Synthetic degree check\"}},\"disqualified\":true}"
       },
       "expected_status": "requirements_disqualified",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_candidate_new",
@@ -48,7 +48,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":true,\"note\":\"Synthetic check\"}},\"disqualified\":false}"
       },
       "expected_status": "candidate",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_candidate_scored_status",
@@ -58,7 +58,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":true}},\"disqualified\":false}"
       },
       "expected_status": "candidate",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_candidate_notified",
@@ -68,7 +68,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":true}},\"disqualified\":false}"
       },
       "expected_status": "candidate",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_candidate_after_manual_apply",
@@ -78,7 +78,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":true}},\"disqualified\":false}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_candidate_failed_lifecycle",
@@ -88,7 +88,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":true}},\"disqualified\":false}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_provider_error",
@@ -99,7 +99,7 @@
         "error_message": "Synthetic private error text must not be exposed"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_malformed_json",
@@ -109,7 +109,7 @@
         "result_json_raw": "{malformed"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_requirements_is_array",
@@ -119,7 +119,7 @@
         "result_json_raw": "{\"screen\":[{\"pass\":false}],\"disqualified\":true}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_boolean_is_string",
@@ -129,7 +129,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":\"false\"}},\"disqualified\":true}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_missing_pass_mixed_with_valid_check",
@@ -139,7 +139,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":true},\"clearance\":{}},\"disqualified\":false}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_null_pass_mixed_with_valid_check",
@@ -149,7 +149,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":true},\"clearance\":{\"pass\":null}},\"disqualified\":false}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_string_pass_mixed_with_valid_check",
@@ -159,7 +159,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":true},\"clearance\":{\"pass\":\"true\"}},\"disqualified\":false}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_scalar_check_value",
@@ -169,7 +169,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":true},\"disqualified\":false}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_disqualified_false_with_failure",
@@ -179,7 +179,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":false}},\"disqualified\":false}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_unrecognized_check",
@@ -189,7 +189,7 @@
         "result_json_raw": "{\"screen\":{\"future_requirement\":{\"pass\":false}},\"disqualified\":true}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "fit_candidate_without_standalone_requirements",
@@ -213,7 +213,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":true}},\"disqualified\":false}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "unknown_pipeline_status_with_standalone_rule_evidence",
@@ -223,7 +223,7 @@
         "result_json_raw": "{\"screen\":{\"location\":{\"pass\":false}},\"disqualified\":true}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_duplicate_root_member",
@@ -233,7 +233,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":true}},\"disqualified\":false,\"disqualified\":true}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_duplicate_requirements_check_key",
@@ -243,7 +243,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":false},\"degree\":{\"pass\":true}},\"disqualified\":true}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_duplicate_nested_pass_member",
@@ -253,7 +253,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":true,\"pass\":false}},\"disqualified\":true}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     },
     {
       "name": "standalone_duplicate_nested_note_member",
@@ -263,7 +263,7 @@
         "result_json_raw": "{\"screen\":{\"degree\":{\"pass\":true,\"note\":\"first\",\"note\":\"second\"}},\"disqualified\":false}"
       },
       "expected_status": "needs_review",
-      "expected_provenance": "job_screenings"
+      "expected_provenance": "requirements_verdicts"
     }
   ]
 }

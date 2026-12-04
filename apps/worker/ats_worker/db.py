@@ -3,7 +3,7 @@
 Prisma OWNS the schema — this module never issues DDL. It only opens a
 connection with the right pragmas for safe co-writing with the Next.js app
 (WAL + busy_timeout), and reads and writes the rows a pass needs: `job_postings`
-(the bulk of it), `job_screenings`, `job_jev_assessments`, `candidate_profile`,
+(the bulk of it), `requirements_verdicts`, `triage_verdicts`, `candidate_profile`,
 `watched_companies`, `feed_unresolved`, `worker_runs`, and `app_settings`.
 
 All mutators take an explicit `now` (ISO-8601 string) so timestamps match the
@@ -38,12 +38,12 @@ def connect(path: str, *, timeout: float = 5.0) -> sqlite3.Connection:
 _INSERT = """
 INSERT INTO job_postings
     (source, external_id, company_slug, company_name, job_title, location, job_url,
-     description, posted_at, pipeline_status, created_at,
-     source_state, source_last_seen_at, source_content_hash, source_content_revision)
+     description, posted_at, created_at,
+     source_state, source_last_seen_at, source_content_hash)
 VALUES
     (:source, :external_id, :company_slug, :company_name, :job_title, :location, :job_url,
-     :description, :posted_at, 'new', :created_at,
-     'available', :created_at, :source_content_hash, :source_content_revision)
+     :description, :posted_at, :created_at,
+     'available', :created_at, :source_content_hash)
 ON CONFLICT(source, external_id) DO NOTHING
 """
 
@@ -54,15 +54,15 @@ DETERMINISTIC_BACKEND = "deterministic"
 
 
 def upsert_postings(conn: sqlite3.Connection, postings, *, now: str) -> int:
-    """Insert new postings (`pipeline_status='new'`, verdict `pending`), ignoring any whose
-    (source, external_id) already exists. Returns the number of rows actually inserted.
-    Existing content and pipeline state stay untouched; a repeated exact identity advances
-    only its positive source-seen timestamp/state.
+    """Insert new postings (verdict `in_progress`), ignoring any whose (source, external_id)
+    already exists. Returns the number of rows actually inserted. Existing content and
+    verdict stay untouched; a repeated exact identity advances only its positive
+    source-seen timestamp/state.
 
     A posting carrying `requirements` (`{"result", "evaluator_version",
     "profile_version"}`) is a fetch-time deterministic discard: on insert it also gets
-    that completed requirements result (job_screenings, backend `deterministic`) and the
-    final verdict `discarded`, the same shape a rule discard at the requirements stage has.
+    that completed requirements result (requirements_verdicts, backend `deterministic`) and
+    the final verdict `cut`, the same shape a rule cut at the requirements stage has.
     """
     inserted = 0
     for p in postings:
@@ -81,7 +81,6 @@ def upsert_postings(conn: sqlite3.Connection, postings, *, now: str) -> int:
                 "posted_at": (p.get("posted_at") or now)[:10],
                 "created_at": now,
                 "source_content_hash": assessment_input_hash(p),
-                "source_content_revision": 1 if assessment_input_hash(p) else None,
             },
         )
         inserted += cur.rowcount
@@ -90,7 +89,7 @@ def upsert_postings(conn: sqlite3.Connection, postings, *, now: str) -> int:
             _insert_requirements(conn, cur.lastrowid, req["result"], now=now,
                                  evaluator_version=req["evaluator_version"],
                                  profile_version=req.get("profile_version"))
-            conn.execute("UPDATE job_postings SET verdict='discarded',verdict_at=? WHERE id=?",
+            conn.execute("UPDATE job_postings SET verdict='cut',verdict_at=? WHERE id=?",
                          (now, cur.lastrowid))
         if cur.rowcount == 0:
             # A repeated exact identity is a positive source observation; its stored
@@ -108,13 +107,11 @@ def upsert_postings(conn: sqlite3.Connection, postings, *, now: str) -> int:
 def _insert_requirements(conn, posting_id: int, result: dict, *, now: str,
                          evaluator_version: str, profile_version: int | None) -> None:
     conn.execute(
-        "INSERT INTO job_screenings (job_posting_id,state,result_json,backend,model,effort,"
-        "evaluator_version,last_attempted_at,completed_at,source_content_revision,"
-        "profile_version,created_at,updated_at) "
-        "SELECT id,'complete',?,?,NULL,NULL,?,?,?,source_content_revision,?,?,? "
-        "FROM job_postings WHERE id=?",
-        (json.dumps(result, ensure_ascii=False, separators=(",", ":")), DETERMINISTIC_BACKEND,
-         evaluator_version, now, now, profile_version, now, now, posting_id))
+        "INSERT INTO requirements_verdicts (job_posting_id,state,result_json,backend,model,"
+        "effort,evaluator_version,last_attempted_at,completed_at,profile_version,created_at,"
+        "updated_at) VALUES (?,'complete',?,?,NULL,NULL,?,?,?,?,?,?)",
+        (posting_id, json.dumps(result, ensure_ascii=False, separators=(",", ":")),
+         DETERMINISTIC_BACKEND, evaluator_version, now, now, profile_version, now, now))
 
 
 # A posting absent from this many consecutive successful, non-empty lists of its
@@ -416,16 +413,39 @@ def existing_external_ids(conn: sqlite3.Connection, source: str, ids) -> set[str
 
 # --- queries --------------------------------------------------------------
 
-def get_by_status(conn: sqlite3.Connection, status: str):
-    """Rows in `status`, oldest first."""
-    return conn.execute(
-        "SELECT * FROM job_postings WHERE pipeline_status=? ORDER BY id ASC",
-        [status],
-    ).fetchall()
+# The schema this worker reads and writes (#318). A database in the old shape (tables
+# job_screenings / job_jev_assessments, job_postings.pipeline_status) has not been
+# migrated: the worker refuses it rather than write the old values.
+REQUIRED_SCHEMA = {
+    "requirements_verdicts": (),
+    "triage_verdicts": ("failed_attempts",),
+    "worker_runs": ("triage_enabled",),
+}
 
 
-# Still waiting for a stage: `new`, verdict pending, not closed at the source.
-_PENDING = "p.pipeline_status='new' AND p.verdict='pending' AND p.source_state<>'closed'"
+def schema_problem(conn: sqlite3.Connection) -> str | None:
+    """What makes this database unusable by this worker, or None. The worker issues no
+    DDL: the fix is the operator's (the #318 migration, or `prisma db push`)."""
+    if has_column(conn, "job_postings", "pipeline_status") or has_table(conn, "job_screenings"):
+        return ("it is in the shape before #318 (job_postings.pipeline_status, job_screenings): "
+                "run apps/web/prisma/migrate-one-state-318.mjs (CHANGELOG upgrade note), "
+                "then `prisma db push`")
+    for table, cols in REQUIRED_SCHEMA.items():
+        if not has_table(conn, table):
+            return f"it has no {table} table: run `make db-push`"
+        for col in cols:
+            if not has_column(conn, table, col):
+                return f"it has no {table}.{col}: run `make db-push`"
+    return None
+
+
+def count_in_progress(conn: sqlite3.Connection) -> int:
+    """Postings still in progress (verdict `in_progress`, no application, not closed)."""
+    return conn.execute(f"SELECT COUNT(*) FROM job_postings p WHERE {_PENDING}").fetchone()[0]
+
+
+# Still waiting for a stage: verdict in_progress, no application, not closed at the source.
+_PENDING = "p.application_id IS NULL AND p.verdict='in_progress' AND p.source_state<>'closed'"
 
 
 def get_requirements_candidates(conn: sqlite3.Connection) -> list[dict]:
@@ -435,13 +455,13 @@ def get_requirements_candidates(conn: sqlite3.Connection) -> list[dict]:
     """
     fresh = conn.execute(
         "SELECT p.* FROM job_postings p "
-        "LEFT JOIN job_screenings s ON s.job_posting_id=p.id "
+        "LEFT JOIN requirements_verdicts s ON s.job_posting_id=p.id "
         f"WHERE {_PENDING} AND s.id IS NULL "
         "ORDER BY COALESCE(p.updated_at,'') DESC, p.id DESC"
     ).fetchall()
     errors = conn.execute(
         "SELECT p.* FROM job_postings p "
-        "JOIN job_screenings s ON s.job_posting_id=p.id "
+        "JOIN requirements_verdicts s ON s.job_posting_id=p.id "
         f"WHERE {_PENDING} AND s.state='provider_error' "
         "ORDER BY s.last_attempted_at ASC, p.id ASC"
     ).fetchall()
@@ -451,7 +471,7 @@ def get_requirements_candidates(conn: sqlite3.Connection) -> list[dict]:
 def _settle(conn: sqlite3.Connection, posting_id: int, verdict: str, *, now: str) -> None:
     """Write a posting's final verdict; a verdict once set never changes."""
     conn.execute("UPDATE job_postings SET verdict=?,verdict_at=? "
-                 "WHERE id=? AND verdict='pending'", (verdict, now, posting_id))
+                 "WHERE id=? AND verdict='in_progress'", (verdict, now, posting_id))
 
 
 def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
@@ -459,7 +479,7 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
                    model: str | None, effort: str | None,
                    evaluator_version: str, now: str, profile_version: int | None = None) -> bool:
     """Persist one requirements result if the posting is still pending, with the profile
-    version it ran under. A completed disqualification sets the verdict `discarded`; a
+    version it ran under. A completed disqualification sets the verdict `cut`; a
     completed pass leaves the posting in progress for triage.
 
     The result, the verdict and the eligibility check share a short transaction. Provider errors
@@ -482,19 +502,17 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
     try:
         conn.execute("BEGIN IMMEDIATE")
         eligible = conn.execute(
-            "SELECT source_content_revision FROM job_postings "
-            "WHERE id=? AND pipeline_status='new' AND verdict='pending'",
-            (posting_id,),
-        ).fetchone()
+            "SELECT 1 FROM job_postings WHERE id=? AND application_id IS NULL "
+            "AND verdict='in_progress'", (posting_id,)).fetchone()
         if eligible is None:
             conn.rollback()
             return False
         conn.execute(
-            "INSERT INTO job_screenings "
+            "INSERT INTO requirements_verdicts "
             "(job_posting_id,state,result_json,error_category,error_message,backend,model,"
-            "effort,evaluator_version,last_attempted_at,completed_at,source_content_revision,"
+            "effort,evaluator_version,last_attempted_at,completed_at,"
             "profile_version,created_at,updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(job_posting_id) DO UPDATE SET "
             "state=excluded.state,result_json=excluded.result_json,"
             "error_category=excluded.error_category,error_message=excluded.error_message,"
@@ -502,16 +520,14 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
             "evaluator_version=excluded.evaluator_version,"
             "last_attempted_at=excluded.last_attempted_at,"
             "completed_at=excluded.completed_at,"
-            "source_content_revision=excluded.source_content_revision,"
             "profile_version=excluded.profile_version,"
             "updated_at=excluded.updated_at",
             (posting_id, state, result_json, safe_category, error_message, backend, model,
              effort, evaluator_version, now, now if state == "complete" else None,
-             eligible["source_content_revision"] if state == "complete" else None,
              profile_version, now, now),
         )
         if state == "complete" and result.get("disqualified"):
-            _settle(conn, posting_id, "discarded", now=now)
+            _settle(conn, posting_id, "cut", now=now)
         conn.commit()
         return True
     except Exception:
@@ -532,13 +548,13 @@ def get_triage_candidates(conn: sqlite3.Connection) -> list[dict]:
     A completed verdict or a `given_up` is never re-queued, whatever changes afterwards.
     """
     fresh = conn.execute(
-        "SELECT p.* FROM job_postings p JOIN job_screenings s ON s.job_posting_id=p.id "
-        "LEFT JOIN job_jev_assessments j ON j.job_posting_id=p.id "
+        "SELECT p.* FROM job_postings p JOIN requirements_verdicts s ON s.job_posting_id=p.id "
+        "LEFT JOIN triage_verdicts j ON j.job_posting_id=p.id "
         f"WHERE {_TRIAGE_ELIGIBLE} AND j.id IS NULL "
         "ORDER BY COALESCE(p.updated_at,'') DESC, p.id DESC").fetchall()
     errors = conn.execute(
-        "SELECT p.* FROM job_postings p JOIN job_screenings s ON s.job_posting_id=p.id "
-        "JOIN job_jev_assessments j ON j.job_posting_id=p.id "
+        "SELECT p.* FROM job_postings p JOIN requirements_verdicts s ON s.job_posting_id=p.id "
+        "JOIN triage_verdicts j ON j.job_posting_id=p.id "
         f"WHERE {_TRIAGE_ELIGIBLE} AND j.state='provider_error' "
         "ORDER BY j.last_attempted_at ASC, p.id ASC").fetchall()
     return [dict(row) for row in (*fresh, *errors)]
@@ -554,20 +570,20 @@ def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdic
              reasons: list[str] | None, result: dict | None, error_category: str | None,
              model: str | None, cost_usd: str | None, now: str,
              profile_version: int | None = None) -> bool:
-    """Persist one posting's triage result if it is still `new` and pending, with the
-    profile version it ran under. A completed keep/skip is the posting's final verdict.
+    """Persist one posting's triage result if it is still in progress, with the profile
+    version it ran under. A completed `kept` or `cut` is the posting's final verdict.
     `given_up` (triage failed for good, `error_category` says why) keeps the posting with
     the reason `triage_given_up` and counts the attempt.
 
     Like save_requirements: provider errors store only a closed category, never provider
-    output, and the source revision is captured in the same transaction. A provider
-    error leaves `failed_attempts` alone: count_triage_failures counts it once the pass
-    shows triage ran.
+    output, and the eligibility check shares the transaction. A provider error leaves
+    `failed_attempts` alone: count_triage_failures counts it once the pass shows triage
+    ran.
     """
     if state not in {"complete", "provider_error", "given_up"}:
         raise ValueError(f"invalid triage state: {state!r}")
-    if state == "complete" and verdict not in {"keep", "skip"}:
-        raise ValueError("a completed triage assessment requires keep or skip")
+    if state == "complete" and verdict not in {"kept", "cut"}:
+        raise ValueError("a completed triage assessment requires kept or cut")
     if state != "complete" and (verdict is not None or result is not None):
         raise ValueError("a triage failure cannot carry a verdict")
     if state == "given_up":
@@ -578,33 +594,32 @@ def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdic
     try:
         conn.execute("BEGIN IMMEDIATE")
         eligible = conn.execute(
-            "SELECT source_content_revision FROM job_postings "
-            "WHERE id=? AND pipeline_status='new' AND verdict='pending'",
-            (posting_id,)).fetchone()
+            "SELECT 1 FROM job_postings WHERE id=? AND application_id IS NULL "
+            "AND verdict='in_progress'", (posting_id,)).fetchone()
         if eligible is None:
             conn.rollback()
             return False
         conn.execute(
-            "INSERT INTO job_jev_assessments (job_posting_id,state,verdict,reasons_json,result_json,"
-            "error_category,failed_attempts,model,source_content_revision,profile_version,"
+            "INSERT INTO triage_verdicts (job_posting_id,state,verdict,reasons_json,result_json,"
+            "error_category,failed_attempts,model,profile_version,"
             "cost_usd,last_attempted_at,completed_at,created_at,updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(job_posting_id) DO UPDATE SET state=excluded.state,"
             "verdict=excluded.verdict,reasons_json=excluded.reasons_json,"
             "result_json=excluded.result_json,error_category=excluded.error_category,"
             "failed_attempts=failed_attempts+excluded.failed_attempts,"
-            "model=excluded.model,source_content_revision=excluded.source_content_revision,"
+            "model=excluded.model,"
             "profile_version=excluded.profile_version,cost_usd=excluded.cost_usd,"
             "last_attempted_at=excluded.last_attempted_at,completed_at=excluded.completed_at,"
             "updated_at=excluded.updated_at",
             (posting_id, state, verdict, dump(reasons), dump(result),
              error_category if state != "complete" else None, 1 if state == "given_up" else 0,
-             model, eligible["source_content_revision"], profile_version, cost_usd, now,
+             model, profile_version, cost_usd, now,
              now if state != "provider_error" else None, now, now))
         if state == "complete":
             _settle(conn, posting_id, verdict, now=now)
         elif state == "given_up":
-            _settle(conn, posting_id, "keep", now=now)
+            _settle(conn, posting_id, "kept", now=now)
         conn.commit()
         return True
     except Exception:
@@ -623,20 +638,20 @@ def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, now: str) ->
     try:
         conn.execute("BEGIN IMMEDIATE")
         conn.executemany(
-            "UPDATE job_jev_assessments SET failed_attempts=failed_attempts+1 "
+            "UPDATE triage_verdicts SET failed_attempts=failed_attempts+1 "
             "WHERE job_posting_id=? AND state='provider_error'", ids)
         done = [r[0] for r in conn.execute(
-            "SELECT j.job_posting_id FROM job_jev_assessments j "
+            "SELECT j.job_posting_id FROM triage_verdicts j "
             "JOIN job_postings p ON p.id=j.job_posting_id "
             f"WHERE j.state='provider_error' AND j.failed_attempts>=? AND {_PENDING} "
             f"AND j.job_posting_id IN ({','.join('?' * len(ids))})",
             (TRIAGE_ATTEMPTS, *(i for (i,) in ids)))]
         for pid in done:
             conn.execute(
-                "UPDATE job_jev_assessments SET state='given_up',reasons_json=?,completed_at=?,"
+                "UPDATE triage_verdicts SET state='given_up',reasons_json=?,completed_at=?,"
                 "updated_at=? WHERE job_posting_id=?",
                 (json.dumps([TRIAGE_GIVEN_UP]), now, now, pid))
-            _settle(conn, pid, "keep", now=now)
+            _settle(conn, pid, "kept", now=now)
         conn.commit()
         return len(done)
     except Exception:
@@ -645,7 +660,7 @@ def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, now: str) ->
 
 
 def get_recheck_candidates(conn: sqlite3.Connection, sources, limit: int):
-    """Live postings (new|scored|notified) from per-listing sources, least-recently
+    """Open postings with no application from per-listing sources, least-recently
     checked first — the expiry re-check queue (pipeline.run_expire). A live check
     stamps source_last_check_attempted_at (`touch`), so the queue rotates itself
     without touching updated_at, which orders the requirements and triage queues."""
@@ -654,7 +669,7 @@ def get_recheck_candidates(conn: sqlite3.Connection, sources, limit: int):
         return []
     placeholders = ",".join("?" for _ in sources)
     return conn.execute(
-        "SELECT * FROM job_postings WHERE pipeline_status IN ('new','scored','notified') "
+        "SELECT * FROM job_postings WHERE application_id IS NULL "
         f"AND source_state<>'closed' AND source IN ({placeholders}) "
         "ORDER BY COALESCE(source_last_check_attempted_at,updated_at,'') ASC, id ASC LIMIT ?",
         [*sources, limit],
@@ -726,7 +741,7 @@ def start_pass(conn: sqlite3.Connection, *, now: str, fetch_only: bool,
     conn.execute("UPDATE worker_runs SET status='failed', error_category='abandoned' "
                  "WHERE status='running'")
     cur = conn.execute(
-        "INSERT INTO worker_runs (started_at, status, fetch_only, jev_enabled, "
+        "INSERT INTO worker_runs (started_at, status, fetch_only, triage_enabled, "
         "config_json, counts_json) VALUES (?, 'running', ?, ?, ?, '{}')",
         (now, bool(fetch_only), bool(triage_enabled), _json(config)))
     conn.commit()

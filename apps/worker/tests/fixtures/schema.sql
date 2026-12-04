@@ -26,7 +26,8 @@ CREATE TABLE "job_postings" (
     "location" TEXT,
     "job_url" TEXT NOT NULL,
     "description" TEXT NOT NULL,
-    "pipeline_status" TEXT NOT NULL DEFAULT 'new',
+    "verdict" TEXT NOT NULL DEFAULT 'in_progress',
+    "verdict_at" TEXT,
     "application_id" INTEGER,
     "created_at" TEXT NOT NULL,
     "updated_at" TEXT,
@@ -39,14 +40,10 @@ CREATE TABLE "job_postings" (
     "source_last_check_outcome" TEXT NOT NULL DEFAULT 'not_checked',
     "source_last_check_error_category" TEXT,
     "source_content_hash" TEXT,
-    "source_content_revision" INTEGER,
-    "source_content_changed_at" TEXT,
-    "verdict" TEXT NOT NULL DEFAULT 'pending',
-    "verdict_at" TEXT,
     CONSTRAINT "job_postings_application_id_fkey" FOREIGN KEY ("application_id") REFERENCES "applications" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 
-CREATE TABLE "job_screenings" (
+CREATE TABLE "requirements_verdicts" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "job_posting_id" INTEGER NOT NULL,
     "state" TEXT NOT NULL,
@@ -59,14 +56,13 @@ CREATE TABLE "job_screenings" (
     "evaluator_version" TEXT NOT NULL,
     "last_attempted_at" TEXT NOT NULL,
     "completed_at" TEXT,
-    "source_content_revision" INTEGER,
     "profile_version" INTEGER,
     "created_at" TEXT NOT NULL,
     "updated_at" TEXT,
-    CONSTRAINT "job_screenings_job_posting_id_fkey" FOREIGN KEY ("job_posting_id") REFERENCES "job_postings" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    CONSTRAINT "requirements_verdicts_job_posting_id_fkey" FOREIGN KEY ("job_posting_id") REFERENCES "job_postings" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
-CREATE TABLE "job_jev_assessments" (
+CREATE TABLE "triage_verdicts" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "job_posting_id" INTEGER NOT NULL,
     "state" TEXT NOT NULL,
@@ -76,25 +72,23 @@ CREATE TABLE "job_jev_assessments" (
     "error_category" TEXT,
     "failed_attempts" INTEGER NOT NULL DEFAULT 0,
     "model" TEXT,
-    "source_content_revision" INTEGER,
     "profile_version" INTEGER,
     "cost_usd" TEXT,
     "last_attempted_at" TEXT NOT NULL,
     "completed_at" TEXT,
     "created_at" TEXT NOT NULL,
     "updated_at" TEXT,
-    CONSTRAINT "job_jev_assessments_job_posting_id_fkey" FOREIGN KEY ("job_posting_id") REFERENCES "job_postings" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    CONSTRAINT "triage_verdicts_job_posting_id_fkey" FOREIGN KEY ("job_posting_id") REFERENCES "job_postings" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
-CREATE TABLE "job_triage_overrides" (
+CREATE TABLE "overrides" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "job_posting_id" INTEGER NOT NULL,
     "decision" TEXT NOT NULL,
     "reason" TEXT,
     "actor" TEXT NOT NULL,
-    "source_content_revision" INTEGER,
     "created_at" TEXT NOT NULL,
-    CONSTRAINT "job_triage_overrides_job_posting_id_fkey" FOREIGN KEY ("job_posting_id") REFERENCES "job_postings" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    CONSTRAINT "overrides_job_posting_id_fkey" FOREIGN KEY ("job_posting_id") REFERENCES "job_postings" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 CREATE TABLE "status_history" (
@@ -182,31 +176,13 @@ CREATE TABLE "worker_runs" (
     "status" TEXT NOT NULL,
     "error_category" TEXT,
     "fetch_only" BOOLEAN NOT NULL DEFAULT false,
-    "jev_enabled" BOOLEAN NOT NULL DEFAULT false,
+    "triage_enabled" BOOLEAN NOT NULL DEFAULT false,
     "config_json" TEXT NOT NULL,
     "counts_json" TEXT NOT NULL
 );
 
-CREATE INDEX "job_postings_pipeline_status_idx" ON "job_postings"("pipeline_status");
-CREATE INDEX "job_postings_verdict_idx" ON "job_postings"("verdict");
-CREATE INDEX "job_postings_source_source_last_check_attempted_at_idx" ON "job_postings"("source", "source_last_check_attempted_at");
-CREATE UNIQUE INDEX "job_screenings_job_posting_id_key" ON "job_screenings"("job_posting_id");
-CREATE UNIQUE INDEX "job_jev_assessments_job_posting_id_key" ON "job_jev_assessments"("job_posting_id");
-CREATE UNIQUE INDEX "job_triage_overrides_job_posting_id_key" ON "job_triage_overrides"("job_posting_id");
-
-CREATE INDEX "job_jev_assessments_state_last_attempted_at_idx" ON "job_jev_assessments"("state", "last_attempted_at");
-
-CREATE INDEX "job_screenings_state_last_attempted_at_idx" ON "job_screenings"("state", "last_attempted_at");
-CREATE UNIQUE INDEX "job_postings_source_external_id_key" ON "job_postings"("source", "external_id");
-CREATE UNIQUE INDEX "watched_companies_source_slug_key" ON "watched_companies"("source", "slug");
-CREATE INDEX "audit_log_entity_id_idx" ON "audit_log"("entity", "id");
-CREATE UNIQUE INDEX "feed_unresolved_url_key" ON "feed_unresolved"("url");
-CREATE INDEX "feed_unresolved_reason_idx" ON "feed_unresolved"("reason");
-CREATE INDEX "status_history_application_id_idx" ON "status_history"("application_id");
-CREATE INDEX "worker_runs_started_at_idx" ON "worker_runs"("started_at");
-
 CREATE TABLE "runtime_settings" (
-    "id" INTEGER NOT NULL PRIMARY KEY,
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "provider_backend" TEXT,
     "provider_base_url" TEXT,
     "provider_model" TEXT,
@@ -254,3 +230,34 @@ CREATE TABLE "board_checks" (
     "finished_at" TEXT,
     "reason" TEXT
 );
+
+CREATE UNIQUE INDEX "job_postings_application_id_key" ON "job_postings"("application_id");
+
+CREATE INDEX "job_postings_verdict_idx" ON "job_postings"("verdict");
+
+CREATE INDEX "job_postings_source_source_last_check_attempted_at_idx" ON "job_postings"("source", "source_last_check_attempted_at");
+
+CREATE UNIQUE INDEX "job_postings_source_external_id_key" ON "job_postings"("source", "external_id");
+
+CREATE UNIQUE INDEX "requirements_verdicts_job_posting_id_key" ON "requirements_verdicts"("job_posting_id");
+
+CREATE INDEX "requirements_verdicts_state_last_attempted_at_idx" ON "requirements_verdicts"("state", "last_attempted_at");
+
+CREATE UNIQUE INDEX "triage_verdicts_job_posting_id_key" ON "triage_verdicts"("job_posting_id");
+
+CREATE INDEX "triage_verdicts_state_last_attempted_at_idx" ON "triage_verdicts"("state", "last_attempted_at");
+
+CREATE UNIQUE INDEX "overrides_job_posting_id_key" ON "overrides"("job_posting_id");
+
+CREATE INDEX "status_history_application_id_idx" ON "status_history"("application_id");
+
+CREATE UNIQUE INDEX "watched_companies_source_slug_key" ON "watched_companies"("source", "slug");
+
+CREATE INDEX "audit_log_entity_id_idx" ON "audit_log"("entity", "id");
+
+CREATE INDEX "feed_unresolved_reason_idx" ON "feed_unresolved"("reason");
+
+CREATE UNIQUE INDEX "feed_unresolved_url_key" ON "feed_unresolved"("url");
+
+CREATE INDEX "worker_runs_started_at_idx" ON "worker_runs"("started_at");
+

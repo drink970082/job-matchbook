@@ -97,12 +97,12 @@ def test_requirements_only_pass_avoids_legacy_imports_prompts_and_resume_reads()
 
             connection = sqlite3.connect(db)
             posting = connection.execute(
-                "SELECT pipeline_status "
+                "SELECT verdict "
                 "FROM job_postings WHERE external_id='requirements-isolation'").fetchone()
             requirements = connection.execute(
-                "SELECT state FROM job_screenings").fetchone()
+                "SELECT state FROM requirements_verdicts").fetchone()
             connection.close()
-            assert posting == ("new",), posting
+            assert posting == ("in_progress",), posting
             assert requirements == ("complete",), requirements
             assert len(calls) == 1, len(calls)
             assert prompt_reads and all(Path(p).name == "requirements_stage.txt" for p in prompt_reads)

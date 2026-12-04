@@ -26,7 +26,7 @@ model applications {
   last_updated    String?
   actor           String           @default("web") // who created the row: web | mcp (lib/constants.ts ACTORS)
   status_history  status_history[]
-  job_postings    job_postings[]
+  job_posting     job_postings? // the one posting linked to it, if any
 }
 
 model job_postings {
@@ -39,18 +39,17 @@ model job_postings {
   location        String?
   job_url         String
   description     String // full JD text (fed to the LLM)
-  pipeline_status String        @default("new") // new|applied are written (applied by Mark Applied or a link; new again when the application is deleted). scored|notified|failed|removed|expired|discarded are legacy values nothing writes. Closure is source_state, not this column
-  verdict         String        @default("pending") // pending|keep|skip|discarded, and not_evaluated on rows stored before triage ran on every pass (never written now, never queued): the stored evaluation verdict (#225), written once by the worker: discarded by the requirements stage (at fetch or in the requirements stage), keep or skip by triage, keep when triage failed for good on it (job_jev_assessments.state given_up); pending until then; never changes after. The operator's override is job_triage_overrides
-  verdict_at      String? // when the verdict left pending
-  application_id  Int? // back-link once marked applied
+  verdict         String        @default("in_progress") // in_progress|kept|cut, and not_evaluated on rows stored before triage ran on every pass (never written now, never queued, in no state): the product's verdict (#225), written once by the worker: cut by the requirements stage (at fetch or in the stage) or by triage, kept by triage, kept when triage failed for good on it (triage_verdicts.state given_up); in_progress until then; never changes after. The posting's state is derived from it (lib/posting-state.ts); the human's decision is `overrides`
+  verdict_at      String? // when the verdict left in_progress
+  application_id  Int?          @unique // the application, once marked applied or linked; one application has at most one posting. A posting with one is in no state
   application     applications? @relation(fields: [application_id], references: [id], onDelete: SetNull)
-  job_screening   job_screenings?
-  jev_assessment  job_jev_assessments?
-  triage_override job_triage_overrides?
+  requirements_verdict requirements_verdicts?
+  triage_verdict  triage_verdicts?
+  override        overrides?
   created_at      String
   updated_at      String?
   posted_at       String? // board posting date normalized to YYYY-MM-DD; scrape-date fallback when the board gives none; null only on legacy pre-backfill rows
-  source_state                    String  @default("unknown") // unknown | available | closed; independent of pipeline_status
+  source_state                    String  @default("unknown") // unknown | available | closed; only closed makes the state closed (unknown is a default nothing writes, read as not closed)
   source_last_seen_at             String? // latest exact identity seen in a listing or detail response
   source_absent_count             Int     @default(0) // consecutive successful, non-empty board lists without this id; 3 closes it
   source_last_check_attempted_at  String? // latest selected detail check attempt
@@ -58,19 +57,16 @@ model job_postings {
   source_last_check_outcome        String  @default("not_checked") // not_checked | found | confirmed_closed | inconclusive
   source_last_check_error_category String? // safe fixed category; never raw provider output
   source_content_hash              String? // SHA-256 over company/title/location/description
-  source_content_revision           Int? // revision of those assessment inputs
-  source_content_changed_at         String? // time the current assessment inputs were observed
 
   @@unique([source, external_id]) // dedup key
-  @@index([pipeline_status])
   @@index([verdict])
   @@index([source, source_last_check_attempted_at])
 }
 
-// Latest standalone requirements result. This lifecycle is separate from
-// job_postings.pipeline_status: the requirements stage can complete while a
-// posting stays `new`, and provider failures remain visible for a later bounded retry.
-model job_screenings {
+// The requirements stage's result for one posting: complete (a cut sets
+// job_postings.verdict `cut`; its reason is result_json.disqualification_reason), or a
+// provider failure retried on a later pass.
+model requirements_verdicts {
   id                Int          @id @default(autoincrement())
   job_posting_id    Int          @unique
   state             String       // complete | provider_error
@@ -83,7 +79,6 @@ model job_screenings {
   evaluator_version String
   last_attempted_at String
   completed_at      String?
-  source_content_revision Int? // posting content revision used by this completed requirements result (provenance; never compared)
   profile_version   Int? // candidate_profile.version this requirements stage ran under (display only, never a trigger); null on legacy rows
   created_at        String
   updated_at        String?
@@ -92,20 +87,18 @@ model job_screenings {
   @@index([state, last_attempted_at])
 }
 
-// triage keep/skip stage (worker `run_triage`). One assessment per posting; a completed one
-// sets job_postings.verdict, and so does `given_up` (kept: triage failed for good). It never
-// changes pipeline_status.
-model job_jev_assessments {
+// The triage stage's result for one posting (worker `run_triage`). A completed one sets
+// job_postings.verdict to its own, and so does `given_up` (kept: triage failed for good).
+model triage_verdicts {
   id                      Int          @id @default(autoincrement())
   job_posting_id          Int          @unique
   state                   String       // complete | provider_error (retried on a later pass) | given_up (failed for good; the posting is kept)
-  verdict                 String?      // keep | skip; null on provider_error and given_up
+  verdict                 String?      // kept | cut; null on provider_error and given_up
   reasons_json            String?      // JSON array of closed reason codes; ["triage_given_up"] on given_up
   result_json             String?      // native answers of both questions
   error_category          String?      // the latest failure; on given_up, why triage did not run
   failed_attempts         Int          @default(0) // failed attempts of the posting's own request (never a provider outage); the third, or a request_too_large, is given_up
   model                   String?
-  source_content_revision Int?
   profile_version         Int?         // candidate_profile.version this verdict ran under (display only); null on legacy rows
   cost_usd                String?
   last_attempted_at       String
@@ -117,16 +110,16 @@ model job_jev_assessments {
   @@index([state, last_attempted_at])
 }
 
-// The operator's keep/skip over the stored verdict (#155, #226): the readers' effective
-// status is this decision if a row exists, else job_postings.verdict. The worker never reads or writes it.
-// Set/clear are audited in audit_log (entity job_triage_overrides).
-model job_triage_overrides {
+// The human's decision over the product's verdict (#155, #226): `kept` (a rescue) or `cut`.
+// The derived state reads this decision if a row exists, else job_postings.verdict
+// (lib/posting-state.ts). The worker never reads or writes it. Set/clear are audited in
+// audit_log (entity overrides).
+model overrides {
   id                      Int          @id @default(autoincrement())
   job_posting_id          Int          @unique
-  decision                String       // keep | skip
+  decision                String       // kept | cut
   reason                  String?
   actor                   String       // web | mcp
-  source_content_revision Int?         // posting revision when set (provenance; never compared)
   created_at              String
   job_posting             job_postings @relation(fields: [job_posting_id], references: [id], onDelete: Cascade)
 }
@@ -170,7 +163,7 @@ model watched_companies {
 }
 
 // Append-only record of the web's writes (#156, #242): entities watched_companies,
-// applications, job_triage_overrides and candidate_profile. A removal's payload is the
+// applications, overrides and candidate_profile. A removal's payload is the
 // full deleted row (JSON) so the Activity tab can show it. Web writes it; the worker
 // never reads it.
 model audit_log {
@@ -257,7 +250,7 @@ model worker_runs {
   status         String  // running | ok | failed
   error_category String? // closed: abandoned | crashed | profile_invalid | settings_invalid
   fetch_only     Boolean @default(false)
-  jev_enabled    Boolean @default(false) // true on every pass that is not fetch-only: triage runs on every confirmed pass
+  triage_enabled Boolean @default(false) // true on every pass that is not fetch-only: triage runs on every confirmed pass
   config_json    String  // JSON: effective runtime config; never secrets
   counts_json    String  // JSON: per-stage tallies: fetch, feed, expire, screen (the requirements stage), triage
 

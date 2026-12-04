@@ -43,7 +43,7 @@ def test_requirements_results_cache_and_leave_the_posting_row_unchanged(tmp_path
     try:
         db.upsert_postings(conn, [make_posting("old"), make_posting("new")], now=NOW)
         before = tuple(conn.execute(
-            "SELECT pipeline_status, application_id FROM job_postings "
+            "SELECT verdict, application_id FROM job_postings "
             "WHERE external_id='new'"
         ).fetchone())
         calls = []
@@ -55,14 +55,14 @@ def test_requirements_results_cache_and_leave_the_posting_row_unchanged(tmp_path
         _run(conn, requirements_fn, candidate={"highest_degree": "bachelor"}, limit=1)
         assert calls == ["new"]
         after = tuple(conn.execute(
-            "SELECT pipeline_status, application_id FROM job_postings "
+            "SELECT verdict, application_id FROM job_postings "
             "WHERE external_id='new'"
         ).fetchone())
         assert after == before
         saved = conn.execute(
             "SELECT state, result_json, backend, model, effort, evaluator_version "
-            "FROM job_screenings JOIN job_postings "
-            "ON job_postings.id=job_screenings.job_posting_id "
+            "FROM requirements_verdicts JOIN job_postings "
+            "ON job_postings.id=requirements_verdicts.job_posting_id "
             "WHERE external_id='new'"
         ).fetchone()
         assert saved["state"] == "complete"
@@ -70,8 +70,8 @@ def test_requirements_results_cache_and_leave_the_posting_row_unchanged(tmp_path
         assert tuple(saved)[2:] == (
             "codex", "gpt-5.6-luna", "medium", pipeline.REQUIREMENTS_EVALUATOR_VERSION)
         original_updated_at = conn.execute(
-            "SELECT job_screenings.updated_at FROM job_screenings JOIN job_postings "
-            "ON job_postings.id=job_screenings.job_posting_id WHERE external_id='new'"
+            "SELECT requirements_verdicts.updated_at FROM requirements_verdicts JOIN job_postings "
+            "ON job_postings.id=requirements_verdicts.job_posting_id WHERE external_id='new'"
         ).fetchone()[0]
 
         # The older never-checked row is reached next; the successful row stays cached.
@@ -86,12 +86,12 @@ def test_requirements_results_cache_and_leave_the_posting_row_unchanged(tmp_path
              clock=later_clock)
         assert clock_samples == [later_timestamp]
         assert conn.execute(
-            "SELECT job_screenings.updated_at FROM job_screenings JOIN job_postings "
-            "ON job_postings.id=job_screenings.job_posting_id WHERE external_id='new'"
+            "SELECT requirements_verdicts.updated_at FROM requirements_verdicts JOIN job_postings "
+            "ON job_postings.id=requirements_verdicts.job_posting_id WHERE external_id='new'"
         ).fetchone()[0] == original_updated_at
         assert conn.execute(
-            "SELECT job_screenings.updated_at FROM job_screenings JOIN job_postings "
-            "ON job_postings.id=job_screenings.job_posting_id WHERE external_id='old'"
+            "SELECT requirements_verdicts.updated_at FROM requirements_verdicts JOIN job_postings "
+            "ON job_postings.id=requirements_verdicts.job_posting_id WHERE external_id='old'"
         ).fetchone()[0] == later_timestamp
         _run(conn, requirements_fn, candidate={"highest_degree": "bachelor"}, limit=1)
         assert calls == ["new", "old"]
@@ -114,10 +114,10 @@ def test_provider_cap_counts_failures_and_errors_retry_oldest_first(tmp_path):
         _run(conn, fail, candidate=candidate, limit=2)
         assert attempted == ["two", "one"]
         assert conn.execute(
-            "SELECT COUNT(*) FROM job_screenings WHERE state='provider_error'"
+            "SELECT COUNT(*) FROM requirements_verdicts WHERE state='provider_error'"
         ).fetchone()[0] == 2
         assert conn.execute(
-            "SELECT DISTINCT error_message FROM job_screenings"
+            "SELECT DISTINCT error_message FROM requirements_verdicts"
         ).fetchone()[0] == "Screen provider failed; retry is pending."
 
         attempted.clear()
@@ -126,7 +126,7 @@ def test_provider_cap_counts_failures_and_errors_retry_oldest_first(tmp_path):
         # Both errors share the first attempt time, so the stable id tiebreak retries id 1.
         assert attempted == ["one"]
         states = dict(conn.execute(
-            "SELECT p.external_id, s.state FROM job_screenings s "
+            "SELECT p.external_id, s.state FROM requirements_verdicts s "
             "JOIN job_postings p ON p.id=s.job_posting_id"
         ).fetchall())
         assert states == {"one": "complete", "two": "provider_error"}
@@ -156,13 +156,13 @@ def test_deterministic_rows_finish_after_provider_cap(tmp_path):
         _run(conn, requirements_fn, candidate=candidate, limit=1, extract=extract)
         assert len(provider_calls) == 1
         intern = conn.execute(
-            "SELECT s.state, s.result_json FROM job_screenings s "
+            "SELECT s.state, s.result_json FROM requirements_verdicts s "
             "JOIN job_postings p ON p.id=s.job_posting_id WHERE p.external_id='intern'"
         ).fetchone()
         assert intern["state"] == "complete"
         assert json.loads(intern["result_json"])["disqualified"] is True
         assert conn.execute(
-            "SELECT COUNT(*) FROM job_screenings WHERE state='complete'"
+            "SELECT COUNT(*) FROM requirements_verdicts WHERE state='complete'"
         ).fetchone()[0] == 2
     finally:
         conn.close()
@@ -184,8 +184,8 @@ def test_a_finished_requirements_cuts_and_leaves_a_pass_for_triage(tmp_path):
                         candidate={"highest_degree": "bachelor"}, backend="codex",
                         model="m", effort=None, profile_version=5)
     # A cut is final; a pass is no verdict: the posting waits for triage.
-    assert _verdicts(conn) == {"pass": "pending", "fail": "discarded"}
-    assert {r[0] for r in conn.execute("SELECT profile_version FROM job_screenings")} == {5}
+    assert _verdicts(conn) == {"pass": "in_progress", "fail": "cut"}
+    assert {r[0] for r in conn.execute("SELECT profile_version FROM requirements_verdicts")} == {5}
     assert conn.execute("SELECT verdict_at FROM job_postings WHERE external_id='fail'"
                         ).fetchone()[0] == NOW
 
@@ -195,7 +195,7 @@ def test_the_requirements_runs_on_every_pending_row_whatever_its_age(tmp_path):
     db.upsert_postings(conn, [make_posting("new", posted_at="2026-06-01"),
                               make_posting("old", posted_at="2020-01-01"),
                               make_posting("settled")], now=NOW)
-    conn.execute("UPDATE job_postings SET verdict='keep' WHERE external_id='settled'")
+    conn.execute("UPDATE job_postings SET verdict='kept' WHERE external_id='settled'")
     conn.commit()
     calls = []
 
@@ -216,7 +216,7 @@ def test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_c
         def requirements_fn(_posting):
             other = db.connect(path)
             try:
-                other.execute("UPDATE job_postings SET pipeline_status='discarded'")
+                other.execute("UPDATE job_postings SET verdict='cut'")
                 other.commit()
             finally:
                 other.close()
@@ -224,7 +224,7 @@ def test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_c
 
         tally = _run(conn, requirements_fn, candidate={"highest_degree": "bachelor"})
         assert tally["changed"] == 1
-        assert conn.execute("SELECT COUNT(*) FROM job_screenings").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM requirements_verdicts").fetchone()[0] == 0
     finally:
         conn.close()
 
@@ -240,7 +240,7 @@ def test_provider_exception_text_is_not_persisted(tmp_path):
 
         _run(conn, fail, candidate={"highest_degree": "bachelor"})
         stored = tuple(conn.execute(
-            "SELECT error_category, error_message, result_json FROM job_screenings"
+            "SELECT error_category, error_message, result_json FROM requirements_verdicts"
         ).fetchone())
         assert stored == ("screen_error", "Screen provider failed; retry is pending.", None)
     finally:
@@ -273,7 +273,7 @@ def test_requirements_saves_sample_clock_after_each_result_on_the_db_thread(db_p
         _run(conn, check, candidate={"highest_degree": "bachelor"}, clock=clock)
         rows = conn.execute(
             "SELECT p.external_id,s.last_attempted_at,s.completed_at,s.created_at,s.updated_at "
-            "FROM job_screenings s JOIN job_postings p ON p.id=s.job_posting_id"
+            "FROM requirements_verdicts s JOIN job_postings p ON p.id=s.job_posting_id"
         ).fetchall()
         persisted = {row[0]: tuple(row[1:]) for row in rows}
         assert persisted["second"] == ("2026-06-04T08:30:00.000Z",) * 4
@@ -313,6 +313,6 @@ def test_unlimited_requirements_retains_dead_provider_breaker(db_path):
         result = _run(conn, fail, candidate={"highest_degree": "bachelor"}, limit=None)
         assert 0 < result["attempted"] < 45
         assert len(calls) == result["errors"] == result["attempted"]
-        assert conn.execute("SELECT COUNT(*) FROM job_screenings WHERE state='complete'").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM requirements_verdicts WHERE state='complete'").fetchone()[0] == 0
     finally:
         conn.close()

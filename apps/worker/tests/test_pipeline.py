@@ -14,13 +14,13 @@ import pytest
 from ats_worker import db, pipeline
 from tests._helpers import (
     FIXTURES,
-    set_scored,
     LATER,
     NOW,
+    all_postings,
     bootstrap_db,
+    link_application,
     make_posting as _posting,
     seed_new as _seed_new,
-    seed_scored as _seed_scored,
 )
 
 
@@ -38,7 +38,7 @@ def test_run_fetch_inserts_filtered_postings(db_path):
     companies = [{"source": "greenhouse", "slug": "acme", "name": "Acme"}]
     inserted = pipeline.run_fetch(conn, companies, ["engineer"], now=NOW, fetch_fn=fetch_fn)
     assert inserted == 1
-    rows = db.get_by_status(conn, "new")
+    rows = all_postings(conn)
     assert [r["external_id"] for r in rows] == ["1"]
     # run_fetch stamps the company's slug onto each ingested posting before upsert.
     assert rows[0]["company_slug"] == "acme"
@@ -109,14 +109,14 @@ def test_run_fetch_raises_when_fetch_fn_missing(db_path):
 
 
 def _verdicts(conn) -> dict:
-    return {r["external_id"]: (r["pipeline_status"], r["verdict"]) for r in conn.execute(
-        "SELECT external_id, pipeline_status, verdict FROM job_postings ORDER BY id")}
+    return {r["external_id"]: r["verdict"] for r in conn.execute(
+        "SELECT external_id, verdict FROM job_postings ORDER BY id")}
 
 
 def _requirements(conn, external_id):
     return conn.execute(
         "SELECT s.state, s.result_json, s.backend, s.model, s.effort, s.evaluator_version, "
-        "s.profile_version, p.verdict_at FROM job_screenings s "
+        "s.profile_version, p.verdict_at FROM requirements_verdicts s "
         "JOIN job_postings p ON p.id=s.job_posting_id WHERE p.external_id=?",
         (external_id,)).fetchone()
 
@@ -133,7 +133,7 @@ def test_run_fetch_stores_a_location_miss_as_a_requirements_discard(db_path):
                                   candidate={"locations": ["remote", "USA"]},
                                   profile_version=3)
     assert inserted == 2  # both rows recorded; the miss is discarded, not dropped
-    assert _verdicts(conn) == {"1": ("new", "discarded"), "2": ("new", "pending")}
+    assert _verdicts(conn) == {"1": "cut", "2": "in_progress"}
     req = _requirements(conn, "1")
     result = _json.loads(req["result_json"])
     assert result["disqualified"] is True
@@ -155,7 +155,7 @@ def test_run_fetch_drops_stale_by_max_age(db_path):
     inserted = pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn,
                                   max_age_days=30)
     assert inserted == 1
-    assert [r["external_id"] for r in db.get_by_status(conn, "new")] == ["fresh"]
+    assert [r["external_id"] for r in all_postings(conn)] == ["fresh"]
 
 
 def test_run_fetch_drops_bodyless_postings(db_path, capsys):
@@ -172,7 +172,7 @@ def test_run_fetch_drops_bodyless_postings(db_path, capsys):
     companies = [{"source": "browser", "slug": "citadel.com", "name": "Citadel"}]
     inserted = pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn)
     assert inserted == 1
-    assert [r["external_id"] for r in db.get_by_status(conn, "new")] == ["body"]
+    assert [r["external_id"] for r in all_postings(conn)] == ["body"]
     assert "browser/citadel.com" in capsys.readouterr().out
     unresolved = conn.execute(
         "SELECT feed, url, reason FROM feed_unresolved").fetchall()
@@ -219,7 +219,7 @@ def test_run_fetch_no_candidate_leaves_all_new(db_path):
 
     companies = [{"source": "greenhouse", "slug": "acme", "name": "Acme"}]
     pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn)
-    assert _verdicts(conn) == {"1": ("new", "pending")}
+    assert _verdicts(conn) == {"1": "in_progress"}
 
 
 def test_run_fetch_passes_keep_only_to_stub_gate_sources(db_path):
@@ -292,7 +292,7 @@ def test_run_fetch_gated_batch_matches_the_ungated_statuses(db_path, tmp_path):
                        ["engineer"], now=NOW, fetch_fn=plain_fetch_fn, candidate=cand)
     plain = _verdicts(conn2)
 
-    assert gated == plain == {"1": ("new", "discarded"), "2": ("new", "pending")}
+    assert gated == plain == {"1": "cut", "2": "in_progress"}
 
 
 # --- run_expire -------------------------------------------------------------
@@ -308,16 +308,16 @@ class _HTTPError(Exception):
         self.response = type("R", (), {"status_code": status})()
 
 
-def _seed_live(conn, ids, *, source=DETAIL_SRC, status="scored"):
+def _seed_live(conn, ids, *, source=DETAIL_SRC, applied=False):
     db.upsert_postings(conn, [_posting(i, source=source) for i in ids], now=NOW)
     for r in conn.execute("SELECT id, external_id FROM job_postings").fetchall():
-        if r["external_id"] in ids:
-            set_scored(conn, r["id"], now=NOW, status=status)
-
-
-def _statuses(conn):
-    return {r["external_id"]: r["pipeline_status"]
-            for r in conn.execute("SELECT * FROM job_postings").fetchall()}
+        if r["external_id"] not in ids:
+            continue
+        # A row the queues have touched: the checks below must leave updated_at alone.
+        conn.execute("UPDATE job_postings SET updated_at=? WHERE id=?", (NOW, r["id"]))
+        conn.commit()
+        if applied:
+            link_application(conn, r["id"])
 
 
 @pytest.mark.parametrize("status", [404, 410])
@@ -332,7 +332,7 @@ def test_run_expire_closes_gone_listings_at_the_source(db_path, status):
 
     assert pipeline.run_expire(conn, now=LATER, detail_fetch_fn=fetch_one) == 1
     row = conn.execute("SELECT * FROM job_postings").fetchone()
-    assert row["pipeline_status"] == "scored"
+    assert row["verdict"] == "in_progress"
     assert row["source_state"] == "closed"
     assert row["source_last_check_outcome"] == "confirmed_closed"
     assert row["source_last_checked_at"] == LATER
@@ -363,7 +363,7 @@ def test_run_expire_keeps_row_on_any_non_gone_error(db_path, exc):
 
     assert pipeline.run_expire(conn, now=LATER, detail_fetch_fn=fetch_one) == 0
     row = conn.execute("SELECT * FROM job_postings").fetchone()
-    assert (row["pipeline_status"], row["source_state"]) == ("scored", "available")
+    assert (row["verdict"], row["source_state"]) == ("in_progress", "available")
     assert row["updated_at"] == NOW
     # The attempt is recorded as inconclusive (never 'found'), which rotates the row.
     assert row["source_last_check_outcome"] == "inconclusive"
@@ -465,8 +465,7 @@ def test_run_expire_zero_budget_checks_nothing(db_path):
 
 
 def test_run_expire_rechecks_new_rows(db_path):
-    # Nothing writes scored/notified any more, so `new` is the live inventory; a
-    # new posting from a detail source must be checked for closure too.
+    # A new posting from a detail source is checked for closure too.
     conn = db.connect(db_path)
     db.upsert_postings(conn, [_posting("fresh", source=DETAIL_SRC)], now=NOW)
 
@@ -475,16 +474,15 @@ def test_run_expire_rechecks_new_rows(db_path):
 
     assert pipeline.run_expire(conn, now=LATER, detail_fetch_fn=fetch_one) == 1
     row = conn.execute("SELECT * FROM job_postings").fetchone()
-    assert (row["pipeline_status"], row["source_state"]) == ("new", "closed")
+    assert (row["verdict"], row["source_state"]) == ("in_progress", "closed")
 
 
-def test_run_expire_ignores_board_sources_and_dead_statuses(db_path):
-    # Only live (new|scored|notified) rows from per-LISTING sources are re-checked:
-    # a board source has no per-job endpoint, and 'discarded' rows aren't in the
-    # operator's queue.
+def test_run_expire_ignores_board_sources_and_applied_postings(db_path):
+    # Only postings with no application from per-LISTING sources are re-checked: a
+    # board source has no per-job endpoint, and an applied posting is in no list.
     conn = db.connect(db_path)
     _seed_live(conn, ["board"], source="greenhouse")
-    _seed_live(conn, ["dropped"], status="discarded")
+    _seed_live(conn, ["applied"], applied=True)
     _seed_new(conn, ["fresh"])
 
     def fetch_one(source, slug, ext, name):
@@ -496,11 +494,10 @@ def test_run_expire_ignores_board_sources_and_dead_statuses(db_path):
 def test_run_expire_declined_fetch_is_treated_as_alive(db_path):
     # fetch_one returning None means "couldn't build a request", not "gone".
     conn = db.connect(db_path)
-    _seed_live(conn, ["x"], status="notified")
+    _seed_live(conn, ["x"])
 
     assert pipeline.run_expire(
         conn, now=LATER, detail_fetch_fn=lambda *a: None) == 0
-    assert _statuses(conn)["x"] == "notified"
     row = conn.execute("SELECT * FROM job_postings").fetchone()
     # Alive by default, but the check proved nothing: not 'found'.
     assert (row["source_state"], row["source_last_check_outcome"],

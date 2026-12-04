@@ -38,8 +38,8 @@ def test_a_pass_checks_new_rows_and_leaves_their_lifecycle_alone(monkeypatch, tm
 
     conn = dbmod.connect(dbfile)
     rows = conn.execute(
-        "SELECT p.external_id, p.pipeline_status, s.state FROM job_postings p "
-        "JOIN job_screenings s ON s.job_posting_id = p.id ORDER BY p.external_id"
+        "SELECT p.external_id, p.verdict, s.state FROM job_postings p "
+        "JOIN requirements_verdicts s ON s.job_posting_id = p.id ORDER BY p.external_id"
     ).fetchall()
-    assert [(r["external_id"], r["pipeline_status"], r["state"]) for r in rows] == [
-        ("dq", "new", "complete"), ("keep", "new", "complete")]
+    assert [(r["external_id"], r["verdict"], r["state"]) for r in rows] == [
+        ("dq", "cut", "complete"), ("keep", "in_progress", "complete")]

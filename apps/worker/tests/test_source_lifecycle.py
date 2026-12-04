@@ -12,7 +12,7 @@ def _insert(conn, external_id, *, source="smartrecruiters"):
     return conn.execute("SELECT * FROM job_postings WHERE external_id=?", (external_id,)).fetchone()
 
 
-def test_ingest_versions_complete_content_and_duplicate_only_refreshes_seen(db_path):
+def test_ingest_hashes_complete_content_and_duplicate_only_refreshes_seen(db_path):
     conn = db.connect(db_path)
     first = make_posting("sr-1", source="smartrecruiters")
     assert db.upsert_postings(conn, [first], now=NOW) == 1
@@ -21,14 +21,12 @@ def test_ingest_versions_complete_content_and_duplicate_only_refreshes_seen(db_p
     assert row["source_state"] == "available"
     assert row["source_last_seen_at"] == NOW
     assert row["source_content_hash"] == original_hash
-    assert row["source_content_revision"] == 1
 
     duplicate = {**first, "job_title": "Changed from listing path"}
     assert db.upsert_postings(conn, [duplicate], now=LATER) == 0
     row = conn.execute("SELECT * FROM job_postings").fetchone()
     assert row["job_title"] == first["job_title"]
     assert row["source_content_hash"] == original_hash
-    assert row["source_content_revision"] == 1
     assert row["source_last_seen_at"] == LATER
 
 
@@ -64,17 +62,6 @@ def test_list_observation_reopens_source_without_relabeling_detail_check(db_path
     assert after["source_last_checked_at"] == LATER
     assert after["source_last_check_attempted_at"] == retry
     assert after["source_last_check_outcome"] == "inconclusive"
-
-
-def test_completed_requirements_captures_posting_revision(db_path):
-    conn = db.connect(db_path)
-    row = _insert(conn, "versioned")
-    db.save_requirements(conn, row["id"], state="complete", result={"screen": {}},
-                      error_category=None, backend="test", model=None, effort=None,
-                      evaluator_version="test-v1", now=NOW)
-    captured = conn.execute("SELECT source_content_revision FROM job_screenings "
-                            "WHERE job_posting_id=?", (row["id"],)).fetchone()[0]
-    assert captured == 1
 
 
 def test_error_categories_match_the_web_allow_list():

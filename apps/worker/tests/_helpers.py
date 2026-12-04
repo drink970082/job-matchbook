@@ -79,25 +79,19 @@ def seed_new(conn, ids, *, description=None):
     db.upsert_postings(conn, [make_posting(i, **over) for i in ids], now=NOW)
 
 
-def seed_scored(conn, scores, *, description=None):
-    """scores: the external ids to seed (a dict's values are ignored). Leaves those
-    rows in the legacy status 'scored'.
-
-    Only touches the rows it seeds (matched by external_id), so it composes with
-    other seed helpers in the same db without clobbering their rows.
-    """
-    seed_new(conn, list(scores), description=description)
-    for r in conn.execute("SELECT id, external_id FROM job_postings").fetchall():
-        if r["external_id"] not in scores:
-            continue
-        set_scored(conn, r["id"], now=NOW)
+def all_postings(conn):
+    """Every stored posting, oldest first."""
+    return conn.execute("SELECT * FROM job_postings ORDER BY id ASC").fetchall()
 
 
-def set_scored(conn, posting_id: int, *, now: str, status: str = "scored") -> None:
-    """Put a row in a legacy pipeline status, as the retired fit scorer left some rows."""
-    conn.execute("UPDATE job_postings SET pipeline_status=?, updated_at=? WHERE id=?",
-                 (status, now, posting_id))
+def link_application(conn, posting_id: int) -> int:
+    """Link a new application to the posting, as Mark Applied does in the web."""
+    app = conn.execute(
+        "INSERT INTO applications (company_name, job_title, date_applied, status) "
+        "VALUES ('Acme', 'Role', '2026-06-04', 'Applied')").lastrowid
+    conn.execute("UPDATE job_postings SET application_id=? WHERE id=?", (app, posting_id))
     conn.commit()
+    return app
 
 
 # --- requests-style HTTP fakes (for adapter fetch() wrappers) -------------

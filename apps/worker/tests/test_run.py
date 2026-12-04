@@ -57,6 +57,7 @@ def test_load_env_on_a_directory_returns_empty_not_crash(tmp_path):
 
 def _stub_pass_record(monkeypatch):
     """For tests that run run_once over a FakeConn: the worker_runs writes are no-ops."""
+    monkeypatch.setattr(run.db, "schema_problem", lambda conn: None)
     monkeypatch.setattr(run.db, "start_pass", lambda conn, **_: 1)
     monkeypatch.setattr(run.db, "update_pass_config", lambda *_a, **_k: None)
     monkeypatch.setattr(run.db, "update_pass_counts", lambda *_a, **_k: None)
@@ -82,7 +83,7 @@ def test_run_once_fetch_only_stops_before_the_requirements(monkeypatch):
     monkeypatch.setattr(run.db, "get_candidate_profile", lambda conn: None)
     monkeypatch.setattr(run.db, "get_watchlist",
                         lambda conn: [{"source": "greenhouse", "slug": "a", "name": "A"}])
-    monkeypatch.setattr(run.db, "get_by_status", lambda conn, status: [])
+    monkeypatch.setattr(run.db, "count_in_progress", lambda conn: 0)
 
     run.run_once(db_path=":memory:", env=_ENV,
                  fetch_only=True)
@@ -900,8 +901,7 @@ def test_a_scheduled_pass_skips_the_slot_instead_of_dying(monkeypatch, tmp_path,
     calls: list = []
     monkeypatch.setattr(run, "run_once", lambda **kw: calls.append(kw))
     monkeypatch.setattr(run.db, "connect", lambda path: type("C", (), {"close": lambda self: None})())
-    monkeypatch.setattr(run.db, "has_table", lambda conn, name: True)
-    monkeypatch.setattr(run.db, "has_column", lambda conn, table, name: True)
+    monkeypatch.setattr(run.db, "schema_problem", lambda conn: None)
     monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: None)
     monkeypatch.setattr(run, "_local_hour", lambda: 0)
 
@@ -983,8 +983,7 @@ def _daemon_harness(monkeypatch, schedule_hours=4, with_ticks=False):
     monkeypatch.setattr(run, "_run_scheduler", fake_scheduler)
     monkeypatch.setattr(run, "run_once", fake_run_once)
     monkeypatch.setattr(run.db, "connect", lambda path: type("C", (), {"close": lambda self: None})())
-    monkeypatch.setattr(run.db, "has_table", lambda conn, name: True)
-    monkeypatch.setattr(run.db, "has_column", lambda conn, table, name: True)
+    monkeypatch.setattr(run.db, "schema_problem", lambda conn: None)
     # The pass interval is a stored runtime setting (#252), read at every tick.
     stored = {"pass_interval_hours": schedule_hours}
     monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: dict(stored))
