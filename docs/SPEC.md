@@ -179,7 +179,7 @@ Phase 1 — Discovery & requirements (apps/worker, scheduled)
                     (per-listing detail sources: Oracle/Jobvite)                       │
                     (unresolvable URL → feed_unresolved backlog)                       │
             (both paths upsert job_postings, deduped on source+id) ◄──┘
-            ─► screen (hard requirements; result in job_screenings)
+            ─► requirements (hard requirements; result in job_screenings)
                      [location: deterministic code gate off the board field, not the LLM]
 
 Phase 2 — Triage & tracking (apps/web, browser)
@@ -1160,7 +1160,7 @@ an incomplete JD has no revision. No worker stage rewrites a stored posting's co
 The one writer that does, `tools/backfill_descriptions.py --apply`, sets the new hash and
 advances the revision in the same statement as the description, so a requirements result captured
 on the old text reads `stale`; it re-evaluates nothing. The completed
-standalone screening's revision lives in `job_screenings.source_content_revision`.
+requirements result's revision lives in `job_screenings.source_content_revision`.
 Freshness is derived per assessment: no assessment → `not_assessed`, matching revision
 → `current`, older revision → `stale`, and a missing, non-positive, non-integer, boolean, or JavaScript-unsafe
 captured revision → `unknown`. Provider errors remain `provider_error` and do
@@ -1226,19 +1226,19 @@ them when changing behavior.
 **Pipeline state machine** (`pipeline.py`):
 
 ```
-fetch:   (new posting)            → new            (verdict pending, or discarded with
-                                                    a requirements result on a gate miss)
-feed:    (surfaced posting, JD via board adapter) → new   (same gate; alongside fetch)
-screen:  new, pending, in window  → new            (result in job_screenings; verdict
-                                                    discarded, or keep without triage)
-jev:     new, pending, passed     → new            (job_jev_assessments; verdict keep|skip;
-                                                    --triage only)
-age-out: pending, outside window  → unchanged      (verdict not_evaluated)
-expire:  new|scored|notified, detail source, board 404/410 → unchanged
-                                                   (source_state='closed'; capped at
-                                                    50/pass, least-recently-checked
-                                                    first; any other error → left alone)
-(legacy) removed                → removed        (terminal; the retired bulk Remove wrote it)
+fetch:        (new posting)            → new            (verdict pending, or discarded with
+                                                         a requirements result on a gate miss)
+feed:         (surfaced posting, JD via board adapter) → new   (same gate; alongside fetch)
+requirements: new, pending, in window  → new            (result in job_screenings; verdict
+                                                         discarded, or keep without triage)
+triage:       new, pending, passed     → new            (job_jev_assessments; verdict keep|skip;
+                                                         --triage only)
+age-out:      pending, outside window  → unchanged      (verdict not_evaluated)
+expire:       new|scored|notified, detail source, board 404/410 → unchanged
+                                                        (source_state='closed'; capped at
+                                                         50/pass, least-recently-checked
+                                                         first; any other error → left alone)
+(legacy)      removed                → removed        (terminal; the retired bulk Remove wrote it)
 ```
 `scored`, `notified` and `failed` are written by nothing today; rows in those states
 are the retired fit scorer's history.

@@ -170,6 +170,13 @@ def test_backend_row_lists_the_registry_and_flags_an_unknown_value():
     assert "SCREEN_API_KEY is no longer read: use PROVIDER_API_KEY" in stale.detail
 
 
+def test_backend_row_fails_on_a_retired_name_in_the_process_environment(monkeypatch):
+    # A unit's Environment= line reaches the worker too, which refuses to start on it.
+    monkeypatch.setenv("JEV_BACKEND", "extract")
+    stale = _by_label(_run(env={}))["provider backend"]
+    assert not stale.ok and "JEV_BACKEND is no longer read" in stale.detail
+
+
 def test_the_settings_row_resolves_the_stored_row_like_a_pass(tmp_path):
     db = tmp_path / "applications.db"
     _make_db(str(db))

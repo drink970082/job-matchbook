@@ -299,6 +299,22 @@ def test_a_retired_environment_name_refuses_startup_and_names_the_new_one(
     assert f"{name} is no longer read: use {new}" in str(exc.value.code)
 
 
+def test_a_current_name_that_shares_a_prefix_with_a_retired_one_starts_the_worker(
+        monkeypatch, tmp_path):
+    # Whole names only: OLLAMA_HOST is not OLLAMA_MODEL, PROVIDER_API_KEY is the new name.
+    import os as _os
+    monkeypatch.setattr(_os, "environ", {k: v for k, v in _os.environ.items()
+                                         if k not in run.RETIRED_ENV})
+    _os.environ["OLLAMA_HOST"] = "http://localhost:11434"
+    env_file = tmp_path / ".env"
+    env_file.write_text("PROVIDER_API_KEY=k\nPROVIDER_API_BASE_URL=http://x\n"
+                        "REQUIREMENTS_EVAL_BACKEND=ollama\n")
+    started = []
+    monkeypatch.setattr(run, "run_once", lambda **kw: started.append(kw))
+    run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
+    assert len(started) == 1
+
+
 def test_run_once_provider_backend_none_makes_no_provider_call(monkeypatch, tmp_path):
     # A GPU-less user: the pass must complete with zero requirements calls.
     _stub_stages(monkeypatch)

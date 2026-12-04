@@ -46,8 +46,11 @@ old name, and names the new one. Nothing reads an old name.
    `SCREEN_BACKEND`, `SCREEN_MODEL`, `SCREEN_EFFORT`, `SCREEN_LIMIT`, `SCREEN_WORKERS`,
    `OLLAMA_MODEL`, `JEV_BACKEND` still there: #252 stopped reading them, and the worker now
    refuses to start on one. `make doctor` names each.
-3. `make eval-screen` is `make eval-requirements`; its tool reads `PROVIDER_BACKEND`,
-   `PROVIDER_MODEL` and `REQUIREMENTS_EVAL_OUT`. The corpus path
+3. `make eval-screen` is `make eval-requirements`. Its tool reads its own names:
+   `SCREEN_BACKEND` -> `REQUIREMENTS_EVAL_BACKEND`, `SCREEN_MODEL` ->
+   `REQUIREMENTS_EVAL_MODEL`, `OLLAMA_MODEL` -> `REQUIREMENTS_EVAL_OLLAMA_MODEL`,
+   `SCREEN_EVAL_OUT` -> `REQUIREMENTS_EVAL_OUT`. Set them on the command line, not in
+   the worker's `.env`, which refuses the old names. The corpus path
    (`apps/worker/eval/screen_golden.jsonl`) is unchanged.
 4. An AI client reading MCP `get_job` reads the renamed fields (Changed, below). No
    `make db-push`: the schema is unchanged.

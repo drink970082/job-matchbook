@@ -20,13 +20,14 @@ is genuinely ambiguous (see the corpus `_readme`), and a gate is worthless if it
 argued with.
 
 The gate is meaningful only when eval-model == production-model, so the backend is
-`PROVIDER_BACKEND` (and `PROVIDER_MODEL` / `OLLAMA_MODEL`), set to what production runs. There
-is no default backend (#252): unset, the tool exits 2. `PROVIDER_BACKEND=ollama` is free.
+`REQUIREMENTS_EVAL_BACKEND` (and `REQUIREMENTS_EVAL_MODEL` /
+`REQUIREMENTS_EVAL_OLLAMA_MODEL`), set to what production runs. There is no default
+backend (#252): unset, the tool exits 2. `REQUIREMENTS_EVAL_BACKEND=ollama` is free.
 
 Corpus: apps/worker/eval/screen_golden.jsonl — real postings, EXCERPTS only (the repo is
 public). Its `_readme` carries the rebuild query and the labeling rules.
 
-Run:  PROVIDER_BACKEND=ollama PYTHONPATH=. python3 tools/requirements_eval.py  # LIVE (free: local Ollama)
+Run:  REQUIREMENTS_EVAL_BACKEND=ollama PYTHONPATH=. python3 tools/requirements_eval.py  # LIVE (free: local Ollama)
       PYTHONPATH=. python3 tools/requirements_eval.py --selftest # free, hermetic gate-logic check
       make eval-requirements
 """
@@ -242,13 +243,13 @@ def load_golden() -> list[dict]:
 
 
 def run_live() -> int:
-    backend = os.environ.get("PROVIDER_BACKEND")
+    backend = os.environ.get("REQUIREMENTS_EVAL_BACKEND")
     if not backend:
-        print("set PROVIDER_BACKEND to the backend production runs (there is no default; "
-              "PROVIDER_BACKEND=ollama is free and local).", file=sys.stderr)
+        print("set REQUIREMENTS_EVAL_BACKEND to the backend production runs (there is no default; "
+              "REQUIREMENTS_EVAL_BACKEND=ollama is free and local).", file=sys.stderr)
         return 2
     if backend == "none":
-        print("PROVIDER_BACKEND=none makes no LLM call — there is nothing to gate.",
+        print("REQUIREMENTS_EVAL_BACKEND=none makes no LLM call — there is nothing to gate.",
               file=sys.stderr)
         return 2
     import requests
@@ -256,8 +257,8 @@ def run_live() -> int:
     # takes the model as a KEYWORD, never from `env`. Passing neither ran every eval on
     # the built-in defaults while the report header printed whatever the env said —
     # which silently voids this tool's one premise, that eval-model == production-model.
-    ollama_model = os.environ.get("OLLAMA_MODEL") or run.DEFAULT_OLLAMA_MODEL
-    provider_model = os.environ.get("PROVIDER_MODEL") or None
+    ollama_model = os.environ.get("REQUIREMENTS_EVAL_OLLAMA_MODEL") or run.DEFAULT_OLLAMA_MODEL
+    provider_model = os.environ.get("REQUIREMENTS_EVAL_MODEL") or None
     # Same reason, same premise: run.main threads OLLAMA_NUM_CTX into BOTH the extractor
     # and evaluate_requirements (the JD truncation cap is num_ctx*2), so an eval that ignored it
     # would run a different context window than production wherever it is set.

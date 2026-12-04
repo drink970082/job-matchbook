@@ -126,10 +126,10 @@ def _backend_row(env) -> Check:
     """Lists the backend registry so the operator sees every choice and which one is
     metered, and fails on a retired environment name: the worker refuses to start on one."""
     choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items())
-    stale = retired_env(env)
+    stale = retired_env(env, os.environ)
     if stale:
         return Check("provider backend", False,
-                     f"in .env: {'; '.join(stale)}. The worker does not start until it is "
+                     f"in .env or the environment: {'; '.join(stale)}. The worker does not start until it is "
                      f"removed. Choices: {choices}", core=True)
     return Check("provider backend", True,
                  f"chosen in the web or with --provider-backend (no default; a pass with none "

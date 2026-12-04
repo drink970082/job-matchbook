@@ -199,9 +199,9 @@ def run_once(*, db_path, env,
             "limit": st.triage_limit,
             "max_usd": None if st.triage_spend_cap_usd is None else str(st.triage_spend_cap_usd)}
         # The candidate profile, read once up front: its search scope filters fetch, its
-        # hard requirements drive the deterministic pre-requirements gate and the requirements stage, and
-        # triage reads it below. No row or no requirement => no gate, no requirements call. A
-        # malformed row raises here and fails the pass as `profile_invalid`.
+        # hard requirements drive the deterministic gate before the requirements stage and
+        # that stage itself, and triage reads it below. No row or no requirement => no gate,
+        # no requirements call. A malformed row raises here and fails the pass as `profile_invalid`.
         if db.needs_evaluate_once_migration(conn):
             raise LegacyDatabase(_LEGACY_DISCARDS)
         # Read only: the web and MCP write the row, the worker never creates it. With no
