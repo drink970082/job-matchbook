@@ -4,7 +4,7 @@ import types
 
 import pytest
 
-from ats_worker.requirements import backends as backends_screen
+from ats_worker.requirements import backends as backends_requirements
 from ats_worker.requirements.errors import ModelResponseError
 
 
@@ -40,7 +40,7 @@ def _ok(content):
 
 def _api(http, **kw):
     kw.setdefault("base_url", "https://api.openai.com/v1")
-    return backends_screen.make_api_extract(api_key=kw.pop("api_key", "sk-x"),
+    return backends_requirements.make_api_extract(api_key=kw.pop("api_key", "sk-x"),
                                             model=kw.pop("model", "m-1"), http=http, **kw)
 
 
@@ -126,7 +126,7 @@ def _fake_runner(stdout="", returncode=0, writes=None):
 
 def test_codex_extract_reads_the_output_file():
     runner = _fake_runner(writes={"--output-last-message": '{"screen": {}}'})
-    extract = backends_screen.make_codex_extract(runner=runner)
+    extract = backends_requirements.make_codex_extract(runner=runner)
     assert extract("the prompt", {"type": "object"}) == {"screen": {}}
     cmd = runner.calls[0]["cmd"]
     # Tool-less is a SECURITY boundary, not a tuning choice: a JD is untrusted text
@@ -140,7 +140,7 @@ def test_codex_extract_reads_the_output_file():
 
 def test_codex_extract_pins_reasoning_effort_only_when_selected():
     runner = _fake_runner(writes={"--output-last-message": '{"screen": {}}'})
-    extract = backends_screen.make_codex_extract(
+    extract = backends_requirements.make_codex_extract(
         "gpt-5.6-luna", reasoning_effort="medium", runner=runner)
     assert extract("the prompt", {"type": "object"}) == {"screen": {}}
     cmd = runner.calls[0]["cmd"]
@@ -150,7 +150,7 @@ def test_codex_extract_pins_reasoning_effort_only_when_selected():
 
 
 def test_codex_extract_raises_on_nonzero_exit():
-    extract = backends_screen.make_codex_extract(runner=_fake_runner(returncode=1))
+    extract = backends_requirements.make_codex_extract(runner=_fake_runner(returncode=1))
     with pytest.raises(ModelResponseError, match="codex"):
         extract("p", {})
 
@@ -159,14 +159,14 @@ def test_codex_extract_raises_when_no_output_written():
     # `writes=None` (the default): the fake runner exits 0 but never writes the
     # out file, exercising the "err toward keep, don't swallow" guard around the
     # --output-last-message read.
-    extract = backends_screen.make_codex_extract(runner=_fake_runner(returncode=0))
+    extract = backends_requirements.make_codex_extract(runner=_fake_runner(returncode=0))
     with pytest.raises(ModelResponseError, match="codex screen wrote no output"):
         extract("p", {})
 
 
 def test_claude_code_extract_parses_stdout_json():
     runner = _fake_runner(stdout=json.dumps({"result": '{"screen": {}}'}))
-    extract = backends_screen.make_claude_code_extract(runner=runner)
+    extract = backends_requirements.make_claude_code_extract(runner=runner)
     assert extract("the prompt", {"type": "object"}) == {"screen": {}}
     cmd = runner.calls[0]["cmd"]
     assert "--print" in cmd
@@ -184,7 +184,7 @@ def test_claude_code_extract_removes_every_tool():
     # tool set (file reads in the working directory need no approval, the operator's
     # allow rules apply) and connects the MCP servers it finds in config.
     runner = _fake_runner(stdout=json.dumps({"result": '{"screen": {}}'}))
-    backends_screen.make_claude_code_extract("sonnet", runner=runner)("p", {})
+    backends_requirements.make_claude_code_extract("sonnet", runner=runner)("p", {})
     cmd = runner.calls[0]["cmd"]
     assert cmd[cmd.index("--tools") + 1] == ""
     assert "--strict-mcp-config" in cmd and "--mcp-config" not in cmd

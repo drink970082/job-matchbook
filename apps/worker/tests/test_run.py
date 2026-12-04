@@ -9,7 +9,7 @@ import pytest
 
 from ats_worker import db as dbmod
 from ats_worker import run
-from ats_worker import requirements as screening_mod
+from ats_worker import requirements as requirements_mod
 from tests._helpers import bootstrap_db, insert_boards, make_posting, write_profile
 
 
@@ -67,10 +67,10 @@ def _stub_pass_record(monkeypatch):
     monkeypatch.setattr(run, "_read_secrets", lambda conn: {})
 
 
-def test_run_once_fetch_only_stops_before_the_screen(monkeypatch):
+def test_run_once_fetch_only_stops_before_the_requirements(monkeypatch):
     # --fetch-only must return BEFORE any screen call (a quota-free board refresh).
     order = []
-    for stage, ret in (("run_fetch", 0), ("run_expire", 0), ("run_screen", None)):
+    for stage, ret in (("run_fetch", 0), ("run_expire", 0), ("run_requirements", None)):
         monkeypatch.setattr(run.pipeline, stage,
                             lambda *a, _s=stage, **k: order.append(_s))
 
@@ -96,23 +96,23 @@ def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
     extract = lambda *_args: {"screen": {}}
     monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_args, **_kwargs: 0)
     monkeypatch.setattr(run.pipeline, "run_expire", lambda *_args, **_kwargs: 0)
-    monkeypatch.setattr(run, "make_screener", lambda *args, **kwargs: (
-        captured.update(make_screener=(args, kwargs)) or extract))
-    monkeypatch.setattr(run.pipeline, "run_screen", lambda *_args, **kwargs:
-                        captured.update(run_screen=kwargs))
+    monkeypatch.setattr(run, "make_extractor", lambda *args, **kwargs: (
+        captured.update(make_extractor=(args, kwargs)) or extract))
+    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_args, **kwargs:
+                        captured.update(run_requirements=kwargs))
 
     monkeypatch.setattr(run, "capture_usage", lambda path, backend:
                         captured.update(usage=(path, backend)) or True)
 
-    run.run_once(db_path=str(dbfile), env={}, screen_backend="codex")
+    run.run_once(db_path=str(dbfile), env={}, provider_backend="codex")
 
-    assert captured["make_screener"][1]["screen_model"] == "gpt-5.6-luna"
-    assert captured["make_screener"][1]["screen_effort"] == "medium"
-    assert captured["run_screen"]["model"] == "gpt-5.6-luna"
-    assert captured["run_screen"]["effort"] == "medium"
-    assert captured["run_screen"]["limit"] is None   # no cap unless one is set (#252)
-    assert captured["run_screen"]["screen_workers"] == 1
-    assert captured["run_screen"]["clock"] is run._now
+    assert captured["make_extractor"][1]["provider_model"] == "gpt-5.6-luna"
+    assert captured["make_extractor"][1]["provider_effort"] == "medium"
+    assert captured["run_requirements"]["model"] == "gpt-5.6-luna"
+    assert captured["run_requirements"]["effort"] == "medium"
+    assert captured["run_requirements"]["limit"] is None   # no cap unless one is set (#252)
+    assert captured["run_requirements"]["requirements_workers"] == 1
+    assert captured["run_requirements"]["clock"] is run._now
     assert captured["usage"] == (str(tmp_path / "quota.json"), "codex")
 
 
@@ -124,11 +124,11 @@ def test_run_once_captures_quota_only_for_subscription_backends(
     seen = []
     monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_a, **_k: 0)
     monkeypatch.setattr(run.pipeline, "run_expire", lambda *_a, **_k: 0)
-    monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: None)
-    monkeypatch.setattr(run.pipeline, "run_screen", lambda *_a, **_k: None)
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: None)
+    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "capture_usage", lambda path, b: seen.append((path, b)))
     run.run_once(db_path=str(dbfile), env={},
-                 screen_backend=backend, screen_model="m")
+                 provider_backend=backend, provider_model="m")
     assert seen == ([(str(tmp_path / "quota.json"), backend)] if captures else [])
 
 
@@ -139,7 +139,7 @@ _ENV = {"ANTHROPIC_API_KEY": "k", "TELEGRAM_BOT_TOKEN": "t",
 
 
 def _stub_stages(monkeypatch):
-    for stage in ("run_fetch", "run_screen"):
+    for stage in ("run_fetch", "run_requirements"):
         monkeypatch.setattr(run.pipeline, stage, lambda *a, **k: 0)
 
 
@@ -151,7 +151,7 @@ def test_a_config_yaml_beside_the_worker_seeds_nothing(monkeypatch, tmp_path, ca
     seen = []
     monkeypatch.setattr(run.pipeline, "run_fetch",
                         lambda conn, companies, *a, **k: seen.append(companies) or 0)
-    monkeypatch.setattr(run.pipeline, "run_screen", lambda *a, **k: pytest.fail("screened"))
+    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *a, **k: pytest.fail("screened"))
     monkeypatch.chdir(tmp_path)
     (tmp_path / "config.yaml").write_text(
         "companies:\n  - { source: greenhouse, slug: a, name: A }\n"
@@ -189,7 +189,7 @@ def test_run_once_gates_browser_sources(monkeypatch, tmp_path):
     conn.close()
 
     # default: browser rows filtered out of the fetch
-    run.run_once(db_path=str(dbfile), env=_ENV, screen_backend="ollama")
+    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
     assert "browser" not in seen["sources"] and "greenhouse" in seen["sources"]
     # The skipped row says why it has no fetch record, rather than reading never fetched.
     row = dbmod.connect(str(dbfile)).execute(
@@ -201,7 +201,7 @@ def test_run_once_gates_browser_sources(monkeypatch, tmp_path):
     conn.execute("INSERT INTO runtime_settings (id, browser_sources) VALUES (1, 1)")
     conn.commit()
     conn.close()
-    run.run_once(db_path=str(dbfile), env=_ENV, screen_backend="ollama")
+    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
     assert "browser" in seen["sources"]
 
 
@@ -249,7 +249,7 @@ def test_a_failed_disabled_write_does_not_stop_the_pass(monkeypatch, tmp_path):
         {"source": "browser", "slug": "cs", "name": "CS", "recipe": {"url": "x", "item": "a"}},
     ])
     conn.close()
-    run.run_once(db_path=str(dbfile), env=_ENV, screen_backend="ollama")
+    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
     assert seen == {"fetched": True}
 
 
@@ -270,12 +270,12 @@ def test_run_once_runs_enabled_feed_and_skips_disabled(monkeypatch, tmp_path):
 
     store("INSERT INTO runtime_settings (id, feeds_enabled, feed_categories) "
           "VALUES (1, 1, '[\"Software\"]')")
-    run.run_once(db_path=str(dbfile), env=_ENV, screen_backend="ollama")
+    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
     assert calls == [("simplify", ["Software"])]
 
     calls.clear()
     store("UPDATE runtime_settings SET feeds_enabled=0")
-    run.run_once(db_path=str(dbfile), env=_ENV, screen_backend="ollama")
+    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
     assert calls == []
 
 
@@ -291,44 +291,44 @@ def test_env_runtime_settings_no_longer_apply_and_are_named(monkeypatch, tmp_pat
     assert "[settings] .env SCREEN_BACKEND, JEV_BACKEND ignored" in capsys.readouterr().out
 
 
-def test_run_once_screen_backend_none_makes_no_provider_call(monkeypatch, tmp_path):
+def test_run_once_provider_backend_none_makes_no_provider_call(monkeypatch, tmp_path):
     # A GPU-less user: the pass must complete with zero screen calls.
     _stub_stages(monkeypatch)
     seen = {}
-    monkeypatch.setattr(run, "make_screener",
+    monkeypatch.setattr(run, "make_extractor",
                         lambda backend, **kw: seen.setdefault("backend", backend))
     dbfile = tmp_path / "applications.db"
     bootstrap_db(str(dbfile))
-    run.run_once(db_path=str(dbfile), env=_ENV, screen_backend="none")
+    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="none")
     assert seen["backend"] == "none"
 
 
-def test_run_once_uses_screen_model_override(monkeypatch, tmp_path):
+def test_run_once_uses_provider_model_override(monkeypatch, tmp_path):
     # --screen-model/SCREEN_MODEL must reach the hosted adapter's build call.
-    # make_screener itself already threads screen_model per-call (Task 5); the gap
+    # make_extractor itself already threads provider_model per-call (Task 5); the gap
     # this closes is run_once accepting and forwarding it at all.
     _stub_stages(monkeypatch)
     seen = {}
     monkeypatch.setattr(
-        screening_mod, "make_api_extract",
+        requirements_mod, "make_api_extract",
         lambda **kw: seen.update(model=kw["model"]) or (lambda p, s: {}))
     dbfile = tmp_path / "applications.db"
     bootstrap_db(str(dbfile))
-    run.run_once(db_path=str(dbfile), env=_ENV, screen_backend="api",
-                 screen_model="claude-sonnet-5")
+    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="api",
+                 provider_model="claude-sonnet-5")
     assert seen["model"] == "claude-sonnet-5"
 
 
 # --- run_once builds the candidate + plumbs Ollama env (the real wiring) ---
 
-def _run_once_capturing_screen(monkeypatch, tmp_path, env, **profile_fields):
-    """Run run_once with the screen stage feeding one posting to the wired screen_fn,
-    capturing the kwargs it passes to screen_posting, plus the kwargs the REAL
-    make_screener (not mocked here) passes on to make_ollama_extract — that is where
-    OLLAMA_HOST lands, since it is not a screen_posting kwarg."""
+def _run_once_capturing_requirements(monkeypatch, tmp_path, env, **profile_fields):
+    """Run run_once with the screen stage feeding one posting to the wired requirements_fn,
+    capturing the kwargs it passes to evaluate_requirements, plus the kwargs the REAL
+    make_extractor (not mocked here) passes on to make_ollama_extract — that is where
+    OLLAMA_HOST lands, since it is not a evaluate_requirements kwarg."""
     captured = {}
 
-    def fake_screen_posting(posting, **kwargs):
+    def fake_evaluate_requirements(posting, **kwargs):
         captured["kwargs"] = kwargs
         captured["posting"] = posting
         return {"disqualified": False}
@@ -337,11 +337,11 @@ def _run_once_capturing_screen(monkeypatch, tmp_path, env, **profile_fields):
         captured["extract_kwargs"] = kwargs
         return lambda prompt, schema: {}
 
-    monkeypatch.setattr(run, "screen_posting", fake_screen_posting)
-    monkeypatch.setattr(screening_mod, "make_ollama_extract", fake_make_ollama_extract)
+    monkeypatch.setattr(run, "evaluate_requirements", fake_evaluate_requirements)
+    monkeypatch.setattr(requirements_mod, "make_ollama_extract", fake_make_ollama_extract)
     monkeypatch.setattr(run.pipeline, "run_fetch", lambda *a, **k: 0)
-    monkeypatch.setattr(run.pipeline, "run_screen",
-                        lambda conn, *, screen_fn, **k: screen_fn(make_posting("1")))
+    monkeypatch.setattr(run.pipeline, "run_requirements",
+                        lambda conn, *, requirements_fn, **k: requirements_fn(make_posting("1")))
 
     dbfile = tmp_path / "applications.db"
     bootstrap_db(str(dbfile))
@@ -351,14 +351,14 @@ def _run_once_capturing_screen(monkeypatch, tmp_path, env, **profile_fields):
         write_profile(conn, **profile_fields)
     conn.close()
 
-    run.run_once(db_path=str(dbfile), env=env, screen_backend="ollama")
+    run.run_once(db_path=str(dbfile), env=env, provider_backend="ollama")
     return captured
 
 
 def test_run_once_builds_candidate_and_honors_num_ctx(monkeypatch, tmp_path):
     env = {"OLLAMA_NUM_CTX": "4096", "OLLAMA_HOST": "http://ol:11434",
            "ANTHROPIC_API_KEY": "k", "TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "c"}
-    captured = _run_once_capturing_screen(
+    captured = _run_once_capturing_requirements(
         monkeypatch, tmp_path, env, education=[{"degree": "master's", "field": ""}],
         locations=["remote", "USA"])
     kw = captured["kwargs"]
@@ -374,13 +374,13 @@ def test_run_once_builds_candidate_and_honors_num_ctx(monkeypatch, tmp_path):
 
 
 
-def test_make_screener_none_returns_no_extract():
-    # SCREEN_BACKEND=none must produce NO callable at all — screen_posting then runs
+def test_make_extractor_none_returns_no_extract():
+    # SCREEN_BACKEND=none must produce NO callable at all — evaluate_requirements then runs
     # the deterministic gates only and never attempts a provider call.
-    assert run.make_screener("none", env={}, http=None) is None
+    assert run.make_extractor("none", env={}, http=None) is None
 
 
-def test_make_screener_ollama_builds_a_working_extract(monkeypatch):
+def test_make_extractor_ollama_builds_a_working_extract(monkeypatch):
     calls = []
 
     class FakeHttp:
@@ -399,28 +399,28 @@ def test_make_screener_ollama_builds_a_working_extract(monkeypatch):
                     return {"response": '{"screen": {}}'}
             return R()
 
-    extract = run.make_screener("ollama", env={"OLLAMA_HOST": "http://x:11434"},
+    extract = run.make_extractor("ollama", env={"OLLAMA_HOST": "http://x:11434"},
                                 http=FakeHttp(), model="m")
     assert extract("prompt", {}) == {"screen": {}}
     assert calls == ["http://x:11434/api/generate"]
 
 
-def test_make_screener_codex_wires_model(monkeypatch):
+def test_make_extractor_codex_wires_model(monkeypatch):
     # Same dispatch pattern as the HTTP backends: the seam only needs to pass the
     # right model through, so the real (subprocess-shelling) adapter is faked out.
-    monkeypatch.setattr(screening_mod, "make_codex_extract", lambda model: ("codex", model))
-    assert run.make_screener("codex", env={}, http=None) == (
+    monkeypatch.setattr(requirements_mod, "make_codex_extract", lambda model: ("codex", model))
+    assert run.make_extractor("codex", env={}, http=None) == (
         "codex", "gpt-5.6-luna")
-    assert run.make_screener("codex", env={}, http=None,
-                             screen_model="gpt-5.6-luna") == ("codex", "gpt-5.6-luna")
+    assert run.make_extractor("codex", env={}, http=None,
+                             provider_model="gpt-5.6-luna") == ("codex", "gpt-5.6-luna")
 
 
-def test_make_screener_codex_wires_reasoning_effort(monkeypatch):
-    monkeypatch.setattr(screening_mod, "make_codex_extract",
+def test_make_extractor_codex_wires_reasoning_effort(monkeypatch):
+    monkeypatch.setattr(requirements_mod, "make_codex_extract",
         lambda model, reasoning_effort=None: ("codex", model, reasoning_effort))
-    assert run.make_screener("codex", env={}, http=None,
-                             screen_model="gpt-5.6-luna",
-                             screen_effort="medium") == (
+    assert run.make_extractor("codex", env={}, http=None,
+                             provider_model="gpt-5.6-luna",
+                             provider_effort="medium") == (
         "codex", "gpt-5.6-luna", "medium")
 
 
@@ -437,7 +437,7 @@ def test_retired_mode_flags_are_gone(flag, tmp_path, capsys):
 @pytest.mark.parametrize("mode_args", [
     ["--screen-limit", "0"],
 ])
-def test_invalid_screen_combinations_fail_before_config_or_db(
+def test_invalid_requirements_combinations_fail_before_config_or_db(
         mode_args, tmp_path, monkeypatch):
     env_file = tmp_path / ".env"
     env_file.write_text("")
@@ -454,38 +454,38 @@ def test_rescreen_screened_is_gone(tmp_path, capsys):
     assert "unrecognized arguments: --rescreen-screened" in capsys.readouterr().err
 
 
-def test_make_screener_claude_code_wires_model(monkeypatch):
-    # Same dispatch pattern. screen_model=None (the default) must pass through as
+def test_make_extractor_claude_code_wires_model(monkeypatch):
+    # Same dispatch pattern. provider_model=None (the default) must pass through as
     # None rather than a hard-coded default — make_claude_code_extract's own
     # `model=None` picks the CLI's default model in that case.
-    monkeypatch.setattr(screening_mod, "make_claude_code_extract", lambda model: ("claude-code", model))
-    assert run.make_screener("claude-code", env={}, http=None) == ("claude-code", None)
-    assert run.make_screener("claude-code", env={}, http=None,
-                             screen_model="claude-opus-4-8") == (
+    monkeypatch.setattr(requirements_mod, "make_claude_code_extract", lambda model: ("claude-code", model))
+    assert run.make_extractor("claude-code", env={}, http=None) == ("claude-code", None)
+    assert run.make_extractor("claude-code", env={}, http=None,
+                             provider_model="claude-opus-4-8") == (
         "claude-code", "claude-opus-4-8")
 
 
-def test_make_screener_api_wires_base_url_key_and_model(monkeypatch):
+def test_make_extractor_api_wires_base_url_key_and_model(monkeypatch):
     seen = {}
-    monkeypatch.setattr(screening_mod, "make_api_extract",
+    monkeypatch.setattr(requirements_mod, "make_api_extract",
                         lambda **kw: seen.update(kw) or "X")
     env = {"SCREEN_API_BASE_URL": "https://openrouter.ai/api/v1/", "SCREEN_API_KEY": "k"}
-    assert run.make_screener("api", env=env, http="H", screen_model="vendor/m") == "X"
+    assert run.make_extractor("api", env=env, http="H", provider_model="vendor/m") == "X"
     assert seen == {"base_url": "https://openrouter.ai/api/v1", "api_key": "k",
                     "model": "vendor/m", "http": "H"}
-    run.make_screener("api", env={}, screen_model="m")
+    run.make_extractor("api", env={}, provider_model="m")
     assert seen["base_url"] == "https://api.openai.com/v1" and seen["api_key"] is None
 
 
-def test_make_screener_api_requires_a_model():
+def test_make_extractor_api_requires_a_model():
     with pytest.raises(ValueError, match="needs a model"):
-        run.make_screener("api", env={"SCREEN_API_KEY": "k"})
+        run.make_extractor("api", env={"SCREEN_API_KEY": "k"})
 
 
-def test_ollama_ignores_a_leftover_screen_model():
-    assert run.screen_model_for("ollama", screen_model="gpt-5.6-luna",
+def test_ollama_ignores_a_leftover_provider_model():
+    assert run.provider_model_for("ollama", provider_model="gpt-5.6-luna",
                                 ollama_model="custom:1b") == "custom:1b"
-    assert run.screen_model_for("ollama", screen_model="gpt-5.6-luna") == "qwen3.5:4b"
+    assert run.provider_model_for("ollama", provider_model="gpt-5.6-luna") == "qwen3.5:4b"
 
 
 def test_main_rejects_api_without_a_model_before_any_work(tmp_path, monkeypatch, capsys):
@@ -509,12 +509,12 @@ def test_main_rejects_retired_backends_before_any_work(retired, tmp_path, monkey
     assert "use --screen-backend api" in capsys.readouterr().err
 
 
-def test_make_screener_rejects_unknown_backend():
+def test_make_extractor_rejects_unknown_backend():
     with pytest.raises(ValueError, match="unknown screen backend"):
-        run.make_screener("gpt9", env={}, http=None)
+        run.make_extractor("gpt9", env={}, http=None)
 
 
-def test_there_is_no_default_screen_backend(tmp_path, monkeypatch):
+def test_there_is_no_default_provider_backend(tmp_path, monkeypatch):
     # "Auto-detection must never select a paid backend" is satisfied BY CONSTRUCTION:
     # there is no auto-detection and no default (#252). With no provider stored and
     # none given, the flag layer is empty and the pass fails settings_invalid.
@@ -524,15 +524,15 @@ def test_there_is_no_default_screen_backend(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(run, "run_once", lambda **kw: seen.update(kw))
     run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "d.db")])
-    assert seen["screen_backend"] is None
-    assert not hasattr(run, "DEFAULT_SCREEN_BACKEND")
+    assert seen["provider_backend"] is None
+    assert not hasattr(run, "DEFAULT_PROVIDER_BACKEND")
 
 
 def test_run_once_threads_fetch_filters(monkeypatch):
     captured = {}
     monkeypatch.setattr(run.pipeline, "run_fetch",
                         lambda *a, **k: captured.update(k) or 0)
-    for stage in ("run_expire", "run_screen"):
+    for stage in ("run_expire", "run_requirements"):
         monkeypatch.setattr(run.pipeline, stage, lambda *a, **k: 0)
 
     class FakeConn:
@@ -546,16 +546,16 @@ def test_run_once_threads_fetch_filters(monkeypatch):
     monkeypatch.setattr(run.db, "get_watchlist",
                         lambda conn: [{"source": "greenhouse", "slug": "a", "name": "A"}])
 
-    run.run_once(db_path=":memory:", env=_ENV, screen_backend="ollama")
+    run.run_once(db_path=":memory:", env=_ENV, provider_backend="ollama")
     assert captured["max_age_days"] == 30
     assert captured["title_exclude"] == ["intern"]
     assert captured["candidate"]["locations"] == ["USA"]
 
 
-def test_run_once_empty_candidate_skips_screening(monkeypatch, tmp_path):
+def test_run_once_empty_candidate_skips_requirements(monkeypatch, tmp_path):
     env = {"OLLAMA_HOST": "h", "ANTHROPIC_API_KEY": "k",
            "TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "c"}
-    kw = _run_once_capturing_screen(monkeypatch, tmp_path, env)["kwargs"]
+    kw = _run_once_capturing_requirements(monkeypatch, tmp_path, env)["kwargs"]
     assert kw["candidate"] is None                     # is_empty() -> no SCREEN call
     assert kw["num_ctx"] == 8192                        # default when env omits it
 
@@ -586,10 +586,10 @@ def test_main_reads_only_db_path_from_the_env_file(monkeypatch, tmp_path):
 
     run.main(["--once", "--env", str(envfile)])
 
-    assert captured["screen_backend"] is None
+    assert captured["provider_backend"] is None
     assert captured["ollama_model"] is None
     assert captured["db_path"] == "/tmp/from-env.db"
-    assert captured["screen_model"] is None
+    assert captured["provider_model"] is None
     assert captured["env"]["ANTHROPIC_API_KEY"] == "k"   # dict still plumbed to run_once
 
 
@@ -1152,7 +1152,7 @@ def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
 
 
 @pytest.mark.parametrize("typed,expected", [([], None), (["--screen-limit", "7"], 7)])
-def test_the_screen_limit_is_the_typed_value_or_no_cap(tmp_path, monkeypatch, typed, expected):
+def test_the_requirements_call_cap_is_the_typed_value_or_no_cap(tmp_path, monkeypatch, typed, expected):
     # An empty cap is no cap (#252): without a typed --screen-limit the flag layer passes
     # None, and the pass falls to the stored value or none. SCREEN_LIMIT is not read.
     monkeypatch.setenv("SCREEN_LIMIT", "3")
@@ -1161,7 +1161,7 @@ def test_the_screen_limit_is_the_typed_value_or_no_cap(tmp_path, monkeypatch, ty
     captured = {}
     monkeypatch.setattr(run, "run_once", lambda **kw: captured.update(kw))
     run.main(["--once", *typed, "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
-    assert captured["screen_limit"] == expected
+    assert captured["requirements_call_cap"] == expected
 
 
 # --- candidate profile (#224): the stored row is the only candidate input -----------
@@ -1189,7 +1189,7 @@ def test_a_fresh_install_is_configured_by_the_row_alone(monkeypatch, tmp_path):
     seen = _capture_fetch(monkeypatch)
     dbfile = tmp_path / "applications.db"
     bootstrap_db(str(dbfile))
-    run.run_once(db_path=str(dbfile), env=_ENV, screen_backend="ollama")
+    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
     assert seen["candidate"] is None and seen["title_filter"] == []
     assert dbmod.get_candidate_profile(dbmod.connect(str(dbfile))) is None
 
@@ -1198,7 +1198,7 @@ def test_a_fresh_install_is_configured_by_the_row_alone(monkeypatch, tmp_path):
     _set(dbfile, "INSERT INTO candidate_profile (id, title_include, education, actor, "
                  "updated_at) VALUES (1, '[\"engineer\"]', '[{\"degree\":\"bachelor''s\",\"field\":\"CS\"},"
                  "{\"degree\":\"phd\",\"field\":\"Math\"}]', 'web', '2026-11-20T00:00:00Z')")
-    run.run_once(db_path=str(dbfile), env=_ENV, screen_backend="ollama")
+    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
     assert seen["title_filter"] == ["engineer"]
     assert seen["candidate"]["highest_degree"] == "phd"
 
@@ -1210,4 +1210,4 @@ def test_run_once_rejects_an_off_vocabulary_stored_value(monkeypatch, tmp_path):
     _set(dbfile, "INSERT INTO candidate_profile (id, work_authorization, actor, updated_at) "
                  "VALUES (1, 'F-1 OPT', 'mcp', '2026-11-18T00:00:00Z')")
     with pytest.raises(run.profile.ProfileError, match="work_authorization"):
-        run.run_once(db_path=str(dbfile), env=_ENV, screen_backend="ollama")
+        run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")

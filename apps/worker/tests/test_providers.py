@@ -21,7 +21,7 @@ def test_quota_rows_have_a_usage_fetcher():
 
 
 def test_cli_choices_are_the_registry_and_retired_names_are_gone():
-    assert run.SCREEN_BACKENDS == tuple(PROVIDERS)
+    assert run.PROVIDER_BACKENDS == tuple(PROVIDERS)
     assert not set(RETIRED) & set(PROVIDERS)
 
 

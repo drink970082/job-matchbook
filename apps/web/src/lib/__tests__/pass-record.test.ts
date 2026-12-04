@@ -17,7 +17,7 @@ const COUNTS = {
 
 const pass = (over: Partial<PassRecord> = {}): PassRecord => ({
     startedAt: START, finishedAt: '2026-11-22T00:04:12.000Z', status: 'ok', errorCategory: null,
-    fetchOnly: false, jevEnabled: true, counts: COUNTS,
+    fetchOnly: false, triageEnabled: true, counts: COUNTS,
     config: { schedule_hours: 6, screen: { backend: 'codex', model: 'gpt-5.6-luna', effort: 'low' },
         triage: { backend: 'openrouter-native', limit: 300, max_usd: '0.25' } },
     ...over,
@@ -91,7 +91,7 @@ test('no pass within the interval means the worker may be stopped; none at all s
 })
 
 test('fetch-only and triage-off passes, a skipped triage, a triage stopped early', () => {
-    const fetchOnly = describePass(pass({ fetchOnly: true, jevEnabled: false, config: {},
+    const fetchOnly = describePass(pass({ fetchOnly: true, triageEnabled: false, config: {},
         counts: { fetch: COUNTS.fetch } }), at(1))
     expect(fetchOnly.ranWith).toBe('fetch only; every 24h')
     expect(fetchOnly.lines.slice(-2).map((l) => l.text)).toEqual(['Screen: not run (fetch only)', 'Triage: off'])

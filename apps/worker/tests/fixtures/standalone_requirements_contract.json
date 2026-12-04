@@ -55,7 +55,7 @@
       "expected_outcome": "unknown"
     },
     {
-      "name": "wrong_screen_shape",
+      "name": "wrong_requirements_shape",
       "state": "complete",
       "result_json_raw": "{\"screen\":[{\"pass\":false}],\"disqualified\":true}",
       "expected_outcome": "unknown"

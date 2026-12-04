@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { ExternalLink, CheckCircle2 } from 'lucide-react'
 import { safeHref } from '@/lib/utils'
 import type { JobPosting } from './DiscoveredJobsTable'
-import type { ScreenOutcome } from '@/lib/requirements-summary'
+import type { RequirementsOutcome } from '@/lib/requirements-summary'
 import { TRIAGE_STATUS_LABELS } from '@/lib/triage-summary'
 
 interface JobDetailModalProps {
@@ -21,7 +21,7 @@ interface JobDetailModalProps {
     onMarkApplied: (id: number) => void
 }
 
-function standaloneOutcomeLabel(outcome?: ScreenOutcome): string {
+function standaloneOutcomeLabel(outcome?: RequirementsOutcome): string {
     switch (outcome) {
         case 'not_screened': return 'No standalone record'
         case 'provider_error': return 'Provider error'

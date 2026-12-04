@@ -1672,16 +1672,16 @@ changes it.
 | The fetch-time requirements gate cuts newly fetched postings before the profile is confirmed | (no test) |
 | No model stage runs before the profile is confirmed | `apps/worker/tests/test_evaluate_once.py::test_nothing_is_spent_before_the_profile_is_confirmed` |
 | Before confirmation the pending postings get a dry run of the gate, not a cut | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_the_gate_is_previewed_not_applied` |
-| A finished screen writes the verdict and the profile version it ran under | `apps/worker/tests/test_requirements_pipeline.py::test_a_finished_screen_writes_the_verdict_and_its_profile_version` |
-| Without triage a passing screen is the final `keep` | `apps/worker/tests/test_evaluate_once.py::test_without_triage_a_passing_screen_is_the_final_keep` |
-| With triage next, a passing screen leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_passing_screen_stays_pending_when_triage_is_next` |
-| Both stages take only pending postings inside the window | `apps/worker/tests/test_requirements_pipeline.py::test_the_screen_runs_only_inside_the_window_and_only_on_pending_rows` |
+| A finished screen writes the verdict and the profile version it ran under | `apps/worker/tests/test_requirements_pipeline.py::test_a_finished_requirements_writes_the_verdict_and_its_profile_version` |
+| Without triage a passing screen is the final `keep` | `apps/worker/tests/test_evaluate_once.py::test_without_triage_a_passing_requirements_is_the_final_keep` |
+| With triage next, a passing screen leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_passing_requirements_stays_pending_when_triage_is_next` |
+| Both stages take only pending postings inside the window | `apps/worker/tests/test_requirements_pipeline.py::test_the_requirements_runs_only_inside_the_window_and_only_on_pending_rows` |
 | A pending posting that leaves the window becomes `not_evaluated` and is counted | `apps/worker/tests/test_evaluate_once.py::test_postings_that_leave_the_window_unevaluated_are_final_and_counted` |
 | A profile edit re-queues nothing | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
-| A completed triage keep or skip is the verdict and leaves the lifecycle alone | `apps/worker/tests/test_triage.py::test_run_jev_persists_verdicts_and_leaves_lifecycle_alone` |
+| A completed triage keep or skip is the verdict and leaves the lifecycle alone | `apps/worker/tests/test_triage.py::test_run_triage_persists_verdicts_and_leaves_lifecycle_alone` |
 | Triage skips only on a weak preference or a YOE skip key | `apps/worker/tests/test_triage.py::test_decide_skips_only_weak_preference_or_three_plus_years` |
-| A result is saved only while its posting is still `new` and pending | `apps/worker/tests/test_requirements_pipeline.py::test_screen_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
-| Concurrent screen calls write on the calling thread | `apps/worker/tests/test_requirements_pipeline.py::test_screen_saves_sample_clock_after_each_result_on_the_db_thread` |
+| A result is saved only while its posting is still `new` and pending | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
+| Concurrent screen calls write on the calling thread | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_saves_sample_clock_after_each_result_on_the_db_thread` |
 | `now` is injected per run | (no test) |
 | The stub gate drops a title or age miss and discards a requirements miss | `apps/worker/tests/test_pipeline.py::test_run_fetch_keep_predicate_classifies_stubs` |
 | A dropped stub costs no detail call | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_skips_the_dropped_detail_call` |
@@ -1689,7 +1689,7 @@ changes it.
 | workday honors only `drop`: a `discard` hydrates rather than storing a stub | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_hydrates_a_discard_instead_of_storing_it` |
 | A stub-gate verdict outside the three hydrates | `apps/worker/tests/test_phenom.py::test_stub_gate_fails_open_on_an_unknown_verdict` |
 | A posting with no date is stored with the scrape day as `posted_at` | `apps/worker/tests/test_db.py::test_upsert_falls_back_to_scrape_date_when_no_posted_at` |
-| With no hard requirement the screen makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_screening` |
+| With no hard requirement the screen makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
 | Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
 | Only a 404 or 410 closes a per-listing posting | `apps/worker/tests/test_pipeline.py::test_run_expire_closes_gone_listings_at_the_source` |
 | Every other recheck outcome is inconclusive and leaves the posting live | `apps/worker/tests/test_pipeline.py::test_run_expire_keeps_row_on_any_non_gone_error` |
@@ -1698,7 +1698,7 @@ changes it.
 | A list from a board stopped early never counts toward absence | `apps/worker/tests/test_closure.py::test_a_board_stopped_early_counts_no_absence` |
 | A relisted posting reopens | `apps/worker/tests/test_closure.py::test_relisting_resets_the_count_and_reopens` |
 | Sources whose list can be short without raising never close by absence | `apps/worker/tests/test_closure.py::test_sources_without_a_complete_id_list_never_close_by_absence` |
-| A closed posting leaves the screen and triage queues | `apps/worker/tests/test_closure.py::test_closed_rows_leave_the_screen_and_jev_queues` |
+| A closed posting leaves the screen and triage queues | `apps/worker/tests/test_closure.py::test_closed_rows_leave_the_requirements_and_triage_queues` |
 | An explicitly inactive SmartRecruiters detail does not reopen a closed posting | `apps/worker/tests/test_feed_pipeline.py::test_run_fetch_does_not_reopen_closed_smartrecruiters_row_from_inactive_detail` |
 | The web's effective status is the override, else the stored verdict (shared cases) | `apps/web/src/__tests__/effective-status-parity.int.test.ts::every row reports the shared effective status and stage` |
 | Each posting is in exactly one stage; "postings for you" is the `keep` stage | `apps/web/src/__tests__/effective-status-parity.int.test.ts::each stage lists exactly its shared cases; postings for you is the keep stage` |
@@ -1753,7 +1753,7 @@ changes it.
 | A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
 | A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
 | A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_requirements.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
-| A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_jev_breaker_trips_on_a_dead_backend` |
+| A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
 | MCP sets and clears an override | `apps/web/src/__tests__/mcp-write.int.test.ts::override_triage sets and clears through the action` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
@@ -1767,7 +1767,7 @@ changes it.
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |
 | Location: the residual leak set is pinned exactly | `apps/worker/tests/test_location.py::test_the_leak_set_is_pinned_exactly` |
 | One row per pass, written under the pass lock; a killed pass is abandoned | `apps/worker/tests/test_worker_runs.py::test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass` |
-| A screen backend that fails every call still finishes `ok` | `apps/worker/tests/test_worker_runs.py::test_a_pass_with_a_failing_screen_backend_records_ok_with_errors_counted` |
+| A screen backend that fails every call still finishes `ok` | `apps/worker/tests/test_worker_runs.py::test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted` |
 | A pass that raises is marked `failed` at once | `apps/worker/tests/test_worker_runs.py::test_a_pass_raising_midway_is_marked_failed_crashed_at_once` |
 | A malformed profile fails the pass as `profile_invalid` | `apps/worker/tests/test_worker_runs.py::test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons` |
 | A database from before evaluate-once fails the pass as `needs_migration` | `apps/worker/tests/test_worker_runs.py::test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration` |
@@ -1786,7 +1786,7 @@ changes it.
 | The hourly tick re-reads the stored interval: a change needs no restart | `apps/worker/tests/test_run.py::test_the_hourly_tick_reads_the_stored_interval_at_every_firing` |
 | Browser sources on without Playwright are reported in the output and the pass record | `apps/worker/tests/test_run.py::test_browser_sources_on_without_playwright_are_reported` |
 | No module under the worker names `config.yaml` | `apps/worker/tests/test_run.py::test_nothing_in_the_worker_names_config_yaml` |
-| Test connection: one call per stage, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_screen_adapter_with_the_stored_key` |
+| Test connection: one call per stage, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_requirements_adapter_with_the_stored_key` |
 | The Activity strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |

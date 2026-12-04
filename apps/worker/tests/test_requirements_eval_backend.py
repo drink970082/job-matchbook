@@ -3,12 +3,12 @@ import importlib.util
 from pathlib import Path
 
 _SPEC = importlib.util.spec_from_file_location(
-    "screen_eval", Path(__file__).parents[1] / "tools" / "requirements_eval.py")
-screen_eval = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(screen_eval)
+    "requirements_eval", Path(__file__).parents[1] / "tools" / "requirements_eval.py")
+requirements_eval = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(requirements_eval)
 
 
 def test_an_unset_backend_exits_2_before_any_call(monkeypatch, capsys):
     monkeypatch.delenv("SCREEN_BACKEND", raising=False)
-    assert screen_eval.run_live() == 2
+    assert requirements_eval.run_live() == 2
     assert "set SCREEN_BACKEND" in capsys.readouterr().err

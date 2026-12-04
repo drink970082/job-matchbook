@@ -23,7 +23,7 @@ YOE_PACK = {"version": "synthetic-yoe-v1", "questions": [
 
 
 def _inputs():
-    return triage.JevInputs(profile_text='{"profile":"synthetic"}', c_pack=C_PACK,
+    return triage.TriageInputs(profile_text='{"profile":"synthetic"}', c_pack=C_PACK,
                          yoe_pack=YOE_PACK, yoe_context="Synthetic MS, no full-time years.")
 
 
@@ -86,7 +86,7 @@ def test_request_body_is_the_measured_canonical_shape():
 def test_assess_refuses_an_overbound_request_before_sending():
     calls = []
     posting = make_posting("1", description="x" * (triage.MAX_REQUEST_BYTES + 1))
-    with pytest.raises(triage.JevError) as err:
+    with pytest.raises(triage.TriageError) as err:
         triage.assess(posting, inputs=_inputs(), post=fake_post(calls=calls), resolved_model=MODEL)
     assert err.value.category == "request_too_large" and calls == []
 
@@ -94,7 +94,7 @@ def test_assess_refuses_an_overbound_request_before_sending():
 def test_assess_invalid_answer_keeps_the_settled_charge():
     def post(raw):
         return {"model": "other-model", "answers": {}, "usage": {"cost": 0.1}}, Decimal("0.1")
-    with pytest.raises(triage.JevError) as err:
+    with pytest.raises(triage.TriageError) as err:
         triage.assess(make_posting("1"), inputs=_inputs(), post=post, resolved_model=MODEL)
     assert err.value.category == "invalid_response" and err.value.cost == Decimal("0.1")
 
@@ -106,9 +106,9 @@ def test_assess_transport_failure_on_second_call_reports_first_charge():
     def post(raw):
         seen.append(raw)
         if len(seen) == 2:
-            raise triage.JevError("provider_error")
+            raise triage.TriageError("provider_error")
         return good(raw)
-    with pytest.raises(triage.JevError) as err:
+    with pytest.raises(triage.TriageError) as err:
         triage.assess(make_posting("1"), inputs=_inputs(), post=post, resolved_model=MODEL)
     assert err.value.cost == Decimal("0.0001")
 
@@ -182,7 +182,7 @@ def test_client_parses_cost_and_resolves_model():
     (_Session(raises=OSError("reset")), "unknown_charge"),
 ])
 def test_client_failures_map_to_closed_categories(session, category):
-    with pytest.raises(triage.JevError) as err:
+    with pytest.raises(triage.TriageError) as err:
         triage.OpenRouterClient(session, "sk-test").post(b"{}")
     assert err.value.category == category
 
@@ -190,25 +190,25 @@ def test_client_failures_map_to_closed_categories(session, category):
 def test_client_rejects_bad_key_and_wrong_model_metadata():
     with pytest.raises(ValueError):
         triage.OpenRouterClient(_Session(), "")
-    with pytest.raises(triage.JevError):
+    with pytest.raises(triage.TriageError):
         triage.OpenRouterClient(_Session(meta={"data": {"id": "other"}}), "k").resolve_model()
 
 
-# --- pipeline.run_jev + db ------------------------------------------------
+# --- pipeline.run_triage + db ------------------------------------------------
 
-def _screened_db(tmp_path, ids, *, disqualified=()):
+def _passed_requirements_db(tmp_path, ids, *, disqualified=()):
     conn = db.connect(bootstrap_db(tmp_path / "triage.db"))
     db.upsert_postings(conn, [make_posting(i) for i in ids], now=NOW)
     for row in conn.execute("SELECT id, external_id FROM job_postings").fetchall():
-        db.save_screening(conn, row["id"], state="complete",
+        db.save_requirements(conn, row["id"], state="complete",
                           result={"screen": {}, "disqualified": row["external_id"] in disqualified},
                           error_category=None, backend="codex", model="m", effort="medium",
                           evaluator_version="screen-v1", now=NOW)
     return conn
 
 
-def _run(conn, jev_fn, *, limit=10, max_usd="1", profile_version=None):
-    return pipeline.run_jev(conn, now=NOW, jev_fn=jev_fn, model=MODEL, limit=limit,
+def _run(conn, triage_fn, *, limit=10, max_usd="1", profile_version=None):
+    return pipeline.run_triage(conn, now=NOW, triage_fn=triage_fn, model=MODEL, limit=limit,
                             max_usd=Decimal(max_usd), profile_version=profile_version)
 
 
@@ -228,8 +228,8 @@ def _verdicts(conn):
         "SELECT external_id, verdict FROM job_postings ORDER BY id")}
 
 
-def test_run_jev_persists_verdicts_and_leaves_lifecycle_alone(tmp_path):
-    conn = _screened_db(tmp_path, ["a", "b", "dq"], disqualified={"dq"})
+def test_run_triage_persists_verdicts_and_leaves_lifecycle_alone(tmp_path):
+    conn = _passed_requirements_db(tmp_path, ["a", "b", "dq"], disqualified={"dq"})
     tally = _run(conn, _assess_with("weak"), profile_version=6)
     rows = _rows(conn)
     assert set(rows) == {"a", "b"} and tally["skip"] == 2
@@ -246,83 +246,83 @@ def test_run_jev_persists_verdicts_and_leaves_lifecycle_alone(tmp_path):
     assert _verdicts(conn)["a"] == "skip"
 
 
-def test_run_jev_limit_and_spend_cap_defer_the_rest(tmp_path):
-    conn = _screened_db(tmp_path, ["a", "b", "c"])
+def test_run_triage_limit_and_spend_cap_defer_the_rest(tmp_path):
+    conn = _passed_requirements_db(tmp_path, ["a", "b", "c"])
     assert _run(conn, _assess_with(), limit=1)["deferred"] == 2
     tally = _run(conn, _assess_with(), max_usd="0.0002")
     assert tally["attempted"] == 1 and tally["stopped"] == "max_usd" and tally["deferred"] == 1
 
 
-def test_run_jev_errors_are_stored_and_retried_after_fresh_work(tmp_path):
-    conn = _screened_db(tmp_path, ["a", "b"])
+def test_run_triage_errors_are_stored_and_retried_after_fresh_work(tmp_path):
+    conn = _passed_requirements_db(tmp_path, ["a", "b"])
 
     def flaky(posting):
         if posting["external_id"] == "a":
-            raise triage.JevError("provider_error")
+            raise triage.TriageError("provider_error")
         return _assess_with()(posting)
     tally = _run(conn, flaky)
     assert tally["errors"] == 1 and tally["keep"] == 1
     row = _rows(conn)["a"]
     assert row["state"] == "provider_error" and row["verdict"] is None
     assert row["error_category"] == "provider_error"
-    order = [r["external_id"] for r in db.get_jev_candidates(conn, "")]
+    order = [r["external_id"] for r in db.get_triage_candidates(conn, "")]
     assert order == ["a"]
     assert _run(conn, _assess_with())["keep"] == 1
 
 
-def test_run_jev_unknown_charge_stops_the_pass(tmp_path):
-    conn = _screened_db(tmp_path, ["a", "b", "c"])
+def test_run_triage_unknown_charge_stops_the_pass(tmp_path):
+    conn = _passed_requirements_db(tmp_path, ["a", "b", "c"])
 
     def unknown(posting):
-        raise triage.JevError("unknown_charge")
+        raise triage.TriageError("unknown_charge")
     tally = _run(conn, unknown)
     assert tally["attempted"] == 1 and tally["stopped"] == "unknown_charge" and tally["deferred"] == 2
 
 
-def test_run_jev_breaker_trips_on_a_dead_backend(tmp_path):
-    conn = _screened_db(tmp_path, [str(i) for i in range(8)])
+def test_run_triage_breaker_trips_on_a_dead_backend(tmp_path):
+    conn = _passed_requirements_db(tmp_path, [str(i) for i in range(8)])
 
     def dead(posting):
-        raise triage.JevError("provider_error")
+        raise triage.TriageError("provider_error")
     tally = _run(conn, dead)
     assert tally["stopped"] == "breaker" and tally["attempted"] == pipeline._BREAKER_LIMIT
 
 
-def test_run_jev_rejects_a_nonpositive_limit(tmp_path):
-    conn = _screened_db(tmp_path, ["a"])
+def test_run_triage_rejects_a_nonpositive_limit(tmp_path):
+    conn = _passed_requirements_db(tmp_path, ["a"])
     with pytest.raises(ValueError):
         _run(conn, _assess_with(), limit=0)
 
 
-def test_save_jev_validates_state_and_skips_non_new_rows(tmp_path):
-    conn = _screened_db(tmp_path, ["a"])
+def test_save_triage_validates_state_and_skips_non_new_rows(tmp_path):
+    conn = _passed_requirements_db(tmp_path, ["a"])
     pid = conn.execute("SELECT id FROM job_postings").fetchone()[0]
     kw = dict(reasons=None, result=None, error_category=None, model=MODEL,
               cost_usd=None, now=NOW)
     with pytest.raises(ValueError):
-        db.save_jev(conn, pid, state="done", verdict="keep", **kw)
+        db.save_triage(conn, pid, state="done", verdict="keep", **kw)
     with pytest.raises(ValueError):
-        db.save_jev(conn, pid, state="complete", verdict="maybe", **kw)
+        db.save_triage(conn, pid, state="complete", verdict="maybe", **kw)
     with pytest.raises(ValueError):
-        db.save_jev(conn, pid, state="provider_error", verdict="keep", **kw)
+        db.save_triage(conn, pid, state="provider_error", verdict="keep", **kw)
     conn.execute("UPDATE job_postings SET verdict='not_evaluated'")
     conn.commit()
-    assert db.save_jev(conn, pid, state="complete", verdict="keep", **kw) is False
+    assert db.save_triage(conn, pid, state="complete", verdict="keep", **kw) is False
     conn.execute("UPDATE job_postings SET verdict='pending', pipeline_status='applied'")
     conn.commit()
-    assert db.save_jev(conn, pid, state="complete", verdict="keep", **kw) is False
+    assert db.save_triage(conn, pid, state="complete", verdict="keep", **kw) is False
 
 
 # --- run.py wiring --------------------------------------------------------
 
-def test_run_jev_without_a_key_skips_loudly(capsys):
-    assert run._run_jev(None, None, key="", limit=1, max_usd=Decimal("1"),
+def test_run_triage_without_a_key_skips_loudly(capsys):
+    assert run._run_triage(None, None, key="", limit=1, max_usd=Decimal("1"),
                         now=NOW) == {"skipped": "no_api_key"}
     assert "OPENROUTER_API_KEY" in capsys.readouterr().out
 
 
-def test_run_jev_wires_the_client_into_the_pipeline(monkeypatch, tmp_path):
-    conn = _screened_db(tmp_path, ["a"])
+def test_run_triage_wires_the_client_into_the_pipeline(monkeypatch, tmp_path):
+    conn = _passed_requirements_db(tmp_path, ["a"])
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setattr(run, "_triage_inputs", lambda prof: _inputs())
 
@@ -335,14 +335,14 @@ def test_run_jev_wires_the_client_into_the_pipeline(monkeypatch, tmp_path):
 
         post = staticmethod(fake_post("plausible", "three_plus"))
     monkeypatch.setattr(triage, "OpenRouterClient", Client)
-    tally = run._run_jev(conn, None, key="sk-x", limit=5,
+    tally = run._run_triage(conn, None, key="sk-x", limit=5,
                          max_usd=Decimal("1"), now=NOW)
     assert tally["model"] == MODEL and tally["skip"] == 1
     row = _rows(conn)["a"]
     assert row["verdict"] == "skip"
 
 
-def test_run_jev_metadata_failure_skips_the_stage(monkeypatch, capsys):
+def test_run_triage_metadata_failure_skips_the_stage(monkeypatch, capsys):
     monkeypatch.setattr(run, "_triage_inputs", lambda prof: _inputs())
 
     class Client:
@@ -352,7 +352,7 @@ def test_run_jev_metadata_failure_skips_the_stage(monkeypatch, capsys):
         def resolve_model(self):
             raise ConnectionError("down")
     monkeypatch.setattr(triage, "OpenRouterClient", Client)
-    assert run._run_jev(None, None, key="k", limit=1,
+    assert run._run_triage(None, None, key="k", limit=1,
                         max_usd=Decimal("1"), now=NOW) == {"skipped": "provider_unreachable"}
     assert "metadata unavailable" in capsys.readouterr().out
 
@@ -364,41 +364,41 @@ def test_run_jev_metadata_failure_skips_the_stage(monkeypatch, capsys):
     (["--jev-max-usd", "0"], "--jev-max-usd"),
     (["--jev-max-usd", "Infinity"], "--jev-max-usd"),
 ])
-def test_cli_validates_jev_flags(tmp_path, capsys, extra, message):
+def test_cli_validates_triage_flags(tmp_path, capsys, extra, message):
     with pytest.raises(SystemExit):
         run.main(["--once", "--jev", *extra])
     assert message in capsys.readouterr().err
 
 
-def test_cli_jev_needs_no_input_files(tmp_path, monkeypatch):
+def test_cli_triage_needs_no_input_files(tmp_path, monkeypatch):
     # Triage reads the candidate profile and the committed default packs; a profile
     # without a target role skips the stage at run time, loudly (below).
     seen = []
-    monkeypatch.setattr(run, "run_once", lambda **kw: seen.append(kw["jev_enabled"]))
+    monkeypatch.setattr(run, "run_once", lambda **kw: seen.append(kw["triage_enabled"]))
     run.main(["--once", "--jev", "--db", str(tmp_path / "p.db"),
               "--env", str(tmp_path / "none.env")])
     assert seen == [True]
 
 
-def test_run_jev_records_no_policy_setting(tmp_path):
-    conn = _screened_db(tmp_path, ["a"])
+def test_run_triage_records_no_policy_setting(tmp_path):
+    conn = _passed_requirements_db(tmp_path, ["a"])
     _run(conn, _assess_with())
     assert conn.execute("SELECT COUNT(*) FROM app_settings").fetchone()[0] == 0
 
 
 def test_oversized_requests_are_never_retried(tmp_path):
-    conn = _screened_db(tmp_path, ["a"])
+    conn = _passed_requirements_db(tmp_path, ["a"])
 
     def too_big(posting):
-        raise triage.JevError("request_too_large")
+        raise triage.TriageError("request_too_large")
     assert _run(conn, too_big)["errors"] == 1
-    assert db.get_jev_candidates(conn, "") == []
+    assert db.get_triage_candidates(conn, "") == []
 
 
-def test_run_jev_assesses_only_the_last_seven_days(tmp_path):
+def test_run_triage_assesses_only_the_last_seven_days(tmp_path):
     # NOW is 2026-06-04: 05-28 is exactly 7 days back (kept), 05-27 is 8 (left unassessed),
     # and a full ISO posted_at compares on its date part.
-    conn = _screened_db(tmp_path, ["fresh", "edge", "old", "iso"])
+    conn = _passed_requirements_db(tmp_path, ["fresh", "edge", "old", "iso"])
     for ext, posted in (("edge", "2026-05-28"), ("old", "2026-05-27"), ("iso", "2026-05-29T23:00:00Z")):
         conn.execute("UPDATE job_postings SET posted_at=? WHERE external_id=?", (posted, ext))
     conn.commit()
@@ -407,9 +407,9 @@ def test_run_jev_assesses_only_the_last_seven_days(tmp_path):
     assert set(_rows(conn)) == {"fresh", "edge", "iso"}
 
 
-def test_run_jev_does_not_retry_an_error_that_aged_out_and_falls_back_to_created_at(tmp_path):
-    conn = _screened_db(tmp_path, ["aged", "dateless"])
-    _run(conn, lambda posting: (_ for _ in ()).throw(triage.JevError("provider_error")))
+def test_run_triage_does_not_retry_an_error_that_aged_out_and_falls_back_to_created_at(tmp_path):
+    conn = _passed_requirements_db(tmp_path, ["aged", "dateless"])
+    _run(conn, lambda posting: (_ for _ in ()).throw(triage.TriageError("provider_error")))
     assert {r["state"] for r in _rows(conn).values()} == {"provider_error"}
     # "aged" now dates 8 days back; "dateless" has no posted_at, so created_at (NOW) counts.
     conn.execute("UPDATE job_postings SET posted_at='2026-05-27' WHERE external_id='aged'")
@@ -452,9 +452,9 @@ def test_triage_reads_the_structured_profile_with_the_default_packs(tmp_path):
 def test_a_profile_without_a_target_role_skips_triage(tmp_path, capsys):
     conn = db.connect(bootstrap_db(tmp_path / "p.db"))
     _insert_profile(conn, locations='["USA"]', education='[{"degree":"phd","field":""}]')
-    run._run_jev(conn, profile.load(conn), key="k", limit=1,
+    run._run_triage(conn, profile.load(conn), key="k", limit=1,
                  max_usd=Decimal("1"), now=NOW)
-    run._run_jev(conn, None, key="k", limit=1,
+    run._run_triage(conn, None, key="k", limit=1,
                  max_usd=Decimal("1"), now=NOW)
     assert capsys.readouterr().out.count("no target role") == 2
 
@@ -493,7 +493,7 @@ def test_answer_schema_covers_choice_and_noul():
     assert props == {"c": {"type": "string", "enum": ["lo", "hi"]}, "n": {"type": "number"}}
     assert triage._checked_answers({"c": "hi", "n": 0.5}, pack) == {"c": "hi", "n": 0.5}
     for bad in ({"c": "mid", "n": 0.5}, {"c": 1, "n": 0.5}, {"c": "hi", "n": 1.5}):
-        with pytest.raises(triage.JevError):
+        with pytest.raises(triage.TriageError):
             triage._checked_answers(bad, pack)
 
 
@@ -504,7 +504,7 @@ def test_answer_schema_covers_choice_and_noul():
     "not an object",
 ])
 def test_assess_extract_rejects_a_bad_reply(reply):
-    with pytest.raises(triage.JevError) as exc:
+    with pytest.raises(triage.TriageError) as exc:
         triage.assess_extract(make_posting("a"), inputs=_inputs(), extract=lambda p, s: reply)
     assert exc.value.category == "invalid_response"
 
@@ -512,19 +512,19 @@ def test_assess_extract_rejects_a_bad_reply(reply):
 def test_assess_extract_maps_provider_failure_and_oversize():
     def boom(prompt, schema):
         raise RuntimeError("secret job text")
-    with pytest.raises(triage.JevError) as exc:
+    with pytest.raises(triage.TriageError) as exc:
         triage.assess_extract(make_posting("a"), inputs=_inputs(), extract=boom)
     assert exc.value.category == "provider_error" and "secret" not in str(exc.value)
     big = dict(make_posting("a"), description="x" * triage.MAX_REQUEST_BYTES)
-    with pytest.raises(triage.JevError) as exc:
+    with pytest.raises(triage.TriageError) as exc:
         triage.assess_extract(big, inputs=_inputs(), extract=fake_extract())
     assert exc.value.category == "request_too_large"
 
 
-def test_run_jev_extract_records_the_backend_as_the_model(monkeypatch, tmp_path):
-    conn = _screened_db(tmp_path, ["a", "b"])
+def test_run_triage_extract_records_the_backend_as_the_model(monkeypatch, tmp_path):
+    conn = _passed_requirements_db(tmp_path, ["a", "b"])
     monkeypatch.setattr(run, "_triage_inputs", lambda prof: _inputs())
-    run._run_jev_extract(conn, None, extract=fake_extract("plausible", "three_plus"),
+    run._run_triage_extract(conn, None, extract=fake_extract("plausible", "three_plus"),
                          limit=1, model="extract:ollama:m:None", now=NOW)
     rows = _rows(conn)
     done = [r for r in rows.values() if r["verdict"]]
@@ -537,7 +537,7 @@ def test_run_jev_extract_records_the_backend_as_the_model(monkeypatch, tmp_path)
     (["--jev-backend", "extract", "--screen-backend", "none"], "other than none"),
     (["--jev-backend", "extract", "--jev-max-usd", "1"], "does not apply"),
 ])
-def test_cli_validates_jev_backend(tmp_path, capsys, extra, message):
+def test_cli_validates_triage_backend(tmp_path, capsys, extra, message):
     with pytest.raises(SystemExit):
         run.main(["--once", "--jev", *extra])
     assert message in capsys.readouterr().err
@@ -551,9 +551,9 @@ def test_extract_prompt_renders_choice_and_noul_questions():
     assert "    lo: x\n    hi: y" in prompt and "between 0 and 1" in prompt
 
 
-@pytest.mark.parametrize("backend,stage", [("extract", "_run_jev_extract"),
-                                           ("openrouter-native", "_run_jev")])
-def test_run_once_dispatches_on_jev_backend(backend, stage, monkeypatch, tmp_path):
+@pytest.mark.parametrize("backend,stage", [("extract", "_run_triage_extract"),
+                                           ("openrouter-native", "_run_triage")])
+def test_run_once_dispatches_on_triage_backend(backend, stage, monkeypatch, tmp_path):
     dbfile = bootstrap_db(tmp_path / "j.db")
     conn = db.connect(dbfile)
     _insert_profile(conn, **STRUCTURED)
@@ -562,13 +562,13 @@ def test_run_once_dispatches_on_jev_backend(backend, stage, monkeypatch, tmp_pat
     extract = object()
     monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_a, **_k: 0)
     monkeypatch.setattr(run.pipeline, "run_expire", lambda *_a, **_k: 0)
-    monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: extract)
-    monkeypatch.setattr(run.pipeline, "run_screen", lambda *_a, **_k: None)
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: extract)
+    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "capture_usage", lambda *_a: None)
-    for name in ("_run_jev_extract", "_run_jev"):
+    for name in ("_run_triage_extract", "_run_triage"):
         monkeypatch.setattr(run, name, lambda *_a, _n=name, **k: seen.update({_n: k}))
     run.run_once(db_path=str(dbfile), env={},
-                 screen_backend="codex", jev_enabled=True, jev_backend=backend)
+                 provider_backend="codex", triage_enabled=True, triage_backend=backend)
     assert list(seen) == [stage]
     if backend == "extract":
         assert seen[stage]["extract"] is extract
@@ -583,14 +583,14 @@ def test_extract_prompt_neutralises_tags_and_truncates_the_jd():
     assert prompt.index("</posting>") < prompt.index("Questions:")
 
 
-@pytest.mark.parametrize("kw", [{"jev_backend": "bogus", "screen_backend": "ollama"},
-                                {"jev_backend": "extract", "screen_backend": "none"}])
-def test_run_once_refuses_a_bad_jev_backend(kw, tmp_path):
+@pytest.mark.parametrize("kw", [{"triage_backend": "bogus", "provider_backend": "ollama"},
+                                {"triage_backend": "extract", "provider_backend": "none"}])
+def test_run_once_refuses_a_bad_triage_backend(kw, tmp_path):
     from ats_worker.settings import SettingsInvalid
     dbfile = bootstrap_db(tmp_path / "x.db")
     with pytest.raises(SettingsInvalid):
         run.run_once(db_path=dbfile,
-                     env={}, jev_enabled=True, **kw)
+                     env={}, triage_enabled=True, **kw)
     conn = db.connect(dbfile)
     row = conn.execute("SELECT status, error_category FROM worker_runs").fetchone()
     conn.close()
@@ -598,22 +598,22 @@ def test_run_once_refuses_a_bad_jev_backend(kw, tmp_path):
 
 
 @pytest.mark.parametrize("backend,limit", [("extract", None), ("openrouter-native", None)])
-def test_cli_jev_limit_has_no_default_cap(backend, limit, monkeypatch, tmp_path):
+def test_cli_triage_limit_has_no_default_cap(backend, limit, monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(run, "run_once", lambda *_a, **k: seen.update(k))
     run.main(["--once", "--db", str(tmp_path / "x.db"),
               "--jev", "--jev-backend", backend])
-    assert seen["jev_limit"] is limit and seen["jev_backend"] == backend
-    assert seen["jev_max_usd"] is None
+    assert seen["triage_limit"] is limit and seen["triage_backend"] == backend
+    assert seen["triage_spend_cap_usd"] is None
 
 
 # --- the committed default packs run on a fresh install --------------------------
 
 def test_default_packs_run_through_extract_from_a_fresh_profile(tmp_path):
-    conn = _screened_db(tmp_path, ["a", "b"])
+    conn = _passed_requirements_db(tmp_path, ["a", "b"])
     _insert_profile(conn, **STRUCTURED)
     picks = {"preference": "strong", "required_yoe_for_candidate": "above_candidate"}
-    run._run_jev_extract(conn, profile.load(conn),
+    run._run_triage_extract(conn, profile.load(conn),
                          extract=lambda p, s: {k: picks[k] for k in s["properties"]},
                          limit=5, model="extract:test", now=NOW)
     rows = _rows(conn)
@@ -634,7 +634,7 @@ def test_default_packs_validate_on_the_native_path():
 
 
 def test_invalid_custom_packs_skip_triage_with_a_repair_hint(tmp_path, capsys):
-    conn = _screened_db(tmp_path, ["a"])
+    conn = _passed_requirements_db(tmp_path, ["a"])
     no_skip = json.loads(json.dumps(YOE_PACK))
     no_skip["questions"][0]["criteria"].pop("three_plus")
     _insert_profile(conn, target_roles='["x"]', custom_packs=json.dumps(

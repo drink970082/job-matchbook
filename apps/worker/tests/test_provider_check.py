@@ -146,7 +146,7 @@ def _tests(dbfile):
     return rows
 
 
-def test_the_api_check_goes_through_the_screen_adapter_with_the_stored_key(tmp_path):
+def test_the_api_check_goes_through_the_requirements_adapter_with_the_stored_key(tmp_path):
     dbfile = bootstrap_db(tmp_path / "a.db")
     _store(dbfile, {"provider_backend": "api", "provider_model": "m-1",
                     "provider_base_url": "https://llm.example/v1"},

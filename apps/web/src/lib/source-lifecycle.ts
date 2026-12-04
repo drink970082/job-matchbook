@@ -23,7 +23,7 @@ type PostingEvidence = {
     source_content_revision?: unknown
 }
 
-type ScreenEvidence = {
+type RequirementsEvidence = {
     state?: unknown
     source_content_revision?: unknown
 } | null | undefined
@@ -48,15 +48,15 @@ const ERROR_CATEGORIES = new Set([
 
 export function sourceLifecycleSummary(
     posting: PostingEvidence,
-    screen?: ScreenEvidence,
+    screen?: RequirementsEvidence,
 ): SourceLifecycleSummary {
     const state = posting.source_state
     const outcome = posting.source_last_check_outcome
     const current = revision(posting.source_content_revision)
-    const screenState = screen?.state
-    const screenFreshness: SourceFreshness = screenState === 'provider_error'
+    const requirementsState = screen?.state
+    const requirementsFreshness: SourceFreshness = requirementsState === 'provider_error'
         ? 'provider_error'
-        : screenState === 'complete'
+        : requirementsState === 'complete'
             ? assessFreshness(true, screen?.source_content_revision, current)
             : screen == null ? 'not_assessed' : 'unknown'
     const errorCategory = posting.source_last_check_error_category
@@ -71,6 +71,6 @@ export function sourceLifecycleSummary(
         last_check_error_category: typeof errorCategory === 'string' && ERROR_CATEGORIES.has(errorCategory)
             ? errorCategory : null,
         content_revision: current,
-        screen_freshness: screenFreshness,
+        screen_freshness: requirementsFreshness,
     }
 }

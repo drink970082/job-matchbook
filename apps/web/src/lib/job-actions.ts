@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client'
 import { type Actor } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
 import { Refusal, refused } from '@/lib/refusal'
-import { standaloneScreenSummary } from '@/lib/requirements-summary'
+import { standaloneRequirementsSummary } from '@/lib/requirements-summary'
 import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { jobTriageSummary } from '@/lib/triage-summary'
 import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, likeLiteral, unlinkedApplications, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
@@ -108,7 +108,7 @@ export async function getJobsMode(): Promise<'jev' | 'screen'> {
         ? 'jev' : 'screen'
 }
 
-function jevReasons(raw: unknown): string[] {
+function triageReasons(raw: unknown): string[] {
     try {
         const parsed = typeof raw === 'string' ? JSON.parse(raw) : null
         return Array.isArray(parsed) ? parsed.filter((r): r is string => typeof r === 'string').slice(0, 8) : []
@@ -165,21 +165,21 @@ function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
 }
 
 type RawInventoryPosting = Prisma.job_postingsGetPayload<{}> & {
-    screening_id: number | null
-    screening_state: string | null
-    screening_result_json: string | null
-    screening_error_message: string | null
-    screening_backend: string | null
-    screening_model: string | null
-    screening_effort: string | null
-    screening_evaluator_version: string | null
-    screening_updated_at: string | null
-    screening_source_content_revision: number | null
+    requirements_id: number | null
+    requirements_state: string | null
+    requirements_result_json: string | null
+    requirements_error_message: string | null
+    requirements_backend: string | null
+    requirements_model: string | null
+    requirements_effort: string | null
+    requirements_evaluator_version: string | null
+    requirements_updated_at: string | null
+    requirements_source_content_revision: number | null
     stage: JobStage
     status: string
     profile_version: number | bigint | null
-    jev_state: string | null
-    jev_reasons_json: string | null
+    triage_state: string | null
+    triage_reasons_json: string | null
     override_decision: string | null
     override_reason: string | null
     override_actor: string | null
@@ -189,20 +189,20 @@ type RawInventoryPosting = Prisma.job_postingsGetPayload<{}> & {
 // The SELECT list and the row mapping every posting read shares: the list below and
 // getJobPosting (MCP get_job), so a posting reads the same in both.
 const INVENTORY_SELECT_SQL = `${POSTING_COLUMNS_SQL},
-    s.id AS screening_id,
-    s.state AS screening_state,
-    s.result_json AS screening_result_json,
-    s.error_message AS screening_error_message,
-    s.backend AS screening_backend,
-    s.model AS screening_model,
-    s.effort AS screening_effort,
-    s.evaluator_version AS screening_evaluator_version,
-    s.updated_at AS screening_updated_at,
-    s.source_content_revision AS screening_source_content_revision,
+    s.id AS requirements_id,
+    s.state AS requirements_state,
+    s.result_json AS requirements_result_json,
+    s.error_message AS requirements_error_message,
+    s.backend AS requirements_backend,
+    s.model AS requirements_model,
+    s.effort AS requirements_effort,
+    s.evaluator_version AS requirements_evaluator_version,
+    s.updated_at AS requirements_updated_at,
+    s.source_content_revision AS requirements_source_content_revision,
     (${STAGE_SQL}) AS stage,
     (${STATUS_SQL}) AS status,
     (${PROFILE_VERSION_SQL}) AS profile_version,
-    j.state AS jev_state, j.reasons_json AS jev_reasons_json,
+    j.state AS triage_state, j.reasons_json AS triage_reasons_json,
     o.decision AS override_decision, o.reason AS override_reason,
     o.actor AS override_actor, o.created_at AS override_set_at`
 
@@ -210,34 +210,34 @@ type UnlinkedApplications = Awaited<ReturnType<typeof unlinkedApplications>>
 
 function inventoryRow(row: RawInventoryPosting, open: UnlinkedApplications) {
     const {
-        screening_id, screening_state, screening_result_json, screening_error_message,
-        screening_backend, screening_model, screening_effort, screening_evaluator_version,
-        screening_updated_at, screening_source_content_revision,
-        profile_version, jev_state, jev_reasons_json,
+        requirements_id, requirements_state, requirements_result_json, requirements_error_message,
+        requirements_backend, requirements_model, requirements_effort, requirements_evaluator_version,
+        requirements_updated_at, requirements_source_content_revision,
+        profile_version, triage_state, triage_reasons_json,
         override_decision, override_reason, override_actor, override_set_at,
         ...posting
     } = row
-    const screening = screening_id == null ? null : {
-        id: screening_id,
-        state: screening_state ?? 'unknown',
-        result_json: screening_result_json,
-        error_message: screening_error_message,
-        backend: screening_backend ?? '',
-        model: screening_model,
-        effort: screening_effort,
-        evaluator_version: screening_evaluator_version ?? '',
-        updated_at: screening_updated_at,
-        source_content_revision: screening_source_content_revision,
+    const screening = requirements_id == null ? null : {
+        id: requirements_id,
+        state: requirements_state ?? 'unknown',
+        result_json: requirements_result_json,
+        error_message: requirements_error_message,
+        backend: requirements_backend ?? '',
+        model: requirements_model,
+        effort: requirements_effort,
+        evaluator_version: requirements_evaluator_version ?? '',
+        updated_at: requirements_updated_at,
+        source_content_revision: requirements_source_content_revision,
     }
     return {
         ...posting,
-        screen_summary: standaloneScreenSummary(screening),
+        screen_summary: standaloneRequirementsSummary(screening),
         triage_summary: jobTriageSummary(posting.pipeline_status, screening),
         source_lifecycle: sourceLifecycleSummary(posting, screening),
         profile_version: profile_version == null ? null : Number(profile_version),
         applied_match: row.application_id == null ? bestApplication(row, open) : null,
         jev: {
-            reasons: jev_state === 'complete' ? jevReasons(jev_reasons_json) : [],
+            reasons: triage_state === 'complete' ? triageReasons(triage_reasons_json) : [],
             override: override_decision == null ? null : {
                 decision: override_decision, reason: override_reason, actor: override_actor,
                 set_at: override_set_at,

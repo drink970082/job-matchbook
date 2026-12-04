@@ -262,7 +262,7 @@ test('overlapping inventory requests never show stale rows under newer filters',
 test('the Activity view: status strip, one timeline marking only MCP, Load more', async () => {
     // The shape a dying pass leaves: it is marked abandoned as the next one starts running.
     const lastPass = { startedAt: new Date().toISOString(), finishedAt: null, status: 'running', errorCategory: null,
-        fetchOnly: true, jevEnabled: false, config: {}, counts: { fetch: { boards_attempted: 5, boards_failed: 1, inserted: 2 } } }
+        fetchOnly: true, triageEnabled: false, config: {}, counts: { fetch: { boards_attempted: 5, boards_failed: 1, inserted: 2 } } }
     const lastFailure = { startedAt: new Date(Date.now() - 86_400_000).toISOString(), errorCategory: 'abandoned', since: 1 }
     const funnelWindow = { passes: 1, passes_without_intake: 0, since: '2026-11-24T05:00:00.000Z', open: 3, stages: [
         { stage: 'filters', input: 1070, removed: 1037, reasons: { title: 1019, age: 8, feed_gate: 10 } as Record<string, number>, output: 33 },

@@ -45,7 +45,7 @@ def provider(monkeypatch):
         if stage == "screen":
             return {"screen": {}}
         return {k: picks.get(k, next(iter(v.get("enum", [0])))) for k, v in schema["properties"].items()}
-    monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: extract)
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: extract)
     return calls
 
 
@@ -61,9 +61,9 @@ def _profile(dbfile, **cols):
 def _state(dbfile) -> dict:
     conn = db.connect(dbfile)
     try:
-        return {r["external_id"]: (r["verdict"], r["screen_version"], r["triage_version"])
+        return {r["external_id"]: (r["verdict"], r["requirements_version"], r["triage_version"])
                 for r in conn.execute(
-                    "SELECT p.external_id, p.verdict, s.profile_version AS screen_version, "
+                    "SELECT p.external_id, p.verdict, s.profile_version AS requirements_version, "
                     "j.profile_version AS triage_version FROM job_postings p "
                     "LEFT JOIN job_screenings s ON s.job_posting_id=p.id "
                     "LEFT JOIN job_jev_assessments j ON j.job_posting_id=p.id ORDER BY p.id")}
@@ -72,8 +72,8 @@ def _state(dbfile) -> dict:
 
 
 def _pass(dbfile, **kw):
-    run.run_once(db_path=dbfile, env={}, screen_backend="ollama",
-                 jev_enabled=True, jev_backend="extract", **kw)
+    run.run_once(db_path=dbfile, env={}, provider_backend="ollama",
+                 triage_enabled=True, triage_backend="extract", **kw)
 
 
 def test_editing_the_profile_requeues_nothing(tmp_path, board, provider):
@@ -104,10 +104,10 @@ def test_editing_the_profile_requeues_nothing(tmp_path, board, provider):
     assert provider[calls_before:].count("triage") == 2
 
 
-def test_without_triage_a_passing_screen_is_the_final_keep(tmp_path, board, provider):
+def test_without_triage_a_passing_requirements_is_the_final_keep(tmp_path, board, provider):
     dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile)
-    run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
+    run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
     assert {k: v[0] for k, v in _state(dbfile).items()} == {"1": "keep", "2": "keep"}
     assert "triage" not in provider
 
@@ -204,12 +204,12 @@ def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provi
     # #227: a fresh install fetches and runs the free gates, but no model stage is built
     # or called until the operator confirms; the first confirmed pass then evaluates the
     # pending postings once.
-    monkeypatch.setattr(run, "_run_jev", lambda *_a, **_k: pytest.fail("paid triage before confirmation"))
+    monkeypatch.setattr(run, "_run_triage", lambda *_a, **_k: pytest.fail("paid triage before confirmation"))
     dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile)  # confirmed_at NULL, as the web form and set_candidate_profile write it
     _pass(dbfile)
-    run.run_once(db_path=dbfile, env={}, screen_backend="ollama",
-                 jev_enabled=True, jev_backend="openrouter-native")
+    run.run_once(db_path=dbfile, env={}, provider_backend="ollama",
+                 triage_enabled=True, triage_backend="openrouter-native")
     assert provider == []
     assert {v[0] for v in _state(dbfile).values()} == {"pending"}
     conn = db.connect(dbfile)
@@ -235,14 +235,14 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
     # requirement tried out during the review is counted, not applied: an intermediate
     # profile discards nothing. Nothing is built or called - not even codex's quota GET.
     # The first confirmed pass then applies the gate under the confirmed profile.
-    monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: pytest.fail("screener built"))
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: pytest.fail("extractor built"))
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: pytest.fail("quota GET"))
     board.append(make_posting("3", job_title="Software Engineering Intern"))
     dbfile = _boot(tmp_path / "a.db")
 
     def gated_pass():
-        run.run_once(db_path=dbfile, env={}, screen_backend="codex",
-                     jev_enabled=True, jev_backend="extract")
+        run.run_once(db_path=dbfile, env={}, provider_backend="codex",
+                     triage_enabled=True, triage_backend="extract")
     gated_pass()
     _profile(dbfile, exclude_internships=1)
     gated_pass()
@@ -257,7 +257,7 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
     conn.commit()
     conn.close()
 
-    monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: None)
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
     gated_pass()
     assert _state(dbfile)["3"][0] == "discarded"

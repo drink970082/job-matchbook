@@ -32,7 +32,7 @@ from . import settings as settings_mod
 from .fetch import board_has_listings, fetch_company, fetch_one_company
 from .feed import embedded_gh, simplify
 from .providers import PROVIDERS, RETIRED
-from .requirements import screen_posting
+from .requirements import evaluate_requirements
 from .requirements.errors import ModelResponseError, provider_failure_category
 from .source_lifecycle import verify_board
 
@@ -58,36 +58,36 @@ def capture_usage(*args, **kwargs):
 
 # The subscription quota snapshot, next to the shared DB; the web's /api/quota reads it.
 QUOTA_FILE = "quota.json"
-SCREEN_EFFORT_VALUES = settings_mod.EFFORT_VALUES
-SCREEN_BACKENDS = tuple(PROVIDERS)
+EFFORT_VALUES = settings_mod.EFFORT_VALUES
+PROVIDER_BACKENDS = tuple(PROVIDERS)
 # `extract` runs the JEV packs through the screen's own provider (UNVALIDATED).
-JEV_BACKENDS = ("openrouter-native", "extract")
+TRIAGE_BACKENDS = ("openrouter-native", "extract")
 
 
-def screen_model_for(backend: str, *, screen_model=None, ollama_model=None):
+def provider_model_for(backend: str, *, provider_model=None, ollama_model=None):
     """The model a pass actually uses (and records as provenance). Ollama takes
     --model (or the stored model) only, so a --screen-model meant for a hosted backend never
     reaches it; every other backend takes --screen-model, else its default (None lets
     the claude CLI pick)."""
     if backend == "ollama":
         return ollama_model or PROVIDERS["ollama"].default_model
-    return screen_model or PROVIDERS[backend].default_model
+    return provider_model or PROVIDERS[backend].default_model
 
 
-def make_screener(backend: str, *, env, http=None, model=None, screen_model=None,
-                  screen_effort=None, num_ctx: int = 8192):
+def make_extractor(backend: str, *, env, http=None, model=None, provider_model=None,
+                  provider_effort=None, num_ctx: int = 8192):
     """The `extract(prompt, schema) -> dict` callable for `backend`, or None for
     `none` (deterministic gates only, LOW RECALL on sponsorship). `model` is the Ollama
-    tag (--model); `screen_model` the --screen-model override."""
+    tag (--model); `provider_model` the --screen-model override."""
     provider = PROVIDERS.get(backend)
     if provider is None:
         raise ValueError(
-            f"unknown screen backend: {backend!r} (want one of {', '.join(SCREEN_BACKENDS)})")
-    resolved = screen_model_for(backend, screen_model=screen_model, ollama_model=model)
+            f"unknown screen backend: {backend!r} (want one of {', '.join(PROVIDER_BACKENDS)})")
+    resolved = provider_model_for(backend, provider_model=provider_model, ollama_model=model)
     if provider.model_required and not resolved:
         raise ValueError(f"screen backend {backend} needs a model (--screen-model)")
     return provider.build(env, http, resolved,
-                          screen_effort if provider.effort else None, num_ctx)
+                          provider_effort if provider.effort else None, num_ctx)
 
 # The feed fetches concurrently (pipeline.run_feed uses a thread pool). requests'
 # Session isn't safe to share across threads, so hand each worker thread its own
@@ -130,14 +130,14 @@ def _now() -> str:
 
 def run_once(*, db_path, env,
              ollama_model=None,
-             screen_backend=None,
-             screen_model=None,
-             screen_effort=None,
-             screen_limit: int | None = None,
-             fetch_only: bool = False, screen_workers: int = 0,
-             jev_enabled: bool = False, jev_limit: int | None = None,
-             jev_max_usd: Decimal | None = None,
-             jev_backend: str | None = None,
+             provider_backend=None,
+             provider_model=None,
+             provider_effort=None,
+             requirements_call_cap: int | None = None,
+             fetch_only: bool = False, requirements_workers: int = 0,
+             triage_enabled: bool = False, triage_limit: int | None = None,
+             triage_spend_cap_usd: Decimal | None = None,
+             triage_backend: str | None = None,
              ignore_db_settings: bool = False) -> None:
     """Run fetch -> feed -> expire -> screen -> triage exactly once (`fetch_only` stops
     before the screen). The screen never sees the résumé or profile; triage through
@@ -161,19 +161,19 @@ def run_once(*, db_path, env,
         # upgrade) still leaves a `failed` row with its category. run_once runs under
         # pass_lock, so start_pass may mark any row still `running` abandoned (a killed
         # pass). The config is recorded in full once settings and profile are resolved.
-        run_id = db.start_pass(conn, now=now, fetch_only=fetch_only, jev_enabled=jev_enabled,
+        run_id = db.start_pass(conn, now=now, fetch_only=fetch_only, triage_enabled=triage_enabled,
                                config=_pass_config(None, screen=None, triage=None))
         stale = [k for k in settings_mod.RETIRED_ENV_SETTINGS if env.get(k)]
         if stale:
             print(f"[settings] .env {', '.join(stale)} ignored: type the flag instead "
                   "(--screen-backend, --jev-backend, ...) or store it in the web")
         flags = _typed_flags(
-            env, screen_backend=screen_backend, screen_model=screen_model,
-            ollama_model=ollama_model, screen_effort=screen_effort, jev_backend=jev_backend,
-            screen_limit=screen_limit, screen_workers=screen_workers, jev_limit=jev_limit,
-            jev_max_usd=jev_max_usd)
+            env, provider_backend=provider_backend, provider_model=provider_model,
+            ollama_model=ollama_model, provider_effort=provider_effort, triage_backend=triage_backend,
+            requirements_call_cap=requirements_call_cap, requirements_workers=requirements_workers, triage_limit=triage_limit,
+            triage_spend_cap_usd=triage_spend_cap_usd)
         st = settings_mod.resolve(db.get_runtime_settings(conn), flags,
-                                  requirements=not fetch_only, triage=jev_enabled,
+                                  requirements=not fetch_only, triage=triage_enabled,
                                   ignore_db=ignore_db_settings)
         for name in st.overridden:
             print(f"[settings] {name}: the stored value overrides the flag "
@@ -182,7 +182,7 @@ def run_once(*, db_path, env,
             print(f"[settings] WARNING {name} is unset: a metered provider runs with no "
                   "cap this pass (set the cap in the web or on the command line)")
         req = st.requirements
-        screen_cfg = None if fetch_only else {
+        requirements_cfg = None if fetch_only else {
             "backend": req.backend, "model": req.model, "effort": req.effort,
             "limit": st.requirements_call_cap, "workers": st.requirements_workers}
         tri = st.triage
@@ -202,10 +202,10 @@ def run_once(*, db_path, env,
         # row the pass fetches unfiltered and the confirmation gate below stops it before
         # any model stage.
         prof = profile.load(conn)
-        candidate = prof.screen_candidate() if prof else None
+        candidate = prof.requirements_candidate() if prof else None
         scope = prof or profile.CandidateProfile()
         version = prof.version if prof else None
-        db.update_pass_config(conn, run_id, _pass_config(scope, screen=screen_cfg,
+        db.update_pass_config(conn, run_id, _pass_config(scope, screen=requirements_cfg,
                                                          triage=triage_cfg, settings=st))
         counts: dict = {}
 
@@ -309,7 +309,7 @@ def run_once(*, db_path, env,
                   "confirm it in the web setup checklist)")
             record("screen", {"skipped": GATE_SKIPPED,
                               **pipeline.preview_gate(conn, now=now, candidate=candidate)})
-            if jev_enabled:
+            if triage_enabled:
                 record("triage", {"skipped": GATE_SKIPPED})
             db.finish_pass(conn, run_id, now=_now(), counts=counts)
             return
@@ -318,25 +318,25 @@ def run_once(*, db_path, env,
         # never os.environ (the codex CLI inherits it) and never the pass record.
         secrets = _read_secrets(conn)
         num_ctx = int(env.get("OLLAMA_NUM_CTX", "8192"))
-        screen_extract = make_screener(
+        requirements_extract = make_extractor(
             req.backend, env=settings_mod.stage_env(env, req, secrets), http=requests,
-            model=req.model, screen_model=req.model, screen_effort=req.effort,
+            model=req.model, provider_model=req.model, provider_effort=req.effort,
             num_ctx=num_ctx)
 
-        def screen_only_fn(posting):
-            return screen_posting(posting, extract=screen_extract,
+        def requirements_only_fn(posting):
+            return evaluate_requirements(posting, extract=requirements_extract,
                                    candidate=candidate, num_ctx=num_ctx)
 
         # Triage is configured when the pass runs it and the profile gives it something to
         # judge (a target role or custom context); otherwise passing the requirements is
         # the posting's final `keep`. Invalid custom packs still count as configured, so
         # those postings wait (pending) for the repair instead of being kept unjudged.
-        triage_runs = jev_enabled and prof is not None and prof.triage_texts() is not None
-        record("screen", pipeline.run_screen(
-            conn, now=now, screen_fn=screen_only_fn, extract=screen_extract,
+        triage_runs = triage_enabled and prof is not None and prof.triage_texts() is not None
+        record("screen", pipeline.run_requirements(
+            conn, now=now, requirements_fn=requirements_only_fn, extract=requirements_extract,
             candidate=candidate, backend=req.backend, model=req.model,
             effort=req.effort, limit=st.requirements_call_cap,
-            screen_workers=st.requirements_workers, clock=_now,
+            requirements_workers=st.requirements_workers, clock=_now,
             profile_version=version, triage=triage_runs))
         # Refresh the quota bar (and its re-login notice) for the subscription the
         # screen just spent; one free GET, best-effort by contract.
@@ -350,20 +350,20 @@ def run_once(*, db_path, env,
                 key = settings_mod.stage_env(
                     {"OPENROUTER_API_KEY": os.environ.get("OPENROUTER_API_KEY", ""), **env},
                     tri, secrets).get("OPENROUTER_API_KEY", "")
-                triaged = _run_jev(conn, prof, key=key, limit=st.triage_limit,
+                triaged = _run_triage(conn, prof, key=key, limit=st.triage_limit,
                                    max_usd=max_usd, now=now)
             else:
-                extract = screen_extract if tri == req else make_screener(
+                extract = requirements_extract if tri == req else make_extractor(
                     tri.backend, env=settings_mod.stage_env(env, tri, secrets),
-                    http=requests, model=tri.model, screen_model=tri.model,
-                    screen_effort=tri.effort, num_ctx=num_ctx)
-                triaged = _run_jev_extract(
+                    http=requests, model=tri.model, provider_model=tri.model,
+                    provider_effort=tri.effort, num_ctx=num_ctx)
+                triaged = _run_triage_extract(
                     conn, prof, extract=extract, limit=st.triage_limit, now=now,
                     max_description_chars=num_ctx * 2,
                     model=f"extract:{triage.EXTRACT_PROMPT_VERSION}:{tri.backend}:"
                           f"{tri.model}:{tri.effort}:jd{num_ctx * 2}")
             record("triage", triaged)
-        elif jev_enabled:
+        elif triage_enabled:
             _triage_inputs(prof)  # logs why triage has nothing to judge
             print("[triage] passing the requirements is the final keep this pass")
             record("triage", {"skipped": _triage_skip_reason(prof)})
@@ -416,8 +416,8 @@ _LEGACY_DISCARDS = (
     + _EVALUATE_ONCE_UPGRADE)
 
 
-def _run_jev(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, now: str) -> dict:
-    """Wire the real OpenRouter transport into pipeline.run_jev. A missing key or an
+def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, now: str) -> dict:
+    """Wire the real OpenRouter transport into pipeline.run_triage. A missing key or an
     unreachable model endpoint skips the stage loudly; fetch and screen already ran.
     Returns the stage tally for the pass record, or {"skipped": <closed reason>}."""
     key = (key or "").strip()
@@ -434,15 +434,15 @@ def _run_jev(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, now: 
     except Exception as exc:  # noqa: BLE001 - a dead endpoint must not fail the pass
         print(f"[jev] model metadata unavailable ({type(exc).__name__}); skipping this pass")
         return {"skipped": provider_failure_category(exc)}
-    tally = pipeline.run_jev(
+    tally = pipeline.run_triage(
         conn, now=now, model=resolved, limit=limit, max_usd=max_usd, clock=_now,
         profile_version=prof.version if prof else None,
-        jev_fn=lambda posting: triage.assess(posting, inputs=inputs, post=client.post,
+        triage_fn=lambda posting: triage.assess(posting, inputs=inputs, post=client.post,
                                           resolved_model=resolved))
     return {**tally, "model": resolved}
 
 
-def _run_jev_extract(conn, prof, *, extract, limit: int | None, model: str, now: str,
+def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, now: str,
                      max_description_chars: int | None = None) -> dict:
     """JEV_BACKEND=extract: the packs through the screen provider. `model` names the
     backend, model and effort and is recorded on each verdict (provenance, never compared).
@@ -452,10 +452,10 @@ def _run_jev_extract(conn, prof, *, extract, limit: int | None, model: str, now:
         return {"skipped": _triage_skip_reason(prof)}
     print(f"[jev] backend {model} (UNVALIDATED; no cost reported, the triage limit caps "
           "postings)")
-    tally = pipeline.run_jev(
+    tally = pipeline.run_triage(
         conn, now=now, model=model, limit=limit, max_usd=Decimal("Infinity"), clock=_now,
         profile_version=prof.version if prof else None,
-        jev_fn=lambda posting: triage.assess_extract(posting, inputs=inputs, extract=extract,
+        triage_fn=lambda posting: triage.assess_extract(posting, inputs=inputs, extract=extract,
                                                   max_description_chars=max_description_chars))
     return {**tally, "model": model}
 
@@ -500,7 +500,7 @@ def _record_startup_failure(conn, args, exc: BaseException) -> None:
                       flush=True)
                 return
             run_id = db.start_pass(conn, now=_now(), fetch_only=args.fetch_only,
-                                   jev_enabled=args.jev,
+                                   triage_enabled=args.jev,
                                    config=_pass_config(None, screen=None, triage=None))
             db.fail_pass(conn, run_id, now=_now(), category=category)
     except Exception as rec:  # noqa: BLE001 - the startup error is the one to raise
@@ -553,23 +553,23 @@ def in_container() -> bool:
     return os.path.exists("/.dockerenv")
 
 
-def _typed_flags(env, *, screen_backend=None, screen_model=None, ollama_model=None,
-                 screen_effort=None, jev_backend=None, screen_limit=None, screen_workers=0,
-                 jev_limit=None, jev_max_usd=None) -> settings_mod.Flags:
+def _typed_flags(env, *, provider_backend=None, provider_model=None, ollama_model=None,
+                 provider_effort=None, triage_backend=None, requirements_call_cap=None, requirements_workers=0,
+                 triage_limit=None, triage_spend_cap_usd=None) -> settings_mod.Flags:
     """The flag layer: the typed command line, plus the `.env` base URLs a typed
     provider reads (settings.stage_env)."""
     return settings_mod.Flags(
-        backend=screen_backend, model=screen_model, ollama_model=ollama_model,
-        effort=screen_effort, api_base_url=env.get("SCREEN_API_BASE_URL"),
-        ollama_host=env.get("OLLAMA_HOST"), triage_backend=jev_backend,
-        requirements_call_cap=screen_limit, requirements_workers=screen_workers or None,
-        triage_limit=jev_limit, triage_spend_cap_usd=jev_max_usd)
+        backend=provider_backend, model=provider_model, ollama_model=ollama_model,
+        effort=provider_effort, api_base_url=env.get("SCREEN_API_BASE_URL"),
+        ollama_host=env.get("OLLAMA_HOST"), triage_backend=triage_backend,
+        requirements_call_cap=requirements_call_cap, requirements_workers=requirements_workers or None,
+        triage_limit=triage_limit, triage_spend_cap_usd=triage_spend_cap_usd)
 
 
 def check_providers(db_path, *, env, flags, ignore_db=False, http=requests,
                     build=None) -> list[dict]:
     """Test connection (#253): one minimal call per stage under the settings a pass
-    would resolve, through the adapter a pass builds (`make_screener`, or the
+    would resolve, through the adapter a pass builds (`make_extractor`, or the
     OpenRouter transport for `openrouter-native`) and with the key a pass would send."""
     conn = db.connect(db_path)
     try:
@@ -577,7 +577,7 @@ def check_providers(db_path, *, env, flags, ignore_db=False, http=requests,
         secrets = _read_secrets(conn)
     finally:
         conn.close()
-    build = build or make_screener
+    build = build or make_extractor
     num_ctx = int(env.get("OLLAMA_NUM_CTX", "8192"))
 
     def call(_stage, provider):
@@ -592,8 +592,8 @@ def check_providers(db_path, *, env, flags, ignore_db=False, http=requests,
             client.resolve_model()
             return
         extract = build(provider.backend, env=settings_mod.stage_env(env, provider, secrets),
-                        http=http, model=provider.model, screen_model=provider.model,
-                        screen_effort=provider.effort, num_ctx=num_ctx)
+                        http=http, model=provider.model, provider_model=provider.model,
+                        provider_effort=provider.effort, num_ctx=num_ctx)
         if extract is not None:
             extract(provider_check.PROMPT, provider_check.SCHEMA)
 
@@ -1003,7 +1003,7 @@ def main(argv=None) -> None:
     parser.add_argument("--screen-model",
                         help="model for the screen backend (Codex defaults to "
                              "gpt-5.6-luna)")
-    parser.add_argument("--screen-effort", choices=SCREEN_EFFORT_VALUES,
+    parser.add_argument("--screen-effort", choices=EFFORT_VALUES,
                         help="Codex screen reasoning effort (default medium)")
     parser.add_argument("--screen-limit", type=int,
                         help="maximum provider calls per screen pass (unset = no cap; "
@@ -1031,7 +1031,7 @@ def main(argv=None) -> None:
         hint = (f"; use --screen-backend {RETIRED[args.screen_backend]}"
                 if args.screen_backend in RETIRED else "")
         parser.error(f"unknown screen backend {args.screen_backend!r} "
-                     f"(want one of {', '.join(SCREEN_BACKENDS)}){hint}")
+                     f"(want one of {', '.join(PROVIDER_BACKENDS)}){hint}")
     if (args.screen_backend is not None and PROVIDERS[args.screen_backend].model_required
             and not args.screen_model):
         parser.error(f"--screen-backend {args.screen_backend} needs --screen-model")
@@ -1047,14 +1047,14 @@ def main(argv=None) -> None:
         parser.error("--screen-limit must be a positive provider-call cap")
     if args.screen_workers < 0:
         parser.error("--screen-workers must be >= 0 (0 selects the default)")
-    if args.screen_effort and args.screen_effort not in SCREEN_EFFORT_VALUES:
-        parser.error("--screen-effort must be one of " + ", ".join(SCREEN_EFFORT_VALUES))
+    if args.screen_effort and args.screen_effort not in EFFORT_VALUES:
+        parser.error("--screen-effort must be one of " + ", ".join(EFFORT_VALUES))
 
     if args.jev:
         if args.fetch_only:
             parser.error("--jev runs after the screen; it cannot combine with --fetch-only")
-        if args.jev_backend is not None and args.jev_backend not in JEV_BACKENDS:
-            parser.error(f"--jev-backend must be one of {', '.join(JEV_BACKENDS)}")
+        if args.jev_backend is not None and args.jev_backend not in TRIAGE_BACKENDS:
+            parser.error(f"--jev-backend must be one of {', '.join(TRIAGE_BACKENDS)}")
         if args.jev_backend == "extract" and args.screen_backend == "none":
             parser.error("--jev-backend extract needs a screen backend other than none")
         if args.jev_backend == "extract" and args.jev_max_usd is not None:
@@ -1072,11 +1072,11 @@ def main(argv=None) -> None:
                 parser.error("--jev-max-usd must be a positive finite number")
 
     flags = _typed_flags(
-        env, screen_backend=args.screen_backend, screen_model=args.screen_model,
-        ollama_model=args.model, screen_effort=args.screen_effort,
-        jev_backend=args.jev_backend, screen_limit=args.screen_limit,
-        screen_workers=args.screen_workers, jev_limit=args.jev_limit,
-        jev_max_usd=args.jev_max_usd if args.jev else None)
+        env, provider_backend=args.screen_backend, provider_model=args.screen_model,
+        ollama_model=args.model, provider_effort=args.screen_effort,
+        triage_backend=args.jev_backend, requirements_call_cap=args.screen_limit,
+        requirements_workers=args.screen_workers, triage_limit=args.jev_limit,
+        triage_spend_cap_usd=args.jev_max_usd if args.jev else None)
     if args.test_connection:
         print("test connection: one minimal call per stage")
         if not _print_check(check_providers(args.db, env=env, flags=flags,
@@ -1099,15 +1099,15 @@ def main(argv=None) -> None:
         try:
             with pass_lock(db_path=args.db):
                 run_once(db_path=args.db, env=env, ollama_model=args.model,
-                         screen_backend=args.screen_backend,
-                         screen_model=args.screen_model,
-                         screen_effort=args.screen_effort,
-                         screen_limit=args.screen_limit,
+                         provider_backend=args.screen_backend,
+                         provider_model=args.screen_model,
+                         provider_effort=args.screen_effort,
+                         requirements_call_cap=args.screen_limit,
                          fetch_only=args.fetch_only,
-                         screen_workers=args.screen_workers,
-                         jev_enabled=args.jev, jev_limit=args.jev_limit,
-                         jev_max_usd=args.jev_max_usd if args.jev else None,
-                         jev_backend=args.jev_backend,
+                         requirements_workers=args.screen_workers,
+                         triage_enabled=args.jev, triage_limit=args.jev_limit,
+                         triage_spend_cap_usd=args.jev_max_usd if args.jev else None,
+                         triage_backend=args.jev_backend,
                          ignore_db_settings=args.ignore_db_settings)
         except settings_mod.SettingsInvalid as exc:
             # The pass record already says `failed / settings_invalid`. A hand run exits

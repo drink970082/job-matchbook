@@ -3,7 +3,7 @@
 Every stage reads its slice through `CandidateProfile`:
 
 - fetch:   `title_include`, `title_exclude`, `max_age_days` (the search scope)
-- screen:  `screen_candidate()` (hard requirements + the derived highest degree)
+- screen:  `requirements_candidate()` (hard requirements + the derived highest degree)
 - triage:  `triage_texts()` (background + preferences, or a verbatim custom context,
            and the committed default packs unless custom packs are stored)
 
@@ -90,7 +90,7 @@ class CandidateProfile:
     def total_years(self):
         return total_years(self.experience)
 
-    def screen_candidate(self) -> dict | None:
+    def requirements_candidate(self) -> dict | None:
         """The screen's checklist, or None when no requirement is set (no screen call)."""
         cand = config_mod.Candidate(
             highest_degree=self.highest_degree, work_authorization=self.work_authorization,

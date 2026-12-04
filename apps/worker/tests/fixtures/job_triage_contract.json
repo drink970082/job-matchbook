@@ -112,7 +112,7 @@
       "expected_provenance": "job_screenings"
     },
     {
-      "name": "standalone_screen_is_array",
+      "name": "standalone_requirements_is_array",
       "pipeline_status": "new",
       "screening": {
         "state": "complete",
@@ -192,7 +192,7 @@
       "expected_provenance": "job_screenings"
     },
     {
-      "name": "fit_candidate_without_standalone_screen",
+      "name": "fit_candidate_without_standalone_requirements",
       "pipeline_status": "scored",
       "screening": null,
       "expected_status": "needs_review",
@@ -236,7 +236,7 @@
       "expected_provenance": "job_screenings"
     },
     {
-      "name": "standalone_duplicate_screen_check_key",
+      "name": "standalone_duplicate_requirements_check_key",
       "pipeline_status": "new",
       "screening": {
         "state": "complete",

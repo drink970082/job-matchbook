@@ -8,7 +8,7 @@ from pathlib import Path
 from textwrap import dedent
 
 
-def test_screen_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
+def test_requirements_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
     script = dedent(r'''
         import importlib.abc
         import builtins
@@ -59,14 +59,14 @@ def test_screen_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
 
 
         calls = []
-        def fake_make_screener(backend, **kwargs):
+        def fake_make_extractor(backend, **kwargs):
             assert backend == "codex"
             def extract(prompt, schema):
                 calls.append((prompt, schema))
                 return {"screen": {"degree": {
                     "degree_levels": ["bachelor's"], "degree_required": False}}}
             return extract
-        run.make_screener = fake_make_screener
+        run.make_extractor = fake_make_extractor
         run.db.profile_confirmed = lambda conn: True  # a confirmed install (#227)
         run.fetch_company = lambda *args, **kwargs: [{
             "source": "greenhouse", "external_id": "screen-isolation",
@@ -111,7 +111,7 @@ def test_screen_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
                            for name in sys.modules)
             assert not any(name == blocked[2] or name.startswith(blocked[2] + ".")
                            for name in sys.modules)
-        print("SCREEN_ONLY_ISOLATION_PASS")
+        print("REQUIREMENTS_ONLY_ISOLATION_PASS")
     ''')
     worker = Path(__file__).resolve().parents[1]
     env = os.environ.copy()
@@ -119,5 +119,5 @@ def test_screen_only_pass_avoids_legacy_imports_prompts_and_resume_reads():
     result = subprocess.run([sys.executable, "-c", script], cwd=worker, env=env,
                             text=True, capture_output=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "SCREEN_ONLY_ISOLATION_PASS" in result.stdout
+    assert "REQUIREMENTS_ONLY_ISOLATION_PASS" in result.stdout
 

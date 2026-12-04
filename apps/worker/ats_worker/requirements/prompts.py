@@ -16,13 +16,13 @@ def _sections(filename: str) -> dict[str, str]:
         out[mark.group(1)] = text[mark.end():end].strip("\n")
     return out
 
-_screen = _sections("requirements_stage.txt")
-SCREEN_HEADER: str = _screen["screen_header"] + "\n"
-SCREEN_LIST_HEADER: str = _screen["screen_list_header"]
-SCREEN_C_DEGREE: str = _screen["c_degree"]
-SCREEN_C_AUTHORIZATION: str = _screen["c_authorization"]
-SCREEN_C_CLEARANCE: str = _screen["c_clearance"]
-SCREEN_FOOTER: str = _screen["screen_footer"]
+_prompt = _sections("requirements_stage.txt")
+REQUIREMENTS_HEADER: str = _prompt["requirements_header"] + "\n"
+REQUIREMENTS_LIST_HEADER: str = _prompt["requirements_list_header"]
+REQUIREMENTS_C_DEGREE: str = _prompt["c_degree"]
+REQUIREMENTS_C_AUTHORIZATION: str = _prompt["c_authorization"]
+REQUIREMENTS_C_CLEARANCE: str = _prompt["c_clearance"]
+REQUIREMENTS_FOOTER: str = _prompt["requirements_footer"]
 
 def _truncate(text: str, max_chars: int, label: str = "description") -> str:
     """Cap a blob so it can't blow the context window.
@@ -64,20 +64,20 @@ def _candidate_block(candidate, sponsorship_snippets=()) -> str:
     # JOB fact; code compares it to the candidate config), so they carry no {value}.
     clauses: list[str] = []
     if degree:
-        clauses.append(SCREEN_C_DEGREE)
+        clauses.append(REQUIREMENTS_C_DEGREE)
     if auth and sponsorship_snippets:
         numbered = "\n".join(f"  {n}. {s}"
                              for n, s in enumerate(sponsorship_snippets, 1))
-        clauses.append(SCREEN_C_AUTHORIZATION + "\n" + numbered)
+        clauses.append(REQUIREMENTS_C_AUTHORIZATION + "\n" + numbered)
     if clearance:
-        clauses.append(SCREEN_C_CLEARANCE)
+        clauses.append(REQUIREMENTS_C_CLEARANCE)
 
     if not clauses:
         return ""
-    lines = ["", SCREEN_LIST_HEADER, *clauses, SCREEN_FOOTER]
+    lines = ["", REQUIREMENTS_LIST_HEADER, *clauses, REQUIREMENTS_FOOTER]
     return "\n".join(lines) + "\n"
 
-SCREEN_SCHEMA = {
+REQUIREMENTS_SCHEMA = {
     "type": "object",
     "properties": {
         "screen": {

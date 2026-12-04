@@ -139,7 +139,7 @@ def test_run_fetch_stores_a_location_miss_as_a_requirements_discard(db_path):
     assert result["disqualified"] is True
     assert result["screen"]["location"]["pass"] is False
     assert tuple(req)[0:1] + tuple(req)[2:] == (
-        "complete", "deterministic", None, None, pipeline.SCREEN_EVALUATOR_VERSION, 3,
+        "complete", "deterministic", None, None, pipeline.REQUIREMENTS_EVALUATOR_VERSION, 3,
         NOW)
     assert _requirements(conn, "2") is None
 

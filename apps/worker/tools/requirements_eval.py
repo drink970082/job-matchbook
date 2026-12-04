@@ -5,8 +5,8 @@ The gate `requirements_stage.txt` needs. Screen clauses shipped on inspection al
 2026-07-27 that cost four days of a clearance check running 83% wrong with nothing to
 surface it (no row is marked `failed`, and no eval existed).
 
-Reuses the production wiring (`run.make_screener` -> `requirements.engine.screen_posting` ->
-`_screen_verdict`), draws each golden row K=3x, and judges the MAJORITY verdict for the
+Reuses the production wiring (`run.make_extractor` -> `requirements.engine.evaluate_requirements` ->
+`_requirements_verdict`), draws each golden row K=3x, and judges the MAJORITY verdict for the
 requirement that row was drawn for against a hand-labeled JD FACT.
 
 WHAT IT GATES, and only this: **zero false disqualification.** A row whose golden fact
@@ -43,7 +43,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "apps" / "worker"))
 from ats_worker import run  # noqa: E402
-from ats_worker.requirements import engine as screen_engine  # noqa: E402  (needs apps/worker on the path)
+from ats_worker.requirements import engine as requirements_engine  # noqa: E402  (needs apps/worker on the path)
 
 K = 3
 GOLDEN = ROOT / "apps/worker/eval/screen_golden.jsonl"
@@ -79,7 +79,7 @@ def fact_is_a_bar(drawn_for: str, facts: dict) -> bool | None:
         required = facts.get("required_degree")
         if required in (None, "unclear"):
             return None
-        return screen_engine._degree_rank(required) > screen_engine._degree_rank(
+        return requirements_engine._degree_rank(required) > requirements_engine._degree_rank(
             CANDIDATE["highest_degree"])
     if drawn_for == "sponsorship":
         label = facts.get("sponsorship")
@@ -109,7 +109,7 @@ VERDICT_KEY = {"clearance": "clearance", "degree": "degree",
 # retrieval vocabulary (`sponsor` alone), since a bar phrased without that word is a
 # pinned, accepted recall loss — a corpus premise the eval measures, not a corpus defect.
 BAR_VOCAB = {
-    "clearance": screen_engine.CLEARANCE_TOKENS,
+    "clearance": requirements_engine.CLEARANCE_TOKENS,
     "sponsorship": re.compile(
         r"sponsor|visa|citizen|authoriz|right to work|immigration|work permit|"
         r"green card|permanent resident|\bh-?1b\b|\bead\b|opt\b", re.IGNORECASE),
@@ -252,22 +252,22 @@ def run_live() -> int:
               file=sys.stderr)
         return 2
     import requests
-    # Mirror run.main's model resolution EXACTLY (run.screen_model_for): `make_screener`
+    # Mirror run.main's model resolution EXACTLY (run.provider_model_for): `make_extractor`
     # takes the model as a KEYWORD, never from `env`. Passing neither ran every eval on
     # the built-in defaults while the report header printed whatever the env said —
     # which silently voids this tool's one premise, that eval-model == production-model.
     ollama_model = os.environ.get("OLLAMA_MODEL") or run.DEFAULT_OLLAMA_MODEL
-    screen_model = os.environ.get("SCREEN_MODEL") or None
-    # Same reason, same premise: run.main threads OLLAMA_NUM_CTX into BOTH the screener
-    # and screen_posting (the JD truncation cap is num_ctx*2), so an eval that ignored it
+    provider_model = os.environ.get("SCREEN_MODEL") or None
+    # Same reason, same premise: run.main threads OLLAMA_NUM_CTX into BOTH the extractor
+    # and evaluate_requirements (the JD truncation cap is num_ctx*2), so an eval that ignored it
     # would run a different context window than production wherever it is set.
     num_ctx = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
-    extract = run.make_screener(backend, env=dict(os.environ), http=requests,
-                                model=ollama_model, screen_model=screen_model,
+    extract = run.make_extractor(backend, env=dict(os.environ), http=requests,
+                                model=ollama_model, provider_model=provider_model,
                                 num_ctx=num_ctx)
     # Name the model the run will ACTUALLY use. "{backend} default" is what a reader
     # diffs across A/B runs, and it names nothing.
-    model = run.screen_model_for(backend, screen_model=screen_model,
+    model = run.provider_model_for(backend, provider_model=provider_model,
                                  ollama_model=ollama_model) or f"{backend} default"
 
     rows = load_golden()
@@ -276,7 +276,7 @@ def run_live() -> int:
         posting = posting_of(row)
         draws = []
         for _ in range(K):
-            out = screen_engine.screen_posting(posting, extract=extract, candidate=CANDIDATE,
+            out = requirements_engine.evaluate_requirements(posting, extract=extract, candidate=CANDIDATE,
                                        num_ctx=num_ctx)
             if out.get("provider_error"):
                 print(f"\nprovider error on row {row['id']} — the backend is down; "

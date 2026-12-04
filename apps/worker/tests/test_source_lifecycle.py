@@ -66,10 +66,10 @@ def test_list_observation_reopens_source_without_relabeling_detail_check(db_path
     assert after["source_last_check_outcome"] == "inconclusive"
 
 
-def test_completed_screening_captures_posting_revision(db_path):
+def test_completed_requirements_captures_posting_revision(db_path):
     conn = db.connect(db_path)
     row = _insert(conn, "versioned")
-    db.save_screening(conn, row["id"], state="complete", result={"screen": {}},
+    db.save_requirements(conn, row["id"], state="complete", result={"screen": {}},
                       error_category=None, backend="test", model=None, effort=None,
                       evaluator_version="test-v1", now=NOW)
     captured = conn.execute("SELECT source_content_revision FROM job_screenings "

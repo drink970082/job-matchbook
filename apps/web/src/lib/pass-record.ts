@@ -10,7 +10,7 @@ export interface PassRecord {
     status: string // running | ok | failed
     errorCategory: string | null
     fetchOnly: boolean
-    jevEnabled: boolean
+    triageEnabled: boolean
     config: Record<string, any>
     counts: Record<string, any>
 }
@@ -142,7 +142,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
                 + `${n(t.deferred)} deferred, USD ${t.spent_usd ?? 0}${t.stopped ? `, stopped: ${t.stopped}` : ''}` })
     } else {
         lines.push({ stage: 'triage', warn: false,
-            text: `Triage: ${!pass.jevEnabled ? 'off' : pass.fetchOnly ? 'not run (fetch only)' : absent}` })
+            text: `Triage: ${!pass.triageEnabled ? 'off' : pass.fetchOnly ? 'not run (fetch only)' : absent}` })
     }
     return { problem, state, ranWith: ran.join('; '), lines }
 }

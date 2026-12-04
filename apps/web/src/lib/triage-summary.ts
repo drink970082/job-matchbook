@@ -20,7 +20,7 @@ export interface JobTriageSummary {
     provenance: 'job_screenings' | 'none'
 }
 
-export interface TriageScreenRecord {
+export interface TriageRequirementsRecord {
     state: string
     result_json: string | null
 }
@@ -29,10 +29,10 @@ const KNOWN_PIPELINE_STATUSES = new Set([
     'new', 'scored', 'notified', 'applied', 'discarded', 'failed', 'removed', 'expired',
 ])
 const ACTIVE_CANDIDATE_STATUSES = new Set(['new', 'scored', 'notified'])
-const SUPPORTED_SCREEN_CHECKS = new Set([
+const SUPPORTED_REQUIREMENTS_CHECKS = new Set([
     'location', 'internships', 'employment_type', 'degree', 'authorization', 'clearance',
 ])
-const DETERMINISTIC_SCREEN_CHECKS = new Set(['location', 'internships', 'employment_type'])
+const DETERMINISTIC_REQUIREMENTS_CHECKS = new Set(['location', 'internships', 'employment_type'])
 const MAX_TRIAGE_REASON_CHARS = 300
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -179,12 +179,12 @@ function standaloneResult(raw: unknown): {
         ('disqualification_reason' in result && typeof result.disqualification_reason !== 'string')) {
         return { status: 'unknown', failingKeys: [] }
     }
-    const checks = checkShape(result.screen, SUPPORTED_SCREEN_CHECKS)
+    const checks = checkShape(result.screen, SUPPORTED_REQUIREMENTS_CHECKS)
     if (!checks.valid) return { status: 'unknown', failingKeys: [] }
     if (result.disqualified === true && checks.hasFailure) {
         return {
             status: Object.keys(result.screen as Record<string, unknown>)
-                .every((key) => DETERMINISTIC_SCREEN_CHECKS.has(key))
+                .every((key) => DETERMINISTIC_REQUIREMENTS_CHECKS.has(key))
                 ? 'rule_disqualified' : 'disqualified',
             failingKeys: checks.failingKeys,
         }
@@ -200,7 +200,7 @@ function standaloneResult(raw: unknown): {
 // worker/tests/fixtures/job_triage_contract.json.
 export function jobTriageSummary(
     pipelineStatus: string | null | undefined,
-    screening: TriageScreenRecord | null | undefined,
+    screening: TriageRequirementsRecord | null | undefined,
 ): JobTriageSummary {
     const provenance: JobTriageSummary['provenance'] = screening ? 'job_screenings' : 'none'
     const summary = (status: TriageStatus, reason: string): JobTriageSummary => ({

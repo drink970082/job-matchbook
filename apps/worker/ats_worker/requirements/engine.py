@@ -8,7 +8,7 @@ from .errors import ModelResponseError
 from .errors import provider_failure_category
 
 from .location import resolve_location
-from .prompts import SCREEN_HEADER, SCREEN_SCHEMA, _candidate_block, _job_block
+from .prompts import REQUIREMENTS_HEADER, REQUIREMENTS_SCHEMA, _candidate_block, _job_block
 
 DEGREE_RANK = {0: "none", 1: "high school", 2: "associate", 3: "bachelor's",
                4: "master's", 5: "phd"}
@@ -50,10 +50,10 @@ _QUALIFIER_AFTER_COMMA = re.compile(
     r",\s*(?:part[\s-]?time|temporary|fixed[\s-]?term|per[\s-]?diem)\s*$", re.IGNORECASE)
 _QUALIFIER_LEADING = re.compile(r"^(?:part[\s-]?time|contract[\s-]to[\s-]hire)\b", re.IGNORECASE)
 
-def deterministic_screen(screen: dict, posting: dict, candidate: dict | None) -> dict:
+def deterministic_requirements(screen: dict, posting: dict, candidate: dict | None) -> dict:
     """Apply the three CODE-only screen gates — intern/co-op title, contract/part-time
     title, and location string (resolve_location off posting['location']) — merging their verdicts into `screen`
-    in place. Shared by screen_posting (after the LLM screen, preserving prior
+    in place. Shared by evaluate_requirements (after the LLM screen, preserving prior
     degree/auth/clearance reasons) and the fetch-time gate (fresh empty screen). No
     LLM. Returns `screen`."""
     if candidate and candidate.get("exclude_internships") and _is_internship(
@@ -84,17 +84,17 @@ def deterministic_screen(screen: dict, posting: dict, candidate: dict | None) ->
             screen["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
     return screen
 
-def screen_requires_provider(posting: dict, *, extract, candidate: dict | None) -> bool:
-    """Return whether ``screen_posting`` will invoke its extraction provider.
+def requirements_need_provider(posting: dict, *, extract, candidate: dict | None) -> bool:
+    """Return whether ``evaluate_requirements`` will invoke its extraction provider.
 
     The screen queue uses this pure preflight to reserve its per-pass provider-call
     budget. Keep it aligned with the deterministic short-circuit and checklist gate in
-    ``screen_posting``; rows that need only code checks remain eligible after the hosted
+    ``evaluate_requirements``; rows that need only code checks remain eligible after the hosted
     call cap is reached.
     """
     if extract is None:
         return False
-    gated = deterministic_screen(
+    gated = deterministic_requirements(
         {"screen": {}, "disqualified": False, "disqualification_reason": ""},
         posting, candidate)
     if gated["disqualified"]:
@@ -103,14 +103,14 @@ def screen_requires_provider(posting: dict, *, extract, candidate: dict | None) 
     snippets = sponsorship_snippets(description)
     return bool(_candidate_block(candidate, snippets))
 
-def screen_posting(posting: dict, *, extract=None, candidate: dict | None = None,
+def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None = None,
                    num_ctx: int = 8192) -> dict:
     """Screen `posting` against the candidate's hard requirements — a cheap pass
     (no résumé, no profile). Combines three signals into one verdict:
 
       1. The LLM extraction call (`extract`) reports structured JOB facts (required
          degree, sponsorship, clearance) for whatever the candidate configured; CODE
-         (`_screen_verdict`) applies the candidate's constraint. Skipped entirely when
+         (`_requirements_verdict`) applies the candidate's constraint. Skipped entirely when
          no candidate constraints are configured OR when `extract` is None
          (SCREEN_BACKEND=none). A failure errs toward KEEP, never toward discard.
       2. A deterministic intern/co-op title check, gated by `exclude_internships`.
@@ -133,7 +133,7 @@ def screen_posting(posting: dict, *, extract=None, candidate: dict | None = None
     # 2026-07-31. What is given up is the model's degree/authorization/clearance detail
     # on a row nobody will look at, which is the same trade `run_fetch`'s pre-filter
     # already makes by dropping bodyless rows before any call.
-    gated = deterministic_screen(
+    gated = deterministic_requirements(
         {"screen": {}, "disqualified": False, "disqualification_reason": ""},
         posting, candidate)
     if gated["disqualified"]:
@@ -150,7 +150,7 @@ def screen_posting(posting: dict, *, extract=None, candidate: dict | None = None
     provider_error_category = None
     if checklist and extract is not None:
         try:
-            data = extract(SCREEN_HEADER + checklist + "\n" + job, SCREEN_SCHEMA)
+            data = extract(REQUIREMENTS_HEADER + checklist + "\n" + job, REQUIREMENTS_SCHEMA)
             # A BLIND response is a provider failure, not a verdict. `_post` only checks
             # that a dict came back and the hosted backends validate no shape either, so
             # a wrong `--model` tag or a non-instruct model returns valid JSON carrying
@@ -160,7 +160,7 @@ def screen_posting(posting: dict, *, extract=None, candidate: dict | None = None
             # success and the degraded backend walks the whole backlog. Raising routes it
             # through the one path that already handles a dead provider correctly.
             # `verdict_block` decides what counts as an answer, and the SAME function
-            # supplies `_screen_verdict`'s reader — they cannot drift apart. It accepts the
+            # supplies `_requirements_verdict`'s reader — they cannot drift apart. It accepts the
             # flat shape the 4B emits about 1 call in 100, which is a real verdict and must
             # not be discarded as silence. An empty `screen` dict, `sponsorship_labels:
             # null` and `[]` are answers too and stay on the floor, so a JD that literally
@@ -169,7 +169,7 @@ def screen_posting(posting: dict, *, extract=None, candidate: dict | None = None
             # broader check would contradict them).
             if verdict_block(data) is None:
                 raise ModelResponseError(f"blind response, no usable verdict: {data!r:.200}")
-            screen = _screen_verdict(data, candidate or {}, description,
+            screen = _requirements_verdict(data, candidate or {}, description,
                                      str(posting.get("job_title") or ""), snippets)
         except Exception as exc:  # noqa: BLE001 — exception may contain JD text
             print("[screen] provider error, keeping posting unscreened")
@@ -182,7 +182,7 @@ def screen_posting(posting: dict, *, extract=None, candidate: dict | None = None
     # This second call can no longer CHANGE `disqualified`: anything these gates kill
     # returned at the top. It runs to record the PASSING `location`/`internships`
     # entries into the model's screen dict, which the UI and the fallback merge read.
-    out = deterministic_screen(screen, posting, candidate)
+    out = deterministic_requirements(screen, posting, candidate)
     # `authorization` must ALWAYS record a verdict when the candidate configured it —
     # even when nothing was retrieved, so no clause was asked and no LLM call was made
     # at all. An absent key reads as "not checked", and a second model vote on a
@@ -212,7 +212,7 @@ def screen_posting(posting: dict, *, extract=None, candidate: dict | None = None
             out["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
     # Record that this posting was never actually screened. Keeping it is still the
     # right per-item call (one flaky provider must not discard the queue), but the
-    # CALLER needs to tell "screened and clean" from "never screened": run_screen reads
+    # CALLER needs to tell "screened and clean" from "never screened": run_requirements reads
     # this to store the provider error for a later retry and to detect a dead provider.
     if provider_error:
         out["provider_error"] = True
@@ -329,7 +329,7 @@ def verdict_block(data) -> dict | None:
         return data
     return None
 
-def _screen_verdict(data: dict, candidate: dict, description: str = "",
+def _requirements_verdict(data: dict, candidate: dict, description: str = "",
                     title: str = "", snippets: list[str] | None = None) -> dict:
     """Decide disqualification from the SCREEN call's extracted JOB facts.
 
@@ -337,7 +337,7 @@ def _screen_verdict(data: dict, candidate: dict, description: str = "",
     the job; here CODE applies the candidate's constraint (degree rank, sponsorship,
     clearance). This takes the unreliable pass/fail judgment off a 4B model entirely.
     (Location is NOT gated here — it is a deterministic pycountry gate applied
-    in `screen_posting`; see `resolve_location`.) A requirement the candidate didn't
+    in `evaluate_requirements`; see `resolve_location`.) A requirement the candidate didn't
     configure is skipped, and a key the model invents (e.g. "skills") is ignored, so a
     skill gap can never disqualify. On missing/garbled extraction each checker errs
     toward PASS (don't discard on absent data).
@@ -552,7 +552,7 @@ def _check_authorization(cand_auth, description: str = "",
     raw = (entry or {}).get("sponsorship_labels")
     labels = [str(v).strip().lower() for v in _as_str_list(raw)]
     # "The model answered" is NOT the same as "labels is non-empty". `sponsorship_labels`
-    # is `["array", "null"]` in SCREEN_SCHEMA, so `[]` is a legal answer and a very
+    # is `["array", "null"]` in REQUIREMENTS_SCHEMA, so `[]` is a legal answer and a very
     # plausible 4B one ("none of these are about sponsorship") — and it is a COUNT
     # MISMATCH whenever a snippet was retrieved, not silence. Reading it as silence sent
     # it to the floor, which is the one path the whole retrieve-then-classify design

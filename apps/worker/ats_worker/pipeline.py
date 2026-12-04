@@ -12,8 +12,8 @@ Stage gating:
                 store a requirements discard at ingest (run_feed applies the same gate)
   run_expire -> re-checks a capped batch of live rows from per-listing sources and
                 marks the 404/410 ones source_state='closed'
-  run_screen -> hard-requirements screen of pending in-window 'new' rows, once each
-  run_jev    -> triage (keep/skip) of pending in-window rows that passed, once each
+  run_requirements -> hard-requirements screen of pending in-window 'new' rows, once each
+  run_triage    -> triage (keep/skip) of pending in-window rows that passed, once each
 
 Each posting is evaluated at most once, inside one shared window (EVALUATION_WINDOW_DAYS);
 the stage that finishes it writes job_postings.verdict, and db.age_out finalizes what
@@ -28,7 +28,7 @@ from decimal import Decimal
 from urllib.parse import urlparse
 
 from . import db, requirements
-from .triage import JevError
+from .triage import TriageError
 from .requirements.errors import provider_failure_category
 from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SOURCES,
                     REPORTS_STOP_SOURCES, STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES,
@@ -97,7 +97,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
         if not _coarse([stub]):
             return "drop"
         if candidate:
-            verdict = requirements.deterministic_screen(
+            verdict = requirements.deterministic_requirements(
                 {"screen": {}, "disqualified": False, "disqualification_reason": ""},
                 stub, candidate)
             if verdict.get("disqualified"):
@@ -229,12 +229,12 @@ def _gate_discard(posting: dict, candidate, profile_version: int | None) -> bool
     requirements result `db.upsert_postings` stores with verdict `discarded`."""
     if not candidate:
         return False
-    verdict = requirements.deterministic_screen(
+    verdict = requirements.deterministic_requirements(
         {"screen": {}, "disqualified": False, "disqualification_reason": ""},
         posting, candidate)
     if not verdict.get("disqualified"):
         return False
-    posting["requirements"] = {"result": verdict, "evaluator_version": SCREEN_EVALUATOR_VERSION,
+    posting["requirements"] = {"result": verdict, "evaluator_version": REQUIREMENTS_EVALUATOR_VERSION,
                                "profile_version": profile_version}
     return True
 
@@ -677,7 +677,7 @@ _BREAKER_LIMIT = 5
 class _BackendBreaker:
     """Trips once a stage has produced >= limit failures and ZERO successes this
     pass — the signature of a dead backend, not a bad item. One success disarms it
-    for the pass. Per-pass (constructed fresh each run_screen call)."""
+    for the pass. Per-pass (constructed fresh each run_requirements call)."""
 
     def __init__(self, limit: int = _BREAKER_LIMIT) -> None:
         self.limit = limit
@@ -695,7 +695,7 @@ class _BackendBreaker:
         return self.successes == 0 and self.failures >= self.limit
 
 
-SCREEN_EVALUATOR_VERSION = "screen-v1"
+REQUIREMENTS_EVALUATOR_VERSION = "screen-v1"
 
 
 # The evaluation window both stages share: a posting is evaluated only while posted_at
@@ -711,7 +711,7 @@ def window_start(now: str) -> str:
             - timedelta(days=EVALUATION_WINDOW_DAYS)).date().isoformat()
 
 
-def run_jev(conn, *, now: str, jev_fn, model: str, limit: int | None, max_usd,
+def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_usd,
             clock: Callable[[], str] | None = None,
             profile_version: int | None = None) -> dict:
     """Triage each pending, screened, not-disqualified in-window posting once; a
@@ -724,7 +724,7 @@ def run_jev(conn, *, now: str, jev_fn, model: str, limit: int | None, max_usd,
     """
     if limit is not None and limit <= 0:
         raise ValueError("jev limit must be positive")
-    rows = db.get_jev_candidates(conn, window_start(now))
+    rows = db.get_triage_candidates(conn, window_start(now))
     tally = {"attempted": 0, "keep": 0, "skip": 0, "errors": 0, "deferred": 0,
              "spent_usd": Decimal(0), "stopped": None, "errors_by_category": {}}
     breaker = _BackendBreaker()
@@ -741,15 +741,15 @@ def run_jev(conn, *, now: str, jev_fn, model: str, limit: int | None, max_usd,
         tally["attempted"] += 1
         saved_at = clock() if clock is not None else now
         try:
-            out = jev_fn(dict(row))
-        except JevError as exc:
+            out = triage_fn(dict(row))
+        except TriageError as exc:
             tally["spent_usd"] += exc.cost
             tally["errors"] += 1
             by = tally["errors_by_category"]
             by[exc.category] = by.get(exc.category, 0) + 1
             if exc.category != "request_too_large":
                 breaker.record_failure()
-            db.save_jev(conn, int(row["id"]), state="provider_error", verdict=None, reasons=None,
+            db.save_triage(conn, int(row["id"]), state="provider_error", verdict=None, reasons=None,
                         result=None, error_category=exc.category, model=model,
                         cost_usd=str(exc.cost), now=saved_at, profile_version=profile_version)
             if exc.category == "unknown_charge":
@@ -760,7 +760,7 @@ def run_jev(conn, *, now: str, jev_fn, model: str, limit: int | None, max_usd,
         breaker.record_success()
         tally["spent_usd"] += Decimal(out["cost_usd"])
         tally[out["verdict"]] += 1
-        db.save_jev(conn, int(row["id"]), state="complete", verdict=out["verdict"],
+        db.save_triage(conn, int(row["id"]), state="complete", verdict=out["verdict"],
                     reasons=out["reasons"], result=out["result"], error_category=None,
                     model=model, cost_usd=out["cost_usd"], now=saved_at,
                     profile_version=profile_version)
@@ -770,7 +770,7 @@ def run_jev(conn, *, now: str, jev_fn, model: str, limit: int | None, max_usd,
     return tally
 
 
-def _screen_error_category(exc: Exception | None) -> str:
+def _requirements_error_category(exc: Exception | None) -> str:
     """Map failures to fixed safe categories; exception text may contain job data."""
     if exc is None:
         return "provider_error"
@@ -782,14 +782,14 @@ def preview_gate(conn, *, now: str, candidate) -> dict:
     """For a pass before the profile is confirmed (#227): what the free deterministic gate
     would discard among the pending in-window postings under the current profile. A dry
     run: nothing is written. The first confirmed pass applies the same gate for real
-    (run_screen). run_fetch and run_feed apply it to newly fetched postings whether or
+    (run_requirements). run_fetch and run_feed apply it to newly fetched postings whether or
     not the profile is confirmed."""
     tally = {"checked": 0, "would_discard": 0, "would_discard_by_reason": {}}
     if not candidate:
         return tally
-    for row in db.get_screen_candidates(conn, window_start(now)):
+    for row in db.get_requirements_candidates(conn, window_start(now)):
         tally["checked"] += 1
-        verdict = requirements.deterministic_screen(
+        verdict = requirements.deterministic_requirements(
             {"screen": {}, "disqualified": False, "disqualification_reason": ""}, row, candidate)
         if verdict["disqualified"]:
             tally["would_discard"] += 1
@@ -797,9 +797,9 @@ def preview_gate(conn, *, now: str, candidate) -> dict:
     return tally
 
 
-def run_screen(conn, *, now: str, screen_fn, extract, candidate=None, backend: str,
+def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None, backend: str,
                model: str | None, effort: str | None, limit: int | None = 40,
-               screen_workers: int = 1, clock: Callable[[], str] | None = None,
+               requirements_workers: int = 1, clock: Callable[[], str] | None = None,
                profile_version: int | None = None, triage: bool = False) -> dict:
     """Screen each pending in-window `new` posting once, without touching its lifecycle.
 
@@ -813,10 +813,10 @@ def run_screen(conn, *, now: str, screen_fn, extract, candidate=None, backend: s
     """
     if limit is not None and limit <= 0:
         raise ValueError("screen provider-call limit must be positive")
-    if screen_fn is None:
-        raise ValueError("run_screen requires an injected screen_fn")
+    if requirements_fn is None:
+        raise ValueError("run_requirements requires an injected requirements_fn")
     since = window_start(now)
-    rows = db.get_screen_candidates(conn, since)
+    rows = db.get_requirements_candidates(conn, since)
     cached = conn.execute(
         "SELECT COUNT(*) FROM job_screenings s JOIN job_postings p "
         "ON p.id=s.job_posting_id WHERE p.pipeline_status='new' AND s.state='complete'"
@@ -825,13 +825,13 @@ def run_screen(conn, *, now: str, screen_fn, extract, candidate=None, backend: s
              "errors": 0, "saved": 0, "changed": 0, "uncalled": 0,
              "disqualified_by_reason": {}, "errors_by_category": {}}
     breaker = _BackendBreaker()
-    workers = max(1, int(screen_workers))
+    workers = max(1, int(requirements_workers))
 
     def invoke(posting):
         try:
-            return screen_fn(posting), None
+            return requirements_fn(posting), None
         except Exception as exc:  # noqa: BLE001 — isolate one row, discard unsafe text
-            return None, _screen_error_category(exc)
+            return None, _requirements_error_category(exc)
 
     def persist(row, result, error_category, *, provider_attempted):
         if error_category or (isinstance(result, dict) and result.get("provider_error")):
@@ -867,10 +867,10 @@ def run_screen(conn, *, now: str, screen_fn, extract, candidate=None, backend: s
             by = tally["errors_by_category"]
             by[category] = by.get(category, 0) + 1
         saved_at = clock() if clock is not None else now
-        saved = db.save_screening(
+        saved = db.save_requirements(
             conn, int(row["id"]), state=state, result=stored,
             error_category=category, backend=backend, model=model, effort=effort,
-            evaluator_version=SCREEN_EVALUATOR_VERSION, now=saved_at,
+            evaluator_version=REQUIREMENTS_EVALUATOR_VERSION, now=saved_at,
             profile_version=profile_version, final_on_pass=not triage,
         )
         tally["saved" if saved else "changed"] += 1
@@ -883,10 +883,10 @@ def run_screen(conn, *, now: str, screen_fn, extract, candidate=None, backend: s
                 row = rows[cursor]
                 cursor += 1
                 try:
-                    needs_provider = requirements.screen_requires_provider(
+                    needs_provider = requirements.requirements_need_provider(
                         row, extract=extract, candidate=candidate)
                 except Exception as exc:  # noqa: BLE001 — fail this item visibly
-                    persist(row, None, _screen_error_category(exc),
+                    persist(row, None, _requirements_error_category(exc),
                             provider_attempted=False)
                     continue
                 if needs_provider:
@@ -904,7 +904,7 @@ def run_screen(conn, *, now: str, screen_fn, extract, candidate=None, backend: s
                 result, category = future.result()
                 persist(row, result, category, provider_attempted=provider_attempted)
 
-    remaining = len(db.get_screen_candidates(conn, since))
+    remaining = len(db.get_requirements_candidates(conn, since))
     print(f"[screen] {tally['attempted']} provider call(s), {cached} cached, "
           f"{tally['passed']} pass, {tally['disqualified']} disqualified, "
           f"{tally['unknown']} unknown, {tally['errors']} error(s), "

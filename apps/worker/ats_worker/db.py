@@ -431,7 +431,7 @@ IN_WINDOW = "substr(COALESCE(p.posted_at, p.created_at), 1, 10) >= ?"
 _PENDING = "p.pipeline_status='new' AND p.verdict='pending' AND p.source_state<>'closed'"
 
 
-def get_screen_candidates(conn: sqlite3.Connection, since: str) -> list[dict]:
+def get_requirements_candidates(conn: sqlite3.Connection, since: str) -> list[dict]:
     """Return eligible standalone-screen work: pending in-window rows with no result,
     newest-first, then provider errors oldest-attempt-first. A completed result is never
     re-queued, and a posting closed at the source is never screened.
@@ -486,7 +486,7 @@ def age_out(conn: sqlite3.Connection, *, since: str, now: str, commit: bool = Tr
     return cur.rowcount
 
 
-def save_screening(conn: sqlite3.Connection, posting_id: int, *, state: str,
+def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
                    result: dict | None, error_category: str | None, backend: str,
                    model: str | None, effort: str | None,
                    evaluator_version: str, now: str, profile_version: int | None = None,
@@ -554,13 +554,13 @@ def save_screening(conn: sqlite3.Connection, posting_id: int, *, state: str,
         raise
 
 
-_JEV_ELIGIBLE = (
+_TRIAGE_ELIGIBLE = (
     f"{_PENDING} AND s.state='complete' AND json_valid(s.result_json) "
     "AND COALESCE(json_extract(s.result_json,'$.disqualified'),0)=0"
 )
 
 
-def get_jev_candidates(conn: sqlite3.Connection, since: str) -> list[dict]:
+def get_triage_candidates(conn: sqlite3.Connection, since: str) -> list[dict]:
     """Pending, screened, not-disqualified in-window postings with no completed triage
     verdict (window start `since`, YYYY-MM-DD).
 
@@ -570,12 +570,12 @@ def get_jev_candidates(conn: sqlite3.Connection, since: str) -> list[dict]:
     fresh = conn.execute(
         "SELECT p.* FROM job_postings p JOIN job_screenings s ON s.job_posting_id=p.id "
         "LEFT JOIN job_jev_assessments j ON j.job_posting_id=p.id "
-        f"WHERE {_JEV_ELIGIBLE} AND j.id IS NULL AND {IN_WINDOW} "
+        f"WHERE {_TRIAGE_ELIGIBLE} AND j.id IS NULL AND {IN_WINDOW} "
         "ORDER BY COALESCE(p.updated_at,'') DESC, p.id DESC", (since,)).fetchall()
     errors = conn.execute(
         "SELECT p.* FROM job_postings p JOIN job_screenings s ON s.job_posting_id=p.id "
         "JOIN job_jev_assessments j ON j.job_posting_id=p.id "
-        f"WHERE {_JEV_ELIGIBLE} AND j.state='provider_error' "
+        f"WHERE {_TRIAGE_ELIGIBLE} AND j.state='provider_error' "
         # An oversized request never changes, so retrying it would only burn limit
         # slots; it stays pending until it leaves the window.
         "AND j.error_category IS NOT 'request_too_large' "
@@ -584,14 +584,14 @@ def get_jev_candidates(conn: sqlite3.Connection, since: str) -> list[dict]:
     return [dict(row) for row in (*fresh, *errors)]
 
 
-def save_jev(conn: sqlite3.Connection, posting_id: int, *, state: str, verdict: str | None,
+def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdict: str | None,
              reasons: list[str] | None, result: dict | None, error_category: str | None,
              model: str | None, cost_usd: str | None, now: str,
              profile_version: int | None = None) -> bool:
     """Persist one posting's JEV result if it is still `new` and pending, with the
     profile version it ran under. A completed keep/skip is the posting's final verdict.
 
-    Like save_screening: provider errors store only a closed category, never provider
+    Like save_requirements: provider errors store only a closed category, never provider
     output, and the source revision is captured in the same transaction.
     """
     if state not in {"complete", "provider_error"}:
@@ -695,7 +695,7 @@ def record_check_found(conn, posting_id: int, *, now: str) -> None:
 # --- pass record (worker_runs) ---------------------------------------------
 
 def _json(value) -> str:
-    # default=str: run_jev's spend is a Decimal.
+    # default=str: run_triage's spend is a Decimal.
     return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
 
 
@@ -705,7 +705,7 @@ def has_table(conn: sqlite3.Connection, name: str) -> bool:
 
 
 def start_pass(conn: sqlite3.Connection, *, now: str, fetch_only: bool,
-               jev_enabled: bool, config: dict) -> int:
+               triage_enabled: bool, config: dict) -> int:
     """Insert this pass's `running` row and return its id. Any row still `running` is
     a pass that died: the caller holds the pass lock, so no other pass is live. It is
     marked `failed`/`abandoned` with finished_at left NULL (the death time is unknown).
@@ -715,7 +715,7 @@ def start_pass(conn: sqlite3.Connection, *, now: str, fetch_only: bool,
     cur = conn.execute(
         "INSERT INTO worker_runs (started_at, status, fetch_only, jev_enabled, "
         "config_json, counts_json) VALUES (?, 'running', ?, ?, ?, '{}')",
-        (now, bool(fetch_only), bool(jev_enabled), _json(config)))
+        (now, bool(fetch_only), bool(triage_enabled), _json(config)))
     conn.commit()
     return int(cur.lastrowid)
 

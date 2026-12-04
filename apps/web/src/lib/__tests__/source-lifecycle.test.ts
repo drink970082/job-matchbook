@@ -78,9 +78,9 @@ describe('source lifecycle summary', () => {
 
     it.each([0, -1, true, Number.MAX_SAFE_INTEGER + 1])(
         'treats invalid standalone screen revision %p as unknown',
-        (screenRevision) => {
+        (requirementsRevision) => {
             expect(sourceLifecycleSummary(posting, {
-                state: 'complete', source_content_revision: screenRevision,
+                state: 'complete', source_content_revision: requirementsRevision,
             }).screen_freshness).toBe('unknown')
         },
     )

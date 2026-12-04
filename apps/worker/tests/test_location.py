@@ -1,7 +1,7 @@
 """The location gate's own tier: `resolve_location` / `location_verdict` unit cases, plus
 the committed live corpus that gates the one-directional invariant.
 
-Screen-level wiring (does the gate reach `screen_posting`, does it cost an Ollama call)
+Screen-level wiring (does the gate reach `evaluate_requirements`, does it cost an Ollama call)
 stays in `test_score.py` — this file tests the resolver, not its callers.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from ats_worker.requirements import location as screen_location
+from ats_worker.requirements import location as requirements_location
 from ats_worker.requirements import location as loc
 
 ALLOWED = ["remote", "USA"]   # frozen: the corpus was measured under exactly this
@@ -68,9 +68,9 @@ def test_no_us_eligible_string_is_ever_discarded():
     and still reaches the human. That asymmetry is why the whole gate errs toward keep,
     and it is the one property that must survive every future widening of the resolver.
     """
-    offenders = [(r["s"], r["n"], screen_location.resolve_location(r["s"], ALLOWED)[1])
+    offenders = [(r["s"], r["n"], requirements_location.resolve_location(r["s"], ALLOWED)[1])
                  for r in _corpus() if r["expect"] == "keep"
-                 and not screen_location.resolve_location(r["s"], ALLOWED)[0]]
+                 and not requirements_location.resolve_location(r["s"], ALLOWED)[0]]
     assert not offenders, (
         f"{sum(n for _, n, _ in offenders)} live rows would be silently deleted: "
         f"{offenders[:10]}")
@@ -78,7 +78,7 @@ def test_no_us_eligible_string_is_ever_discarded():
 
 def test_the_leak_set_is_pinned_exactly():
     leaks = [(r["s"], r["n"]) for r in _corpus() if r["expect"] == "discard"
-             and screen_location.resolve_location(r["s"], ALLOWED)[0]]
+             and requirements_location.resolve_location(r["s"], ALLOWED)[0]]
     rows = sum(n for _, n in leaks)
     assert (len(leaks), rows) == (LEAK_CEILING_STRINGS, LEAK_CEILING_ROWS), (
         f"leak set moved to {len(leaks)} strings / {rows} rows: {sorted(leaks)}")
@@ -100,7 +100,7 @@ def test_a_discard_always_names_a_country_the_string_actually_mentions():
             continue
         if len(loc._tokenize(r["s"])) != 1:
             continue
-        keep, note = screen_location.resolve_location(r["s"], ALLOWED)
+        keep, note = requirements_location.resolve_location(r["s"], ALLOWED)
         if keep:
             continue
         want = pycountry.countries.get(alpha_2=r["foreign"][0])
@@ -251,7 +251,7 @@ def test_a_discard_always_names_a_country_the_string_actually_mentions():
     (None, ["remote", "USA"], True, ""),
 ])
 def test_resolve_location(location, allowed, want_keep, want_note):
-    passed, note = screen_location.resolve_location(location, allowed)
+    passed, note = requirements_location.resolve_location(location, allowed)
     assert passed is want_keep, (location, allowed)
     assert note == want_note, (location, allowed)
 

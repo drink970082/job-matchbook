@@ -1,4 +1,4 @@
-export const SCREEN_OUTCOMES = [
+export const REQUIREMENTS_OUTCOMES = [
     'not_screened',
     'provider_error',
     'disqualified',
@@ -6,9 +6,9 @@ export const SCREEN_OUTCOMES = [
     'unknown',
 ] as const
 
-export type ScreenOutcome = (typeof SCREEN_OUTCOMES)[number]
+export type RequirementsOutcome = (typeof REQUIREMENTS_OUTCOMES)[number]
 
-export interface StandaloneScreenRecord {
+export interface StandaloneRequirementsRecord {
     id: number
     state: string
     result_json: string | null
@@ -20,8 +20,8 @@ export interface StandaloneScreenRecord {
     updated_at: string | null
 }
 
-export interface ScreenSummary {
-    outcome: ScreenOutcome
+export interface RequirementsSummary {
+    outcome: RequirementsOutcome
     is_advisory: true
     reason: string | null
     assessment_time: string | null
@@ -121,7 +121,7 @@ export function validOffsetTimestamp(value: unknown): string | null {
     return value
 }
 
-export function standaloneScreenOutcome(record: Pick<StandaloneScreenRecord, 'state' | 'result_json'> | null | undefined): ScreenOutcome {
+export function standaloneRequirementsOutcome(record: Pick<StandaloneRequirementsRecord, 'state' | 'result_json'> | null | undefined): RequirementsOutcome {
     if (!record) return 'not_screened'
     if (record.state === 'provider_error') return 'provider_error'
     if (record.state !== 'complete' || typeof record.result_json !== 'string') return 'unknown'
@@ -145,8 +145,8 @@ export function standaloneScreenOutcome(record: Pick<StandaloneScreenRecord, 'st
     return 'unknown'
 }
 
-export function standaloneScreenSummary(record: StandaloneScreenRecord | null | undefined): ScreenSummary {
-    const outcome = standaloneScreenOutcome(record)
+export function standaloneRequirementsSummary(record: StandaloneRequirementsRecord | null | undefined): RequirementsSummary {
+    const outcome = standaloneRequirementsOutcome(record)
     const parsed = (() => {
         if (!record?.result_json) return null
         try {

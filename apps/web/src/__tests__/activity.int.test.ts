@@ -72,7 +72,7 @@ test('the status strip reads the latest pass record, not the newest posting', as
     await run('2026-11-22T00:00:00.000Z', 'failed', { error_category: 'abandoned', fetch_only: true, counts_json: 'not json' })
     expect((await getActivityStatus()).lastPass).toEqual({
         startedAt: '2026-11-22T00:00:00.000Z', finishedAt: null, status: 'failed', errorCategory: 'abandoned',
-        fetchOnly: true, jevEnabled: false, config: { schedule_hours: 6 }, counts: {} })
+        fetchOnly: true, triageEnabled: false, config: { schedule_hours: 6 }, counts: {} })
 })
 
 // start_pass marks the dead row abandoned and inserts the new running row in one

@@ -16,7 +16,7 @@ const triageFixture = JSON.parse(readFileSync(
 beforeEach(resetDb)
 afterAll(() => prisma.$disconnect())
 
-async function createScreenedPosting(name: string, state: string | null, resultJson: string | null, extra: Record<string, unknown> = {}) {
+async function createPostingWithRequirements(name: string, state: string | null, resultJson: string | null, extra: Record<string, unknown> = {}) {
     const posting = await prisma.job_postings.create({
         data: makeJobPosting({
             external_id: name,
@@ -113,7 +113,7 @@ test('a large view counts in SQL without binding one ID per posting', async () =
 
 test('web standalone summaries match the shared worker contract fixture', async () => {
     for (const item of sharedFixture.cases) {
-        await createScreenedPosting(item.name, item.state, item.result_json_raw)
+        await createPostingWithRequirements(item.name, item.state, item.result_json_raw)
     }
     const all = await getJobPostings({ stage: 'all', size: 100 })
     const byName = new Map(all.data.map((item) => [item.job_title, item]))
@@ -128,7 +128,7 @@ test('web standalone summaries match the shared worker contract fixture', async 
 test('web triage summaries match the shared worker fixture', async () => {
     const expectedIds = new Map<string, number>()
     for (const item of triageFixture.cases) {
-        const posting = await createScreenedPosting(
+        const posting = await createPostingWithRequirements(
             item.name,
             item.screening?.state ?? null,
             item.screening?.result_json_raw ?? null,

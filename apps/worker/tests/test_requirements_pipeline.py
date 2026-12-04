@@ -3,11 +3,11 @@ from __future__ import annotations
 import json
 
 from ats_worker import db, pipeline
-from ats_worker.requirements import engine as screen_engine
+from ats_worker.requirements import engine as requirements_engine
 from tests._helpers import NOW, bootstrap_db, make_posting
 
 
-def _screen_result(*, disqualified=False):
+def _requirements_result(*, disqualified=False):
     return {
         "screen": {"degree": {"pass": True, "note": ""}},
         "disqualified": disqualified,
@@ -15,29 +15,29 @@ def _screen_result(*, disqualified=False):
     }
 
 
-def _run(conn, screen_fn, *, now=NOW, candidate=None, limit=40, extract=object(), clock=None):
-    return pipeline.run_screen(
-        conn, now=now, screen_fn=screen_fn, extract=extract, candidate=candidate,
+def _run(conn, requirements_fn, *, now=NOW, candidate=None, limit=40, extract=object(), clock=None):
+    return pipeline.run_requirements(
+        conn, now=now, requirements_fn=requirements_fn, extract=extract, candidate=candidate,
         backend="codex", model="gpt-5.6-luna", effort="medium", limit=limit,
-        screen_workers=1, clock=clock,
+        requirements_workers=1, clock=clock,
     )
 
 
-def test_provider_preflight_matches_screening_gates():
+def test_provider_preflight_matches_requirements_gates():
     extract = object()
-    assert screen_engine.screen_requires_provider(
+    assert requirements_engine.requirements_need_provider(
         make_posting("needs"), extract=extract, candidate={"highest_degree": "bachelor"})
-    assert not screen_engine.screen_requires_provider(
+    assert not requirements_engine.requirements_need_provider(
         make_posting("none"), extract=extract, candidate=None)
-    assert not screen_engine.screen_requires_provider(
+    assert not requirements_engine.requirements_need_provider(
         make_posting("no-provider"), extract=None,
         candidate={"highest_degree": "bachelor"})
-    assert not screen_engine.screen_requires_provider(
+    assert not requirements_engine.requirements_need_provider(
         make_posting("intern", job_title="Software Intern"), extract=extract,
         candidate={"highest_degree": "bachelor", "exclude_internships": True})
 
 
-def test_screen_results_cache_and_leave_the_posting_row_unchanged(tmp_path):
+def test_requirements_results_cache_and_leave_the_posting_row_unchanged(tmp_path):
     path = bootstrap_db(tmp_path / "screen.db")
     conn = db.connect(path)
     try:
@@ -48,11 +48,11 @@ def test_screen_results_cache_and_leave_the_posting_row_unchanged(tmp_path):
         ).fetchone())
         calls = []
 
-        def screen_fn(posting):
+        def requirements_fn(posting):
             calls.append(posting["external_id"])
-            return _screen_result()
+            return _requirements_result()
 
-        _run(conn, screen_fn, candidate={"highest_degree": "bachelor"}, limit=1)
+        _run(conn, requirements_fn, candidate={"highest_degree": "bachelor"}, limit=1)
         assert calls == ["new"]
         after = tuple(conn.execute(
             "SELECT pipeline_status, application_id FROM job_postings "
@@ -66,9 +66,9 @@ def test_screen_results_cache_and_leave_the_posting_row_unchanged(tmp_path):
             "WHERE external_id='new'"
         ).fetchone()
         assert saved["state"] == "complete"
-        assert json.loads(saved["result_json"]) == _screen_result()
+        assert json.loads(saved["result_json"]) == _requirements_result()
         assert tuple(saved)[2:] == (
-            "codex", "gpt-5.6-luna", "medium", pipeline.SCREEN_EVALUATOR_VERSION)
+            "codex", "gpt-5.6-luna", "medium", pipeline.REQUIREMENTS_EVALUATOR_VERSION)
         original_updated_at = conn.execute(
             "SELECT job_screenings.updated_at FROM job_screenings JOIN job_postings "
             "ON job_postings.id=job_screenings.job_posting_id WHERE external_id='new'"
@@ -82,7 +82,7 @@ def test_screen_results_cache_and_leave_the_posting_row_unchanged(tmp_path):
             clock_samples.append(later_timestamp)
             return later_timestamp
 
-        _run(conn, screen_fn, candidate={"highest_degree": "bachelor"}, limit=1,
+        _run(conn, requirements_fn, candidate={"highest_degree": "bachelor"}, limit=1,
              clock=later_clock)
         assert clock_samples == [later_timestamp]
         assert conn.execute(
@@ -93,7 +93,7 @@ def test_screen_results_cache_and_leave_the_posting_row_unchanged(tmp_path):
             "SELECT job_screenings.updated_at FROM job_screenings JOIN job_postings "
             "ON job_postings.id=job_screenings.job_posting_id WHERE external_id='old'"
         ).fetchone()[0] == later_timestamp
-        _run(conn, screen_fn, candidate={"highest_degree": "bachelor"}, limit=1)
+        _run(conn, requirements_fn, candidate={"highest_degree": "bachelor"}, limit=1)
         assert calls == ["new", "old"]
     finally:
         conn.close()
@@ -121,7 +121,7 @@ def test_provider_cap_counts_failures_and_errors_retry_oldest_first(tmp_path):
         ).fetchone()[0] == "Screen provider failed; retry is pending."
 
         attempted.clear()
-        _run(conn, lambda p: attempted.append(p["external_id"]) or _screen_result(),
+        _run(conn, lambda p: attempted.append(p["external_id"]) or _requirements_result(),
              now="2026-06-04T10:00:00.000Z", candidate=candidate, limit=1)
         # Both errors share the first attempt time, so the stable id tiebreak retries id 1.
         assert attempted == ["one"]
@@ -150,10 +150,10 @@ def test_deterministic_rows_finish_after_provider_cap(tmp_path):
             provider_calls.append(True)
             return {"screen": {}}
 
-        def screen_fn(posting):
-            return screen_engine.screen_posting(posting, extract=extract, candidate=candidate)
+        def requirements_fn(posting):
+            return requirements_engine.evaluate_requirements(posting, extract=extract, candidate=candidate)
 
-        _run(conn, screen_fn, candidate=candidate, limit=1, extract=extract)
+        _run(conn, requirements_fn, candidate=candidate, limit=1, extract=extract)
         assert len(provider_calls) == 1
         intern = conn.execute(
             "SELECT s.state, s.result_json FROM job_screenings s "
@@ -173,14 +173,14 @@ def _verdicts(conn):
         "SELECT external_id, verdict FROM job_postings ORDER BY id")}
 
 
-def test_a_finished_screen_writes_the_verdict_and_its_profile_version(tmp_path):
+def test_a_finished_requirements_writes_the_verdict_and_its_profile_version(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "verdict.db"))
     db.upsert_postings(conn, [make_posting("pass"), make_posting("fail")], now=NOW)
 
-    def screen_fn(posting):
-        return _screen_result(disqualified=posting["external_id"] == "fail")
+    def requirements_fn(posting):
+        return _requirements_result(disqualified=posting["external_id"] == "fail")
 
-    pipeline.run_screen(conn, now=NOW, screen_fn=screen_fn, extract=object(),
+    pipeline.run_requirements(conn, now=NOW, requirements_fn=requirements_fn, extract=object(),
                         candidate={"highest_degree": "bachelor"}, backend="codex",
                         model="m", effort=None, profile_version=5, triage=False)
     # No triage stage configured: passing the requirements is the final keep.
@@ -189,20 +189,20 @@ def test_a_finished_screen_writes_the_verdict_and_its_profile_version(tmp_path):
     assert {r[0] for r in conn.execute("SELECT verdict_at FROM job_postings")} == {NOW}
 
 
-def test_a_passing_screen_stays_pending_when_triage_is_next(tmp_path):
+def test_a_passing_requirements_stays_pending_when_triage_is_next(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "pending.db"))
     db.upsert_postings(conn, [make_posting("pass"), make_posting("fail")], now=NOW)
 
-    def screen_fn(posting):
-        return _screen_result(disqualified=posting["external_id"] == "fail")
+    def requirements_fn(posting):
+        return _requirements_result(disqualified=posting["external_id"] == "fail")
 
-    pipeline.run_screen(conn, now=NOW, screen_fn=screen_fn, extract=object(),
+    pipeline.run_requirements(conn, now=NOW, requirements_fn=requirements_fn, extract=object(),
                         candidate={"highest_degree": "bachelor"}, backend="codex",
                         model="m", effort=None, triage=True)
     assert _verdicts(conn) == {"pass": "pending", "fail": "discarded"}
 
 
-def test_the_screen_runs_only_inside_the_window_and_only_on_pending_rows(tmp_path):
+def test_the_requirements_runs_only_inside_the_window_and_only_on_pending_rows(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "window.db"))
     # NOW is 2026-06-04: the 7-day window starts 2026-05-28.
     db.upsert_postings(conn, [make_posting("edge", posted_at="2026-05-28"),
@@ -215,30 +215,30 @@ def test_the_screen_runs_only_inside_the_window_and_only_on_pending_rows(tmp_pat
     conn.commit()
     calls = []
 
-    def screen_fn(posting):
+    def requirements_fn(posting):
         calls.append(posting["external_id"])
-        return _screen_result()
+        return _requirements_result()
 
-    _run(conn, screen_fn, candidate={"highest_degree": "bachelor"})
+    _run(conn, requirements_fn, candidate={"highest_degree": "bachelor"})
     assert calls == ["edge"]
 
 
-def test_screen_result_is_not_saved_if_lifecycle_changes_during_provider_call(tmp_path):
+def test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call(tmp_path):
     path = bootstrap_db(tmp_path / "screen-race.db")
     conn = db.connect(path)
     try:
         db.upsert_postings(conn, [make_posting("raced")], now=NOW)
 
-        def screen_fn(_posting):
+        def requirements_fn(_posting):
             other = db.connect(path)
             try:
                 other.execute("UPDATE job_postings SET pipeline_status='discarded'")
                 other.commit()
             finally:
                 other.close()
-            return _screen_result()
+            return _requirements_result()
 
-        tally = _run(conn, screen_fn, candidate={"highest_degree": "bachelor"})
+        tally = _run(conn, requirements_fn, candidate={"highest_degree": "bachelor"})
         assert tally["changed"] == 1
         assert conn.execute("SELECT COUNT(*) FROM job_screenings").fetchone()[0] == 0
     finally:
@@ -263,7 +263,7 @@ def test_provider_exception_text_is_not_persisted(tmp_path):
         conn.close()
 
 
-def test_screen_saves_sample_clock_after_each_result_on_the_db_thread(db_path):
+def test_requirements_saves_sample_clock_after_each_result_on_the_db_thread(db_path):
     import threading
 
     conn = db.connect(db_path)
@@ -280,7 +280,7 @@ def test_screen_saves_sample_clock_after_each_result_on_the_db_thread(db_path):
             else:
                 current_time[0] = "2026-06-04T09:05:00.000Z"
             finished.append(posting["external_id"])
-            return _screen_result()
+            return _requirements_result()
 
         def clock():
             sampled.append((current_time[0], tuple(finished), threading.get_ident()))
@@ -302,14 +302,14 @@ def test_screen_saves_sample_clock_after_each_result_on_the_db_thread(db_path):
         conn.close()
 
 
-def test_unlimited_screen_exceeds_default_cap_and_still_caches_success(db_path):
+def test_unlimited_requirements_exceeds_default_cap_and_still_caches_success(db_path):
     conn = db.connect(db_path)
     try:
         db.upsert_postings(conn, [make_posting(str(i)) for i in range(45)], now=NOW)
         calls = []
         def screen(posting):
             calls.append(posting["id"])
-            return _screen_result()
+            return _requirements_result()
         first = _run(conn, screen, candidate={"highest_degree": "bachelor"}, limit=None)
         assert first["attempted"] == 45 and first["saved"] == 45
         second = _run(conn, screen, candidate={"highest_degree": "bachelor"}, limit=None)
@@ -318,7 +318,7 @@ def test_unlimited_screen_exceeds_default_cap_and_still_caches_success(db_path):
         conn.close()
 
 
-def test_unlimited_screen_retains_dead_provider_breaker(db_path):
+def test_unlimited_requirements_retains_dead_provider_breaker(db_path):
     conn = db.connect(db_path)
     try:
         db.upsert_postings(conn, [make_posting(str(i)) for i in range(45)], now=NOW)
