@@ -237,10 +237,11 @@ promoted to an argparse default.
   a transcript. The schema goes in inline as JSON text (`--json-schema <json>`, not a
   path, despite the flag name; verified behaviorally against the CLI 2026-07-23). The adapter reads the
   envelope's `result` field. The flags come from `claude --help` and the CLI reference
-  (v2.1.332) and are pinned by a test on the command line; no live call has run with
-  them, so whether `--json-schema` output survives `--tools ""` (the CLI returns it
-  through an added `StructuredOutput` tool) and which envelope field carries it (the docs
-  name `structured_output`) are unverified until one live screen on this backend.
+  (v2.1.332) and are pinned by a test on the command line. Three live screens
+  (2026-12-03, CLI 2.1.332) returned the schema output with `--tools ""`: the envelope
+  carries it as JSON text in `result`, which the adapter reads, equal to the
+  `structured_output` object. None tried to read a file, so the file-read boundary rests
+  on the CLI's documentation.
 - **`none`**. No model call: `make_screener` returns `None`. The deterministic gates and
   the authorization phrase floor (section 3.7.2) still run, so sponsorship recall is low
   (section 5.2).

@@ -172,8 +172,10 @@ def make_claude_code_extract(model: str | None = None, *, claude_bin: str = "cla
     `--disallowedTools "mcp__*"` removes any MCP tool that still arrives (the CLI
     documents that `--tools` leaves MCP tools alone). `--no-session-persistence` keeps
     the JD out of a session transcript on disk, as `--ephemeral` does for codex. Taken
-    from `claude --help` and the CLI reference (v2.1.332); no live call has run with
-    these flags, so whether `--json-schema` output survives `--tools ""` is unverified.
+    from `claude --help` and the CLI reference (v2.1.332). Three live calls with these
+    flags (2026-12-03) returned the schema output: `result` holds it as JSON text, equal
+    to the envelope's `structured_output` object. None tried to read a file, so the
+    no-file-read boundary rests on the CLI's documentation.
 
     `--json-schema` constrains the structured output and `--output-format json` wraps
     the result; both require `--print`. The wrapper's `result` field carries the model's
