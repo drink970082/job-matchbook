@@ -50,10 +50,11 @@ Open `http://127.0.0.1:3000` and work through the setup checklist:
 2. **Candidate profile** (Settings): the title filters, the maximum posting age, at least
    one hard requirement, and at least one target role for triage.
 3. **A board** (Sources): paste a careers URL, such as `https://boards.greenhouse.io/acme`.
-4. **The first fetch**: the daemon fetches at its next pass slot, which is up to a day
-   away on the default 24-hour interval, so run one now:
-   `docker compose run --rm worker --once`. It fetches and applies your filters; no model
-   reads a posting before you confirm.
+4. **The first fetch**: until a pass has run past the provider check, the daemon runs
+   one at every hourly tick, so the first fetch comes within the hour after the provider
+   is set. It fetches the boards on the Sources page at that time and applies your
+   filters; no model reads a posting before you confirm. To not wait, or when the board
+   was added after that pass, run one now: `docker compose run --rm worker --once`.
 5. **Confirm**: the checklist shows what your profile let through. Confirm it, and the
    daemon evaluates the waiting postings at the next hourly tick (or run
    `docker compose run --rm worker --once` again).

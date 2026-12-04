@@ -1233,8 +1233,11 @@ def main(argv=None) -> None:
         # The hourly trigger's job. The interval is read at every tick, so a change in
         # the web applies from the next hour with no restart; a skipped hour writes no
         # pass record. A slot right after a pass is skipped (`slot_taken`); a profile
-        # confirmed since the last pass gets one at any tick (`catch_up_due`). A fetch-only
-        # pass counts against neither in an evaluating daemon.
+        # confirmed since the last pass gets one at any tick (`catch_up_due`), and so does
+        # an install with no counted pass yet: its launch pass failed `settings_invalid`
+        # before the provider was set, and the first fetch should not wait for a slot. A
+        # not-counted failure stops before any fetch, so until then a tick costs one row.
+        # A fetch-only pass counts against none of these in an evaluating daemon.
         conn = db.connect(args.db)
         try:
             hours = pass_interval(conn, ignore_db=args.ignore_db_settings)
@@ -1245,6 +1248,10 @@ def main(argv=None) -> None:
         if catch_up_due(confirmed, last):
             print(f"[schedule] the profile was confirmed at {confirmed}, after the last "
                   "pass: running one now", flush=True)
+            once()
+            return
+        if last is None:
+            print("[schedule] no pass has run yet: running one now", flush=True)
             once()
             return
         if not slot_due(_local_hour(), hours):

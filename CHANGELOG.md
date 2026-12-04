@@ -207,6 +207,11 @@ config.yaml no longer set any runtime setting.
 
 ### Fixed
 
+- **A new install's first fetch no longer waits for a pass slot (#324)**: the launch pass
+  of a Docker install fails `settings_invalid` before a provider is set, and the hourly
+  tick ran no pass until the next slot, up to 24h away. While no counted pass has ever
+  started, every hourly tick now runs one, so the first fetch comes within the hour after
+  the provider is set; SETUP's Docker first run drops the hand-run `--once`.
 - **A secret query key in a URL that does not parse is redacted when percent-encoded
   (#257)**: the web's `sanitizeUrl` fallback compared `api%5Fkey` undecoded, so its value
   stayed in an MCP answer. The worker's server decoded it; the web now does too.

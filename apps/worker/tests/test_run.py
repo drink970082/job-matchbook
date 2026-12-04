@@ -1110,6 +1110,20 @@ def test_a_malformed_stored_time_is_treated_as_absent_and_logged(caplog):
     assert "malformed" in caplog.text
 
 
+def test_an_off_slot_tick_runs_a_pass_only_while_no_counted_pass_exists(
+        monkeypatch, tmp_path, capsys):
+    started, passes, order, ticks, _ = _daemon_harness(
+        monkeypatch, 24, with_ticks=True, last_started=None)
+    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
+    run.main(["--env", str(tmp_path / "none.env")])
+    (tick,) = ticks
+    tick()
+    assert len(passes) == 2 and "no pass has run yet" in capsys.readouterr().out
+    monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: _stamp(NOW - 60))
+    tick()
+    assert len(passes) == 2
+
+
 def test_a_launch_just_before_a_slot_runs_one_pass_not_two(monkeypatch, tmp_path, capsys):
     # Started at 23:55 with the last pass more than a day ago: the launch pass runs at
     # 23:55, and the 00:00 slot five minutes later is skipped, not a second pass.

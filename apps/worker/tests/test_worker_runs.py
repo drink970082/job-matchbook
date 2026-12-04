@@ -367,6 +367,31 @@ def test_a_settings_invalid_launch_pass_does_not_skip_the_next_slot(monkeypatch,
     assert [r["error_category"] for r in _runs(dbfile)] == ["settings_invalid"] * 2
 
 
+def test_a_tick_runs_a_pass_until_the_first_counted_one(monkeypatch, tmp_path, offline):
+    # A Docker install starts the worker before the provider is set, so its launch pass
+    # fails settings_invalid. Each off-slot tick then writes one more not-counted row and
+    # fetches nothing; the first tick after the provider is set fetches, and once that pass
+    # is counted an off-slot tick runs none.
+    dbfile = _boot(tmp_path / "a.db", profile=False)
+    fetched = []
+    monkeypatch.setattr(run, "fetch_company", lambda *a, **_k: fetched.append(a) or [])
+    monkeypatch.setattr(run, "make_extractor", _dead_backend)
+    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
+    tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
+    tick()
+    tick()
+    assert [r["error_category"] for r in _runs(dbfile)] == ["settings_invalid"] * 3
+    assert fetched == []
+    conn = db.connect(dbfile)
+    conn.execute("INSERT INTO runtime_settings (id, provider_backend) VALUES (1, 'ollama')")
+    conn.commit()
+    conn.close()
+    tick()
+    assert [r["status"] for r in _runs(dbfile)][3:] == ["ok"] and len(fetched) == 1
+    tick()
+    assert len(_runs(dbfile)) == 4
+
+
 def test_confirming_the_profile_runs_one_pass_at_the_next_tick(monkeypatch, tmp_path):
     dbfile = _boot(tmp_path / "a.db", profile=False)
     conn = db.connect(dbfile)

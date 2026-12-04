@@ -12,9 +12,6 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- `fix/first-fetch-tick` (Refs #324): an hourly tick runs a pass while no counted pass
-  has ever started, so a new Docker install's first fetch needs no hand-run `--once`.
-
 ## Do next — the pick order
 
 The target is the next release: a stranger can install it and get the direction's
@@ -31,10 +28,9 @@ owns active branch claims. Documentation plans do not launch agents or deploy se
 
 ## Current implementation limitations
 
-- A new Docker install's launch pass fails `settings_invalid` (no provider yet), and the
-  hourly tick runs no pass until the next slot (up to the interval, 24h by default), so
-  the setup checklist's "first fetch" waits for it; SETUP has the user run
-  `docker compose run --rm worker --once`. The Settings provider list offers `codex` and
+- A new install's first counted pass runs at the first hourly tick after the provider is
+  set; a board added after that pass waits for the next slot (up to the interval, 24h by
+  default) unless the user runs `--once`. The Settings provider list offers `codex` and
   `claude-code`, which a container cannot run. `docker-compose.yml` fixes the container
   names, the `ats-*:local` image tags and the ports 3000-3001, so a host runs one install
   and no test stack beside it.
