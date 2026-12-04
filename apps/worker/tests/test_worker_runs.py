@@ -389,7 +389,7 @@ def test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass(
 def test_every_posting_a_pass_inserts_carries_the_pass_started_at(
         monkeypatch, tmp_path, offline):
     # The intake funnel joins a pass to its postings on created_at = started_at (F67;
-    # intake-funnel.ts, mcp/intake_funnel.py). A clock that ticks on every read makes
+    # intake-funnel.ts). A clock that ticks on every read makes
     # any insert that takes its own timestamp land outside the join. Both insert paths
     # run: the watchlist board and the feed.
     ticks = iter(range(1, 3600))

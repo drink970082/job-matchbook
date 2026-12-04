@@ -3,15 +3,12 @@ value beats a flag, an invalid or missing provider fails the pass as `settings_i
 before anything is fetched, and a stored key reaches only its provider."""
 from __future__ import annotations
 
-import inspect
 import json
 import os
 
 import pytest
 
 from ats_worker import db, run, settings
-from ats_worker.mcp import read_repository
-from ats_worker.mcp.read_repository import ReadOnlyATSRepository
 from tests._helpers import bootstrap_db, insert_boards, make_posting
 
 
@@ -234,10 +231,6 @@ def test_a_triage_provider_of_its_own_gets_its_own_screener(tmp_path, offline, s
 
 # --- a secret appears in no read path ------------------------------------------
 
-def _public_methods(cls) -> set[str]:
-    return {n for n, f in inspect.getmembers(cls, inspect.isfunction) if not n.startswith("_")}
-
-
 def test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded(
         tmp_path, offline, screener, capsys):
     dbfile = _boot(tmp_path / "a.db")
@@ -252,47 +245,21 @@ def test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded(
     assert first["uncapped"] == ["requirements_call_cap"] and second["uncapped"] == []
 
 
-def test_a_stored_key_appears_in_no_mcp_read_and_no_pass_or_audit_row(
+def test_a_stored_key_appears_in_no_pass_or_audit_row(
         tmp_path, offline, monkeypatch, capsys):
     # audit_log is empty here: nothing writes the secrets table yet. The sweep is the
-    # check #253's writes must keep passing.
+    # check #253's writes must keep passing. MCP reads are swept by the web's
+    # provider-settings.int.test.ts.
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _store(dbfile, provider_backend="api", provider_model="m",
            provider_base_url=settings.OPENROUTER_BASE_URL)
     _store_key(dbfile, "openrouter", SENTINEL, settings.OPENROUTER_BASE_URL)
     _exec(dbfile, "INSERT INTO app_settings (key, value) VALUES ('categories', '[\"x\"]')")
-    _exec(dbfile, "INSERT INTO applications (company_name, job_title, date_applied, status, "
-                  "notes) VALUES ('Acme', 'SWE', '2026-12-01', 'Applied', 'n')")
     monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: None)
     run.run_once(db_path=dbfile, env={})
     out = capsys.readouterr()
     assert SENTINEL not in out.out + out.err
-
-    repo = ReadOnlyATSRepository(dbfile)
-    calls = {
-        "list_sources": lambda: repo.list_sources(),
-        "get_candidate_profile": lambda: repo.get_candidate_profile(),
-        "get_setup_status": lambda: repo.get_setup_status(),
-        "get_ats_overview": lambda: repo.get_ats_overview(),
-        "list_jobs": lambda: repo.list_jobs(limit=100),
-        "get_job": lambda: repo.get_job(1),
-        "get_job_description": lambda: repo.get_job_description(1),
-        "list_applications": lambda: repo.list_applications(),
-        "get_application": lambda: repo.get_application(1),
-        "get_application_notes": lambda: repo.get_application_notes(1),
-        "list_application_history": lambda: repo.list_application_history(1),
-        "list_ats_records": lambda: [repo.list_ats_records(e)
-                                     for e in read_repository.ENTITY_KEYS],
-        "get_ats_record": lambda: [repo.get_ats_record(e, k) for e, k in
-                                   (("app_settings", "categories"), ("applications", "1"),
-                                    ("job_postings", "1"))],
-    }
-    # A new read method fails here until it is added to the sweep.
-    assert set(calls) == _public_methods(ReadOnlyATSRepository)
-    assert not {"runtime_settings", "runtime_secrets"} & set(read_repository.ENTITY_KEYS)
-    for name, call in calls.items():
-        assert SENTINEL not in json.dumps(call(), default=str), name
 
     conn = db.connect(dbfile)
     for table in ("worker_runs", "audit_log", "app_settings"):

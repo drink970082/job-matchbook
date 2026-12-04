@@ -24,20 +24,21 @@ feature is implemented; see the [feature readiness matrix](docs/ROADMAP.md#featu
 
 - **Discover:** scheduled watchlists and public discovery feeds, official-board JD
   retrieval, generic HTTP/browser recipes and unresolved-source records.
-- **Work through your assistant (MCP):** bounded read tools for postings, full JD chunks,
-  screenings, applications/history, the watchlist and settings; with a write key, tools
+- **Work through your assistant (MCP):** the web app serves MCP over HTTP on a loopback
+  port: bounded read tools for postings, full JD chunks, applications/history, the
+  watchlist and settings; with a read-write key, tools
   to log applications, update status/notes, override keep/skip, manage the watchlist and
-  set preferences and the JEV profile. Works with ChatGPT (via a tunnel), Claude Code or Codex.
+  set preferences and the JEV profile. Works with ChatGPT (via a tunnel), Claude Code,
+  Codex, or Claude Desktop (through `npx mcp-remote`).
 - **Track:** manual application entry, Mark Applied, status history, CSV import/export,
   KPIs and charts; the web shows the watchlist and activity read-only.
 - **Assist optionally:** hard-requirement screening (local Ollama, or a
   CLI/API backend) and the JEV keep/skip filter (metered OpenRouter, or
   through the screen backend).
-- **Write API:** a key-scoped loopback `/api/v1` that the MCP write tools call, off
-  until a key is set.
+- **Write API:** a key-scoped loopback `/api/v1` for scripts, off until a key is set.
 
 A scheduled assistant task must be configured and tested separately for unattended daily
-delivery. Without `ATS_API_KEY` the MCP server is read-only. Cross-day deduplication is best-effort until a
+delivery. A read key (`ATS_API_KEY_READ`) gets the MCP read tools only. Cross-day deduplication is best-effort until a
 persistent delivery ledger exists.
 
 No auto-apply, no public multi-tenant service and no CAPTCHA workarounds. Private
@@ -77,8 +78,7 @@ not unlimited subscription entitlement. Read [SETUP](docs/SETUP.md)
 before enabling a metered provider or the JEV filter (`--jev`).
 
 **Connect your assistant:** [SETUP Path D](docs/SETUP.md#path-d--ai-assistant-access-mcp)
-installs the MCP server and connects Claude Code, Codex or ChatGPT; then
-[DAILY_BRIEF](docs/DAILY_BRIEF.md) sets up a scheduled daily brief.
+connects Claude Code, Codex, Claude Desktop or ChatGPT to the web app's MCP endpoint.
 
 ## Sources and components
 
@@ -87,7 +87,7 @@ Pinpoint, iCIMS, Phenom, Oracle and Jobvite; plus custom HTTP and browser recipe
 Oracle/Jobvite resolve feed listings rather than per-company watchlist rows.
 
 Next.js 14 / React 18 / Prisma 6 / SQLite web app; Python 3.11 worker (container or
-native); stdio MCP through a private tunnel; Docker Compose for web, worker and autoheal.
+native); MCP over streamable HTTP from the web app; Docker Compose for web, worker and autoheal.
 See [current and target architecture](docs/ARCHITECTURE.md) and the detailed
 [implementation specification](docs/SPEC.md).
 

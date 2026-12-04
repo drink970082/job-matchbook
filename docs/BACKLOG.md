@@ -8,10 +8,10 @@ data before selecting it.
 
 ## Relevant to the source/tool product
 
-- **MCP free-text arguments that look like JSON are decoded:** the SDK JSON-parses a
-  string argument typed `str | None` when it parses as JSON, so a note such as `{"a":1}`
-  through `update_application_notes` (or `record_application`'s `notes`) fails
-  validation. `set_candidate_profile` avoids it with plain `str`; the other text tools do not.
+- **`feed_unresolved` has no reader.** The feed records unresolvable and failed listings
+  there with a reason, and the pass record counts them, but neither the web nor MCP lists
+  the rows: MCP `list_sources` has no unresolved-listing groups. A consumer would extend
+  `getWatchedCompanies` or add a read.
 
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
   date fallbacks need per-source observation. Full-JD quality feeds the screen, JEV and

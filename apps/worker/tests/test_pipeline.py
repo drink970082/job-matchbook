@@ -13,6 +13,7 @@ import pytest
 
 from ats_worker import db, pipeline
 from tests._helpers import (
+    FIXTURES,
     set_scored,
     LATER,
     NOW,
@@ -630,6 +631,13 @@ def test_a_failing_board_records_its_error_category_and_the_pass_goes_on(db_path
 def _state(conn, slug):
     return db.board_health(conn.execute(
         "SELECT * FROM watched_companies WHERE slug=?", (slug,)).fetchone())
+
+
+@pytest.mark.parametrize("case", _json.loads((FIXTURES / "board-health-cases.json").read_text())["cases"],
+                         ids=lambda c: c["name"])
+def test_board_health_follows_the_cases_the_web_reads(case):
+    """The worker's reading of a last-pass record is the web's (lib/board-health.ts)."""
+    assert db.board_health(case["row"]) == case["health"]
 
 
 _REMOTE_ONLY = {"locations": ["remote", "USA"]}

@@ -4,7 +4,12 @@ A prompt template and acceptance checklist for a daily job brief built from your
 plus web search (issue #94 tracks the first observed unattended run). Connect the ATS
 first ([SETUP Path D](SETUP.md#path-d--ai-assistant-access-mcp)). The times below are
 the #94 acceptance settings; pick your own. In Claude Code or Codex, run the same
-instructions interactively or use the server's `daily_brief` prompt.
+instructions interactively.
+
+**Not runnable today:** the instructions page postings with `list_jobs`, which the MCP
+server does not have until [#258](https://github.com/drink970082/job-matchbook/issues/258).
+The brief returns as an example workflow after it
+([#326](https://github.com/drink970082/job-matchbook/issues/326), A25).
 
 ## Prepare the task
 
@@ -30,8 +35,7 @@ instructions interactively or use the server's `daily_brief` prompt.
 5. Keep the task read-only: the brief must not call any write tool (the connector has
    them when its write key is configured). Do not submit an
    application, contact an employer, change the watchlist, or save a recommendation
-   ledger. The connector's `daily_brief` prompt is a compact version of the
-   instructions below for interactive use; the Scheduled task keeps the full text.
+   ledger.
 
 ## Example task instructions
 

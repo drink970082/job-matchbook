@@ -46,8 +46,13 @@ export function Onboarding({ steps, intake, wouldDiscard = null, templates }:
                         <details className="mt-2">
                             <summary className="cursor-pointer text-foreground">Connection templates</summary>
                             <div className="mt-2 space-y-3">
+                                <p>
+                                    This app serves MCP at <code>http://127.0.0.1:3001/mcp</code>. A client sends the
+                                    value of <code>ATS_API_KEY_READ_WRITE</code> from your <code>.env</code> as a Bearer
+                                    key, or <code>ATS_API_KEY_READ</code> for the read tools only.
+                                </p>
                                 <CopyBlock label="Claude Code" text={templates['claude-code.txt']} />
-                                <CopyBlock label="Claude Desktop (claude_desktop_config.json)" text={templates['claude-desktop.json']} />
+                                <CopyBlock label="Claude Desktop (claude_desktop_config.json, bridged by npx mcp-remote)" text={templates['claude-desktop.json']} />
                                 <CopyBlock label="Codex CLI" text={templates['codex.txt']} />
                                 <CopyBlock label="ChatGPT (Secure MCP Tunnel)" text={templates['chatgpt.txt']} />
                             </div>

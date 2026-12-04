@@ -21,10 +21,7 @@ branch = true
 # Single source of truth for the coverage floor: both `make test-coverage` and CI
 # read it (CI does NOT pass --cov-fail-under), so the gate is identical and the
 # ratchet lives in one place. Bump as coverage grows. (run.main()/cron + the lazy
-# real-adapter bodies are legitimately uncovered by the hermetic suite.) The floor is
-# the total measured WITHOUT requirements-mcp.txt, rounded down: `make setup` does not
-# install it, the two MCP protocol test files then skip, and the total is about 3
-# points under CI's. The gate has to hold in both environments.
+# real-adapter bodies are legitimately uncovered by the hermetic suite.)
 fail_under = 92
 show_missing = true
 exclude_lines = [

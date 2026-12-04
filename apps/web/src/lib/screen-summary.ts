@@ -47,25 +47,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+function isSecretKey(key: string): boolean {
+    const normalized = key.replace(/[^a-z0-9]/gi, '').toLowerCase()
+    return SECRET_QUERY_KEYS.has(normalized) ||
+        ['token', 'secret', 'apikey', 'signature', 'credential'].some((suffix) => normalized.endsWith(suffix))
+}
+
 // Replaces the value of every conventional secret query key; the rest of the URL stays.
 export function sanitizeUrl(raw: string): string {
     try {
         const url = new URL(raw)
         const query = new URLSearchParams()
-        for (const [key, value] of url.searchParams) {
-            const normalized = key.replace(/[^a-z0-9]/gi, '').toLowerCase()
-            const secret = SECRET_QUERY_KEYS.has(normalized) ||
-                ['token', 'secret', 'apikey', 'signature', 'credential'].some((suffix) => normalized.endsWith(suffix))
-            query.append(key, secret ? '[REDACTED]' : value)
-        }
+        for (const [key, value] of url.searchParams) query.append(key, isSecretKey(key) ? '[REDACTED]' : value)
         url.search = query.toString()
         return url.toString()
     } catch {
+        // A URL that does not parse: match the query by hand, a percent-encoded key decoded.
         return raw.replace(/([?&])([^=&#]+)=([^&#]*)/g, (part, separator: string, key: string) => {
-            const normalized = key.replace(/[^a-z0-9]/gi, '').toLowerCase()
-            const secret = SECRET_QUERY_KEYS.has(normalized) ||
-                ['token', 'secret', 'apikey', 'signature', 'credential'].some((suffix) => normalized.endsWith(suffix))
-            return secret ? `${separator}${key}=[REDACTED]` : part
+            let decoded = key
+            try { decoded = decodeURIComponent(key) } catch { /* keep the raw key */ }
+            return isSecretKey(decoded) ? `${separator}${key}=[REDACTED]` : part
         })
     }
 }

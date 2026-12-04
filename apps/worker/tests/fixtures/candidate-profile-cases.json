@@ -34,7 +34,7 @@
     {"name": "a list field that is not a list of strings", "field": "title_include",
      "value": [1], "error": "title_include"}
   ],
-  "_setup_comment": "The one setup rule (#227): ats_worker/mcp/read_repository.py setup_steps and the web's setupSteps. `provider`: a default provider is stored (runtime_settings.provider_backend, #253). `row` is the stored candidate_profile row as raw columns (null = none); booleans are 0/1 as SQLite stores them.",
+  "_setup_comment": "The one setup rule (#227): the web's setupSteps, which MCP get_setup_status returns. `provider`: a default provider is stored (runtime_settings.provider_backend, #253). `row` is the stored candidate_profile row as raw columns (null = none); booleans are 0/1 as SQLite stores them.",
   "setup": [
     {"name": "fresh install", "row": null, "sources": 0, "has_posting": false, "provider": false,
      "steps": {"provider": false, "requirements": false, "triage": false, "sources": false, "first_fetch": false, "confirmed": false, "complete": false}},

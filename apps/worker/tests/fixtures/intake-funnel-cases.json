@@ -1,5 +1,5 @@
 {
- "_doc": "Intake funnel (#248): the same passes and postings through the web (lib/intake-funnel.ts, src/__tests__/intake-funnel.int.test.ts) and the MCP (ats_worker/mcp/intake_funnel.py, tests/test_intake_funnel.py). A pass counts once it recorded both fetch and feed; passes_without_intake are the other finished passes in the window. A posting belongs to the pass whose started_at is its created_at. The older pass has no already_stored or inactive tally, so its remainder is unaccounted.",
+ "_doc": "Intake funnel (#248): passes and postings read by the web (lib/intake-funnel.ts, src/__tests__/intake-funnel.int.test.ts), whose MCP get_ats_overview returns the same funnel. A pass counts once it recorded both fetch and feed; passes_without_intake are the other finished passes in the window. A posting belongs to the pass whose started_at is its created_at. The older pass has no already_stored or inactive tally, so its remainder is unaccounted.",
  "now": "2026-11-24T12:00:00.000Z",
  "runs": [
   {

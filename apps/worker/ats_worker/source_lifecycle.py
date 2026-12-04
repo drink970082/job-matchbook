@@ -29,15 +29,6 @@ def assessment_input_hash(posting: dict) -> str | None:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def assessment_freshness(*, assessed: bool, captured_revision: int | None,
-                         current_revision: int | None) -> str:
-    if not assessed:
-        return "not_assessed"
-    if captured_revision is None or current_revision is None:
-        return "unknown"
-    return "current" if captured_revision == current_revision else "stale"
-
-
 def observation_error_category(exc: Exception) -> str:
     """Map a transport/parse exception to a closed, non-sensitive category."""
     response = getattr(exc, "response", None)

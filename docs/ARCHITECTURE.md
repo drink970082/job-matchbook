@@ -25,7 +25,7 @@ flowchart LR
     Screen --> JEV[Triage stage]
     JEV --> DB
     DB --> UI[Local web tracker]
-    DB --> MCP[MCP read tools]
+    DB --> MCP[Web MCP server]
     MCP --> Chat[AI client: analysis of the remaining set]
     API[Loopback /api/v1 write API] --> DB
     Chat --> Human[Human reviews and applies]
@@ -42,15 +42,15 @@ flowchart LR
 - `job_screenings` and `job_jev_assessments` are separate from `pipeline_status`. A
   `new` posting can carry a completed disqualification or a JEV verdict. Missing facts and
   provider errors are not evidence of eligibility.
-- MCP exposes bounded read tools over a read-only SQLite connection and full text in
-  chunks; with `ATS_API_KEY` it adds write tools that call the web API below. `list_jobs`
-  by default hides a still-`new` posting cut by either stage and a posting closed at its
-  source; it still lists `pending`, `not_evaluated` and applied postings (#258 makes the
-  default the remaining set).
+- The web app serves MCP over streamable HTTP on its own loopback port (3001): bounded
+  read tools and full text in chunks for any key, plus write tools for a read-write key.
+  Every tool calls the server action the UI uses, so each rule has one implementation.
+  It has no tool that lists postings yet: `list_jobs` comes in #258's shape (the
+  remaining set).
 - The web exposes a key-scoped loopback write API at `/api/v1` (bearer keys
   `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ`; no key configured = `503`) over the
   same server actions the UI uses; rows it writes carry `actor`, shown as "via MCP" in
-  the web. The MCP write tools call it. The web dashboard is read-only except Applications,
+  the web. Scripts call it (the onboard-board skill's add script). The web dashboard is read-only except Applications,
   Settings (#158), the Discovered Jobs "Not interested" triage skip (#207) and Sources
   add/remove (#208); the rest of epic #152 is #157.
 

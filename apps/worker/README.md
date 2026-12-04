@@ -117,19 +117,12 @@ The expanded 103-row evaluation measured Luna at zero false disqualifications
 That historical evaluation does not record effort, so medium is not separately
 measured. Do not rerun an unchanged evaluation.
 
-## MCP server
-
-`python -m ats_worker.mcp` (after `pip install -r requirements-mcp.txt`) is the stdio MCP
-server your AI client starts: read tools over a read-only SQLite connection, plus write
-tools through the web's `/api/v1` when `ATS_API_KEY` is set. Install, write-key and client
-connection steps (Claude Code, Codex, ChatGPT through a tunnel) are in
-[SETUP Path D](../../docs/SETUP.md#path-d--ai-assistant-access-mcp); the tool contracts are
-in [SPEC §7.1](../../docs/SPEC.md#71-worker-appsworkerats_worker).
+The worker hosts no MCP server: the web app serves MCP over HTTP
+([SETUP Path D](../../docs/SETUP.md#path-d--ai-assistant-access-mcp), SPEC §7.2).
 
 ## Module map
 
-- **Entry points:** `run.py` (pipeline pass / daemon), `doctor.py` (preflight),
-  `mcp/` (`python -m ats_worker.mcp`, the MCP server).
+- **Entry points:** `run.py` (pipeline pass / daemon), `doctor.py` (preflight).
 - **Pipeline stages:** `fetch/` (board adapters + recipe executors), `feed/`
   (discovery feeds), `screening/` (hard-requirement screen + backends), `jev.py`
   (triage, the keep/skip stage; `jev_contract.py` validates its packs and replies),
@@ -137,7 +130,8 @@ in [SPEC §7.1](../../docs/SPEC.md#71-worker-appsworkerats_worker).
 - **Candidate profile:** `profile.py` (the one row every stage reads, derived fields,
   the one-time seed; default packs in `triage_packs/`).
 - **Shared infrastructure:** `config.py`, `db.py`, `util.py`, `usage.py` (quota
-  telemetry), `source_lifecycle.py`, `prompts/`.
+  telemetry), `source_lifecycle.py`, `prompts/`, `write_client.py` (the `/api/v1` client
+  the onboard-board add script uses).
 
 ## Tests
 
@@ -145,5 +139,4 @@ in [SPEC §7.1](../../docs/SPEC.md#71-worker-appsworkerats_worker).
 python -m pytest        # pure unit tests; no network / Ollama / Codex / Claude needed
 ```
 All external services are dependency-injected, so the suite runs anywhere Python +
-pytest exist. For MCP protocol tests, install `requirements-mcp.txt` first; CI installs
-that pinned SDK and exercises both in-memory and stdio clients.
+pytest exist.

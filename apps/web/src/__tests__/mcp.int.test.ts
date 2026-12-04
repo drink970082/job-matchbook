@@ -1,7 +1,6 @@
 /**
  * The MCP server inside the web app (#257): JSON-RPC over streamable HTTP against the
- * throwaway integration DB. Ports the read cases of the worker's test_mcp_protocol.py and
- * test_mcp_repository.py for the tools this server has.
+ * throwaway integration DB: the read tools, auth, errors and output bounding.
  */
 import type { AddressInfo } from 'node:net'
 import { handleMcpRequest } from '@/lib/mcp/server'

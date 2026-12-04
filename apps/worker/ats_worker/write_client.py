@@ -1,7 +1,6 @@
-"""HTTP client for the web app's key-scoped write API (/api/v1, SPEC §7.2).
-
-The MCP server never opens a writable database handle: every write goes through web,
-so the validation in the apps/web/src/lib/*-actions.ts Server Actions exists once.
+"""HTTP client for the web app's key-scoped write API (/api/v1, SPEC §7.2), used by the
+onboard-board skill's add script. Every write goes through the web, so the validation in
+the apps/web/src/lib/*-actions.ts Server Actions exists once.
 """
 
 from __future__ import annotations
@@ -44,13 +43,13 @@ class ATSWriteClient:
         if resp.status_code == 503:
             raise WriteAPIError("ATS write API is disabled: no key is configured on the web side")
         if resp.status_code in (401, 403):
-            raise WriteAPIError("ATS write API rejected this server's key (needs a read_write key)")
+            raise WriteAPIError("ATS write API rejected this key (needs a read_write key)")
         # Web returns the action's own text; a driver failure can be long, so bound it.
         raise WriteAPIError(str(payload.get("error") or f"ATS write failed (HTTP {resp.status_code})")[:300])
 
 
 def write_client_from_env(env: dict[str, str] | None = None) -> ATSWriteClient | None:
-    """ATS_API_KEY enables writes; without it the server stays read-only."""
+    """ATS_API_KEY enables writes; without it there is no client."""
     env = os.environ if env is None else env
     key = env.get("ATS_API_KEY", "").strip()
     if not key:
