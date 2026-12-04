@@ -205,8 +205,8 @@ it takes `--screen-effort`. Adding a provider is one row there plus its adapter 
 `screening/backends.py`. `openai-api` and `claude-api` are retired values; either fails
 startup naming `api`.
 
-Auto-detection never selects a paid backend: the default is `ollama`, and spending is an
-explicit `SCREEN_BACKEND`. `SCREEN_API_KEY` is read from the in-process `env` only, never
+Auto-detection never selects a paid backend: there is no default backend (a pass with
+none fails `settings_invalid`), so spending is always an explicit choice. `SCREEN_API_KEY` is read from the in-process `env` only, never
 promoted to an argparse default.
 
 - **`ollama`** (free, local). `screening.make_ollama_extract` posts to Ollama's
