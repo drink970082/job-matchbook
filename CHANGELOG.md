@@ -49,12 +49,21 @@ config.yaml no longer set any runtime setting.
    default backend: a pass with none stored or typed fails `settings_invalid`. `.env`
    keeps the keys and base URLs (`OLLAMA_HOST`, `SCREEN_API_BASE_URL`, `SCREEN_API_KEY`,
    `OPENROUTER_API_KEY`), used only for a provider the command line names.
-3. config.yaml's `feeds`, `enable_browser_sources` and `schedule_hours` stop applying; a
-   pass names any still set as ignored. Until the web form (#254) ships they can be set
-   only in the `runtime_settings` row; unset, an install loses: the Simplify feed (no
-   feed is pulled), browser-source rows (not fetched, recorded `disabled`), and its pass
-   interval (the daemon runs every 24 hours).
-4. **If you relied on a default cap, add it now, before upgrading.** The defaults are gone
+3. `make db-push` adds the `runtime_settings` and `runtime_secrets` tables; it is additive
+   and asks nothing. Until it runs, a pass reads no stored settings and runs on its flags
+   and the defaults.
+4. config.yaml's `feeds`, `enable_browser_sources` and `schedule_hours` stop applying; a
+   pass names any still set as ignored. Unset, an install loses the Simplify feed (no
+   feed is pulled), browser-source rows (not fetched, recorded `disabled`) and its pass
+   interval (the daemon runs every 24 hours). Until the web form (#254) ships they can be
+   set only in the `runtime_settings` row (step 3 creates it). The host needs no sqlite3
+   CLI; from the repo root, with the database path your deployment uses and the values
+   copied from config.yaml:
+
+   ```bash
+   python3 -c "import sqlite3; c=sqlite3.connect('db/applications.db'); c.execute(\"INSERT INTO runtime_settings (id, feeds_enabled, feed_categories, browser_sources, pass_interval_hours) VALUES (1, 1, '[\\\"Software\\\"]', 0, 24) ON CONFLICT(id) DO UPDATE SET feeds_enabled=excluded.feeds_enabled, feed_categories=excluded.feed_categories, browser_sources=excluded.browser_sources, pass_interval_hours=excluded.pass_interval_hours\"); c.commit()"
+   ```
+5. **If you relied on a default cap, add it now, before upgrading.** The defaults are gone
    and an unset cap is no cap: `--jev` on `openrouter-native` without `--jev-limit` /
    `--jev-max-usd` (what onboard-me set up) was 300 postings and $0.10 per pass and now
    runs uncapped; a metered `--screen-backend api` without `--screen-limit` was 40 calls
@@ -62,14 +71,11 @@ config.yaml no longer set any runtime setting.
    `--screen-limit 40` to keep them. A pass that runs a metered stage with no cap prints
    `[settings] WARNING <cap> is unset` and records it in `worker_runs.config_json`
    (`uncapped`).
-5. If triage runs on OpenRouter, add `--jev-backend openrouter-native` (a
+6. If triage runs on OpenRouter, add `--jev-backend openrouter-native` (a
    `JEV_BACKEND` in `.env` no longer counts): without it, triage uses the default
    provider through `extract`, and a `--jev-max-usd` with `extract` fails every pass
    `settings_invalid`. The same holds once a triage provider other than
    `openrouter-native` is stored in the web: drop `--jev-max-usd` from the unit then.
-6. `make db-push` adds the `runtime_settings` and `runtime_secrets` tables; it is additive
-   and asks nothing. Until it runs, a pass reads no stored settings and runs on its flags
-   and the defaults.
 
 ### Fixed
 

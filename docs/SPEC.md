@@ -438,7 +438,8 @@ the MCP server's entry point (`mcp/server.py`).
     value overrides. No runtime setting is read from `.env` (only `DB_PATH` is) or
     config.yaml: the feeds, browser sources and pass interval have no flag, so they are
     stored or default (no feed, off, 24h), and a config.yaml still setting
-    `feeds`/`enable_browser_sources`/`schedule_hours` is named as ignored every pass. `--ignore-db-settings` runs on the flags alone. A
+    `feeds`/`enable_browser_sources`/`schedule_hours`, or a `.env` still setting one of
+    `settings.RETIRED_ENV_SETTINGS`, is named as ignored every pass. `--ignore-db-settings` runs on the flags alone. A
     provider slot (the default provider, which serves both stages, or a stage's own)
     resolves as one unit: a stored backend brings its stored model, effort and base URL,
     never a flag's. There is no default provider and no default cap: with no provider
@@ -526,7 +527,7 @@ the MCP server's entry point (`mcp/server.py`).
     per board: consecutive detail calls that win no new description stop the board, and
     "did this call earn more description" is the signal rather than the HTTP status,
     because a Cloudflare interstitial is a 200. The `browser` path imports Playwright only
-    when a `browser` row runs, and those rows run only with `enable_browser_sources`. With
+    when a `browser` row runs, and those rows run only with browser sources on. With
     the optional `playwright-stealth` extra the context is patched at creation
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
     under-patches and is not used.
@@ -1338,7 +1339,7 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   without a description, which counts as bodyless); `desc_median` is the kept postings'
   median, NULL when none was kept. A failed write of the record itself (a locked DB) is
   logged `health not recorded` and changes nothing else. A `browser` row skipped while
-  `enable_browser_sources` is off is recorded `disabled`. One rule reads them as
+  browser sources are off is recorded `disabled`. One rule reads them as
   `health`, first match: `never_fetched` (status NULL), `disabled`, `fetch_failed`,
   `empty` (listed 0); with nothing kept, `details_failed` if any detail failed, else
   `bodyless` if any came back bodyless, else `kept_zero` (the filters kept none); with
@@ -1481,7 +1482,7 @@ CI guard (`tools/check_schema_drift.mjs`, `make check-schema`).
 
 - **Wall-clock slots systematically collide with the operator's habits, and the lock
   skips rather than queues.** Passes land on fixed wall-clock slots
-  (every `schedule_hours` from 00:00: 00:00/04:00/08:00... at 4), not at launch time + N. An operator who habitually
+  (every pass interval from 00:00: 00:00/04:00/08:00... at 4), not at launch time + N. An operator who habitually
   runs `--once` at 08:00 will therefore kill the 08:00 *scheduled* pass every single day
   — `pass_lock` refuses the second one outright, and a skipped slot is not made up. This
   is accepted, not a defect: jitter would reintroduce exactly the drift wall-clock slots

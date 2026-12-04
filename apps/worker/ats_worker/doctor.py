@@ -20,7 +20,8 @@ import sqlite3
 import sys
 from collections import namedtuple
 
-from .screen_providers import DEFAULT_API_BASE_URL, PROVIDERS  # stdlib-only
+from .screen_providers import (  # stdlib-only
+    DEFAULT_API_BASE_URL, PROVIDERS, RETIRED_ENV_SETTINGS)
 
 Check = namedtuple("Check", "label ok detail core")
 
@@ -122,17 +123,11 @@ def _daemon_row(run_cmd) -> Check:
                  core=False)
 
 
-# The .env keys the worker no longer reads (#252): runtime settings are stored in the
-# web, else typed on the command line.
-_RETIRED_ENV_SETTINGS = ("SCREEN_BACKEND", "SCREEN_MODEL", "SCREEN_EFFORT", "SCREEN_LIMIT",
-                         "SCREEN_WORKERS", "OLLAMA_MODEL", "JEV_BACKEND")
-
-
 def _backend_row(env) -> Check:
     """Lists the backend registry so the operator (or onboard-me Step 0) sees every choice
     and which one is metered, and flags a `.env` setting the worker no longer reads."""
     choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items())
-    stale = [k for k in _RETIRED_ENV_SETTINGS if env.get(k)]
+    stale = [k for k in RETIRED_ENV_SETTINGS if env.get(k)]
     if stale:
         return Check("screen backend", False,
                      f"{', '.join(stale)} in .env no longer apply: choose the provider in "

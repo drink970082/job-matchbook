@@ -20,6 +20,12 @@ from typing import Callable
 DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 DEFAULT_API_BASE_URL = "https://api.openai.com/v1"
 
+# The .env keys that were runtime settings and are no longer read (#252): a setting is
+# stored in the web, else typed on the command line. A pass and `doctor` name any left.
+# Here rather than in settings.py so stdlib-only `doctor` can import it.
+RETIRED_ENV_SETTINGS = ("SCREEN_BACKEND", "SCREEN_MODEL", "SCREEN_EFFORT", "SCREEN_LIMIT",
+                        "SCREEN_WORKERS", "OLLAMA_MODEL", "JEV_BACKEND")
+
 # Retired values -> what replaces them; `run.main` fails startup with this hint.
 RETIRED = {"openai-api": "api", "claude-api": "api (e.g. via OpenRouter)"}
 

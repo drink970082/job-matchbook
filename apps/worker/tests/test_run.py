@@ -266,6 +266,18 @@ def test_config_yaml_runtime_keys_no_longer_apply_and_are_named(monkeypatch, tmp
             in capsys.readouterr().out)
 
 
+def test_env_runtime_settings_no_longer_apply_and_are_named(monkeypatch, tmp_path, capsys):
+    # #252 (A3): a JEV_BACKEND left in .env would otherwise move triage to extract
+    # silently. The pass names every leftover .env setting, even one that then fails it.
+    _stub_stages(monkeypatch)
+    dbfile = tmp_path / "applications.db"
+    bootstrap_db(str(dbfile))
+    env = {**_ENV, "JEV_BACKEND": "openrouter-native", "SCREEN_BACKEND": "ollama"}
+    with pytest.raises(run.settings_mod.SettingsInvalid):
+        run.run_once(cfgmod.load_config("companies: []\n"), db_path=str(dbfile), env=env)
+    assert "[settings] .env SCREEN_BACKEND, JEV_BACKEND ignored" in capsys.readouterr().out
+
+
 def test_run_once_screen_backend_none_makes_no_provider_call(monkeypatch, tmp_path):
     # A GPU-less user: the pass must complete with zero screen calls.
     _stub_stages(monkeypatch)

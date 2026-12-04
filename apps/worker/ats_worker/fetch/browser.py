@@ -14,7 +14,7 @@ unit-tested against saved HTML fixtures; the
 `fetch` glue's SSRF guards (detail + pagination URLs) are exercised via a fake
 `sync_playwright` (test_browser.py) with no real Chromium, but the live browser
 I/O itself is not (same as other adapters' network I/O). The executor is also
-gated off the default cycle in run.py (enable_browser_sources).
+gated off the default cycle in run.py (browser sources, a runtime setting).
 """
 from __future__ import annotations
 

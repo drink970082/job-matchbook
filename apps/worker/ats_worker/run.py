@@ -161,6 +161,14 @@ def run_once(cfg, *, db_path, env,
         # pass). The config is recorded in full once settings and profile are resolved.
         run_id = db.start_pass(conn, now=now, fetch_only=fetch_only, jev_enabled=jev_enabled,
                                config=_pass_config(cfg, None, screen=None, triage=None))
+        ignored = _config_runtime_keys(cfg)
+        if ignored:
+            print(f"[settings] config.yaml {', '.join(ignored)} ignored: runtime settings "
+                  "are stored in the web (the runtime_settings row), else their defaults")
+        stale = [k for k in settings_mod.RETIRED_ENV_SETTINGS if env.get(k)]
+        if stale:
+            print(f"[settings] .env {', '.join(stale)} ignored: type the flag instead "
+                  "(--screen-backend, --jev-backend, ...) or store it in the web")
         flags = settings_mod.Flags(
             backend=screen_backend, model=screen_model, ollama_model=ollama_model,
             effort=screen_effort, api_base_url=env.get("SCREEN_API_BASE_URL"),
@@ -170,10 +178,6 @@ def run_once(cfg, *, db_path, env,
         st = settings_mod.resolve(db.get_runtime_settings(conn), flags,
                                   requirements=not fetch_only, triage=jev_enabled,
                                   ignore_db=ignore_db_settings)
-        ignored = _config_runtime_keys(cfg)
-        if ignored:
-            print(f"[settings] config.yaml {', '.join(ignored)} ignored: runtime settings "
-                  "are stored in the web (the runtime_settings row), else their defaults")
         for name in st.overridden:
             print(f"[settings] {name}: the stored value overrides the flag "
                   "(--ignore-db-settings runs on the flags)")

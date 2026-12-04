@@ -197,7 +197,7 @@ TEASER_MEDIAN_CHARS = 1500
 
 def board_health(row) -> str:
     """The state a watchlist row's last-pass record reads as (#231), first match wins:
-    never_fetched; disabled (a browser row skipped while enable_browser_sources is off);
+    never_fetched; disabled (a browser row skipped while browser sources are off);
     fetch_failed; empty (listed nothing); with nothing kept, details_failed (detail
     calls failed), bodyless (postings came back with no description) or kept_zero (the
     filters kept none); with some kept, details_failed or bodyless when that cause is a
