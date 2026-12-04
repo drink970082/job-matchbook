@@ -1,14 +1,14 @@
-"""The candidate profile (#224): derived fields, row validation, the one-time seed."""
+"""The candidate profile (#224): derived fields and row validation."""
 from __future__ import annotations
 
 import json
 
 import pytest
 
-from ats_worker import config as cfgmod
-from ats_worker import jev, profile
+from ats_worker import profile
 from ats_worker.screening.engine import _degree_rank
-from tests._helpers import FIXTURES
+from tests._helpers import FIXTURES, bootstrap_db, write_profile
+from ats_worker import db
 
 CASES = json.loads((FIXTURES / "candidate-profile-cases.json").read_text())
 
@@ -41,6 +41,20 @@ def test_degree_vocabulary_is_the_screen_ranking():
     assert list(profile.DEGREES) == CASES["degrees"]
 
 
+@pytest.mark.parametrize("stored,loaded", [
+    ("citizen", "citizen"), ("permanent resident", "permanent resident"),
+    ("authorized-no-sponsorship", "authorized-no-sponsorship"),
+    ("needs visa sponsorship", "needs visa sponsorship"),
+    ("Citizen", "citizen"), ("  Needs Visa Sponsorship ", "needs visa sponsorship"),
+])
+def test_load_accepts_each_work_authorization_value_case_insensitively(tmp_path, stored, loaded):
+    # The closed vocabulary's accept side: every value loads, in any case, as its
+    # canonical lowercase form (the screen matches it by substring).
+    conn = db.connect(bootstrap_db(tmp_path / "applications.db"))
+    write_profile(conn, work_authorization=stored)
+    assert profile.load(conn).work_authorization == loaded
+
+
 def test_screen_candidate_is_none_until_a_requirement_is_set():
     assert profile.CandidateProfile(target_roles=("x",), title_include=("eng",)).screen_candidate() is None
     cand = profile.from_row({"education": '[{"degree":"master\'s","field":""}]'}).screen_candidate()
@@ -52,16 +66,6 @@ def test_triage_needs_a_target_role_or_a_custom_context():
     assert profile.CandidateProfile(locations=("USA",)).triage_texts() is None
     custom = profile.CandidateProfile(custom_triage_context={"profile_text": "{}", "yoe_context": "c"})
     assert custom.triage_texts()["profile_text"] == "{}"
-
-
-@pytest.mark.parametrize("raw,canon", [("", ""), ("BS Computer Science", "none"),
-                                       ("Bachelor's", "bachelor's"), ("M.S.", "none"),
-                                       ("Master of Science", "master's"), ("PhD", "phd"),
-                                       ("none", "none")])
-def test_canonical_degree_keeps_the_screen_rank(raw, canon):
-    assert profile.canonical_degree(raw) == canon
-    if raw:
-        assert _degree_rank(canon) == _degree_rank(raw)
 
 
 def test_render_matches_the_206_form_bytes():
@@ -77,63 +81,6 @@ def test_render_matches_the_206_form_bytes():
         '      "years": 2\n    }\n  ]\n}')
     assert out["yoe_context"] == ("Education: master's in CS.\nExperience: SWE at Acme, 2 years.\n"
                                   "Total years of experience: 2.")
-
-
-def test_seed_from_an_empty_config_is_nothing():
-    assert profile.seed_values(cfgmod.Config()) is None
-
-
-def test_seed_from_config_takes_scope_and_candidate():
-    cfg = cfgmod.load_config("title_filter: [engineer]\ntitle_exclude: [sales]\nmax_age_days: 9\n"
-                             "candidate: {highest_degree: \"Master's\", locations: [USA]}\n")
-    p = profile.from_row(profile.seed_values(cfg))
-    assert (p.title_include, p.title_exclude, p.max_age_days) == (("engineer",), ("sales",), 9)
-    assert p.education == ({"degree": "master's", "field": ""},) and p.locations == ("USA",)
-    assert p.triage_texts() is None and p.custom_packs is None
-
-
-def _form_texts(**over):
-    form = {"target_roles": ["Backend"], "open_to": [], "not_interested": [],
-            "education": [{"degree": "master's", "field": "CS"}],
-            "experience": [{"title": "SWE", "company": "Acme", "years": 2}]}
-    form.update(over)
-    p = profile.CandidateProfile(**{k: tuple(v) for k, v in form.items()})
-    defaults = profile.default_packs()
-    return {**profile.render_triage_context(p), "c_pack": defaults["preference_pack"],
-            "yoe_pack": defaults["yoe_pack"]}
-
-
-def test_a_form_written_jev_profile_seeds_fields_with_the_same_inputs():
-    texts = _form_texts()
-    cfg = cfgmod.load_config("candidate: {highest_degree: \"Master's\"}\n")
-    p = profile.from_row(profile.seed_values(cfg, jev_texts=texts))
-    assert p.custom_triage_context is None and p.custom_packs is None
-    assert p.target_roles == ("Backend",) and p.total_years == 2
-    assert jev.inputs_from_texts(p.triage_texts()) == jev.inputs_from_texts(texts)
-
-
-def test_a_form_profile_whose_degree_disagrees_keeps_the_screen_degree_and_verbatim_text():
-    texts = _form_texts(education=[{"degree": "phd", "field": ""}])
-    cfg = cfgmod.load_config("candidate: {highest_degree: \"Bachelor's\"}\n")
-    p = profile.from_row(profile.seed_values(cfg, jev_texts=texts))
-    assert p.highest_degree == "bachelor's"            # the screen decides as before
-    assert p.custom_triage_context == {"profile_text": texts["profile_text"],
-                                       "yoe_context": texts["yoe_context"]}
-
-
-def test_a_blank_configured_degree_leaves_degree_unscreened():
-    cfg = cfgmod.load_config("candidate: {work_authorization: citizen, locations: [USA]}\n")
-    p = profile.from_row(profile.seed_values(cfg, jev_texts=_form_texts()))
-    assert p.education == () and p.screen_candidate()["highest_degree"] == ""
-
-
-def test_config_drift_names_only_set_keys_that_differ():
-    stored = profile.from_row(profile.seed_values(cfgmod.load_config("title_filter: [eng]\n")))
-    assert profile.config_drift(cfgmod.Config(), stored) == []
-    assert profile.config_drift(cfgmod.load_config("title_filter: [eng]\n"), stored) == []
-    assert profile.config_drift(cfgmod.load_config(
-        "title_filter: [dev]\nmax_age_days: 3\njev_dir: /x\ncandidate: {locations: [USA]}\n"),
-        stored) == ["title_filter", "max_age_days", "candidate", "jev_dir"]
 
 
 @pytest.mark.parametrize("column,value,message", [

@@ -2,8 +2,8 @@
 
 WHY the env/adapter wiring lives only here: every other module is pure and
 injected, so this is the single place that knows about secrets and external
-services. `run_once` takes already-loaded config/secrets and the worker
-callables it builds from them, calling the pipeline stages in order (fetch,
+services. `run_once` takes the typed flags and the env, reads the stored settings,
+profile and watchlist, and builds the worker callables from them, calling the pipeline stages in order (fetch,
 feed, expire, screen).
 
 APScheduler is imported lazily inside the cron path so the test environment —
@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import errno
 import fcntl
+import importlib.util
 import logging
 import os
 import tempfile
@@ -126,7 +127,7 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
 
 
-def run_once(cfg, *, db_path, env,
+def run_once(*, db_path, env,
              ollama_model=None,
              screen_backend=None,
              screen_model=None,
@@ -160,11 +161,7 @@ def run_once(cfg, *, db_path, env,
         # pass_lock, so start_pass may mark any row still `running` abandoned (a killed
         # pass). The config is recorded in full once settings and profile are resolved.
         run_id = db.start_pass(conn, now=now, fetch_only=fetch_only, jev_enabled=jev_enabled,
-                               config=_pass_config(cfg, None, screen=None, triage=None))
-        ignored = _config_runtime_keys(cfg)
-        if ignored:
-            print(f"[settings] config.yaml {', '.join(ignored)} ignored: runtime settings "
-                  "are stored in the web (the runtime_settings row), else their defaults")
+                               config=_pass_config(None, screen=None, triage=None))
         stale = [k for k in settings_mod.RETIRED_ENV_SETTINGS if env.get(k)]
         if stale:
             print(f"[settings] .env {', '.join(stale)} ignored: type the flag instead "
@@ -200,11 +197,14 @@ def run_once(cfg, *, db_path, env,
         # malformed row raises here and fails the pass as `profile_invalid`.
         if db.needs_evaluate_once_migration(conn):
             raise LegacyDatabase(_LEGACY_DISCARDS)
-        prof = _profile_for_pass(conn, cfg, now=now)
+        # Read only: the web and MCP write the row, the worker never creates it. With no
+        # row the pass fetches unfiltered and the confirmation gate below stops it before
+        # any model stage.
+        prof = profile.load(conn)
         candidate = prof.screen_candidate() if prof else None
         scope = prof or profile.CandidateProfile()
         version = prof.version if prof else None
-        db.update_pass_config(conn, run_id, _pass_config(cfg, scope, screen=screen_cfg,
+        db.update_pass_config(conn, run_id, _pass_config(scope, screen=screen_cfg,
                                                          triage=triage_cfg, settings=st))
         counts: dict = {}
 
@@ -212,11 +212,7 @@ def run_once(cfg, *, db_path, env,
             counts[stage] = tally
             db.update_pass_counts(conn, run_id, counts)
 
-        # The watchlist is DB-owned. Seed it once from config.yaml `companies:`
-        # when the table is empty; thereafter the DB (web-managed) is authoritative.
-        if db.count_watchlist(conn) == 0 and cfg.companies:
-            seeded = db.import_watchlist(conn, _companies_as_dicts(cfg), now=now)
-            print(f"seeded watchlist from config: {seeded} companies")
+        # The watchlist is DB-owned and set in the web; an empty one fetches no board.
         companies = db.get_watchlist(conn)
 
         # `browser`-source rows drive a headless Chromium (optional Playwright extra);
@@ -231,6 +227,10 @@ def run_once(cfg, *, db_path, env,
             for c in skipped:  # health reads `disabled`, not a never-fetched mystery
                 pipeline.record_health(conn, c, now=now, status="disabled")
             companies = [c for c in companies if c["source"] != "browser"]
+        elif any(c["source"] == "browser" for c in companies) and not playwright_available():
+            print("[browser] browser sources are on, but this worker has no Playwright: "
+                  "every browser-source board fails this pass (install "
+                  "requirements-browser.txt)")
 
         fetch_counts: dict = {}
         pipeline.run_fetch(conn, companies, list(scope.title_include), now=now,
@@ -302,8 +302,10 @@ def run_once(cfg, *, db_path, env,
         # pending, and the first confirmed pass evaluates those still in the window. The
         # pass records what the current profile would discard among them (a dry run).
         if not db.profile_confirmed(conn):
-            print("[gate] the candidate profile is not confirmed: no screen or triage call "
-                  "this pass (review the intake summary and confirm it in the web setup checklist)")
+            state = "no candidate profile is stored" if prof is None else \
+                "the candidate profile is not confirmed"
+            print(f"[gate] {state}: no screen or triage call this pass (set it up and "
+                  "confirm it in the web setup checklist)")
             record("screen", {"skipped": GATE_SKIPPED,
                               **pipeline.preview_gate(conn, now=now, candidate=candidate)})
             if jev_enabled:
@@ -480,34 +482,7 @@ def _triage_inputs(prof):
         return None
 
 
-def _profile_for_pass(conn, cfg, *, now: str):
-    """The candidate profile this pass runs under, read from the DB.
-
-    config.yaml seeds the row once when none exists (title_filter, title_exclude,
-    max_age_days, `candidate:` and the `jev_dir` texts); a config with none of them seeds
-    nothing, so a fresh install is configured in Settings or with set_candidate_profile.
-    After that the row wins and set config keys are reported, not applied. A malformed
-    stored row raises (profile.ProfileError), failing the pass loudly.
-    """
-    stored = profile.load(conn)
-    if stored is None:
-        jev_texts = jev.read_files(cfg.jev_dir) if cfg.jev_dir else None
-        if jev_texts is not None:
-            jev.inputs_from_texts(jev_texts)  # validate before storing
-        values = profile.seed_values(cfg, jev_texts=jev_texts)
-        if values is None:
-            return None
-        db.write_candidate_profile(conn, values, actor="config", now=now)
-        print("[profile] seeded the candidate profile from config.yaml")
-        return profile.load(conn)
-    drift = profile.config_drift(cfg, stored)
-    if drift:
-        print(f"[profile] config.yaml {', '.join(drift)} ignored: the stored candidate "
-              "profile wins (edit it in Settings or with set_candidate_profile)")
-    return stored
-
-
-def _record_startup_failure(conn, args, cfg, exc: BaseException) -> None:
+def _record_startup_failure(conn, args, exc: BaseException) -> None:
     """The daemon's startup check failed: write a pass record and fail it with the
     category, under the pass lock (so start_pass may abandon a killed pass's row, as a
     pass does). Best effort: a held lock means a live pass, which records its own.
@@ -525,18 +500,18 @@ def _record_startup_failure(conn, args, cfg, exc: BaseException) -> None:
                 return
             run_id = db.start_pass(conn, now=_now(), fetch_only=args.fetch_only,
                                    jev_enabled=args.jev,
-                                   config=_pass_config(cfg, None, screen=None, triage=None))
+                                   config=_pass_config(None, screen=None, triage=None))
             db.fail_pass(conn, run_id, now=_now(), category=category)
     except Exception as rec:  # noqa: BLE001 - the startup error is the one to raise
         print(f"[startup] the failure was not recorded in the pass record: {rec}", flush=True)
 
 
-def _pass_config(cfg, scope, *, screen: dict | None, triage: dict | None,
+def _pass_config(scope, *, screen: dict | None, triage: dict | None,
                  settings=None) -> dict:
     """The effective runtime config a pass records (worker_runs.config_json). Built
     from an explicit allowlist of non-secret values: no env value, key or base URL ever
-    lands here. `scope` is the candidate profile the pass runs under (max_age_days is its
-    value, not config.yaml's seed), or None before the profile is read; `settings` the
+    lands here. `scope` is the candidate profile the pass runs under, or None before the
+    profile is read; `settings` the
     resolved runtime settings, or None before they are (then feeds, browser sources and
     the interval are recorded unknown: None)."""
     if settings is None:
@@ -545,6 +520,9 @@ def _pass_config(cfg, scope, *, screen: dict | None, triage: dict | None,
     return {"screen": screen, "triage": triage,
             "feeds": [f.name for f in settings.feeds if f.enabled],
             "browser_sources": settings.browser_sources,
+            # Whether browser boards can run here: the web warns when browser sources are
+            # on and this is false. None while browser sources are off (not checked).
+            "playwright": playwright_available() if settings.browser_sources else None,
             "max_age_days": scope.max_age_days if scope is not None else None,
             # The pass interval: the web judges an overlong `running` row against it.
             "schedule_hours": settings.pass_interval_hours,
@@ -560,6 +538,12 @@ def _read_secrets(conn) -> dict:
         return {}
     return {r["name"]: {"value": r["value"], "base_url": r["base_url"]}
             for r in conn.execute("SELECT name, value, base_url FROM runtime_secrets")}
+
+
+def playwright_available() -> bool:
+    """Whether the optional Playwright extra (requirements-browser.txt) is installed, which
+    every `browser`-source board needs."""
+    return importlib.util.find_spec("playwright") is not None
 
 
 def in_container() -> bool:
@@ -668,11 +652,6 @@ def _print_check(rows) -> bool:
         what = r.get("setting") or f"{r['backend']} {r['model'] or '(default model)'}"
         print(f"  [{'ok' if r['ok'] else 'no'}] {r['stage']}: {what}: {status}")
     return all(r["ok"] for r in rows)
-
-
-def _companies_as_dicts(cfg) -> list[dict]:
-    return [{"source": c.source, "slug": c.slug, "name": c.name, "recipe": c.recipe}
-            for c in cfg.companies]
 
 
 # One pipeline pass at a time per DB. Keyed on the resolved --db path (see
@@ -836,35 +815,78 @@ def pass_lock(path=None, db_path=None):
         os.close(fd)   # releases the flock
 
 
-# The wall-clock slot set, as APScheduler's `hour=` string. Pure arithmetic and no
-# apscheduler import, so the suite can assert the SCHEDULE directly instead of trusting a
-# trigger object it has no dependency for.
+# The wall-clock slot set. Pure arithmetic and no apscheduler import, so the suite can
+# assert the SCHEDULE directly instead of trusting a trigger object it has no dependency
+# for.
 def cron_hours(schedule_hours: int) -> str:
-    """`4` -> `"0,4,8,12,16,20"`; `24` -> `"0"`.
+    """`4` -> `"0,4,8,12,16,20"`; `24` -> `"0"`: the hours `slot_due` fires on.
 
-    Only a divisor of 24 is legal (`config.load_config` enforces it), because
+    Only a divisor of 24 is legal (`settings.resolve` enforces it), because
     `range(0, 24, h)` for a non-divisor leaves a `24 % h` gap across midnight that is
     always TIGHTER than the configured cadence, and any `h > 24` collapses to `"0"`.
     """
     return ",".join(str(h) for h in range(0, 24, schedule_hours))
 
 
+def slot_due(hour: int, schedule_hours: int) -> bool:
+    """Whether the hourly tick at local `hour` runs a pass: the same wall-clock slots as
+    `cron_hours`, decided at each tick so a changed interval needs no rescheduling."""
+    return hour % schedule_hours == 0
+
+
+def _local_hour() -> int:
+    """The wall-clock hour in the process's TZ, the one APScheduler's trigger uses."""
+    return time.localtime().tm_hour
+
+
+_last_schedule_problem: list = [None]
+
+
+def pass_interval(conn, *, ignore_db: bool) -> int:
+    """The pass interval the daemon schedules on, read at every tick: the stored value,
+    else the default. A stored row the pass would refuse, on any setting (the interval
+    or another, such as a provider), leaves the default; that slot's pass then fails
+    `settings_invalid` naming it. The fallback is printed once per distinct problem,
+    not at every hourly tick."""
+    try:
+        hours = settings_mod.resolve(
+            db.get_runtime_settings(conn),
+            settings_mod.Flags(),
+            requirements=False, triage=False, ignore_db=ignore_db).pass_interval_hours
+        _last_schedule_problem[0] = None
+        return hours
+    except settings_mod.SettingsInvalid as exc:
+        if str(exc) != _last_schedule_problem[0]:
+            _last_schedule_problem[0] = str(exc)
+            print(f"[schedule] {exc}; scheduling every "
+                  f"{config_mod.DEFAULT_SCHEDULE_HOURS}h", flush=True)
+        return config_mod.DEFAULT_SCHEDULE_HOURS
+
+
+# A tick that starts late still runs inside its own hour, so `slot_due` judges the slot
+# it was scheduled for. Any grace under an hour keeps that true; 3599 s keeps the most
+# tolerance (a host resuming 59 minutes past a slot still runs it).
+MISFIRE_GRACE_S = 3599
+
+
 def _run_scheduler(job, schedule_hours: int) -> None:  # pragma: no cover
-    """Block on the wall-clock scheduler. Not covered, and deliberately thin.
+    """Block on the hourly scheduler. Not covered, and deliberately thin.
 
     `requirements-dev.txt` excludes apscheduler by design and CI installs only the dev
     requirements, so the suite cannot import this. Everything decidable without
-    apscheduler — the slot arithmetic, the `--run-now` sequencing, the config bound —
-    is tested through `cron_hours` and `main` instead; what is left here is wiring.
+    apscheduler — the slot arithmetic, the tick, the `--run-now` sequencing — is tested
+    through `slot_due`, `pass_interval` and `main` instead; what is left here is wiring.
+    `schedule_hours` is the interval at start, for the startup line only: `job` (main's
+    tick) reads the stored interval at every firing.
     """
     from apscheduler.schedulers.blocking import BlockingScheduler
     from apscheduler.triggers.cron import CronTrigger
 
-    # `minute=0` is set EXPLICITLY. CronTrigger's default for a field below the most
-    # significant one supplied happens to be 0, which is what we want — but that is a
+    # Every hour, on the hour. `minute=0` is set EXPLICITLY: CronTrigger's default for a
+    # field below the most significant one supplied happens to be 0, but that is a
     # field-ordering rule, not something readable at this call site, and the failure if
-    # it ever changed is 60 passes per slot against a paid screen provider.
-    trigger = CronTrigger(hour=cron_hours(schedule_hours), minute=0)
+    # it ever changed is 60 ticks an hour.
+    trigger = CronTrigger(minute=0)
 
     # basicConfig HERE, in the daemon branch only, so importing this module still
     # installs nothing. Without it APScheduler's misfire warnings, max-instances skips
@@ -883,28 +905,23 @@ def _run_scheduler(job, schedule_hours: int) -> None:  # pragma: no cover
         # (`BaseScheduler._configure`: `max_instances=1`, `coalesce=True`). They are
         # restated because each carries a cost if it ever silently changed — a second
         # concurrent pass re-spends paid quota, and un-coalesced catch-up would fire one
-        # queued pass per missed slot after a suspend. Neither line changes behavior today.
+        # queued tick per missed hour after a suspend. Neither line changes behavior today.
         max_instances=1,
         coalesce=True,
-        # THIS is the only non-default here. APScheduler's is ONE SECOND, so any slot the
-        # host was busy through is dropped silently; the deleted eager `once()` was masking
-        # that, because a restarted daemon always ran promptly whether or not it had missed
-        # anything. Half a cadence capped at an hour — 30 min at h=1, one hour from h=2 up.
-        # Know what this does NOT buy: coalescing keeps only the LAST missed run time, and
-        # the executor then drops even that one if it is older than the grace window. So a
-        # host resuming more than an hour past a slot runs ZERO catch-up passes, not one —
-        # it simply waits for the next slot. This covers a slow pass or a brief stall, not
-        # a long suspend.
-        misfire_grace_time=min(3600, schedule_hours * 1800),
+        # THIS is the only non-default here. APScheduler's is ONE SECOND, so any tick the
+        # host was busy through is dropped silently. Just under an hour, so a late tick
+        # still runs inside the hour it was scheduled for. A host resuming an hour or more
+        # past a slot runs no catch-up pass: it waits for the next slot.
+        misfire_grace_time=MISFIRE_GRACE_S,
     )
 
-    # Say the schedule out loud. With the eager pass gone a freshly started daemon is
-    # otherwise indistinguishable from a hung one for up to `schedule_hours`. The
-    # timezone matters as much as the hours: it comes from `tzlocal`, so a UTC host
-    # would quietly defeat the whole point of wall-clock slots — set `TZ=` to fix it
-    # without touching code.
-    print(f"[schedule] passes at {trigger.fields[trigger.FIELD_NAMES.index('hour')]}"
-          f":00 {trigger.timezone} (every {schedule_hours}h, wall-clock)", flush=True)
+    # Say the schedule out loud. A freshly started daemon is otherwise indistinguishable
+    # from a hung one for up to `schedule_hours`. The timezone matters as much as the
+    # hours: it comes from `tzlocal`, so a UTC host would quietly defeat the whole point
+    # of wall-clock slots — set `TZ=` to fix it without touching code.
+    print(f"[schedule] passes at {cron_hours(schedule_hours)}:00 {trigger.timezone} "
+          f"(every {schedule_hours}h, wall-clock; the interval is re-read every hour)",
+          flush=True)
     scheduler.start()
 
 
@@ -935,9 +952,6 @@ def main(argv=None) -> None:
                              "with one minimal call per stage, print ok or a closed "
                              "category per stage, and exit (non-zero on a failure). "
                              "Makes real provider calls")
-    parser.add_argument("--import-companies", action="store_true",
-                        help="seed config.yaml companies into the DB watchlist and exit")
-    parser.add_argument("--config", default="config.yaml")
     parser.add_argument("--env", default=".env")
     # The default targets the checkout layout — ../web/prisma/applications.db is a
     # symlink onto the shared db/applications.db; override via DB_PATH or --db.
@@ -1007,7 +1021,6 @@ def main(argv=None) -> None:
     if args.screen_effort and args.screen_effort not in SCREEN_EFFORT_VALUES:
         parser.error("--screen-effort must be one of " + ", ".join(SCREEN_EFFORT_VALUES))
 
-    cfg = config_mod.load_config(args.config)
     if args.jev:
         if args.fetch_only:
             parser.error("--jev runs after the screen; it cannot combine with --fetch-only")
@@ -1042,18 +1055,6 @@ def main(argv=None) -> None:
             raise SystemExit(1)
         return
 
-    # Force-seed the DB watchlist from config and exit (idempotent). Useful to
-    # push newly-added config companies into the table; the normal run also
-    # auto-seeds when the watchlist is empty.
-    if args.import_companies:
-        conn = db.connect(args.db)
-        try:
-            seeded = db.import_watchlist(conn, _companies_as_dicts(cfg), now=_now())
-        finally:
-            conn.close()
-        print(f"imported {seeded} companies into the watchlist")
-        return
-
     def once(foreground: bool = False):
         # The predicate is "does a refused pass kill the caller", and it is passed
         # EXPLICITLY rather than inferred from `args.once`, because `--run-now` is neither
@@ -1068,7 +1069,7 @@ def main(argv=None) -> None:
         # re-spends screen-provider quota.
         try:
             with pass_lock(db_path=args.db):
-                run_once(cfg, db_path=args.db, env=env, ollama_model=args.model,
+                run_once(db_path=args.db, env=env, ollama_model=args.model,
                          screen_backend=args.screen_backend,
                          screen_model=args.screen_model,
                          screen_effort=args.screen_effort,
@@ -1104,8 +1105,6 @@ def main(argv=None) -> None:
         once(foreground=True)
         return
 
-    # Seed the candidate profile at startup, not at the first wall-clock slot: until a
-    # row exists MCP reports it missing, and a set_candidate_profile would pre-empt it.
     conn = db.connect(args.db)
     try:
         # Every pass writes worker_runs; a DB pushed before #247 would fail each slot
@@ -1119,12 +1118,11 @@ def main(argv=None) -> None:
         try:
             if db.needs_evaluate_once_migration(conn):
                 raise LegacyDatabase(_LEGACY_DISCARDS)
-            _profile_for_pass(conn, cfg, now=_now())
-            interval = _daemon_interval(conn, cfg, ignore_db=args.ignore_db_settings)
+            interval = pass_interval(conn, ignore_db=args.ignore_db_settings)
         except Exception as exc:
             # An unattended daemon that dies here would otherwise leave only "no pass
             # started": record it as a failed pass with its category first.
-            _record_startup_failure(conn, args, cfg, exc)
+            _record_startup_failure(conn, args, exc)
             if isinstance(exc, LegacyDatabase):
                 raise SystemExit(f"{args.db}: {_LEGACY_DISCARDS}, then restart.") from None
             raise
@@ -1140,31 +1138,20 @@ def main(argv=None) -> None:
         args.db, env=env, flags=flags, ignore_db=args.ignore_db_settings))
     if args.run_now:
         once()
-    _run_scheduler(once, interval)
 
+    def tick():
+        # The hourly trigger's job. The interval is read at every tick, so a change in
+        # the web applies from the next hour with no restart; a skipped hour writes no
+        # pass record.
+        conn = db.connect(args.db)
+        try:
+            hours = pass_interval(conn, ignore_db=args.ignore_db_settings)
+        finally:
+            conn.close()
+        if slot_due(_local_hour(), hours):
+            once()
 
-def _config_runtime_keys(cfg) -> list[str]:
-    """The config.yaml runtime keys this file sets that no longer apply (#252): feeds,
-    browser sources and the pass interval are stored in the web, else default."""
-    return [name for name, set_ in (
-        ("feeds", any(f.enabled for f in cfg.feeds)),
-        ("enable_browser_sources", cfg.enable_browser_sources),
-        ("schedule_hours", cfg.schedule_hours != config_mod.DEFAULT_SCHEDULE_HOURS)) if set_]
-
-
-def _daemon_interval(conn, cfg, *, ignore_db: bool) -> int:
-    """The pass interval the daemon schedules on, resolved once at start: the stored
-    value, else the default. A stored interval the pass would refuse leaves the default;
-    each pass then fails `settings_invalid` naming it."""
-    try:
-        return settings_mod.resolve(
-            db.get_runtime_settings(conn),
-            settings_mod.Flags(),
-            requirements=False, triage=False, ignore_db=ignore_db).pass_interval_hours
-    except settings_mod.SettingsInvalid as exc:
-        print(f"[schedule] {exc}; scheduling every "
-              f"{config_mod.DEFAULT_SCHEDULE_HOURS}h", flush=True)
-        return config_mod.DEFAULT_SCHEDULE_HOURS
+    _run_scheduler(tick, interval)
 
 
 if __name__ == "__main__":

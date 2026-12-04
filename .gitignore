@@ -20,9 +20,9 @@ db/
 .env*
 !.env.example
 apps/worker/.venv
-# config.yaml plus any backup of it (config.yaml.bak-*); only the .example ships.
+# A legacy config.yaml plus any backup of it (config.yaml.bak-*): the worker reads none,
+# but an old one holds personal data.
 apps/worker/config.yaml*
-!apps/worker/config.yaml.example
 # Private profile-preparation archives contain source evidence and candidate inputs.
 # They are local audit material, never repository content. The privacy gate checks it too.
 /job_search_profile_*_with_evidence/

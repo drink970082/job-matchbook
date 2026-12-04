@@ -141,9 +141,9 @@ model status_history {
   @@index([application_id])
 }
 
-// The watchlist of boards the worker fetches in full, one board per row. DB-owned
-// (not config.yaml): the Sources tab and MCP add_source/remove_source manage it. A pass
-// that finds it empty imports config.yaml's `companies:`; otherwise this table wins.
+// The watchlist of boards the worker fetches in full, one board per row. DB-owned:
+// the Sources tab and MCP add_source/remove_source manage it, and an empty table fetches
+// no board.
 model watched_companies {
   id         Int    @id @default(autoincrement())
   source     String // one of VALID_SOURCES (src/lib/constants.ts) — the 11 watchlist-capable boards
@@ -157,7 +157,7 @@ model watched_companies {
   // is the closed error category (source_lifecycle.observation_error_category) and the
   // counts are NULL.
   last_fetched_at   String?
-  last_fetch_status String? // ok | disabled (browser row skipped: enable_browser_sources off) | http_403 | http_404 | http_410 | http_429 | http_5xx | http_error | timeout | connection_error | malformed_response | refresh_error
+  last_fetch_status String? // ok | disabled (browser row skipped: browser sources off) | http_403 | http_404 | http_410 | http_429 | http_5xx | http_error | timeout | connection_error | malformed_response | refresh_error
   last_fetched      Int? // postings the board listed
   last_kept         Int? // stored with a description: passed the title/age filters, not a gate discard, not bodyless
   last_new          Int? // of those, newly inserted
@@ -216,10 +216,9 @@ model app_settings {
 // The candidate profile (#224): one row, id=1, the only candidate input the worker
 // reads. Fetch reads the search scope, the screen the hard requirements and background,
 // triage the background, preferences and packs. Highest degree and total years are
-// derived from the background rows, never stored. Seeded once from config.yaml when
-// absent; after that this row wins. `version` bumps on
-// every actual change; `changed_at` is the last change after the seed (null = still
-// the seeded values). `confirmed_at` is the confirmation gate (#227): until the web
+// derived from the background rows, never stored. Written by the web and MCP only; the
+// worker reads it. `version` bumps on every actual change; `changed_at` is the last
+// change after the row was first written (null = never changed). `confirmed_at` is the confirmation gate (#227): until the web
 // checklist sets it, a pass runs no screen or triage.
 model candidate_profile {
   id                    Int     @id

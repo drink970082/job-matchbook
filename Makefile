@@ -22,14 +22,14 @@ install: ## Install web dependencies
 setup: install ## Full local setup: web + worker deps, DB, and non-clobbering template copies
 	$(PY) -m pip install -r $(WORKER)/requirements.txt -r $(WORKER)/requirements-dev.txt
 	$(MAKE) db-push
-	@# Only the two inert config templates. Private inputs (resume/, the JEV
-	@# directory) are never templated into place — see resume/README.md.
-	@for f in .env config.yaml; do \
+	@# Only the inert .env template. Settings are set in the web; private inputs
+	@# (resume/) are never templated into place — see resume/README.md.
+	@for f in .env; do \
 		src=$(WORKER)/$$f.example; dst=$(WORKER)/$$f; \
 		if [ -e "$$dst" ]; then echo "kept existing $$dst"; \
 		elif [ -f "$$src" ]; then cp "$$src" "$$dst"; echo "created $$dst (fill it in)"; fi; \
 	done
-	@echo "setup done — run 'make doctor', then edit $(WORKER)/.env and config.yaml"
+	@echo "setup done — run 'make doctor', then open the web and finish Settings"
 
 doctor: ## Preflight: report worker prerequisites (exits non-zero only if a core one is missing)
 	cd $(WORKER) && $(PY) -m ats_worker.doctor

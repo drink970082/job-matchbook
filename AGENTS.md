@@ -138,5 +138,5 @@ elimination and cannot start a pass. A human applies by hand.
   via `jest.all.config.ts`. CI also runs the schema-drift guard.
 - No default screen backend: a pass with none stored in the web or typed on the CLI
   fails `settings_invalid`. A stored value beats a typed flag (`--ignore-db-settings` runs
-  on the flags); no runtime setting is read from `.env` or config.yaml. Model defaults per backend: Ollama `qwen3.5:4b`, Codex
+  on the flags); no runtime setting is read from `.env`, and there is no config file. Model defaults per backend: Ollama `qwen3.5:4b`, Codex
   `gpt-5.6-luna` — see `docs/STAGES.md` section 3.4.

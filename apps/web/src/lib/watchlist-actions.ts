@@ -9,7 +9,7 @@ import { boardHealth } from '@/lib/board-health'
 import { parseObject } from '@/lib/pass-record'
 
 // --- Watchlist (DB-backed; the worker fetches these companies in full) ------
-// The watchlist moved out of the worker's config.yaml into the DB. The Sources tab and
+// The watchlist is DB-owned. The Sources tab and
 // the MCP write API (/api/v1/watchlist) both add (by careers URL or source+slug) and
 // remove through these actions (#208).
 
@@ -40,8 +40,8 @@ export async function getWatchedCompanies() {
     })), total }
 }
 
-// A browser-recipe board is fetched only while `enable_browser_sources` is on in the
-// worker's config.yaml; the web reads that flag from the latest pass record (#233). The
+// A browser-recipe board is fetched only while browser sources are on (Settings,
+// Sources); the web reads what the latest pass ran with from its record (#233). The
 // flag never refuses an add: the row is valid and waits for it.
 async function browserWarning(source: string): Promise<string | null> {
     if (source !== 'browser') return null
@@ -50,7 +50,7 @@ async function browserWarning(source: string): Promise<string | null> {
     if (on === true) return null
     return (on === false ? 'Browser sources were off in the latest worker pass'
         : 'The latest worker pass did not record whether browser sources are on, or none has run')
-        + ': the worker skips this board unless it starts with enable_browser_sources on in config.yaml.'
+        + ': the worker skips this board unless browser sources are on (Settings, Sources).'
 }
 
 // A watchlist add by careers/job URL (resolved by lib/board-url.ts, shared with MCP via

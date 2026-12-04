@@ -29,7 +29,7 @@ Check = namedtuple("Check", "label ok detail core")
 # skipped. `apscheduler` (cron daemon only) is deliberately excluded — it imports
 # lazily, so requiring it here would
 # false-fail a `--once` user on the default ollama screen.
-_WORKER_DEPS = ("requests", "bs4", "yaml", "pycountry", "geonamescache")
+_WORKER_DEPS = ("requests", "bs4", "pycountry", "geonamescache")
 _DEFAULT_DB = "../web/prisma/applications.db"   # matches run.py --db default
 _DEFAULT_OLLAMA = "http://localhost:11434"
 
@@ -142,7 +142,7 @@ def _settings_row(db_path: str, connect) -> Check:
     """The providers a pass would use, by the pass's own `settings.resolve` over the
     stored row. A flag typed on the worker's command line is not seen here."""
     try:
-        from . import settings  # lazy: it imports config -> yaml, which may be missing
+        from . import settings  # lazy: it imports screen_providers, which may be missing a dep
     except ImportError as exc:
         return Check("settings", False, f"cannot resolve: {exc} — run: make setup",
                      core=False)

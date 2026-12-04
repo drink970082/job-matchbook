@@ -156,8 +156,7 @@ def record_board_listing(conn: sqlite3.Connection, source: str, slug: str, liste
 
 # --- watchlist ------------------------------------------------------------
 # The watchlist is DB-owned (table `watched_companies`), so the web UI manages it
-# and a future promotion step can append to it. The worker reads it here instead
-# of config.yaml; config is seeded in once (see import_watchlist / run.py).
+# and a future promotion step can append to it. The worker only reads it.
 
 def get_watchlist(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
@@ -243,31 +242,9 @@ def record_board_health(conn: sqlite3.Connection, source: str, slug: str, *, now
     conn.commit()
 
 
-def count_watchlist(conn: sqlite3.Connection) -> int:
-    return conn.execute("SELECT COUNT(*) FROM watched_companies").fetchone()[0]
-
-
-def import_watchlist(conn: sqlite3.Connection, companies, *, now: str) -> int:
-    """Idempotently seed watched_companies (dedup on (source, slug)). Returns rows
-    inserted. Used for the one-time migration of config.yaml `companies:`."""
-    inserted = 0
-    for c in companies:
-        recipe = c.get("recipe")
-        cur = conn.execute(
-            "INSERT INTO watched_companies (source, slug, name, recipe, created_at) "
-            "VALUES (:source, :slug, :name, :recipe, :created_at) "
-            "ON CONFLICT(source, slug) DO NOTHING",
-            {"source": c["source"], "slug": c["slug"], "name": c["name"],
-             "recipe": json.dumps(recipe) if recipe else None, "created_at": now},
-        )
-        inserted += cur.rowcount
-    conn.commit()
-    return inserted
-
-
 # --- candidate profile --------------------------------------------------------
 # The one candidate input (#224): one `candidate_profile` row, id=1, written by the web
-# API / MCP. Parsed and derived by ats_worker/profile.py; config.yaml seeds it once.
+# API / MCP. Parsed and derived by ats_worker/profile.py; the worker never writes it.
 
 def get_candidate_profile(conn: sqlite3.Connection) -> dict | None:
     """The stored row as a dict, or None when none exists yet."""
@@ -321,28 +298,6 @@ def profile_confirmed(conn: sqlite3.Connection) -> bool:
     """The confirmation gate (#227): the operator confirmed the stored profile."""
     row = get_candidate_profile(conn)
     return bool(row and row["confirmed_at"])
-
-
-def write_candidate_profile(conn: sqlite3.Connection, values: dict, *, actor: str, now: str,
-                            confirmed_at: str | None = None, changed_at: str | None = None,
-                            replace: bool = False) -> bool:
-    """Insert the one-time seed (a no-op, False, once a row exists), or with `replace`
-    overwrite the row's profile fields (the migration replacing an untouched config seed).
-    `values` holds profile.PROFILE_FIELDS; booleans are stored as 0/1."""
-    cols = {**values, "exclude_internships": int(bool(values["exclude_internships"])),
-            "exclude_contract": int(bool(values["exclude_contract"])),
-            "actor": actor, "updated_at": now, "confirmed_at": confirmed_at,
-            "changed_at": changed_at}
-    names = sorted(cols)
-    if replace:
-        sql = (f"UPDATE candidate_profile SET {', '.join(f'{n}=:{n}' for n in names)}, "
-               "version=1 WHERE id=1")
-    else:
-        sql = (f"INSERT INTO candidate_profile (id, version, {', '.join(names)}) "
-               f"VALUES (1, 1, {', '.join(':' + n for n in names)}) ON CONFLICT(id) DO NOTHING")
-    cur = conn.execute(sql, cols)
-    conn.commit()
-    return cur.rowcount == 1
 
 
 # --- app settings ---------------------------------------------------------

@@ -8,10 +8,9 @@ from datetime import datetime
 
 import pytest
 
-from ats_worker import config as cfgmod
 from ats_worker import run
 from ats_worker.mcp import read_repository as rr
-from tests._helpers import FIXTURES, bootstrap_db, make_posting
+from tests._helpers import FIXTURES, bootstrap_db, insert_boards, make_posting, write_profile
 
 CASE = json.loads((FIXTURES / "intake-funnel-cases.json").read_text())
 
@@ -80,15 +79,15 @@ def test_a_recorded_pass_reconciles_stage_by_stage(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "fetch_one_company", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: lambda prompt, schema: "{}")
-    cfg = cfgmod.load_config(
-        "companies:\n  - { source: greenhouse, slug: a, name: A }\n"
-        "title_filter: [engineer]\nmax_age_days: 365\n"
-        "candidate:\n  exclude_internships: true\n")
     dbfile = bootstrap_db(tmp_path / "p.db")
+    conn = run.db.connect(dbfile)
+    insert_boards(conn, [{"source": "greenhouse", "slug": "a", "name": "A"}])
+    write_profile(conn, title_include=["engineer"], max_age_days=365, exclude_internships=True)
+    conn.close()
     ticks = iter(["2026-11-23T05:00:00.000Z", "2026-11-24T05:00:00.000Z"])
     for now in ticks:
         monkeypatch.setattr(run, "_now", lambda now=now: now)
-        run.run_once(cfg, db_path=dbfile, env={}, fetch_only=True)
+        run.run_once(db_path=dbfile, env={}, fetch_only=True)
     clock = lambda: datetime.fromisoformat(CASE["now"])  # noqa: E731
     funnel = rr.ReadOnlyATSRepository(dbfile, clock=clock).get_ats_overview()["intake_funnel"]
     both, latest = funnel["last_7_days"], funnel["latest_pass"]

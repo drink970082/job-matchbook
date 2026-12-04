@@ -897,7 +897,7 @@ class ReadOnlyATSRepository:
         }
 
     def get_candidate_profile(self) -> dict[str, Any]:
-        """The stored candidate profile (null until seeded or set) with its derived
+        """The stored candidate profile (null until set) with its derived
         highest degree and total years and which packs triage uses (question ids only).
         An edit applies to postings evaluated afterwards and re-assesses none (#225)."""
         from .. import profile  # the one worker derivation, shared with the stages

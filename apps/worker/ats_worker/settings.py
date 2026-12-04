@@ -3,7 +3,7 @@ a flag beats the default.
 
 Pure: `run.py` reads the row and the `runtime_secrets` rows and calls `resolve` at the
 start of every pass, so a change in the web needs no restart. The flag layer is what was
-typed on the command line, nothing else: no `.env` value and no config.yaml key. The
+typed on the command line, nothing else: no `.env` value and no file. The
 feeds, browser sources and pass interval have no flag at all (stored, else the default).
 The one env read left: a provider the typed flags chose takes its base URL and key from
 `.env` (`stage_env`), until the web can store keys. A stage provider resolves as one unit: a slot
@@ -204,8 +204,11 @@ def resolve(row: dict | None, flags: Flags, *, requirements: bool, triage: bool,
         if value is not None and value <= 0:
             raise SettingsInvalid(name, f"must be a positive number (got {value}); "
                                         "leave a cap empty for no cap")
-    if interval < 1 or 24 % interval:
-        raise SettingsInvalid("pass_interval_hours", f"must divide 24 (got {interval})")
+    # A float such as 1.5 divides 24 but is no wall-clock slot (cron_hours needs an int).
+    if not isinstance(interval, int) or isinstance(interval, bool) \
+            or interval < 1 or 24 % interval:
+        raise SettingsInvalid("pass_interval_hours",
+                              f"must be a whole number of hours that divides 24 (got {interval})")
 
     if triage:
         if tri is None:

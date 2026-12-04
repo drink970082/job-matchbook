@@ -510,8 +510,7 @@ The packs are the committed defaults (`ats_worker/triage_packs/preference-pack.j
 required question and skip key, since such a pack would keep everything. Invalid stored
 custom packs skip triage with a repair hint, and those postings wait (section 2). The
 default experience pack uses `above_candidate`, so it fits any experience level; the
-defaults are unmeasured (#182). The legacy `jev_dir` layout (`jev.read_files`) is read
-only to seed the profile.
+defaults are unmeasured (#182).
 
 ### 4.2 Pack format
 

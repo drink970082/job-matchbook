@@ -21,8 +21,8 @@ interview — never leave its bracketed placeholders in.
   "pure visual/marketing-only design" excludes just the unwanted work.)
 
 - **POSITIONING** — how they frame themselves / what they optimize for. **Keep hard
-  constraints out** (visa, location, degree, clearance) — those live in `config.yaml`
-  (Step 4), where the screen enforces them; here they only blur the fit signal.
+  constraints out** (visa, location, degree, clearance) — those live in the candidate
+  profile (Step 4), where the screen enforces them; here they only blur the fit signal.
 
 - **INTERESTS** — genuine interests that raise fit (the honest upward lever). A domain
   they like but haven't done lives here, not in TARGET.

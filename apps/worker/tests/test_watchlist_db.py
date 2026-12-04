@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ats_worker import db
-from tests._helpers import NOW, LATER, make_posting as _posting
+from tests._helpers import NOW, LATER, insert_boards, make_posting as _posting
 
 _COMPANIES = [
     {"source": "greenhouse", "slug": "acme", "name": "Acme", "recipe": None},
@@ -10,32 +10,18 @@ _COMPANIES = [
 ]
 
 
-def test_import_and_get_watchlist(db_path):
+def test_get_watchlist_reads_the_rows(db_path):
     conn = db.connect(db_path)
-    assert db.count_watchlist(conn) == 0
-    inserted = db.import_watchlist(conn, _COMPANIES, now=NOW)
-    assert inserted == 2
-    assert db.count_watchlist(conn) == 2
+    insert_boards(conn, _COMPANIES)
     assert db.get_watchlist(conn) == _COMPANIES
 
 
 def test_watchlist_recipe_round_trips_as_json(db_path):
     conn = db.connect(db_path)
     recipe = {"url": "https://x", "item_path": "jobs", "page": {"type": "offset"}}
-    db.import_watchlist(conn, [
-        {"source": "custom", "slug": "acme", "name": "Acme", "recipe": recipe},
-    ], now=NOW)
+    insert_boards(conn, [{"source": "custom", "slug": "acme", "name": "Acme", "recipe": recipe}])
     row = db.get_watchlist(conn)[0]
     assert row["recipe"] == recipe             # stored as JSON string, decoded on read
-
-
-def test_import_watchlist_is_idempotent(db_path):
-    conn = db.connect(db_path)
-    db.import_watchlist(conn, _COMPANIES, now=NOW)
-    # re-importing the same (source, slug) inserts nothing more
-    again = db.import_watchlist(conn, _COMPANIES, now=LATER)
-    assert again == 0
-    assert db.count_watchlist(conn) == 2
 
 
 def test_record_unresolved_inserts_then_upserts_on_url(db_path):
@@ -148,12 +134,12 @@ def test_get_watchlist_skips_a_row_with_malformed_recipe(db_path, capsys):
     # One corrupt recipe must not abort the entire watchlist read (which would make
     # the pass fetch nothing) — violates the "one bad row never aborts the batch"
     # invariant. Insert a valid row + a deliberately-broken one straight into the
-    # raw String recipe column (import_watchlist always writes valid JSON).
+    # raw String recipe column (insert_boards always writes valid JSON).
     conn = db.connect(db_path)
-    db.import_watchlist(conn, [
+    insert_boards(conn, [
         {"source": "custom", "slug": "good", "name": "Good",
          "recipe": {"url": "https://x", "item_path": "jobs"}},
-    ], now=NOW)
+    ])
     conn.execute(
         "INSERT INTO watched_companies (source, slug, name, recipe, created_at) "
         "VALUES ('custom', 'bad', 'Bad', '{not valid json', ?)",
@@ -171,9 +157,7 @@ def test_get_watchlist_keeps_platform_row_with_malformed_recipe(db_path, capsys)
     # so a corrupt recipe string must not drop the row from every pass — only
     # RECIPE_SOURCES (custom/browser) genuinely can't fetch without one.
     conn = db.connect(db_path)
-    db.import_watchlist(conn, [
-        {"source": "greenhouse", "slug": "good", "name": "Good", "recipe": None},
-    ], now=NOW)
+    insert_boards(conn, [{"source": "greenhouse", "slug": "good", "name": "Good"}])
     conn.execute(
         "INSERT INTO watched_companies (source, slug, name, recipe, created_at) "
         "VALUES ('greenhouse', 'bad', 'Bad', '{not valid json', ?)",

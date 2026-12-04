@@ -130,8 +130,8 @@ const parseObject = (t: string): Json | null => {
     try { const v = JSON.parse(t); return v && typeof v === 'object' && !Array.isArray(v) ? v : null } catch { return null }
 }
 
-// A custom triage context (a free-text profile carried verbatim, e.g. seeded from a
-// `jev_dir`): its JSON edited field by field, plus the raw text under Advanced.
+// A custom triage context (a free-text profile carried verbatim, e.g. one set over
+// MCP): its JSON edited field by field, plus the raw text under Advanced.
 // Reports the context to save; an unedited profile reports the stored bytes (triage
 // sends them verbatim), and a textarea's CRLF normalization is not an edit.
 export function CustomContextEditor({ stored, onChange }: {

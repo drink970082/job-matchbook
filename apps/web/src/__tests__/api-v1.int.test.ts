@@ -280,7 +280,7 @@ test('candidate profile rejects off-vocabulary, wrong types, unknown fields and 
     expect(await prisma.audit_log.count()).toBe(0)
 })
 
-test('restating the worker-seeded values is a no-op (same bytes as profile.seed_values)', async () => {
+test('restating the stored values is a no-op (the same compact JSON bytes)', async () => {
     await prisma.$executeRawUnsafe(
         "INSERT INTO candidate_profile (id, work_authorization, locations, exclude_internships, education, experience, version, actor, updated_at) " +
         `VALUES (1, 'needs visa sponsorship', '["remote","Zürich"]', 1, '[{"degree":"master''s","field":""}]', ` +
@@ -348,7 +348,7 @@ test('adding a browser board warns unless the latest pass recorded browser sourc
     const pass = (started_at: string, config_json: string) =>
         prisma.worker_runs.create({ data: { started_at, status: 'ok', config_json, counts_json: '{}', fetch_only: true, jev_enabled: false } })
 
-    expect((await add('none')).warning).toMatch(/or none has run: the worker skips this board unless it starts with enable_browser_sources/)
+    expect((await add('none')).warning).toMatch(/or none has run: the worker skips this board unless browser sources are on/)
     await pass('2026-11-02T00:00:00.000Z', '{"browser_sources":true}')
     await pass('2026-11-01T00:00:00.000Z', '{"browser_sources":false}')  // an older pass, higher id
     expect(await add('on')).not.toHaveProperty('warning')

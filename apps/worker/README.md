@@ -20,11 +20,12 @@ Next.js app. Prisma owns the schema; the worker only reads/writes rows.
 11 watchlist-capable sources are registered in `fetch/ADAPTERS`: the five
 detailed below, plus `smartrecruiters`, `workable`, `icims`, `phenom` (same
 pattern — a public per-board API) and `custom`/`browser` (generic recipe
-executors driven by a declarative recipe in `config.yaml`, not a fixed public
-API). Two more sources, `oracle` and `jobvite`, are feed-resolution-only (no
+executors driven by a declarative recipe stored on the watchlist row, not a fixed
+public API). Two more sources, `oracle` and `jobvite`, are feed-resolution-only (no
 public list endpoint, so they can't be enumerated as a watchlist company).
 
-Set per company in `config.yaml`. `slug` is the handle in the board's public URL.
+Each watchlist row (the web Sources page, MCP `add_source`) names one board. `slug` is
+the handle in the board's public URL.
 
 | `source` | Public API | Example slug source |
 |----------|------------|---------------------|
@@ -61,14 +62,12 @@ MCP `add_source` adds known-ATS boards only, after one fetch shows the board lis
 Nothing checks step 4 (a feed-only adapter without a route is dead code) or a missing
 stub-gate entry (that only costs a skipped optimization).
 
-## Config-time inputs (you provide)
+## Inputs (you provide)
 
-1. `config.yaml` — company list + schedule, and optionally a one-time seed of the
-   candidate profile (`title_filter`, `title_exclude`, `max_age_days`, the `candidate`
-   block). After the first pass the DB-owned `candidate_profile` row is what every stage
-   reads (edit it in the web Settings page or with MCP `set_candidate_profile`); the
-   screen records a verdict per posting in `job_screenings` and never deletes one. See
-   the committed sample.
+1. The web: the watchlist (Sources page), the candidate profile, the AI provider and the
+   sources (Settings). The worker reads them from the database at every pass and writes
+   none of them; there is no config file. The screen records a verdict per posting in
+   `job_screenings` and never deletes one.
 2. `.env` — copy `.env.example` → `.env` and set `OLLAMA_HOST` (only the metered API
    backends need a key there). The provider itself is typed on the command line
    (`--screen-backend`) or stored in the web; there is no default.

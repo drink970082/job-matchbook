@@ -41,11 +41,12 @@ cd apps/worker
 python -m ats_worker.run --fetch-only --once
 ```
 
-Fill the private config for intended sources/intake first. `make setup` does not overwrite
-existing files. Doctor reports the broader installation; a missing optional screen backend
-is not a requirement to enable it. Fetch-only still applies configured title/candidate/age
-filters and runs the existing expiry/retry behavior. Dropping `--once` enables the
-configured schedule. The web's All-jobs inventory lists every fetched posting.
+Set the watchlist (Sources page), the candidate profile and the sources (Settings) in the
+web first; there is no config file. `make setup` copies only `.env.example` and does not
+overwrite an existing `.env`. Doctor reports the broader installation; a missing optional screen backend
+is not a requirement to enable it. Fetch-only still applies the profile's title/candidate/age
+filters and runs the existing expiry/retry behavior. Dropping `--once` runs the daemon on
+the pass interval set under Settings, Sources. The web's All-jobs inventory lists every fetched posting.
 
 ## The AI provider
 
@@ -197,11 +198,11 @@ interactive call.
 
 | Setting | Location | Lifecycle |
 |---|---|---|
-| Candidate profile (title filters, max age, hard requirements, background, preferences) | Config seed, then DB | `config.yaml` seeds it once; after that edit it in Settings or with MCP `set_candidate_profile` (config edits are logged and ignored) |
-| Schedule, feeds, browser opt-in | Private `config.yaml` | Edit and restart intentionally |
-| Watchlist | Config seed, then DB | After initial seed, manage it in the web Sources tab (paste a careers URL, remove), through MCP (`add_source`/`remove_source`), or with the onboard-board skill for custom/browser recipes; config edits do not replace DB rows |
+| Candidate profile (title filters, max age, hard requirements, background, preferences) | DB | Settings, or MCP `set_candidate_profile` |
+| Pass interval, Simplify feed, browser sources | DB | Settings, Sources; applies from the next pass (the interval from the next hour), no restart. Browser sources need the Playwright extra on the worker (`pip install -r requirements-browser.txt && playwright install chromium`) |
+| Watchlist | DB | The web Sources page (paste a careers URL, remove), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes |
 | Provider selection/secrets | Private `.env` and CLI flags | Choose an explicit mode; metered providers are opt-in |
-| Private résumé/profile | `apps/worker/resume/` | Not read by the worker (a legacy `jev_dir` there seeds the profile once); private onboarding material |
+| Private résumé/profile | `apps/worker/resume/` | Not read by the worker; private onboarding material |
 | Downstream analysis rubric (optional) | ChatGPT/Claude task, project or accessible user-controlled document | Keep current and available to each run; memory is not a versioned config |
 | Application history and job evidence | Shared SQLite directory | Back up with SQLite-aware tools; preserve WAL sidecars |
 

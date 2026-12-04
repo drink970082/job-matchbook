@@ -8,15 +8,26 @@ from decimal import Decimal
 
 import pytest
 
-from ats_worker import config as cfgmod
 from ats_worker import db, pipeline, run
 from ats_worker.jev import JevError
 from ats_worker.screening import backends
 from ats_worker.screening.errors import ModelResponseError, provider_failure_category
-from tests._helpers import NOW, bootstrap_db, make_posting
+from tests._helpers import NOW, bootstrap_db, insert_boards, make_posting, write_profile
 
-CFG = ("companies:\n  - { source: greenhouse, slug: a, name: A }\n"
-       "candidate:\n  highest_degree: \"Master's\"\n")
+
+def _boot(path, profile=None) -> str:
+    """A database with one watchlist board (greenhouse/a) and a candidate profile with one
+    requirement (a master's degree), or `profile`'s columns, or none when it is False."""
+    dbfile = bootstrap_db(path)
+    conn = db.connect(dbfile)
+    insert_boards(conn, [{"source": "greenhouse", "slug": "a", "name": "A"}])
+    if profile is not False:
+        write_profile(conn, **(profile or {"education": _MASTERS}))
+    conn.close()
+    return dbfile
+
+
+_MASTERS = [{"degree": "master's", "field": ""}]
 
 
 def _feed_on(dbfile, categories=None) -> None:
@@ -58,9 +69,9 @@ def _dead_backend(*_a, **_k):
 
 def test_a_pass_with_a_failing_screen_backend_records_ok_with_errors_counted(
         monkeypatch, tmp_path, offline):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     monkeypatch.setattr(run, "make_screener", _dead_backend)
-    run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama")
+    run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
     [row] = _runs(dbfile)
     assert row["status"] == "ok" and row["error_category"] is None
     assert row["finished_at"] and row["started_at"]
@@ -73,7 +84,7 @@ def test_a_pass_with_a_failing_screen_backend_records_ok_with_errors_counted(
 
 def test_a_pass_raising_midway_is_marked_failed_crashed_at_once(
         monkeypatch, tmp_path, offline):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     monkeypatch.setattr(run, "make_screener", _dead_backend)
 
     def boom(*_a, **_k):
@@ -81,7 +92,7 @@ def test_a_pass_raising_midway_is_marked_failed_crashed_at_once(
 
     monkeypatch.setattr(run.pipeline, "run_expire", boom)
     with pytest.raises(RuntimeError, match="killed mid-pass"):
-        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama")
+        run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
     [dead] = _runs(dbfile)
     assert (dead["status"], dead["error_category"]) == ("failed", "crashed")
     assert dead["finished_at"] is not None
@@ -90,7 +101,7 @@ def test_a_pass_raising_midway_is_marked_failed_crashed_at_once(
 
 def test_a_crash_that_cannot_mark_the_row_still_raises_the_original(
         monkeypatch, tmp_path, offline):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
 
     def boom(*_a, **_k):
         raise RuntimeError("original")
@@ -98,14 +109,14 @@ def test_a_crash_that_cannot_mark_the_row_still_raises_the_original(
     monkeypatch.setattr(run.pipeline, "run_expire", boom)
     monkeypatch.setattr(run.db, "fail_pass", lambda *_a, **_k: 1 / 0)
     with pytest.raises(RuntimeError, match="original"):
-        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama")
+        run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
     [dead] = _runs(dbfile)
     assert dead["status"] == "running"   # the next pass marks it abandoned
 
 
 def test_a_fetch_only_pass_records_its_mode_and_no_screen(monkeypatch, tmp_path, offline):
-    dbfile = bootstrap_db(tmp_path / "a.db")
-    run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, fetch_only=True)
+    dbfile = _boot(tmp_path / "a.db")
+    run.run_once(db_path=dbfile, env={}, fetch_only=True)
     [row] = _runs(dbfile)
     assert row["status"] == "ok" and row["fetch_only"] == 1
     assert set(row["counts"]) == {"fetch", "feed", "expire", "verdict"}
@@ -113,19 +124,19 @@ def test_a_fetch_only_pass_records_its_mode_and_no_screen(monkeypatch, tmp_path,
 
 def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
         monkeypatch, tmp_path, offline):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db", {"education": _MASTERS, "max_age_days": 14})
     monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "_run_jev", lambda *_a, **_k: {"skipped": "no_profile"})
     monkeypatch.setattr(run, "in_container", lambda: True)
     env = {"SCREEN_API_KEY": "sk-SECRET-screen", "OPENROUTER_API_KEY": "or-SECRET-jev",
            "SCREEN_API_BASE_URL": "https://user:pw-SECRET@example.test/v1"}
-    cfg = cfgmod.load_config(CFG + "max_age_days: 14\n")
+    monkeypatch.setattr(run, "playwright_available", lambda: False)
     conn = db.connect(dbfile)
     conn.execute("INSERT INTO runtime_settings (id, browser_sources, pass_interval_hours, "
                  "feeds_enabled) VALUES (1, 1, 6, 0)")
     conn.commit()
     conn.close()
-    run.run_once(cfg, db_path=dbfile, env=env, screen_backend="api", screen_model="m-1",
+    run.run_once(db_path=dbfile, env=env, screen_backend="api", screen_model="m-1",
                  screen_limit=7, screen_workers=2, jev_enabled=True, jev_limit=9,
                  jev_max_usd=Decimal("0.25"), jev_backend="openrouter-native")
     [row] = _runs(dbfile)
@@ -134,7 +145,8 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
         "screen": {"backend": "api", "model": "m-1", "effort": None, "limit": 7,
                    "workers": 2},
         "triage": {"backend": "openrouter-native", "limit": 9, "max_usd": "0.25"},
-        "feeds": [], "browser_sources": True, "max_age_days": 14, "schedule_hours": 6,
+        "feeds": [], "browser_sources": True, "playwright": False, "max_age_days": 14,
+        "schedule_hours": 6,
         "container": True,
         "sources": {"provider": "flag", "requirements_provider": "default",
                     "triage_provider": "flag", "requirements_call_cap": "flag",
@@ -146,15 +158,14 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
     assert row["jev_enabled"] == 1 and row["counts"]["triage"] == {"skipped": "no_profile"}
 
 
-def test_the_recorded_max_age_days_is_the_profile_not_the_config_seed(monkeypatch, tmp_path, offline):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+def test_the_recorded_max_age_days_is_the_profiles(monkeypatch, tmp_path, offline):
+    dbfile = _boot(tmp_path / "a.db", False)
     conn = db.connect(dbfile)
     conn.execute("INSERT INTO candidate_profile (id, max_age_days, actor, updated_at) "
                  "VALUES (1, 3, 'web', '2026-11-20T00:00:00Z')")
     conn.commit()
     conn.close()
-    cfg = cfgmod.load_config(CFG + "max_age_days: 14\n")
-    run.run_once(cfg, db_path=dbfile, env={}, fetch_only=True)
+    run.run_once(db_path=dbfile, env={}, fetch_only=True)
     [row] = _runs(dbfile)
     assert row["config"]["max_age_days"] == 3
 
@@ -200,13 +211,13 @@ def test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons(
     # The profile is read before anything is fetched. The row is inserted before it, so a
     # broken profile is a `failed` row with its category, not a pass that left no trace;
     # start_pass still marks a killed pass's `running` row abandoned on the way.
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db", False)
     conn = db.connect(dbfile)
     killed = db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False, config={})
     conn.close()
     _store_profile(dbfile, title_include="[1]")
     with pytest.raises(run.profile.ProfileError, match="title_include"):
-        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama")
+        run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
     old, new = _runs(dbfile)
     assert old["id"] == killed and (old["status"], old["error_category"]) == (
         "failed", "abandoned")
@@ -217,40 +228,23 @@ def test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons(
 
 def test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration(
         monkeypatch, tmp_path, offline):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
     with pytest.raises(run.LegacyDatabase):
-        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama")
+        run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
     [row] = _runs(dbfile)
     assert (row["status"], row["error_category"]) == ("failed", "needs_migration")
 
 
 def _start_daemon(monkeypatch, dbfile, tmp_path):
-    cfg = cfgmod.load_config(CFG)
-    monkeypatch.setattr(run.config_mod, "load_config", lambda path: cfg)
     monkeypatch.setattr(run, "_run_scheduler",
                         lambda *_a, **_k: pytest.fail("the daemon must not schedule"))
     run.main(["--db", dbfile, "--env", str(tmp_path / "none.env")])
 
 
-def test_a_daemon_that_cannot_read_its_profile_at_startup_leaves_a_failed_row(
-        monkeypatch, tmp_path):
-    dbfile = bootstrap_db(tmp_path / "a.db")
-    conn = db.connect(dbfile)
-    killed = db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False, config={})
-    conn.close()
-    _store_profile(dbfile, title_include="[1]")
-    with pytest.raises(run.profile.ProfileError):
-        _start_daemon(monkeypatch, dbfile, tmp_path)
-    old, new = _runs(dbfile)
-    assert old["id"] == killed and old["error_category"] == "abandoned"
-    assert (new["status"], new["error_category"]) == ("failed", "profile_invalid")
-    assert new["finished_at"] is not None
-
-
 def test_a_daemon_on_a_database_that_needs_its_upgrade_leaves_a_failed_row(
         monkeypatch, tmp_path):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
     with pytest.raises(SystemExit, match="predates evaluate-once"):
         _start_daemon(monkeypatch, dbfile, tmp_path)
@@ -260,43 +254,38 @@ def test_a_daemon_on_a_database_that_needs_its_upgrade_leaves_a_failed_row(
 
 def test_a_daemon_restart_loop_records_its_startup_failure_once(monkeypatch, tmp_path):
     # systemd Restart=always repeats the same failure every 30 s: one row, not thousands.
-    dbfile = bootstrap_db(tmp_path / "a.db")
-    _store_profile(dbfile, title_include="[1]")
+    dbfile = _boot(tmp_path / "a.db")
+    monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
     for _ in range(3):
-        with pytest.raises(run.profile.ProfileError):
+        with pytest.raises(SystemExit):
             _start_daemon(monkeypatch, dbfile, tmp_path)
     assert [(r["status"], r["error_category"]) for r in _runs(dbfile)] == [
-        ("failed", "profile_invalid")]
+        ("failed", "needs_migration")]
 
 
 def test_a_different_startup_failure_or_a_pass_in_between_records_again(
         monkeypatch, tmp_path):
-    dbfile = bootstrap_db(tmp_path / "a.db")
-    _store_profile(dbfile, title_include="[1]")
-    with pytest.raises(run.profile.ProfileError):
-        _start_daemon(monkeypatch, dbfile, tmp_path)
-    with monkeypatch.context() as m:
-        m.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
-        with pytest.raises(SystemExit):
-            _start_daemon(m, dbfile, tmp_path)
+    dbfile = _boot(tmp_path / "a.db")
+    args = type("Args", (), {"db": dbfile, "fetch_only": False, "jev": False})()
     conn = db.connect(dbfile)
+    run._record_startup_failure(conn, args, run.profile.ProfileError("bad"))
+    run._record_startup_failure(conn, args, run.LegacyDatabase("old"))
     db.finish_pass(conn, db.start_pass(conn, now=NOW, fetch_only=False, jev_enabled=False,
                                        config={}), now=NOW, counts={})
+    run._record_startup_failure(conn, args, run.LegacyDatabase("old"))
     conn.close()
-    with pytest.raises(run.profile.ProfileError):
-        _start_daemon(monkeypatch, dbfile, tmp_path)
     assert [(r["status"], r["error_category"]) for r in _runs(dbfile)] == [
         ("failed", "profile_invalid"), ("failed", "needs_migration"), ("ok", None),
-        ("failed", "profile_invalid")]
+        ("failed", "needs_migration")]
 
 
 def test_a_daemon_startup_failure_is_not_recorded_while_a_pass_holds_the_lock(
         monkeypatch, tmp_path):
     # The live pass owns the record; the daemon still exits with its own error.
-    dbfile = bootstrap_db(tmp_path / "a.db")
-    _store_profile(dbfile, title_include="[1]")
+    dbfile = _boot(tmp_path / "a.db")
+    monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
     with run.pass_lock(db_path=dbfile):
-        with pytest.raises(run.profile.ProfileError):
+        with pytest.raises(SystemExit):
             _start_daemon(monkeypatch, dbfile, tmp_path)
     assert _runs(dbfile) == []
 
@@ -311,7 +300,7 @@ def test_an_unknown_failure_category_is_stored_as_crashed(tmp_path):
 def test_the_pass_record_is_written_under_the_pass_lock(monkeypatch, tmp_path, offline):
     # Moving the insert earlier keeps it inside the lock main() holds for the whole
     # pass: a second pass started while the row is written is refused.
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     real_start = db.start_pass
     seen: list = []
 
@@ -323,8 +312,6 @@ def test_the_pass_record_is_written_under_the_pass_lock(monkeypatch, tmp_path, o
         return real_start(conn, **kw)
 
     monkeypatch.setattr(run.db, "start_pass", start_pass)
-    cfg = cfgmod.load_config(CFG)
-    monkeypatch.setattr(run.config_mod, "load_config", lambda path: cfg)
     run.main(["--once", "--fetch-only", "--db", dbfile, "--env", str(tmp_path / "none.env")])
     assert seen == [True]
     [row] = _runs(dbfile)
@@ -335,7 +322,7 @@ def test_the_pass_record_is_written_under_the_pass_lock(monkeypatch, tmp_path, o
 
 def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
         monkeypatch, tmp_path, offline):
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     monkeypatch.setattr(run, "make_screener", _dead_backend)
 
     class ReadTimeout(Exception):
@@ -346,8 +333,7 @@ def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
 
     monkeypatch.setattr(run.simplify, "fetch", dead_feed)
     _feed_on(dbfile)
-    cfg = cfgmod.load_config(CFG)
-    run.run_once(cfg, db_path=dbfile, env={}, screen_backend="ollama")
+    run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
     [row] = _runs(dbfile)
     assert (row["status"], row["error_category"]) == ("ok", None)
     assert row["counts"]["feed"]["simplify"]["download_failed"] == "timeout"
@@ -361,12 +347,10 @@ def test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass(
     # marks every `running` row abandoned on that assumption. Drive a real pass through
     # main(): start_pass must find the lock for this db already held, and the row a
     # killed pass left `running` must come out abandoned.
-    dbfile = bootstrap_db(tmp_path / "applications.db")
+    dbfile = _boot(tmp_path / "applications.db")
     conn = db.connect(dbfile)
     dead = db.start_pass(conn, now=NOW, fetch_only=True, jev_enabled=False, config={})
     conn.close()
-    real_load_config = cfgmod.load_config
-    monkeypatch.setattr(run.config_mod, "load_config", lambda path: real_load_config(CFG))
     real_start_pass = db.start_pass
     held: list = []
 
@@ -404,12 +388,11 @@ def test_every_posting_a_pass_inserts_carries_the_pass_started_at(
     listing = {"url": "https://boards.greenhouse.io/feedco/jobs/3",
                "title": "Software Engineer", "active": True, "category": "Software"}
     monkeypatch.setattr(run.simplify, "fetch", lambda **_: [listing])
-    cfg = cfgmod.load_config(CFG)
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     _feed_on(dbfile, '["Software"]')
-    run.run_once(cfg, db_path=dbfile, env={}, fetch_only=True)
+    run.run_once(db_path=dbfile, env={}, fetch_only=True)
     boards["a"].append("4")                       # a second pass inserts one more
-    run.run_once(cfg, db_path=dbfile, env={}, fetch_only=True)
+    run.run_once(db_path=dbfile, env={}, fetch_only=True)
 
     conn = db.connect(dbfile)
     created = [r[0] for r in conn.execute("SELECT created_at FROM job_postings")]
@@ -751,15 +734,13 @@ def test_a_categorized_screen_failure_is_stored_on_the_screening(tmp_path):
 def test_the_daemon_refuses_to_start_on_a_db_without_worker_runs(
         has_table, monkeypatch, tmp_path):
     import sqlite3
-    dbfile = bootstrap_db(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db")
     if not has_table:
         with sqlite3.connect(dbfile) as raw:
             raw.execute("DROP TABLE worker_runs")    # a DB pushed before #247
-    cfg = tmp_path / "config.yaml"
-    cfg.write_text("companies: []\n")
     started = []
     monkeypatch.setattr(run, "_run_scheduler", lambda job, hours: started.append(hours))
-    argv = ["--config", str(cfg), "--db", dbfile, "--env", str(tmp_path / "none.env")]
+    argv = ["--db", dbfile, "--env", str(tmp_path / "none.env")]
     if has_table:
         run.main(argv)
         assert started

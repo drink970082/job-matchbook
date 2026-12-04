@@ -5,7 +5,7 @@
 //
 // `kept` is postings stored with a description (gate discards and bodyless excluded);
 // `detail_failed` is stubs that passed the gate and came back as nothing. First match:
-// never_fetched; disabled (a browser row skipped while enable_browser_sources is off);
+// never_fetched; disabled (a browser row skipped while browser sources are off);
 // fetch_failed; empty (listed 0); with nothing kept, details_failed / bodyless /
 // kept_zero; details_failed or bodyless when that cause is over half of what reached
 // hydration; teaser (a measured median under 1500 chars); ok.

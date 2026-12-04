@@ -14,8 +14,6 @@ The four inputs (INPUT_TEXTS) come from the candidate profile
   c_pack        policy C pack (must contain a `preference` choice question)
   yoe_pack      side pack (must contain `required_yoe_for_candidate`)
   yoe_context   education/experience facts sent with the YOE question
-`read_files` reads the legacy `jev_dir` layout (profile-binding.json,
-question-pack.json, yoe-pack.json, yoe-context.txt), used only to seed the profile.
 `JEV_BACKEND=extract` (see `assess_extract`) sends the same packs through the screen
 provider instead. HTTP is injected; nothing here reads the environment.
 """
@@ -74,18 +72,8 @@ def _pack(text: str, name: str, required_question: str, skip_keys: set[str]) -> 
     return value
 
 
-# The inputs as texts (what the candidate profile yields, and what `read_files` reads).
+# The inputs as texts (what the candidate profile yields).
 INPUT_TEXTS = ("profile_text", "c_pack", "yoe_pack", "yoe_context")
-
-
-def read_files(directory: str | Path) -> dict[str, str]:
-    d = Path(directory)
-    return {"profile_text": (d / "profile-binding.json").read_text(encoding="utf-8"),
-            # Packs are read as parsed JSON, so a BOM may go (json.loads of bytes accepted
-            # one); the profile keeps its exact text, which is sent verbatim.
-            "c_pack": (d / "question-pack.json").read_bytes().decode("utf-8-sig"),
-            "yoe_pack": (d / "yoe-pack.json").read_bytes().decode("utf-8-sig"),
-            "yoe_context": (d / "yoe-context.txt").read_text(encoding="utf-8").strip()}
 
 
 def inputs_from_texts(texts: dict[str, str]) -> JevInputs:
@@ -95,10 +83,6 @@ def inputs_from_texts(texts: dict[str, str]) -> JevInputs:
         yoe_pack=_pack(texts["yoe_pack"], "yoe-pack.json", YOE_Q, set(YOE_SKIP)),
         yoe_context=texts["yoe_context"].strip(),
     )
-
-
-def load_inputs(directory: str | Path) -> JevInputs:
-    return inputs_from_texts(read_files(directory))
 
 
 def _wire(pack: dict) -> dict:

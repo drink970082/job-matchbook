@@ -12,10 +12,8 @@ Highest degree and total years are DERIVED from the background rows
 (apps/web/src/lib/candidate-profile.ts), and both sides run
 tests/fixtures/candidate-profile-cases.json.
 
-`seed_values` builds the one-time row from config.yaml (and the `jev_dir` files) on an
-install without one. It is built so that nothing a verdict depends on moves: the
-derived degree keeps the configured degree's rank, and the triage texts keep their
-bytes (a free-text JEV profile is carried verbatim as the custom context).
+The row is written only by the web (Settings, onboarding) and MCP's
+set_candidate_profile; the worker never creates it.
 
 Pure: no DB access here except `load`, which only reads the row via `db`.
 """
@@ -25,11 +23,10 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from . import config as config_mod
 from . import db
-from .screening.engine import DEGREE_RANK, _degree_rank
+from .screening.engine import DEGREE_RANK
 
 # Ranked lowest first; the vocabulary the web form offers (constants.ts DEGREES).
 DEGREES = tuple(DEGREE_RANK[i] for i in sorted(DEGREE_RANK))
@@ -38,13 +35,9 @@ DEFAULT_PACKS_DIR = Path(__file__).resolve().parent / "triage_packs"
 LIST_FIELDS = ("title_include", "title_exclude", "locations", "target_roles", "open_to",
                "not_interested")
 JSON_FIELDS = LIST_FIELDS + ("education", "experience")
-# Every column a seed or a set writes (bookkeeping columns excluded).
-PROFILE_FIELDS = JSON_FIELDS + ("max_age_days", "work_authorization", "security_clearance",
-                                "exclude_internships", "exclude_contract", "custom_packs",
-                                "custom_triage_context")
 
 
-class ProfileError(config_mod.ConfigError):
+class ProfileError(ValueError):
     """The stored row is malformed; the pass fails loudly rather than guessing."""
 
 
@@ -61,14 +54,6 @@ def total_years(experience):
     """Sum of the experience rows, rounded half-up to 0.01 (JS Math.round) and returned
     as an int when whole, so it prints as the web prints it."""
     return _js_number(math.floor(sum(float(e.get("years") or 0) for e in experience) * 100 + 0.5) / 100)
-
-
-def canonical_degree(value) -> str:
-    """A free-text degree ('BS', "Master's", 'PhD') as the DEGREES value of the same
-    rank under the screen's own matcher, so the screen decides exactly as before.
-    Blank stays blank; text the matcher does not recognize ranks 0, i.e. 'none'."""
-    text = str(value or "").strip()
-    return DEGREE_RANK[_degree_rank(text)] if text else ""
 
 
 def _js_number(x):
@@ -148,7 +133,7 @@ def default_packs() -> dict:
 def render_triage_context(p: CandidateProfile) -> dict:
     """The triage context from the structured fields. Byte-for-byte the rendering of the
     #206 JEV form (JSON.stringify(_, null, 2) and three yoe lines), so a profile that
-    form wrote seeds to the same bytes."""
+    form wrote yields the same bytes."""
     education = [{"degree": e["degree"], "field": e.get("field", "")} for e in p.education]
     experience = [{"title": e.get("title", ""), "company": e.get("company", ""),
                    "years": _js_number(e.get("years") or 0)} for e in p.experience]
@@ -237,118 +222,3 @@ def from_row(row: dict) -> CandidateProfile:
 def load(conn) -> CandidateProfile | None:
     row = db.get_candidate_profile(conn)
     return None if row is None else from_row(row)
-
-
-# --- the one-time seed -----------------------------------------------------------
-
-def _dumps(value) -> str:
-    # The web's JSON.stringify bytes, so restating a seeded value is a no-op there.
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
-def _same_pack(a: str, b: str) -> bool:
-    """Packs are compared as parsed JSON (jev.enc), not as text."""
-    from . import jev
-    return jev.enc(json.loads(a)) == jev.enc(json.loads(b))
-
-
-def _legacy_form(profile_text: str) -> dict | None:
-    """The structured fields of a profile the #206 form wrote, else None (free text)."""
-    try:
-        value = json.loads(profile_text)
-    except ValueError:
-        return None
-    keys = ("target_roles", "open_to", "not_interested", "education", "experience")
-    if not isinstance(value, dict) or set(value) != set(keys):
-        return None
-    try:
-        lists = {k: list(_str_list(value[k], k)) for k in keys[:3]}
-        return {**lists, "education": _rows(value["education"], "education"),
-                "experience": _rows(value["experience"], "experience")}
-    except ProfileError:
-        return None
-
-
-def seed_values(cfg, *, jev_texts: dict | None = None) -> dict | None:
-    """The column values of the one-time row, or None when there is nothing to seed.
-
-    `cfg` supplies the search scope (title_filter -> title_include, title_exclude,
-    max_age_days) and the `candidate:` block. `jev_texts` is the `jev_dir` files
-    (jev.INPUT_TEXTS). Nothing a verdict depends on moves:
-
-    - education: one row at the configured degree's rank (or the #206 form's rows when
-      their highest equals it); none when no degree was set, so degree stays unchecked;
-    - the triage context: rendered from the fields when that reproduces the stored
-      bytes, else carried verbatim (custom_triage_context);
-    - packs: null when equal to the committed defaults, else carried (custom_packs).
-    """
-    c = cfg.candidate
-    req = {"highest_degree": c.highest_degree, "work_authorization": c.work_authorization,
-           "security_clearance": c.security_clearance, "locations": list(c.locations),
-           "exclude_internships": c.exclude_internships, "exclude_contract": c.exclude_contract}
-    degree = canonical_degree(req["highest_degree"])
-    education = [{"degree": degree, "field": ""}] if degree else []
-    fields: dict[str, Any] = {"experience": [], "target_roles": [], "open_to": [],
-                              "not_interested": [], "custom_packs": None,
-                              "custom_triage_context": None}
-    if jev_texts is not None:
-        form = _legacy_form(jev_texts["profile_text"])
-        if form is not None:
-            rows = [{"degree": canonical_degree(e.get("degree")), "field": str(e.get("field") or "")}
-                    for e in form["education"]]
-            if degree and highest_degree(rows) == degree:
-                education = rows
-            fields.update(target_roles=form["target_roles"], open_to=form["open_to"],
-                          not_interested=form["not_interested"],
-                          experience=[{"title": str(e.get("title") or ""),
-                                       "company": str(e.get("company") or ""),
-                                       "years": _js_number(e.get("years") or 0)}
-                                      for e in form["experience"]])
-        context = {"profile_text": jev_texts["profile_text"],
-                   "yoe_context": jev_texts["yoe_context"].strip()}
-        probe = CandidateProfile(education=tuple(education),
-                                 experience=tuple(fields["experience"]),
-                                 target_roles=tuple(fields["target_roles"]),
-                                 open_to=tuple(fields["open_to"]),
-                                 not_interested=tuple(fields["not_interested"]))
-        if form is None or not probe.target_roles or render_triage_context(probe) != context:
-            fields["custom_triage_context"] = _dumps(context)
-        defaults = default_packs()
-        if not (_same_pack(jev_texts["c_pack"], defaults["preference_pack"])
-                and _same_pack(jev_texts["yoe_pack"], defaults["yoe_pack"])):
-            fields["custom_packs"] = _dumps({"preference_pack": jev_texts["c_pack"],
-                                             "yoe_pack": jev_texts["yoe_pack"]})
-    values = {
-        "title_include": _dumps(list(cfg.title_filter)), "title_exclude": _dumps(list(cfg.title_exclude)),
-        "max_age_days": int(cfg.max_age_days),
-        "locations": _dumps([str(x) for x in req["locations"] if str(x).strip()]),
-        "work_authorization": str(req["work_authorization"] or "").strip().lower(),
-        "security_clearance": str(req["security_clearance"] or "").strip(),
-        "exclude_internships": bool(req["exclude_internships"]),
-        "exclude_contract": bool(req["exclude_contract"]),
-        "education": _dumps(education), "experience": _dumps(fields["experience"]),
-        "target_roles": _dumps(fields["target_roles"]), "open_to": _dumps(fields["open_to"]),
-        "not_interested": _dumps(fields["not_interested"]),
-        "custom_packs": fields["custom_packs"],
-        "custom_triage_context": fields["custom_triage_context"],
-    }
-    empty = from_row(values) == CandidateProfile()
-    return None if empty and jev_texts is None else values
-
-
-def config_drift(cfg, p: CandidateProfile) -> list[str]:
-    """The config.yaml keys that are set and differ from the stored row (ignored, logged)."""
-    seeded = seed_values(cfg)
-    stored_scope = {"title_filter": p.title_include, "title_exclude": p.title_exclude,
-                    "max_age_days": p.max_age_days}
-    drift = [k for k, v in (("title_filter", tuple(cfg.title_filter)),
-                            ("title_exclude", tuple(cfg.title_exclude)),
-                            ("max_age_days", cfg.max_age_days))
-             if v and v != stored_scope[k]]
-    if not cfg.candidate.is_empty() and seeded is not None:
-        mine = from_row(seeded)
-        if (mine.screen_candidate() or {}) != (p.screen_candidate() or {}):
-            drift.append("candidate")
-    if cfg.jev_dir:
-        drift.append("jev_dir")
-    return drift

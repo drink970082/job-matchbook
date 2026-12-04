@@ -58,8 +58,8 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-# EDIT: your checkout. The worker resolves config.yaml, .env, resume/ and the default
-# --db (../web/prisma/applications.db) relative to this directory.
+# EDIT: your checkout. The worker resolves .env and the default --db
+# (../web/prisma/applications.db) relative to this directory.
 WorkingDirectory=/home/YOU/ats/apps/worker
 # EDIT: the interpreter that has requirements.txt installed. `/usr/bin/python3` is right
 # only if you installed there; a pyenv/conda/venv user must give the absolute path to
@@ -72,8 +72,8 @@ WorkingDirectory=/home/YOU/ats/apps/worker
 # --jev-max-usd 0.10` to run triage, the paid keep/skip stage, after the screen (needs a
 # target role in the candidate profile + OPENROUTER_API_KEY). There is no default
 # provider: name one here (`--screen-backend`) or in the web. No runtime setting is
-# read from .env or config.yaml; .env holds only keys and base URLs for a provider named
-# here.
+# read from .env, and there is no config file; .env holds only keys and base URLs for a
+# provider named here.
 ExecStart=/usr/bin/python3 -m ats_worker.run --screen-backend ollama --screen-limit 40
 
 # LOAD-BEARING. The pipeline's progress lines are plain `print()` with no flush=, so under
