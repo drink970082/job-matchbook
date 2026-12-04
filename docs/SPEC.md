@@ -994,12 +994,12 @@ model job_triage_overrides {     // operator keep/skip over the stored verdict; 
 model job_jev_assessments {
   id                      Int          @id @default(autoincrement())
   job_posting_id          Int          @unique
-  state                   String       // complete | provider_error (retried) | not_run (failed for good; posting kept)
-  verdict                 String?      // keep | skip; null on provider_error and not_run
-  reasons_json            String?      // JSON array of closed reason codes; ["triage_not_run"] on not_run
+  state                   String       // complete | provider_error (retried) | given_up (failed for good; posting kept)
+  verdict                 String?      // keep | skip; null on provider_error and given_up
+  reasons_json            String?      // JSON array of closed reason codes; ["triage_given_up"] on given_up
   result_json             String?      // native answers of both questions
-  error_category          String?      // the latest failure; on not_run, why triage did not run
-  failed_attempts         Int          @default(0) // counted on passes where triage landed a verdict (§9 "Triage outcomes")
+  error_category          String?      // the latest failure; on given_up, why triage did not run
+  failed_attempts         Int          @default(0) // counted only for a failure of the posting's own request (§9 "Triage outcomes")
   model                   String?
   source_content_revision Int?
   profile_version         Int?         // candidate_profile.version it ran under (display only)
@@ -1251,19 +1251,28 @@ to other adapters.
   | On a pass | Posting | `job_jev_assessments` |
   |---|---|---|
   | (a) triage answers | `keep` or `skip` | `complete`, the reasons |
-  | (b) triage cannot run: no provider, no target role and no custom context, invalid packs, no key, model metadata unavailable, the breaker, the triage limit or spend cap, `unknown_charge` | `pending` | unchanged, or `provider_error`; `failed_attempts` unchanged |
-  | (c) `request_too_large` (deterministic) | `keep` at once | `not_run`, `error_category`, reasons `["triage_not_run"]` |
-  | (c) `provider_error` or `invalid_response` on a pass where triage landed at least one verdict | `pending`; at the third counted attempt `keep` | `provider_error`, `failed_attempts` + 1; at 3 `not_run` as above |
+  | (b) triage cannot run: no provider, no target role and no custom context, invalid packs, a profile too large for any request (`context_too_large`), no key, model metadata unavailable, `provider_unavailable`, the breaker, the triage limit or spend cap, `unknown_charge` | `pending` | unchanged, or `provider_error`; `failed_attempts` unchanged |
+  | (c) `request_too_large` (deterministic) | `keep` at once | `given_up`, `error_category`, reasons `["triage_given_up"]` |
+  | (c) `provider_error` or `invalid_response` on a pass where triage landed at least one verdict | `pending`; at the third counted attempt `keep` | `provider_error`, `failed_attempts` + 1; at 3 `given_up` as above |
 
-  A pass on which triage landed no verdict counts no attempt for any posting: its failures
-  are the provider's, not the posting's. The pass record's triage tally names the skip or
-  stop reason and `waiting`, the postings still in progress for triage after the stage;
-  the Activity strip shows "Waiting for triage". The `not_evaluated` rows stored before
-  triage ran on every pass stay stored, are never listed and are never queued.
+  A failure is the posting's own only when it points at its request: on the native path an
+  HTTP 400, 413 or 422 (`provider_error`) or a reply that breaks the contract
+  (`invalid_response`). Any other status (429, 5xx, 401, 402, 403), a connect timeout,
+  and every exception from the `extract` seam is `provider_unavailable`: the provider's
+  fault, never an attempt. No attempt is counted either on a pass on which triage landed
+  no verdict, or for a run of five consecutive failures, which stops the stage as the
+  breaker whatever succeeded before it. Before the first call, both requests are sized
+  with an empty posting; over 32 KB, the stage is skipped as `context_too_large`. A posting
+  that fails only in these ways is retried on every pass with no bound: at most one call
+  per pass (and, on `unknown_charge`, an uncounted charge), shown as waiting. The pass
+  record's triage tally names the skip or stop reason and `waiting`, the postings still
+  in progress for triage after the stage; the Activity strip shows "Waiting for triage".
+  The `not_evaluated` rows stored before triage ran on every pass stay stored, are never
+  listed and are never queued.
 
 - **Postings for you** (`stage` `for_you`, the default; #207) is the funnel stage
   `keep`: still `new`, not closed at its source, effective status `keep`. A posting kept
-  because triage failed for good on it is listed with the reason `triage_not_run`;
+  because triage failed for good on it is listed with the reason `triage_given_up`;
   `getJobsMode` (triage configured in the profile: a target role or a custom triage
   context) only picks the line above the list. The Jobs nav badge counts this
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
@@ -1695,6 +1704,10 @@ changes it.
 | Triage that cannot run on a pass leaves its postings in progress, counted in the pass record | `apps/worker/tests/test_evaluate_once.py::test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait` |
 | A default provider of `none` still collects; triage is skipped and its postings wait | `apps/worker/tests/test_evaluate_once.py::test_a_default_provider_of_none_still_collects_and_leaves_triage_waiting` |
 | A posting the caps never reach counts no triage attempt | `apps/worker/tests/test_evaluation_model.py::test_a_deferred_posting_counts_no_attempt` |
+| A provider outage, before or after a verdict, counts no triage attempt; a breaker-long run of failures stops the stage and counts none | `apps/worker/tests/test_evaluation_model.py::test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict` |
+| Only a status that points at the request counts as the posting's attempt | `apps/worker/tests/test_triage.py::test_client_failures_map_to_closed_categories` |
+| A profile too large for any request skips triage before any call | `apps/worker/tests/test_triage.py::test_a_profile_too_large_for_any_request_skips_triage_and_counts_nothing` |
+| The daemon refuses to start on a schema without `failed_attempts` | `apps/worker/tests/test_worker_runs.py::test_the_daemon_refuses_to_start_on_a_db_without_worker_runs` |
 | An oversized triage request keeps the posting at once with the reason | `apps/worker/tests/test_triage.py::test_an_oversized_request_is_kept_at_once_with_the_reason` |
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
 | The removed `--triage` flag refuses the start and says to drop it | `apps/worker/tests/test_triage.py::test_the_removed_triage_flag_refuses_the_start_and_says_to_drop_it` |

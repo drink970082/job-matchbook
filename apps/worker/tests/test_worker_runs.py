@@ -746,14 +746,18 @@ def test_a_categorized_requirements_failure_is_stored_on_the_requirements(tmp_pa
 
 # --- daemon startup -----------------------------------------------------------
 
-@pytest.mark.parametrize("has_table", [True, False])
+@pytest.mark.parametrize("has_table,drop", [
+    (True, None),
+    (False, "DROP TABLE worker_runs"),    # a DB pushed before #247
+    (False, "ALTER TABLE job_jev_assessments DROP COLUMN failed_attempts"),  # before #317
+])
 def test_the_daemon_refuses_to_start_on_a_db_without_worker_runs(
-        has_table, monkeypatch, tmp_path):
+        has_table, drop, monkeypatch, tmp_path):
     import sqlite3
     dbfile = _boot(tmp_path / "a.db")
-    if not has_table:
+    if drop:
         with sqlite3.connect(dbfile) as raw:
-            raw.execute("DROP TABLE worker_runs")    # a DB pushed before #247
+            raw.execute(drop)
     started = []
     monkeypatch.setattr(run, "_run_scheduler", lambda job, hours: started.append(hours))
     argv = ["--db", dbfile, "--env", str(tmp_path / "none.env")]

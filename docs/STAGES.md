@@ -104,24 +104,28 @@ stages run on every confirmed pass. The stage rules:
 - **Evaluated once.** The stage that finishes a posting writes `job_postings.verdict` in
   the same transaction as its result: a requirements cut is `discarded`; a completed
   triage keep or skip is the verdict; a posting triage fails for good on is `keep`, its
-  triage row `not_run` with the reason. Passing the requirements stage is no verdict: the
+  triage row `given_up` with the reason. Passing the requirements stage is no verdict: the
   posting stays `pending` for triage. A verdict once set never changes.
   Nothing re-queues: a profile edit, a content change, a model or pack change applies
   only to postings evaluated afterwards. `evaluator_version`, backend, model and
   `profile_version` are recorded on each result and never compared.
 - **When triage cannot run, the posting waits** (DEC-2 (b)). No triage provider (the
   default provider `none`), nothing in the profile to judge against (no target role and
-  no custom triage context), invalid stored custom packs, no OpenRouter key, the model
-  metadata unreachable, the breaker, the triage limit or spend cap, `unknown_charge`: the
-  posting stays `pending`, no attempt is counted, and the pass record's triage tally
+  no custom triage context), invalid stored custom packs, a profile too large for any
+  request (`context_too_large`, sized with an empty posting before the first call), no
+  OpenRouter key, the model metadata unreachable, `provider_unavailable` (a 429, 5xx, 401,
+  402 or 403, a connect timeout, any `extract` exception), the breaker (five consecutive
+  failures, whatever succeeded earlier), the triage limit or spend cap, `unknown_charge`:
+  the posting stays `pending`, no attempt is counted, and the pass record's triage tally
   names the reason and `waiting`, the postings still in progress for triage.
 - **When triage fails for good, the posting is kept** (DEC-2 (c)). `request_too_large`
   is deterministic (the request is built locally, and the same posting is always too
-  large): kept at once. `provider_error` and `invalid_response` are retried on later
-  passes, and count one attempt (`failed_attempts`) only on a pass where triage landed
-  at least one verdict, since a pass with none says the provider, not the posting,
+  large): kept at once. `provider_error` (an HTTP 400, 413 or 422: the request itself)
+  and `invalid_response` are retried on later passes, and count one attempt
+  (`failed_attempts`) only on a pass where triage landed at least one verdict and outside
+  a run that tripped the breaker, since either says the provider, not the posting,
   failed. The third counted attempt keeps the posting. Either way the triage row is
-  `not_run` with `error_category` and the reason code `triage_not_run`.
+  `given_up` with `error_category` and the reason code `triage_given_up`.
 - **The confirmation gate.** Until the candidate profile is confirmed (`confirmed_at`), a
   pass builds and calls no model stage. The pass record holds a dry run of the
   deterministic gates over the pending postings (`pipeline.preview_gate`); nothing is

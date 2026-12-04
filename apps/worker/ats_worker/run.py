@@ -411,6 +411,8 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
     inputs = _triage_inputs(prof)
     if inputs is None:
         return {"skipped": _triage_skip_reason(prof)}
+    if _context_too_large(inputs, extract=False):
+        return {"skipped": "context_too_large"}
     client = triage.OpenRouterClient(requests.Session(), key)
     try:
         resolved = client.resolve_model()
@@ -433,6 +435,8 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
     inputs = _triage_inputs(prof)
     if inputs is None:
         return {"skipped": _triage_skip_reason(prof)}
+    if _context_too_large(inputs, extract=True):
+        return {"skipped": "context_too_large"}
     print(f"[triage] backend {model} (UNVALIDATED; no cost reported, the triage limit caps "
           "postings)")
     tally = pipeline.run_triage(
@@ -441,6 +445,17 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
         triage_fn=lambda posting: triage.assess_extract(posting, inputs=inputs, extract=extract,
                                                   max_description_chars=max_description_chars))
     return {**tally, "model": model}
+
+
+def _context_too_large(inputs, *, extract: bool) -> bool:
+    """The candidate profile alone overflows a triage request: a configuration fault, so
+    the stage is skipped and no posting is charged an attempt (DEC-2 (b))."""
+    if not triage.context_too_large(inputs, extract=extract):
+        return False
+    print(f"[triage] the candidate profile alone is over the {triage.MAX_REQUEST_BYTES}-byte "
+          "request limit; skipping triage this pass. Shorten the profile text or lists in "
+          "Settings")
+    return True
 
 
 def _triage_skip_reason(prof) -> str:
@@ -1125,8 +1140,14 @@ def main(argv=None) -> None:
     try:
         # Every pass writes worker_runs; a DB pushed before #247 would fail each slot
         # while the daemon looked alive. Refuse to start instead.
-        if not db.has_table(conn, "worker_runs"):
-            raise SystemExit(f"{args.db} has no worker_runs table: the schema is older "
+        # Same for job_jev_assessments.failed_attempts (#317): without it every pass
+        # would pay for a triage call, then fail to store it.
+        missing = ("the worker_runs table" if not db.has_table(conn, "worker_runs") else
+                   "job_jev_assessments.failed_attempts"
+                   if not db.has_column(conn, "job_jev_assessments", "failed_attempts")
+                   else None)
+        if missing:
+            raise SystemExit(f"{args.db} has no {missing}: the schema is older "
                              "than this worker. Run `make db-push`, then restart.")
         try:
             interval = pass_interval(conn, ignore_db=args.ignore_db_settings)

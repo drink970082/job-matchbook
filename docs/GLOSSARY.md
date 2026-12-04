@@ -49,8 +49,12 @@ it, or list it under "Not yet renamed" with the issue that will.
 A stored posting with no application is in exactly one state.
 
 - **in progress**: evaluation has not finished.
+  - **waiting**: an in-progress posting the requirements stage passed and triage has not
+    judged yet. The pass record counts them after the triage stage.
 - **kept**: evaluation finished and nothing cut it, or the human rescued it. A posting
-  triage failed for good on is kept with the reason that triage did not run.
+  triage gave up on is kept with the reason `triage_given_up`.
+  - **given up**: triage's outcome on a posting it failed on for good: the request is too
+    large, or three counted attempts failed. Never a provider outage.
 - **cut**: see above.
 - **closed**: the source no longer lists it.
 

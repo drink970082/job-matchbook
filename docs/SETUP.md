@@ -139,7 +139,8 @@ Then pick the keep/skip backend (`--triage-backend` on the command line):
   operator's private packs; the default packs are unmeasured on either backend.
 - `extract` (the default when unset) — the provider backend answers the same
   packs (no OpenRouter key; it receives your profile). Unvalidated; `--triage-limit` is the
-  only cap (unset = no cap).
+  only cap (unset = no cap). On a metered `api` provider that is two uncapped calls per
+  posting per pass: set `--triage-limit`.
 
 ```bash
 python -m ats_worker.run ... --triage-backend openrouter-native \
@@ -149,10 +150,10 @@ python -m ats_worker.run ... --triage-backend extract --triage-limit 40 --once  
 
 Verdicts live in `job_jev_assessments`; the web lists only `keep`, and MCP `get_job`
 reads one posting's verdict (listing over MCP comes with #258). When triage cannot run
-(native without the key, no target role, a dead endpoint, a cap), the stage logs why and
-its postings wait in progress, counted in the pass record. A posting triage fails for
-good on (a request over the size limit, or three failed attempts) is kept with that
-reason.
+(native without the key, no target role, a profile too large for any request, a
+provider outage, a cap), the stage logs why and its postings wait in progress, counted in
+the pass record. A posting triage gives up on (its request over the size limit, or three
+failed attempts on its request) is kept with the reason `triage_given_up`.
 
 State your years of experience in `yoe-context.txt`: the example experience question
 skips a posting whose required minimum is above them.

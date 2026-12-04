@@ -38,8 +38,8 @@ set over MCP and does not own elimination. Neither is a deterministic source fac
 **3. Err toward keep.** Missing facts keep a posting: ambiguous or unparseable input is
 kept, not cut. Scope: *opportunity* uncertainty only — see
 [the four kinds of uncertainty](#the-four-kinds-of-uncertainty). A posting triage
-fails for good on (a request over the size limit, or three failed attempts) is kept with
-the reason that triage did not run.
+gives up on (its request over the size limit, or three failed attempts on its request) is
+kept with the reason `triage_given_up`.
 - *Why:* a lost job is unrecoverable and invisible; a wrong cut costs one rescue
   (`override_triage` over MCP), because every cut is stored with its reason.
 - *In this repo:* requirements parse failure → keep; a location string that resolves to no

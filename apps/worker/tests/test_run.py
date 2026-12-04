@@ -901,6 +901,7 @@ def test_a_scheduled_pass_skips_the_slot_instead_of_dying(monkeypatch, tmp_path,
     monkeypatch.setattr(run, "run_once", lambda **kw: calls.append(kw))
     monkeypatch.setattr(run.db, "connect", lambda path: type("C", (), {"close": lambda self: None})())
     monkeypatch.setattr(run.db, "has_table", lambda conn, name: True)
+    monkeypatch.setattr(run.db, "has_column", lambda conn, table, name: True)
     monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: None)
     monkeypatch.setattr(run, "_local_hour", lambda: 0)
 
@@ -983,6 +984,7 @@ def _daemon_harness(monkeypatch, schedule_hours=4, with_ticks=False):
     monkeypatch.setattr(run, "run_once", fake_run_once)
     monkeypatch.setattr(run.db, "connect", lambda path: type("C", (), {"close": lambda self: None})())
     monkeypatch.setattr(run.db, "has_table", lambda conn, name: True)
+    monkeypatch.setattr(run.db, "has_column", lambda conn, table, name: True)
     # The pass interval is a stored runtime setting (#252), read at every tick.
     stored = {"pass_interval_hours": schedule_hours}
     monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: dict(stored))

@@ -140,7 +140,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     } else if (t) {
         lines.push({ stage: 'triage', warn: n(t.errors) > 0 || !!t.stopped,
             text: `Triage: ${n(t.attempted)} assessed (${n(t.keep)} keep, ${n(t.skip)} skip), ${errors(t)}, `
-                + `${n(t.not_run)} kept without a verdict, ${n(t.deferred)} deferred, USD ${t.spent_usd ?? 0}`
+                + `${n(t.given_up)} given up (kept), ${n(t.deferred)} deferred, USD ${t.spent_usd ?? 0}`
                 + `${t.stopped ? `, stopped: ${t.stopped}` : ''}${waiting}` })
     } else {
         lines.push({ stage: 'triage', warn: false,

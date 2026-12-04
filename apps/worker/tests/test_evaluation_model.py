@@ -2,10 +2,11 @@
 some confirmed passes, for every way the requirements stage and triage can go.
 
   (a) triage runs on every confirmed pass and its keep or skip is the verdict;
-  (b) triage cannot run on a pass (stage skipped, dead provider, caps, an uncountable
-      charge): the posting stays in progress, and the pass counts no attempt;
+  (b) triage cannot run on a pass (stage skipped, dead provider, a provider outage for
+      part of the pass, caps, an uncountable charge): the posting stays in progress, and
+      the pass counts no attempt;
   (c) triage fails for good: a deterministic failure at once, or three counted failed
-      attempts. The posting is kept, its triage row `not_run` with the reason.
+      attempts. The posting is kept, its triage row `given_up` with the reason.
 
 A requirements cut is final and never reaches triage; a posting closed at the source is
 not evaluated while it stays closed. The provider is a fake: no call leaves the process.
@@ -20,14 +21,19 @@ from ats_worker import db, pipeline
 from ats_worker.triage import TriageError
 from tests._helpers import bootstrap_db, make_posting
 
-FAILS = {"provider_error", "invalid_response", "request_too_large", "unknown_charge"}
+FAILS = {"provider_error", "provider_unavailable", "invalid_response", "request_too_large",
+         "unknown_charge"}
+# Modes that need a backlog behind the target posting (extra postings stored with it).
+BACKLOG = {"once then fails": 4, "down then recovers": 2}
 
 
 def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None) -> dict | None:
     """One confirmed pass at the stage level. A fresh posting (`ctl<i>`) is stored on
     every pass and triage answers it keep, so a pass with a live provider lands a verdict.
     `triage` is what happens to the target posting `p`: keep, skip, a TriageError
-    category, `dead` (every call fails) or `skipped` (the stage does not run)."""
+    category, `dead` (every call fails), `skipped` (the stage does not run), `once then
+    fails` (the pass's first call succeeds, every later one fails on the request) or `down
+    then recovers` (the provider is down for the pass's first two calls)."""
     now = f"2026-06-{i + 4:02d}T08:00:00.000Z"
     db.upsert_postings(conn, [make_posting(f"ctl{i}")], now=now)
     pipeline.run_requirements(
@@ -36,9 +42,15 @@ def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None) -> d
     if triage == "skipped":
         return None
 
+    n = len(calls)
+
     def assess(posting):
         ext = posting["external_id"]
         calls.append(ext)
+        if triage == "once then fails" and len(calls) > n + 1:
+            raise TriageError("provider_error")
+        if triage == "down then recovers" and len(calls) <= n + 2:
+            raise TriageError("provider_unavailable")
         if triage == "dead" or (ext == "p" and triage in FAILS):
             raise TriageError("provider_error" if triage == "dead" else triage)
         verdict = "skip" if ext == "p" and triage == "skip" else "keep"
@@ -66,18 +78,26 @@ def _target(conn) -> tuple:
      ("pending", "provider_error", 0, "provider_error", None), 4),
     ("b unknown charge", "unknown_charge", 4, False, False,
      ("pending", "provider_error", 0, "unknown_charge", None), 4),
+    # (b) the provider's fault while other postings get verdicts: never an attempt.
+    ("b provider unavailable", "provider_unavailable", 4, False, False,
+     ("pending", "provider_error", 0, "provider_unavailable", None), 4),
+    ("b down then recovers", "down then recovers", 4, False, False,
+     ("pending", "provider_error", 0, "provider_unavailable", None), 4),
+    # (b) one verdict, then a run of failures as long as the breaker: a dead backend.
+    ("b succeeds once, then fails", "once then fails", 4, False, False,
+     ("pending", "provider_error", 0, "provider_error", None), 4),
     # (c) a deterministic failure keeps the posting at once, with the reason.
     ("c too large", "request_too_large", 1, False, False,
-     ("keep", "not_run", 1, "request_too_large", '["triage_not_run"]'), 1),
+     ("keep", "given_up", 1, "request_too_large", '["triage_given_up"]'), 1),
     # (c) the same posting failing on three passes where triage ran.
     ("c two failures wait", "provider_error", 2, False, False,
      ("pending", "provider_error", 2, "provider_error", None), 2),
     ("c three failures keep", "provider_error", 3, False, False,
-     ("keep", "not_run", 3, "provider_error", '["triage_not_run"]'), 3),
+     ("keep", "given_up", 3, "provider_error", '["triage_given_up"]'), 3),
     ("c invalid answers", "invalid_response", 3, False, False,
-     ("keep", "not_run", 3, "invalid_response", '["triage_not_run"]'), 3),
+     ("keep", "given_up", 3, "invalid_response", '["triage_given_up"]'), 3),
     ("c is final", "provider_error", 5, False, False,
-     ("keep", "not_run", 3, "provider_error", '["triage_not_run"]'), 3),
+     ("keep", "given_up", 3, "provider_error", '["triage_given_up"]'), 3),
     # A requirements cut is final and never reaches triage.
     ("requirements cut", "keep", 2, True, False, ("discarded", None, None, None, None), 0),
     # Closed at the source before it was evaluated: not evaluated while it stays closed.
@@ -85,7 +105,10 @@ def _target(conn) -> tuple:
 ])
 def test_transition_table(tmp_path, name, triage, passes, cut, closed, expected, p_calls):
     conn = db.connect(bootstrap_db(tmp_path / "e.db"))
-    db.upsert_postings(conn, [make_posting("p")], now="2026-06-04T07:00:00.000Z")
+    # The backlog first: `p` is queued right after the pass's fresh posting.
+    db.upsert_postings(conn, [make_posting(f"q{j}") for j in range(BACKLOG.get(triage, 0))]
+                       + [make_posting("p")],
+        now="2026-06-04T07:00:00.000Z")
     if closed:
         conn.execute("UPDATE job_postings SET source_state='closed' WHERE external_id='p'")
         conn.commit()
@@ -141,4 +164,26 @@ def test_the_tally_names_what_waits(tmp_path):
                        now="2026-06-04T07:00:00.000Z")
     calls: list = []
     tally = _pass(conn, 0, triage="provider_error", cut=False, calls=calls)
-    assert (tally["keep"], tally["errors"], tally["not_run"], tally["waiting"]) == (2, 1, 0, 1)
+    assert (tally["keep"], tally["errors"], tally["given_up"], tally["waiting"]) == (2, 1, 0, 1)
+
+
+def test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict(tmp_path):
+    """The breaker trips on consecutive failures whatever succeeded earlier, and the
+    run that tripped it counts no attempt."""
+    conn = db.connect(bootstrap_db(tmp_path / "e.db"))
+    db.upsert_postings(conn, [make_posting(f"q{j}") for j in range(9)],
+                       now="2026-06-04T07:00:00.000Z")
+    calls: list = []
+    tally = _pass(conn, 0, triage="once then fails", cut=False, calls=calls)
+    assert (tally["keep"], tally["errors"], tally["stopped"]) == (1, pipeline._BREAKER_LIMIT,
+                                                                  "breaker")
+    assert tally["deferred"] == 10 - 1 - pipeline._BREAKER_LIMIT
+    assert conn.execute("SELECT max(failed_attempts) FROM job_jev_assessments").fetchone()[0] == 0
+
+
+def test_a_short_failure_run_between_verdicts_counts(tmp_path):
+    """Request failures with a verdict after them are the postings' own: counted."""
+    conn = db.connect(bootstrap_db(tmp_path / "e.db"))
+    db.upsert_postings(conn, [make_posting("p")], now="2026-06-04T07:00:00.000Z")
+    _pass(conn, 0, triage="provider_error", cut=False, calls=[])
+    assert _target(conn)[2] == 1

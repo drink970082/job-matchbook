@@ -127,7 +127,7 @@ export const STAGE_LABEL: Record<string, string> = {
 }
 const REASON_LABEL: Record<string, string> = {
     feed_gate: 'feed gate (inactive, category)', already_stored: 'already stored', duplicate: 'listed twice in the feed', unreadable: 'could not be read',
-    closed: 'closed', unaccounted: 'unaccounted', pending: 'waiting', not_evaluated: 'aged out',
+    closed: 'closed', unaccounted: 'unaccounted', pending: 'in progress', not_evaluated: 'never evaluated',
 }
 
 export function reasonText(stage: FunnelStage): string {

@@ -529,7 +529,7 @@ def get_triage_candidates(conn: sqlite3.Connection) -> list[dict]:
     """Pending, checked, not-disqualified postings with no final triage result.
 
     Unassessed postings first, newest-first; then provider errors, oldest attempt first.
-    A completed verdict or a `not_run` is never re-queued, whatever changes afterwards.
+    A completed verdict or a `given_up` is never re-queued, whatever changes afterwards.
     """
     fresh = conn.execute(
         "SELECT p.* FROM job_postings p JOIN job_screenings s ON s.job_posting_id=p.id "
@@ -547,7 +547,7 @@ def get_triage_candidates(conn: sqlite3.Connection) -> list[dict]:
 # DEC-2 (c): the same posting failing on this many passes where triage ran is kept.
 TRIAGE_ATTEMPTS = 3
 # The reason code a posting kept without a triage verdict carries.
-TRIAGE_NOT_RUN = "triage_not_run"
+TRIAGE_GIVEN_UP = "triage_given_up"
 
 
 def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdict: str | None,
@@ -556,24 +556,24 @@ def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdic
              profile_version: int | None = None) -> bool:
     """Persist one posting's triage result if it is still `new` and pending, with the
     profile version it ran under. A completed keep/skip is the posting's final verdict.
-    `not_run` (triage failed for good, `error_category` says why) keeps the posting with
-    the reason `triage_not_run` and counts the attempt.
+    `given_up` (triage failed for good, `error_category` says why) keeps the posting with
+    the reason `triage_given_up` and counts the attempt.
 
     Like save_requirements: provider errors store only a closed category, never provider
     output, and the source revision is captured in the same transaction. A provider
     error leaves `failed_attempts` alone: count_triage_failures counts it once the pass
     shows triage ran.
     """
-    if state not in {"complete", "provider_error", "not_run"}:
+    if state not in {"complete", "provider_error", "given_up"}:
         raise ValueError(f"invalid triage state: {state!r}")
     if state == "complete" and verdict not in {"keep", "skip"}:
         raise ValueError("a completed triage assessment requires keep or skip")
     if state != "complete" and (verdict is not None or result is not None):
         raise ValueError("a triage failure cannot carry a verdict")
-    if state == "not_run":
+    if state == "given_up":
         if not error_category:
-            raise ValueError("a not_run triage row requires the reason")
-        reasons = [TRIAGE_NOT_RUN]
+            raise ValueError("a given_up triage row requires the reason")
+        reasons = [TRIAGE_GIVEN_UP]
     dump = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":")) if v is not None else None
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -598,12 +598,12 @@ def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdic
             "last_attempted_at=excluded.last_attempted_at,completed_at=excluded.completed_at,"
             "updated_at=excluded.updated_at",
             (posting_id, state, verdict, dump(reasons), dump(result),
-             error_category if state != "complete" else None, 1 if state == "not_run" else 0,
+             error_category if state != "complete" else None, 1 if state == "given_up" else 0,
              model, eligible["source_content_revision"], profile_version, cost_usd, now,
              now if state != "provider_error" else None, now, now))
         if state == "complete":
             _settle(conn, posting_id, verdict, now=now)
-        elif state == "not_run":
+        elif state == "given_up":
             _settle(conn, posting_id, "keep", now=now)
         conn.commit()
         return True
@@ -615,7 +615,7 @@ def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdic
 def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, now: str) -> int:
     """Count one failed attempt on each posting (a pass on which triage landed at least
     one verdict, so the failure was the posting's, not the provider's). A posting that
-    reaches TRIAGE_ATTEMPTS is `not_run` and kept, its last error the reason. Returns how
+    reaches TRIAGE_ATTEMPTS is `given_up` and kept, its last error the reason. Returns how
     many were kept."""
     ids = [(int(i),) for i in posting_ids]
     if not ids:
@@ -633,9 +633,9 @@ def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, now: str) ->
             (TRIAGE_ATTEMPTS, *(i for (i,) in ids)))]
         for pid in done:
             conn.execute(
-                "UPDATE job_jev_assessments SET state='not_run',reasons_json=?,completed_at=?,"
+                "UPDATE job_jev_assessments SET state='given_up',reasons_json=?,completed_at=?,"
                 "updated_at=? WHERE job_posting_id=?",
-                (json.dumps([TRIAGE_NOT_RUN]), now, now, pid))
+                (json.dumps([TRIAGE_GIVEN_UP]), now, now, pid))
             _settle(conn, pid, "keep", now=now)
         conn.commit()
         return len(done)
@@ -711,6 +711,10 @@ def _json(value) -> str:
 def has_table(conn: sqlite3.Connection, name: str) -> bool:
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                         (name,)).fetchone() is not None
+
+
+def has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    return any(row[1] == column for row in conn.execute(f"PRAGMA table_info({table})"))
 
 
 def start_pass(conn: sqlite3.Connection, *, now: str, fetch_only: bool,

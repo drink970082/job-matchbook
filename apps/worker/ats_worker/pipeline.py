@@ -706,24 +706,28 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
 
     Sequential, no retries within a pass. Stops at `limit` postings (None = no cap) or once
     settled spend reaches `max_usd` (a Decimal). An unknown charge stops the stage outright:
-    spend that cannot be counted must not keep spending. A dead backend trips the breaker.
+    spend that cannot be counted must not keep spending. `_BREAKER_LIMIT` consecutive
+    failures stop it too, whatever succeeded earlier: the backend died mid-stage.
 
-    A failure is kept for good (`not_run`, the posting kept with the reason) when it is
+    A failure is kept for good (`given_up`, the posting kept with the reason) when it is
     deterministic (`request_too_large`: the same posting is always too large), or on the
-    third pass it fails where triage landed at least one verdict. Any other failure is
-    stored as provider_error and retried next pass. A pass with no verdict at all (dead
-    provider, breaker) counts no attempt, nor does `unknown_charge` (the charge, not the
-    posting, is what failed) nor a posting the caps never reached (DEC-2 (b)).
+    third pass its request fails (`provider_error`, `invalid_response`) where triage landed
+    at least one verdict. Every failure is stored and retried next pass. No attempt is
+    counted for the provider's fault (`provider_unavailable`), for a pass with no verdict,
+    for the consecutive run that tripped the breaker, for `unknown_charge` (the charge, not
+    the posting, is what failed) or for a posting the caps never reached (DEC-2 (b)).
     """
     if limit is not None and limit <= 0:
         raise ValueError("triage limit must be positive")
     rows = db.get_triage_candidates(conn)
-    tally = {"attempted": 0, "keep": 0, "skip": 0, "errors": 0, "not_run": 0, "deferred": 0,
+    tally = {"attempted": 0, "keep": 0, "skip": 0, "errors": 0, "given_up": 0, "deferred": 0,
              "spent_usd": Decimal(0), "stopped": None, "errors_by_category": {}}
-    breaker = _BackendBreaker()
-    failed: list[int] = []
+    successes = 0
+    failed: list[int] = []      # counted failures, final
+    run: list[int | None] = []  # failures since the last success; None = not countable
     for row in rows:
-        if breaker.tripped:
+        if len(run) >= _BREAKER_LIMIT:
+            run = []  # a dead backend: none of the run is the postings' fault
             tally["stopped"] = "breaker"
         elif limit is not None and tally["attempted"] >= limit:
             tally["stopped"] = "limit"
@@ -742,34 +746,36 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
             by = tally["errors_by_category"]
             by[exc.category] = by.get(exc.category, 0) + 1
             deterministic = exc.category == "request_too_large"
-            if not deterministic:
-                breaker.record_failure()
-            db.save_triage(conn, int(row["id"]), state="not_run" if deterministic else "provider_error",
+            db.save_triage(conn, int(row["id"]), state="given_up" if deterministic else "provider_error",
                         verdict=None, reasons=None, result=None, error_category=exc.category,
                         model=model, cost_usd=str(exc.cost), now=saved_at,
                         profile_version=profile_version)
             if deterministic:
-                tally["not_run"] += 1
+                tally["given_up"] += 1
             elif exc.category == "unknown_charge":
                 tally["stopped"] = "unknown_charge"
                 tally["deferred"] = len(rows) - tally["attempted"]
                 break
             else:
-                failed.append(int(row["id"]))
+                run.append(None if exc.category == "provider_unavailable" else int(row["id"]))
             continue
-        breaker.record_success()
+        successes += 1
+        failed += [pid for pid in run if pid is not None]
+        run = []
         tally["spent_usd"] += Decimal(out["cost_usd"])
         tally[out["verdict"]] += 1
         db.save_triage(conn, int(row["id"]), state="complete", verdict=out["verdict"],
                     reasons=out["reasons"], result=out["result"], error_category=None,
                     model=model, cost_usd=out["cost_usd"], now=saved_at,
                     profile_version=profile_version)
-    if breaker.successes:
-        tally["not_run"] += db.count_triage_failures(
+    if len(run) < _BREAKER_LIMIT:  # a run that would have tripped the breaker counts none
+        failed += [pid for pid in run if pid is not None]
+    if successes:
+        tally["given_up"] += db.count_triage_failures(
             conn, failed, now=clock() if clock is not None else now)
     tally["waiting"] = len(db.get_triage_candidates(conn))
     print(f"[triage] {tally['attempted']} assessed: {tally['keep']} keep, {tally['skip']} skip, "
-          f"{tally['errors']} error(s), {tally['not_run']} kept without a verdict, "
+          f"{tally['errors']} error(s), {tally['given_up']} given up (kept), "
           f"{tally['deferred']} deferred, {tally['waiting']} waiting, USD {tally['spent_usd']}"
           + (f", stopped: {tally['stopped']}" if tally["stopped"] else ""))
     return tally
