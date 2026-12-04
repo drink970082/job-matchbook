@@ -2,6 +2,7 @@ import { getCategories } from '@/lib/category-actions'
 import { AppShell } from '@/components/AppShell'
 import { SettingsPanel } from '@/components/SettingsPanel'
 import { ProviderSettings } from '@/components/ProviderSettings'
+import { SourceSettings } from '@/components/SourceSettings'
 import { CategoriesEditor } from '@/components/CategoriesEditor'
 import { Card, CardContent } from '@/components/ui/card'
 
@@ -14,6 +15,7 @@ export default async function SettingsPage() {
             <Card>
                 <CardContent className="space-y-8 pt-6">
                     <ProviderSettings />
+                    <div className="border-t pt-8"><SourceSettings /></div>
                     <div className="border-t pt-8"><SettingsPanel /></div>
                     <div className="border-t pt-8"><CategoriesEditor initial={categories} /></div>
                 </CardContent>

@@ -170,8 +170,8 @@ export const totalYears = (rows: { years: number }[]) =>
 const JSON_COLUMNS = ['title_include', 'title_exclude', 'locations', 'education', 'experience',
     'target_roles', 'open_to', 'not_interested'] as const
 
-// A field as its column value: lists and rows as compact JSON (the bytes the worker's
-// seed writes, so restating a seeded value is a no-op), the context as JSON or null.
+// A field as its column value: lists and rows as compact JSON (one byte form, so
+// restating a stored value is a no-op), the context as JSON or null.
 export function toColumn(key: ProfileField, value: unknown): unknown {
     if ((JSON_COLUMNS as readonly string[]).includes(key)) return JSON.stringify(value)
     if (key === 'custom_triage_context') {

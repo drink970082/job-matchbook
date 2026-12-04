@@ -51,7 +51,7 @@ function LastFetch({ s }: { s: WatchedSource }) {
     const [text, tone, hint] = {
         never_fetched: ['Never fetched', 'text-muted-foreground', at],
         disabled: ['Not fetched: browser sources are off', 'text-muted-foreground',
-            'The worker skips browser-recipe boards unless enable_browser_sources is on in config.yaml'],
+            'The worker skips browser-recipe boards unless browser sources are on (Settings, Sources)'],
         fetch_failed: [`Fetch failed: ${s.last_fetch_status}`, 'text-red-600',
             `${at}. A 404 is usually a wrong slug, or the company moved platforms`],
         empty: ['Board listed nothing', 'text-amber-600', `${at}. Usually a wrong slug, or the company moved platforms`],

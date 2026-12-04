@@ -11,7 +11,7 @@ import { type ProfileField, profileView, requirementsConfigured, toColumn, valid
 // The worker reads the row from its next pass on. Look forward only (#225): postings
 // already evaluated keep their verdict and nothing is re-assessed.
 
-// The Settings form's read: the stored profile (null until seeded or set).
+// The Settings form's read: the stored profile (null until set).
 export async function getCandidateProfile() {
     const row = await prisma.candidate_profile.findUnique({ where: { id: 1 } })
     return { profile: row ? profileView(row) : null }
