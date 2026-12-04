@@ -1,15 +1,23 @@
 import { duplicateKey } from '@/lib/application-match'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { ACTORS, type Actor } from '@/lib/constants'
 
-// The company/title text filter. Returns {} for an empty search so it can sit
-// unconditionally in an AND array — the shape all three call sites already used when
-// each spelled it out. Structurally valid for both `applications` and `job_postings`,
-// which is why it is not typed to either.
-export function searchClause(search: string) {
-    return search
-        ? { OR: [{ company_name: { contains: search } }, { job_title: { contains: search } }] }
-        : {}
+// A LIKE pattern for a literal substring: '!' escapes itself, '%' and '_' (use ESCAPE '!').
+export function likeLiteral(value: string): string {
+    return `%${value.replace(/[!%_]/g, (char) => `!${char}`)}%`
+}
+
+// The applications company/title text filter, literal. Prisma's `contains` hands '%' and
+// '_' to SQLite LIKE as wildcards, so the match runs here with an ESCAPE. Returns {} for
+// an empty search so it can sit unconditionally in an AND array.
+export async function applicationSearchClause(client: Pick<Prisma.TransactionClient, '$queryRaw'>, search: string):
+    Promise<Prisma.applicationsWhereInput> {
+    if (!search) return {}
+    const pattern = likeLiteral(search)
+    const rows = await client.$queryRaw<Array<{ id: number | bigint }>>(Prisma.sql`
+        SELECT id FROM applications WHERE company_name LIKE ${pattern} ESCAPE '!' OR job_title LIKE ${pattern} ESCAPE '!'
+    `)
+    return { id: { in: rows.map((r) => Number(r.id)) } }
 }
 
 // Category label for a posting/application whose category is blank or absent. A fixed

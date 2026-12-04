@@ -56,21 +56,17 @@ describe('Backend Actions', () => {
       }))
     })
 
-    it('should filter by search term', async () => {
+    it('should filter by search term, matched literally in SQL', async () => {
       mockPrisma.applications.findMany.mockResolvedValue([])
       mockPrisma.applications.count.mockResolvedValue(0)
+      mockPrisma.$queryRaw.mockResolvedValue([{ id: 7 }] as any)
 
-      await getApplications({ page: 0, size: 10, search: 'Google' })
+      await getApplications({ page: 0, size: 10, search: 'Goo_gle' })
 
+      expect((mockPrisma.$queryRaw.mock.calls[0][0] as any).values).toEqual(['%Goo!_gle%', '%Goo!_gle%'])
       expect(mockPrisma.applications.findMany).toHaveBeenCalledWith(expect.objectContaining({
         where: expect.objectContaining({
-          AND: expect.arrayContaining([
-            expect.objectContaining({
-              OR: expect.arrayContaining([
-                expect.objectContaining({ company_name: { contains: 'Google' } })
-              ])
-            })
-          ])
+          AND: expect.arrayContaining([{ id: { in: [7] } }])
         })
       }))
     })

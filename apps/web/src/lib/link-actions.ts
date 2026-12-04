@@ -29,45 +29,43 @@ const PICKER_LIST = 5
 const PICKER_ONE = 50
 
 // Link suggestions for unlinked applications: one application, one posting (which
-// applications it may already be), or every application that has any candidate.
+// applications it may already be), or every application that has any candidate. Only the
+// expected refusals are {success:false}; a database failure throws, so its driver text (it
+// names the database path) is never returned as an error message.
 export async function getLinkSuggestions(filter: { applicationId?: number; jobId?: number } = {}):
     Promise<{ success: true; data: LinkSuggestions[] } | { success: false; error: string }> {
-    try {
-        const { applicationId, jobId } = filter
-        if (applicationId !== undefined) {
-            const app = await prisma.applications.findUnique({ where: { id: applicationId }, include: { job_postings: { select: { id: true } } } })
-            if (!app) return { success: false, error: 'Application not found' }
-            if (app.job_postings.length) {
-                return { success: false, error: `Application ${applicationId} is already linked to job ${app.job_postings[0].id}` }
-            }
+    const { applicationId, jobId } = filter
+    if (applicationId !== undefined) {
+        const app = await prisma.applications.findUnique({ where: { id: applicationId }, include: { job_postings: { select: { id: true } } } })
+        if (!app) return { success: false, error: 'Application not found' }
+        if (app.job_postings.length) {
+            return { success: false, error: `Application ${applicationId} is already linked to job ${app.job_postings[0].id}` }
         }
-        if (jobId !== undefined) {
-            const job = await prisma.job_postings.findUnique({ where: { id: jobId }, select: { application_id: true, pipeline_status: true } })
-            if (!job) return { success: false, error: 'Job posting not found' }
-            if (job.pipeline_status === 'removed') return { success: false, error: 'Job was removed and cannot be linked' }
-            if (job.application_id != null) return { success: false, error: `Job ${jobId} is already linked to application ${job.application_id}` }
-        }
-        const [apps, postings] = await Promise.all([
-            unlinkedApplications(prisma, applicationId),
-            prisma.job_postings.findMany({
-                where: { application_id: null, pipeline_status: { not: 'removed' }, ...(jobId === undefined ? {} : { id: jobId }) },
-                select: { id: true, company_name: true, job_title: true, job_url: true, location: true, posted_at: true, source_state: true },
-            }),
-        ])
-        const keep = applicationId === undefined ? PICKER_LIST : PICKER_ONE
-        const data = apps.flatMap((application) => {
-            const ranked = rankPostings(application, postings)
-            const shown = ranked.filter((p) => p.tier < 3).concat(ranked.filter((p) => p.tier === 3).slice(0, keep))
-            if (!shown.length && applicationId === undefined) return []
-            const suggestions = shown.map(({ id, ...p }) => ({ job_id: id, ...p }))
-            return [{ application, suggestions, more: ranked.length - shown.length }]
-        })
-        // Best first: the applications a click settles, before the ones that only have a picker.
-        data.sort((a, b) => (a.suggestions[0]?.tier ?? 9) - (b.suggestions[0]?.tier ?? 9) || b.application.id - a.application.id)
-        return { success: true, data }
-    } catch (error: any) {
-        return { success: false, error: error.message }
     }
+    if (jobId !== undefined) {
+        const job = await prisma.job_postings.findUnique({ where: { id: jobId }, select: { application_id: true, pipeline_status: true } })
+        if (!job) return { success: false, error: 'Job posting not found' }
+        if (job.pipeline_status === 'removed') return { success: false, error: 'Job was removed and cannot be linked' }
+        if (job.application_id != null) return { success: false, error: `Job ${jobId} is already linked to application ${job.application_id}` }
+    }
+    const [apps, postings] = await Promise.all([
+        unlinkedApplications(prisma, applicationId),
+        prisma.job_postings.findMany({
+            where: { application_id: null, pipeline_status: { not: 'removed' }, ...(jobId === undefined ? {} : { id: jobId }) },
+            select: { id: true, company_name: true, job_title: true, job_url: true, location: true, posted_at: true, source_state: true },
+        }),
+    ])
+    const keep = applicationId === undefined ? PICKER_LIST : PICKER_ONE
+    const data = apps.flatMap((application) => {
+        const ranked = rankPostings(application, postings)
+        const shown = ranked.filter((p) => p.tier < 3).concat(ranked.filter((p) => p.tier === 3).slice(0, keep))
+        if (!shown.length && applicationId === undefined) return []
+        const suggestions = shown.map(({ id, ...p }) => ({ job_id: id, ...p }))
+        return [{ application, suggestions, more: ranked.length - shown.length }]
+    })
+    // Best first: the applications a click settles, before the ones that only have a picker.
+    data.sort((a, b) => (a.suggestions[0]?.tier ?? 9) - (b.suggestions[0]?.tier ?? 9) || b.application.id - a.application.id)
+    return { success: true, data }
 }
 
 export async function linkApplication(applicationId: number, jobId: number, actor: Actor = 'web') {

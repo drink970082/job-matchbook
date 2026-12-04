@@ -70,6 +70,8 @@ def test_client_sends_bearer_and_returns_data():
     (FakeResponse(400, {"error": "Invalid status"}), "Invalid status"),
     (FakeResponse(400, None, raw=True), "HTTP 400"),
     (FakeResponse(500, ["x"]), "HTTP 500"),
+    # web's unexpected-failure answer: a fixed message, never the driver text
+    (FakeResponse(500, {"error": "ATS web failed; see the web server log"}), "see the web server log"),
     (FakeResponse(401, {"error": "x"}), "rejected this server's key"),
     (FakeResponse(403, {"error": "x"}), "rejected this server's key"),
     (FakeResponse(503, {"error": "x"}), "disabled"),

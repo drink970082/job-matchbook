@@ -244,7 +244,7 @@ phases: it promotes a `job_postings` row into an `applications` row.
 
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
-| Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` (§7.2) |
+| Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
 | fetch / screen / JEV | **host** — `python -m ats_worker.run`, not containerized | board APIs, the screen backend (host Ollama or a CLI/API provider), OpenRouter with `--jev` |
 | ATS MCP (reads `mode=ro`; writes via web `/api/v1` when `ATS_API_KEY` is set) | **host** — stdio child of its dedicated tunnel-client user service | shared SQLite (`mode=ro`, `query_only`) |
 | Ollama | **host** (GPU) — not containerized | — |
@@ -721,8 +721,35 @@ through Prisma and writes only through Server Actions.
   `actor='mcp'`. Auth (`lib/api-v1.ts`): `Authorization: Bearer <key>` against
   `ATS_API_KEY_READ_WRITE` (scope `read_write`) or `ATS_API_KEY_READ` (scope `read`),
   compared in constant time; neither set is `503` (disabled, never open), a missing or
-  wrong key `401`, a read key on a write `403`, and an action's `{success: false}` a `400`
-  with the action's own error. No route deletes an application or a history row.
+  wrong key `401`, a read key on a write `403`, and an action's `{success: false}` or a
+  malformed field or id (`ApiInputError`) a `400` with its own text. Anything else thrown
+  (a database failure) is logged by the web and answered `500` with a fixed message, never
+  its text, which can name the database path. No route deletes an application or a
+  history row.
+- **`lib/mcp/` — the MCP server inside the web (#257, being ported).** Streamable HTTP,
+  stateless, `POST /mcp` only (any other path `404`, another method `405`), on its own
+  listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
+  default `127.0.0.1`; it logs `MCP listening on host:port`, and a bind failure exits the
+  process so the container restarts). The image sets `MCP_PORT=3001` and `MCP_HOST=0.0.0.0`; compose
+  publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
+  other web route. Keys are read as `/api/v1` reads them (`keyScope`): none set `503`, a
+  missing or wrong key `401`. Each request builds a server for its key's scope; the write
+  tools are not ported yet, so both scopes list the same ten read tools: `get_job`,
+  `get_job_description`, `list_applications`, `get_application`,
+  `get_application_notes`, `list_application_history`, `suggest_application_links`,
+  `list_sources`, `get_setup_status`, `get_candidate_profile`. Each calls the action the
+  web reads with (`getJobPosting`, `getApplications`, `getApplication`,
+  `getApplicationHistory`, `getLinkSuggestions`, `getWatchedCompanies`, `getSetupStatus`,
+  `getCandidateProfile`) and only shapes the result: description and notes bodies are
+  withheld (`*_is_null`, `*_chars`) and read in chunks of up to 16,000 code points, null
+  and empty kept apart; URL secret query values are redacted (`sanitizeUrl`); a posting's
+  `source_*` columns appear only as `source_lifecycle`; a recipe only as `has_recipe`.
+  `list_applications` pages by offset (`page`, `limit` at most 100, `total`) and its search
+  is literal (`%` and `_` match themselves, as in the web); history is
+  unpaged, newest first. An error the caller can act on (not found, an action's own error,
+  an invalid argument) is returned as a tool error; any other is logged by type and
+  returned as a fixed message, never driver text or a database path. The worker's stdio
+  server (§7.1 `mcp/`) still serves every tool until this one has them.
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table
@@ -1237,7 +1264,8 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   `credential`; percent-encoded keys and URLs whose authority does not parse included);
   a recipe that is not a JSON object is withheld whole
   (`read_repository._recipe_info`). MCP `add_source` and `remove_source` redact the row
-  they return the same way (`read_repository.safe_watchlist_row`). The stored row, the
+  they return the same way (`read_repository.safe_watchlist_row`). The web's MCP
+  (`lib/mcp/`, §7.2) returns no recipe: `list_sources` carries `has_recipe` only. The stored row, the
   `audit_log` payload, the web's `getWatchedCompanies` and the loopback, key-scoped
   `/api/v1/watchlist` responses (`POST`, `DELETE`; there is no `GET`) carry it as stored.
 - **Each board's last pass is on its row (#231).** `run_fetch` overwrites the eight
@@ -1697,7 +1725,13 @@ changes it.
     `127.0.0.1`. Revisit at the next Next.js major upgrade.
   - **`/api/v1` keys are static bearer secrets** read from the env, compared in
     constant time, with no rotation or expiry. The API is reachable only on the
-    loopback bind (or the operator's `WEB_BIND` mesh) and is off unless a key is set;
+    loopback bind (or the operator's `WEB_BIND` mesh) and is off unless a key is set.
+    The same keys open the MCP listener on `127.0.0.1:3001`, which `WEB_BIND` never
+    moves; there a read key's guarantee is its session's tool set (read tools only),
+    enforced in code on the read-write Prisma connection, not a read-only connection.
+    An unexpected failure reaches neither caller as text (`/api/v1` answers `500`, MCP a
+    fixed tool error), but an action that catches a failure itself still returns its
+    message as a `400` `{success: false}`;
     the Server Actions beside it remain unauthenticated by design, so `actor` is an
     attribution aid, not proof: any loopback client of an action can stamp `mcp`.
   - **`autoheal` holds the Docker socket** — `docker-compose.yml` mounts

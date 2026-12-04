@@ -11,6 +11,8 @@ import { POST as addWatch } from '@/app/api/v1/watchlist/route'
 import { POST as setTriage, DELETE as clearTriage } from '@/app/api/v1/jobs/[id]/triage/route'
 import { DELETE as removeWatch } from '@/app/api/v1/watchlist/[id]/route'
 import { PUT as putProfile } from '@/app/api/v1/candidate-profile/route'
+import { GET as getLinkSuggestionsRoute } from '@/app/api/v1/link-suggestions/route'
+import { write } from '@/lib/api-v1'
 import { updateApplicationStatus } from '@/lib/application-actions'
 import { addWatchedCompany, removeWatchedCompany } from '@/lib/watchlist-actions'
 import { getActivityTimeline } from '@/lib/activity-actions'
@@ -370,4 +372,32 @@ test('watchlist add validates a recipe against the recipe schema (#238)', async 
     expect((await typo.json()).error).toMatch(/invalid custom recipe: .*item_pth/)
     expect(await prisma.watched_companies.count()).toBe(0)
     expect((await add(recipe)).status).toBe(200)
+})
+
+test('an unexpected failure is a 500 with a fixed message; the driver text stays in the server log', async () => {
+    const boom = new Error('Invalid `prisma.findMany()` invocation: /data/applications.db Error code 14')
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const findMany = jest.spyOn(prisma.job_postings, 'findMany').mockRejectedValueOnce(boom)
+    try {
+        const readRes = await getLinkSuggestionsRoute(req(undefined, READ, 'GET'))
+        expect(readRes.status).toBe(500)
+        const writeRes = await write(req({}, RW), async () => { throw boom })
+        expect(writeRes.status).toBe(500)
+        for (const res of [readRes, writeRes]) {
+            const text = JSON.stringify(await res.json())
+            expect(text).not.toContain('/data')
+            expect(text).toContain('see the web server log')
+        }
+        expect(errors.mock.calls.flat().join(' ')).toContain('/data/applications.db')
+    } finally {
+        findMany.mockRestore()
+        errors.mockRestore()
+    }
+    // A refusal the route makes on purpose keeps its 400 and its text.
+    const bad = await createApplication(req({ ...NEW_APP, job_id: 'x' }, RW))
+    expect(bad.status).toBe(400)
+    expect((await bad.json()).error).toBe('job_id must be a positive integer')
+    const badId = await getLinkSuggestionsRoute(new Request('http://127.0.0.1:3000/api/v1/link-suggestions?job_id=x',
+        { headers: { authorization: `Bearer ${READ}` } }))
+    expect(badId.status).toBe(400)
 })

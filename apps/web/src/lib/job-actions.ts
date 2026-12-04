@@ -7,7 +7,7 @@ import { todayISO } from '@/lib/utils'
 import { standaloneScreenSummary } from '@/lib/screen-summary'
 import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { jobTriageSummary } from '@/lib/triage-summary'
-import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, unlinkedApplications, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, likeLiteral, unlinkedApplications, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 import { bestApplication } from '@/lib/application-match'
 import { JOB_STAGES, type JobStage, type JobStageFilter } from '@/lib/job-stages'
 
@@ -66,9 +66,6 @@ function validateJobPostingsFilter(filter: unknown, allowPaging = true): asserts
     }
 }
 
-function escapeLikeLiteral(value: string): string {
-    return `%${value.replace(/[!%_]/g, (char) => `!${char}`)}%`
-}
 
 function checkedSearch(value: string | undefined): string {
     const search = value ?? ''
@@ -152,7 +149,7 @@ function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
     else if (stage !== 'all') clauses.push(Prisma.sql`(${Prisma.raw(STAGE_SQL)}) = ${stage}`)
     if (filter.postedSince) clauses.push(Prisma.sql`p.posted_at >= ${filter.postedSince}`)
     if (search) {
-        const pattern = escapeLikeLiteral(search)
+        const pattern = likeLiteral(search)
         const bodyClause = searchScope === 'all_text'
             ? Prisma.sql` OR p.description LIKE ${pattern} ESCAPE '!'`
             : Prisma.empty
@@ -188,6 +185,67 @@ type RawInventoryPosting = Prisma.job_postingsGetPayload<{}> & {
     override_set_at: string | null
 }
 
+// The SELECT list and the row mapping every posting read shares: the list below and
+// getJobPosting (MCP get_job), so a posting reads the same in both.
+const INVENTORY_SELECT_SQL = `${POSTING_COLUMNS_SQL},
+    s.id AS screening_id,
+    s.state AS screening_state,
+    s.result_json AS screening_result_json,
+    s.error_message AS screening_error_message,
+    s.backend AS screening_backend,
+    s.model AS screening_model,
+    s.effort AS screening_effort,
+    s.evaluator_version AS screening_evaluator_version,
+    s.updated_at AS screening_updated_at,
+    s.source_content_revision AS screening_source_content_revision,
+    (${STAGE_SQL}) AS stage,
+    (${STATUS_SQL}) AS status,
+    (${PROFILE_VERSION_SQL}) AS profile_version,
+    j.state AS jev_state, j.reasons_json AS jev_reasons_json,
+    o.decision AS override_decision, o.reason AS override_reason,
+    o.actor AS override_actor, o.created_at AS override_set_at`
+
+type UnlinkedApplications = Awaited<ReturnType<typeof unlinkedApplications>>
+
+function inventoryRow(row: RawInventoryPosting, open: UnlinkedApplications) {
+    const {
+        screening_id, screening_state, screening_result_json, screening_error_message,
+        screening_backend, screening_model, screening_effort, screening_evaluator_version,
+        screening_updated_at, screening_source_content_revision,
+        profile_version, jev_state, jev_reasons_json,
+        override_decision, override_reason, override_actor, override_set_at,
+        ...posting
+    } = row
+    const screening = screening_id == null ? null : {
+        id: screening_id,
+        state: screening_state ?? 'unknown',
+        result_json: screening_result_json,
+        error_message: screening_error_message,
+        backend: screening_backend ?? '',
+        model: screening_model,
+        effort: screening_effort,
+        evaluator_version: screening_evaluator_version ?? '',
+        updated_at: screening_updated_at,
+        source_content_revision: screening_source_content_revision,
+    }
+    return {
+        ...posting,
+        screen_summary: standaloneScreenSummary(screening),
+        triage_summary: jobTriageSummary(posting.pipeline_status, screening),
+        source_lifecycle: sourceLifecycleSummary(posting, screening),
+        profile_version: profile_version == null ? null : Number(profile_version),
+        applied_match: row.application_id == null ? bestApplication(row, open) : null,
+        jev: {
+            reasons: jev_state === 'complete' ? jevReasons(jev_reasons_json) : [],
+            override: override_decision == null ? null : {
+                decision: override_decision, reason: override_reason, actor: override_actor,
+                set_at: override_set_at,
+            },
+        },
+    }
+}
+export type InventoryPosting = ReturnType<typeof inventoryRow>
+
 // Newest posted first by default (no fit order, #207).
 export async function getJobPostings(params: JobPostingsFilter = {}) {
     validateJobPostingsFilter(params)
@@ -197,23 +255,7 @@ export async function getJobPostings(params: JobPostingsFilter = {}) {
     const orderSql = Prisma.raw('p.posted_at DESC, p.id DESC')
     const [rows, countRows] = await Promise.all([
         prisma.$queryRaw<RawInventoryPosting[]>(Prisma.sql`
-            SELECT ${Prisma.raw(POSTING_COLUMNS_SQL)},
-                   s.id AS screening_id,
-                   s.state AS screening_state,
-                   s.result_json AS screening_result_json,
-                   s.error_message AS screening_error_message,
-                   s.backend AS screening_backend,
-                   s.model AS screening_model,
-                   s.effort AS screening_effort,
-                   s.evaluator_version AS screening_evaluator_version,
-                   s.updated_at AS screening_updated_at,
-                   s.source_content_revision AS screening_source_content_revision,
-                   (${Prisma.raw(STAGE_SQL)}) AS stage,
-                   (${Prisma.raw(STATUS_SQL)}) AS status,
-                   (${Prisma.raw(PROFILE_VERSION_SQL)}) AS profile_version,
-                   j.state AS jev_state, j.reasons_json AS jev_reasons_json,
-                   o.decision AS override_decision, o.reason AS override_reason,
-                   o.actor AS override_actor, o.created_at AS override_set_at
+            SELECT ${Prisma.raw(INVENTORY_SELECT_SQL)}
             ${Prisma.raw(FROM_SQL)}
             WHERE ${where}
             ORDER BY ${orderSql}
@@ -225,44 +267,16 @@ export async function getJobPostings(params: JobPostingsFilter = {}) {
     ])
     // A posting that matches an unlinked application (#241): shown, never linked.
     const open = rows.some((r) => r.application_id == null) ? await unlinkedApplications(prisma) : []
-    const data = rows.map((row) => {
-        const {
-            screening_id, screening_state, screening_result_json, screening_error_message,
-            screening_backend, screening_model, screening_effort, screening_evaluator_version,
-            screening_updated_at, screening_source_content_revision,
-            profile_version, jev_state, jev_reasons_json,
-            override_decision, override_reason, override_actor, override_set_at,
-            ...posting
-        } = row
-        const screening = screening_id == null ? null : {
-            id: screening_id,
-            state: screening_state ?? 'unknown',
-            result_json: screening_result_json,
-            error_message: screening_error_message,
-            backend: screening_backend ?? '',
-            model: screening_model,
-            effort: screening_effort,
-            evaluator_version: screening_evaluator_version ?? '',
-            updated_at: screening_updated_at,
-            source_content_revision: screening_source_content_revision,
-        }
-        return {
-            ...posting,
-            screen_summary: standaloneScreenSummary(screening),
-            triage_summary: jobTriageSummary(posting.pipeline_status, screening),
-            source_lifecycle: sourceLifecycleSummary(posting, screening),
-            profile_version: profile_version == null ? null : Number(profile_version),
-            applied_match: row.application_id == null ? bestApplication(row, open) : null,
-            jev: {
-                reasons: jev_state === 'complete' ? jevReasons(jev_reasons_json) : [],
-                override: override_decision == null ? null : {
-                    decision: override_decision, reason: override_reason, actor: override_actor,
-                    set_at: override_set_at,
-                },
-            },
-        }
-    })
-    return { data, total: Number(countRows[0]?.total ?? 0) }
+    return { data: rows.map((row) => inventoryRow(row, open)), total: Number(countRows[0]?.total ?? 0) }
+}
+
+// One posting by id, in any stage (a removed posting included), or null.
+export async function getJobPosting(id: number): Promise<InventoryPosting | null> {
+    const [row] = await prisma.$queryRaw<RawInventoryPosting[]>(Prisma.sql`
+        SELECT ${Prisma.raw(INVENTORY_SELECT_SQL)} ${Prisma.raw(FROM_SQL)} WHERE p.id = ${id}
+    `)
+    if (!row) return null
+    return inventoryRow(row, row.application_id == null ? await unlinkedApplications(prisma) : [])
 }
 
 // The Jobs nav badge: "postings for you" first fetched in the last 24h.
