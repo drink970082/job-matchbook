@@ -1,8 +1,9 @@
 # systemd USER unit for the job-matchbook worker daemon.
 #
-# The worker is the one piece that is not containerized (SPEC §6): Ollama is pinned to the
-# host GPU, and the CLI screen backends (codex / claude-code) authenticate from the
-# operator's own CLI login. So supervision is systemd's job here rather than Docker's.
+# The native worker (advanced; the default install runs it as the compose `worker`
+# service, SPEC §6). The CLI screen backends (codex / claude-code) authenticate from the
+# operator's own CLI login, so they run only here, and supervision is systemd's job.
+# Do not run this unit beside the compose `worker` service on one database.
 #
 # `.example` because this file is operator-specific: it hardcodes YOUR checkout path, YOUR
 # PATH, and YOUR python. Every line you must change is marked EDIT.

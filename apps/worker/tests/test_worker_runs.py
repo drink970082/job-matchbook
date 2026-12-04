@@ -99,6 +99,23 @@ def test_a_pass_raising_midway_is_marked_failed_crashed_at_once(
     assert dead["counts"]["fetch"]["inserted"] == 2   # stages before the crash are kept
 
 
+def test_a_pass_stopped_by_sigint_is_marked_failed_at_once(monkeypatch, tmp_path, offline):
+    # The compose worker stops with SIGINT (docker-compose.yml stop_signal): Python raises
+    # KeyboardInterrupt mid-pass, and the pass record closes instead of staying running.
+    dbfile = _boot(tmp_path / "a.db")
+    monkeypatch.setattr(run, "make_screener", _dead_backend)
+
+    def stop(*_a, **_k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(run.pipeline, "run_expire", stop)
+    with pytest.raises(KeyboardInterrupt):
+        run.run_once(db_path=dbfile, env={}, screen_backend="ollama")
+    [dead] = _runs(dbfile)
+    assert (dead["status"], dead["error_category"]) == ("failed", "crashed")
+    assert dead["finished_at"] is not None
+
+
 def test_a_crash_that_cannot_mark_the_row_still_raises_the_original(
         monkeypatch, tmp_path, offline):
     dbfile = _boot(tmp_path / "a.db")

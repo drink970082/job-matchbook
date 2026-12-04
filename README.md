@@ -54,20 +54,18 @@ the data returned by the enabled MCP tools to that chat.
 make install && make db-push && make dev     # http://localhost:3000
 ```
 
-**Discovery and optional assistance** — native Python worker plus web app:
+**Discovery** — web app and worker in Docker:
 
 ```bash
-make setup     # dependencies, DB and non-clobbering private config templates
-make doctor    # inspect prerequisites for the selected path
-make up        # web app in Docker; does not start the native worker
-cd apps/worker
-python -m ats_worker.run --fetch-only --once
+cp .env.example .env     # COMPOSE_PROFILES=worker starts the worker too
+mkdir -p db
+docker compose up -d --build     # http://127.0.0.1:3000, then finish Settings
 ```
 
-Fetch-only calls no model, but still uses configured intake filters and the existing
-expiry/retry flow.
-
-To opt into standalone subscription-backed screening:
+The worker runs a pass on the interval and provider set in the web. A native worker
+(`make setup`, then `python -m ats_worker.run` in `apps/worker`) is the advanced path,
+and the only one for the `codex` and `claude-code` providers. To opt into standalone
+subscription-backed screening that way:
 
 ```bash
 python -m ats_worker.run --screen-backend codex \
@@ -88,8 +86,8 @@ installs the MCP server and connects Claude Code, Codex or ChatGPT; then
 Pinpoint, iCIMS, Phenom, Oracle and Jobvite; plus custom HTTP and browser recipes.
 Oracle/Jobvite resolve feed listings rather than per-company watchlist rows.
 
-Next.js 14 / React 18 / Prisma 6 / SQLite web app; Python 3.11 native worker;
-stdio MCP through a private tunnel; Docker Compose for web/autoheal.
+Next.js 14 / React 18 / Prisma 6 / SQLite web app; Python 3.11 worker (container or
+native); stdio MCP through a private tunnel; Docker Compose for web, worker and autoheal.
 See [current and target architecture](docs/ARCHITECTURE.md) and the detailed
 [implementation specification](docs/SPEC.md).
 

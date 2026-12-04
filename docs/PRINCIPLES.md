@@ -147,11 +147,11 @@ board APIs, screen providers, clock) is injected.
 
 **11. SQLite discipline.** WAL + `busy_timeout`, DB reads/writes on the main thread
 only, the database mounted as a directory.
-- *Why:* the web container and the native worker co-write one file DB; each rule closes
+- *Why:* the web and the worker (a container or native) co-write one file DB; each rule closes
   a real corruption or lock failure, and each breaks silently when violated.
 - *In this repo:* `db.py:connect` sets the pragmas; `run_feed` fans out network work
   to threads but keeps every DB touch on the main thread; compose mounts `./db` as a
-  directory so WAL sidecars are shared.
+  directory into every service so WAL sidecars are shared.
 - *Smell:* a DB call inside a thread-pool task; "simplify" the mount to a single
   file; a new sustained-writer workload added without revisiting the contention story.
 
@@ -170,8 +170,8 @@ keys are the only auth), no cloud beyond the model providers the user configures
 rebuildable beats migratable.
 - *Why:* the entire cost model (SQLite co-write, `db push`, no accounts) is priced
   for one self-hosting user; generalizing it re-prices everything.
-- *In this repo:* §4 non-goals; `docker compose up` starts the web and the worker runs
-  natively on the host; no migration history by design.
+- *In this repo:* §4 non-goals; one `docker compose up` starts the web and the worker;
+  no migration history by design.
 - *Smell:* an abstraction justified by "if there were more users/hosts"; adding
   auth, tenancy columns, or a cloud service to solve a single-user problem.
 

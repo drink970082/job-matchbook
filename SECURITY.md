@@ -18,8 +18,8 @@ app beyond loopback (a public host, `0.0.0.0`, a reverse proxy without its own
 auth, etc.) you are outside the supported threat model and take on that risk
 yourself.
 
-The worker (`apps/worker`) runs natively on the host, not in a container, and
-talks to external services (board APIs, Ollama, an optional CLI/API screen
+The worker (`apps/worker`) runs as the compose `worker` service or natively on the
+host, and talks to external services (board APIs, Ollama, an optional CLI/API screen
 backend, OpenRouter for the optional JEV filter) using operator-supplied
 credentials in a gitignored `.env` or stored in the local database. It is not a network-facing service.
 
