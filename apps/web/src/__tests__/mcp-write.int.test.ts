@@ -1,8 +1,7 @@
 /**
  * The web MCP server's write tools and prompts (#257): a read_write key's session, against
- * the throwaway integration DB. Ports the worker's test_mcp_write.py: there each tool
- * called /api/v1 and the HTTP calls were asserted; here each tool calls the action, so the
- * rows it wrote are asserted instead.
+ * the throwaway integration DB. Each tool calls the action, so the rows it wrote are
+ * asserted.
  */
 import { handleMcpRequest } from '@/lib/mcp/server'
 import { boardCheckTiming } from '@/lib/board-check'
@@ -161,6 +160,11 @@ test('update_application_notes reads notes longer than one chunk whole, and refu
     const app = await prisma.applications.create({ data: makeApplication({ notes: long }) })
     await write('update_application_notes', { application_id: app.id, text: 'y' })
     expect((await prisma.applications.findUnique({ where: { id: app.id } }))!.notes).toBe(`${long}\n\ny`)
+
+    // Text that parses as JSON is stored as the string it is, never decoded.
+    const json = await prisma.applications.create({ data: makeApplication({ company_name: 'Json', notes: null }) })
+    expect((await write('update_application_notes', { application_id: json.id, text: '{"a":1}' })).isError).toBe(false)
+    expect((await prisma.applications.findUnique({ where: { id: json.id } }))!.notes).toBe('{"a":1}')
 
     const before = await prisma.audit_log.count()
     const missing = await write('update_application_notes', { application_id: 999, text: 'y' })

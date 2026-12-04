@@ -100,8 +100,3 @@ def test_spec_matrix_matches_adapters():
         f"truncated parse or a duplicate platform name")
     assert {r[0] for r in rows} == set(fetch.ADAPTERS)
     assert {r[0] for r in rows if r[1].lower().startswith("yes")} == set(config.VALID_SOURCES)
-
-
-def test_application_statuses_match_web():
-    from ats_worker.mcp.read_repository import APPLICATION_STATUS_ORDER
-    assert list(APPLICATION_STATUS_ORDER) == _ts_array("STATUSES")

@@ -37,19 +37,19 @@ flags are read from `claude --help` and the CLI reference. Three live calls with
 file-read boundary rests on the CLI's documentation.
 A test pins each CLI command line ([`docs/SPEC.md`](./docs/SPEC.md) §7.1).
 
-An optional ATS MCP process is launched locally over stdio and reads the shared
-database through SQLite `mode=ro` plus `query_only`; it does not bind a listener.
-Its write tools (applications, status and notes, triage overrides, the candidate
-profile, watchlist boards) never touch SQLite directly:
-they call the web's loopback `/api/v1` with `ATS_API_KEY`, and without that key they
-are not offered. When an operator connects it through OpenAI Secure MCP
-Tunnel, approved ChatGPT users can read the ATS records and send returned job
-text, application notes, and other selected data to the connected model. Tunnel
-access and ChatGPT workspace policy define that additional trust boundary. The
-MCP service redacts recipe header values and conventional secret URL query
-values, and marks scraped text and notes as untrusted data, but the connected
-model still receives business data requested through read tools. Only connect a
-workspace the operator trusts.
+A local MCP client keeps the key it sends: Claude Code and Claude Desktop store it in
+plain text in their own config files (`~/.claude.json`, `claude_desktop_config.json`);
+Codex and the tunnel read it from the environment or a `chmod 600` file at start.
+
+When an operator connects the MCP listener through OpenAI Secure MCP Tunnel (pointed
+at port 3001 only, so no other web route is behind it), approved ChatGPT users can read
+the ATS records and send returned job text, application notes, and other selected data
+to the connected model; with the read-write key they also get the write tools. Tunnel
+access and ChatGPT workspace policy define that additional trust boundary. MCP returns
+a watchlist recipe only as `has_recipe`, redacts conventional secret URL query values,
+and marks scraped text and notes as untrusted data, but the connected model still
+receives business data requested through read tools. Only connect a workspace the
+operator trusts.
 
 ## Reporting a Vulnerability
 

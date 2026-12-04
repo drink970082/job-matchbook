@@ -1,8 +1,8 @@
 // The intake funnel (#248): where every listing a pass saw went. The figures before a
 // posting is stored come from the pass record (`worker_runs.counts_json`); the rest are
 // the stored verdicts of the postings that pass inserted (`created_at` = the pass's
-// `started_at`). The MCP's ats_worker/mcp/intake_funnel.py is the same rule, both pinned
-// by worker/tests/fixtures/intake-funnel-cases.json. Pure: activity-actions reads the rows.
+// `started_at`). Pinned by worker/tests/fixtures/intake-funnel-cases.json. Pure:
+// activity-actions reads the rows.
 
 export const FUNNEL_WINDOW_MS = 7 * 86_400_000
 

@@ -196,8 +196,7 @@ function standaloneResult(raw: unknown): {
 }
 
 // A bounded summary of the requirements result (job_screenings); display only, the
-// posting's status is its effective status (job-actions STATUS_SQL). Mirrors
-// worker/mcp/read_repository.job_triage_summary, both pinned by
+// posting's status is its effective status (job-actions STATUS_SQL). Pinned by
 // worker/tests/fixtures/job_triage_contract.json.
 export function jobTriageSummary(
     pipelineStatus: string | null | undefined,

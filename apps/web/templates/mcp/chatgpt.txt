@@ -1,16 +1,21 @@
-# ChatGPT connects through OpenAI Secure MCP Tunnel. Install the tunnel client from the
-# Platform tunnel settings, then from apps/worker (the key is read from a prompt, never
-# typed into shell history).
-# Create the key file once (the value of ATS_API_KEY_READ_WRITE in the repo's .env):
-#   mkdir -p ~/.config/ats-mcp && grep '^ATS_API_KEY_READ_WRITE=' /abs/path/to/checkout/.env \
+# ChatGPT connects through OpenAI Secure MCP Tunnel to the web app's MCP endpoint,
+# http://127.0.0.1:3001/mcp. Install the tunnel client from the Platform tunnel settings,
+# then run these (the tunnel key is read from a prompt, never typed into shell history).
+# Create the key file once (the value of ATS_API_KEY_READ_WRITE in the .env beside
+# docker-compose.yml, or ATS_API_KEY_READ for the read tools only):
+#   mkdir -p ~/.config/ats-mcp && grep '^ATS_API_KEY_READ_WRITE=' /abs/path/to/.env \
 #     | cut -d= -f2- > ~/.config/ats-mcp/api-key && chmod 600 ~/.config/ats-mcp/api-key
+# The tunnel sends the Authorization header from a file that holds "Bearer <key>":
+#   (umask 077; printf 'Bearer %s' "$(cat ~/.config/ats-mcp/api-key)" > ~/.config/ats-mcp/auth-header)
 read -r -p 'OpenAI tunnel ID: ' ATS_TUNNEL_ID
 read -r -s -p 'Tunnel runtime API key: ' CONTROL_PLANE_API_KEY; printf '\n'
 export CONTROL_PLANE_API_KEY
-export ATS_API_KEY="$(cat ~/.config/ats-mcp/api-key)"
-tunnel-client init --sample sample_mcp_stdio_local --profile ats-local \
-  --tunnel-id "$ATS_TUNNEL_ID" --mcp-command 'python -m ats_worker.mcp'
-tunnel-client doctor --profile ats-local --explain
-tunnel-client run --profile ats-local
+tunnel-client init --sample sample_mcp_remote_no_auth --profile ats-local \
+  --tunnel-id "$ATS_TUNNEL_ID" --mcp-server-url http://127.0.0.1:3001/mcp
+AUTH="Authorization: file:$HOME/.config/ats-mcp/auth-header"
+tunnel-client doctor --profile ats-local --explain \
+  --mcp.extra-headers "$AUTH" --mcp.discovery-extra-headers "$AUTH"
+tunnel-client run --profile ats-local \
+  --mcp.extra-headers "$AUTH" --mcp.discovery-extra-headers "$AUTH"
 # Then in ChatGPT: Plugins -> Add custom MCP server -> Connection: Tunnel.
 # Full steps: docs/SETUP.md, Path D.

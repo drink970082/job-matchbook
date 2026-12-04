@@ -1,10 +1,10 @@
-# Claude Code: run once in a terminal. Replace /abs/path/to/checkout with your checkout.
-# The write key is read from ~/.config/ats-mcp/api-key (the same value as
-# ATS_API_KEY_READ_WRITE in the repo's .env); drop the ATS_API_KEY line for read-only.
-# Create the key file once (the value of ATS_API_KEY_READ_WRITE in the repo's .env):
-#   mkdir -p ~/.config/ats-mcp && grep '^ATS_API_KEY_READ_WRITE=' /abs/path/to/checkout/.env \
+# Claude Code: run once in a terminal. The web app serves MCP at http://127.0.0.1:3001/mcp
+# (streamable HTTP, loopback only). The key is read from ~/.config/ats-mcp/api-key: the
+# value of ATS_API_KEY_READ_WRITE in the .env beside docker-compose.yml, or
+# ATS_API_KEY_READ for the read tools only.
+# Claude Code stores the header, key included, in plain text in ~/.claude.json.
+# Create the key file once:
+#   mkdir -p ~/.config/ats-mcp && grep '^ATS_API_KEY_READ_WRITE=' /abs/path/to/.env \
 #     | cut -d= -f2- > ~/.config/ats-mcp/api-key && chmod 600 ~/.config/ats-mcp/api-key
-claude mcp add ats \
-  -e PYTHONPATH=/abs/path/to/checkout/apps/worker \
-  -e ATS_API_KEY="$(cat ~/.config/ats-mcp/api-key)" \
-  -- python3 -m ats_worker.mcp
+claude mcp add --scope user --transport http ats http://127.0.0.1:3001/mcp \
+  --header "Authorization: Bearer $(cat ~/.config/ats-mcp/api-key)"

@@ -1,2 +1,0 @@
-# Optional local stdio MCP server. Keep the SDK v2 line explicit.
-mcp==2.3.0

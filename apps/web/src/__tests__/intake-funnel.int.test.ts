@@ -1,7 +1,6 @@
 /**
- * The web's intake funnel (lib/intake-funnel.ts) against the case the worker's MCP test
- * reads too (apps/worker/tests/fixtures/intake-funnel-cases.json): a change to either
- * side's rule fails one of the suites.
+ * The web's intake funnel (lib/intake-funnel.ts), the one implementation of the rule,
+ * against the case in apps/worker/tests/fixtures/intake-funnel-cases.json.
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -33,7 +32,7 @@ function expectReconciled(w: FunnelWindow) {
     expect(left).toBe(w.open)
 }
 
-test('the funnel matches the shared case and every stage takes the previous stage\'s output', async () => {
+test("the funnel matches the shared case and every stage takes the previous stage's output", async () => {
     for (const r of CASE.runs) {
         await prisma.worker_runs.create({ data: { started_at: r.started_at, status: r.status, config_json: '{}',
             counts_json: typeof r.counts === 'string' ? r.counts : JSON.stringify(r.counts) } })

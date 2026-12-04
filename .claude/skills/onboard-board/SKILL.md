@@ -167,7 +167,7 @@ shows and the Sources tab (add by careers URL, remove) and MCP `add_source`/`rem
 goes through the web's write API (`POST /api/v1/watchlist`): the web validates it, refuses a
 duplicate `(source, slug)`, and audits the add. **Never insert the row into the database
 yourself.** It needs the web app running and its write key, from `ATS_API_KEY` or
-`~/.config/ats-mcp/api-key` (docs/SETUP.md, "enable writes"; `ATS_API_URL` overrides the
+`~/.config/ats-mcp/api-key` (docs/SETUP.md Path D, "Set the keys"; `ATS_API_URL` overrides the
 address):
 
 ```bash

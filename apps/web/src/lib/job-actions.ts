@@ -76,8 +76,8 @@ function checkedSearch(value: string | undefined): string {
     return search
 }
 
-// --- Effective status (#226): one CASE, the same as worker/mcp/read_repository.py's
-// _STATUS_SQL, both pinned by worker/tests/fixtures/effective-status-cases.json. The
+// --- Effective status (#226): one CASE, pinned by
+// worker/tests/fixtures/effective-status-cases.json. The
 // operator's override wins if one exists (not bound to the content revision: nothing
 // else re-evaluates on a content change either), else the stored verdict.
 const STATUS_SQL = `CASE WHEN o.decision IN ('keep','skip') THEN o.decision ELSE p.verdict END`

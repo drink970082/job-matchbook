@@ -17,13 +17,13 @@ before changing them. No older research authorization schedules new provider cal
 The target is the next release: a stranger can install it and get the direction's
 promise ([ROADMAP](ROADMAP.md#the-next-release)).
 
-1. [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256): #209 decided (option A, [note](superpowers/specs/2026-11-20-mcp-read-path-research.md)). #257: the web serves the read and write tools over HTTP; left are the templates and SETUP, the tunnel switch, and deleting the worker's `mcp/` (its `daily_brief` prompt waits for `list_jobs`). `list_jobs` comes in #258's shape, which follows phase 3's state model.
+1. [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256): the web app is the only MCP server (#257). Left: `list_jobs` in #258's shape, which follows phase 3's state model.
 2. One state model ([#304](https://github.com/drink970082/job-matchbook/issues/304); A15-A20): the `screen`/`jev` rename, triage on every pass with one age setting, one posting state derived in one place, then #258 and the web's list of every state.
 3. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239; A23.
 4. Release: the Daily Brief as an example workflow (#94, re-scoped; A25), README and setup documents describe v2 as built (A26), tag.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229); deploy #227
-(#223).
+(#223); the deployed ChatGPT tunnel moves to the web's MCP port, an operator step (#257).
 
 [ROADMAP](ROADMAP.md) links every issue and dependency. Issues own status; this file
 owns active branch claims. Documentation plans do not launch agents or deploy services.

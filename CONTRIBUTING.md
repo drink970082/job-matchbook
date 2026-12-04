@@ -53,7 +53,7 @@ PR to get a run.
   Server-Action patterns in `apps/web/src/`. Run `make lint` before pushing.
 - **Python**: 4-space indent; keep modules pure and inject externals (the test
   suite depends on this). Wiring to real services lives in
-  `ats_worker/run.py` and the MCP server's entry point (`ats_worker/mcp/server.py`).
+  `ats_worker/run.py`.
 - **Database schema** is owned solely by Prisma
   (`apps/web/prisma/schema.prisma`). The worker reads/writes rows but issues no
   DDL. Change the schema there, then `make db-push`.

@@ -9,8 +9,7 @@
 //   discarded     - a hard requirement discarded it
 //   pending       - still waiting for a stage
 //   not_evaluated - left the evaluation window unfinished
-// `removed` rows are in no stage. `all` lists every stage. The status rule is the MCP's
-// (read_repository._STATUS_SQL); both sides are pinned by
+// `removed` rows are in no stage. `all` lists every stage. The status rule is pinned by
 // worker/tests/fixtures/effective-status-cases.json.
 export const JOB_STAGES = ['keep', 'skip', 'discarded', 'pending', 'not_evaluated', 'other', 'closed'] as const
 export type JobStage = (typeof JOB_STAGES)[number]

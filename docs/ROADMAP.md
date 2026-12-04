@@ -27,10 +27,10 @@ No step holds in full today. Steps 1 and 2 hold for a user with a checkout:
 `docker compose up --build` builds the images from it (no image is published), and setup is
 the web's checklist, except that browser-source boards need `WORKER_TARGET` in `.env` and
 recipe boards the `onboard-board` skill (#239, phase 4). Step 4 is phase 2 below; its #258
-waits for phase 3's state model. Step 3 holds over
-MCP only: the web lists kept postings and shows cuts and closures as funnel counts. Step 5
-holds in the web for an application linked to its posting; an application recorded without
-a link moves nothing, and MCP still lists an applied posting. Phase 3 closes both.
+waits for phase 3's state model, and until it MCP lists no postings. Step 3 holds in part:
+the web lists kept postings and shows cuts and closures as funnel counts, and MCP reads
+one posting's reason by id. Step 5 holds in the web for an application linked to its
+posting; an application recorded without a link moves nothing. Phase 3 closes both.
 
 ## Feature readiness
 
@@ -42,12 +42,12 @@ a link moves nothing, and MCP still lists an applied posting. Phase 3 closes bot
 | One candidate profile, evaluate once, stored verdict, confirmation gate | Shipped | Core |
 | Human rescue of a cut | Over MCP (`override_triage`) and `/api/v1` only; the web lists no cut posting and its one override is "Not interested" | In the web: every stored posting listed by state, the reason on a cut, a control that rescues it |
 | Requirements stage (hard-requirements screen) | Shipped | Part of the product, not optional |
-| Triage stage (keep/skip, `--jev`) | Runs only under `--jev`; without it, passing the requirements stage is the final keep. Evaluates postings from the last 7 days; an older stored posting is finalized `not_evaluated`, hidden in the web and still listed by MCP | Part of the product: runs on every pass; one age setting, so every stored posting is evaluated; a posting whose triage has not run is in progress, neither kept nor hidden |
-| Posting states in web and MCP | Web: seven stages (`keep`, `skip`, `discarded`, `pending`, `not_evaluated`, `other`, `closed`), of which it lists `keep`. MCP: five statuses, a separate `closed` filter and `pipeline_status` | Four: in progress, kept, cut (with reason), closed; the same word stored, in MCP and on the label |
+| Triage stage (keep/skip, `--jev`) | Runs only under `--jev`; without it, passing the requirements stage is the final keep. Evaluates postings from the last 7 days; an older stored posting is finalized `not_evaluated` and hidden in the web | Part of the product: runs on every pass; one age setting, so every stored posting is evaluated; a posting whose triage has not run is in progress, neither kept nor hidden |
+| Posting states in web and MCP | Seven stages (`keep`, `skip`, `discarded`, `pending`, `not_evaluated`, `other`, `closed`); the web lists `keep`, MCP counts them in `get_ats_overview` and lists none until #258 | Four: in progress, kept, cut (with reason), closed; the same word stored, in MCP and on the label |
 | Applications: posting links, status history, audited writes, CSV | Shipped; an application recorded without a posting links to nothing by itself | Core, kept minimal; an application links itself to a posting on an exact job-URL match |
-| MCP read and write tools | Shipped as a separate server (writes need `ATS_API_KEY`) | Moves into the web app and becomes the downstream contract ([#256](https://github.com/drink970082/job-matchbook/issues/256)) |
+| MCP read and write tools | Served by the web app over streamable HTTP on loopback port 3001 (a read-write key adds the write tools); no tool lists postings | The downstream contract: `list_jobs` returns the remaining set ([#256](https://github.com/drink970082/job-matchbook/issues/256), #258) |
 | Runtime settings | Shipped: Settings writes them (AI provider, keys, sources, pass interval); the worker reads `runtime_settings` and `runtime_secrets` every pass, DB > flag > default ([note](superpowers/specs/2026-11-24-runtime-settings-design.md)) | DB only, set in the web only ([#251](https://github.com/drink970082/job-matchbook/issues/251)) |
-| Daily Brief | Interactive workflow works | An example downstream workflow, not a feature |
+| Daily Brief | Not runnable: its instructions need `list_jobs` (#258), and the `daily_brief` prompt left with the worker's MCP server | An example downstream workflow, not a feature (A25, [#326](https://github.com/drink970082/job-matchbook/issues/326), after #258) |
 
 ## Delivery order
 
@@ -58,10 +58,10 @@ on the branch `docs/audit-session-b`.
 
 | Phase | Epic | Tickets, in order | Depends on | Size |
 |---|---|---|---|---|
-| 2. Downstream contract | [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256) | #257 (the web serves the read and write tools; the templates, the tunnel switch and deleting the worker's server left). #258 follows phase 3's state model and returns four states with a reason, the remaining set by default, and no applied posting | #258: A17 | ~5.5 d |
-| 3. One state model | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A15 (rename `screen` to `requirements` and finish `jev` to `triage`) -> A16 (triage on every pass, one age setting, no evaluation window) -> A17 (one state, derived in one place, with the data migration) -> #258, A18 (the web lists every state, shows the reason on a cut and rescues it), A19 (the funnel), A20 (exact-URL application links) | A15: #257 | ~9 d |
+| 2. Downstream contract | [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256) | #258 follows phase 3's state model and returns four states with a reason, the remaining set by default, and no applied posting | #258: A17 | ~5.5 d |
+| 3. One state model | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A15 (rename `screen` to `requirements` and finish `jev` to `triage`) -> A16 (triage on every pass, one age setting, no evaluation window) -> A17 (one state, derived in one place, with the data migration) -> #258, A18 (the web lists every state, shows the reason on a cut and rescues it), A19 (the funnel), A20 (exact-URL application links) | - | ~9 d |
 | 4. First run for a new user | [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203), [#236 Sources are easy to extend](https://github.com/drink970082/job-matchbook/issues/236) | #203 decision, then its build; #239; A23 (the first pass runs at launch) | #203 is undecided | #203 unsized; the rest ~1.5 d |
-| 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A25 (the Daily Brief as an example workflow, [#94](https://github.com/drink970082/job-matchbook/issues/94) re-scoped); A26 (README, SETUP, SECURITY and the worker README describe v2 as built); tag | Phases 2-4 | ~2 d |
+| 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A25 (the Daily Brief as an example workflow, [#94](https://github.com/drink970082/job-matchbook/issues/94) re-scoped; it returns after #258); A26 (README, SETUP, SECURITY and the worker README describe v2 as built); tag | Phases 2-4 | ~2 d |
 
 Known build work is roughly 18 working days. #203 is the one
 unsized item.

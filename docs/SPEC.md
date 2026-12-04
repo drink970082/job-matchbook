@@ -77,9 +77,10 @@ are explanatory. Each section is tagged with its class under its heading.
 ## 1. Overview
 
 Job Matchbook collects official job evidence and tracks applications in a shared
-SQLite database. Its Next.js web UI, native Python worker and host stdio MCP process
-provide complementary access to that data. The MCP is used by an AI assistant
-for research; the web app holds tracking, setup and the kept postings, and serves a key-scoped loopback write API (`/api/v1`).
+SQLite database. Its Next.js web UI and Python worker provide complementary access to
+that data. The web app holds tracking, setup and the kept postings, serves a key-scoped
+loopback write API (`/api/v1`), and serves MCP over streamable HTTP on its own loopback
+port for an AI assistant's research.
 
 A worker pass fetches postings and screens them against the candidate's hard
 requirements (`--fetch-only` stops before the screen), then, with `--jev`, runs the
@@ -140,7 +141,7 @@ Two pains, addressed by the two services:
 
 - Track applications end-to-end with status history and visual analytics.
 - Discover jobs from company ATS boards on a schedule; support explicitly selected
-  screening without requiring it for discovery/MCP record access.
+  screening without requiring it for discovery or MCP access.
 - Keep the two services safely co-writing one SQLite database.
 - Stay runnable on a single host: `docker compose up` brings up the web, the worker
   and autoheal (§12); a native worker is the advanced path.
@@ -247,7 +248,6 @@ phases: it promotes a `job_postings` row into an `applications` row.
 | Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
 | fetch / screen / JEV | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the screen backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--jev` |
 | schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
-| ATS MCP (reads `mode=ro`; writes via web `/api/v1` when `ATS_API_KEY` is set) | **host** — stdio child of its dedicated tunnel-client user service | shared SQLite (`mode=ro`, `query_only`) |
 | Ollama | **host** (GPU) — not containerized | — |
 | SQLite db | `./db` directory, bind-mounted into the `web`, `schema` and `worker` containers | — |
 
@@ -255,8 +255,8 @@ phases: it promotes a `job_postings` row into an `applications` row.
 Codex `gpt-5.6-luna`, medium effort, no screen call cap and one screen worker,
 plus `--jev --jev-backend openrouter-native --jev-limit 300 --jev-max-usd 0.10`. Quota refresh is disabled in this mode.
 It runs from a separate persistent deployment checkout with the existing private
-configuration and shared database, and a dedicated tunnel serves the MCP to the AI
-assistant. The `ats-web` container (compose project `ats`) is built from that same
+configuration and shared database, and a dedicated tunnel serves the web's MCP port to
+the AI assistant. The `ats-web` container (compose project `ats`) is built from that same
 checkout; a local, git-excluded `docker-compose.override.yml` there mounts the original
 checkout's `db/` directory by absolute path, and its `.env` carries
 `ATS_API_KEY_READ_WRITE`. Legacy rows keep unknown source state/revision until evidence
@@ -423,8 +423,7 @@ a single-user localhost app, not a strict script CSP.
 Each unit below states its responsibility, its inputs and outputs, and the rules that
 cannot be read off the code: a measured constraint or a deliberate limit. Flags, defaults
 and signatures are in the code (`python -m ats_worker.run --help`, `make help`). The worker
-modules are pure and dependency-injected; real services are wired only in `run.py` and in
-the MCP server's entry point (`mcp/server.py`).
+modules are pure and dependency-injected; real services are wired only in `run.py`.
 
 ### 7.1 Worker (`apps/worker/ats_worker/`)
 
@@ -732,54 +731,16 @@ the MCP server's entry point (`mcp/server.py`).
   - **`run_screen`** and **`run_jev`**: the evaluation lifecycle in
     [STAGES](STAGES.md) section 2.
 
-- **`mcp/` — the MCP server; reads SQLite read-only, writes only through the web.**
-  `python -m ats_worker.mcp`, stdio only, no listener; its SDK is the optional
-  `requirements-mcp.txt`. `ReadOnlyATSRepository` opens the Prisma database with
-  `mode=ro` and `query_only`, a live connection per call so committed WAL writes are
-  visible; it never creates a database, seeds settings or issues DDL. `ATS_DB_PATH`
-  selects the database, else the checkout's Prisma path. Rules:
-  - **Tools.** Thirteen read tools are always registered: `get_ats_overview`,
-    `list_jobs`, `get_job`, `get_job_description`, `list_applications`,
-    `get_application`, `get_application_notes`, `list_application_history`,
-    `list_ats_records`, `get_ats_record`, `list_sources`, `get_setup_status`,
-    `get_candidate_profile`. With `ATS_API_KEY` set (a web `read_write` key), ten more are
-    added, each a call to the web's loopback `/api/v1` (`ATS_API_URL`) and never a
-    database write: nine write tools (`record_application`, `mark_job_applied`,
-    `link_application`, `update_application_status`, `update_application_notes`,
-    `override_triage`, `set_candidate_profile`, `add_source`, `remove_source`) and one read
-    (`suggest_application_links`). No tool confirms the candidate profile; the web setup
-    checklist does.
-  - **Closed surface.** The record tools take one of seven entity names (a closed enum);
-    identifiers come from an allowlist and values are bound; no tool accepts SQL, a file
-    path or an HTTP target. Every `job_postings` read names its columns
-    (`read_repository.JOB_POSTING_COLUMNS`), so a column the schema dropped is not
-    returned from a database that still holds it. `app_settings` exposes only the
-    `categories` value; `runtime_settings` and `runtime_secrets` are not record entities.
-    Recipe header values and conventional secret URL query values are
-    redacted, and a malformed recipe is withheld, in the record reads and in the rows
-    `add_source` and `remove_source` return (`safe_watchlist_row`, the same redaction).
-    Errors never carry a database path or driver text. The server instructions mark job
-    descriptions, notes, recipes and scraped text as untrusted data, and, with writes
-    enabled, say a write happens only on the operator's request.
-  - **Paging and text.** Lists use filter-scoped keyset cursors (25 per page, at most
-    100); a page reads current rows, not a snapshot. Job descriptions and application
-    notes come in chunks of up to 16,000 characters; null and empty differ.
-  - **Status.** Each posting has one effective status, shared with the web (§9 "Discovered
-    Jobs funnel"). `list_jobs` hides by default (`status=shown`) the `new` postings whose
-    effective status is `skip` or `discarded`, and (`closed=exclude`) every closed one.
-  - **`add_source`** adds a known-ATS board only after one read of its list through the
-    worker's adapter (`source_lifecycle.verify_board`, no detail call); a 404, an empty
-    board or a fetch error is refused with the reason, and a recipe board is refused.
-    `update_application_notes` appends after a blank line by reading the notes and writing
-    the whole field back, with no version check: a web edit in that window is lost.
-  - **Prompts.** `daily_brief` (always; read-only) and, with writes, `log_application` and
-    `update_from_email`, which waits for the operator's go-ahead before writing. MCP
-    protocol tests run in CI, which installs the SDK.
+- **`write_client.py` — the `/api/v1` client of onboard-board's `add_watched.py`.** It
+  sends `ATS_API_KEY` as the bearer key to `ATS_API_URL` (default
+  `http://127.0.0.1:3000`) and maps a refusal to its text (bounded to 300 characters), a
+  `401`/`403`/`503` to a fixed message, never a driver's. The worker serves no MCP; the
+  web does (§7.2 `lib/mcp/`).
 
 ### 7.2 Web (`apps/web/src/`)
 
 The tracker, the setup and settings forms, the kept postings, the sources, the pass
-record, and the loopback write API the MCP server calls. It reads the shared database
+record, the loopback write API, and the MCP server. It reads the shared database
 through Prisma and writes only through Server Actions.
 
 - **`lib/*-actions.ts` — every mutation and aggregation**, one `'use server'` file per
@@ -792,7 +753,8 @@ through Prisma and writes only through Server Actions.
   it returns itself: not found, a duplicate, a malformed field); anything else it throws
   propagates, so a database failure's text never becomes an answer. The UI shows "The
   change could not be saved" for a thrown write.
-- **`app/api/v1/*` — the key-scoped write API the MCP server calls.** Each route is a thin
+- **`app/api/v1/*` — the key-scoped write API for scripts** (onboard-board's
+  `add_watched.py`). Each route is a thin
   wrapper over one Server Action, so write validation exists once; every write stamps
   `actor='mcp'`. Auth (`lib/api-v1.ts`): `Authorization: Bearer <key>` against
   `ATS_API_KEY_READ_WRITE` (scope `read_write`) or `ATS_API_KEY_READ` (scope `read`),
@@ -814,8 +776,7 @@ through Prisma and writes only through Server Actions.
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
   `list_sources`, `get_setup_status`, `get_candidate_profile`. A `read_write` key adds
-  nine write tools (`lib/mcp/write-tools.ts`), with the worker server's names, inputs and
-  refusals: `record_application`, `mark_job_applied`, `link_application`,
+  nine write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
   `update_application_status`, `update_application_notes` (appends after a blank line by
   reading the notes and writing the field back, with no version check), `override_triage`,
   `set_candidate_profile`, `add_source`, `remove_source`; and the prompts
@@ -837,9 +798,9 @@ through Prisma and writes only through Server Actions.
   is literal (`%` and `_` match themselves, as in the web); history is
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
   an invalid argument) is returned as a tool error; any other is logged by type and
-  returned as a fixed message, never driver text or a database path. The worker's stdio
-  server (§7.1 `mcp/`) still runs beside it; it alone has `list_jobs`, the record tools
-  and the `daily_brief` prompt.
+  returned as a fixed message, never driver text or a database path. No tool lists
+  postings: `list_jobs` comes in #258's shape. The server instructions mark job
+  descriptions, notes and scraped text as untrusted data.
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table
@@ -898,13 +859,15 @@ through Prisma and writes only through Server Actions.
     `playwright: false`, the form says browser-source boards fail until it is installed.
     An untouched stored interval of null is saved as null. The watchlist
     boards themselves are on the Sources page.
-  - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, the web side of MCP
-    `get_setup_status`; both run the `setup` cases of `candidate-profile-cases.json`):
+  - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
+    `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`):
     a default provider stored, a hard requirement set, a board watched, a posting
     fetched, the profile confirmed.
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
     without a hard requirement and sets `confirmed_at` once. It carries copy-paste MCP
-    client configs from `apps/web/templates/mcp/`.
+    client configs from `apps/web/templates/mcp/`, each pointed at
+    `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
+    ChatGPT through the tunnel).
 - **`lib/constants.ts`** — `STATUSES`, `DEFAULT_CATEGORIES` (the seed of the editable
   category list in `app_settings`), `VALID_SOURCES` (mirrors the worker, checked by
   `test_source_enums_sync.py`). Extend statuses or sources here.
@@ -1077,7 +1040,7 @@ model audit_log {                // append-only record of web writes: watchlist,
   @@index([entity, id])
 }
 
-model feed_unresolved {          // listings not ingested; read through MCP, not the web
+model feed_unresolved {          // listings not ingested; no surface reads them yet (BACKLOG)
   id           Int     @id @default(autoincrement())
   feed         String  // e.g. "simplify"
   url          String
@@ -1214,9 +1177,7 @@ vocabulary, and the code that writes a value owns it. That the worker issues no 
 a convention held by review and by the schema-drift guard, not by the database.
 
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
-  `Accepted`; terminals `Rejected`, `Withdrew`. The worker's MCP list
-  (`read_repository.APPLICATION_STATUS_ORDER`) is pinned to it by
-  `test_source_enums_sync.py`. CSV import maps the 14 older names through
+  `Accepted`; terminals `Rejected`, `Withdrew`. CSV import maps the 14 older names through
   `LEGACY_STATUS_MAP` (`legacy-statuses.json`).
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
   in `app_settings` (key `categories`) and is edited in-app (the **Application categories**
@@ -1288,10 +1249,10 @@ to other adapters.
   modes; `getJobsMode` (triage configured in the profile: a target role or a custom
   triage context) only picks the line above the list. The Jobs nav badge counts this
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
-  sort is newest posted. The web never lists filtered-out postings; MCP keeps the full
-  picture.
+  sort is newest posted. The web never lists filtered-out postings; MCP reads one by id
+  (`get_job`) and lists none until #258.
 
-- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265; MCP `list_jobs` `closed`), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, the MCP's too, pinned for both sides by `worker/tests/fixtures/effective-status-cases.json`. The worker never reads `job_triage_overrides`: a posting the human skipped is still screened and triaged, and its stored verdict sits under the override. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome summaries use only `job_screenings`: no row is `not_screened`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. The outcome summary is for display; a screen disqualification is the posting's verdict `discarded`. The display-only triage summary of the requirements result is `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, with the same typed evidence rules in Web and MCP (`worker/tests/fixtures/job_triage_contract.json`); unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and screen freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time, matching the MCP summary contract. Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown in Web and MCP. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
+- **Discovered Jobs funnel.** Every posting except terminal `removed` is in exactly one stage, evaluated in SQL before paging and count (`lib/job-stages.ts`): `closed` first, for any `source_state='closed'` posting whatever its lifecycle or status (#265), else `other` when no longer `new`, else its effective status: `keep`, `skip`, `discarded`, `pending` or `not_evaluated`. The effective status (#226) is the operator override decision if one exists, else the stored `job_postings.verdict` — one `CASE`, which MCP reads through the same actions, pinned by `worker/tests/fixtures/effective-status-cases.json`. The worker never reads `job_triage_overrides`: a posting the human skipped is still screened and triaged, and its stored verdict sits under the override. The override is not bound to the content revision, and `keep` rescues a requirements discard into "for you". `all` lists every stage; the stages back the parity tests and the MCP routes' `{stage: 'all'}` scope. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's). Unknown lifecycle statuses, including names inherited from JavaScript Object prototypes, are shown as stored. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. Standalone outcome summaries use only `job_screenings`: no row is `not_screened`; persisted provider failure is `provider_error`; a complete `disqualified=true` result requires typed failing-check evidence; `disqualified=false` with a typed passing check and no typed failing check is `no_disqualifier_found`; malformed, incomplete, contradictory or unrecognized data is `unknown`. The outcome summary is for display; a screen disqualification is the posting's verdict `discarded`. The display-only triage summary of the requirements result is `rule_disqualified`, `screen_disqualified`, `candidate`, or `needs_review`, pinned by `worker/tests/fixtures/job_triage_contract.json`; unknown lifecycle states, unsuccessful or malformed assessments, conflicting pass/lifecycle state and no requirements result are `needs_review`. Candidate requires a valid standalone pass on `new`, `scored`, or `notified`, and means retained for fit research, not qualified. The detail modal shows the summary's reason/provenance. Raw standalone outcome semantics are unchanged. The table and detail modal show source state/check timing and screen freshness; a failed latest attempt does not overwrite the last confirmed state/time. Standalone screening result JSON is projected into the bounded summary; full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time; screen assessment time is never presented as source freshness. Invalid calendar dates and times have a null assessment time (`standalone_screen_contract.json`). Source lifecycle timestamps use the same strict calendar/offset-aware validation and invalid values are null; non-positive, non-integer, boolean, or JavaScript-unsafe assessment revisions are unknown. The view is read-only except Mark Applied and Not interested; Mark Applied revalidates the exact current view/filter scope at the server boundary and keeps duplicate protection and transaction behavior; no component of the view imports a server action (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
 
 Triage evidence with duplicate object members at its root, screen map, or check object is ambiguous and maps to `needs_review`.
 
@@ -1405,9 +1366,9 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   listing skipped), not by listing-then-filtering; its `external_id` is exactly the
   resolved id, so no keep-filter is needed.
 - **Silently-broken scrapers are made visible, and the record says which break it was.**
-  A detail-fetch failure is recorded in `feed_unresolved` like an unresolvable URL, so it
-  shows in MCP `list_sources` rather than vanishing into the swallowed per-listing
-  exception — a raise or a `None` as `reason="detail_fetch_failed"` (usually a dead req),
+  A detail-fetch failure is recorded in `feed_unresolved` like an unresolvable URL, as a
+  row and in the pass record's feed counts (the intake funnel's `unreadable`), rather than
+  vanishing into the swallowed per-listing exception — a raise or a `None` as `reason="detail_fetch_failed"` (usually a dead req),
   a posting that came back and failed `_valid_posting` as `reason="empty_description"` (a
   broken parser). Filing both under one string is what made the collapse warning unable to
   say which had happened. A source that resolves ids but keeps none additionally prints a
@@ -1425,18 +1386,10 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   an `audit_log` row (actor, full row as JSON) in the same transaction; the Activity tab
   lists them, and the payload keeps what a re-add through MCP needs. The worker never
   reads `audit_log`.
-- **MCP never returns a recipe as stored.** `list_ats_records` and `get_ats_record`
-  on `watched_companies` return the recipe with every `headers` value replaced by
-  `[REDACTED]` (header names kept, at any depth) and the value of each secret-named URL
-  query key redacted (`read_repository._SECRET_QUERY_KEYS`, such as `key`, `sig`, `jwt`,
-  `password`, or a name ending in `token`, `secret`, `apikey`, `signature` or
-  `credential`; percent-encoded keys and URLs whose authority does not parse included);
-  a recipe that is not a JSON object is withheld whole
-  (`read_repository._recipe_info`). MCP `add_source` and `remove_source` redact the row
-  they return the same way (`read_repository.safe_watchlist_row`). The web's MCP
-  (`lib/mcp/`, §7.2) returns no recipe: `list_sources` carries `has_recipe` only. The stored row, the
-  `audit_log` payload, the web's `getWatchedCompanies` and the loopback, key-scoped
-  `/api/v1/watchlist` responses (`POST`, `DELETE`; there is no `GET`) carry it as stored.
+- **MCP never returns a recipe.** `list_sources`, `add_source` and `remove_source`
+  (`lib/mcp/`, §7.2) carry `has_recipe` only. The stored row, the `audit_log` payload,
+  the web's `getWatchedCompanies` and the loopback, key-scoped `/api/v1/watchlist`
+  responses (`POST`, `DELETE`; there is no `GET`) carry it as stored.
 - **Each board's last pass is on its row (#231).** `run_fetch` overwrites the eight
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= kept= new= bodyless= detail_failed= desc_median=` line
@@ -1460,16 +1413,16 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   `bodyless` if any came back bodyless, else `kept_zero` (the filters kept none); with
   some kept, `details_failed` or `bodyless` when that cause is over half of what reached
   hydration (kept + bodyless + detail_failed); `teaser` (median under 1500 chars); `ok`
-  — in the worker (`db.board_health`, for MCP `list_sources`) and
-  the web (`lib/board-health.ts`, for the Sources tab), pinned by
+  — in the web (`lib/board-health.ts`, for the Sources tab and MCP `list_sources`) and
+  the worker (`db.board_health`, read by its tests), pinned by
   `worker/tests/fixtures/board-health-cases.json` in both suites.
 - **Adds are verified where a fetch can run.** MCP `add_source` and onboard-board's
-  `add_watched.py` (on the host; the latter reads the key from `ATS_API_KEY` or
-  `~/.config/ats-mcp/api-key` and never opens the DB) read
-  a known-ATS board's list once and add it only if it lists a posting, never making a
-  per-posting detail call; the script adds a recipe board unfetched (the skill validates
-  the recipe first). The web's MCP `add_source` has the worker daemon read it
-  (`board_checks`, §7.1) and refuses when no answer comes within 40 s. The Sources
+  `add_watched.py` read a known-ATS board's list once and add it only if it lists a
+  posting, never making a per-posting detail call. `add_watched.py` runs on the host,
+  reads the key from `ATS_API_KEY` or `~/.config/ats-mcp/api-key`, never opens the DB,
+  and adds a recipe board unfetched (the skill validates the recipe first). MCP
+  `add_source` has the worker daemon read the board (`board_checks`, §7.1) and refuses
+  when no answer comes within 40 s. The Sources
   tab's add is not fetched, so its row reads `never_fetched` until the next pass records it.
 - **A browser board added while browser sources are off is warned about, not refused
   (#233).** `addWatchedCompany` (Sources tab, `/api/v1/watchlist`, dry run included) reads
@@ -1592,8 +1545,8 @@ worker natively never gets a second one from `docker compose up`. Every service 
   by an override, not by re-evaluation: `keep` over a `discarded` or `skip` verdict makes
   the posting's effective status `keep` ("Discovered Jobs funnel" above). It is set
   through MCP `override_triage` or `POST /api/v1/jobs/{id}/triage`; the web has no
-  control that rescues a cut and lists no cut posting. A cut posting and its stored
-  reason are read over MCP (`list_jobs` with a `status`, `get_job`); the Activity intake
+  control that rescues a cut and lists no cut posting. A cut posting's stored reason is
+  read over MCP `get_job` by id (no tool lists postings until #258); the Activity intake
   funnel counts cuts by reason.
 - **A provider failure is not a verdict, and a dead provider circuit-breaks the
   screen.** A failed call is stored as a retryable `provider_error` with a closed
@@ -1683,7 +1636,7 @@ whose screen backend fails on every call, or whose feed download fails, still fi
 by closed category; a pass that raises is marked `failed` at once with its category
 (`profile_invalid`, `settings_invalid`, `needs_migration`, else `crashed`); a killed
 pass stays `running` and the next pass marks it `failed` / `abandoned`. The recorded config never contains a secret.
-A stored provider key appears in no MCP read, pass record or audit row. The Activity strip
+A stored provider key appears in no web or MCP read, pass record or audit row. The Activity strip
 reads the pass record, not posting timestamps: a `failed` row newer than the last `ok`
 one (named by its `error_category`, even while a newer pass runs), a `running` row older
 than the pass interval, or no pass within the interval is shown as a problem. A killed
@@ -1748,12 +1701,10 @@ changes it.
 | A closed posting leaves the screen and triage queues | `apps/worker/tests/test_closure.py::test_closed_rows_leave_the_screen_and_jev_queues` |
 | An explicitly inactive SmartRecruiters detail does not reopen a closed posting | `apps/worker/tests/test_feed_pipeline.py::test_run_fetch_does_not_reopen_closed_smartrecruiters_row_from_inactive_detail` |
 | The web's effective status is the override, else the stored verdict (shared cases) | `apps/web/src/__tests__/effective-status-parity.int.test.ts::every row reports the shared effective status and stage` |
-| MCP reports the same effective status for the shared cases | `apps/worker/tests/test_effective_status_parity.py::test_list_and_get_report_the_shared_effective_status` |
 | Each posting is in exactly one stage; "postings for you" is the `keep` stage | `apps/web/src/__tests__/effective-status-parity.int.test.ts::each stage lists exactly its shared cases; postings for you is the keep stage` |
 | `keep` rescues a requirements discard into "postings for you" | `apps/web/src/__tests__/effective-status-parity.int.test.ts::a requirements discard rescued by keep enters postings for you and the badge` |
-| An override survives a content change and a reassessment | `apps/worker/tests/test_mcp_repository.py::test_override_holds_across_reassessment_and_content_change` |
+| An override survives a content change and a reassessment | `apps/web/src/__tests__/effective-status-parity.int.test.ts::a requirements discard rescued by keep enters postings for you and the badge` |
 | The worker never reads `job_triage_overrides` | (no test) |
-| MCP's default list hides `new` skips and discards, and closed postings | `apps/worker/tests/test_effective_status_parity.py::test_default_view_follows_the_shared_cases` |
 | Each row shows the profile version its verdict was judged under | `apps/web/src/__tests__/effective-status-parity.int.test.ts::each row shows the profile version its verdict was judged under` |
 | Retired stages and filter keys are rejected | `apps/web/src/__tests__/effective-status-parity.int.test.ts::the filter rejects retired stages and keys` |
 | Standalone outcome summaries follow the shared fixture | `apps/web/src/__tests__/inventory-contract.int.test.ts::web standalone summaries match the shared worker contract fixture` |
@@ -1773,15 +1724,12 @@ changes it.
 | A detail posting that fails validation is recorded as `empty_description` | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_detail_records_invalid_posting` |
 | An empty watchlist stays empty, and no profile is written, with a `config.yaml` beside the worker | `apps/worker/tests/test_run.py::test_a_config_yaml_beside_the_worker_seeds_nothing` |
 | Adds and removes are audited with the full row | `apps/web/src/__tests__/api-v1.int.test.ts::watchlist add and remove are audited with the full row and actor=mcp` |
-| MCP record reads redact recipe header values and secret URL query values | `apps/worker/tests/test_mcp_repository.py::test_all_ats_entities_are_allowlisted_and_json_is_reported` |
-| Secret query values are redacted in a malformed recipe URL, percent-encoded keys included | `apps/worker/tests/test_mcp_repository.py::test_malformed_url_query_secrets_are_redacted_in_all_recipe_reads` |
-| A recipe that is not a JSON object (malformed) is withheld | `apps/worker/tests/test_mcp_repository.py::test_malformed_recipe_is_withheld_without_leaking_raw_value` |
-| A recipe that is not a JSON object (a JSON scalar) is withheld | `apps/worker/tests/test_mcp_repository.py::test_valid_json_that_is_not_a_recipe_object_is_withheld` |
-| MCP `add_source` and `remove_source` redact the row they return as the record reads do | `apps/worker/tests/test_mcp_write.py::test_source_write_responses_redact_the_recipe_like_record_reads` |
+| MCP `list_sources` returns a recipe only as `has_recipe` | `apps/web/src/__tests__/mcp.int.test.ts::sources, profile, setup status and link suggestions read through the web actions` |
+| MCP `add_source` and `remove_source` return a recipe only as `has_recipe` | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source adds a board only after the worker verified it; remove_source returns the row` |
+| Secret URL query values are redacted in a URL that parses and in one that does not, percent-encoded keys included | `apps/web/src/lib/__tests__/screen-summary.test.ts::sanitizeUrl redacts secret query values in a URL that parses and in one that does not, percent-encoded keys included` |
 | A failing board records its category and the pass goes on | `apps/worker/tests/test_pipeline.py::test_a_failing_board_records_its_error_category_and_the_pass_goes_on` |
 | A board stopped early keeps what it walked and records the stopping error's category | `apps/worker/tests/test_phenom.py::test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error` |
-| Board health is one rule in worker and web (shared fixture) | `apps/worker/tests/test_mcp_write.py::test_list_sources_returns_each_boards_last_pass_health` |
-| MCP `add_source` refuses a board its list read cannot verify | `apps/worker/tests/test_mcp_write.py::test_add_source_rejects_a_board_its_fetch_cannot_verify` |
+| Board health is one rule in worker and web (shared fixture) | `apps/worker/tests/test_pipeline.py::test_board_health_follows_the_cases_the_web_reads` |
 | The web's MCP `add_source` refuses a board the worker's check cannot verify, or that no worker answers | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source refuses, adding nothing, when no worker answers the board check` |
 | The daemon answers a board check with `verify_board`'s reason, once | `apps/worker/tests/test_board_check.py::test_a_recent_request_is_answered_with_the_verify_board_reason` |
 | A web add is not fetched until the next pass | `apps/web/src/__tests__/watchlist.int.test.ts::a board just added is never fetched until a worker pass records it` |
@@ -1806,7 +1754,7 @@ changes it.
 | A blind response is a provider error, not a verdict | `apps/worker/tests/test_screen.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
 | A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_screen.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
 | A dead triage provider trips the breaker | `apps/worker/tests/test_jev.py::test_run_jev_breaker_trips_on_a_dead_backend` |
-| MCP sets and clears an override through `/api/v1` | `apps/worker/tests/test_mcp_write.py::test_override_triage_sets_and_clears_through_the_api` |
+| MCP sets and clears an override | `apps/web/src/__tests__/mcp-write.int.test.ts::override_triage sets and clears through the action` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
 | The pass lock is keyed on the resolved database path | `apps/worker/tests/test_run.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |
@@ -1828,7 +1776,7 @@ changes it.
 | A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
 | No provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
 | A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |
-| A stored provider key appears in no MCP read, pass record or audit row | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_key_appears_in_no_mcp_read_and_no_pass_or_audit_row` |
+| A stored provider key appears in no pass record or audit row | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_key_appears_in_no_pass_or_audit_row` |
 | A stored provider key appears in no web read, MCP read or audit row | `apps/web/src/__tests__/provider-settings.int.test.ts::a stored key appears in no web read, MCP read or audit row` |
 | Only one web file queries the key table, and it never reads a value | `apps/web/src/__tests__/provider-actions.test.ts::only provider-actions.ts queries runtime_secrets, and never reads a value` |
 | Changing a provider's base URL clears its key in the same write | `apps/web/src/__tests__/provider-settings.int.test.ts::changing a provider base URL clears its key in the same write; keeping the URL keeps it` |
@@ -1842,8 +1790,8 @@ changes it.
 | The Activity strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |
-| Each funnel stage's input is the previous stage's output (shared case) | `apps/worker/tests/test_intake_funnel.py::test_overview_funnel_matches_the_shared_case` |
-| A recorded pass leaves nothing unaccounted | `apps/worker/tests/test_intake_funnel.py::test_a_recorded_pass_reconciles_stage_by_stage` |
+| Each funnel stage's input is the previous stage's output (shared case) | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel matches the shared case and every stage takes the previous stage's output` |
+| A recorded pass leaves nothing unaccounted | `apps/worker/tests/test_worker_runs.py::test_run_fetch_counts_every_drop_by_cause` |
 | Every posting a pass inserts carries the pass's `started_at` | `apps/worker/tests/test_worker_runs.py::test_every_posting_a_pass_inserts_carries_the_pass_started_at` |
 
 ---
@@ -1862,7 +1810,8 @@ changes it.
 - **Prisma owns the schema.** One source of truth; the worker aligns its columns
   and issues no DDL. A CI schema-drift guard keeps the worker's SQL fixture honest.
 - **Server Actions, not REST.** The UI mutates through Server Actions. The
-  `/api/v1` routes exist for the MCP server only and wrap the same actions, so there
+  `/api/v1` routes exist for scripts (onboard-board's add) and wrap the same actions, as
+  the MCP tools call them, so there
   is one write path; `GET /api/health` is an HTTP-status probe for the Docker
   healthcheck.
 - **The screen extracts, code decides.** The hard-requirements SCREEN defaults to local
@@ -1967,19 +1916,18 @@ changes it.
     the schema output in two turns with no permission denial; none of them tried to read
     a file, so that this backend can read no file rests on the CLI's documentation. Tests
     pin both command lines (`test_backends_screen.py`).
-  - **The optional ATS MCP deliberately sends selected business data to the connected
-    model through Secure MCP Tunnel.** Its local process is stdio-only. Without
-    `ATS_API_KEY` it registers read tools only; with it, nine write tools that change
-    applications, overrides, the candidate profile and the watchlist through the web's
-    loopback `/api/v1` (§7.1 `mcp/`). It has no per-record or per-user authorization
-    layer: whoever can connect reads everything the tools return and, with a write key
-    configured, can make every write. Tunnel and
-    ChatGPT workspace permissions govern who can connect; a shared workspace or plugin
-    should therefore be limited to people trusted with the ATS data. Job descriptions,
-    application notes, and recipe fields remain untrusted model input. Header values and
-    conventional secret URL query values are redacted (MCP record reads and the
-    `add_source`/`remove_source` responses), but all other returned ATS data is available
-    to a caller with access.
+  - **MCP deliberately sends selected business data to the connected model.** The web
+    serves it on its own loopback port (§7.2 `lib/mcp/`); a tunnel pointed at that port
+    reaches no other web route. A read key's session has the read tools only; a
+    read-write key's adds the write tools, which change applications, overrides, the
+    candidate profile and the watchlist through the web's actions. It has no per-record
+    or per-user authorization layer: whoever holds a key reads everything the tools
+    return and, with the read-write key, can make every write. Tunnel and ChatGPT
+    workspace permissions govern who can connect; a shared workspace or plugin should
+    therefore be limited to people trusted with the ATS data. Job descriptions and
+    application notes remain untrusted model input. Conventional secret URL query values
+    are redacted and a recipe is returned only as `has_recipe`, but all other returned
+    ATS data is available to a caller with access.
 
 ---
 
@@ -2058,12 +2006,11 @@ when the target is absent). Longhand:
    **The timezone comes from `tzlocal`**, so a host running UTC defeats the point of
    wall-clock slots. `TZ=America/New_York` in the environment is the no-code override.
 
-**MCP server:** a stdio child process (`python -m ats_worker.mcp` from `apps/worker`,
-after `pip install -r requirements-mcp.txt` and `make db-push`), not a web listener. Reads
-open SQLite read-only at `ATS_DB_PATH` (default: the checkout's Prisma DB); writes go
-through the web's `/api/v1` and are enabled only when the server has `ATS_API_KEY`
-(§7.1). It has no user authentication of its own, so restrict tunnel/workspace access to
-trusted users. Client connection steps (OpenAI Secure MCP Tunnel, Claude Code, Codex)
+**MCP server:** the web app's listener at `http://127.0.0.1:3001/mcp` (§7.2 `lib/mcp/`;
+the image sets `MCP_PORT=3001`, a web run outside Docker needs `MCP_PORT` set), enabled
+by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env`. It has no user
+authentication beyond the key, so restrict tunnel/workspace access to trusted users.
+Client connection steps (OpenAI Secure MCP Tunnel, Claude Code, Codex, Claude Desktop)
 are in [SETUP Path D](./SETUP.md#path-d--ai-assistant-access-mcp).
 
 **One-off test pass:**

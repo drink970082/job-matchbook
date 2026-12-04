@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Add ONE board to the live watchlist so it shows up in the web Sources tab.
 
-The add goes through the web's write API (`POST /api/v1/watchlist`), the same path as
-MCP `add_source`: the web validates source, slug, duplicate and recipe, and writes the
+The add goes through the web's write API (`POST /api/v1/watchlist`), which calls the action
+MCP `add_source` calls: the web validates source, slug, duplicate and recipe, and writes the
 audit row (actor `mcp`). There is no direct database write and no fallback to one: no
 key, or no reachable web app, fails with the reason.
 
@@ -30,7 +30,7 @@ WORKER = os.path.normpath(os.path.join(HERE, "../../../../apps/worker"))  # <rep
 sys.path.insert(0, WORKER)
 
 from ats_worker.fetch import RECIPE_SOURCES, board_has_listings  # noqa: E402
-from ats_worker.mcp.write_client import WriteAPIError, write_client_from_env  # noqa: E402
+from ats_worker.write_client import WriteAPIError, write_client_from_env  # noqa: E402
 from ats_worker.source_lifecycle import verify_board  # noqa: E402
 
 

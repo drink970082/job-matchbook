@@ -1,7 +1,7 @@
 /**
- * The web's effective status and funnel stage (lib/job-actions.ts) against the cases the
- * worker's MCP test reads too (apps/worker/tests/fixtures/effective-status-cases.json):
- * a change to either side's rule fails one of the suites.
+ * The web's effective status and funnel stage (lib/job-actions.ts) against the shared cases
+ * (apps/worker/tests/fixtures/effective-status-cases.json). The web, and its MCP server, are
+ * the one implementation of the rule.
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -12,7 +12,7 @@ import { makeJobPosting } from '@/test-utils/factories'
 
 type Case = {
     name: string; pipeline_status: string; source_state: string; verdict: string
-    override: string | null; status: string; stage: string; listed: boolean
+    override: string | null; status: string; stage: string
 }
 const CASES: Case[] = JSON.parse(readFileSync(
     path.join(__dirname, '../../../worker/tests/fixtures/effective-status-cases.json'), 'utf8')).cases
@@ -67,8 +67,8 @@ test('a requirements discard rescued by keep enters postings for you and the bad
     expect((await getJobPostings({})).data).toEqual([])
     expect(await getNewJobsCount()).toBe(0)
     expect((await setTriageOverride(p.id, 'keep', 'wrong discard')).success).toBe(true)
-    // Content changes after the override do not void it.
-    await prisma.job_postings.update({ where: { id: p.id }, data: { source_content_revision: 3 } })
+    // Content changes and a reassessment after the override do not void it.
+    await prisma.job_postings.update({ where: { id: p.id }, data: { source_content_revision: 3, verdict: 'skip' } })
     const { data } = await getJobPostings({})
     expect(ids(data)).toEqual(['gone'])
     expect(data[0].jev.override).toMatchObject({ decision: 'keep', reason: 'wrong discard', actor: 'web' })

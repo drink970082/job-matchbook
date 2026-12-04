@@ -22,8 +22,8 @@ export async function getSetupStatus() {
     ])
     // The AI client and triage steps are optional: a web-only user still finishes.
     const { complete, ...shared } = setupSteps(row, { sources, hasPosting: !!firstPosting, provider: !!provider })
-    // ponytail: "connected" = the MCP server has written through /api/v1 at least once;
-    // a read-only connection never ticks it (the step is optional).
+    // ponytail: "connected" = an MCP write (audit actor mcp) has happened at least once;
+    // a read-key client never ticks it (the step is optional).
     const steps = { aiClient: mcpWrite, ...shared }
     const intake = !steps.confirmed && steps.first_fetch ? await readIntakeFunnel() : null
     // The latest gated pass's dry run (#227): what the current profile would discard

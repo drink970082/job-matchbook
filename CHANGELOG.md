@@ -32,6 +32,14 @@ below (this release deletes them).
 Only then check out this release. Every schema-push step below assumes that is done:
 this release's push drops `score_detail`, which step 4 reads.
 
+**Upgrading past the worker's MCP server (#257)**: the stdio server
+(`python -m ats_worker.mcp`) is gone. Repoint every AI client at the web's MCP endpoint,
+`http://127.0.0.1:3001/mcp`, with the key as a Bearer header (`ATS_API_KEY_READ_WRITE`,
+or `ATS_API_KEY_READ` for the read tools): the commands are in SETUP Path D and
+`apps/web/templates/mcp/`. A ChatGPT tunnel profile moves from `--mcp-command` to
+`--mcp-server-url http://127.0.0.1:3001/mcp` plus `--mcp.extra-headers`. Uninstall
+`requirements-mcp.txt`'s `mcp` package from the worker's Python if nothing else uses it.
+
 **Upgrading past the web MCP write tools (#257)**: `make db-push` (or the compose `schema`
 service) adds the `board_checks` table, additive. Restart the worker daemon on this code,
 so it answers the web MCP's `add_source` board checks.
@@ -93,6 +101,9 @@ config.yaml no longer set any runtime setting.
 
 ### Fixed
 
+- **A secret query key in a URL that does not parse is redacted when percent-encoded
+  (#257)**: the web's `sanitizeUrl` fallback compared `api%5Fkey` undecoded, so its value
+  stayed in an MCP answer. The worker's server decoded it; the web now does too.
 - **Application search is literal (#257)**: the Applications search box matched `%` and
   `_` as wildcards (Prisma's `contains` passes them to SQLite `LIKE`), so `%` listed every
   application. It now matches them as text, as the job search already did. The status
@@ -355,6 +366,14 @@ config.yaml no longer set any runtime setting.
 
 ### Removed
 
+- **The worker's MCP server (#257, part 3)**: `apps/worker/ats_worker/mcp/` (the stdio
+  server, its read repository and intake funnel), its tests and `requirements-mcp.txt`.
+  The web app is the only MCP server. With it went `list_jobs` (it returns in #258's
+  shape), the record tools `list_ats_records`/`get_ats_record`, and the `daily_brief`
+  prompt: the Daily Brief returns as an example workflow after #258 (#326, A25). The
+  `/api/v1` client moved to `ats_worker/write_client.py` for onboard-board's
+  `add_watched.py`. The client templates and SETUP Path D connect Claude Code, Codex,
+  Claude Desktop (through `npx mcp-remote`) and ChatGPT (through the tunnel) over HTTP.
 - **The `onboard-me` skill (#315)**: the web's setup checklist is the onboarding. Settings
   holds the candidate profile, the AI provider, keys, sources and categories; Sources adds
   boards; the checklist's "Set me up" prompt lets an AI client run the interview over MCP.

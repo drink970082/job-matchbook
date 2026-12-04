@@ -92,16 +92,17 @@ Current skills: `session-boot` (load repo state before substantive work) and
 ## What this is
 
 Job Matchbook cuts a job seeker's own sources down to the open postings they can get and
-have not ruled out, and shows every cut. It never scores or ranks. **Two services and an
-MCP server, one shared SQLite database:**
+have not ruled out, and shows every cut. It never scores or ranks. **Two services, one
+shared SQLite database:**
 
 - **`apps/worker`**: Python 3.11. Each pass collects postings (board adapters, recipe
   executors, a feed), then runs the requirements stage and the triage stage. Both stages
   are the product's own judgment and store a verdict with its reasons. Today triage runs
   only when `--jev` is passed; the direction rules that out and ROADMAP phase 3 removes
-  it. The worker schedules itself. It also hosts the MCP server (`ats_worker/mcp/`).
+  it. The worker schedules itself.
 - **`apps/web`**: Next.js 14 and Prisma. Setup, the kept postings, applications, sources,
-  the pass record, and the key-scoped loopback `/api/v1` write API the MCP server calls.
+  the pass record, the key-scoped loopback `/api/v1` write API, and the MCP server
+  (`src/lib/mcp/`, streamable HTTP on its own loopback port 3001).
 
 The user's AI client reads the remaining set over MCP and analyzes it; it does not own
 elimination and cannot start a pass. A human applies by hand.
@@ -115,11 +116,10 @@ elimination and cannot start a pass. A human applies by hand.
 - **Prisma owns the schema** (`apps/web/prisma/schema.prisma`). The worker reads and
   writes rows but issues **no DDL**. Change the schema there, then `make db-push`.
   Status/category enums live in `apps/web/src/lib/constants.ts`. The web's posting states
-  (`JOB_STAGES`) live in `apps/web/src/lib/job-stages.ts`; MCP derives its own in
-  `ats_worker/mcp/read_repository.py`, and one shared fixture pins the two.
+  (`JOB_STAGES`) live in `apps/web/src/lib/job-stages.ts`; MCP reads them through the
+  same actions.
 - **Worker modules are pure and dependency-injected.** Real services are wired in
-  `ats_worker/run.py` and in the MCP server's entry point (`ats_worker/mcp/server.py`);
-  tests mock everything, with no network and no keys.
+  `ats_worker/run.py`; tests mock everything, with no network and no keys.
 - **Web:** mutations go through Server Actions (`lib/*-actions.ts`, one file per
   domain); the `/api/v1` route handlers are thin wrappers over them. Run `make lint` before pushing.
 - **Never force-push `main`.**

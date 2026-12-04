@@ -11,9 +11,7 @@ import { addWatchedCompany, removeWatchedCompany } from '@/lib/watchlist-actions
 import { checkBoard } from '@/lib/board-check'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
 
-// The write tools and prompts of a read_write key's session (#257). Names, inputs and
-// refusals are the worker's stdio server's (ats_worker/mcp/server.py), so a client that
-// switches servers keeps its contract. Each tool calls the action the web writes with,
+// The write tools and prompts of a read_write key's session (#257). Each tool calls the action the web writes with,
 // stamped actor 'mcp', so every write rule has one implementation. Registered only for
 // scope read_write (server.ts createMcpServer).
 

@@ -68,6 +68,11 @@ test('the Jobs badge counts only postings for you first fetched in the last 24h 
 test('the MCP templates load from the repo and carry no real key', async () => {
     const t = await getMcpTemplates()
     expect(t['claude-code.txt']).toContain('~/.config/ats-mcp/api-key')
-    expect(JSON.parse(t['claude-desktop.json']).mcpServers.ats.env.ATS_API_KEY).toMatch(/^<paste/)
-    for (const text of Object.values(t)) expect(text).not.toMatch(/ATS_API_KEY=[A-Za-z0-9]{16,}/)
+    expect(JSON.parse(t['claude-desktop.json']).mcpServers.ats.env.ATS_MCP_AUTH).toMatch(/^Bearer <paste/)
+    // Every client reaches the web's HTTP endpoint; the worker serves no MCP.
+    for (const name of ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'chatgpt.txt'] as const) {
+        expect(t[name]).toContain('http://127.0.0.1:3001/mcp')
+        expect(t[name]).not.toContain('ats_worker')
+    }
+    for (const text of Object.values(t)) expect(text).not.toMatch(/(ATS_API_KEY\w*=|Bearer )[A-Za-z0-9]{16,}/)
 })

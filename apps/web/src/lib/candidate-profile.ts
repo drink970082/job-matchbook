@@ -216,8 +216,7 @@ export const requirementsConfigured = (p: Pick<ProfileView, 'education' | 'work_
     p.education.length > 0 || !!p.work_authorization.trim() || !!p.security_clearance.trim()
     || p.locations.length > 0 || p.exclude_internships || p.exclude_contract
 
-// The one setup rule (#227) over the stored row (or null). The worker's
-// mcp/read_repository.py setup_steps is the same rule; both run the `setup` cases of
+// The one setup rule (#227) over the stored row (or null), pinned by the `setup` cases of
 // worker/tests/fixtures/candidate-profile-cases.json. `confirmed` gates every model stage.
 export function setupSteps(row: Row | null, { sources, hasPosting, provider }: { sources: number; hasPosting: boolean; provider: boolean }) {
     const p = row ? profileView(row) : null

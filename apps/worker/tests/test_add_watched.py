@@ -203,7 +203,7 @@ def test_an_unreachable_web_fails_with_the_reason(web, monkeypatch):
 
 
 @pytest.mark.parametrize("status, reason", [
-    (503, "write API is disabled"), (401, "rejected this server's key"), (403, "needs a read_write key"),
+    (503, "write API is disabled"), (401, "rejected this key"), (403, "needs a read_write key"),
 ])
 def test_a_refused_key_fails_with_the_reason(web, status, reason):
     web.answers.append((status, {"error": "x"}))

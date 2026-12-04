@@ -2,8 +2,8 @@
 
 The default install is Docker: the web app and the worker run as compose services and
 share SQLite. A native worker (Path B) is the advanced path, and the only one for the
-`codex` and `claude-code` providers. The MCP server is a separate host process your AI
-client starts. Path D connects an assistant end to end;
+`codex` and `claude-code` providers. The web app also serves MCP over HTTP on its own
+loopback port. Path D connects an assistant end to end;
 [SPEC §12](SPEC.md#12-setup-and-deployment) carries the longhand worker/deployment
 commands, and [ARCHITECTURE](ARCHITECTURE.md) distinguishes implemented paths from targets.
 
@@ -13,12 +13,12 @@ commands, and [ARCHITECTURE](ARCHITECTURE.md) distinguishes implemented paths fr
 |---|---|
 | Docker + Compose | The Docker install (web, worker, autoheal) |
 | Node 24+ | Web development/tests or running web without Docker |
-| Python 3.11+ | Native worker (advanced) and MCP |
+| Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
 | A selected screen backend | Optional screening; no model needed for fetch-only |
 | Target roles in the candidate profile + OpenRouter key or a screen backend | Optional triage (JEV keep/skip) |
-| MCP SDK extra (`requirements-mcp.txt`) and an MCP client (Claude Code, Codex, or ChatGPT via a tunnel) | An AI assistant reading local ATS data |
-| `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | The loopback write API `/api/v1` (off without a key) |
+| An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
+| `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP and the loopback write API `/api/v1` (both off without a key) |
 
 A local GPU/Ollama and a résumé are not prerequisites for the tracker or fetch-only
 discovery. Subscription inference consumes allowance; metered APIs can incur separate
@@ -146,8 +146,9 @@ python -m ats_worker.run ... --jev --jev-backend openrouter-native \
 python -m ats_worker.run ... --jev --jev-backend extract --jev-limit 40 --once  # extract
 ```
 
-Verdicts live in `job_jev_assessments`; MCP `list_jobs` hides a current `skip` by
-default. Native without the key logs a line and skips the stage.
+Verdicts live in `job_jev_assessments`; the web lists only `keep`, and MCP `get_job`
+reads one posting's verdict (listing over MCP comes with #258). Native without the key
+logs a line and skips the stage.
 
 State your years of experience in `yoe-context.txt`: the example experience question
 skips a posting whose required minimum is above them.
@@ -166,67 +167,73 @@ skips a posting whose required minimum is above them.
 
 ## Path D — AI-assistant access (MCP)
 
-The MCP server is a stdio process started by your AI client. It reads the shared SQLite
-database read-only; with a write key it can also log applications, update statuses and
-notes, override keep/skip, manage the watchlist and set the candidate profile, all through the web's
-`/api/v1`. It has no user authentication of its own: connect it only to a client or
-workspace you trust, and it exposes whatever its tools return to that chat.
+The web app serves MCP over streamable HTTP at `http://127.0.0.1:3001/mcp`: its own port,
+published on the host's loopback only, so a tunnel pointed there reaches no other web
+route. A `read_write` key gets the read tools plus the write tools (log applications,
+update statuses and notes, override keep/skip, manage the watchlist, set the candidate
+profile); a `read` key gets the read tools only. There is no user authentication beyond
+the key: connect it only to a client or workspace you trust, and it exposes whatever its
+tools return to that chat. MCP has no stdio server; a client that cannot speak HTTP needs
+a bridge (Claude Desktop below).
 
-**1. Install and check the server** (after Path A or B, so the schema exists):
+**1. Set the keys.** Set `ATS_API_KEY_READ_WRITE` (and optionally `ATS_API_KEY_READ`) to
+long random values in the root `.env` and restart the web app (`docker compose up -d`).
+With no key MCP answers `503`. The Docker image sets `MCP_PORT=3001`; a web app run
+outside Docker serves MCP only with `MCP_PORT` set. Keep the value your client sends in a
+`chmod 600` file:
 
 ```bash
-make db-push                                   # from the repo root
-cd apps/worker
-python -m pip install -r requirements.txt -r requirements-mcp.txt
-python -m ats_worker.mcp                       # stdio; Ctrl-C to stop
+mkdir -p ~/.config/ats-mcp && grep '^ATS_API_KEY_READ_WRITE=' /abs/path/to/.env \
+  | cut -d= -f2- > ~/.config/ats-mcp/api-key && chmod 600 ~/.config/ats-mcp/api-key
 ```
 
-`ATS_DB_PATH=/absolute/path/to/applications.db` overrides the database; omit it when the
-checkout's default (`apps/web/prisma/applications.db`) is right. The server must start
-from `apps/worker`, or with `PYTHONPATH` pointing there, so the module resolves.
+Use `ATS_API_KEY_READ` instead for a read-only client. The onboarding checklist's
+"Connect an AI client" step ticks after the first write through MCP. The onboard-board
+skill's add script reads the same file (or `ATS_API_KEY`) for the web's `/api/v1`;
+`ATS_API_URL` overrides its address (default `http://127.0.0.1:3000`).
 
-**2. Optional: enable writes.** Set `ATS_API_KEY_READ_WRITE` (and optionally
-`ATS_API_KEY_READ`) to long random values in the root `.env` and restart the web app;
-then give the MCP server the same read-write value as `ATS_API_KEY` (the onboard-board
-skill's add script reads that variable too, else the file `~/.config/ats-mcp/api-key`). `ATS_API_URL`
-overrides the web address (default `http://127.0.0.1:3000`). With no key the API answers
-`503` and the server offers only its read tools.
-
-**3. Connect a client.** Replace `/abs/path/to/checkout` with your checkout.
-The same commands, a Claude Desktop config and starter prompts are in
-[`apps/web/templates/mcp/`](../apps/web/templates/mcp/), which the web app's setup
+**2. Connect a client.** The same commands, a Claude Desktop config and starter prompts
+are in [`apps/web/templates/mcp/`](../apps/web/templates/mcp/), which the web app's setup
 checklist shows with Copy buttons.
 
 Claude Code or Codex CLI on the same machine:
 
 ```bash
-claude mcp add ats -e PYTHONPATH=/abs/path/to/checkout/apps/worker \
-  -- python3 -m ats_worker.mcp
-codex mcp add ats --env PYTHONPATH=/abs/path/to/checkout/apps/worker \
-  -- python3 -m ats_worker.mcp
+claude mcp add --scope user --transport http ats http://127.0.0.1:3001/mcp \
+  --header "Authorization: Bearer $(cat ~/.config/ats-mcp/api-key)"
+export ATS_MCP_KEY="$(cat ~/.config/ats-mcp/api-key)"   # where codex runs, e.g. your shell profile
+codex mcp add ats --url http://127.0.0.1:3001/mcp --bearer-token-env-var ATS_MCP_KEY
 ```
 
-Add `ATS_DB_PATH=...` or `ATS_API_KEY=...` the same way (`-e` / `--env`) when you need
-them. Use the Python that has the requirements installed (a venv's absolute path works).
+`--scope user` registers the server for every directory. Claude Code stores the header,
+key included, in plain text in `~/.claude.json`; Codex reads the key from the
+environment at start and stores only the variable's name.
+
+Claude Desktop starts only stdio servers from `claude_desktop_config.json`, so its
+template runs the `mcp-remote` bridge, pinned to a release (0.1.49), through `npx` (Node
+required, nothing to install by hand) with the key in plain text in its `env`: see
+[`claude-desktop.json`](../apps/web/templates/mcp/claude-desktop.json).
 
 ChatGPT, through [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels):
 install the tunnel client from the Platform tunnel settings (it needs a tunnel id, a
-runtime API key and Tunnels Read + Use access), then initialize a dedicated profile from
-`apps/worker` without putting the keys in shell history. The tunnel inherits the MCP
-server's key: with the read-write key ChatGPT gets the write tools, without it only the
-read tools. Keep the key in a `chmod 600` file (`~/.config/ats-mcp/api-key`), as
-[`chatgpt.txt`](../apps/web/templates/mcp/chatgpt.txt) shows:
+runtime API key and Tunnels Read + Use access), then initialize a dedicated profile
+whose target is the MCP URL, without putting the keys in shell history. The tunnel
+sends the `Authorization` header from a file that holds `Bearer <key>`: with the
+read-write key ChatGPT gets the write tools, with the read key only the read tools.
+As [`chatgpt.txt`](../apps/web/templates/mcp/chatgpt.txt) shows:
 
 ```bash
-cd apps/worker
+(umask 077; printf 'Bearer %s' "$(cat ~/.config/ats-mcp/api-key)" > ~/.config/ats-mcp/auth-header)
 read -r -p 'OpenAI tunnel ID: ' ATS_TUNNEL_ID
 read -r -s -p 'Tunnel runtime API key: ' CONTROL_PLANE_API_KEY; printf '\n'
 export CONTROL_PLANE_API_KEY
-export ATS_API_KEY="$(cat ~/.config/ats-mcp/api-key)"   # step 2's read-write key; omit for read-only
-tunnel-client init --sample sample_mcp_stdio_local --profile ats-local \
-  --tunnel-id "$ATS_TUNNEL_ID" --mcp-command 'python -m ats_worker.mcp'
-tunnel-client doctor --profile ats-local --explain
-tunnel-client run --profile ats-local
+tunnel-client init --sample sample_mcp_remote_no_auth --profile ats-local \
+  --tunnel-id "$ATS_TUNNEL_ID" --mcp-server-url http://127.0.0.1:3001/mcp
+AUTH="Authorization: file:$HOME/.config/ats-mcp/auth-header"
+tunnel-client doctor --profile ats-local --explain \
+  --mcp.extra-headers "$AUTH" --mcp.discovery-extra-headers "$AUTH"
+tunnel-client run --profile ats-local \
+  --mcp.extra-headers "$AUTH" --mcp.discovery-extra-headers "$AUTH"
 ```
 
 Do not reuse a profile meant for another server. Once the client reports healthy and
@@ -236,13 +243,10 @@ the plugin. If your tunnel client release differs, start from its `help quicksta
 the runtime key out of logs and the repo; for unattended use, run the tunnel client
 under a service manager.
 
-**4. Verify.** Ask the assistant to call `get_ats_overview`, page through `list_jobs`,
-and read a long job description to its last chunk. A connection counts as working only
-after you see a completed tool call.
-
-For a scheduled daily brief, follow [DAILY_BRIEF](DAILY_BRIEF.md); the server also offers a
-`daily_brief` prompt for interactive use. Test an actual unattended run, not only an
-interactive call.
+**3. Verify.** Ask the assistant to call `get_ats_overview`, then `get_job` on a posting
+and read its description to the last chunk with `get_job_description`. A connection
+counts as working only after you see a completed tool call. Listing postings
+(`list_jobs`) comes with [#258](https://github.com/drink970082/job-matchbook/issues/258).
 
 ## Where settings live
 
