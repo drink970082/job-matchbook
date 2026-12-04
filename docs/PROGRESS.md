@@ -12,6 +12,8 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- A23 (#324), branch `feat/324-launch-pass`: the daemon runs a pass at launch.
+
 
 ## Do next — the pick order
 
