@@ -1198,8 +1198,9 @@ a convention held by review and by the schema-drift guard, not by the database.
 
 **Schema changes and migrations.** The schema is applied with `prisma db push`
 (`make db-push`, or the compose `schema` service on every `docker compose up` of the
-Docker install, which refuses a change that would lose data), so there is **no migration
-history**. This is a deliberate tradeoff
+Docker install, which refuses a change that would lose data; it also means a lost `./db`
+source there gets a new empty schema rather than the health probe's 503, §6), so there is
+**no migration history**. This is a deliberate tradeoff
 for a single-user, rebuildable tool, but it has a real edge: a *destructive* change
 (dropping or renaming a column) has no migration/backfill path and can lose retained
 `applications` / `status_history` data with no rollback. Back up `db/applications.db`
