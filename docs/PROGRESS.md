@@ -12,6 +12,7 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- `docs/326-daily-brief-example`: A25 ([#326](https://github.com/drink970082/job-matchbook/issues/326)), the Daily Brief as an example workflow and a `daily_brief` prompt on the web MCP server.
 
 
 ## Do next — the pick order
