@@ -130,6 +130,9 @@ function auditText(c: { entity: string; action: string; entity_id: number; paylo
             return `Edited ${app}`
         }
         case 'candidate_profile': return c.action === 'confirm' ? 'Confirmed the candidate profile' : 'Updated the candidate profile'
+        case 'runtime_settings': return 'Updated the AI provider settings'
+        // The payload names the key, never its value (#253).
+        case 'runtime_secrets': return `${{ add: 'Set', update: 'Replaced', remove: 'Cleared' }[c.action] ?? c.action} the ${p?.name} key${p?.reason === 'base_url_changed' ? ' (its base URL changed)' : ''}`
         default: return `${c.action} ${c.entity}`
     }
 }

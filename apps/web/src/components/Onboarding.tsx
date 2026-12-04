@@ -61,6 +61,10 @@ export function Onboarding({ steps, intake, wouldDiscard = null, templates }:
                             </div>
                         </details>
                     </Step>
+                    <Step done={steps.provider} title={<>Choose the AI provider in <Link className="underline" href="/settings">Settings</Link></>}>
+                        The default provider serves both the requirements stage and triage. Until it is set, every
+                        worker pass fails (<code>settings_invalid</code>) before it fetches anything.
+                    </Step>
                     <Step done={steps.requirements} title={<>Fill in your candidate profile in <Link className="underline" href="/settings">Settings</Link></>}>
                         Postings that fail a hard requirement are discarded for free, before any paid model reads them.
                     </Step>

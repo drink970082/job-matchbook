@@ -17,7 +17,7 @@ test.each<[string, any]>(CASES.derived.map((c: any) => [c.name, c]))('derived fi
 })
 
 test.each<[string, any]>(CASES.setup.map((c: any) => [c.name, c]))('setup steps: %s', (_name, c: any) => {
-    expect(setupSteps(c.row, { sources: c.sources, hasPosting: c.has_posting })).toEqual(c.steps)
+    expect(setupSteps(c.row, { sources: c.sources, hasPosting: c.has_posting, provider: c.provider })).toEqual(c.steps)
 })
 
 test.each<[string, any]>(CASES.invalid.map((c: any) => [c.name, c]))('refused like the worker: %s', (_name, c: any) => {

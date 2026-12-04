@@ -7,9 +7,9 @@ import { makeApplication, makeJobPosting, makeWatchedCompany } from '@/test-util
 beforeEach(resetDb)
 afterAll(() => prisma.$disconnect())
 
-test('setup is complete once requirements, a board, a posting and the confirmation exist; AI client and triage are optional', async () => {
+test('setup is complete once the default provider, requirements, a board, a posting and the confirmation exist; AI client and triage are optional', async () => {
     expect(await getSetupStatus()).toEqual({ complete: false, intake: null, wouldDiscard: null,
-        steps: { aiClient: false, requirements: false, sources: false, triage: false, first_fetch: false, confirmed: false } })
+        steps: { aiClient: false, provider: false, requirements: false, sources: false, triage: false, first_fetch: false, confirmed: false } })
     expect(await confirmCandidateProfile()).toEqual({ success: false, error: 'Fill in the candidate profile first' })
 
     // A profile with only scope and preferences has no requirement to screen on (same rule
@@ -40,8 +40,11 @@ test('setup is complete once requirements, a board, a posting and the confirmati
     expect((await prisma.candidate_profile.findUnique({ where: { id: 1 } }))!.confirmed_at).toBe(confirmedAt)
     expect(await prisma.audit_log.findMany({ where: { entity: 'candidate_profile', action: 'confirm' },
         select: { actor: true } })).toEqual([{ actor: 'web' }])
+    // Setup is not complete without the default provider (#253).
+    expect(await getSetupStatus()).toMatchObject({ complete: false, steps: { provider: false, confirmed: true } })
+    await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'codex' } })
     expect(await getSetupStatus()).toEqual({ complete: true, intake: null, wouldDiscard: null,
-        steps: { aiClient: false, requirements: true, sources: true, triage: false, first_fetch: true, confirmed: true } })
+        steps: { aiClient: false, provider: true, requirements: true, sources: true, triage: false, first_fetch: true, confirmed: true } })
 
     // An mcp application row counts as a connected client even with no audit row.
     await prisma.applications.create({ data: makeApplication({ actor: 'mcp' }) })
