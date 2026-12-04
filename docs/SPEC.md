@@ -681,7 +681,9 @@ the MCP server's entry point (`mcp/server.py`).
     (`read_repository.JOB_POSTING_COLUMNS`), so a column the schema dropped is not
     returned from a database that still holds it. `app_settings` exposes only the
     `categories` value. Recipe header values and conventional secret URL query values are
-    redacted, and a malformed recipe is withheld. Errors never carry a database path or
+    redacted, and a malformed recipe is withheld, in the record reads and in the rows
+    `add_source` and `remove_source` return (`safe_watchlist_row`, the same redaction).
+    Errors never carry a database path or
     driver text. The server instructions mark job descriptions, notes, recipes and scraped
     text as untrusted data, and, with writes enabled, say a write happens only on the
     operator's request.
@@ -1213,6 +1215,10 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   an `audit_log` row (actor, full row as JSON) in the same transaction; the Activity tab
   lists them, and the payload keeps what a re-add through MCP needs. The worker never
   reads `audit_log`.
+- **MCP never returns a recipe as stored.** `/api/v1/watchlist` (`POST`, `DELETE`; there
+  is no `GET`) returns the row with its recipe as stored, to the loopback, key-scoped
+  caller; MCP `add_source` and `remove_source` redact that row as `get_ats_record` does
+  before the AI client sees it.
 - **Each board's last pass is on its row (#231).** `run_fetch` overwrites the eight
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= kept= new= bodyless= detail_failed= desc_median=` line
@@ -1520,6 +1526,7 @@ changes it.
 | A detail posting that fails validation is recorded as `empty_description` | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_detail_records_invalid_posting` |
 | An empty watchlist is seeded from `config.yaml` | `apps/worker/tests/test_run.py::test_run_once_seeds_watchlist_from_config_when_empty` |
 | Adds and removes are audited with the full row | `apps/web/src/__tests__/api-v1.int.test.ts::watchlist add and remove are audited with the full row and actor=mcp` |
+| MCP never returns a recipe as stored | `apps/worker/tests/test_mcp_write.py::test_source_write_responses_redact_the_recipe_like_record_reads` |
 | A failing board records its category and the pass goes on | `apps/worker/tests/test_pipeline.py::test_a_failing_board_records_its_error_category_and_the_pass_goes_on` |
 | Board health is one rule in worker and web (shared fixture) | `apps/worker/tests/test_mcp_write.py::test_list_sources_returns_each_boards_last_pass_health` |
 | MCP `add_source` refuses a board its list read cannot verify | `apps/worker/tests/test_mcp_write.py::test_add_source_rejects_a_board_its_fetch_cannot_verify` |

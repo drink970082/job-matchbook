@@ -34,6 +34,11 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Fixed
 
+- **MCP `remove_source` no longer returns the recipe as stored.** It relayed the web's
+  deleted row, so recipe header values and secret URL query values reached the AI client
+  that `get_ats_record` hides them from. `remove_source` and `add_source` now redact the
+  row with the record reads' helper: `recipe` becomes `recipe_raw_redacted`,
+  `recipe_parsed` and `recipe_parse_status`, and a malformed recipe is withheld.
 - **An unattended pass survives its inputs (#323)**: a feed download that fails (a
   timeout, an HTTP error, a body that is not a JSON array of objects) no longer fails the
   whole pass: the feed ingests nothing, its tally records `download_failed` with a
