@@ -182,8 +182,9 @@ graded honestly.
 - *In this repo:* ROADMAP orders product work, linked issues own deliverable status and
   dependencies, PROGRESS preserves unfinished claims
   and BACKLOG records deferred scope: iCIMS (an adapter, plain HTTP via `?in_iframe=1`)
-  and ByteDance (a `custom` recipe) are fetched, and their feed listings wait on a
-  recorded `resolve_url` host router; dropped items (embed-token, SuccessFactors) state why.
+  and ByteDance (a `custom` recipe) are fetched; their feed entries wait on a `resolve_url`
+  host route and a per-listing `fetch_one` (BACKLOG "Feed coverage tail"); dropped items
+  (embed-token, SuccessFactors) state why.
 - *Smell:* a feature quietly scoped out with no PROGRESS line; "we'll do it later"
   with no recorded blocker; re-attempting a deferred item without addressing its
   recorded reason.
