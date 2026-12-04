@@ -140,6 +140,16 @@ config.yaml no longer set any runtime setting.
 
 ### Added
 
+- **The worker as a compose service (#255)**: `docker compose up` starts the web, a
+  `schema` service that pushes the Prisma schema into `db/` (creating it on a new
+  install, no host Node) and a `worker` service that runs the daemon on the settings
+  stored in the web, sharing the `./db` directory mount. Both start under the compose
+  profile `worker`, which the new root `.env.example` sets; a root `.env` without it
+  keeps the web-only stack, so a host with a native worker gets no second one. In the
+  container the providers are `api`, `ollama` on the host (`host.docker.internal`) and
+  `openrouter-native`; `codex` and `claude-code` stay native. The `worker-browser` image
+  target adds Playwright for browser-source boards. SETUP makes Docker the default
+  install and the native worker the advanced path.
 - **Source settings in the web (#254)**: Settings, Sources turns the Simplify feed on or
   off and edits its category keep-list, turns browser sources on or off (with the
   Playwright install line) and sets the pass interval (1, 2, 3, 4, 6, 8, 12 or 24 hours).

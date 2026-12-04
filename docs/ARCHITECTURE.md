@@ -34,7 +34,8 @@ flowchart LR
 
 ## Current implementation
 
-- Next.js/Prisma web app and native Python worker share SQLite with WAL. Prisma owns DDL.
+- Next.js/Prisma web app and Python worker share SQLite with WAL; both run as compose
+  services, or the worker natively. Prisma owns DDL (the compose `schema` service pushes it).
 - A worker pass collects (boards, feed, closure checks), then runs the requirements stage
   and, when `--jev` is passed, the triage stage. The flag is a gap against the direction
   (ROADMAP phase 3).

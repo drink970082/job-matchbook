@@ -142,8 +142,8 @@ Two pains, addressed by the two services:
 - Discover jobs from company ATS boards on a schedule; support explicitly selected
   screening without requiring it for discovery/MCP record access.
 - Keep the two services safely co-writing one SQLite database.
-- Stay runnable on a single host: `docker compose up` brings up the whole web
-  stack, and the worker is one native command alongside it (§12).
+- Stay runnable on a single host: `docker compose up` brings up the web, the worker
+  and autoheal (§12); a native worker is the advanced path.
 
 **Non-goals**
 
@@ -245,10 +245,11 @@ phases: it promotes a `job_postings` row into an `applications` row.
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
 | Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
-| fetch / screen / JEV | **host** — `python -m ats_worker.run`, not containerized | board APIs, the screen backend (host Ollama or a CLI/API provider), OpenRouter with `--jev` |
+| fetch / screen / JEV | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs, the screen backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--jev` |
+| schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | ATS MCP (reads `mode=ro`; writes via web `/api/v1` when `ATS_API_KEY` is set) | **host** — stdio child of its dedicated tunnel-client user service | shared SQLite (`mode=ro`, `query_only`) |
 | Ollama | **host** (GPU) — not containerized | — |
-| SQLite db | `./db` directory, bind-mounted into the `web` container | — |
+| SQLite db | `./db` directory, bind-mounted into the `web`, `schema` and `worker` containers | — |
 
 **Operator runtime:** the native worker service uses explicit
 Codex `gpt-5.6-luna`, medium effort, no screen call cap and one screen worker,
@@ -263,10 +264,20 @@ is observed; no source refresh or model pass is triggered by deployment. The lan
 emits React hydration errors 418/423 before recovering on the client. These deployment
 choices do not change CLI defaults.
 
-The worker is **not containerized**: Ollama's GPU pins it to the host, and the CLI
-screen backends (`codex`, `claude-code`) authenticate from the operator's own CLI login —
-containerizing them would mean baking the CLI into the image *and* mounting a live
-subscription token into it.
+**The worker service** (`apps/worker/Dockerfile`, build context `apps/` so the web-owned
+`recipe.schema.json` resolves) runs the daemon with `--jev` on `DB_PATH=/data/applications.db`,
+as the host UID/GID. It starts only under the compose profile `worker`, which the root
+`.env.example` sets (`COMPOSE_PROFILES=worker`): a root `.env` without it (a native-worker
+host) starts web and autoheal only, so `docker compose up` never adds a second worker
+beside a native one. It waits for the `schema` service to exit 0. In the container the
+providers are `api`, `ollama` on the host (`host.docker.internal`, mapped to the host
+gateway; under Docker Engine on Linux, Ollama must listen beyond loopback) and
+`openrouter-native`. `codex` and
+`claude-code` authenticate from a CLI login on the host and are not in the image: native
+deploy only, which the web labels when the last pass recorded `container`. The image target
+`worker-browser` (`WORKER_TARGET`) adds Playwright and Chromium for browser-source boards.
+The pass lock is `<db>.pass.lock` beside the database, so it holds across containers and a
+native `--once`.
 
 Both writers rely on SQLite's `busy_timeout` to survive brief co-writes: the worker
 sets it explicitly (`db.py:connect`, 5000 ms); the web Prisma client (`lib/db.ts`,
@@ -278,8 +289,8 @@ The `web` container runs as the host user (UID/GID build args, from `HOST_UID`/`
 work without `chmod 777`. The database is mounted as a **directory** (not a single
 file) so SQLite's WAL `-wal`/`-shm` sidecars are visible to both processes — a
 single-file mount silently breaks cross-container WAL. Ollama runs on the host
-because GPU pass-through into a container under WSL2 is fiddly; the worker is native
-and reaches it via `localhost:11434`.
+because GPU pass-through into a container under WSL2 is fiddly; a native worker reaches it
+via `localhost:11434`, the worker container via `host.docker.internal:11434`.
 
 **Resilience: stale bind mount → autoheal.** On WSL2, Docker bind mounts ride the
 WSL2 VM's filesystem share; when the VM suspends/resumes, a *long-running*
@@ -396,7 +407,7 @@ a single-user localhost app, not a strict script CSP.
 | Forms | react-hook-form + Zod | — |
 | External | — | Ollama HTTP, Codex/Claude CLI subprocesses, any OpenAI-compatible API (the metered `api` screen backend) |
 | Tests | Jest + Testing Library + jest-mock-extended; Playwright e2e | pytest (fully mocked) |
-| Container | Alpine multi-stage, non-root | — (native on the host, not containerized) |
+| Container | Alpine multi-stage, non-root | `python:3.11-slim`, non-root (`worker`, `worker-browser` targets) |
 
 ---
 
@@ -1186,7 +1197,9 @@ a convention held by review and by the schema-drift guard, not by the database.
   cost confirmation.
 
 **Schema changes and migrations.** The schema is applied with `prisma db push`
-(`make db-push`), so there is **no migration history**. This is a deliberate tradeoff
+(`make db-push`, or the compose `schema` service on every `docker compose up` of the
+Docker install, which refuses a change that would lose data), so there is **no migration
+history**. This is a deliberate tradeoff
 for a single-user, rebuildable tool, but it has a real edge: a *destructive* change
 (dropping or renaming a column) has no migration/backfill path and can lose retained
 `applications` / `status_history` data with no rollback. Back up `db/applications.db`
@@ -1518,6 +1531,12 @@ reads/writes rows but issues **no DDL**. The worker's test fixture
 (`apps/worker/tests/fixtures/schema.sql`) is kept in sync with `schema.prisma` by a
 CI guard (`tools/check_schema_drift.mjs`, `make check-schema`).
 
+**One worker per database under compose:** the `worker` and `schema` services start only
+under the compose profile `worker`; `web` and `autoheal` carry no profile. A root `.env`
+without `COMPOSE_PROFILES=worker` therefore starts no worker, so a host that runs the
+worker natively never gets a second one from `docker compose up`. Every service mounts
+`./db` as a directory.
+
 **Failure handling and recovery limits:**
 
 - **A stored verdict is final for the worker.** Nothing re-queues it. A cut is rescued
@@ -1737,6 +1756,7 @@ changes it.
 | A dead triage provider trips the breaker | `apps/worker/tests/test_jev.py::test_run_jev_breaker_trips_on_a_dead_backend` |
 | MCP sets and clears an override through `/api/v1` | `apps/worker/tests/test_mcp_write.py::test_override_triage_sets_and_clears_through_the_api` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
+| Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
 | The pass lock is keyed on the resolved database path | `apps/worker/tests/test_run.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |
 | A refused scheduled pass skips its slot and stays scheduled | `apps/worker/tests/test_run.py::test_a_scheduled_pass_skips_the_slot_instead_of_dying` |
 | Wall-clock slots are evenly spaced and tile the day | `apps/worker/tests/test_run.py::test_the_schedule_is_evenly_spaced_wall_clock_slots` |
@@ -1920,9 +1940,9 @@ This section is the authoritative command list.
 form, the tracker-only vs. full-pipeline decision, and where each setting lives —
 and links back here for the commands themselves.
 
-**Prerequisites:** Docker + Compose (≥ 24) for the web app; Node 24+ and Python
-3.11+ for local non-Docker dev/tests **and to run the worker**, which is native,
-not containerized (§6); for the hard-requirements screen, Ollama reachable — a
+**Prerequisites:** Docker + Compose (≥ 24) for the Docker install; Node 24+ and Python
+3.11+ for local non-Docker dev/tests and a native worker (§6); for the hard-requirements
+screen, Ollama reachable — a
 local GPU, or a remote/cloud instance via `OLLAMA_HOST` — **or** one of the other
 `--screen-backend` values (`codex`, `claude-code`, `api`, `none`; [STAGES](STAGES.md) section 3.4) if there is no
 GPU and no Ollama at all.
@@ -1943,7 +1963,14 @@ npx prisma db push          # if db/applications.db doesn't exist yet
 HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up web --build -d
 ```
 
-**Full pipeline:** `make setup` does deps, `db-push`, and step 2's `.env` copy (only
+**Docker install (default):** `cp .env.example .env` (sets `COMPOSE_PROFILES=worker`),
+`mkdir -p db`, then `docker compose up -d --build` (or `make up`). The `schema` service
+pushes the Prisma schema into `db/applications.db` (creating it on a new install; it fails
+on a change that would lose data, and the worker then does not start), and the `worker`
+service runs the daemon. No host Node, Python or `DATABASE_URL`. A hand-run pass:
+`docker compose run --rm worker --jev --once`.
+
+**Full pipeline, native worker (advanced):** `make setup` does deps, `db-push`, and step 2's `.env` copy (only
 when the target is absent). Longhand:
 
 1. In the web: Settings (the AI provider, the sources, the candidate profile) and the
@@ -1958,9 +1985,10 @@ when the target is absent). Longhand:
    `--screen-backend ollama`; skip it entirely on one of the four other screen backends
    ([STAGES](STAGES.md) section 3.4). There is no default backend: a pass with none
    stored or given fails `settings_invalid`.
-4. From the repo root: `HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up --build -d`
-   (or `make up`) starts the **web app + autoheal only** — the worker is **not**
-   containerized (§6). Run it natively on the same host:
+4. From the repo root, with no `COMPOSE_PROFILES=worker` in the root `.env`:
+   `HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up --build -d`
+   (or `make up`) starts the **web app + autoheal only**. Run the worker natively on the
+   same host:
    `cd apps/worker && python -m ats_worker.run` — but for anything unattended install the
    **systemd user unit** instead (§6): a shell-run daemon dies with the terminal, is not
    restarted, and does not appear in `make doctor`'s daemon row. Note the daemon needs
@@ -1989,8 +2017,9 @@ are in [SETUP Path D](./SETUP.md#path-d--ai-assistant-access-mcp).
 `cd apps/worker && python -m ats_worker.run --once` (reads `.env` in the cwd; pass
 `--env` for a different path).
 
-**Volumes & env:** `./db` → `/data` (directory mount; the web container reads
-`DATABASE_URL=file:/data/applications.db`). The native worker defaults to
+**Volumes & env:** `./db` → `/data` (directory mount; the web and schema containers read
+`DATABASE_URL=file:/data/applications.db`, the worker container `DB_PATH` at the same
+file). The native worker defaults to
 `DB_PATH=../web/prisma/applications.db` — a symlink onto the same
 `db/applications.db`. `make` targets
 wrap all of this — see §[13](#13-testing-and-quality) and `make help`.

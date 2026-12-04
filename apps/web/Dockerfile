@@ -23,6 +23,28 @@ ENV DATABASE_URL="file:./applications.db"
 RUN npx prisma generate
 RUN npm run build
 
+# ---------- schema ----------
+# The compose `schema` service (docker-compose.yml, target `schema`): `prisma db push`
+# against the shared DB before the worker starts. Only the CLI, at the lockfile's version,
+# and the schema; the web image (`runner`, the last stage and the default target) carries
+# neither the CLI nor its engines.
+FROM base AS schema
+RUN apk add --no-cache openssl
+WORKDIR /opt/prisma-cli
+COPY package-lock.json ./
+RUN npm install --no-save --no-audit --no-fund \
+      "prisma@$(node -p "require('./package-lock.json').packages['node_modules/prisma'].version")" \
+    && rm package-lock.json
+WORKDIR /app
+COPY prisma/schema.prisma ./prisma/schema.prisma
+ENV PATH=/opt/prisma-cli/node_modules/.bin:$PATH \
+    CHECKPOINT_DISABLE=1 \
+    PRISMA_HIDE_UPDATE_MESSAGE=1
+ARG UID=1000
+ARG GID=1000
+USER ${UID}:${GID}
+ENTRYPOINT ["prisma", "db", "push", "--skip-generate"]
+
 # ---------- runner ----------
 FROM base AS runner
 RUN apk add --no-cache openssl

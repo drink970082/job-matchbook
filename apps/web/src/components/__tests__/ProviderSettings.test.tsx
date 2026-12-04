@@ -90,6 +90,7 @@ it('subscription CLIs are marked native deploy only when the worker runs in a co
     const select = await screen.findByLabelText('Default provider')
     expect(within(select).getByRole('option', { name: 'codex (native deploy only)' })).toBeInTheDocument()
     expect(within(select).getByRole('option', { name: 'ollama' })).toBeInTheDocument()
+    expect(screen.getByText(/http:\/\/host\.docker\.internal:11434/)).toBeInTheDocument()
 })
 
 it('test connection asks the worker and shows each stage, a wrong key as provider_auth', async () => {

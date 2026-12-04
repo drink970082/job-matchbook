@@ -74,8 +74,9 @@ stub-gate entry (that only costs a skipped optimization).
 
 ## Run
 
-The worker runs **natively on the host** — needs the Python deps installed, and
-Ollama running on the **host** (uses the GPU):
+The default install runs the worker as the compose `worker` service (`docs/SETUP.md`).
+Natively on the host (advanced, and the only path for `codex`/`claude-code`) it needs
+the Python deps installed, and Ollama running on the **host** (uses the GPU):
 ```bash
 ollama pull qwen3.5:4b && ollama serve
 pip install -r requirements.txt
@@ -84,10 +85,9 @@ python -m ats_worker.run            # daemon: wall-clock slots, NO pass at launc
 python -m ats_worker.run --run-now  # ... plus one pass right now
 ```
 
-`docker compose up` (from the repo root) only starts the **web** stack — the
-worker isn't containerized (the CLI screen backends authenticate from the host's own
-login, and the default screen is pinned to the host by Ollama's GPU). See
-`docs/SPEC.md` §6.
+Without `COMPOSE_PROFILES=worker` in the root `.env`, `docker compose up` starts only the
+web stack, so a native worker never runs beside a containerized one. See `docs/SPEC.md`
+§6.
 
 ## The screen pass
 

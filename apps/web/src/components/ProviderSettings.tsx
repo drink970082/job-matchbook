@@ -193,7 +193,7 @@ export function ProviderSettings() {
                     The last pass ran the requirements stage on {loaded.lastPass.screen.backend} {loaded.lastPass.screen.model ?? ''}
                     {loaded.lastPass.triage ? ` and triage on ${loaded.lastPass.triage.provider ?? loaded.lastPass.triage.backend}` : ''}.
                 </Help>}
-                {container && <Help>The worker runs in a container: codex and claude-code need the CLI on the host and work on a native deploy only.</Help>}
+                {container && <Help>The worker runs in a container: codex and claude-code need the CLI on the host and work on a native deploy only. For Ollama on the host, set the base URL to http://host.docker.internal:11434.</Help>}
             </div>
             <Slot prefix="provider" label="Default provider" d={d} set={set} backends={PROVIDER_BACKENDS} inherit={false} container={container} />
             <Slot prefix="requirements" label="Requirements stage provider" d={d} set={set} backends={REQUIREMENTS_BACKENDS} inherit container={container} />

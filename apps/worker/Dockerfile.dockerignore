@@ -1,0 +1,7 @@
+# The worker image's context is apps/ (see Dockerfile). Send only what it copies.
+*
+!worker/requirements.txt
+!worker/requirements-browser.txt
+!worker/ats_worker
+!web/src/lib/recipe.schema.json
+**/__pycache__
