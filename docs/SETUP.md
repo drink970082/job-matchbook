@@ -252,7 +252,7 @@ interactive call.
 | Pass interval, Simplify feed, browser sources | DB | Settings, Sources; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium` |
 | Watchlist | DB | The web Sources page (paste a careers URL, remove), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes |
 | Provider selection/secrets | Private `.env` and CLI flags | Choose an explicit mode; metered providers are opt-in |
-| Private résumé/profile | `apps/worker/resume/` | Not read by the worker; private onboarding material |
+| Private résumé/profile | `apps/worker/resume/` | Not read by the worker; private material for your AI client |
 | Downstream analysis rubric (optional) | ChatGPT/Claude task, project or accessible user-controlled document | Keep current and available to each run; memory is not a versioned config |
 | Application history and job evidence | Shared SQLite directory | Back up with SQLite-aware tools; preserve WAL sidecars |
 

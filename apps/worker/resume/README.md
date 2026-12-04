@@ -6,8 +6,7 @@ own.
 
 The worker reads nothing here: the screen and triage read the candidate profile in the
 DB. The screen never sees
-a résumé. The other files here are private material for your AI client and the
-`onboard-me` skill:
+a résumé. The other files here are private material for your AI client:
 
 | File | Purpose |
 |------|---------|

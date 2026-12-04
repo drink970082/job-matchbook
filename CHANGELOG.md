@@ -326,6 +326,10 @@ config.yaml no longer set any runtime setting.
 
 ### Removed
 
+- **The `onboard-me` skill (#315)**: the web's setup checklist is the onboarding. Settings
+  holds the candidate profile, the AI provider, keys, sources and categories; Sources adds
+  boards; the checklist's "Set me up" prompt lets an AI client run the interview over MCP.
+  `onboard-board` stays.
 - **`config.yaml` (#314)**: the worker reads no config file. The watchlist and the
   candidate profile are written only by the web and MCP; an empty watchlist stays empty
   and a missing profile stops the pass at the confirmation gate. `--config`,
