@@ -54,6 +54,10 @@ test('a pass that failed before its first stage names why, and a failed feed dow
     expect(early.problem).toBe('Last pass failed: profile_invalid (the stored candidate profile could not be '
         + 'read; the worker log names the field).')
     expect(early.lines.map((l) => l.text)).toEqual(['Screen: not reached', 'Triage: not reached'])
+    const unset = describePass(pass({ status: 'failed', errorCategory: 'settings_invalid', counts: {},
+        config: { schedule_hours: 6, screen: null, triage: null } }), at(1))
+    expect(unset.problem).toBe('Last pass failed: settings_invalid (no provider is set, or a runtime setting '
+        + 'is invalid; the worker log names the setting).')
     const dead = describePass(pass({ counts: { ...COUNTS, feed: { simplify: { download_failed: 'timeout' } } } }), at(1))
     expect(dead.lines.find((l) => l.stage === 'feed')).toEqual(
         { stage: 'feed', warn: true, text: 'Feed simplify: download failed (timeout)' })

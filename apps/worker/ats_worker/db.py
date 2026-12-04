@@ -197,7 +197,7 @@ TEASER_MEDIAN_CHARS = 1500
 
 def board_health(row) -> str:
     """The state a watchlist row's last-pass record reads as (#231), first match wins:
-    never_fetched; disabled (a browser row skipped while enable_browser_sources is off);
+    never_fetched; disabled (a browser row skipped while browser sources are off);
     fetch_failed; empty (listed nothing); with nothing kept, details_failed (detail
     calls failed), bodyless (postings came back with no description) or kept_zero (the
     filters kept none); with some kept, details_failed or bodyless when that cause is a
@@ -272,6 +272,15 @@ def import_watchlist(conn: sqlite3.Connection, companies, *, now: str) -> int:
 def get_candidate_profile(conn: sqlite3.Connection) -> dict | None:
     """The stored row as a dict, or None when none exists yet."""
     row = conn.execute("SELECT * FROM candidate_profile WHERE id=1").fetchone()
+    return dict(row) if row else None
+
+
+def get_runtime_settings(conn: sqlite3.Connection) -> dict | None:
+    """The `runtime_settings` row (#252) as a dict, or None when none is stored or the
+    schema predates the table. Never `runtime_secrets`: run.py alone reads keys."""
+    if not has_table(conn, "runtime_settings"):
+        return None
+    row = conn.execute("SELECT * FROM runtime_settings WHERE id=1").fetchone()
     return dict(row) if row else None
 
 
@@ -717,7 +726,7 @@ def finish_pass(conn: sqlite3.Connection, run_id: int, *, now: str, counts: dict
 
 
 PASS_FAILURE_CATEGORIES = frozenset({"abandoned", "crashed", "profile_invalid",
-                                     "needs_migration"})
+                                     "settings_invalid", "needs_migration"})
 
 
 def fail_pass(conn: sqlite3.Connection, run_id: int, *, now: str,

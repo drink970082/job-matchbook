@@ -19,6 +19,15 @@ CFG = ("companies:\n  - { source: greenhouse, slug: a, name: A }\n"
        "candidate:\n  highest_degree: \"Master's\"\n")
 
 
+def _feed_on(dbfile, categories=None) -> None:
+    """The Simplify feed is a stored runtime setting (#252)."""
+    conn = db.connect(dbfile)
+    conn.execute("INSERT INTO runtime_settings (id, feeds_enabled, feed_categories) "
+                 "VALUES (1, 1, ?)", (categories,))
+    conn.commit()
+    conn.close()
+
+
 def _runs(dbfile) -> list[dict]:
     conn = db.connect(dbfile)
     try:
@@ -51,7 +60,7 @@ def test_a_pass_with_a_failing_screen_backend_records_ok_with_errors_counted(
         monkeypatch, tmp_path, offline):
     dbfile = bootstrap_db(tmp_path / "a.db")
     monkeypatch.setattr(run, "make_screener", _dead_backend)
-    run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={})
+    run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama")
     [row] = _runs(dbfile)
     assert row["status"] == "ok" and row["error_category"] is None
     assert row["finished_at"] and row["started_at"]
@@ -72,7 +81,7 @@ def test_a_pass_raising_midway_is_marked_failed_crashed_at_once(
 
     monkeypatch.setattr(run.pipeline, "run_expire", boom)
     with pytest.raises(RuntimeError, match="killed mid-pass"):
-        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={})
+        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama")
     [dead] = _runs(dbfile)
     assert (dead["status"], dead["error_category"]) == ("failed", "crashed")
     assert dead["finished_at"] is not None
@@ -89,7 +98,7 @@ def test_a_crash_that_cannot_mark_the_row_still_raises_the_original(
     monkeypatch.setattr(run.pipeline, "run_expire", boom)
     monkeypatch.setattr(run.db, "fail_pass", lambda *_a, **_k: 1 / 0)
     with pytest.raises(RuntimeError, match="original"):
-        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={})
+        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama")
     [dead] = _runs(dbfile)
     assert dead["status"] == "running"   # the next pass marks it abandoned
 
@@ -109,11 +118,15 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
     monkeypatch.setattr(run, "_run_jev", lambda *_a, **_k: {"skipped": "no_profile"})
     env = {"SCREEN_API_KEY": "sk-SECRET-screen", "OPENROUTER_API_KEY": "or-SECRET-jev",
            "SCREEN_API_BASE_URL": "https://user:pw-SECRET@example.test/v1"}
-    cfg = cfgmod.load_config(CFG + "max_age_days: 14\nenable_browser_sources: true\n"
-                             "schedule_hours: 6\nfeeds:\n  simplify:\n    enabled: false\n")
+    cfg = cfgmod.load_config(CFG + "max_age_days: 14\n")
+    conn = db.connect(dbfile)
+    conn.execute("INSERT INTO runtime_settings (id, browser_sources, pass_interval_hours, "
+                 "feeds_enabled) VALUES (1, 1, 6, 0)")
+    conn.commit()
+    conn.close()
     run.run_once(cfg, db_path=dbfile, env=env, screen_backend="api", screen_model="m-1",
                  screen_limit=7, screen_workers=2, jev_enabled=True, jev_limit=9,
-                 jev_max_usd=Decimal("0.25"))
+                 jev_max_usd=Decimal("0.25"), jev_backend="openrouter-native")
     [row] = _runs(dbfile)
     assert "SECRET" not in json.dumps(row)
     assert row["config"] == {
@@ -121,6 +134,12 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
                    "workers": 2},
         "triage": {"backend": "openrouter-native", "limit": 9, "max_usd": "0.25"},
         "feeds": [], "browser_sources": True, "max_age_days": 14, "schedule_hours": 6,
+        "sources": {"provider": "flag", "requirements_provider": "default",
+                    "triage_provider": "flag", "requirements_call_cap": "flag",
+                    "requirements_workers": "flag", "triage_limit": "flag",
+                    "triage_spend_cap_usd": "flag", "browser_sources": "db",
+                    "pass_interval_hours": "db", "feeds": "db"},
+        "uncapped": [],
     }
     assert row["jev_enabled"] == 1 and row["counts"]["triage"] == {"skipped": "no_profile"}
 
@@ -143,7 +162,7 @@ def test_triage_skip_reasons_follow_the_profile(monkeypatch):
     assert run._run_jev_extract(None, None, extract=None, limit=1, model="m", now="x") == {
         "skipped": "no_profile"}
     no_role = profile.CandidateProfile()
-    assert run._run_jev(None, no_role, env={"OPENROUTER_API_KEY": "k"}, limit=1,
+    assert run._run_jev(None, no_role, key="k", limit=1,
                         max_usd=Decimal("1"), now="x") == {"skipped": "no_profile"}
     bad = profile.CandidateProfile(target_roles=("SWE",),
                                    custom_packs={"preference_pack": "{}", "yoe_pack": "{}"})
@@ -185,7 +204,7 @@ def test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons(
     conn.close()
     _store_profile(dbfile, title_include="[1]")
     with pytest.raises(run.profile.ProfileError, match="title_include"):
-        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={})
+        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama")
     old, new = _runs(dbfile)
     assert old["id"] == killed and (old["status"], old["error_category"]) == (
         "failed", "abandoned")
@@ -199,7 +218,7 @@ def test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration(
     dbfile = bootstrap_db(tmp_path / "a.db")
     monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: True)
     with pytest.raises(run.LegacyDatabase):
-        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={})
+        run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={}, screen_backend="ollama")
     [row] = _runs(dbfile)
     assert (row["status"], row["error_category"]) == ("failed", "needs_migration")
 
@@ -324,8 +343,9 @@ def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
         raise ReadTimeout("raw.githubusercontent.com timed out")
 
     monkeypatch.setattr(run.simplify, "fetch", dead_feed)
-    cfg = cfgmod.load_config(CFG + "feeds:\n  simplify:\n    enabled: true\n")
-    run.run_once(cfg, db_path=dbfile, env={})
+    _feed_on(dbfile)
+    cfg = cfgmod.load_config(CFG)
+    run.run_once(cfg, db_path=dbfile, env={}, screen_backend="ollama")
     [row] = _runs(dbfile)
     assert (row["status"], row["error_category"]) == ("ok", None)
     assert row["counts"]["feed"]["simplify"]["download_failed"] == "timeout"
@@ -382,9 +402,9 @@ def test_every_posting_a_pass_inserts_carries_the_pass_started_at(
     listing = {"url": "https://boards.greenhouse.io/feedco/jobs/3",
                "title": "Software Engineer", "active": True, "category": "Software"}
     monkeypatch.setattr(run.simplify, "fetch", lambda **_: [listing])
-    cfg = cfgmod.load_config(CFG + "feeds:\n  simplify:\n    enabled: true\n"
-                                   "    categories: [Software]\n")
+    cfg = cfgmod.load_config(CFG)
     dbfile = bootstrap_db(tmp_path / "a.db")
+    _feed_on(dbfile, '["Software"]')
     run.run_once(cfg, db_path=dbfile, env={}, fetch_only=True)
     boards["a"].append("4")                       # a second pass inserts one more
     run.run_once(cfg, db_path=dbfile, env={}, fetch_only=True)

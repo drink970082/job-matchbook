@@ -3,7 +3,7 @@
 The Python pipeline service of the ATS project — one of two services in this
 repo (the other is the [`../web`](../web) app). On a schedule it **fetches**
 postings from company ATS boards and **screens** each against your hard requirements
-(degree, work authorization, clearance, location, internships; local Ollama by default),
+(degree, work authorization, clearance, location, internships; local Ollama, a CLI or an API),
 optionally followed by the JEV keep/skip filter (`--jev`). Your AI assistant reads the
 results over MCP; you apply by hand and record it there or with the web's "Mark Applied".
 
@@ -69,8 +69,9 @@ stub-gate entry (that only costs a skipped optimization).
    reads (edit it in the web Settings page or with MCP `set_candidate_profile`); the
    screen records a verdict per posting in `job_screenings` and never deletes one. See
    the committed sample.
-2. `.env` — copy `.env.example` → `.env` and set `OLLAMA_HOST` (or pick another
-   `SCREEN_BACKEND`; only the metered API backends need a key).
+2. `.env` — copy `.env.example` → `.env` and set `OLLAMA_HOST` (only the metered API
+   backends need a key there). The provider itself is typed on the command line
+   (`--screen-backend`) or stored in the web; there is no default.
 
 ## Run
 
@@ -107,11 +108,10 @@ python -m ats_worker.run --once --screen-backend codex \
   --screen-model gpt-5.6-luna --screen-effort medium --screen-limit 40 --screen-workers 1
 ```
 
-The default cap is 40 provider calls per pass. To explicitly screen all eligible work,
-replace `--screen-limit 40` with `--screen-unlimited`; the two flags are mutually
-exclusive. Unlimited mode overrides the environment/default cap and keeps success
-caching, the provider breaker and the per-DB pass lock. Zero is still an invalid numeric
-limit.
+There is no default cap: leave out `--screen-limit` to screen all
+eligible work, keeping success caching, the provider breaker and the per-DB pass lock.
+Zero is an invalid limit. A value stored in the web beats every flag here
+(`--ignore-db-settings` runs on the flags alone).
 
 The expanded 103-row evaluation measured Luna at zero false disqualifications
 (30/37 recall, three flips) against seven for qwen3.5:4b (31/37, no flips).

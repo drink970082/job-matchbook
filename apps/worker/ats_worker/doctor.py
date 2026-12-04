@@ -20,7 +20,8 @@ import sqlite3
 import sys
 from collections import namedtuple
 
-from .screen_providers import DEFAULT_API_BASE_URL, PROVIDERS  # stdlib-only
+from .screen_providers import (  # stdlib-only
+    DEFAULT_API_BASE_URL, PROVIDERS, RETIRED_ENV_SETTINGS)
 
 Check = namedtuple("Check", "label ok detail core")
 
@@ -123,25 +124,26 @@ def _daemon_row(run_cmd) -> Check:
 
 
 def _backend_row(env) -> Check:
-    """Which SCREEN_BACKEND is selected and what it needs; lists the registry so the
-    operator (or onboard-me Step 0) sees every choice and which one is metered."""
-    name = env.get("SCREEN_BACKEND") or "ollama"
+    """Lists the backend registry so the operator (or onboard-me Step 0) sees every choice
+    and which one is metered, and flags a `.env` setting the worker no longer reads."""
     choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items())
-    provider = PROVIDERS.get(name)
-    if provider is None:
-        return Check("screen backend", False, f"{name!r} is not a backend; one of: {choices}",
+    stale = [k for k in RETIRED_ENV_SETTINGS if env.get(k)]
+    if stale:
+        return Check("screen backend", False,
+                     f"{', '.join(stale)} in .env no longer apply: choose the provider in "
+                     f"the web or with --screen-backend (no default). Choices: {choices}",
                      core=False)
     return Check("screen backend", True,
-                 f"{name} -> needs {provider.doctor_hint}. Choices: {choices}", core=False)
+                 f"chosen in the web or with --screen-backend (no default; a pass with none "
+                 f"fails settings_invalid). Choices: {choices}", core=False)
 
 
 def _api_row(env) -> Check:
-    model = env.get("SCREEN_MODEL")
     base = env.get("SCREEN_API_BASE_URL") or DEFAULT_API_BASE_URL
     key = "key set" if env.get("SCREEN_API_KEY") else "no key"
-    return Check("screen api", bool(model),
-                 f"{base}, model {model}, {key}" if model
-                 else "SCREEN_MODEL unset (needed only for SCREEN_BACKEND=api)", core=False)
+    return Check("screen api", True,
+                 f"{base}, {key} (.env; used only for a typed --screen-backend api)",
+                 core=False)
 
 
 def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd) -> list[Check]:

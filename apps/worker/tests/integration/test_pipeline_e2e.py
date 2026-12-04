@@ -35,7 +35,7 @@ def test_a_pass_screens_new_rows_and_leaves_their_lifecycle_alone(monkeypatch, t
         "companies:\n  - { source: greenhouse, slug: a, name: A }\n"
         "candidate:\n  highest_degree: \"Master's\"\n")
 
-    run.run_once(cfg, db_path=dbfile, env={"OLLAMA_HOST": "h"})
+    run.run_once(cfg, db_path=dbfile, env={"OLLAMA_HOST": "h"}, screen_backend="ollama")
 
     conn = dbmod.connect(dbfile)
     rows = conn.execute(

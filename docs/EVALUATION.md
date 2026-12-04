@@ -32,7 +32,7 @@ Ordering the kept postings is not a product goal.
 
 | Tool / target | Use | Status |
 |---|---|---|
-| `make eval-screen` / `tools/screen_eval.py` | Screen fact/verdict accuracy; zero false disqualification in any draw, recall reported | Manual, provider-using; needs the private `apps/worker/eval/` corpus |
+| `make eval-screen` / `tools/screen_eval.py` | Screen fact/verdict accuracy; zero false disqualification in any draw, recall reported | Manual, provider-using; needs the private `apps/worker/eval/` corpus and `SCREEN_BACKEND` in the environment (no default) |
 | `--selftest` on that tool | Gate/parser/rule checks without model calls | Does not certify model quality; reads the same private corpus |
 | `backfill_descriptions.py` | Explicit JD hydration maintenance | Data-quality tool |
 

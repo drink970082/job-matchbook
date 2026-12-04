@@ -46,7 +46,6 @@ def test_all_present_no_core_failure(tmp_path):
     _make_db(str(db))
     checks = _run(db_path=str(db),
                   env={"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "c",
-                       "SCREEN_MODEL": "m",
                   "OPENROUTER_API_KEY": "k"})
     assert all(c.ok for c in checks)
     assert [c for c in checks if c.core and not c.ok] == []
@@ -158,7 +157,8 @@ def test_the_daemon_dep_row_flags_apscheduler_before_the_unit_crash_loops():
 
 
 def test_backend_row_lists_the_registry_and_flags_an_unknown_value():
-    row = _by_label(_run(env={"SCREEN_BACKEND": "api"}))["screen backend"]
-    assert row.ok and "api (metered)" in row.detail and "SCREEN_MODEL" in row.detail
-    bad = _by_label(_run(env={"SCREEN_BACKEND": "openai-api"}))["screen backend"]
-    assert not bad.ok and not bad.core
+    row = _by_label(_run(env={}))["screen backend"]
+    assert row.ok and "api (metered)" in row.detail and "--screen-backend" in row.detail
+    # .env runtime settings are no longer read (#252): name them rather than pretend.
+    stale = _by_label(_run(env={"SCREEN_BACKEND": "api"}))["screen backend"]
+    assert not stale.ok and not stale.core and "SCREEN_BACKEND in .env" in stale.detail

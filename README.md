@@ -30,8 +30,8 @@ feature is implemented; see the [feature readiness matrix](docs/ROADMAP.md#featu
   set preferences and the JEV profile. Works with ChatGPT (via a tunnel), Claude Code or Codex.
 - **Track:** manual application entry, Mark Applied, status history, CSV import/export,
   KPIs and charts; the web shows the watchlist and activity read-only.
-- **Assist optionally:** hard-requirement screening (local Ollama by default, or a
-  CLI/API backend) and the JEV keep/skip filter (metered OpenRouter by default, or
+- **Assist optionally:** hard-requirement screening (local Ollama, or a
+  CLI/API backend) and the JEV keep/skip filter (metered OpenRouter, or
   through the screen backend).
 - **Write API:** a key-scoped loopback `/api/v1` that the MCP write tools call, off
   until a key is set.
@@ -74,8 +74,8 @@ python -m ats_worker.run --screen-backend codex \
   --screen-model gpt-5.6-luna --screen-effort medium --screen-limit 40 --once
 ```
 
-Run `codex login` on the host first. `--screen-unlimited` is an explicit alternative to
-`--screen-limit`, not unlimited subscription entitlement. Read [SETUP](docs/SETUP.md)
+Run `codex login` on the host first. Leaving out `--screen-limit` means no call cap,
+not unlimited subscription entitlement. Read [SETUP](docs/SETUP.md)
 before enabling a metered provider or the JEV filter (`--jev`).
 
 **Connect your assistant:** [SETUP Path D](docs/SETUP.md#path-d--ai-assistant-access-mcp)

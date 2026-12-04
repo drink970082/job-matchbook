@@ -38,6 +38,7 @@ const SLACK_MS = HOUR
 const FAILURE_HINT: Record<string, string> = {
     abandoned: 'it died before finishing and the next pass marked it',
     profile_invalid: 'the stored candidate profile could not be read; the worker log names the field',
+    settings_invalid: 'no provider is set, or a runtime setting is invalid; the worker log names the setting',
     needs_migration: 'the database predates evaluate-once; the worker log gives the upgrade steps',
 }
 

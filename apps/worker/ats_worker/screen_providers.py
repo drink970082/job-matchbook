@@ -9,8 +9,8 @@ Backends: two subscription CLIs (`codex`, `claude-code`), the local free default
 OpenAI-compatible `api` backend for every hosted vendor (OpenAI, OpenRouter, Gemini,
 LM Studio, vLLM, ...), and `none` (deterministic gates only).
 
-AUTO-DETECTION MUST NEVER SELECT A PAID BACKEND: the default stays `ollama` and the
-operator opts in to anything else explicitly.
+AUTO-DETECTION MUST NEVER SELECT A PAID BACKEND: there is no default backend (#252); the
+operator names one in the web or on the command line, and a pass with none fails.
 """
 from __future__ import annotations
 
@@ -19,6 +19,12 @@ from typing import Callable
 
 DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 DEFAULT_API_BASE_URL = "https://api.openai.com/v1"
+
+# The .env keys that were runtime settings and are no longer read (#252): a setting is
+# stored in the web, else typed on the command line. A pass and `doctor` name any left.
+# Here rather than in settings.py so stdlib-only `doctor` can import it.
+RETIRED_ENV_SETTINGS = ("SCREEN_BACKEND", "SCREEN_MODEL", "SCREEN_EFFORT", "SCREEN_LIMIT",
+                        "SCREEN_WORKERS", "OLLAMA_MODEL", "JEV_BACKEND")
 
 # Retired values -> what replaces them; `run.main` fails startup with this hint.
 RETIRED = {"openai-api": "api", "claude-api": "api (e.g. via OpenRouter)"}
@@ -70,8 +76,8 @@ PROVIDERS: dict[str, Provider] = {p.name: p for p in (
     Provider("claude-code", _claude_code, None, paid=False, quota=True,
              doctor_hint="the claude CLI, logged in (Claude subscription)"),
     Provider("api", _api, None, paid=True, model_required=True,
-             doctor_hint="SCREEN_MODEL, plus SCREEN_API_BASE_URL (default OpenAI) and "
-                         "SCREEN_API_KEY (omit for a keyless local server)"),
+             doctor_hint="a model, plus a base URL (default OpenAI) and a key (omit for "
+                         "a keyless local server)"),
     Provider("none", lambda *_: None, None, paid=False,
              doctor_hint="nothing (deterministic gates only; LOW RECALL on sponsorship)"),
 )}

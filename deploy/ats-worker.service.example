@@ -65,19 +65,23 @@ WorkingDirectory=/home/YOU/ats/apps/worker
 # only if you installed there; a pyenv/conda/venv user must give the absolute path to
 # THEIR python, because systemd does not read your shell rc and will not find a shim.
 #
-# EDIT the flags too. `--screen-limit` caps provider calls per pass (default 40, or
-# SCREEN_LIMIT); on a paid SCREEN_BACKEND it is the per-pass spend ceiling, and the
-# daemon applies it to EVERY slot. Add `--jev --jev-limit 300 --jev-max-usd 0.10` to run
-# triage, the paid keep/skip stage, after the screen (needs a target role in the
-# candidate profile + OPENROUTER_API_KEY).
-ExecStart=/usr/bin/python3 -m ats_worker.run --screen-limit 40
+# EDIT the flags too. They are the fallback layer: a value stored in the web beats them.
+# `--screen-limit` caps provider calls per pass (unset = no cap); on a paid
+# `--screen-backend` it is the per-pass spend ceiling, and the daemon applies it to
+# EVERY slot. Add `--jev --jev-backend openrouter-native --jev-limit 300
+# --jev-max-usd 0.10` to run triage, the paid keep/skip stage, after the screen (needs a
+# target role in the candidate profile + OPENROUTER_API_KEY). There is no default
+# provider: name one here (`--screen-backend`) or in the web. No runtime setting is
+# read from .env or config.yaml; .env holds only keys and base URLs for a provider named
+# here.
+ExecStart=/usr/bin/python3 -m ats_worker.run --screen-backend ollama --screen-limit 40
 
 # LOAD-BEARING. The pipeline's progress lines are plain `print()` with no flush=, so under
 # a pipe (which is what journald gives you) stdout is BLOCK-buffered: output would arrive
 # in 8KB lumps, minutes or hours late, and a pass that hung would look like a pass that
 # printed nothing. Python only line-buffers when stdout is a tty.
 Environment=PYTHONUNBUFFERED=1
-# EDIT: must reach `ollama` and, if SCREEN_BACKEND is a CLI, `codex`/`claude`. systemd
+# EDIT: must reach `ollama` and, if the screen backend is a CLI, `codex`/`claude`. systemd
 # gives a user unit a minimal PATH that does NOT include ~/.local/bin, where those CLIs
 # install, so leaving this out makes every CLI screen call fail at exec.
 Environment=PATH=/home/YOU/.local/bin:/usr/local/bin:/usr/bin:/bin

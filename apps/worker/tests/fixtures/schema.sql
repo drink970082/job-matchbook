@@ -203,3 +203,35 @@ CREATE UNIQUE INDEX "feed_unresolved_url_key" ON "feed_unresolved"("url");
 CREATE INDEX "feed_unresolved_reason_idx" ON "feed_unresolved"("reason");
 CREATE INDEX "status_history_application_id_idx" ON "status_history"("application_id");
 CREATE INDEX "worker_runs_started_at_idx" ON "worker_runs"("started_at");
+
+CREATE TABLE "runtime_settings" (
+    "id" INTEGER NOT NULL PRIMARY KEY,
+    "provider_backend" TEXT,
+    "provider_base_url" TEXT,
+    "provider_model" TEXT,
+    "provider_effort" TEXT,
+    "requirements_backend" TEXT,
+    "requirements_base_url" TEXT,
+    "requirements_model" TEXT,
+    "requirements_effort" TEXT,
+    "triage_backend" TEXT,
+    "triage_base_url" TEXT,
+    "triage_model" TEXT,
+    "triage_effort" TEXT,
+    "requirements_call_cap" INTEGER,
+    "requirements_workers" INTEGER,
+    "triage_limit" INTEGER,
+    "triage_spend_cap_usd" REAL,
+    "feeds_enabled" BOOLEAN,
+    "feed_categories" TEXT,
+    "browser_sources" BOOLEAN,
+    "pass_interval_hours" INTEGER,
+    "updated_at" TEXT
+);
+
+CREATE TABLE "runtime_secrets" (
+    "name" TEXT NOT NULL PRIMARY KEY,
+    "value" TEXT NOT NULL,
+    "base_url" TEXT NOT NULL,
+    "updated_at" TEXT NOT NULL
+);

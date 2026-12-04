@@ -25,6 +25,5 @@ def test_cli_choices_are_the_registry_and_retired_names_are_gone():
     assert not set(RETIRED) & set(PROVIDERS)
 
 
-def test_only_the_api_backend_is_metered_and_the_default_is_free():
+def test_only_the_api_backend_is_metered():
     assert [n for n, p in PROVIDERS.items() if p.paid] == ["api"]
-    assert not PROVIDERS[run.DEFAULT_SCREEN_BACKEND].paid

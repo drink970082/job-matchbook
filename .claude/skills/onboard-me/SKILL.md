@@ -82,12 +82,12 @@ pick this user's path; never demand all of them go green.
 | doctor row | If `[no]` |
 |---|---|
 | worker python deps · database | **Blocking** — re-run `make setup`; nothing runs without these |
-| screen backend | Shows the selected `SCREEN_BACKEND`, what it needs, and every choice (`api` is marked metered). `[no]` = the value is not a backend; fix `.env` |
+| screen backend | Lists every backend choice (`api` is marked metered). `[no]` = `.env` still sets a runtime setting (`SCREEN_BACKEND`, `SCREEN_MODEL`, ...) the worker no longer reads; delete it and use the flag |
 | ollama | The screen has no backend. Start Ollama, **or** point `OLLAMA_HOST` at a remote/cloud instance — a local GPU is *not* required |
-| codex CLI | Only needed for `SCREEN_BACKEND=codex` (ChatGPT subscription, `codex login`) |
-| claude CLI | Only needed for `SCREEN_BACKEND=claude-code` (subscription, no key) |
-| screen api | Only needed for `SCREEN_BACKEND=api` (metered for hosted vendors): `SCREEN_MODEL` is required |
-| openrouter api key | Only needed for the optional `--jev` filter on its default `openrouter-native` backend |
+| codex CLI | Only needed for `--screen-backend codex` (ChatGPT subscription, `codex login`) |
+| claude CLI | Only needed for `--screen-backend claude-code` (subscription, no key) |
+| screen api | Only needed for `--screen-backend api` (metered for hosted vendors; `--screen-model` is required) |
+| openrouter api key | Only needed for the optional `--jev` filter on the `openrouter-native` backend (`--jev-backend openrouter-native`) |
 | node · docker | Only for the web app, not the pipeline |
 
 Report what's actually missing *for the path they want*, in a line. Never fabricate a
@@ -215,19 +215,22 @@ is left is filling in values **only the user can give you**. Fill them into
 
 - `OLLAMA_HOST` — `http://localhost:11434` locally, or the URL of a remote/cloud
   Ollama. Set it whenever the `ollama` row was `[no]` but they have one elsewhere.
-- **Screen backend** — default `ollama` is free and local. No GPU? `SCREEN_BACKEND=codex`
-  (ChatGPT subscription, `codex login`) or `claude-code` (Claude subscription) need no
-  key. `SCREEN_BACKEND=api` reaches any OpenAI-compatible endpoint (OpenAI,
-  OpenRouter, Gemini, LM Studio, ...): it needs `SCREEN_MODEL`, usually
-  `SCREEN_API_BASE_URL` and `SCREEN_API_KEY`, and hosted vendors bill per call.
+- **Screen backend** — there is no default and it is not set in `.env`: pick one now
+  and type it on the run command in Step 8 (`--screen-backend ollama`, free and local),
+  or the pass fails `settings_invalid`. No GPU? `--screen-backend codex` (ChatGPT
+  subscription, `codex login`) or `claude-code` (Claude subscription) need no key.
+  `--screen-backend api` reaches any OpenAI-compatible endpoint (OpenAI, OpenRouter,
+  Gemini, LM Studio, ...): it needs `--screen-model`, and in `.env` usually
+  `SCREEN_API_BASE_URL` and `SCREEN_API_KEY`; hosted vendors bill per call.
 - **Triage (keep/skip)** — ask separately from the screen; off is a fine answer. If
   they want it: fill the candidate profile's education rows, experience rows (title,
   company, years) and target roles / open to / not interested from what they told you,
   in the web Settings page or with MCP `set_candidate_profile`. The experience rows
   **must give their real full-time years** — the experience question skips postings
   that require more than the total, so a missing or wrong number hides real matches.
-  Then `JEV_BACKEND=openrouter-native` (default, metered; needs `OPENROUTER_API_KEY`) or
-  `JEV_BACKEND=extract` (reuses the screen backend, no extra key). **Tell them plainly:
+  Then `--jev-backend openrouter-native` (metered; needs `OPENROUTER_API_KEY` in `.env`)
+  or `--jev-backend extract` (reuses the screen backend, no extra key; this is also what
+  runs when it is left out). There are no default caps: unset means uncapped. **Tell them plainly:
   either backend sends their background and preferences with every posting to that
   provider (OpenRouter, or their screen provider).** Both are unmeasured with the
   default packs. The stage runs only with `--jev` (Step 8). Never set
@@ -242,14 +245,20 @@ the useful answer.
 End on the activation event — one pass, so they see it work:
 
 ```bash
-cd apps/worker && python -m ats_worker.run --once
+cd apps/worker && python -m ats_worker.run --once --screen-backend ollama
 ```
 
-If they turned on keep/skip in Step 7, add `--jev` (and keep it on the daemon command);
-without the flag the stage never runs.
+(with the backend they picked in Step 7).
+
+If they turned on keep/skip in Step 7, add `--jev` with caps (and keep them on the
+daemon command); without the flag the stage never runs. Nothing caps it by default:
+on `openrouter-native` add `--jev-limit 300 --jev-max-usd 0.10`; on `extract` add
+`--jev-limit 40` (a spend cap with `extract` fails the pass). A metered
+`--screen-backend api` also needs `--screen-limit 40`.
 
 Screened postings land in the web app's **Discovered Jobs** tab. Once they're
-happy, dropping `--once` runs it on the schedule (`schedule_hours`, default 24h).
+happy, dropping `--once` runs it on the schedule (every 24h unless the pass interval
+is stored in the web).
 That's the finish line — a personalized pipeline surfacing real roles.
 
 ## Guardrails

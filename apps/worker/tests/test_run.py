@@ -64,6 +64,8 @@ def _stub_pass_record(monkeypatch):
     monkeypatch.setattr(run.db, "finish_pass", lambda *_a, **_k: None)
     monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: False)
     monkeypatch.setattr(run.db, "age_out", lambda conn, **_: 0)
+    monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: None)
+    monkeypatch.setattr(run, "_read_secrets", lambda conn: {})
 
 
 def test_run_once_fetch_only_stops_before_the_screen(monkeypatch):
@@ -113,7 +115,7 @@ def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
     assert captured["make_screener"][1]["screen_effort"] == "medium"
     assert captured["run_screen"]["model"] == "gpt-5.6-luna"
     assert captured["run_screen"]["effort"] == "medium"
-    assert captured["run_screen"]["limit"] == 40
+    assert captured["run_screen"]["limit"] is None   # no cap unless one is set (#252)
     assert captured["run_screen"]["screen_workers"] == 1
     assert captured["run_screen"]["clock"] is run._now
     assert captured["usage"] == (str(tmp_path / "quota.json"), "codex")
@@ -154,7 +156,7 @@ def test_run_once_seeds_watchlist_from_config_when_empty(monkeypatch, tmp_path):
         "companies:\n  - { source: greenhouse, slug: a, name: A }\n"
         "  - { source: lever, slug: b, name: B }\n"
     )
-    run.run_once(cfg, db_path=str(dbfile), env=_ENV)
+    run.run_once(cfg, db_path=str(dbfile), env=_ENV, screen_backend="ollama")
 
     conn = dbmod.connect(str(dbfile))
     assert dbmod.get_watchlist(conn) == [
@@ -162,7 +164,7 @@ def test_run_once_seeds_watchlist_from_config_when_empty(monkeypatch, tmp_path):
         {"source": "lever", "slug": "b", "name": "B", "recipe": None},
     ]
     # a second pass does not duplicate (watchlist no longer empty)
-    run.run_once(cfg, db_path=str(dbfile), env=_ENV)
+    run.run_once(cfg, db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert dbmod.count_watchlist(dbmod.connect(str(dbfile))) == 2
 
 
@@ -183,16 +185,20 @@ def test_run_once_gates_browser_sources(monkeypatch, tmp_path):
 
     # default: browser rows filtered out of the fetch
     run.run_once(cfgmod.load_config("companies: []\n"),
-                 db_path=str(dbfile), env=_ENV)
+                 db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert "browser" not in seen["sources"] and "greenhouse" in seen["sources"]
     # The skipped row says why it has no fetch record, rather than reading never fetched.
     row = dbmod.connect(str(dbfile)).execute(
         "SELECT * FROM watched_companies WHERE source='browser'").fetchone()
     assert (row["last_fetch_status"], dbmod.board_health(row)) == ("disabled", "disabled")
 
-    # enable_browser_sources: they pass through
-    run.run_once(cfgmod.load_config("companies: []\nenable_browser_sources: true\n"),
-                 db_path=str(dbfile), env=_ENV)
+    # browser sources stored on: they pass through
+    conn = dbmod.connect(str(dbfile))
+    conn.execute("INSERT INTO runtime_settings (id, browser_sources) VALUES (1, 1)")
+    conn.commit()
+    conn.close()
+    run.run_once(cfgmod.load_config("companies: []\n"),
+                 db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert "browser" in seen["sources"]
 
 
@@ -213,7 +219,7 @@ def test_a_failed_disabled_write_does_not_stop_the_pass(monkeypatch, tmp_path):
         {"source": "browser", "slug": "cs", "name": "CS", "recipe": {"url": "x", "item": "a"}},
     ], now="2026-01-01T00:00:00Z")
     conn.close()
-    run.run_once(cfgmod.load_config("companies: []\n"), db_path=str(dbfile), env=_ENV)
+    run.run_once(cfgmod.load_config("companies: []\n"), db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert seen == {"fetched": True}
 
 
@@ -226,16 +232,50 @@ def test_run_once_runs_enabled_feed_and_skips_disabled(monkeypatch, tmp_path):
     dbfile = tmp_path / "applications.db"
     bootstrap_db(str(dbfile))
 
-    cfg_on = cfgmod.load_config(
-        "companies: []\nfeeds:\n  simplify:\n    enabled: true\n    categories: [Software]\n"
-    )
-    run.run_once(cfg_on, db_path=str(dbfile), env=_ENV)
+    def store(sql):
+        conn = dbmod.connect(str(dbfile))
+        conn.execute(sql)
+        conn.commit()
+        conn.close()
+
+    cfg = cfgmod.load_config("companies: []\n")
+    store("INSERT INTO runtime_settings (id, feeds_enabled, feed_categories) "
+          "VALUES (1, 1, '[\"Software\"]')")
+    run.run_once(cfg, db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert calls == [("simplify", ["Software"])]
 
     calls.clear()
-    cfg_off = cfgmod.load_config("companies: []\nfeeds:\n  simplify:\n    enabled: false\n")
-    run.run_once(cfg_off, db_path=str(dbfile), env=_ENV)
+    store("UPDATE runtime_settings SET feeds_enabled=0")
+    run.run_once(cfg, db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert calls == []
+
+
+def test_config_yaml_runtime_keys_no_longer_apply_and_are_named(monkeypatch, tmp_path, capsys):
+    # #252 (operator decision A3): feeds, browser sources and the interval are stored in
+    # the web, else default; a config.yaml that still sets them is told so every pass.
+    _stub_stages(monkeypatch)
+    calls = []
+    monkeypatch.setattr(run.pipeline, "run_feed", lambda *a, **k: calls.append(1) or 0)
+    dbfile = tmp_path / "applications.db"
+    bootstrap_db(str(dbfile))
+    cfg = cfgmod.load_config("companies: []\nenable_browser_sources: true\nschedule_hours: 6\n"
+                             "feeds:\n  simplify:\n    enabled: true\n")
+    run.run_once(cfg, db_path=str(dbfile), env=_ENV, screen_backend="ollama")
+    assert calls == []
+    assert ("[settings] config.yaml feeds, enable_browser_sources, schedule_hours ignored"
+            in capsys.readouterr().out)
+
+
+def test_env_runtime_settings_no_longer_apply_and_are_named(monkeypatch, tmp_path, capsys):
+    # #252 (A3): a JEV_BACKEND left in .env would otherwise move triage to extract
+    # silently. The pass names every leftover .env setting, even one that then fails it.
+    _stub_stages(monkeypatch)
+    dbfile = tmp_path / "applications.db"
+    bootstrap_db(str(dbfile))
+    env = {**_ENV, "JEV_BACKEND": "openrouter-native", "SCREEN_BACKEND": "ollama"}
+    with pytest.raises(run.settings_mod.SettingsInvalid):
+        run.run_once(cfgmod.load_config("companies: []\n"), db_path=str(dbfile), env=env)
+    assert "[settings] .env SCREEN_BACKEND, JEV_BACKEND ignored" in capsys.readouterr().out
 
 
 def test_run_once_screen_backend_none_makes_no_provider_call(monkeypatch, tmp_path):
@@ -296,7 +336,7 @@ def _run_once_capturing_screen(monkeypatch, tmp_path, cfg, env):
     dbmod.upsert_postings(conn, [make_posting("1")], now="2026-01-01T00:00:00.000Z")
     conn.close()
 
-    run.run_once(cfg, db_path=str(dbfile), env=env)
+    run.run_once(cfg, db_path=str(dbfile), env=env, screen_backend="ollama")
     return captured
 
 
@@ -373,7 +413,8 @@ def test_make_screener_codex_wires_reasoning_effort(monkeypatch):
         "codex", "gpt-5.6-luna", "medium")
 
 
-@pytest.mark.parametrize("flag", ["--screen-only", "--refresh-unscored"])
+@pytest.mark.parametrize("flag", ["--screen-only", "--refresh-unscored",
+                                  "--screen-unlimited"])
 def test_retired_mode_flags_are_gone(flag, tmp_path, capsys):
     # A service file that still passes one must fail loudly, not run a different pass.
     with pytest.raises(SystemExit):
@@ -384,8 +425,6 @@ def test_retired_mode_flags_are_gone(flag, tmp_path, capsys):
 
 @pytest.mark.parametrize("mode_args", [
     ["--screen-limit", "0"],
-    ["--fetch-only", "--screen-unlimited"],
-    ["--screen-unlimited", "--screen-limit", "1"],
 ])
 def test_invalid_screen_combinations_fail_before_config_or_db(
         mode_args, tmp_path, monkeypatch):
@@ -430,7 +469,7 @@ def test_make_screener_api_wires_base_url_key_and_model(monkeypatch):
 
 
 def test_make_screener_api_requires_a_model():
-    with pytest.raises(ValueError, match="needs SCREEN_MODEL"):
+    with pytest.raises(ValueError, match="needs a model"):
         run.make_screener("api", env={"SCREEN_API_KEY": "k"})
 
 
@@ -442,26 +481,23 @@ def test_ollama_ignores_a_leftover_screen_model():
 
 def test_main_rejects_api_without_a_model_before_any_work(tmp_path, monkeypatch, capsys):
     env_file = tmp_path / ".env"
-    env_file.write_text("SCREEN_BACKEND=api\n")
-    monkeypatch.setattr(run.os, "environ", dict(run.os.environ))
-    for k in ("SCREEN_BACKEND", "SCREEN_MODEL"):
-        run.os.environ.pop(k, None)
+    env_file.write_text("")
     monkeypatch.setattr(run, "run_once", lambda *a, **k: pytest.fail("must not run"))
     with pytest.raises(SystemExit):
-        run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "d.db")])
-    assert "needs SCREEN_MODEL" in capsys.readouterr().err
+        run.main(["--once", "--screen-backend", "api", "--env", str(env_file),
+                  "--db", str(tmp_path / "d.db")])
+    assert "needs --screen-model" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("retired", ["openai-api", "claude-api"])
 def test_main_rejects_retired_backends_before_any_work(retired, tmp_path, monkeypatch, capsys):
     env_file = tmp_path / ".env"
-    env_file.write_text(f"SCREEN_BACKEND={retired}\n")
-    monkeypatch.setattr(run.os, "environ", dict(run.os.environ))
-    run.os.environ.pop("SCREEN_BACKEND", None)
+    env_file.write_text("")
     monkeypatch.setattr(run, "run_once", lambda *a, **k: pytest.fail("must not run"))
     with pytest.raises(SystemExit):
-        run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "d.db")])
-    assert "SCREEN_BACKEND=api" in capsys.readouterr().err
+        run.main(["--once", "--screen-backend", retired, "--env", str(env_file),
+                  "--db", str(tmp_path / "d.db")])
+    assert "use --screen-backend api" in capsys.readouterr().err
 
 
 def test_make_screener_rejects_unknown_backend():
@@ -469,14 +505,19 @@ def test_make_screener_rejects_unknown_backend():
         run.make_screener("gpt9", env={}, http=None)
 
 
-def test_default_screen_backend_is_free():
+def test_there_is_no_default_screen_backend(tmp_path, monkeypatch):
     # "Auto-detection must never select a paid backend" is satisfied BY CONSTRUCTION:
-    # there is no auto-detection. The backend is always explicit and defaults to the
-    # free local one, so no code path can reach a metered provider without the operator
-    # naming it. This test pins that property against a future "helpfully" added probe.
-    assert run.DEFAULT_SCREEN_BACKEND == "ollama"
-    assert run.make_screener(run.DEFAULT_SCREEN_BACKEND, env={}, http=None,
-                             model="m") is not None
+    # there is no auto-detection and no default (#252). With no provider stored and
+    # none given, the flag layer is empty and the pass fails settings_invalid.
+    monkeypatch.delenv("SCREEN_BACKEND", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text("")
+    seen = {}
+    monkeypatch.setattr(run.config_mod, "load_config", lambda _path: cfgmod.Config())
+    monkeypatch.setattr(run, "run_once", lambda cfg, **kw: seen.update(kw))
+    run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "d.db")])
+    assert seen["screen_backend"] is None
+    assert not hasattr(run, "DEFAULT_SCREEN_BACKEND")
 
 
 def test_run_once_threads_fetch_filters(monkeypatch):
@@ -507,7 +548,7 @@ def test_run_once_threads_fetch_filters(monkeypatch):
         "title_exclude: [intern]\n"
         "candidate: { locations: [USA] }\n"
     )
-    run.run_once(cfg, db_path=":memory:", env=_ENV)
+    run.run_once(cfg, db_path=":memory:", env=_ENV, screen_backend="ollama")
     assert captured["max_age_days"] == 30
     assert captured["title_exclude"] == ["intern"]
     assert captured["candidate"]["locations"] == ["USA"]
@@ -525,10 +566,10 @@ def test_run_once_empty_candidate_skips_screening(monkeypatch, tmp_path):
 
 # --- main() honors .env for argparse defaults -------------------------------
 
-def test_main_merges_env_file_into_argparse_defaults(monkeypatch, tmp_path):
-    # SCREEN_BACKEND / OLLAMA_MODEL / DB_PATH / SCREEN_MODEL set in .env must reach
-    # run_once — regression guard for the bug where load_env's dict was never merged
-    # into os.environ (so the os.environ-derived argparse defaults ignored .env).
+def test_main_reads_only_db_path_from_the_env_file(monkeypatch, tmp_path):
+    # DB_PATH in .env reaches run_once (the bug where load_env's dict was never merged
+    # into os.environ). No runtime setting is read from .env (#252, decision A3): a
+    # SCREEN_BACKEND / OLLAMA_MODEL / SCREEN_MODEL there is not a flag.
     import os as _os
     monkeypatch.setattr(_os, "environ", dict(_os.environ))
     for k in ("SCREEN_BACKEND", "OLLAMA_MODEL", "DB_PATH", "SCREEN_MODEL"):
@@ -554,10 +595,10 @@ def test_main_merges_env_file_into_argparse_defaults(monkeypatch, tmp_path):
 
     run.main(["--once", "--env", str(envfile)])
 
-    assert captured["screen_backend"] == "api"
-    assert captured["ollama_model"] == "custom:1b"
+    assert captured["screen_backend"] is None
+    assert captured["ollama_model"] is None
     assert captured["db_path"] == "/tmp/from-env.db"
-    assert captured["screen_model"] == "claude-from-env"
+    assert captured["screen_model"] is None
     assert captured["env"]["ANTHROPIC_API_KEY"] == "k"   # dict still plumbed to run_once
 
 
@@ -598,11 +639,10 @@ def test_main_env_merge_excludes_secrets(monkeypatch, tmp_path):
 
     run.main(["--once", "--env", str(envfile)])
 
-    # The argparse-read config keys must be promoted into os.environ.
+    # DB_PATH, the one argparse-read key, is promoted into os.environ; settings are not.
     assert _os.environ["DB_PATH"] == "/tmp/from-env.db"
-    assert _os.environ["OLLAMA_MODEL"] == "custom:1b"
-    assert _os.environ["SCREEN_BACKEND"] == "api"
-    assert _os.environ["SCREEN_MODEL"] == "claude-opus-4-8"
+    for setting in ("OLLAMA_MODEL", "SCREEN_BACKEND", "SCREEN_MODEL"):
+        assert setting not in _os.environ
     # Retired fit-scorer keys are no longer argparse defaults, so they stay out too.
     for retired in ("SCORE_BACKEND", "CODEX_SCORE_MODEL", "ANTHROPIC_SCORE_MODEL",
                     "CODEX_BATCH_SIZE"):
@@ -858,6 +898,7 @@ def test_a_scheduled_pass_skips_the_slot_instead_of_dying(monkeypatch, tmp_path,
     monkeypatch.setattr(run.db, "connect", lambda path: type("C", (), {"close": lambda self: None})())
     monkeypatch.setattr(run.db, "has_table", lambda conn, name: True)
     monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: False)
+    monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: None)
     real_load_config = cfgmod.load_config
     monkeypatch.setattr(run.config_mod, "load_config",
                         lambda path: real_load_config("companies: []\n"))
@@ -944,11 +985,13 @@ def _daemon_harness(monkeypatch, schedule_hours=4):
     monkeypatch.setattr(run.db, "connect", lambda path: type("C", (), {"close": lambda self: None})())
     monkeypatch.setattr(run.db, "has_table", lambda conn, name: True)
     monkeypatch.setattr(run.db, "needs_evaluate_once_migration", lambda conn: False)
+    # The pass interval is a stored runtime setting (#252).
+    monkeypatch.setattr(run.db, "get_runtime_settings",
+                        lambda conn: {"pass_interval_hours": schedule_hours})
     monkeypatch.setattr(run, "_profile_for_pass", lambda conn, cfg, now: None)
     real_load_config = cfgmod.load_config
     monkeypatch.setattr(run.config_mod, "load_config",
-                        lambda path: real_load_config(
-                            f"companies: []\nschedule_hours: {schedule_hours}\n"))
+                        lambda path: real_load_config("companies: []\n"))
     return started, passes, order
 
 
@@ -1089,36 +1132,18 @@ def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
         root.handlers = saved
 
 
-@pytest.mark.parametrize('modes', [
-    {'screen_limit': 0},
-])
-def test_run_once_invalid_modes_fail_before_opening_database(tmp_path, monkeypatch, modes):
-    def unexpected_connect(*args, **kwargs):
-        pytest.fail('invalid modes must fail before opening or seeding the database')
-
-    monkeypatch.setattr(run.db, 'connect', unexpected_connect)
-    cfg = cfgmod.Config(companies=[cfgmod.Company('greenhouse', 'acme', 'Acme')])
-    with pytest.raises(ValueError):
-        run.run_once(cfg, db_path=str(tmp_path / 'must-not-exist.db'),
-                     env={}, **modes)
-    assert not (tmp_path / 'must-not-exist.db').exists()
-
-
-@pytest.mark.parametrize("environment_limit", ["1", "40", "0", "invalid"])
-def test_screen_unlimited_cli_overrides_environment_limit(tmp_path, monkeypatch, environment_limit):
-    monkeypatch.setenv("SCREEN_LIMIT", environment_limit)
+@pytest.mark.parametrize("typed,expected", [([], None), (["--screen-limit", "7"], 7)])
+def test_the_screen_limit_is_the_typed_value_or_no_cap(tmp_path, monkeypatch, typed, expected):
+    # An empty cap is no cap (#252): without a typed --screen-limit the flag layer passes
+    # None, and the pass falls to the stored value or none. SCREEN_LIMIT is not read.
+    monkeypatch.setenv("SCREEN_LIMIT", "3")
     env_file = tmp_path / ".env"
-    env_file.write_text("")
+    env_file.write_text("SCREEN_LIMIT=3\n")
     captured = {}
-    def load_screen_config(_path, **kwargs):
-        captured["config_options"] = kwargs
-        return object()
-    monkeypatch.setattr(run.config_mod, "load_config", load_screen_config)
+    monkeypatch.setattr(run.config_mod, "load_config", lambda _path: cfgmod.Config())
     monkeypatch.setattr(run, "run_once", lambda cfg, **kw: captured.update(kw))
-    run.main(["--once", "--screen-unlimited", "--env", str(env_file),
-              "--db", str(tmp_path / "db.sqlite")])
-    assert captured["screen_limit"] is None
-    assert captured["config_options"] == {}
+    run.main(["--once", *typed, "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
+    assert captured["screen_limit"] == expected
 
 
 # --- candidate profile (#224): the DB row wins, config.yaml seeds it once -----------
@@ -1150,7 +1175,7 @@ def test_run_once_seeds_the_profile_once_then_reads_the_db(monkeypatch, tmp_path
     seen = _capture_fetch(monkeypatch)
     dbfile = tmp_path / "applications.db"
     bootstrap_db(str(dbfile))
-    run.run_once(cfgmod.load_config(_CANDIDATE_YAML), db_path=str(dbfile), env=_ENV)
+    run.run_once(cfgmod.load_config(_CANDIDATE_YAML), db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert seen["candidate"]["work_authorization"] == "needs visa sponsorship"
     assert (seen["title_exclude"], seen["max_age_days"]) == (["sales"], 30)
     stored = dbmod.get_candidate_profile(dbmod.connect(str(dbfile)))
@@ -1164,7 +1189,7 @@ def test_run_once_seeds_the_profile_once_then_reads_the_db(monkeypatch, tmp_path
                  "locations='[\"Boston\"]', title_exclude='[\"staff\"]', max_age_days=0, "
                  "version=2, actor='mcp'")
     edited = _CANDIDATE_YAML.replace("[remote]", "[Austin]").replace("[sales]", "[intern]")
-    run.run_once(cfgmod.load_config(edited), db_path=str(dbfile), env=_ENV)
+    run.run_once(cfgmod.load_config(edited), db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert seen["candidate"]["work_authorization"] == "citizen"
     assert seen["candidate"]["locations"] == ["Boston"]
     assert (seen["title_exclude"], seen["max_age_days"]) == (["staff"], 0)
@@ -1176,7 +1201,7 @@ def test_fresh_install_without_config_is_configured_by_the_row_alone(monkeypatch
     seen = _capture_fetch(monkeypatch)
     dbfile = tmp_path / "applications.db"
     bootstrap_db(str(dbfile))
-    run.run_once(cfgmod.load_config("companies: []\n"), db_path=str(dbfile), env=_ENV)
+    run.run_once(cfgmod.load_config("companies: []\n"), db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert seen["candidate"] is None and seen["title_filter"] == []
     assert dbmod.get_candidate_profile(dbmod.connect(str(dbfile))) is None
 
@@ -1185,7 +1210,7 @@ def test_fresh_install_without_config_is_configured_by_the_row_alone(monkeypatch
     _set(dbfile, "INSERT INTO candidate_profile (id, title_include, education, actor, "
                  "updated_at) VALUES (1, '[\"engineer\"]', '[{\"degree\":\"bachelor''s\",\"field\":\"CS\"},"
                  "{\"degree\":\"phd\",\"field\":\"Math\"}]', 'web', '2026-11-20T00:00:00Z')")
-    run.run_once(cfgmod.load_config("companies: []\n"), db_path=str(dbfile), env=_ENV)
+    run.run_once(cfgmod.load_config("companies: []\n"), db_path=str(dbfile), env=_ENV, screen_backend="ollama")
     assert seen["title_filter"] == ["engineer"]
     assert seen["candidate"]["highest_degree"] == "phd"
 
@@ -1197,7 +1222,7 @@ def test_run_once_rejects_an_off_vocabulary_stored_value(monkeypatch, tmp_path):
     _set(dbfile, "INSERT INTO candidate_profile (id, work_authorization, actor, updated_at) "
                  "VALUES (1, 'F-1 OPT', 'mcp', '2026-11-18T00:00:00Z')")
     with pytest.raises(cfgmod.ConfigError, match="work_authorization"):
-        run.run_once(cfgmod.load_config("companies: []\n"), db_path=str(dbfile), env=_ENV)
+        run.run_once(cfgmod.load_config("companies: []\n"), db_path=str(dbfile), env=_ENV, screen_backend="ollama")
 
 
 def test_daemon_startup_seeds_the_profile_before_the_first_slot(monkeypatch, tmp_path):

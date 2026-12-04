@@ -251,8 +251,8 @@ phases: it promotes a `job_postings` row into an `applications` row.
 | SQLite db | `./db` directory, bind-mounted into the `web` container | — |
 
 **Operator runtime:** the native worker service uses explicit
-Codex `gpt-5.6-luna`, medium effort, explicit `--screen-unlimited` and one screen worker,
-plus `--jev --jev-limit 300 --jev-max-usd 0.10`. Quota refresh is disabled in this mode.
+Codex `gpt-5.6-luna`, medium effort, no screen call cap and one screen worker,
+plus `--jev --jev-backend openrouter-native --jev-limit 300 --jev-max-usd 0.10`. Quota refresh is disabled in this mode.
 It runs from a separate persistent deployment checkout with the existing private
 configuration and shared database, and a dedicated tunnel serves the MCP to the AI
 assistant. The `ats-web` container (compose project `ats`) is built from that same
@@ -394,7 +394,7 @@ a single-user localhost app, not a strict script CSP.
 | UI | React 18, Tailwind CSS 4, Radix UI primitives | — |
 | Charts | Recharts (donut) + hand-rolled SVG (heatmap, Sankey) | — |
 | Forms | react-hook-form + Zod | — |
-| External | — | Ollama HTTP (default screen), Codex/Claude CLI subprocesses, any OpenAI-compatible API (the metered `api` screen backend) |
+| External | — | Ollama HTTP, Codex/Claude CLI subprocesses, any OpenAI-compatible API (the metered `api` screen backend) |
 | Tests | Jest + Testing Library + jest-mock-extended; Playwright e2e | pytest (fully mocked) |
 | Container | Alpine multi-stage, non-root | — (native on the host, not containerized) |
 
@@ -417,8 +417,8 @@ the MCP server's entry point (`mcp/server.py`).
   The pass is the sequence in `run_once`. Inputs: `config.yaml`, `.env`, and the database
   (the candidate profile, the watchlist). Outputs: stored postings, stage results,
   verdicts, and the pass record (§9 "Pass record"). Rules:
-  - The daemon fires on wall-clock slots every `schedule_hours` (00:00, then every N
-    hours) and runs no pass at launch (`--run-now` asks for one), so a restart cannot
+  - The daemon fires on wall-clock slots every pass interval (stored, else 24; 00:00,
+    then every N hours) and runs no pass at launch (`--run-now` asks for one), so a restart cannot
     re-phase the day.
   - One pass at a time per database: `pass_lock`, an `flock` on `<resolved db>.pass.lock`
     taken per pass (§9 "Failure handling and recovery limits").
@@ -431,14 +431,44 @@ the MCP server's entry point (`mcp/server.py`).
   - A pass fails as `needs_migration` while `db.needs_evaluate_once_migration` holds: a
     database from before evaluate-once (#225). The upgrade path is the note at the top of
     CHANGELOG [Unreleased].
+  - **Runtime settings (#252).** At the start of every pass, before anything is fetched,
+    `run_once` reads the `runtime_settings` row (§8) and `settings.resolve` merges it with
+    the flag layer, which is the typed command line only: a stored value beats a flag, a
+    flag beats the default, and the pass prints one `[settings]` line per flag a stored
+    value overrides. No runtime setting is read from `.env` (only `DB_PATH` is) or
+    config.yaml: the feeds, browser sources and pass interval have no flag, so they are
+    stored or default (no feed, off, 24h), and a config.yaml still setting
+    `feeds`/`enable_browser_sources`/`schedule_hours`, or a `.env` still setting one of
+    `settings.RETIRED_ENV_SETTINGS`, is named as ignored every pass. `--ignore-db-settings` runs on the flags alone. A
+    provider slot (the default provider, which serves both stages, or a stage's own)
+    resolves as one unit: a stored backend brings its stored model, effort and base URL,
+    never a flag's. There is no default provider and no default cap: with no provider
+    stored or given, or an invalid combination (an `api` provider without a model, a cap
+    below 1, a triage spend cap on a provider other than `openrouter-native`, triage on
+    `none`, an interval that does not divide 24), the pass fails `settings_invalid` naming
+    the setting; a hand `--once` exits non-zero, the daemon logs it and waits for the
+    next slot. A `--fetch-only` pass needs no provider. The triage stage without a
+    provider of its own uses the default provider (`extract`). The daemon reads the pass
+    interval once, at start. A stage on a metered provider (`api`, `openrouter-native`)
+    with its cap unset prints `[settings] WARNING <cap> is unset` every pass.
+  - **Provider keys.** `runtime_secrets` holds one key per provider; a provider is its
+    key row (`settings.secret_name`: `openrouter-native` and an `api` provider at
+    OpenRouter's base URL share the `openrouter` key). `run._read_secrets` is the table's
+    only reader; a key goes into that pass's per-stage env dict
+    (`settings.stage_env`), never `os.environ`, and only to the base URL it was stored
+    with. A `.env` key goes only to a provider the flags chose, so a base URL set in the
+    web never receives one. With `OLLAMA_HOST` and `SCREEN_API_BASE_URL`, these keys are
+    the one remaining `.env` read for a provider.
   - The effective config is recorded in `worker_runs.config_json` from an allowlist, so no
-    env value or secret is recorded.
+    env value, key or base URL is recorded; `sources` names where each setting came from
+    (`db`, `flag`, `default`), and `uncapped` the caps a metered stage ran without.
 - **`config.py` — `config.yaml`.** Loads and validates the file; a bad value fails startup
   with a `ConfigError` naming it. It owns `companies` (imported into `watched_companies` by
-  any pass that finds that table empty, and by `--import-companies`), `feeds`,
-  `schedule_hours` and `enable_browser_sources` (default off). `schedule_hours` must divide
-  24: a non-divisor would run tighter than configured across midnight, and a value over 24
-  would collapse to one daily slot. `title_filter`, `title_exclude`, `max_age_days`,
+  any pass that finds that table empty, and by `--import-companies`). It still parses
+  `feeds`, `schedule_hours` and `enable_browser_sources`, but only so a pass can name them
+  as ignored: those are runtime settings (`runtime_settings`). The pass interval must
+  divide 24: a non-divisor would run tighter than configured across midnight, and a value
+  over 24 would collapse to one daily slot. `title_filter`, `title_exclude`, `max_age_days`,
   `candidate` and `jev_dir` are seed-only: they fill the `candidate_profile` row when none
   exists; after that a key that differs is logged each pass and ignored. A slug must match
   the web's rule (`[A-Za-z0-9._/-]`, no `..`, no leading, trailing or doubled `/`), since
@@ -497,7 +527,7 @@ the MCP server's entry point (`mcp/server.py`).
     per board: consecutive detail calls that win no new description stop the board, and
     "did this call earn more description" is the signal rather than the HTTP status,
     because a Cloudflare interstitial is a 200. The `browser` path imports Playwright only
-    when a `browser` row runs, and those rows run only with `enable_browser_sources`. With
+    when a `browser` row runs, and those rows run only with browser sources on. With
     the optional `playwright-stealth` extra the context is patched at creation
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
     under-patches and is not used.
@@ -548,7 +578,7 @@ the MCP server's entry point (`mcp/server.py`).
   `deterministic_screen`), the prompt and schema (`prompts/screen.txt`,
   `screening/prompts.py`), the location resolver, the closed provider-error categories,
   and the backend adapters behind one `extract(prompt, schema) -> dict` seam;
-  `screen_providers.py` is the registry of the five `SCREEN_BACKEND` values. Inputs: a
+  `screen_providers.py` is the registry of the five `--screen-backend` values. Inputs: a
   posting and the profile's `screen_candidate()`. Output: one `job_screenings` row per
   posting, and the verdict on a cut or a final pass. The contract, every check's rule and
   the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3.
@@ -683,7 +713,8 @@ the MCP server's entry point (`mcp/server.py`).
     path or an HTTP target. Every `job_postings` read names its columns
     (`read_repository.JOB_POSTING_COLUMNS`), so a column the schema dropped is not
     returned from a database that still holds it. `app_settings` exposes only the
-    `categories` value. Recipe header values and conventional secret URL query values are
+    `categories` value; `runtime_settings` and `runtime_secrets` are not record entities.
+    Recipe header values and conventional secret URL query values are
     redacted, and a malformed recipe is withheld, in the record reads and in the rows
     `add_source` and `remove_source` return (`safe_watchlist_row`, the same redaction).
     Errors never carry a database path or driver text. The server instructions mark job
@@ -997,12 +1028,35 @@ model candidate_profile {        // the one candidate input (§7.1 `profile.py`)
   updated_at            String
 }
 
+model runtime_settings {         // the runtime settings (§7.1 run.py); one row, id=1, all nullable
+  id                    Int      @id
+  provider_backend      String?  // the default provider, both stages; also _base_url, _model, _effort
+  requirements_backend  String?  // the requirements stage's own provider; same four columns
+  triage_backend        String?  // the triage stage's own provider (not none); same four columns
+  requirements_call_cap Int?     // NULL = no cap
+  requirements_workers  Int?
+  triage_limit          Int?     // NULL = no cap
+  triage_spend_cap_usd  Float?   // openrouter-native only; NULL = no cap
+  feeds_enabled         Boolean?
+  feed_categories       String?  // JSON string array
+  browser_sources       Boolean?
+  pass_interval_hours   Int?     // divides 24
+  updated_at            String?
+}
+
+model runtime_secrets {          // one key per provider; read only by run.py, never returned
+  name       String  @id         // settings.secret_name: api | openrouter
+  value      String
+  base_url   String              // the URL the key was stored for; sent nowhere else
+  updated_at String
+}
+
 model worker_runs {              // one row per worker pass (§7.1 run.py); worker-written, all kept
   id             Int     @id @default(autoincrement())
   started_at     String
   finished_at    String?          // null while running and on an abandoned (killed) pass
   status         String           // running | ok | failed
-  error_category String?          // abandoned | crashed | profile_invalid | needs_migration
+  error_category String?          // abandoned | crashed | profile_invalid | settings_invalid | needs_migration
   fetch_only     Boolean @default(false)
   jev_enabled    Boolean @default(false)
   config_json    String           // effective runtime config; never secrets
@@ -1138,8 +1192,8 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   changing their lifecycle; `run_expire` only live `new`/`scored`/`notified`
   rows from detail sources. A failure in one posting never aborts the batch. An empty
   `candidate` block skips the model call; deterministic location/internship gates still
-  run. Provider calls default to a positive cap of 40; explicit `--screen-unlimited`
-  removes only the count cap, retaining success caching and the provider breaker. An
+  run. Provider calls are capped only when a call cap is set (stored or
+  `--screen-limit`); with none, success caching and the provider breaker still apply. An
   ingest-gate discard stores its requirements result (including
   `disqualification_reason`) in `job_screenings`, so the cut has its reason.
 - **The fetch-time requirements gate runs before confirmation.** `run_fetch` and
@@ -1285,7 +1339,7 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   without a description, which counts as bodyless); `desc_median` is the kept postings'
   median, NULL when none was kept. A failed write of the record itself (a locked DB) is
   logged `health not recorded` and changes nothing else. A `browser` row skipped while
-  `enable_browser_sources` is off is recorded `disabled`. One rule reads them as
+  browser sources are off is recorded `disabled`. One rule reads them as
   `health`, first match: `never_fetched` (status NULL), `disabled`, `fetch_failed`,
   `empty` (listed 0); with nothing kept, `details_failed` if any detail failed, else
   `bodyless` if any came back bodyless, else `kept_zero` (the filters kept none); with
@@ -1422,13 +1476,13 @@ CI guard (`tools/check_schema_drift.mjs`, `make check-schema`).
   stands. A `_BackendBreaker` (`_BREAKER_LIMIT` provider errors with zero successes)
   stops the screen's provider calls for the pass; one success disarms it. **A backend that fails by answering blindly counts the
   same as one that raises** — a non-dict, or a dict with no `screen` object, is a
-  provider error ([STAGES](STAGES.md) section 3.6). `extract=None` (`SCREEN_BACKEND=none`) is **not** a provider
+  provider error ([STAGES](STAGES.md) section 3.6). `extract=None` (backend `none`) is **not** a provider
   error — there is no provider, and the deterministic gates run alone. (PRINCIPLES
   "the four kinds of uncertainty" — circuit break.)
 
 - **Wall-clock slots systematically collide with the operator's habits, and the lock
   skips rather than queues.** Passes land on fixed wall-clock slots
-  (every `schedule_hours` from 00:00: 00:00/04:00/08:00... at 4), not at launch time + N. An operator who habitually
+  (every pass interval from 00:00: 00:00/04:00/08:00... at 4), not at launch time + N. An operator who habitually
   runs `--once` at 08:00 will therefore kill the 08:00 *scheduled* pass every single day
   — `pass_lock` refuses the second one outright, and a skipped slot is not made up. This
   is accepted, not a defect: jitter would reintroduce exactly the drift wall-clock slots
@@ -1487,14 +1541,20 @@ guarantee:
   which the US-state guard keeps), and a string the gazetteer cannot resolve still keeps.
   A discard is stored with its `disqualification_reason` and rescued by an override.
 
+**Runtime settings** (§7.1 `run.py`): read at the start of every pass, so a change
+needs no restart. A stored value beats a flag and a flag beats the default; a stored key
+reaches only the base URL it was stored for. A metered stage that runs with no cap is
+named every pass.
+
 **Pass record** (`worker_runs`, §8): every pass that reaches the database leaves
 exactly one row, inserted as its first write. Three failures come before that insert and
 leave none: `run_once`'s argument checks, `db.connect`, and a database with no
 `worker_runs` table. A failed daemon startup check leaves a `failed` row too. A pass
 whose screen backend fails on every call, or whose feed download fails, still finishes `ok`, with the failures counted
 by closed category; a pass that raises is marked `failed` at once with its category
-(`profile_invalid`, `needs_migration`, else `crashed`); a killed
-pass stays `running` and the next pass marks it `failed` / `abandoned`. The recorded config never contains a secret. The Activity strip
+(`profile_invalid`, `settings_invalid`, `needs_migration`, else `crashed`); a killed
+pass stays `running` and the next pass marks it `failed` / `abandoned`. The recorded config never contains a secret.
+A stored provider key appears in no MCP read, pass record or audit row. The Activity strip
 reads the pass record, not posting timestamps: a `failed` row newer than the last `ok`
 one (named by its `error_category`, even while a newer pass runs), a `running` row older
 than the pass interval, or no pass within the interval is shown as a problem. A killed
@@ -1631,6 +1691,11 @@ changes it.
 | A malformed profile fails the pass as `profile_invalid` | `apps/worker/tests/test_worker_runs.py::test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons` |
 | A database from before evaluate-once fails the pass as `needs_migration` | `apps/worker/tests/test_worker_runs.py::test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration` |
 | The recorded config holds no secret | `apps/worker/tests/test_worker_runs.py::test_the_recorded_config_is_the_effective_one_and_never_a_secret` |
+| A stored setting beats a flag, read at every pass start | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_provider_beats_the_typed_flag_and_clearing_it_falls_back` |
+| A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
+| No provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
+| A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |
+| A stored provider key appears in no MCP read, pass record or audit row | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_key_appears_in_no_mcp_read_and_no_pass_or_audit_row` |
 | The Activity strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |
@@ -1788,7 +1853,7 @@ form, the tracker-only vs. full-pipeline decision, and which settings live in
 3.11+ for local non-Docker dev/tests **and to run the worker**, which is native,
 not containerized (§6); for the hard-requirements screen, Ollama reachable — a
 local GPU, or a remote/cloud instance via `OLLAMA_HOST` — **or** one of the other
-`SCREEN_BACKEND` values (`codex`, `claude-code`, `api`, `none`; [STAGES](STAGES.md) section 3.4) if there is no
+`--screen-backend` values (`codex`, `claude-code`, `api`, `none`; [STAGES](STAGES.md) section 3.4) if there is no
 GPU and no Ollama at all.
 
 `make setup` bootstraps a checkout in one command (web + worker deps, `db-push`,
@@ -1814,16 +1879,17 @@ copies (only when the target is absent); then fill in the copied files. Longhand
    (`source` ∈ the eleven watchlist-capable boards {greenhouse, lever, ashby,
    workday, pinpoint, smartrecruiters, workable, icims, phenom, custom, browser},
    board `slug`, `name`), optional seed-only `title_filter` / `candidate` block (or set
-   the candidate profile in Settings later), `schedule_hours` (24). Workday's `slug` packs `tenant/datacenter/site`
+   the candidate profile in Settings later). Workday's `slug` packs `tenant/datacenter/site`
    (quote it).
 2. `cp apps/worker/.env.example apps/worker/.env` — fill `OLLAMA_HOST`
-   (`http://localhost:11434`), or for `--screen-backend api` `SCREEN_MODEL` plus
-   `SCREEN_API_BASE_URL`/`SCREEN_API_KEY`. Optional overrides: `OLLAMA_MODEL`, `SCREEN_BACKEND`, `SCREEN_MODEL`, `SCREEN_EFFORT`,
-   `SCREEN_LIMIT`, `SCREEN_WORKERS`, `OLLAMA_NUM_CTX`. The `codex`/`claude-code` screen
-   backends authenticate from the CLI's own login, not from `.env`.
-3. On the host: `ollama pull qwen3.5:4b && ollama serve` — only needed for the
-   default `SCREEN_BACKEND=ollama`; skip it entirely on one of the four other
-   screen backends ([STAGES](STAGES.md) section 3.4).
+   (`http://localhost:11434`), or for `--screen-backend api`
+   `SCREEN_API_BASE_URL`/`SCREEN_API_KEY`; optional `OLLAMA_NUM_CTX`. The provider,
+   model, effort, caps and workers are typed flags or stored in the web, never `.env`.
+   The `codex`/`claude-code` screen backends authenticate from the CLI's own login.
+3. On the host: `ollama pull qwen3.5:4b && ollama serve` — only needed for
+   `--screen-backend ollama`; skip it entirely on one of the four other screen backends
+   ([STAGES](STAGES.md) section 3.4). There is no default backend: a pass with none
+   stored or given fails `settings_invalid`.
 4. From the repo root: `HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up --build -d`
    (or `make up`) starts the **web app + autoheal only** — the worker is **not**
    containerized (§6). Run it natively on the same host:
@@ -1833,10 +1899,10 @@ copies (only when the target is absent); then fill in the copied files. Longhand
    `apscheduler` from `requirements.txt`, which `requirements-dev.txt` omits — `--once`
    never imports it, so a tests-only checkout crash-loops as a daemon and `make doctor`
    flags that on its `daemon dep` row. It runs **no pass at launch** — passes
-   fire on wall-clock slots every `schedule_hours` (add `--run-now` for one immediately).
+   fire on wall-clock slots every pass interval (add `--run-now` for one immediately).
    It prints the resolved slots and timezone on startup, because with no eager pass a
    fresh daemon is otherwise indistinguishable from a hung one for up to
-   `schedule_hours`:
+   the pass interval:
    ```
    [schedule] passes at 0,4,8,12,16,20:00 America/New_York (every 4h, wall-clock)
    ```

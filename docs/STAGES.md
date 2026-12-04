@@ -5,7 +5,7 @@ contracts:
 
 - the **requirements stage** cuts a posting that fails a requirement (section 3). In code
   it is the screen: `screening/`, `pipeline.run_screen`, `job_screenings`,
-  `SCREEN_BACKEND`.
+  `--screen-backend`.
 - the **triage stage** keeps or cuts a posting against the preferences (section 4). In
   code it is JEV, its one provider: `jev.py`, `jev_contract.py`, `pipeline.run_jev`,
   `job_jev_assessments`, `--jev`.
@@ -198,35 +198,36 @@ set), then the gates run again only to record their passing entries.
 
 The backend seam is one callable, `extract(prompt, schema) -> dict`. A new backend is a
 new callable, never a branch inside `screen_posting`. `run.make_screener` builds it from
-`SCREEN_BACKEND` / `--screen-backend`, one row of the registry
+the stored provider or `--screen-backend` (SPEC section 7.1), one row of the registry
 `ats_worker/screen_providers.py` (stdlib-only, so `doctor` lists it): name, lazy adapter,
 default model, whether it is paid, what it needs, whether it has a quota fetcher, whether
 it takes `--screen-effort`. Adding a provider is one row there plus its adapter in
 `screening/backends.py`. `openai-api` and `claude-api` are retired values; either fails
 startup naming `api`.
 
-Auto-detection never selects a paid backend: the default is `ollama`, and spending is an
-explicit `SCREEN_BACKEND`. `SCREEN_API_KEY` is read from the in-process `env` only, never
+Auto-detection never selects a paid backend: there is no default backend (a pass with
+none fails `settings_invalid`), so spending is always an explicit choice. `SCREEN_API_KEY` is read from the in-process `env` only, never
 promoted to an argparse default.
 
-- **`ollama`** (default; free, local). `screening.make_ollama_extract` posts to Ollama's
+- **`ollama`** (free, local). `screening.make_ollama_extract` posts to Ollama's
   `/api/generate` with `format: json`, `think: false`, `temperature 0`, `seed 0`,
   `num_ctx` from `OLLAMA_NUM_CTX` (8192), `num_predict 512`, `keep_alive 10m`. The model
-  comes from `--model` / `OLLAMA_MODEL` only, else `qwen3.5:4b`; a `SCREEN_MODEL` left
-  over from another backend never reaches it. Ollama's JSON mode constrains output to
+  comes from the stored model or `--model` only, else `qwen3.5:4b`; a `--screen-model`
+  meant for another backend never reaches it. Ollama's JSON mode constrains output to
   *some* JSON object and ignores the schema, so every safety property must hold on a
   backend that enforces no schema: validation is code-side value tests, never schema
   trust.
 - **`api`** (metered for hosted vendors). Any OpenAI-compatible `chat/completions`
   endpoint over plain `requests` (OpenAI, OpenRouter, Gemini's compatible endpoint, LM
-  Studio, vLLM). `SCREEN_API_BASE_URL` (default `https://api.openai.com/v1`),
-  `SCREEN_API_KEY` (optional; no `Authorization` header without it), `SCREEN_MODEL`
-  required: startup fails before any fetch without it. It sends `response_format:
+  Studio, vLLM). The base URL (default `https://api.openai.com/v1`) and key (optional;
+  no `Authorization` header without it) are stored with the provider, or for a typed
+  `--screen-backend api` read from `.env` (`SCREEN_API_BASE_URL`, `SCREEN_API_KEY`). A
+  model is required: without one the pass fails `settings_invalid` before any fetch. It sends `response_format:
   json_schema` strict; a 400 is retried once without it, and only a successful retry
   makes non-strict mode stick for the pass (logged once). The reply is parsed after
   stripping `<think>` blocks and code fences.
 - **`codex`** (the operator's ChatGPT-subscription CLI; default model `gpt-5.6-luna`,
-  effort `medium` unless `--screen-effort` / `SCREEN_EFFORT`). Runs tool-less, because a
+  effort `medium` unless stored or `--screen-effort`). Runs tool-less, because a
   posting is untrusted text and `codex exec` is an agent holding a shell: `--disable
   shell_tool`, `web_search="disabled"`, `--sandbox read-only`, `--ephemeral` (no session
   rollout on disk). The schema goes in as a file (`--output-schema`).
@@ -246,7 +247,7 @@ promoted to an argparse default.
   the authorization phrase floor (section 3.7.2) still run, so sponsorship recall is low
   (section 5.2).
 
-`--screen-model` / `SCREEN_MODEL` overrides the default model of every backend except
+A stored model or `--screen-model` overrides the default model of every backend except
 `ollama`.
 
 ### 3.5 The prompt and the schema
@@ -460,14 +461,14 @@ makes no model call.
   `provider_error` flag, not exceptions, since `screen_posting` keeps the posting and
   raises nothing on a provider failure. The triage stage has its own breaker of the same
   shape. `extract=None` (`none`) is not a provider error.
-- **Caps.** `--screen-limit` (default 40, or `SCREEN_LIMIT`; must be positive) caps
-  provider calls per pass; results that need no provider call do not spend it and are
-  processed after the cap. `--screen-unlimited` removes the count cap and keeps the
-  breaker. Deferred postings keep their place in the window. There is no per-row retry
+- **Caps.** The call cap (stored in the web, else `--screen-limit`;
+  must be positive; unset = no cap) caps provider calls per pass; results that need no
+  provider call do not spend it and are processed after the cap. Without a cap the
+  breaker still applies. Deferred postings keep their place in the window. There is no per-row retry
   budget and no re-screen of a completed result.
 - **Concurrency.** Read-serial, network-parallel, write-serial: every database call stays
   on the calling thread (SQLite connections are not thread-safe); only provider calls
-  run in a thread pool (`SCREEN_WORKERS`, default 1). Results are persisted in
+  run in a thread pool (stored workers or `--screen-workers`, default 1). Results are persisted in
   submission order, so writes stay deterministic and correctly associated.
 
 ### 3.9 The open design fork
@@ -486,8 +487,9 @@ operator's call, not a code decision.
 
 ## 4. The triage stage
 
-`pipeline.run_jev`, opt-in with `--jev`. JEV is its one provider; `--jev-backend` /
-`JEV_BACKEND` chooses how JEV is reached: `openrouter-native` (default) or `extract`.
+`pipeline.run_jev`, opt-in with `--jev`. JEV is its one provider; the stored triage
+provider or `--jev-backend` chooses how JEV is reached: `extract` (when unset) or
+`openrouter-native`.
 
 ### 4.1 Inputs
 
@@ -541,8 +543,9 @@ request carries the company, title, location, full description and the context.
   the pack's, each answer has its question's type, a choice is inside the criteria with a
   probability distribution over the complete criteria set summing to one, and the usage
   block has only known fields. A violation is `invalid_response`.
-- **Caps.** Sequential, no in-pass retries. `--jev-limit` (default 300) caps postings;
-  `--jev-max-usd` (default 0.10) caps settled charges, partial failures included,
+- **Caps.** Sequential, no in-pass retries. The triage limit (stored, else
+  `--jev-limit`; unset = no cap) caps postings; the spend cap (stored, else
+  `--jev-max-usd`; unset = no cap) caps settled charges, partial failures included,
   checked before each posting, so a pass can exceed it by one posting's two calls.
 - **An unknown charge stops the pass.** A missing, negative or non-finite cost, a BYOK
   reply, or any transport failure other than a connect timeout (which proves the request
@@ -562,9 +565,9 @@ questions last (Ollama drops overflow from the front); the description is trunca
 `num_ctx * 2` with the screen's marker; untrusted text cannot close its data tags. Ollama
 ignores the schema, so there the enum holds only through the code-side answer check. The
 recorded `model` names the prompt version, screen backend, model, effort and truncation
-width (provenance only). The seam reports no cost: `--jev-limit` is the only cap (default
-40 here), an explicit `--jev-max-usd` is refused, and no OpenRouter key is needed. Refused
-with `--screen-backend none`. **Unvalidated**: the measured basis (section 5.6) is
+width (provenance only). The seam reports no cost: the triage limit is the only cap
+(unset = none), a spend cap fails the pass `settings_invalid`, and no OpenRouter key is
+needed. A triage provider of `none` fails the pass the same way. **Unvalidated**: the measured basis (section 5.6) is
 native-only, and there is no shadow mode, so every verdict it writes is final.
 
 ### 4.6 Storage
@@ -716,7 +719,7 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   they run before the model call.
 - **A small model is unreliable at spotting an internship;** the title makes it trivial,
   so that check is a whole-word title pattern, with no model.
-- **Ollama on one GPU serializes compute,** so raising `SCREEN_WORKERS` there interleaves
+- **Ollama on one GPU serializes compute,** so raising the screen workers there interleaves
   rather than speeds up.
 - **The model choice for `codex` rests on one comparison:** the 103-row screen comparison
   that selected `gpt-5.6-luna` does not record reasoning effort, so it supports the model,

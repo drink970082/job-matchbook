@@ -263,3 +263,44 @@ model worker_runs {
 
   @@index([started_at])
 }
+
+// The runtime settings (#252): one row, id=1, every column nullable, NULL = not set. A
+// pass reads it at its start (apps/worker/ats_worker/settings.py) and a stored value beats
+// the worker's flag, which beats the default. Set in the web only; no config file holds a
+// second copy. A provider slot (`provider_*` = the default provider of both stages,
+// `requirements_*`, `triage_*`) counts as set when its backend is. An empty cap is no cap.
+model runtime_settings {
+  id                    Int      @id
+  provider_backend      String?
+  provider_base_url     String?
+  provider_model        String?
+  provider_effort       String?
+  requirements_backend  String?
+  requirements_base_url String?
+  requirements_model    String?
+  requirements_effort   String?
+  triage_backend        String? // any provider but none, or openrouter-native
+  triage_base_url       String?
+  triage_model          String?
+  triage_effort         String?
+  requirements_call_cap Int?
+  requirements_workers  Int?
+  triage_limit          Int?
+  triage_spend_cap_usd  Float? // openrouter-native only
+  feeds_enabled         Boolean?
+  feed_categories       String? // JSON string array
+  browser_sources       Boolean?
+  pass_interval_hours   Int? // divides 24
+  updated_at            String?
+}
+
+// Provider keys (#252), one row per provider (settings.secret_name; a provider is its
+// key row). Write-only: no MCP read, no web read of `value`, no audit row carries it. A
+// key belongs to `base_url`, the URL it was stored for: the worker sends it nowhere else,
+// and changing the provider's base URL clears it.
+model runtime_secrets {
+  name       String  @id
+  value      String
+  base_url   String
+  updated_at String
+}
