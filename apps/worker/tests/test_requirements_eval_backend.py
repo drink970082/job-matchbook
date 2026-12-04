@@ -9,6 +9,6 @@ _SPEC.loader.exec_module(requirements_eval)
 
 
 def test_an_unset_backend_exits_2_before_any_call(monkeypatch, capsys):
-    monkeypatch.delenv("SCREEN_BACKEND", raising=False)
+    monkeypatch.delenv("PROVIDER_BACKEND", raising=False)
     assert requirements_eval.run_live() == 2
-    assert "set SCREEN_BACKEND" in capsys.readouterr().err
+    assert "set PROVIDER_BACKEND" in capsys.readouterr().err

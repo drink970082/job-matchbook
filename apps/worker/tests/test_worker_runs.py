@@ -145,8 +145,8 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
     monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "_run_triage", lambda *_a, **_k: {"skipped": "no_profile"})
     monkeypatch.setattr(run, "in_container", lambda: True)
-    env = {"SCREEN_API_KEY": "sk-SECRET-screen", "OPENROUTER_API_KEY": "or-SECRET-jev",
-           "SCREEN_API_BASE_URL": "https://user:pw-SECRET@example.test/v1"}
+    env = {"PROVIDER_API_KEY": "sk-SECRET-screen", "OPENROUTER_API_KEY": "or-SECRET-jev",
+           "PROVIDER_API_BASE_URL": "https://user:pw-SECRET@example.test/v1"}
     monkeypatch.setattr(run, "playwright_available", lambda: False)
     conn = db.connect(dbfile)
     conn.execute("INSERT INTO runtime_settings (id, browser_sources, pass_interval_hours, "

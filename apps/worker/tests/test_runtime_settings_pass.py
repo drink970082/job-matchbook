@@ -128,7 +128,6 @@ def test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call(
 
 def test_a_hand_run_without_a_provider_exits_naming_the_setting(tmp_path, monkeypatch, offline):
     dbfile = _boot(tmp_path / "a.db")
-    monkeypatch.delenv("SCREEN_BACKEND", raising=False)
     env_file = tmp_path / ".env"
     env_file.write_text("")
     with pytest.raises(SystemExit, match="provider: no default provider"):
@@ -138,7 +137,6 @@ def test_a_hand_run_without_a_provider_exits_naming_the_setting(tmp_path, monkey
 
 def test_a_daemon_slot_without_a_provider_logs_and_carries_on(tmp_path, monkeypatch, capsys):
     dbfile = _boot(tmp_path / "a.db")
-    monkeypatch.delenv("SCREEN_BACKEND", raising=False)
     monkeypatch.setattr(run, "run_once", lambda *_a, **_k: (_ for _ in ()).throw(
         settings.SettingsInvalid("provider", "no default provider is set")))
     slots = []
@@ -194,7 +192,7 @@ def test_both_stages_on_one_provider_read_the_one_stored_key_and_never_os_enviro
     seen = {}
 
     def make(backend, *, env, **_kw):
-        seen["requirements_key"] = env.get("SCREEN_API_KEY")
+        seen["requirements_key"] = env.get("PROVIDER_API_KEY")
         seen["in_os_environ"] = any(SENTINEL in v for v in os.environ.values())
         return None
     monkeypatch.setattr(run, "make_extractor", make)
@@ -214,7 +212,7 @@ def test_a_stage_on_another_provider_reads_that_providers_key(tmp_path, offline,
     _store_key(dbfile, "openrouter", "sk-or", settings.OPENROUTER_BASE_URL)
     seen = {}
     monkeypatch.setattr(run, "make_extractor", lambda backend, *, env, **_k: seen.update(
-        requirements_key=env.get("SCREEN_API_KEY")))
+        requirements_key=env.get("PROVIDER_API_KEY")))
     monkeypatch.setattr(run, "_run_triage", lambda conn, prof, *, key, **_k: (
         seen.update(triage_key=key) or {"skipped": "no_api_key"}))
     run.run_once(db_path=dbfile, env={}, triage_enabled=True)

@@ -20,13 +20,13 @@ is genuinely ambiguous (see the corpus `_readme`), and a gate is worthless if it
 argued with.
 
 The gate is meaningful only when eval-model == production-model, so the backend is
-`SCREEN_BACKEND` (and `SCREEN_MODEL` / `OLLAMA_MODEL`), set to what production runs. There
-is no default backend (#252): unset, the tool exits 2. `SCREEN_BACKEND=ollama` is free.
+`PROVIDER_BACKEND` (and `PROVIDER_MODEL` / `OLLAMA_MODEL`), set to what production runs. There
+is no default backend (#252): unset, the tool exits 2. `PROVIDER_BACKEND=ollama` is free.
 
 Corpus: apps/worker/eval/screen_golden.jsonl — real postings, EXCERPTS only (the repo is
 public). Its `_readme` carries the rebuild query and the labeling rules.
 
-Run:  SCREEN_BACKEND=ollama PYTHONPATH=. python3 tools/requirements_eval.py  # LIVE (free: local Ollama)
+Run:  PROVIDER_BACKEND=ollama PYTHONPATH=. python3 tools/requirements_eval.py  # LIVE (free: local Ollama)
       PYTHONPATH=. python3 tools/requirements_eval.py --selftest # free, hermetic gate-logic check
       make eval-requirements
 """
@@ -51,7 +51,7 @@ GOLDEN = ROOT / "apps/worker/eval/screen_golden.jsonl"
 # on 2026-07-31 two runs of this tool overwrote each other's report, and a third process
 # read the survivor as its own result. A backend comparison is the normal use of this
 # tool, so the shared default path is a footgun rather than a convenience.
-OUT = Path(os.environ.get("SCREEN_EVAL_OUT") or ROOT / "apps/worker/eval/last_screen_run.md")
+OUT = Path(os.environ.get("REQUIREMENTS_EVAL_OUT") or ROOT / "apps/worker/eval/last_screen_run.md")
 
 # The eval candidate. FIXED here rather than read from the stored profile: the golden labels are
 # JD facts, and turning a fact into a verdict needs a stable constraint to compare against
@@ -242,13 +242,13 @@ def load_golden() -> list[dict]:
 
 
 def run_live() -> int:
-    backend = os.environ.get("SCREEN_BACKEND")
+    backend = os.environ.get("PROVIDER_BACKEND")
     if not backend:
-        print("set SCREEN_BACKEND to the backend production runs (there is no default; "
-              "SCREEN_BACKEND=ollama is free and local).", file=sys.stderr)
+        print("set PROVIDER_BACKEND to the backend production runs (there is no default; "
+              "PROVIDER_BACKEND=ollama is free and local).", file=sys.stderr)
         return 2
     if backend == "none":
-        print("SCREEN_BACKEND=none makes no LLM call — there is nothing to gate.",
+        print("PROVIDER_BACKEND=none makes no LLM call — there is nothing to gate.",
               file=sys.stderr)
         return 2
     import requests
@@ -257,7 +257,7 @@ def run_live() -> int:
     # the built-in defaults while the report header printed whatever the env said —
     # which silently voids this tool's one premise, that eval-model == production-model.
     ollama_model = os.environ.get("OLLAMA_MODEL") or run.DEFAULT_OLLAMA_MODEL
-    provider_model = os.environ.get("SCREEN_MODEL") or None
+    provider_model = os.environ.get("PROVIDER_MODEL") or None
     # Same reason, same premise: run.main threads OLLAMA_NUM_CTX into BOTH the extractor
     # and evaluate_requirements (the JD truncation cap is num_ctx*2), so an eval that ignored it
     # would run a different context window than production wherever it is set.

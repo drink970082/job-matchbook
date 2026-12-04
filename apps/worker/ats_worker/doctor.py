@@ -20,7 +20,7 @@ import sys
 from collections import namedtuple
 
 from .providers import (  # stdlib-only
-    DEFAULT_API_BASE_URL, PROVIDERS, RETIRED_ENV_SETTINGS)
+    DEFAULT_API_BASE_URL, PROVIDERS, retired_env)
 
 Check = namedtuple("Check", "label ok detail core")
 
@@ -123,16 +123,15 @@ def _daemon_row(run_cmd) -> Check:
 
 
 def _backend_row(env) -> Check:
-    """Lists the backend registry so the operator sees every choice
-    and which one is metered, and flags a `.env` setting the worker no longer reads."""
+    """Lists the backend registry so the operator sees every choice and which one is
+    metered, and fails on a retired environment name: the worker refuses to start on one."""
     choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items())
-    stale = [k for k in RETIRED_ENV_SETTINGS if env.get(k)]
+    stale = retired_env(env)
     if stale:
-        return Check("screen backend", False,
-                     f"{', '.join(stale)} in .env no longer apply: choose the provider in "
-                     f"the web or with --provider-backend (no default). Choices: {choices}",
-                     core=False)
-    return Check("screen backend", True,
+        return Check("provider backend", False,
+                     f"in .env: {'; '.join(stale)}. The worker does not start until it is "
+                     f"removed. Choices: {choices}", core=True)
+    return Check("provider backend", True,
                  f"chosen in the web or with --provider-backend (no default; a pass with none "
                  f"fails settings_invalid). Choices: {choices}", core=False)
 
@@ -172,8 +171,8 @@ def _settings_row(db_path: str, connect) -> Check:
 
 
 def _api_row(env) -> Check:
-    base = env.get("SCREEN_API_BASE_URL") or DEFAULT_API_BASE_URL
-    key = "key set" if env.get("SCREEN_API_KEY") else "no key"
+    base = env.get("PROVIDER_API_BASE_URL") or DEFAULT_API_BASE_URL
+    key = "key set" if env.get("PROVIDER_API_KEY") else "no key"
     return Check("screen api", True,
                  f"{base}, {key} (.env; used only for a typed --provider-backend api)",
                  core=False)

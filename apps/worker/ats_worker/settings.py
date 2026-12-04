@@ -19,8 +19,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
 from .config import DEFAULT_SCHEDULE_HOURS, Feed
-from .providers import (  # noqa: F401 (RETIRED_ENV_SETTINGS re-exported)
-    DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS, RETIRED_ENV_SETTINGS)
+from .providers import (  # noqa: F401 (retired_env re-exported)
+    DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS, retired_env)
 
 EFFORT_VALUES = ("none", "low", "medium", "high", "xhigh", "max")
 DEFAULT_EFFORT = "medium"
@@ -29,7 +29,7 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 # provider is a requirements-stage provider answering the packs (`extract`).
 OPENROUTER_NATIVE = "openrouter-native"
 # The env key a provider's key falls back to when the provider itself came from flags.
-_ENV_KEY = {"api": "SCREEN_API_KEY", OPENROUTER_NATIVE: "OPENROUTER_API_KEY"}
+_ENV_KEY = {"api": "PROVIDER_API_KEY", OPENROUTER_NATIVE: "OPENROUTER_API_KEY"}
 
 
 class SettingsInvalid(ValueError):
@@ -47,7 +47,7 @@ class Flags:
     model: str | None = None              # --provider-model
     ollama_model: str | None = None       # --model
     effort: str | None = None             # --provider-effort
-    api_base_url: str | None = None       # .env SCREEN_API_BASE_URL, for a typed api backend
+    api_base_url: str | None = None       # .env PROVIDER_API_BASE_URL, for a typed api backend
     ollama_host: str | None = None        # .env OLLAMA_HOST, for a typed ollama backend
     triage_backend: str | None = None     # --triage-backend
     requirements_call_cap: int | None = None   # --requirements-call-cap
@@ -119,7 +119,7 @@ def stage_env(env: dict, stage: StageProvider, secrets: dict) -> dict:
     if stage.backend == "ollama":
         out["OLLAMA_HOST"] = stage.base_url
     elif stage.backend == "api":
-        out["SCREEN_API_BASE_URL"] = stage.base_url
+        out["PROVIDER_API_BASE_URL"] = stage.base_url
     env_key = _ENV_KEY.get(stage.backend)
     if env_key is None:
         return out

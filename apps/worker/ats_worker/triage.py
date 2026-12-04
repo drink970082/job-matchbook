@@ -14,7 +14,7 @@ The four inputs (INPUT_TEXTS) come from the candidate profile
   c_pack        policy C pack (must contain a `preference` choice question)
   yoe_pack      side pack (must contain `required_yoe_for_candidate`)
   yoe_context   education/experience facts sent with the YOE question
-`JEV_BACKEND=extract` (see `assess_extract`) sends the same packs through the screen
+`--triage-backend extract` (see `assess_extract`) sends the same packs through the screen
 provider instead. HTTP is injected; nothing here reads the environment.
 """
 from __future__ import annotations
@@ -187,7 +187,7 @@ def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple
             "result": {"policy_c": answers[0], "yoe": answers[1]}}
 
 
-# --- JEV_BACKEND=extract: the same packs through the shared screen `extract` seam ------
+# --- --triage-backend extract: the same packs through the shared screen `extract` seam ------
 # Each pack is one prompt + enum JSON schema, so the C and YOE questions stay in separate
 # contexts as on the native path. UNVALIDATED: the native measurements do not carry over.
 # The seam reports no cost, so --triage-limit (postings, two calls each) is the only cap here.

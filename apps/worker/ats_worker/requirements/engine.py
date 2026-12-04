@@ -112,7 +112,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
          degree, sponsorship, clearance) for whatever the candidate configured; CODE
          (`_requirements_verdict`) applies the candidate's constraint. Skipped entirely when
          no candidate constraints are configured OR when `extract` is None
-         (SCREEN_BACKEND=none). A failure errs toward KEEP, never toward discard.
+         (--provider-backend none). A failure errs toward KEEP, never toward discard.
       2. A deterministic intern/co-op title check, gated by `exclude_internships`.
       3. A deterministic pycountry LOCATION gate (`resolve_location`), gated by
          `candidate["locations"]`, matched against the board's location string.
@@ -538,7 +538,7 @@ def _check_authorization(cand_auth, description: str = "",
     check is dropped.
 
     Floor: `NO_SPONSOR_PHRASES` runs only when the model returned NO labels at all —
-    `SCREEN_BACKEND=none`, a provider error, or the legacy single-value shape. Silence
+    `--provider-backend none`, a provider error, or the legacy single-value shape. Silence
     and a miscounted answer are deliberately NOT the same thing: a model that returned
     labels answered the question, and letting a bad *count* fall through to a blunt
     substring scan of the whole description is where BOTH long-standing IMC false

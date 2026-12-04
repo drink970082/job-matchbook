@@ -1,4 +1,4 @@
-"""The screen provider registry: one row per SCREEN_BACKEND value.
+"""The provider registry: one row per backend, for both stages.
 
 Stdlib-only at import time so `doctor` can list the rows on a checkout whose deps are
 missing; each `build` imports its adapter lazily. Adding a provider = one row here
@@ -20,11 +20,30 @@ from typing import Callable
 DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 DEFAULT_API_BASE_URL = "https://api.openai.com/v1"
 
-# The .env keys that were runtime settings and are no longer read (#252): a setting is
-# stored in the web, else typed on the command line. A pass and `doctor` name any left.
-# Here rather than in settings.py so stdlib-only `doctor` can import it.
-RETIRED_ENV_SETTINGS = ("SCREEN_BACKEND", "SCREEN_MODEL", "SCREEN_EFFORT", "SCREEN_LIMIT",
-                        "SCREEN_WORKERS", "OLLAMA_MODEL", "JEV_BACKEND")
+# Environment names the worker no longer reads -> what replaces each. The runtime settings
+# left .env in #252 (stored in the web, else typed on the command line); the provider key
+# and base URL were renamed in #316. `run.main` refuses to start while one is set, and
+# `doctor` names it: ignoring it would run a stage on another provider, and a verdict is
+# stored once. Nothing reads an old name as a fallback. Here rather than in settings.py so
+# stdlib-only `doctor` can import it.
+RETIRED_ENV = {
+    "SCREEN_BACKEND": "--provider-backend or the web (Settings)",
+    "SCREEN_MODEL": "--provider-model or the web (Settings)",
+    "SCREEN_EFFORT": "--provider-effort or the web (Settings)",
+    "SCREEN_LIMIT": "--requirements-call-cap or the web (Settings)",
+    "SCREEN_WORKERS": "--requirements-workers or the web (Settings)",
+    "OLLAMA_MODEL": "--model or the web (Settings)",
+    "JEV_BACKEND": "--triage-backend or the web (Settings)",
+    "SCREEN_API_KEY": "PROVIDER_API_KEY",
+    "SCREEN_API_BASE_URL": "PROVIDER_API_BASE_URL",
+}
+
+
+def retired_env(*envs: dict) -> list[str]:
+    """One line per retired name set (non-empty) in any of `envs`, naming its replacement."""
+    names = sorted({k for env in envs for k in RETIRED_ENV if env.get(k)})
+    return [f"{k} is no longer read: use {RETIRED_ENV[k]}" for k in names]
+
 
 # Retired values -> what replaces them; `run.main` fails startup with this hint.
 RETIRED = {"openai-api": "api", "claude-api": "api (e.g. via OpenRouter)"}
@@ -64,8 +83,8 @@ def _claude_code(env, http, model, effort, num_ctx):
 def _api(env, http, model, effort, num_ctx):
     from .requirements import make_api_extract
     return make_api_extract(
-        base_url=(env.get("SCREEN_API_BASE_URL") or DEFAULT_API_BASE_URL).rstrip("/"),
-        api_key=env.get("SCREEN_API_KEY") or None, model=model, http=http)
+        base_url=(env.get("PROVIDER_API_BASE_URL") or DEFAULT_API_BASE_URL).rstrip("/"),
+        api_key=env.get("PROVIDER_API_KEY") or None, model=model, http=http)
 
 
 PROVIDERS: dict[str, Provider] = {p.name: p for p in (

@@ -279,16 +279,24 @@ def test_run_once_runs_enabled_feed_and_skips_disabled(monkeypatch, tmp_path):
     assert calls == []
 
 
-def test_env_runtime_settings_no_longer_apply_and_are_named(monkeypatch, tmp_path, capsys):
-    # #252 (A3): a JEV_BACKEND left in .env would otherwise move triage to extract
-    # silently. The pass names every leftover .env setting, even one that then fails it.
-    _stub_stages(monkeypatch)
-    dbfile = tmp_path / "applications.db"
-    bootstrap_db(str(dbfile))
-    env = {**_ENV, "JEV_BACKEND": "openrouter-native", "SCREEN_BACKEND": "ollama"}
-    with pytest.raises(run.settings_mod.SettingsInvalid):
-        run.run_once(db_path=str(dbfile), env=env)
-    assert "[settings] .env SCREEN_BACKEND, JEV_BACKEND ignored" in capsys.readouterr().out
+@pytest.mark.parametrize("name,new", sorted(run.RETIRED_ENV.items()))
+@pytest.mark.parametrize("where", ["env_file", "process"])
+def test_a_retired_environment_name_refuses_startup_and_names_the_new_one(
+        monkeypatch, tmp_path, name, new, where):
+    # #316: SCREEN_BACKEND (or any retired name) still set after the upgrade must not be
+    # ignored: the stage would run on another provider and store its verdict once. No
+    # pass starts, and nothing reads the old name as a fallback.
+    import os as _os
+    monkeypatch.setattr(_os, "environ", {k: v for k, v in _os.environ.items()
+                                         if k not in run.RETIRED_ENV})
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"{name}=x\n" if where == "env_file" else "")
+    if where == "process":
+        _os.environ[name] = "x"
+    monkeypatch.setattr(run, "run_once", lambda **kw: pytest.fail("a pass started"))
+    with pytest.raises(SystemExit) as exc:
+        run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
+    assert f"{name} is no longer read: use {new}" in str(exc.value.code)
 
 
 def test_run_once_provider_backend_none_makes_no_provider_call(monkeypatch, tmp_path):
@@ -304,7 +312,7 @@ def test_run_once_provider_backend_none_makes_no_provider_call(monkeypatch, tmp_
 
 
 def test_run_once_uses_provider_model_override(monkeypatch, tmp_path):
-    # --provider-model/SCREEN_MODEL must reach the hosted adapter's build call.
+    # --provider-model must reach the hosted adapter's build call.
     # make_extractor itself already threads provider_model per-call (Task 5); the gap
     # this closes is run_once accepting and forwarding it at all.
     _stub_stages(monkeypatch)
@@ -375,7 +383,7 @@ def test_run_once_builds_candidate_and_honors_num_ctx(monkeypatch, tmp_path):
 
 
 def test_make_extractor_none_returns_no_extract():
-    # SCREEN_BACKEND=none must produce NO callable at all — evaluate_requirements then runs
+    # --provider-backend none must produce NO callable at all — evaluate_requirements then runs
     # the deterministic gates only and never attempts a provider call.
     assert run.make_extractor("none", env={}, http=None) is None
 
@@ -478,7 +486,7 @@ def test_make_extractor_api_wires_base_url_key_and_model(monkeypatch):
     seen = {}
     monkeypatch.setattr(requirements_mod, "make_api_extract",
                         lambda **kw: seen.update(kw) or "X")
-    env = {"SCREEN_API_BASE_URL": "https://openrouter.ai/api/v1/", "SCREEN_API_KEY": "k"}
+    env = {"PROVIDER_API_BASE_URL": "https://openrouter.ai/api/v1/", "PROVIDER_API_KEY": "k"}
     assert run.make_extractor("api", env=env, http="H", provider_model="vendor/m") == "X"
     assert seen == {"base_url": "https://openrouter.ai/api/v1", "api_key": "k",
                     "model": "vendor/m", "http": "H"}
@@ -488,7 +496,7 @@ def test_make_extractor_api_wires_base_url_key_and_model(monkeypatch):
 
 def test_make_extractor_api_requires_a_model():
     with pytest.raises(ValueError, match="needs a model"):
-        run.make_extractor("api", env={"SCREEN_API_KEY": "k"})
+        run.make_extractor("api", env={"PROVIDER_API_KEY": "k"})
 
 
 def test_ollama_ignores_a_leftover_provider_model():
@@ -527,7 +535,6 @@ def test_there_is_no_default_provider_backend(tmp_path, monkeypatch):
     # "Auto-detection must never select a paid backend" is satisfied BY CONSTRUCTION:
     # there is no auto-detection and no default (#252). With no provider stored and
     # none given, the flag layer is empty and the pass fails settings_invalid.
-    monkeypatch.delenv("SCREEN_BACKEND", raising=False)
     env_file = tmp_path / ".env"
     env_file.write_text("")
     seen = {}
@@ -574,19 +581,14 @@ def test_run_once_empty_candidate_skips_requirements(monkeypatch, tmp_path):
 
 def test_main_reads_only_db_path_from_the_env_file(monkeypatch, tmp_path):
     # DB_PATH in .env reaches run_once (the bug where load_env's dict was never merged
-    # into os.environ). No runtime setting is read from .env (#252, decision A3): a
-    # SCREEN_BACKEND / OLLAMA_MODEL / SCREEN_MODEL there is not a flag.
+    # into os.environ). No runtime setting is read from .env (#252, decision A3).
     import os as _os
     monkeypatch.setattr(_os, "environ", dict(_os.environ))
-    for k in ("SCREEN_BACKEND", "OLLAMA_MODEL", "DB_PATH", "SCREEN_MODEL"):
-        _os.environ.pop(k, None)
+    _os.environ.pop("DB_PATH", None)
 
     envfile = tmp_path / ".env"
     envfile.write_text(
-        "SCREEN_BACKEND=api\n"
-        "OLLAMA_MODEL=custom:1b\n"
         "DB_PATH=/tmp/from-env.db\n"
-        "SCREEN_MODEL=claude-from-env\n"
         "ANTHROPIC_API_KEY=k\n"
     )
 
@@ -608,26 +610,22 @@ def test_main_env_merge_excludes_secrets(monkeypatch, tmp_path):
     # leaked os.environ secret would be inherited by the codex CLI subprocess.
     import os as _os
     monkeypatch.setattr(_os, "environ", dict(_os.environ))
-    for k in ("DB_PATH", "OLLAMA_MODEL", "SCREEN_BACKEND", "SCREEN_MODEL",
-              "SCORE_BACKEND", "CODEX_SCORE_MODEL",
+    for k in ("DB_PATH", "SCORE_BACKEND", "CODEX_SCORE_MODEL",
               "ANTHROPIC_SCORE_MODEL", "CODEX_BATCH_SIZE",
-              "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SCREEN_API_KEY",
+              "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "PROVIDER_API_KEY",
               "OPENAI_API_KEY"):
         _os.environ.pop(k, None)
 
     envfile = tmp_path / ".env"
     envfile.write_text(
         "DB_PATH=/tmp/from-env.db\n"
-        "OLLAMA_MODEL=custom:1b\n"
-        "SCREEN_BACKEND=api\n"
-        "SCREEN_MODEL=claude-opus-4-8\n"
         "SCORE_BACKEND=claude-api\n"
         "CODEX_SCORE_MODEL=gpt-from-env\n"
         "ANTHROPIC_SCORE_MODEL=claude-from-env\n"
         "CODEX_BATCH_SIZE=3\n"
         "TELEGRAM_BOT_TOKEN=secret-tok\n"
         "TELEGRAM_CHAT_ID=c\n"
-        "SCREEN_API_KEY=secret-key\n"
+        "PROVIDER_API_KEY=secret-key\n"
         "OPENAI_API_KEY=secret-openai-key\n"
     )
 
@@ -636,10 +634,8 @@ def test_main_env_merge_excludes_secrets(monkeypatch, tmp_path):
 
     run.main(["--once", "--env", str(envfile)])
 
-    # DB_PATH, the one argparse-read key, is promoted into os.environ; settings are not.
+    # DB_PATH, the one argparse-read key, is promoted into os.environ.
     assert _os.environ["DB_PATH"] == "/tmp/from-env.db"
-    for setting in ("OLLAMA_MODEL", "SCREEN_BACKEND", "SCREEN_MODEL"):
-        assert setting not in _os.environ
     # Retired fit-scorer keys are no longer argparse defaults, so they stay out too.
     for retired in ("SCORE_BACKEND", "CODEX_SCORE_MODEL", "ANTHROPIC_SCORE_MODEL",
                     "CODEX_BATCH_SIZE"):
@@ -648,13 +644,13 @@ def test_main_env_merge_excludes_secrets(monkeypatch, tmp_path):
     # Secrets must never be promoted into os.environ (would leak to codex subprocess).
     assert "TELEGRAM_BOT_TOKEN" not in _os.environ
     assert "TELEGRAM_CHAT_ID" not in _os.environ
-    assert "SCREEN_API_KEY" not in _os.environ
+    assert "PROVIDER_API_KEY" not in _os.environ
     assert "OPENAI_API_KEY" not in _os.environ
 
     # ... but secrets must still reach run_once via the in-process env dict.
     assert captured["env"]["TELEGRAM_BOT_TOKEN"] == "secret-tok"
     assert captured["env"]["TELEGRAM_CHAT_ID"] == "c"
-    assert captured["env"]["SCREEN_API_KEY"] == "secret-key"
+    assert captured["env"]["PROVIDER_API_KEY"] == "secret-key"
     assert captured["env"]["OPENAI_API_KEY"] == "secret-openai-key"
 
 
@@ -1163,10 +1159,9 @@ def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
 @pytest.mark.parametrize("typed,expected", [([], None), (["--requirements-call-cap", "7"], 7)])
 def test_the_requirements_call_cap_is_the_typed_value_or_no_cap(tmp_path, monkeypatch, typed, expected):
     # An empty cap is no cap (#252): without a typed --requirements-call-cap the flag layer passes
-    # None, and the pass falls to the stored value or none. SCREEN_LIMIT is not read.
-    monkeypatch.setenv("SCREEN_LIMIT", "3")
+    # None, and the pass falls to the stored value or none.
     env_file = tmp_path / ".env"
-    env_file.write_text("SCREEN_LIMIT=3\n")
+    env_file.write_text("")
     captured = {}
     monkeypatch.setattr(run, "run_once", lambda **kw: captured.update(kw))
     run.main(["--once", *typed, "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])

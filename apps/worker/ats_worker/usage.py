@@ -372,7 +372,7 @@ def fetch_claude_usage() -> dict | None:
 
 # --- persistence ----------------------------------------------------------
 
-# Keyed on SCREEN_BACKEND names; a `providers` row with `quota=True` must have an
+# Keyed on backend names; a `providers` row with `quota=True` must have an
 # entry (test_providers pins it). The metered `api` backend has no subscription
 # window, so it is absent and gets no capture call.
 _FETCHERS = {"codex": fetch_codex_usage, "claude-code": fetch_claude_usage}

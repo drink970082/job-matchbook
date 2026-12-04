@@ -32,7 +32,7 @@ from . import db, triage, pipeline, profile, provider_check
 from . import settings as settings_mod
 from .fetch import board_has_listings, fetch_company, fetch_one_company
 from .feed import embedded_gh, simplify
-from .providers import PROVIDERS, RETIRED
+from .providers import PROVIDERS, RETIRED, RETIRED_ENV  # noqa: F401 (RETIRED_ENV: tests)
 from .requirements import evaluate_requirements
 from .requirements.errors import ModelResponseError, provider_failure_category
 from .source_lifecycle import verify_board
@@ -45,7 +45,7 @@ DEFAULT_OLLAMA_MODEL = PROVIDERS["ollama"].default_model
 
 # The ONLY .env key an argparse default reads from os.environ (see run.main below). No
 # runtime setting is read from .env (#252: stored in the web, else a typed flag, else the
-# default). Secrets (SCREEN_API_KEY, OPENROUTER_API_KEY) and the base URLs stay in the
+# default). Secrets (PROVIDER_API_KEY, OPENROUTER_API_KEY) and the base URLs stay in the
 # in-process `env` dict, used only for a provider the typed flags chose
 # (settings.stage_env), never os.environ, so they never leak to a subprocess that
 # inherits the full environment (the codex CLI).
@@ -173,10 +173,6 @@ def run_once(*, db_path, env,
         # pass). The config is recorded in full once settings and profile are resolved.
         run_id = db.start_pass(conn, now=now, fetch_only=fetch_only, triage_enabled=triage_enabled,
                                config=_pass_config(None, screen=None, triage=None))
-        stale = [k for k in settings_mod.RETIRED_ENV_SETTINGS if env.get(k)]
-        if stale:
-            print(f"[settings] .env {', '.join(stale)} ignored: type the flag instead "
-                  "(--provider-backend, --triage-backend, ...) or store it in the web")
         flags = _typed_flags(
             env, provider_backend=provider_backend, provider_model=provider_model,
             ollama_model=ollama_model, provider_effort=provider_effort, triage_backend=triage_backend,
@@ -454,7 +450,7 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
 
 def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, now: str,
                      max_description_chars: int | None = None) -> dict:
-    """JEV_BACKEND=extract: the packs through the screen provider. `model` names the
+    """--triage-backend extract: the packs through the screen provider. `model` names the
     backend, model and effort and is recorded on each verdict (provenance, never compared).
     The seam reports no cost: the triage limit is the only cap (unset = none)."""
     inputs = _triage_inputs(prof)
@@ -570,7 +566,7 @@ def _typed_flags(env, *, provider_backend=None, provider_model=None, ollama_mode
     provider reads (settings.stage_env)."""
     return settings_mod.Flags(
         backend=provider_backend, model=provider_model, ollama_model=ollama_model,
-        effort=provider_effort, api_base_url=env.get("SCREEN_API_BASE_URL"),
+        effort=provider_effort, api_base_url=env.get("PROVIDER_API_BASE_URL"),
         ollama_host=env.get("OLLAMA_HOST"), triage_backend=triage_backend,
         requirements_call_cap=requirements_call_cap, requirements_workers=requirements_workers or None,
         triage_limit=triage_limit, triage_spend_cap_usd=triage_spend_cap_usd)
@@ -1039,6 +1035,11 @@ def main(argv=None) -> None:
         if old in RETIRED_FLAGS:
             parser.error(f"{old} was renamed: use {RETIRED_FLAGS[old]}")
     args = parser.parse_args(argv)
+    # A retired environment name (#252, #316) refuses the start: ignored, it would let a
+    # stage run on another provider, and a verdict is stored once.
+    stale = settings_mod.retired_env(env, os.environ)
+    if stale:
+        raise SystemExit("[settings] the worker did not start: " + "; ".join(stale))
     # Checked here rather than by argparse `choices`, so a retired value names its
     # replacement.
     if args.provider_backend is not None and args.provider_backend not in PROVIDERS:

@@ -1,7 +1,7 @@
 """Screen backends — the `extract(prompt, schema) -> dict` adapters that
 `requirements.engine.evaluate_requirements` consumes.
 
-Adapters behind the SCREEN_BACKEND values (registry: ats_worker.providers):
+Adapters behind the backend values (registry: ats_worker.providers):
   · HTTP — ollama (see requirements.engine.make_ollama_extract) and api (any
     OpenAI-compatible endpoint)
   · CLI subprocess — codex (schema written to a file, `--output-schema`), claude-code

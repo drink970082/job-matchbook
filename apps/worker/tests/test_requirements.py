@@ -110,7 +110,7 @@ def test_evaluate_requirements_uses_injected_extract():
 
 
 def test_evaluate_requirements_without_extract_runs_deterministic_gates_only():
-    # SCREEN_BACKEND=none: no LLM call, but the intern/location gates still fire.
+    # --provider-backend none: no LLM call, but the intern/location gates still fire.
     posting = dict(POSTING, job_title="Software Engineering Intern")
     out = requirements_engine.evaluate_requirements(posting, extract=None,
                                candidate={"exclude_internships": True,
@@ -229,7 +229,7 @@ def test_an_empty_requirements_object_is_a_verdict_and_keeps_the_floor():
 
 
 def test_provider_backend_none_is_not_a_provider_error():
-    # SCREEN_BACKEND=none has no provider to fail: the deterministic gates run alone
+    # --provider-backend none has no provider to fail: the deterministic gates run alone
     # and the row is legitimately screened, exactly as documented. It must not be
     # mistaken for an outage.
     out = requirements_engine.evaluate_requirements(POSTING, extract=None,
@@ -260,7 +260,7 @@ def test_a_deterministically_disqualified_row_never_reaches_the_provider():
 
 def test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor():
     # The "authorization always records a verdict" block runs the closed-list floor when
-    # no labels arrived — correct for SCREEN_BACKEND=none, WRONG on a dead provider. The
+    # no labels arrived — correct for --provider-backend none, WRONG on a dead provider. The
     # floor is a substring scan of the whole description that matches "without
     # sponsorship" inside *"or are eligible to work without sponsorship, we encourage you
     # to apply"* — an invitation. On a working backend the model's labels overrule it; on
@@ -286,7 +286,7 @@ def test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor():
 def test_provider_backend_none_still_records_the_authorization_floor_verdict():
     # The counterpart the fix must not break. With no provider there is no outage — the
     # floor IS the intended whole verdict, and dropping it here would silently retire
-    # the only sponsorship signal SCREEN_BACKEND=none has.
+    # the only sponsorship signal --provider-backend none has.
     jd = "We will not sponsor employment visas for this position."
     out = requirements_engine.evaluate_requirements({**POSTING, "description": jd}, extract=None,
                                candidate={"work_authorization": "requires H-1B sponsorship"})
@@ -935,7 +935,7 @@ def test_hallucination_cannot_disqualify_because_the_model_supplies_no_text():
 
 
 def test_the_phrase_floor_runs_only_when_no_labels_arrived():
-    # SCREEN_BACKEND=none or a garbled response.
+    # --provider-backend none or a garbled response.
     jd = "This employer does not sponsor applicants for work visas."
     assert _requirements_labels(None, jd)["disqualified"] is True
 

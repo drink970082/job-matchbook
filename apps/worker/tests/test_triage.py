@@ -459,7 +459,7 @@ def test_a_profile_without_a_target_role_skips_triage(tmp_path, capsys):
     assert capsys.readouterr().out.count("no target role") == 2
 
 
-# --- JEV_BACKEND=extract ---------------------------------------------------
+# --- --triage-backend extract ---------------------------------------------------
 
 def fake_extract(preference="plausible", yoe="not_stated", calls=None):
     picks = {"preference": preference, "domain": "swe", "required_yoe_for_candidate": yoe}
