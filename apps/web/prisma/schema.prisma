@@ -301,6 +301,6 @@ model runtime_settings {
 model runtime_secrets {
   name       String  @id
   value      String
-  base_url   String?
+  base_url   String
   updated_at String
 }

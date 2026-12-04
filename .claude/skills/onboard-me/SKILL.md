@@ -87,7 +87,7 @@ pick this user's path; never demand all of them go green.
 | codex CLI | Only needed for `SCREEN_BACKEND=codex` (ChatGPT subscription, `codex login`) |
 | claude CLI | Only needed for `SCREEN_BACKEND=claude-code` (subscription, no key) |
 | screen api | Only needed for `SCREEN_BACKEND=api` (metered for hosted vendors): `SCREEN_MODEL` is required |
-| openrouter api key | Only needed for the optional `--jev` filter on its default `openrouter-native` backend |
+| openrouter api key | Only needed for the optional `--jev` filter on the `openrouter-native` backend (`JEV_BACKEND=openrouter-native`) |
 | node · docker | Only for the web app, not the pipeline |
 
 Report what's actually missing *for the path they want*, in a line. Never fabricate a
@@ -215,7 +215,8 @@ is left is filling in values **only the user can give you**. Fill them into
 
 - `OLLAMA_HOST` — `http://localhost:11434` locally, or the URL of a remote/cloud
   Ollama. Set it whenever the `ollama` row was `[no]` but they have one elsewhere.
-- **Screen backend** — default `ollama` is free and local. No GPU? `SCREEN_BACKEND=codex`
+- **Screen backend** — there is no default: `SCREEN_BACKEND` must be set (the template
+  sets `SCREEN_BACKEND=ollama`, free and local), or the pass fails `settings_invalid`. No GPU? `SCREEN_BACKEND=codex`
   (ChatGPT subscription, `codex login`) or `claude-code` (Claude subscription) need no
   key. `SCREEN_BACKEND=api` reaches any OpenAI-compatible endpoint (OpenAI,
   OpenRouter, Gemini, LM Studio, ...): it needs `SCREEN_MODEL`, usually
@@ -226,8 +227,9 @@ is left is filling in values **only the user can give you**. Fill them into
   in the web Settings page or with MCP `set_candidate_profile`. The experience rows
   **must give their real full-time years** — the experience question skips postings
   that require more than the total, so a missing or wrong number hides real matches.
-  Then `JEV_BACKEND=openrouter-native` (default, metered; needs `OPENROUTER_API_KEY`) or
-  `JEV_BACKEND=extract` (reuses the screen backend, no extra key). **Tell them plainly:
+  Then `JEV_BACKEND=openrouter-native` (metered; needs `OPENROUTER_API_KEY`) or
+  `JEV_BACKEND=extract` (reuses the screen backend, no extra key; this is also what runs
+  when `JEV_BACKEND` is unset). There are no default caps: unset means uncapped. **Tell them plainly:
   either backend sends their background and preferences with every posting to that
   provider (OpenRouter, or their screen provider).** Both are unmeasured with the
   default packs. The stage runs only with `--jev` (Step 8). Never set
@@ -245,8 +247,11 @@ End on the activation event — one pass, so they see it work:
 cd apps/worker && python -m ats_worker.run --once
 ```
 
-If they turned on keep/skip in Step 7, add `--jev` (and keep it on the daemon command);
-without the flag the stage never runs.
+If they turned on keep/skip in Step 7, add `--jev` with caps (and keep them on the
+daemon command); without the flag the stage never runs. Nothing caps it by default:
+on `openrouter-native` add `--jev-limit 300 --jev-max-usd 0.10`; on `extract` add
+`--jev-limit 40` (a spend cap with `extract` fails the pass). A metered
+`SCREEN_BACKEND=api` also needs `--screen-limit 40` (or `SCREEN_LIMIT=40` in `.env`).
 
 Screened postings land in the web app's **Discovered Jobs** tab. Once they're
 happy, dropping `--once` runs it on the schedule (`schedule_hours`, default 24h).

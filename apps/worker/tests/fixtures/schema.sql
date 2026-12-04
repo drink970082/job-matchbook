@@ -232,6 +232,6 @@ CREATE TABLE "runtime_settings" (
 CREATE TABLE "runtime_secrets" (
     "name" TEXT NOT NULL PRIMARY KEY,
     "value" TEXT NOT NULL,
-    "base_url" TEXT,
+    "base_url" TEXT NOT NULL,
     "updated_at" TEXT NOT NULL
 );

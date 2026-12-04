@@ -237,8 +237,24 @@ def _public_methods(cls) -> set[str]:
     return {n for n, f in inspect.getmembers(cls, inspect.isfunction) if not n.startswith("_")}
 
 
+def test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded(
+        tmp_path, offline, screener, capsys):
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    _confirm_profile(dbfile)
+    _store(dbfile, provider_backend="api", provider_model="m")
+    run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={})
+    _store(dbfile, provider_backend="api", provider_model="m", requirements_call_cap=40)
+    run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={})
+    out = capsys.readouterr().out
+    assert out.count("[settings] WARNING requirements_call_cap is unset") == 1
+    first, second = (json.loads(r["config_json"]) for r in _runs(dbfile))
+    assert first["uncapped"] == ["requirements_call_cap"] and second["uncapped"] == []
+
+
 def test_a_stored_key_appears_in_no_mcp_read_and_no_pass_or_audit_row(
-        tmp_path, offline, monkeypatch):
+        tmp_path, offline, monkeypatch, capsys):
+    # audit_log is empty here: nothing writes the secrets table yet. The sweep is the
+    # check #253's writes must keep passing.
     dbfile = bootstrap_db(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _store(dbfile, provider_backend="api", provider_model="m",
@@ -249,6 +265,8 @@ def test_a_stored_key_appears_in_no_mcp_read_and_no_pass_or_audit_row(
                   "notes) VALUES ('Acme', 'SWE', '2026-12-01', 'Applied', 'n')")
     monkeypatch.setattr(run, "make_screener", lambda *_a, **_k: None)
     run.run_once(cfgmod.load_config(CFG), db_path=dbfile, env={})
+    out = capsys.readouterr()
+    assert SENTINEL not in out.out + out.err
 
     repo = ReadOnlyATSRepository(dbfile)
     calls = {

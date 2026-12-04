@@ -42,12 +42,20 @@ stopped:
 2. Name the provider: `--screen-backend` on the command line or `SCREEN_BACKEND` in
    `apps/worker/.env`. There is no default backend any more; a pass without one fails
    `settings_invalid`.
-3. If triage runs on OpenRouter, add `--jev-backend openrouter-native` (or
+3. **If you relied on a default cap, add it now, before upgrading.** The defaults are gone
+   and an unset cap is no cap: `--jev` on `openrouter-native` without `--jev-limit` /
+   `--jev-max-usd` (what onboard-me set up) was 300 postings and $0.10 per pass and now
+   runs uncapped; a metered `SCREEN_BACKEND=api` without `--screen-limit` / `SCREEN_LIMIT`
+   was 40 calls per pass and now runs uncapped. Add `--jev-limit 300 --jev-max-usd 0.10`
+   and `--screen-limit 40` (or `SCREEN_LIMIT=40` in `.env`) to keep them. A pass that
+   runs a metered stage with no cap prints `[settings] WARNING <cap> is unset` and
+   records it in `worker_runs.config_json` (`uncapped`).
+4. If triage runs on OpenRouter, add `--jev-backend openrouter-native` (or
    `JEV_BACKEND=openrouter-native` in `.env`): with neither, triage now uses the default
    provider through `extract`, and a `--jev-max-usd` with `extract` fails every pass
-   `settings_invalid`. `--jev-limit` and `--jev-max-usd` no longer default to 300 and
-   0.10: keep them on the command line to keep those caps.
-4. `make db-push` adds the `runtime_settings` and `runtime_secrets` tables; it is additive
+   `settings_invalid`. The same holds once a triage provider other than
+   `openrouter-native` is stored in the web: drop `--jev-max-usd` from the unit then.
+5. `make db-push` adds the `runtime_settings` and `runtime_secrets` tables; it is additive
    and asks nothing. Until it runs, a pass reads no stored settings and runs on its flags.
 
 ### Fixed
@@ -99,7 +107,8 @@ stopped:
   the pass `settings_invalid` before anything is fetched, and the daemon stays up. A
   stored key goes only to the base URL it was stored for, never into `os.environ`, and
   appears in no MCP read, pass record or audit row. The pass record names each setting's
-  source (`db`, `flag`, `default`). The web forms that write the tables are #253 and #254.
+  source (`db`, `flag`, `default`), and a metered stage that runs with no cap is warned
+  about every pass and recorded (`uncapped`). The web forms that write the tables are #253 and #254.
 - **Vocabulary check in CI (#307, A06)**: `make check-vocabulary` fails when a retired
   word of `docs/GLOSSARY.md` reappears in a tracked file, outside a pending list that
   names the issue removing each remaining use. Prose that used one was reworded.

@@ -19,13 +19,14 @@ Rows with `gate: false` are drawn and reported but excluded from the gate — th
 is genuinely ambiguous (see the corpus `_readme`), and a gate is worthless if it is
 argued with.
 
-The gate is meaningful only when eval-model == production-model, so the backend follows
-`run.DEFAULT_SCREEN_BACKEND` (ollama / qwen3.5:4b — free). `SCREEN_BACKEND` A/Bs it.
+The gate is meaningful only when eval-model == production-model, so the backend is
+`SCREEN_BACKEND` (and `SCREEN_MODEL` / `OLLAMA_MODEL`), set to what production runs. There
+is no default backend (#252): unset, the tool exits 2. `SCREEN_BACKEND=ollama` is free.
 
 Corpus: apps/worker/eval/screen_golden.jsonl — real postings, EXCERPTS only (the repo is
 public). Its `_readme` carries the rebuild query and the labeling rules.
 
-Run:  PYTHONPATH=. python3 tools/screen_eval.py            # LIVE (free: local Ollama)
+Run:  SCREEN_BACKEND=ollama PYTHONPATH=. python3 tools/screen_eval.py  # LIVE (free: local Ollama)
       PYTHONPATH=. python3 tools/screen_eval.py --selftest # free, hermetic gate-logic check
       make eval-screen
 """
@@ -241,7 +242,11 @@ def load_golden() -> list[dict]:
 
 
 def run_live() -> int:
-    backend = os.environ.get("SCREEN_BACKEND", run.DEFAULT_SCREEN_BACKEND)
+    backend = os.environ.get("SCREEN_BACKEND")
+    if not backend:
+        print("set SCREEN_BACKEND to the backend production runs (there is no default; "
+              "SCREEN_BACKEND=ollama is free and local).", file=sys.stderr)
+        return 2
     if backend == "none":
         print("SCREEN_BACKEND=none makes no LLM call — there is nothing to gate.",
               file=sys.stderr)

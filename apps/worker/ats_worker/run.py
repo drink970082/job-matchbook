@@ -170,13 +170,16 @@ def run_once(cfg, *, db_path, env,
             requirements_call_cap=screen_limit, requirements_workers=screen_workers or None,
             triage_limit=jev_limit, triage_spend_cap_usd=jev_max_usd,
             feeds=tuple(cfg.feeds) or None, browser_sources=cfg.enable_browser_sources or None,
-            pass_interval_hours=cfg.schedule_hours)
+            pass_interval_hours=_configured_interval(cfg))
         st = settings_mod.resolve(db.get_runtime_settings(conn), flags,
                                   requirements=not fetch_only, triage=jev_enabled,
                                   ignore_db=ignore_db_settings)
         for name in st.overridden:
             print(f"[settings] {name}: the stored value overrides the flag "
                   "(--ignore-db-settings runs on the flags)")
+        for name in st.uncapped:
+            print(f"[settings] WARNING {name} is unset: a metered provider runs with no "
+                  "cap this pass (set the cap in the web or on the command line)")
         req = st.requirements
         screen_cfg = None if fetch_only else {
             "backend": req.backend, "model": req.model, "effort": req.effort,
@@ -1018,6 +1021,12 @@ def main(argv=None) -> None:
     _run_scheduler(once, interval)
 
 
+def _configured_interval(cfg) -> int | None:
+    """config.yaml's `schedule_hours` as a flag: None when it is the built-in default, so
+    a stored interval is not reported as overriding a value nobody set."""
+    return None if cfg.schedule_hours == config_mod.DEFAULT_SCHEDULE_HOURS else cfg.schedule_hours
+
+
 def _daemon_interval(conn, cfg, *, ignore_db: bool) -> int:
     """The pass interval the daemon schedules on, resolved once at start like every other
     runtime setting (the stored value beats config.yaml's). A stored interval the pass
@@ -1025,7 +1034,7 @@ def _daemon_interval(conn, cfg, *, ignore_db: bool) -> int:
     try:
         return settings_mod.resolve(
             db.get_runtime_settings(conn),
-            settings_mod.Flags(pass_interval_hours=cfg.schedule_hours),
+            settings_mod.Flags(pass_interval_hours=_configured_interval(cfg)),
             requirements=False, triage=False, ignore_db=ignore_db).pass_interval_hours
     except settings_mod.SettingsInvalid as exc:
         print(f"[schedule] {exc}; scheduling on config.yaml's {cfg.schedule_hours}h",

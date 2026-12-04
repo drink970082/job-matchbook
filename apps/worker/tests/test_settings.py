@@ -202,3 +202,29 @@ def test_the_record_carries_no_secret_and_names_sources():
     text = repr(rec)
     assert "pw" not in text and "zzz" not in text
     assert rec["sources"]["provider"] == "db"
+
+
+# --- a paid provider with no cap is named every pass ---------------------------
+
+@pytest.mark.parametrize("row,flags,triage,expected", [
+    ({"provider_backend": "api", "provider_model": "m"}, Flags(), False,
+     ["requirements_call_cap"]),
+    ({"provider_backend": "api", "provider_model": "m", "requirements_call_cap": 40},
+     Flags(), False, []),
+    ({"provider_backend": "codex"}, Flags(), False, []),     # a subscription, not metered
+    ({"provider_backend": "codex", "triage_backend": "openrouter-native"}, Flags(), True,
+     ["triage_spend_cap_usd"]),
+    (None, Flags(backend="codex", triage_backend="openrouter-native",
+                 triage_spend_cap_usd=Decimal("0.1")), True, []),
+    ({"provider_backend": "api", "provider_model": "m", "requirements_call_cap": 4},
+     Flags(), True, ["triage_limit"]),                      # extract through api
+])
+def test_a_paid_stage_without_a_cap_is_named(row, flags, triage, expected):
+    s = _resolve(row, flags, triage=triage)
+    assert list(s.uncapped) == expected
+    assert s.record()["uncapped"] == expected
+
+
+def test_an_override_names_the_provider_when_only_a_flag_model_is_dropped():
+    s = _resolve({"provider_backend": "codex"}, Flags(model="flag-model"))
+    assert s.overridden == ("provider",)

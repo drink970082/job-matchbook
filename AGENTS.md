@@ -136,5 +136,7 @@ elimination and cannot start a pass. A human applies by hand.
   single-file mount silently breaks WAL across the two processes.
 - **Coverage gates:** worker `fail_under` in `apps/worker/pyproject.toml`; web gated
   via `jest.all.config.ts`. CI also runs the schema-drift guard.
-- Default screen model: local `qwen3.5:4b` (Ollama); the Codex screen defaults to `gpt-5.6-luna`.
-  Override via env / CLI — see `docs/STAGES.md` section 3.4.
+- No default screen backend: a pass with none stored in the web, given on the CLI or in
+  `.env` fails `settings_invalid`. A stored value beats env / CLI (`--ignore-db-settings`
+  runs on the flags). Model defaults per backend: Ollama `qwen3.5:4b`, Codex
+  `gpt-5.6-luna` — see `docs/STAGES.md` section 3.4.

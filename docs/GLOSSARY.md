@@ -30,6 +30,10 @@ it, or list it under "Not yet renamed" with the issue that will.
   extracted from the posting text; code decides.
 - **triage stage**: a keep or cut judgment against the preferences.
 - **provider**: the model service a stage calls. JEV is a triage provider.
+- **default provider**: the provider both stages use unless a stage has its own.
+- **call cap**: the most provider calls the requirements stage makes in one pass. Unset is
+  no cap.
+- **spend cap**: the most a pass spends on the triage provider, in dollars. Unset is no cap.
 - **verdict**: what a stage stores for one posting: its decision and its reasons. Never a
   score and never an order.
 - **cut**: a stored posting eliminated by the requirements stage, the triage stage or the

@@ -77,8 +77,9 @@ Then pick the keep/skip backend (`--jev-backend` / `JEV_BACKEND`):
   only cap (unset = no cap).
 
 ```bash
-python -m ats_worker.run ... --jev --once                       # native
-python -m ats_worker.run ... --jev --jev-backend extract --once # extract
+python -m ats_worker.run ... --jev --jev-backend openrouter-native \
+  --jev-limit 300 --jev-max-usd 0.10 --once                                # native
+python -m ats_worker.run ... --jev --jev-backend extract --jev-limit 40 --once  # extract
 ```
 
 Verdicts live in `job_jev_assessments`; MCP `list_jobs` hides a current `skip` by
@@ -92,7 +93,7 @@ skips a posting whose required minimum is above them.
 | You have | Screen (`SCREEN_BACKEND`) | Keep/skip |
 |---|---|---|
 | nothing | `none` (deterministic gates only, low recall on sponsorship) | off |
-| a GPU, or any Ollama host | `ollama` (default, free) | `extract` |
+| a GPU, or any Ollama host | `ollama` (free) | `extract` |
 | ChatGPT subscription | `codex` (`codex login`) | `extract` |
 | Claude subscription | `claude-code` (`claude` logged in) | `extract` |
 | an API key (OpenAI, Gemini, ...) | `api` + `SCREEN_MODEL` + `SCREEN_API_KEY` (+ `SCREEN_API_BASE_URL` for non-OpenAI), metered | `extract` |

@@ -79,10 +79,25 @@ class Settings:
     sources: dict = field(default_factory=dict)    # setting -> db | flag | default
     overridden: tuple = ()                         # settings where the DB beat a flag
 
+    @property
+    def uncapped(self) -> tuple:
+        """The caps left unset on a stage this pass runs on a metered provider (`api`,
+        `openrouter-native`): an unset cap is no cap, so the pass names each one."""
+        out = []
+        if self.requirements and _metered(self.requirements) \
+                and self.requirements_call_cap is None:
+            out.append("requirements_call_cap")
+        if self.triage and self.triage.backend == OPENROUTER_NATIVE:
+            if self.triage_spend_cap_usd is None:
+                out.append("triage_spend_cap_usd")
+        elif self.triage and _metered(self.triage) and self.triage_limit is None:
+            out.append("triage_limit")
+        return tuple(out)
+
     def record(self) -> dict:
-        """What the pass record stores beside the effective values: where each came from.
-        Never a key or a base URL."""
-        return {"sources": dict(self.sources)}
+        """What the pass record stores beside the effective values: where each came from,
+        and which metered stage ran uncapped. Never a key or a base URL."""
+        return {"sources": dict(self.sources), "uncapped": list(self.uncapped)}
 
 
 def secret_name(backend: str, base_url: str | None) -> str | None:
@@ -139,7 +154,8 @@ def resolve(row: dict | None, flags: Flags, *, requirements: bool, triage: bool,
     default = _db_provider(row, "provider")
     if default is not None:
         sources["provider"] = "db"
-        if flags.backend is not None:
+        if any(v is not None for v in (flags.backend, flags.model, flags.ollama_model,
+                                       flags.effort)):
             overridden.append("provider")
     elif flags.backend is not None:
         default = _flag_provider(flags)
@@ -279,6 +295,10 @@ def _feeds(row, flags, sources, overridden) -> tuple:
     return (Feed("simplify", enabled=base.enabled if enabled is None else enabled,
                  categories=list(base.categories if cats is None else cats),
                  url=base.url),)
+
+
+def _metered(stage: StageProvider) -> bool:
+    return stage.backend == OPENROUTER_NATIVE or PROVIDERS[stage.backend].paid
 
 
 def _norm(url: str | None) -> str | None:

@@ -394,7 +394,7 @@ a single-user localhost app, not a strict script CSP.
 | UI | React 18, Tailwind CSS 4, Radix UI primitives | — |
 | Charts | Recharts (donut) + hand-rolled SVG (heatmap, Sankey) | — |
 | Forms | react-hook-form + Zod | — |
-| External | — | Ollama HTTP (default screen), Codex/Claude CLI subprocesses, any OpenAI-compatible API (the metered `api` screen backend) |
+| External | — | Ollama HTTP, Codex/Claude CLI subprocesses, any OpenAI-compatible API (the metered `api` screen backend) |
 | Tests | Jest + Testing Library + jest-mock-extended; Playwright e2e | pytest (fully mocked) |
 | Container | Alpine multi-stage, non-root | — (native on the host, not containerized) |
 
@@ -446,7 +446,8 @@ the MCP server's entry point (`mcp/server.py`).
     the setting; a hand `--once` exits non-zero, the daemon logs it and waits for the
     next slot. A `--fetch-only` pass needs no provider. The triage stage without a
     provider of its own uses the default provider (`extract`). The daemon reads the pass
-    interval once, at start.
+    interval once, at start. A stage on a metered provider (`api`, `openrouter-native`)
+    with its cap unset prints `[settings] WARNING <cap> is unset` every pass.
   - **Provider keys.** `runtime_secrets` holds one key per provider; a provider is its
     key row (`settings.secret_name`: `openrouter-native` and an `api` provider at
     OpenRouter's base URL share the `openrouter` key). `run._read_secrets` is the table's
@@ -456,7 +457,7 @@ the MCP server's entry point (`mcp/server.py`).
     web never receives one.
   - The effective config is recorded in `worker_runs.config_json` from an allowlist, so no
     env value, key or base URL is recorded; `sources` names where each setting came from
-    (`db`, `flag`, `default`).
+    (`db`, `flag`, `default`), and `uncapped` the caps a metered stage ran without.
 - **`config.py` — `config.yaml`.** Loads and validates the file; a bad value fails startup
   with a `ConfigError` naming it. It owns `companies` (imported into `watched_companies` by
   any pass that finds that table empty, and by `--import-companies`), `feeds`,
@@ -1010,7 +1011,7 @@ model runtime_settings {         // the runtime settings (§7.1 run.py); one row
 model runtime_secrets {          // one key per provider; read only by run.py, never returned
   name       String  @id         // settings.secret_name: api | openrouter
   value      String
-  base_url   String?             // the URL the key was stored for; sent nowhere else
+  base_url   String              // the URL the key was stored for; sent nowhere else
   updated_at String
 }
 
@@ -1479,7 +1480,8 @@ guarantee:
 
 **Runtime settings** (§7.1 `run.py`): read at the start of every pass, so a change
 needs no restart. A stored value beats a flag and a flag beats the default; a stored key
-reaches only the base URL it was stored for.
+reaches only the base URL it was stored for. A metered stage that runs with no cap is
+named every pass.
 
 **Pass record** (`worker_runs`, §8): every pass that reaches the database leaves
 exactly one row, inserted as its first write. Three failures come before that insert and
@@ -1615,6 +1617,7 @@ changes it.
 | A database from before evaluate-once fails the pass as `needs_migration` | `apps/worker/tests/test_worker_runs.py::test_a_database_that_needs_its_upgrade_fails_the_pass_as_needs_migration` |
 | The recorded config holds no secret | `apps/worker/tests/test_worker_runs.py::test_the_recorded_config_is_the_effective_one_and_never_a_secret` |
 | A stored setting beats a flag, read at every pass start | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_provider_beats_the_typed_flag_and_clearing_it_falls_back` |
+| A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
 | No provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
 | A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |
 | A stored provider key appears in no MCP read, pass record or audit row | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_key_appears_in_no_mcp_read_and_no_pass_or_audit_row` |

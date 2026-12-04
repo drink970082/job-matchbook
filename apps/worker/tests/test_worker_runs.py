@@ -126,6 +126,7 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
                     "requirements_workers": "flag", "triage_limit": "flag",
                     "triage_spend_cap_usd": "flag", "browser_sources": "flag",
                     "pass_interval_hours": "flag", "feeds": "flag"},
+        "uncapped": [],
     }
     assert row["jev_enabled"] == 1 and row["counts"]["triage"] == {"skipped": "no_profile"}
 

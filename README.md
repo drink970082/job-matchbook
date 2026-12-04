@@ -30,8 +30,8 @@ feature is implemented; see the [feature readiness matrix](docs/ROADMAP.md#featu
   set preferences and the JEV profile. Works with ChatGPT (via a tunnel), Claude Code or Codex.
 - **Track:** manual application entry, Mark Applied, status history, CSV import/export,
   KPIs and charts; the web shows the watchlist and activity read-only.
-- **Assist optionally:** hard-requirement screening (local Ollama by default, or a
-  CLI/API backend) and the JEV keep/skip filter (metered OpenRouter by default, or
+- **Assist optionally:** hard-requirement screening (local Ollama, or a
+  CLI/API backend) and the JEV keep/skip filter (metered OpenRouter, or
   through the screen backend).
 - **Write API:** a key-scoped loopback `/api/v1` that the MCP write tools call, off
   until a key is set.

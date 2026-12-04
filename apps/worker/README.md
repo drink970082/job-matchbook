@@ -3,7 +3,7 @@
 The Python pipeline service of the ATS project — one of two services in this
 repo (the other is the [`../web`](../web) app). On a schedule it **fetches**
 postings from company ATS boards and **screens** each against your hard requirements
-(degree, work authorization, clearance, location, internships; local Ollama by default),
+(degree, work authorization, clearance, location, internships; local Ollama, a CLI or an API),
 optionally followed by the JEV keep/skip filter (`--jev`). Your AI assistant reads the
 results over MCP; you apply by hand and record it there or with the web's "Mark Applied".
 

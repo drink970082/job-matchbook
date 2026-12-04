@@ -1,0 +1,14 @@
+"""tools/screen_eval.py names its backend explicitly: there is no default (#252)."""
+import importlib.util
+from pathlib import Path
+
+_SPEC = importlib.util.spec_from_file_location(
+    "screen_eval", Path(__file__).parents[1] / "tools" / "screen_eval.py")
+screen_eval = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(screen_eval)
+
+
+def test_an_unset_backend_exits_2_before_any_call(monkeypatch, capsys):
+    monkeypatch.delenv("SCREEN_BACKEND", raising=False)
+    assert screen_eval.run_live() == 2
+    assert "set SCREEN_BACKEND" in capsys.readouterr().err

@@ -209,7 +209,7 @@ Auto-detection never selects a paid backend: the default is `ollama`, and spendi
 explicit `SCREEN_BACKEND`. `SCREEN_API_KEY` is read from the in-process `env` only, never
 promoted to an argparse default.
 
-- **`ollama`** (default; free, local). `screening.make_ollama_extract` posts to Ollama's
+- **`ollama`** (free, local). `screening.make_ollama_extract` posts to Ollama's
   `/api/generate` with `format: json`, `think: false`, `temperature 0`, `seed 0`,
   `num_ctx` from `OLLAMA_NUM_CTX` (8192), `num_predict 512`, `keep_alive 10m`. The model
   comes from `--model` / `OLLAMA_MODEL` only, else `qwen3.5:4b`; a `SCREEN_MODEL` left
@@ -486,7 +486,7 @@ operator's call, not a code decision.
 ## 4. The triage stage
 
 `pipeline.run_jev`, opt-in with `--jev`. JEV is its one provider; `--jev-backend` /
-`JEV_BACKEND` chooses how JEV is reached: `openrouter-native` (default) or `extract`.
+`JEV_BACKEND` chooses how JEV is reached: `extract` (when unset) or `openrouter-native`.
 
 ### 4.1 Inputs
 

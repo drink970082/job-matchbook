@@ -57,9 +57,9 @@ a downstream AI client. Subscription inclusion is not unlimited allowance.
 - *Why:* source quality, retrieval and durable tracking are useful before any model
   verdict. A score promises a precision nobody delivers (measured here as rubric
   noise); a stated, rescuable cut is checkable.
-- *In this repo:* a worker pass collects, then runs the requirements stage, on the free
-  local backend (ollama) by default; the triage stage runs only when `--jev` is passed
-  (capped per pass by `--jev-max-usd`), a gap ROADMAP phase 3 closes; fetch-only stops
+- *In this repo:* a worker pass collects, then runs the requirements stage, on the provider
+  the user named (no default); the triage stage runs only when `--jev` is passed
+  (capped per pass only when a cap is set), a gap ROADMAP phase 3 closes; fetch-only stops
   before both stages. There is no fit scorer. MCP exposes facts and each stage's verdict
   separately.
 - *Smell:* deleting useful assistance just to claim zero cost; hiding a posting because
