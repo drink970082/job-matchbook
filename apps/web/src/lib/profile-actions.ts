@@ -3,6 +3,7 @@
 import { prisma } from '@/lib/db'
 import type { Actor } from '@/lib/constants'
 import { checkedActor } from '@/lib/action-helpers'
+import { refused } from '@/lib/refusal'
 import { type ProfileField, profileView, requirementsConfigured, toColumn, validateProfilePatch } from '@/lib/candidate-profile'
 
 // --- Candidate profile (#224): the one row every worker stage reads -----------------
@@ -43,8 +44,8 @@ export async function confirmCandidateProfile() {
 }
 
 export async function setCandidateProfile(input: Record<string, unknown>, actor: Actor = 'web') {
-    checkedActor(actor)
     try {
+        checkedActor(actor)
         const current = await prisma.candidate_profile.findUnique({ where: { id: 1 }, select: { custom_triage_context: true } })
         const storedText = current?.custom_triage_context
             ? (JSON.parse(current.custom_triage_context) as { profile_text: string }).profile_text : undefined
@@ -68,8 +69,8 @@ export async function setCandidateProfile(input: Record<string, unknown>, actor:
             } })
             return { ...profileView(row), unchanged: false }
         })
-        return { success: true, data }
-    } catch (error: any) {
-        return { success: false, error: error.message }
+        return { success: true as const, data }
+    } catch (error) {
+        return refused(error)
     }
 }

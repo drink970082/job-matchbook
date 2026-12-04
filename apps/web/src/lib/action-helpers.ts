@@ -1,6 +1,7 @@
 import { duplicateKey } from '@/lib/application-match'
 import { Prisma } from '@prisma/client'
 import { ACTORS, type Actor } from '@/lib/constants'
+import { Refusal } from '@/lib/refusal'
 
 // A LIKE pattern for a literal substring: '!' escapes itself, '%' and '_' (use ESCAPE '!').
 export function likeLiteral(value: string): string {
@@ -28,7 +29,7 @@ export const CATEGORY_FALLBACK = 'Others'
 
 // Server Actions are callable with arbitrary arguments, so the actor is checked, not trusted.
 export function checkedActor(actor: unknown): Actor {
-    if (!(ACTORS as readonly unknown[]).includes(actor)) throw new Error('Invalid actor')
+    if (!(ACTORS as readonly unknown[]).includes(actor)) throw new Refusal('Invalid actor')
     return actor as Actor
 }
 
@@ -82,24 +83,24 @@ export function unlinkedApplications(client: Pick<Prisma.TransactionClient, 'app
 // may already be linked elsewhere. Linking the same pair again changes nothing.
 export async function linkPosting(tx: Prisma.TransactionClient, applicationId: number, jobId: number, actor: Actor) {
     const app = await tx.applications.findUnique({ where: { id: applicationId }, include: { job_postings: { select: { id: true } } } })
-    if (!app) throw new Error('Application not found')
+    if (!app) throw new Refusal('Application not found')
     const job = await tx.job_postings.findUnique({ where: { id: jobId },
         select: { id: true, company_name: true, job_title: true, pipeline_status: true, application_id: true } })
-    if (!job) throw new Error('Job posting not found')
+    if (!job) throw new Refusal('Job posting not found')
     if (job.application_id === applicationId) return
-    if (job.application_id != null) throw new Error(`Job ${jobId} is already linked to application ${job.application_id}`)
+    if (job.application_id != null) throw new Refusal(`Job ${jobId} is already linked to application ${job.application_id}`)
     const { job_postings: linked, ...row } = app
-    if (linked.length) throw new Error(`Application ${applicationId} is already linked to job ${linked[0].id}`)
-    if (job.pipeline_status === 'removed') throw new Error('Job was removed and cannot be linked')
+    if (linked.length) throw new Refusal(`Application ${applicationId} is already linked to job ${linked[0].id}`)
+    if (job.pipeline_status === 'removed') throw new Refusal('Job was removed and cannot be linked')
     const updated = await tx.job_postings.updateMany({ where: { id: jobId, application_id: null }, data: {
         pipeline_status: 'applied', application_id: applicationId, updated_at: new Date().toISOString() } })
-    if (updated.count !== 1) throw new Error(`Job ${jobId} was linked by another write`)
+    if (updated.count !== 1) throw new Refusal(`Job ${jobId} was linked by another write`)
     await tx.audit_log.create({ data: applicationAudit(actor, 'link', applicationId, { ...row, job_posting: job }) })
 }
 
 export function checkedDate(date: string): string {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null
-    if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date) throw new Error('date must be a YYYY-MM-DD date')
+    if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date) throw new Refusal('date must be a YYYY-MM-DD date')
     return date
 }
 
@@ -115,5 +116,5 @@ export async function findDuplicate(tx: Prisma.TransactionClient, app: { company
 }
 
 export function duplicateError(dup: { id: number; company_name: string; job_title: string }) {
-    return new Error(`Application for ${dup.company_name} - ${dup.job_title} already exists (#${dup.id})`)
+    return new Refusal(`Application for ${dup.company_name} - ${dup.job_title} already exists (#${dup.id})`)
 }

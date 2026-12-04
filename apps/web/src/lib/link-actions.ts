@@ -2,6 +2,7 @@
 
 import { prisma } from '@/lib/db'
 import { type Actor } from '@/lib/constants'
+import { refused } from '@/lib/refusal'
 import { checkedActor, linkPosting, unlinkedApplications } from '@/lib/action-helpers'
 import { rankPostings, type MatchTier } from '@/lib/application-match'
 
@@ -73,7 +74,7 @@ export async function linkApplication(applicationId: number, jobId: number, acto
         checkedActor(actor)
         await prisma.$transaction((tx) => linkPosting(tx, applicationId, jobId, actor))
         return { success: true as const, data: { application_id: applicationId, job_id: jobId } }
-    } catch (error: any) {
-        return { success: false as const, error: error.message as string }
+    } catch (error) {
+        return refused(error)
     }
 }

@@ -5,6 +5,7 @@
 // worker/tests/fixtures/candidate-profile-cases.json.
 
 import { DEGREES, WORK_AUTHORIZATIONS } from '@/lib/constants'
+import { Refusal } from '@/lib/refusal'
 
 export type Degree = (typeof DEGREES)[number]
 export interface Education { degree: Degree; field: string }
@@ -46,24 +47,24 @@ export const PROFILE_FIELDS: readonly ProfileField[] = ['title_include', 'title_
     'work_authorization', 'security_clearance', 'exclude_internships', 'exclude_contract', ...TRIAGE_FIELDS]
 
 const text = (v: unknown, what: string, max: number) => {
-    if (typeof v !== 'string') throw new Error(`${what} must be a string`)
+    if (typeof v !== 'string') throw new Refusal(`${what} must be a string`)
     const t = v.trim()
-    if (t.length > max) throw new Error(`${what} is over ${max} characters`)
+    if (t.length > max) throw new Refusal(`${what} is over ${max} characters`)
     return t
 }
 const list = (v: unknown, what: string, maxItems: number) => {
-    if (!Array.isArray(v)) throw new Error(`${what} must be a list`)
-    if (v.length > maxItems) throw new Error(`${what} has over ${maxItems} entries`)
+    if (!Array.isArray(v)) throw new Refusal(`${what} must be a list`)
+    if (v.length > maxItems) throw new Refusal(`${what} has over ${maxItems} entries`)
     return v
 }
 const obj = (v: unknown, what: string) => {
-    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`${what} must be an object`)
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Refusal(`${what} must be an object`)
     return v as Record<string, unknown>
 }
 
 const onlyKeys = (e: Record<string, unknown>, what: string, keys: readonly string[]) => {
     const extra = Object.keys(e).filter((k) => !keys.includes(k))
-    if (extra.length) throw new Error(`${what} takes only ${keys.join(', ')} (got ${extra.join(', ')})`)
+    if (extra.length) throw new Refusal(`${what} takes only ${keys.join(', ')} (got ${extra.join(', ')})`)
     return e
 }
 
@@ -74,7 +75,7 @@ function education(v: unknown): Education[] {
         const field = text(e.field ?? '', 'field', MAX_TEXT)
         return { degree, field }
     }).filter((e) => e.degree || e.field).map((e) => {
-        if (!(DEGREES as readonly string[]).includes(e.degree)) throw new Error(`degree must be one of: ${DEGREES.join(', ')}`)
+        if (!(DEGREES as readonly string[]).includes(e.degree)) throw new Refusal(`degree must be one of: ${DEGREES.join(', ')}`)
         return e as Education
     })
 }
@@ -84,7 +85,7 @@ function experience(v: unknown): Experience[] {
         const e = onlyKeys(obj(r, 'experience entry'), 'an experience entry', ['title', 'company', 'years'])
         const years = e.years ?? 0
         if (typeof years !== 'number' || !Number.isFinite(years) || years < 0 || years > 60) {
-            throw new Error('years must be a number from 0 to 60')
+            throw new Refusal('years must be a number from 0 to 60')
         }
         return { title: text(e.title ?? '', 'title', MAX_TEXT), company: text(e.company ?? '', 'company', MAX_TEXT), years }
     }).filter((e) => e.title || e.company || e.years)
@@ -97,16 +98,16 @@ function triageContext(v: unknown, storedProfileText?: string): TriageContext | 
     if (v === null) return null
     const c = obj(v, 'custom_triage_context')
     const extra = Object.keys(c).filter((k) => k !== 'profile_text' && k !== 'yoe_context')
-    if (extra.length) throw new Error(`custom_triage_context takes only profile_text and yoe_context (got ${extra.join(', ')})`)
-    if (typeof c.profile_text !== 'string') throw new Error('profile_text must be a string')
-    if (c.profile_text.length > MAX_PROFILE_TEXT) throw new Error(`profile_text is over ${MAX_PROFILE_TEXT} characters`)
+    if (extra.length) throw new Refusal(`custom_triage_context takes only profile_text and yoe_context (got ${extra.join(', ')})`)
+    if (typeof c.profile_text !== 'string') throw new Refusal('profile_text must be a string')
+    if (c.profile_text.length > MAX_PROFILE_TEXT) throw new Refusal(`profile_text is over ${MAX_PROFILE_TEXT} characters`)
     if (c.profile_text !== storedProfileText) {
         let parsed: unknown
-        try { parsed = JSON.parse(c.profile_text) } catch { throw new Error('profile_text must be a JSON object') }
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('profile_text must be a JSON object')
+        try { parsed = JSON.parse(c.profile_text) } catch { throw new Refusal('profile_text must be a JSON object') }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Refusal('profile_text must be a JSON object')
     }
     const yoe = text(c.yoe_context ?? '', 'yoe_context', MAX_YOE_CONTEXT)
-    if (!yoe) throw new Error('yoe_context must not be empty')
+    if (!yoe) throw new Refusal('yoe_context must not be empty')
     // profile_text verbatim: triage sends these exact bytes.
     return { profile_text: c.profile_text, yoe_context: yoe }
 }
@@ -116,8 +117,8 @@ function triageContext(v: unknown, storedProfileText?: string): TriageContext | 
 export function validateProfilePatch(input: unknown, storedProfileText?: string): Partial<ProfileFields> {
     const o = obj(input, 'profile')
     const unknown = Object.keys(o).filter((k) => !(PROFILE_FIELDS as readonly string[]).includes(k))
-    if (unknown.length) throw new Error(`Unknown profile field(s): ${unknown.join(', ')}`)
-    if (!Object.keys(o).length) throw new Error('No profile fields given')
+    if (unknown.length) throw new Refusal(`Unknown profile field(s): ${unknown.join(', ')}`)
+    if (!Object.keys(o).length) throw new Refusal('No profile fields given')
     const out: Partial<ProfileFields> = {}
     for (const [key, [maxItems, maxText]] of Object.entries(LISTS) as [keyof typeof LISTS, readonly [number, number]][]) {
         if (o[key] === undefined) continue
@@ -127,28 +128,28 @@ export function validateProfilePatch(input: unknown, storedProfileText?: string)
     if (o.max_age_days !== undefined) {
         const n = o.max_age_days
         if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > MAX_AGE_DAYS) {
-            throw new Error(`max_age_days must be a whole number from 0 to ${MAX_AGE_DAYS}`)
+            throw new Refusal(`max_age_days must be a whole number from 0 to ${MAX_AGE_DAYS}`)
         }
         out.max_age_days = n
     }
     if (o.work_authorization !== undefined) {
         const w = text(o.work_authorization, 'work_authorization', MAX_TEXT).toLowerCase()
         if (w && !(WORK_AUTHORIZATIONS as readonly string[]).includes(w)) {
-            throw new Error(`work_authorization must be blank or one of: ${WORK_AUTHORIZATIONS.join(', ')}`)
+            throw new Refusal(`work_authorization must be blank or one of: ${WORK_AUTHORIZATIONS.join(', ')}`)
         }
         out.work_authorization = w
     }
     if (o.security_clearance !== undefined) out.security_clearance = text(o.security_clearance, 'security_clearance', MAX_CLEARANCE)
     for (const key of ['exclude_internships', 'exclude_contract'] as const) {
         if (o[key] === undefined) continue
-        if (typeof o[key] !== 'boolean') throw new Error(`${key} must be true or false`)
+        if (typeof o[key] !== 'boolean') throw new Refusal(`${key} must be true or false`)
         out[key] = o[key] as boolean
     }
     if (o.education !== undefined) out.education = education(o.education)
     if (o.experience !== undefined) out.experience = experience(o.experience)
     if (o.custom_triage_context !== undefined) out.custom_triage_context = triageContext(o.custom_triage_context, storedProfileText)
     if (o.custom_packs !== undefined) {
-        if (o.custom_packs !== null) throw new Error('custom_packs can only be cleared (null): packs are not set here')
+        if (o.custom_packs !== null) throw new Refusal('custom_packs can only be cleared (null): packs are not set here')
         out.custom_packs = null
     }
     return out

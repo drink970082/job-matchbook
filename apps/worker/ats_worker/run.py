@@ -29,11 +29,12 @@ import requests
 from . import config as config_mod
 from . import db, jev, pipeline, profile, provider_check
 from . import settings as settings_mod
-from .fetch import fetch_company, fetch_one_company
+from .fetch import board_has_listings, fetch_company, fetch_one_company
 from .feed import embedded_gh, simplify
 from .screen_providers import PROVIDERS, RETIRED
 from .screening import screen_posting
 from .screening.errors import ModelResponseError, provider_failure_category
+from .source_lifecycle import verify_board
 
 # qwen3.5:4b runs fully on an 8GB GPU (~3GB resident) and returns clean JSON in
 # ~2s/posting with thinking disabled. The 9b (6.6GB) spills to
@@ -629,20 +630,48 @@ def answer_connection_tests(db_path, *, env, flags, ignore_db=False, http=reques
         conn.close()
 
 
+# The web's add_source waits 40 s for an answer (apps/web/src/lib/board-check.ts).
+BOARD_CHECK_WINDOW_S = 40
+
+
+def answer_board_checks(db_path, *, has_listings=None, now=None) -> int:
+    """Answer the web MCP add_source's pending board checks (#231, #257): read each
+    board's list once through its adapter (`source_lifecycle.verify_board`, no detail
+    call) and store why it must not be added, None when it lists a posting. Returns how
+    many were answered. Each is claimed before its fetch, so an answer that cannot be
+    written is not fetched again; checks older than a day are deleted."""
+    now = time.time() if now is None else now
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))  # noqa: E731
+    has_listings = has_listings or board_has_listings
+    conn = db.connect(db_path)
+    try:
+        db.prune_board_checks(conn, before=stamp(now - CHECK_KEEP_S))
+        answered = 0
+        for row in db.pending_board_checks(conn, since=stamp(now - BOARD_CHECK_WINDOW_S)):
+            if not db.claim_board_check(conn, row["id"], now=_now()):
+                continue
+            reason = verify_board(has_listings, row["source"], row["slug"], row["name"])
+            db.finish_board_check(conn, row["id"], reason, now=_now())
+            answered += 1
+        return answered
+    finally:
+        conn.close()
+
+
 def _check_loop(tick, *, sleep=time.sleep, running=lambda: True) -> None:
-    """The daemon's connection-test poll, beside the pass schedule: a failure is logged
-    and the loop goes on."""
+    """A daemon poll beside the pass schedule (connection tests, board checks): a failure
+    is logged and the loop goes on."""
     while running():
         try:
             tick()
         except Exception:  # noqa: BLE001 - the loop must outlive one bad check
-            logging.exception("test connection failed")
+            logging.exception("check poll failed")
         sleep(CHECK_POLL_S)
 
 
 def _start_check_loop(tick) -> None:  # pragma: no cover - a thread around _check_loop
     threading.Thread(target=_check_loop, args=(tick,), daemon=True,
-                     name="test-connection").start()
+                     name="check-poll").start()
 
 
 def _print_check(rows) -> bool:
@@ -1132,10 +1161,12 @@ def main(argv=None) -> None:
     # No eager pass. Passes fire on wall-clock slots only, so a restart no longer costs an
     # immediate full pass — which at 6 passes/day made every daemon bounce a 7th. Ask for
     # one with --run-now.
-    # The web's "Test connection" requests are answered within seconds, beside the
-    # pass schedule (a pass need not be running).
+    # The web's "Test connection" requests and MCP add_source's board checks are answered
+    # within seconds, beside the pass schedule (a pass need not be running), each on its
+    # own thread so a slow board never holds a connection test.
     _start_check_loop(lambda: answer_connection_tests(
         args.db, env=env, flags=flags, ignore_db=args.ignore_db_settings))
+    _start_check_loop(lambda: answer_board_checks(args.db))
     if args.run_now:
         once()
 

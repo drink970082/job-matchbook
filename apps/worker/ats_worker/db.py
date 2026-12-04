@@ -274,7 +274,7 @@ def pending_connection_tests(conn: sqlite3.Connection, *, since: str) -> list[in
 def claim_connection_tests(conn: sqlite3.Connection, ids: list[int], *, now: str) -> None:
     """Mark the requests `ids` taken before any provider call, so a result that cannot be
     written never sends them round again (a finished row with no result)."""
-    conn.executemany("UPDATE connection_tests SET finished_at=? WHERE id=?",
+    conn.executemany("UPDATE connection_tests SET finished_at=? WHERE id=? AND finished_at IS NULL",
                      [(now, i) for i in ids])
     conn.commit()
 
@@ -291,6 +291,41 @@ def prune_connection_tests(conn: sqlite3.Connection, *, before: str) -> None:
     """Delete the requests made before `before`: nobody reads an old answer."""
     if has_table(conn, "connection_tests"):
         conn.execute("DELETE FROM connection_tests WHERE requested_at < ?", (before,))
+        conn.commit()
+
+
+def pending_board_checks(conn: sqlite3.Connection, *, since: str) -> list[sqlite3.Row]:
+    """The unanswered MCP add_source board checks (#257) made at or after `since`. An
+    older one is left: the web stopped waiting for it, so it is not worth a fetch."""
+    if not has_table(conn, "board_checks"):
+        return []
+    return conn.execute(
+        "SELECT id, source, slug, name FROM board_checks WHERE claimed_at IS NULL "
+        "AND requested_at >= ? ORDER BY id", (since,)).fetchall()
+
+
+def claim_board_check(conn: sqlite3.Connection, check_id: int, *, now: str) -> bool:
+    """Mark a check taken before its fetch, so an answer that cannot be written never
+    sends it round again (a claimed row that never finishes). False when another worker
+    on this database claimed it first: that one fetches."""
+    claimed = conn.execute("UPDATE board_checks SET claimed_at=? WHERE id=? AND claimed_at IS NULL",
+                           (now, check_id)).rowcount
+    conn.commit()
+    return claimed == 1
+
+
+def finish_board_check(conn: sqlite3.Connection, check_id: int, reason: str | None,
+                       *, now: str) -> None:
+    """Answer a check: `reason` is why the board must not be added, None when it lists a
+    posting."""
+    conn.execute("UPDATE board_checks SET finished_at=?, reason=? WHERE id=?", (now, reason, check_id))
+    conn.commit()
+
+
+def prune_board_checks(conn: sqlite3.Connection, *, before: str) -> None:
+    """Delete the checks requested before `before`: nobody reads an old answer."""
+    if has_table(conn, "board_checks"):
+        conn.execute("DELETE FROM board_checks WHERE requested_at < ?", (before,))
         conn.commit()
 
 

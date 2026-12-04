@@ -313,3 +313,18 @@ model connection_tests {
   finished_at  String?
   result_json  String?
 }
+
+// MCP add_source's board check (#231, #257): the web inserts a row, the worker daemon reads
+// the board's list once through its adapter (source_lifecycle.verify_board, no detail
+// call) and answers. `reason` NULL on a finished row = the board lists a posting; a
+// claimed row never finished = the answer could not be written.
+model board_checks {
+  id           Int     @id @default(autoincrement())
+  source       String
+  slug         String
+  name         String
+  requested_at String
+  claimed_at   String?
+  finished_at  String?
+  reason       String?
+}

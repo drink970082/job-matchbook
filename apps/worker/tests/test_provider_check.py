@@ -277,7 +277,7 @@ def test_the_daemon_poll_survives_a_failed_check(caplog):
 
     run._check_loop(tick, sleep=sleeps.append, running=lambda: len(ticks) < 2)
     assert len(ticks) == 2 and sleeps == [run.CHECK_POLL_S] * 2
-    assert "test connection failed" in caplog.text
+    assert "check poll failed" in caplog.text
 
 
 def test_test_connection_on_the_command_line_prints_each_stage_and_exits(
@@ -300,10 +300,11 @@ def test_test_connection_on_the_command_line_prints_each_stage_and_exits(
     assert "[no] requirements: api m: provider_auth" in capsys.readouterr().out
 
 
-def test_the_daemon_starts_the_connection_test_poll(monkeypatch, tmp_path, check_loops):
+def test_the_daemon_starts_the_connection_test_and_board_check_polls(monkeypatch, tmp_path, check_loops):
     from tests.test_run import _daemon_harness
     _daemon_harness(monkeypatch)
     run.main(["--env", str(tmp_path / "none.env")])
-    assert len(check_loops) == 1
+    assert len(check_loops) == 2
     monkeypatch.setattr(run, "answer_connection_tests", lambda *a, **k: 3)
-    assert check_loops[0]() == 3
+    monkeypatch.setattr(run, "answer_board_checks", lambda *a, **k: 4)
+    assert [loop() for loop in check_loops] == [3, 4]

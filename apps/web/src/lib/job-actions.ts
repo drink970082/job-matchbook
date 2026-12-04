@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { type Actor } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
+import { Refusal, refused } from '@/lib/refusal'
 import { standaloneScreenSummary } from '@/lib/screen-summary'
 import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { jobTriageSummary } from '@/lib/triage-summary'
@@ -279,6 +280,17 @@ export async function getJobPosting(id: number): Promise<InventoryPosting | null
     return inventoryRow(row, row.application_id == null ? await unlinkedApplications(prisma) : [])
 }
 
+// How many postings are in each stage (lib/job-stages.ts); `removed` rows are in none.
+export async function getJobStageCounts(): Promise<Record<JobStage, number>> {
+    const rows = await prisma.$queryRaw<Array<{ stage: JobStage; n: number | bigint }>>(Prisma.sql`
+        SELECT (${Prisma.raw(STAGE_SQL)}) AS stage, COUNT(*) AS n ${Prisma.raw(FROM_SQL)}
+        WHERE p.pipeline_status <> 'removed' GROUP BY stage
+    `)
+    const counts = Object.fromEntries(JOB_STAGES.map((s) => [s, 0])) as Record<JobStage, number>
+    for (const { stage, n } of rows) counts[stage] = Number(n)
+    return counts
+}
+
 // The Jobs nav badge: "postings for you" first fetched in the last 24h.
 export async function getNewJobsCount() {
     const since = new Date(Date.now() - 86_400_000).toISOString()
@@ -311,7 +323,8 @@ export async function markJobApplied(id: number, category: string | undefined, s
     try {
         checkedActor(actor)
         const date = opts.date === undefined ? todayISO() : checkedDate(opts.date)
-        validateJobPostingsFilter(scope, false)
+        // The view scope comes from the caller, so a malformed one is a refusal.
+        try { validateJobPostingsFilter(scope, false) } catch (e) { throw new Refusal((e as Error).message) }
         return await prisma.$transaction(async (tx) => {
             const posting = await findPostingInView(tx, id, scope)
             if (!posting) {
@@ -362,12 +375,12 @@ export async function markJobApplied(id: number, category: string | undefined, s
                     updated_at: new Date().toISOString(),
                 },
             })
-            if (updated.count !== 1) throw new Error('Job is no longer eligible in the requested view and filters')
+            if (updated.count !== 1) throw new Refusal('Job is no longer eligible in the requested view and filters')
 
             return { success: true, data: newApp }
         })
-    } catch (error: any) {
-        return { success: false, error: error.message }
+    } catch (error) {
+        return refused(error)
     }
 }
 
@@ -379,11 +392,11 @@ export async function markJobApplied(id: number, category: string | undefined, s
 const MAX_OVERRIDE_REASON = 500
 
 export async function setTriageOverride(jobId: number, decision: string, reason: string | undefined, actor: Actor = 'web') {
-    checkedActor(actor)
     if (decision !== 'keep' && decision !== 'skip') return { success: false, error: 'decision must be keep or skip' }
     const why = reason?.trim() || null
     if (why && why.length > MAX_OVERRIDE_REASON) return { success: false, error: `reason is over ${MAX_OVERRIDE_REASON} characters` }
     try {
+        checkedActor(actor)
         const data = await prisma.$transaction(async (tx) => {
             const job = await tx.job_postings.findUnique({
                 where: { id: jobId }, select: { source_content_revision: true },
@@ -406,14 +419,14 @@ export async function setTriageOverride(jobId: number, decision: string, reason:
         })
         if (!data) return { success: false, error: `Job ${jobId} not found` }
         return { success: true, data }
-    } catch (error: any) {
-        return { success: false, error: error.message }
+    } catch (error) {
+        return refused(error)
     }
 }
 
 export async function clearTriageOverride(jobId: number, actor: Actor = 'web') {
-    checkedActor(actor)
     try {
+        checkedActor(actor)
         const removed = await prisma.$transaction(async (tx) => {
             const row = await tx.job_triage_overrides.findUnique({ where: { job_posting_id: jobId } })
             if (!row) return null
@@ -426,7 +439,7 @@ export async function clearTriageOverride(jobId: number, actor: Actor = 'web') {
         })
         if (!removed) return { success: false, error: `Job ${jobId} has no triage override` }
         return { success: true, data: removed }
-    } catch (error: any) {
-        return { success: false, error: error.message }
+    } catch (error) {
+        return refused(error)
     }
 }

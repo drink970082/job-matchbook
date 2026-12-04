@@ -28,6 +28,8 @@ interface ApplicationsViewProps {
 // The history read throws on a database failure (its text is not shown); say so instead.
 const loadHistory = (id: number) => getApplicationHistory(id)
     .catch(() => ({ success: false as const, data: undefined, error: 'Could not load the status history' }))
+// A write action throws only when it fails unexpectedly (a refusal is {success:false}).
+const writeFailed = () => ({ success: false as const, data: undefined, error: 'The change could not be saved' })
 
 // The /applications page: KPIs, CSV import/export, the table, form and charts.
 export function ApplicationsView({
@@ -99,7 +101,7 @@ export function ApplicationsView({
     }
 
     const handleAddApplication = async (data: any) => {
-        const result = await addApplication(data)
+        const result = await addApplication(data).catch(writeFailed)
         if (result.success) {
             toast.success(`Added ${data.company_name} — ${data.job_title}`)
             refreshData()
@@ -122,7 +124,7 @@ export function ApplicationsView({
     }
 
     const handleStatusChange = async (id: number, newStatus: string) => {
-        const result = await updateApplicationStatus(id, newStatus)
+        const result = await updateApplicationStatus(id, newStatus).catch(writeFailed)
         if (result.success) {
             statusToast(result.data)
             refreshStatusData()
@@ -162,7 +164,7 @@ export function ApplicationsView({
             // Today's date (the modal default) is sent as no date, so it is stamped now and
             // orders against other same-day changes; the server's "today" may be another zone's.
             const date = data.date === todayISO() ? undefined : data.date
-            const result = await updateApplicationStatus(selectedApp.id, data.status, date)
+            const result = await updateApplicationStatus(selectedApp.id, data.status, date).catch(writeFailed)
             if (result.success) {
                 statusToast(result.data)
                 const historyResult = await loadHistory(selectedApp.id)
@@ -197,7 +199,7 @@ export function ApplicationsView({
             notes: string
         }
     ) => {
-        const result = await updateApplicationDetails(id, data)
+        const result = await updateApplicationDetails(id, data).catch(writeFailed)
         if (result.success) {
             toast.success('Application updated')
             setSelectedApp({ ...selectedApp, ...data })
