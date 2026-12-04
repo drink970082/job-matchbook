@@ -756,6 +756,11 @@ def latest_pass_failure(conn: sqlite3.Connection) -> str | None:
     return row[1] if row and row[0] == "failed" else None
 
 
+def last_pass_started(conn: sqlite3.Connection) -> str | None:
+    """The newest pass row's `started_at`, whatever its status; None with no row."""
+    return conn.execute("SELECT MAX(started_at) FROM worker_runs").fetchone()[0]
+
+
 def update_pass_config(conn: sqlite3.Connection, run_id: int, config: dict) -> None:
     """Replace the recorded config once the pass has resolved it (the profile's scope,
     the requirements model): the row is inserted before anything that can raise, so it starts

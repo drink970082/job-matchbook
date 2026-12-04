@@ -46,8 +46,9 @@ upgrade note says; without Node 24 on the host, run it in a container from the
 repository root, with the stack down:
 `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo node:24 node apps/web/prisma/migrate-one-state-318.mjs /repo/db/applications.db`
 (a dry run; add `--apply` to migrate). The schema push after it changes nothing. The
-`worker` service runs a pass on the interval set under Settings, Sources, on the provider
-set under Settings, AI provider. Open `http://127.0.0.1:3000` and finish the setup
+`worker` service runs a pass when it starts (unless one started within the last
+interval), then on the interval set under Settings, Sources, on the provider set under
+Settings, AI provider. Open `http://127.0.0.1:3000` and finish the setup
 checklist. `docker compose logs -f worker` shows each pass.
 
 - **Providers**: `api` (any OpenAI-compatible endpoint, including OpenRouter),
@@ -92,7 +93,7 @@ make setup
 make doctor
 make up
 cd apps/worker
-python -m ats_worker.run --fetch-only --once
+python -m ats_worker.run
 ```
 
 Set the watchlist (Sources page), the candidate profile and the sources (Settings) in the
@@ -101,9 +102,10 @@ to `apps/worker/.env` and does not overwrite an existing one. The root `.env.exa
 the Docker install's template: copying it to the root `.env` (for example for the MCP
 keys of Path D) turns the worker profile on, and `docker compose up` then starts a second
 worker beside the native one. Delete its `COMPOSE_PROFILES` line on a native install. Doctor reports the broader installation; a missing optional provider backend
-is not a requirement to enable it. Fetch-only still applies the profile's title/candidate/age
-filters and runs the existing expiry/retry behavior. Dropping `--once` runs the daemon on
-the pass interval set under Settings, Sources. The web's All-jobs inventory lists every fetched posting.
+is not a requirement to enable it. The daemon runs a pass at launch (unless one started within
+the last interval), then on the pass interval set under Settings, Sources; `--once` runs
+one pass and exits. `--fetch-only` stops a pass before any model call; it still applies
+the profile's title/candidate/age filters and runs the existing expiry/retry behavior. The web's All-jobs inventory lists every fetched posting.
 
 ## The AI provider
 

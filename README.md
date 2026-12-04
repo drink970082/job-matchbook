@@ -63,7 +63,8 @@ mkdir -p db
 docker compose up -d --build     # http://127.0.0.1:3000, then finish Settings
 ```
 
-The worker runs a pass on the interval and provider set in the web. A native worker
+The worker runs a pass when it starts, then on the interval, on the provider set in the
+web. A native worker
 (`make setup`, then `python -m ats_worker.run` in `apps/worker`) is the advanced path,
 and the only one for the `codex` and `claude-code` providers. To opt into standalone
 the subscription-backed requirements stage that way:

@@ -81,8 +81,8 @@ the Python deps installed, and Ollama running on the **host** (uses the GPU):
 ollama pull qwen3.5:4b && ollama serve
 pip install -r requirements.txt
 python -m ats_worker.run --once     # single test pass
-python -m ats_worker.run            # daemon: wall-clock slots, NO pass at launch
-python -m ats_worker.run --run-now  # ... plus one pass right now
+python -m ats_worker.run            # daemon: a pass at launch, then wall-clock slots
+python -m ats_worker.run --run-now  # ... a launch pass even after a recent one
 ```
 
 Without `COMPOSE_PROFILES=worker` in the root `.env`, `docker compose up` starts only the

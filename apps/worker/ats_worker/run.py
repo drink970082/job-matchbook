@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -785,8 +786,8 @@ def pass_lock(path=None, db_path=None):
         # guard from WORKING — it only stops the pid diagnostic. This matters because
         # the failure is otherwise both permanent and invisible: one accidental
         # `sudo python -m ats_worker.run` leaves a root-owned file that is never
-        # unlinked (by design, see above), and since the daemon runs no pass at
-        # launch, the RuntimeError below would be raised inside the APScheduler job,
+        # unlinked (by design, see above), and every pass after the launch pass
+        # runs inside the APScheduler job, so the RuntimeError below would be raised there,
         # where the executor catches and logs it. The unit would stay `active
         # (running)`, report a healthy schedule, and never complete a pass — which is
         # the worse failure, not the better one. Degrade to read-only instead.
@@ -863,6 +864,34 @@ def slot_due(hour: int, schedule_hours: int) -> bool:
     """Whether the hourly tick at local `hour` runs a pass: the same wall-clock slots as
     `cron_hours`, decided at each tick so a changed interval needs no rescheduling."""
     return hour % schedule_hours == 0
+
+
+def _since(started_at: str | None, now: float) -> float | None:
+    """Seconds from a pass record `started_at` to `now` (epoch seconds); None with no pass."""
+    if started_at is None:
+        return None
+    return now - datetime.fromisoformat(started_at).timestamp()
+
+
+def launch_due(started_at: str | None, now: float, schedule_hours: int) -> bool:
+    """Whether the daemon runs a pass at launch: no pass has started within the last
+    interval. A daemon restarting in a loop runs at most one pass per interval, not one
+    per restart."""
+    age = _since(started_at, now)
+    return age is None or age >= schedule_hours * 3600
+
+
+def slot_taken(started_at: str | None, now: float, schedule_hours: int) -> bool:
+    """Whether a due slot is skipped: a pass (a launch pass, a `--once`) started less
+    than half an interval ago. A launch at 23:55 on a 24h interval then runs the 23:55
+    pass and skips the 00:00 slot; a slot pass, an interval after the last one, runs."""
+    age = _since(started_at, now)
+    return age is not None and age < schedule_hours * 3600 / 2
+
+
+def _clock() -> float:
+    """Epoch seconds; the daemon's clock, replaced in tests."""
+    return time.time()
 
 
 def _local_hour() -> int:
@@ -972,9 +1001,9 @@ def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="Job-hunt pipeline worker")
     parser.add_argument("--once", action="store_true", help="run a single pass and exit")
     parser.add_argument("--run-now", action="store_true",
-                        help="daemon mode only: run one pass immediately, then keep the "
-                             "wall-clock schedule. Restores the old eager startup pass "
-                             "on demand")
+                        help="daemon mode only: run one pass at launch even when one "
+                             "started within the last interval, then keep the wall-clock "
+                             "schedule")
     parser.add_argument("--fetch-only", action="store_true",
                         help="run fetch/feed/expire then stop, before any requirements call "
                              "(quota-free board refresh)")
@@ -1046,7 +1075,7 @@ def main(argv=None) -> None:
             and not args.provider_model):
         parser.error(f"--provider-backend {args.provider_backend} needs --provider-model")
 
-    # `--run-now` is the daemon's eager first pass; `--once` runs a pass and exits. Asking
+    # `--run-now` forces the daemon's launch pass; `--once` runs a pass and exits. Asking
     # for both is asking for two different programs, and the likely intent (just run one
     # pass) is exactly `--once`. Fail rather than silently picking one.
     if args.run_now and args.once:
@@ -1156,32 +1185,43 @@ def main(argv=None) -> None:
             # started": record it as a failed pass with its category first.
             _record_startup_failure(conn, args, exc)
             raise
+        last_started = db.last_pass_started(conn)
     finally:
         conn.close()
 
-    # No eager pass. Passes fire on wall-clock slots only, so a restart no longer costs an
-    # immediate full pass — which at 6 passes/day made every daemon bounce a 7th. Ask for
-    # one with --run-now.
+    # The launch pass: a new install judges postings without a second command, and a
+    # restart loop costs at most one pass per interval, because any pass that started
+    # within the last interval (whatever its status) waits out the slots instead.
+    # `--run-now` runs one regardless.
     # The web's "Test connection" requests and MCP add_source's board checks are answered
     # within seconds, beside the pass schedule (a pass need not be running), each on its
     # own thread so a slow board never holds a connection test.
     _start_check_loop(lambda: answer_connection_tests(
         args.db, env=env, flags=flags, ignore_db=args.ignore_db_settings))
     _start_check_loop(lambda: answer_board_checks(args.db))
-    if args.run_now:
+    if args.run_now or launch_due(last_started, _clock(), interval):
         once()
+    else:
+        print(f"[schedule] no pass at launch: the last one started at {last_started}, "
+              f"within {interval}h (--run-now runs one)", flush=True)
 
     def tick():
         # The hourly trigger's job. The interval is read at every tick, so a change in
         # the web applies from the next hour with no restart; a skipped hour writes no
-        # pass record.
+        # pass record. A slot right after a launch pass is skipped (`slot_taken`).
         conn = db.connect(args.db)
         try:
             hours = pass_interval(conn, ignore_db=args.ignore_db_settings)
+            last = db.last_pass_started(conn)
         finally:
             conn.close()
-        if slot_due(_local_hour(), hours):
-            once()
+        if not slot_due(_local_hour(), hours):
+            return
+        if slot_taken(last, _clock(), hours):
+            print(f"[schedule] slot skipped: a pass started at {last}, within half "
+                  f"of {hours}h", flush=True)
+            return
+        once()
 
     _run_scheduler(tick, interval)
 

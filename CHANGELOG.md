@@ -639,6 +639,14 @@ config.yaml no longer set any runtime setting.
 
 ### Changed
 
+- **The daemon runs a pass at launch (#324, A23, F64)**: when no pass started within the
+  last pass interval, so a new install judges postings without a second command; a
+  restart loop runs at most one pass per interval. A due slot is skipped when a pass
+  started less than half an interval before it, so a launch at 23:55 is not followed by a
+  second pass at 00:00. `--run-now` now forces the launch pass after a recent one. SETUP's
+  native first command is the daemon (`python -m ats_worker.run`), not
+  `--fetch-only --once`.
+
 - **MCP and `/api/v1` contract: link suggestions name the match, not a tier (#321)**:
   `suggest_application_links` and `GET /api/v1/link-suggestions` return
   `match: "url" | "title" | "company"` (same URL; same company and title; same company,

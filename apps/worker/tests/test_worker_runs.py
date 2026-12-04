@@ -306,6 +306,19 @@ def test_a_daemon_startup_failure_is_not_recorded_while_a_pass_holds_the_lock(
     assert _runs(dbfile) == []
 
 
+def test_the_launch_rule_reads_the_newest_start_whatever_its_status(tmp_path):
+    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
+    assert db.last_pass_started(conn) is None
+    old = db.start_pass(conn, now="2026-12-03T05:00:00.000Z", fetch_only=False,
+                        triage_enabled=False, config={})
+    db.finish_pass(conn, old, now="2026-12-03T05:10:00.000Z", counts={})
+    new = db.start_pass(conn, now="2026-12-04T05:00:00.000Z", fetch_only=False,
+                        triage_enabled=False, config={})
+    db.fail_pass(conn, new, now="2026-12-04T05:00:01.000Z")
+    assert db.last_pass_started(conn) == "2026-12-04T05:00:00.000Z"
+    conn.close()
+
+
 def test_an_unknown_failure_category_is_stored_as_crashed(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     run_id = db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False, config={})
@@ -763,6 +776,7 @@ def test_the_daemon_refuses_to_start_on_a_schema_it_does_not_write(
             raw.execute(drop)
     started = []
     monkeypatch.setattr(run, "_run_scheduler", lambda job, hours: started.append(hours))
+    monkeypatch.setattr(run, "run_once", lambda **_k: None)   # the launch pass
     argv = ["--db", dbfile, "--env", str(tmp_path / "none.env")]
     if has_table:
         run.main(argv)
