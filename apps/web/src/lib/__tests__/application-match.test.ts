@@ -1,5 +1,5 @@
 import {
-    bestApplication, matchTier, normalizeCompany, normalizeTitle, rankPostings, sameCompany, titleSimilarity, urlIdentity,
+    bestApplication, matchOf, normalizeCompany, normalizeTitle, rankPostings, sameCompany, titleSimilarity, urlIdentity,
 } from '@/lib/application-match'
 
 const app = (company_name: string, job_title: string, application_url: string | null = null) => ({ id: 1, company_name, job_title, application_url })
@@ -41,41 +41,41 @@ test.each([
 
 test('a URL that is missing or not http never identifies a posting', () => {
     for (const u of [null, undefined, '', 'acme.com/jobs/1', 'javascript:1']) expect(urlIdentity(u)).toBeNull()
-    expect(matchTier(app('Acme', 'Engineer', ''), post(1, 'Globex', 'Engineer', ''))).toBeNull()
+    expect(matchOf(app('Acme', 'Engineer', ''), post(1, 'Globex', 'Engineer', ''))).toBeNull()
 })
 
-test('tier 1: the same posting URL, whatever the names say', () => {
-    expect(matchTier(app('Acme', 'SWE', 'https://jobs.lever.co/acme/1?lever-source=x'), post(1, 'Acme Robotics', 'Engineer', 'https://jobs.lever.co/acme/1/'))).toBe(1)
+test('url: the same posting URL, whatever the names say', () => {
+    expect(matchOf(app('Acme', 'SWE', 'https://jobs.lever.co/acme/1?lever-source=x'), post(1, 'Acme Robotics', 'Engineer', 'https://jobs.lever.co/acme/1/'))).toBe('url')
 })
 
-test('tier 2: same company and title, normalized; a date never enters it', () => {
-    expect(matchTier(app('ACME', 'software engineer'), post(1, 'Acme Inc', 'Software Engineer'))).toBe(2)
+test('title: same company and title, normalized; a date never enters it', () => {
+    expect(matchOf(app('ACME', 'software engineer'), post(1, 'Acme Inc', 'Software Engineer'))).toBe('title')
 })
 
-test('tier 3: same company, another title, including a 0.8-similarity pair', () => {
+test('company: same company, another title, including a 0.8-similarity pair', () => {
     const a = app('Acme', 'Graduate Software Engineer')
     const p = post(1, 'Acme', 'Java Software Engineer')
     expect(titleSimilarity('Senior Software Engineer, Payments Platform', 'Senior Software Engineer, Risk Platform')).toBeCloseTo(0.8)
-    expect(matchTier(a, p)).toBe(3)
-    expect(matchTier(app('Acme', 'Senior Software Engineer, Payments Platform'), post(1, 'Acme', 'Senior Software Engineer, Risk Platform'))).toBe(3)
+    expect(matchOf(a, p)).toBe('company')
+    expect(matchOf(app('Acme', 'Senior Software Engineer, Payments Platform'), post(1, 'Acme', 'Senior Software Engineer, Risk Platform'))).toBe('company')
     expect(bestApplication(p, [a])).toBeNull()               // never a suggestion
-    expect(matchTier(app('Acme', '???'), post(1, 'Acme', '!!!'))).toBe(3)   // two empty titles are not equal
+    expect(matchOf(app('Acme', '???'), post(1, 'Acme', '!!!'))).toBe('company')   // two empty titles are not equal
 })
 
-test('no tier: another company', () => {
-    expect(matchTier(app('Acme', 'Engineer'), post(1, 'Globex', 'Engineer'))).toBeNull()
+test('no match: another company', () => {
+    expect(matchOf(app('Acme', 'Engineer'), post(1, 'Globex', 'Engineer'))).toBeNull()
 })
 
-test('rankPostings: tier, then title similarity, then newest', () => {
+test('rankPostings: match, then title similarity, then newest', () => {
     const a = app('Acme', 'Backend Engineer', 'https://jobs.example.com/5')
     const ranked = rankPostings(a, [post(1, 'Acme', 'Accountant'), post(2, 'Acme', 'Frontend Engineer'), post(3, 'Acme', 'Backend Engineer'),
         post(4, 'Globex', 'Backend Engineer'), post(5, 'Acme', 'Other'), post(6, 'Acme', 'Accountant')])
-    expect(ranked.map((p) => [p.id, p.tier])).toEqual([[5, 1], [3, 2], [2, 3], [6, 3], [1, 3]])
+    expect(ranked.map((p) => [p.id, p.match])).toEqual([[5, 'url'], [3, 'title'], [2, 'company'], [6, 'company'], [1, 'company']])
 })
 
-test('bestApplication prefers the lower tier, then the newer application', () => {
+test('bestApplication prefers url over title, then the newer application', () => {
     const p = post(1, 'Acme', 'Engineer', 'https://jobs.lever.co/acme/1')
     const apps = [{ ...app('Acme', 'Engineer'), id: 1 }, { ...app('Acme', 'SWE', 'https://jobs.lever.co/acme/1'), id: 2 }, { ...app('Acme', 'Engineer'), id: 3 }]
-    expect(bestApplication(p, apps)).toMatchObject({ id: 2, tier: 1 })
-    expect(bestApplication(p, [apps[0], apps[2]])).toMatchObject({ id: 3, tier: 2 })
+    expect(bestApplication(p, apps)).toMatchObject({ id: 2, match: 'url' })
+    expect(bestApplication(p, [apps[0], apps[2]])).toMatchObject({ id: 3, match: 'title' })
 })

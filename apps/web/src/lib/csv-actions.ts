@@ -2,8 +2,8 @@
 
 import { prisma } from '@/lib/db'
 import { LEGACY_STATUS_MAP, STATUSES } from '@/lib/constants'
-import { duplicateKey } from '@/lib/application-match'
-import { applicationAudit, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { duplicateKey, urlIdentity } from '@/lib/application-match'
+import { applicationAudit, linkPosting, postingsByUrl, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 
 const CSV_COLUMNS = [
     'company_name',
@@ -127,9 +127,16 @@ export async function importApplicationsCSV(csvText: string) {
         const colIndex = (name: string) => header.indexOf(name)
         const statusSet = new Set<string>(STATUSES as readonly string[])
 
+        // Each added row whose URL is exactly one stored, unlinked posting is linked to it
+        // (#321): one lookup for the whole import. A posting links once, so a second row with
+        // the same URL stays unlinked.
+        const urlCol = colIndex('application_url')
+        const byUrl = await postingsByUrl(prisma, urlCol === -1 ? [] : dataRows.map((row) => row[urlCol]?.trim()))
+
         const CHUNK = 100
         let added = 0
         let skipped = 0
+        let linked = 0
         const errors: string[] = []
 
         for (let start = 0; start < dataRows.length; start += CHUNK) {
@@ -138,6 +145,7 @@ export async function importApplicationsCSV(csvText: string) {
             const r = await prisma.$transaction(async (tx) => {
                 let a = 0
                 let s = 0
+                let l = 0
                 const e: string[] = []
                 const keys = new Set((await tx.applications.findMany({ select: { company_name: true, job_title: true } })).map(duplicateKey))
 
@@ -197,17 +205,25 @@ export async function importApplicationsCSV(csvText: string) {
                     await writeInitialHistory(tx, created)
                     await tx.audit_log.create({ data: applicationAudit('web', 'add', created.id, created) })
                     a++
+                    const url = urlIdentity(created.application_url)
+                    const jobId = url === null ? undefined : byUrl.get(url)
+                    if (jobId !== undefined) {
+                        byUrl.delete(url!)
+                        await linkPosting(tx, created.id, jobId, 'web')
+                        l++
+                    }
                 }
 
-                return { a, s, e }
+                return { a, s, l, e }
             }, { timeout: 15_000 })
 
             added += r.a
             skipped += r.s
+            linked += r.l
             errors.push(...r.e)
         }
 
-        return { success: true, added, skipped, errors }
+        return { success: true, added, linked, skipped, errors }
     } catch (error: any) {
         return { success: false, error: error.message }
     }

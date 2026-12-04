@@ -6,10 +6,11 @@ import { POST as createApplication } from '@/app/api/v1/applications/route'
 import { POST as postLink } from '@/app/api/v1/applications/[id]/link/route'
 import { POST as postApplied } from '@/app/api/v1/jobs/[id]/applied/route'
 import { GET as getSuggestions } from '@/app/api/v1/link-suggestions/route'
-import { addApplication, deleteApplication, getApplications } from '@/lib/application-actions'
+import { addApplication, deleteApplication, getApplications, updateApplicationDetails } from '@/lib/application-actions'
 import { getActivityTimeline } from '@/lib/activity-actions'
 import { getJobPostings, markJobApplied } from '@/lib/job-actions'
-import { getLinkSuggestions, linkApplication } from '@/lib/link-actions'
+import { getLinkSuggestions, linkApplication, unlinkApplication } from '@/lib/link-actions'
+import { importApplicationsCSV } from '@/lib/csv-actions'
 import { todayISO } from '@/lib/utils'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeApplication, makeJobPosting } from '@/test-utils/factories'
@@ -35,7 +36,7 @@ beforeEach(async () => {
 })
 afterAll(() => prisma.$disconnect())
 
-test('suggestions for one application: tiers 1-3, best first, writing nothing', async () => {
+test('suggestions for one application: url, title, company, best first, writing nothing', async () => {
     const app = await application({ job_title: 'Backend Engineer', application_url: 'https://example.com/jobs/same?utm_source=1' })
     const t1 = await job({ job_title: 'Renamed', job_url: 'https://example.com/jobs/same' })
     const t2 = await job({ company_name: 'ACME, Inc.', job_title: 'backend engineer' })
@@ -48,7 +49,7 @@ test('suggestions for one application: tiers 1-3, best first, writing nothing', 
     const res: any = await getLinkSuggestions({ applicationId: app.id })
     expect(res.data).toHaveLength(1)
     expect(res.data[0].application.id).toBe(app.id)
-    expect(res.data[0].suggestions.map((s: any) => [s.job_id, s.tier])).toEqual([[t1.id, 1], [t2.id, 2], [t3.id, 3]])
+    expect(res.data[0].suggestions.map((s: any) => [s.job_id, s.match])).toEqual([[t1.id, 'url'], [t2.id, 'title'], [t3.id, 'company']])
     expect(await prisma.job_postings.findMany()).toEqual(before)
     expect(await prisma.audit_log.count()).toBe(0)
     // The same answer over the API, with the read key.
@@ -56,11 +57,11 @@ test('suggestions for one application: tiers 1-3, best first, writing nothing', 
     expect([api.status, (await api.json()).data]).toEqual([200, res.data])
 })
 
-test('the whole list: applications with a candidate only, tier 1-2 first, pickers capped', async () => {
+test('the whole list: applications with a candidate only, url and title first, pickers capped', async () => {
     const settled = await application({ company_name: 'Acme', job_title: 'Engineer' })
-    const picker = await application({ company_name: 'Globex', job_title: 'Analyst' }) // newer: tier, not id, orders
+    const picker = await application({ company_name: 'Globex', job_title: 'Analyst' }) // newer: the match, not id, orders
     for (let i = 0; i < 7; i++) await job({ company_name: 'Globex', job_title: `Role ${i}` })
-    for (let i = 0; i < 7; i++) await job()               // seven same-title postings: tier 2 is never cut
+    for (let i = 0; i < 7; i++) await job()               // seven same-title postings: a title match is never cut
     await application({ company_name: 'Nowhere' })
     const linked = await application({ company_name: 'Acme', job_title: 'Linked' })
     await job({ application_id: linked.id })
@@ -134,7 +135,7 @@ test('mark applied offers the matching application instead of failing, and write
     const app = await application({ company_name: 'ACME', job_title: 'engineer' })
     const p = await job({ company_name: 'Acme Inc', job_title: 'Engineer' })
     const res: any = await markJobApplied(p.id, 'SWE', { state: 'all' })
-    expect(res).toMatchObject({ success: false, match: { id: app.id, tier: 2 } })
+    expect(res).toMatchObject({ success: false, match: { id: app.id, match: 'title' } })
     expect(res.error).toContain(`application #${app.id}`)
     const api = await postApplied(req({}), params(p.id))
     expect([api.status, (await api.json()).error]).toEqual([400, res.error])
@@ -148,7 +149,7 @@ test('mark applied offers the matching application instead of failing, and write
     expect((await posting(p.id)).application_id).not.toBe(app.id)
 })
 
-test('mark applied: a tier-3 application is no match, and one linked to another posting is another application', async () => {
+test('mark applied: a company match is no match, and one linked to another posting is another application', async () => {
     const other = await application({ job_title: 'Accountant' })
     const linked = await application({ job_title: 'Engineer' })
     await job({ job_title: 'Engineer', application_id: linked.id })
@@ -184,14 +185,14 @@ test('an application recorded with a job_id is linked in the same write, or not 
     expect(await prisma.applications.count()).toBe(1)
 })
 
-test('a fetched posting shows the unlinked application it may be; linked ones and tier 3 do not', async () => {
+test('a fetched posting shows the unlinked application it may be; linked ones and company matches do not', async () => {
     const app = await application()
     await application({ company_name: 'Globex', job_title: 'Accountant' })
     const p = await job()
-    const tier3 = await job({ company_name: 'Globex', job_title: 'Engineer' })
+    const company = await job({ company_name: 'Globex', job_title: 'Engineer' })
     const rows = async () => new Map((await getJobPostings({ state: 'all' })).data.map((r: any) => [r.id, r.applied_match]))
-    expect((await rows()).get(p.id)).toMatchObject({ id: app.id, tier: 2, date_applied: '2026-01-01' })
-    expect((await rows()).get(tier3.id)).toBeNull()
+    expect((await rows()).get(p.id)).toMatchObject({ id: app.id, match: 'title', date_applied: '2026-01-01' })
+    expect((await rows()).get(company.id)).toBeNull()
     expect((await getApplications({ search: 'Acme' })).data[0].job_posting).toBeNull()
     await linkApplication(app.id, p.id)
     expect((await rows()).get(p.id)).toBeNull()
@@ -199,4 +200,70 @@ test('a fetched posting shows the unlinked application it may be; linked ones an
     expect((await rows()).get(p.id)).toBeNull()
     await prisma.applications.deleteMany({ where: { job_posting: { is: null }, company_name: 'Acme' } })
     expect((await getApplications({ search: 'Acme' })).data[0].job_posting).toEqual({ id: p.id })
+})
+
+// #321: an application created with the URL of exactly one stored, unlinked posting is
+// linked to it, from each entry point; nothing else ever links by itself.
+const URL_A = 'https://boards.example.com/acme/jobs/41'
+
+test('the web form links a new application to the one posting with its URL; unlink holds through an edit', async () => {
+    const p = await job({ job_title: 'Renamed', job_url: URL_A })
+    const res: any = await addApplication({ company_name: 'Other Name', job_title: 'Engineer', date_applied: '2026-12-01',
+        application_url: `${URL_A}/?utm_source=x` })
+    expect(res).toMatchObject({ success: true, data: { linked_job_id: p.id } })
+    expect((await posting(p.id)).application_id).toBe(res.data.id)
+    expect((await prisma.audit_log.findMany({ orderBy: { id: 'asc' } })).map((a) => [a.action, a.actor])).toEqual([['add', 'web'], ['link', 'web']])
+
+    expect(await unlinkApplication(res.data.id)).toEqual({ success: true, data: { application_id: res.data.id, job_id: p.id } })
+    expect((await posting(p.id)).application_id).toBeNull()
+    expect((await updateApplicationDetails(res.data.id, { notes: 'edited', application_url: URL_A })).success).toBe(true)
+    expect((await posting(p.id)).application_id).toBeNull()
+    expect((await getActivityTimeline()).items.map((i) => i.text)).toContain('Unlinked Other Name - Engineer from its posting')
+    expect(await unlinkApplication(res.data.id)).toEqual({ success: false, error: `Application ${res.data.id} is not linked to a posting` })
+    expect(await unlinkApplication(999)).toEqual({ success: false, error: 'Application not found' })
+})
+
+test('no link when two postings share the URL, when the one posting is linked, or with no URL match', async () => {
+    const [p, q] = [await job({ job_url: URL_A }), await job({ source: 'feed', job_url: URL_A })]
+    const two: any = await addApplication({ company_name: 'Acme', job_title: 'Two', date_applied: '2026-12-01', application_url: URL_A })
+    expect(two.data.linked_job_id).toBeNull()
+    expect([(await posting(p.id)).application_id, (await posting(q.id)).application_id]).toEqual([null, null])
+    // Still a suggestion, both postings.
+    const s: any = await getLinkSuggestions({ applicationId: two.data.id })
+    expect(s.data[0].suggestions.filter((x: any) => x.match === 'url').map((x: any) => x.job_id).sort()).toEqual([p.id, q.id].sort())
+
+    const taken = await application({ company_name: 'Acme', job_title: 'Taken' })
+    const r = await job({ job_url: 'https://boards.example.com/acme/jobs/42', application_id: taken.id })
+    const late: any = await addApplication({ company_name: 'Acme', job_title: 'Late', date_applied: '2026-12-01',
+        application_url: 'https://boards.example.com/acme/jobs/42' })
+    expect([late.success, late.data.linked_job_id, (await posting(r.id)).application_id]).toEqual([true, null, taken.id])
+    const none: any = await addApplication({ company_name: 'Acme', job_title: 'None', date_applied: '2026-12-01',
+        application_url: 'https://boards.example.com/acme/jobs/43' })
+    expect(none.data.linked_job_id).toBeNull()
+})
+
+test('/api/v1 applications links on an exact URL match', async () => {
+    const p = await job({ job_url: URL_A })
+    const res = await createApplication(req({ company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-12-01', application_url: URL_A }))
+    const body = await res.json()
+    expect([res.status, body.data.linked_job_id]).toEqual([200, p.id])
+    expect((await posting(p.id)).application_id).toBe(body.data.id)
+})
+
+test('a CSV import links each row with exactly one URL match, with one posting lookup, and counts them', async () => {
+    const p = await job({ job_url: URL_A })
+    const [q, r] = [await job({ job_url: 'https://boards.example.com/acme/jobs/2' }), await job({ source: 'feed', job_url: 'https://boards.example.com/acme/jobs/2' })]
+    const csv = ['company_name,job_title,date_applied,application_url',
+        `Acme,One,2026-12-01,${URL_A}`,
+        `Acme,Again,2026-12-01,${URL_A}`, // the posting is taken by the row above
+        'Acme,Shared,2026-12-01,https://boards.example.com/acme/jobs/2',
+        'Acme,Plain,2026-12-01,'].join('\n')
+    const spy = jest.spyOn(prisma.job_postings, 'findMany')
+    const res: any = await importApplicationsCSV(csv)
+    expect(spy).toHaveBeenCalledTimes(1)
+    spy.mockRestore()
+    expect(res).toMatchObject({ success: true, added: 4, linked: 1, skipped: 0, errors: [] })
+    const one = await prisma.applications.findFirstOrThrow({ where: { job_title: 'One' } })
+    expect((await posting(p.id)).application_id).toBe(one.id)
+    expect([(await posting(q.id)).application_id, (await posting(r.id)).application_id]).toEqual([null, null])
 })

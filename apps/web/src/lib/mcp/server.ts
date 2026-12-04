@@ -222,9 +222,9 @@ function addReadTools(server: McpServer) {
 
     server.registerTool('suggest_application_links', {
         description: 'Postings an unlinked application may belong to, for the operator to confirm; ' +
-            'with no argument, every unlinked application that has a candidate. tier 1 = the same ' +
-            'posting URL, 2 = same company and title, 3 = same company, another title (a picker, ' +
-            'not a suggestion). `more` counts tier-3 candidates left out. Nothing is linked by this.',
+            'with no argument, every unlinked application that has a candidate. match: url = the same ' +
+            'posting URL, title = same company and title, company = same company, another title (a ' +
+            'picker, not a suggestion). `more` counts company matches left out. Nothing is linked by this.',
         inputSchema: {
             application_id: id.optional().describe('One unlinked application.'),
             job_id: id.optional().describe('One posting: which applications it may already be.'),

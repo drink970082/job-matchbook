@@ -1,4 +1,4 @@
-import { duplicateKey } from '@/lib/application-match'
+import { duplicateKey, urlIdentity } from '@/lib/application-match'
 import { Prisma } from '@prisma/client'
 import { ACTORS, type Actor } from '@/lib/constants'
 import { Refusal } from '@/lib/refusal'
@@ -62,7 +62,7 @@ export async function writeInitialHistory(tx: Prisma.TransactionClient,
 }
 
 // One audit_log row for an application write (#242). Actions: add | update | status |
-// remove_history | remove | link. The payload is the row as added/removed, or {before, after}.
+// remove_history | remove | link | unlink. The payload is the row as added/removed, or {before, after}.
 export function applicationAudit(actor: Actor, action: string, entityId: number, payload: unknown) {
     return {
         at: new Date().toISOString(), actor, action,
@@ -96,6 +96,23 @@ export async function linkPosting(tx: Prisma.TransactionClient, applicationId: n
         application_id: applicationId, updated_at: new Date().toISOString() } })
     if (updated.count !== 1) throw new Refusal(`Job ${jobId} was linked by another write`)
     await tx.audit_log.create({ data: applicationAudit(actor, 'link', applicationId, { ...row, job_posting: job }) })
+}
+
+// The posting each application URL names, for linking a new application to it (DEC-3,
+// #321): keyed by urlIdentity, present only when exactly one stored posting has that URL
+// and no application has it yet. A URL two postings share (a feed and a board, which dedup
+// keeps apart) names none. One query for any number of URLs (a CSV import).
+// ponytail: reads every posting's URL; filter by host in SQL if that ever shows.
+export async function postingsByUrl(tx: Pick<Prisma.TransactionClient, 'job_postings'>, urls: Array<string | null | undefined>): Promise<Map<string, number>> {
+    const wanted = new Set(urls.map(urlIdentity).filter((u): u is string => u !== null))
+    if (!wanted.size) return new Map()
+    const rows = await tx.job_postings.findMany({ select: { id: true, job_url: true, application_id: true } })
+    const hits = new Map<string, Array<{ id: number; application_id: number | null }>>()
+    for (const r of rows) {
+        const key = urlIdentity(r.job_url)
+        if (key && wanted.has(key)) hits.set(key, [...(hits.get(key) ?? []), r])
+    }
+    return new Map([...hits].flatMap(([key, [one, ...more]]) => (more.length || one.application_id != null ? [] : [[key, one.id]])))
 }
 
 export function checkedDate(date: string): string {

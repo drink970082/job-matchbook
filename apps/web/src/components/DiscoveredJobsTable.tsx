@@ -13,8 +13,8 @@ import { ExternalLink, FileText, CheckCircle2, EyeOff, LifeBuoy } from 'lucide-r
 // The human's override (the posting's state is JobPosting.state, lib/posting-state.mjs).
 export interface JobOverride { decision: string; reason: string | null; actor: string | null; set_at: string | null }
 
-// An unlinked application this posting matches (#241, lib/application-match.ts tier 1 or 2).
-export interface AppliedMatch { id: number; tier: 1 | 2; company_name: string; job_title: string; date_applied: string }
+// An unlinked application this posting matches (#241, lib/application-match.ts: url or title).
+export interface AppliedMatch { id: number; match: 'url' | 'title'; company_name: string; job_title: string; date_applied: string }
 
 export interface JobPosting {
     id: number

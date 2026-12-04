@@ -18,7 +18,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select'
-import { Trash2, FileText, Link2, ArrowUp, ArrowDown } from 'lucide-react'
+import { Trash2, FileText, Link2, Unlink, ArrowUp, ArrowDown } from 'lucide-react'
 import { Pagination } from './Pagination'
 import { STATUSES, getStatusColor } from '@/lib/constants'
 import { safeHref } from '@/lib/utils'
@@ -57,6 +57,7 @@ interface ApplicationTableProps {
     onDelete: (id: number) => void
     onHistory: (id: number) => void
     onLink: (id: number) => void
+    onUnlink: (id: number) => void
 }
 
 export function ApplicationTable({
@@ -71,6 +72,7 @@ export function ApplicationTable({
     onDelete,
     onHistory,
     onLink,
+    onUnlink,
 }: ApplicationTableProps) {
     const [search, setSearch] = useState('')
     const [statusFilter, setStatusFilter] = useState('all')
@@ -208,6 +210,12 @@ export function ApplicationTable({
                                                     <Button variant="ghost" size="icon" className="h-7 w-7" title="Link to a posting"
                                                         aria-label={`Link to a posting: ${app.company_name} - ${app.job_title}`} onClick={() => onLink(app.id)}>
                                                         <Link2 className="h-3.5 w-3.5" />
+                                                    </Button>
+                                                )}
+                                                {app.job_posting && (
+                                                    <Button variant="ghost" size="icon" className="h-7 w-7" title={`Unlink from posting ${app.job_posting.id}`}
+                                                        aria-label={`Unlink from its posting: ${app.company_name} - ${app.job_title}`} onClick={() => onUnlink(app.id)}>
+                                                        <Unlink className="h-3.5 w-3.5" />
                                                     </Button>
                                                 )}
                                                 <Button

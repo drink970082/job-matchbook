@@ -1,16 +1,22 @@
 // Does this application belong to this posting? (#241). Pure, the only implementation:
 // the web form, Mark Applied and the /api/v1 suggest route (MCP) all call it.
 //
-//   tier 1  same posting: the two URLs identify the same page
-//   tier 2  same company and the same title, normalized
-//   tier 3  same company, another title: a picker, never a suggestion
+//   url      same posting: the two URLs identify the same page
+//   title    same company and the same title, normalized
+//   company  same company, another title: a picker, never a suggestion
 //
-// A tier is a suggestion for one human click; nothing is ever linked by it. Title
-// similarity is not a match signal (in the sample, every company-matched pair at
-// 0.55-0.83 was a different role): it only orders the tier-3 picker. There is no date
-// gate: a posting is often first fetched after the apply date.
+// A match is a suggestion for one human click. The one exception is a new application
+// whose URL matches exactly one stored posting: it is linked when created (#321,
+// postingsByUrl in action-helpers.ts). Title similarity is not a match signal (in the
+// sample, every company-matched pair at 0.55-0.83 was a different role): it only orders
+// the company picker. There is no date gate: a posting is often first fetched after the
+// apply date.
 
-export type MatchTier = 1 | 2 | 3
+export type Match = 'url' | 'title' | 'company'
+const ORDER: Record<Match, number> = { url: 0, title: 1, company: 2 }
+export function byMatch(a: Match, b: Match): number {
+    return ORDER[a] - ORDER[b]
+}
 export interface MatchApplication { company_name: string; job_title: string; application_url?: string | null }
 export interface MatchPosting { company_name: string; job_title: string; job_url?: string | null }
 
@@ -94,12 +100,12 @@ function keysOf(row: { company_name: string; job_title: string }, url: string | 
     return k
 }
 
-export function matchTier(app: MatchApplication, posting: MatchPosting): MatchTier | null {
+export function matchOf(app: MatchApplication, posting: MatchPosting): Match | null {
     const a = keysOf(app, app.application_url)
     const p = keysOf(posting, posting.job_url)
-    if (a.url && a.url === p.url) return 1
+    if (a.url && a.url === p.url) return 'url'
     if (!sameName(a.company, p.company)) return null
-    return a.title && a.title === p.title ? 2 : 3
+    return a.title && a.title === p.title ? 'title' : 'company'
 }
 
 // Shared words over all words (Dice), for ordering only.
@@ -109,22 +115,23 @@ export function titleSimilarity(a: string, b: string): number {
     return (2 * [...x].filter((w) => y.has(w)).length) / (x.size + y.size)
 }
 
-// The postings an application may belong to, best first: tier, then title similarity,
+// The postings an application may belong to, best first: match, then title similarity,
 // then newest.
-export function rankPostings<P extends MatchPosting & { id: number }>(app: MatchApplication, postings: P[]): Array<P & { tier: MatchTier }> {
+export function rankPostings<P extends MatchPosting & { id: number }>(app: MatchApplication, postings: P[]): Array<P & { match: Match }> {
     return postings.flatMap((p) => {
-        const tier = matchTier(app, p)
-        return tier ? [{ ...p, tier, similarity: titleSimilarity(app.job_title, p.job_title) }] : []
-    }).sort((a, b) => a.tier - b.tier || b.similarity - a.similarity || b.id - a.id)
-        .map(({ similarity: _s, ...p }) => p as unknown as P & { tier: MatchTier })
+        const match = matchOf(app, p)
+        return match ? [{ ...p, match, similarity: titleSimilarity(app.job_title, p.job_title) }] : []
+    }).sort((a, b) => byMatch(a.match, b.match) || b.similarity - a.similarity || b.id - a.id)
+        .map(({ similarity: _s, ...p }) => p as unknown as P & { match: Match })
 }
 
-// The application a posting is probably already recorded as: tier 1 or 2 only.
-export function bestApplication<A extends MatchApplication & { id: number }>(posting: MatchPosting, apps: A[]): (A & { tier: 1 | 2 }) | null {
-    let best: (A & { tier: 1 | 2 }) | null = null
+// The application a posting is probably already recorded as: a url or title match only.
+export function bestApplication<A extends MatchApplication & { id: number }>(posting: MatchPosting, apps: A[]): (A & { match: 'url' | 'title' }) | null {
+    let best: (A & { match: 'url' | 'title' }) | null = null
     for (const a of apps) {
-        const tier = matchTier(a, posting)
-        if ((tier === 1 || tier === 2) && (!best || tier < best.tier || (tier === best.tier && a.id > best.id))) best = { ...a, tier }
+        const match = matchOf(a, posting)
+        if ((match === 'url' || match === 'title') && (!best || byMatch(match, best.match) < 0
+            || (match === best.match && a.id > best.id))) best = { ...a, match }
     }
     return best
 }

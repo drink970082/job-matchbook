@@ -36,7 +36,9 @@ export function addWriteTools(server: McpServer) {
     server.registerTool('record_application', {
         description: 'Log an application the operator made outside the discovered-jobs queue. For a ' +
             'job already in the ATS, use mark_job_applied instead (or give its job_id here, to record ' +
-            'fields mark_job_applied does not take). date_applied defaults to today. Fails if the same ' +
+            'fields mark_job_applied does not take). date_applied defaults to today. Without a job_id, it is ' +
+            'linked to the one stored posting whose URL is application_url, when exactly one has it and it ' +
+            'has no application; `linked_job_id` says which (null: none). Fails if the same ' +
             'company and title is already recorded, unless both that application and this one have a posting.',
         inputSchema: {
             company_name: z.string().min(1).max(300),
@@ -73,7 +75,8 @@ export function addWriteTools(server: McpServer) {
 
     server.registerTool('link_application', {
         description: 'Link an application to the posting it was made for, after the operator confirmed ' +
-            'that pair: the posting becomes applied. Neither may already be linked elsewhere; no tool unlinks them.',
+            'that pair: the posting becomes applied. Neither may already be linked elsewhere; no tool unlinks them ' +
+            '(the operator can, in the web Applications table).',
         inputSchema: { application_id: id, job_id: id },
         annotations: WRITE,
     }, ({ application_id, job_id }) => write(async () => ({

@@ -103,7 +103,7 @@ test('Rescue writes a kept override; Undo restores the cut override it replaced,
     expect(jobActions.clearOverride).not.toHaveBeenCalled()
 })
 
-const MATCH = { id: 9, tier: 2 as const, company_name: 'ACME', job_title: 'eng', date_applied: '2026-11-02' }
+const MATCH = { id: 9, match: 'title' as const, company_name: 'ACME', job_title: 'eng', date_applied: '2026-11-02' }
 const applyRow = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7' }
 
 test('a posting that matches an application says so and offers to link it', async () => {
@@ -235,10 +235,25 @@ test('adding an application opens its candidates when it has any, and only then'
     unmount()
 
     ;(linkActions.getLinkSuggestions as jest.Mock).mockReset().mockResolvedValue({ success: true, data: [{ application, more: 0, suggestions: [
-        { tier: 2, job_id: 7, company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7', location: null, posted_at: null, source_state: 'available' }] }] })
+        { match: 'title', job_id: 7, company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7', location: null, posted_at: null, source_state: 'available' }] }] })
     render(<ApplicationsView {...appProps} />)
     await add()
     expect(await screen.findByRole('button', { name: /^Link Acme - Eng to Eng/ })).toBeInTheDocument()
+})
+
+test('an application linked by its URL on creation says so and looks up no candidates', async () => {
+    ;(analyticsActions.getKPIs as jest.Mock).mockResolvedValue(appProps.initialKpis)
+    for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData]) {
+        ;(read as jest.Mock).mockResolvedValue({ success: true, data: [] })
+    }
+    ;(applicationActions.addApplication as jest.Mock).mockResolvedValue({ success: true, data: { id: 5, linked_job_id: 7 } })
+    ;(linkActions.getLinkSuggestions as jest.Mock).mockReset()
+    render(<ApplicationsView {...appProps} />)
+    fireEvent.change(screen.getByPlaceholderText('Company Name'), { target: { value: 'Acme' } })
+    fireEvent.change(screen.getByPlaceholderText('Job Title'), { target: { value: 'Eng' } })
+    fireEvent.click(screen.getByRole('button', { name: /Add Application/ }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Added Acme — Eng, linked to posting 7 (same URL)'))
+    expect(linkActions.getLinkSuggestions).not.toHaveBeenCalled()
 })
 
 test('overlapping inventory requests never show stale rows under newer filters', async () => {

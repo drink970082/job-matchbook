@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from 'react'
 import { getApplications, addApplication, updateApplicationStatus, deleteApplication, getApplicationHistory, deleteHistoryItem, updateApplicationDetails } from '@/lib/application-actions'
-import { getLinkSuggestions } from '@/lib/link-actions'
+import { getLinkSuggestions, unlinkApplication } from '@/lib/link-actions'
 import { getKPIs, getStatusFlow, getTimelineData, getCategoryData } from '@/lib/analytics-actions'
 import { exportApplicationsCSV, importApplicationsCSV } from '@/lib/csv-actions'
 import { todayISO } from '@/lib/utils'
@@ -103,12 +103,24 @@ export function ApplicationsView({
     const handleAddApplication = async (data: any) => {
         const result = await addApplication(data).catch(writeFailed)
         if (result.success) {
-            toast.success(`Added ${data.company_name} — ${data.job_title}`)
+            const linkedTo = result.data!.linked_job_id
+            toast.success(`Added ${data.company_name} — ${data.job_title}${linkedTo == null ? '' : `, linked to posting ${linkedTo} (same URL)`}`)
             refreshData()
+            if (linkedTo != null) return
             // A failed lookup is not a failed add: the row keeps its Link button.
             const id = result.data!.id
             const found = await getLinkSuggestions({ applicationId: id }).catch(() => null)
             if (found?.success && found.data.some((s) => s.suggestions.length > 0)) setLinking(id)
+        } else {
+            toast.error(result.error)
+        }
+    }
+
+    const handleUnlink = async (id: number) => {
+        const result = await unlinkApplication(id).catch(writeFailed)
+        if (result.success) {
+            toast.success(`Unlinked from posting ${result.data!.job_id}`)
+            refreshData()
         } else {
             toast.error(result.error)
         }
@@ -240,6 +252,7 @@ export function ApplicationsView({
         const skipped = result.skipped ?? 0
         const errors = result.errors ?? []
         const parts = [`${added} added`]
+        if (result.linked) parts.push(`${result.linked} linked to a posting by URL`)
         if (skipped > 0) parts.push(`${skipped} skipped`)
         if (errors.length > 0) parts.push(`${errors.length} error${errors.length === 1 ? '' : 's'}`)
         toast.success(`Import complete: ${parts.join(', ')}`)
@@ -281,6 +294,7 @@ export function ApplicationsView({
                 onDelete={handleDeleteApplication}
                 onHistory={handleViewHistory}
                 onLink={setLinking}
+                onUnlink={handleUnlink}
             />
 
             {selectedApp && (
