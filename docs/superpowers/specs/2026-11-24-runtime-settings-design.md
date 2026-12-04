@@ -39,16 +39,17 @@ Consumers: #253 (providers), #254 (feeds, browser, interval), #255 (container).
    remains a flag value for tests and development. A profile with no hard requirement
    still makes no model call: a stage with nothing to check is not an optional stage.
 8. One default provider (backend, base URL, model, effort), set once, serves both stages;
-   setting it completes setup. Either stage may override it with its own provider, e.g.
+   setup is not complete without it. Either stage may set its own provider instead, e.g.
    the triage stage on `openrouter-native`. This replaces DEC-8's "one provider setting
-   serves both stages", which allowed no override.
+   serves both stages", which gave no stage a provider of its own.
 9. One age setting: the maximum posting age, part of the candidate profile's scope (N13).
    There is no evaluation window beside it, and no setting here adds one.
 10. Keys are stored per provider, not per stage: two stages on one provider share its key.
 11. Caps are optional on both stages: empty is no cap. This replaces `--screen-unlimited`
     and the positive-only `--jev-limit` / `--jev-max-usd`.
-12. An unset default provider (setup not finished) fails the pass as `settings_invalid`.
-    Nothing falls back to `ollama` or to any other backend.
+12. A default provider set neither in the DB nor by a flag fails the pass as
+    `settings_invalid`; there is no built-in default backend, so nothing falls back to
+    `ollama`.
 
 ## Forks
 
@@ -96,8 +97,8 @@ A systemd unit that passes a flag (the example passes `--screen-limit 40`) then 
 value until the web sets one.
 
 Triage is not a switch (Decided 6): `--jev` goes, and triage runs on every pass. With no
-override the triage stage uses the default provider (`extract`); its override is
-`openrouter-native`.
+stage provider set, the triage stage uses the default provider (`extract`); its own
+provider may be any provider, e.g. `openrouter-native`.
 
 ### 4. No `config.yaml` layer, no seed
 
@@ -130,20 +131,23 @@ base URL query string. This is what #253 reads to show what the last pass used.
 
 | Setting | Fallback today | Default |
 |---|---|---|
-| default provider (both stages): backend, model, effort | `SCREEN_BACKEND`, `SCREEN_MODEL` / `OLLAMA_MODEL`, `SCREEN_EFFORT` | unset until setup; the pass fails `settings_invalid` (Decided 12) |
+| default provider (both stages): backend, model, effort | `SCREEN_BACKEND`, `SCREEN_MODEL` / `OLLAMA_MODEL`, `SCREEN_EFFORT` | none: set neither in the DB nor by a flag, the pass fails `settings_invalid` (Decided 12) |
 | provider base URL | `SCREEN_API_BASE_URL`, `OLLAMA_HOST` | per provider |
-| requirements stage override (provider) | none | unset: the default provider |
-| triage stage override (provider; no `off`) | `JEV_BACKEND` | unset: the default provider (`extract`) |
+| requirements stage provider | none | unset: the default provider |
+| triage stage provider (no `off`) | `JEV_BACKEND` | unset: the default provider (`extract`) |
 | requirements stage call cap, workers | `SCREEN_LIMIT` / `--screen-limit`, `SCREEN_WORKERS` | empty (no cap), 1 |
-| triage stage limit, spend cap | `--jev-limit`, `--jev-max-usd` | empty (no cap) |
+| triage stage limit, spend cap (the spend cap applies only to `openrouter-native`) | `--jev-limit`, `--jev-max-usd` | empty (no cap) |
 | Simplify feed on/off, categories | `config.yaml` | off |
 | browser sources | `config.yaml` | off |
 | pass interval | `config.yaml` | `config.DEFAULT_SCHEDULE_HOURS` |
 | secrets, one per provider | `SCREEN_API_KEY`, `OPENROUTER_API_KEY` | none |
 
 A hosted triage model is fixed by the packs' measurement; "triage model" in the issue
-applies to `extract`, which uses the default provider's model. Recommend no separate triage model
-column until a second one is measured.
+applies to `extract`, which uses the triage stage's provider's model. Recommend no
+separate triage model column until a second one is measured.
+
+The spend cap applies only to `openrouter-native`; with `extract` (which reports no cost)
+a stored spend cap is an invalid combination.
 
 `--screen-unlimited` goes: an empty cap is no cap (Decided 11).
 
@@ -155,10 +159,10 @@ column until a second one is measured.
   and read action, and dump `audit_log` and `worker_runs`; the sentinel appears nowhere. Also
   assert it is not in `os.environ` during a pass.
 - Changing the base URL clears the key.
-- An invalid row, and an unset default provider: pass `failed / settings_invalid`, no
+- An invalid row, and no default provider: pass `failed / settings_invalid`, no
   HTTP call.
-- Both stages on one provider read the one stored key; an override on another provider
-  reads that provider's key.
+- Both stages on one provider read the one stored key; a stage on another provider reads
+  that provider's key.
 
 ## Size
 
@@ -175,8 +179,9 @@ migration: an empty table changes nothing for an existing install.
 ## Open
 
 - **An existing install's values.** With no seed and no file layer, a deployed install's
-  current `.env` / `config.yaml` values are not read after the change: the pass fails as
-  `settings_invalid` until the provider is set in the web (Decided 12), and feeds, browser
-  sources and the interval fall back to defaults unless they are entered first. Whether
+  current `.env` / `config.yaml` values are not read after the change. Unless env vars
+  stay a fallback during the cutover, the pass fails as `settings_invalid` until the
+  provider is set in the web (Decided 12), and feeds, browser sources and the interval
+  fall back to defaults unless they are entered first. Whether
   env vars stay a fallback during that cutover, or the operator re-enters them before
   deploying, is the operator's call.
