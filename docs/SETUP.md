@@ -47,6 +47,19 @@ is not a requirement to enable it. Fetch-only still applies configured title/can
 filters and runs the existing expiry/retry behavior. Dropping `--once` enables the
 configured schedule. The web's All-jobs inventory lists every fetched posting.
 
+## The AI provider
+
+Every pass but `--fetch-only` needs a default provider; a pass with none fails
+`settings_invalid`. Set it in the web under Settings, AI provider: the default provider
+serves both stages, either stage may use its own, and the caps live there too (empty is
+no cap). A stored setting beats the matching command-line flag. Keys are entered there,
+one per provider, and never shown again; changing a provider's base URL clears its key.
+**Keys are stored in plain text in the SQLite file**: anyone who can read `db/`, and any
+copy or backup of it, can read them. "Test connection" asks the running worker daemon to
+make one minimal call per stage (a metered provider charges for it); without a daemon,
+run `python -m ats_worker.run --test-connection` in `apps/worker`. The flags below still
+work for a hand run.
+
 ## Path C — optional standalone screening
 
 ```bash
