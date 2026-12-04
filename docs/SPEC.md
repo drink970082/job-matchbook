@@ -269,9 +269,14 @@ choices do not change CLI defaults.
 as the host UID/GID. It starts only under the compose profile `worker`, which the root
 `.env.example` sets (`COMPOSE_PROFILES=worker`): a root `.env` without it (a native-worker
 host) starts web and autoheal only, so `docker compose up` never adds a second worker
-beside a native one. It waits for the `schema` service to exit 0. In the container the
+beside a native one. It and `web` wait for the `schema` service to exit 0 (web's
+dependency is `required: false`, so without the profile web starts alone). It stops on
+`SIGINT` (`stop_signal`): the worker is PID 1 with no SIGTERM handler, and
+`KeyboardInterrupt` lets a main-thread pass record itself failed; a pass in a scheduler
+thread is killed at the stop timeout and recorded abandoned by the next pass. In the container the
 providers are `api`, `ollama` on the host (`host.docker.internal`, mapped to the host
-gateway; under Docker Engine on Linux, Ollama must listen beyond loopback) and
+gateway; under Docker Engine on Linux, Ollama must listen on the `docker0` address, not
+loopback) and
 `openrouter-native`. `codex` and
 `claude-code` authenticate from a CLI login on the host and are not in the image: native
 deploy only, which the web labels when the last pass recorded `container`. The image target
@@ -1198,7 +1203,9 @@ a convention held by review and by the schema-drift guard, not by the database.
 
 **Schema changes and migrations.** The schema is applied with `prisma db push`
 (`make db-push`, or the compose `schema` service on every `docker compose up` of the
-Docker install, which refuses a change that would lose data; it also means a lost `./db`
+Docker install, which refuses a change that would lose data, keeping web and the worker
+down until `docker compose run --rm schema --accept-data-loss` after a backup; it also
+means a lost `./db`
 source there gets a new empty schema rather than the health probe's 503, §6), so there is
 **no migration history**. This is a deliberate tradeoff
 for a single-user, rebuildable tool, but it has a real edge: a *destructive* change
@@ -1967,7 +1974,8 @@ HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up web --build -d
 **Docker install (default):** `cp .env.example .env` (sets `COMPOSE_PROFILES=worker`),
 `mkdir -p db`, then `docker compose up -d --build` (or `make up`). The `schema` service
 pushes the Prisma schema into `db/applications.db` (creating it on a new install; it fails
-on a change that would lose data, and the worker then does not start), and the `worker`
+on a change that would lose data, and then neither web nor the worker starts; SETUP
+has the backup and `--accept-data-loss` step), and the `worker`
 service runs the daemon. No host Node, Python or `DATABASE_URL`. A hand-run pass:
 `docker compose run --rm worker --jev --once`.
 

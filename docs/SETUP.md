@@ -33,23 +33,37 @@ docker compose up -d --build
 ```
 
 No host Node or Python. The `schema` service creates the database schema in `db/` and
-exits; on later runs it brings the schema up to date, and it refuses a change that would
-lose data (then the worker does not start: `docker compose logs schema`). The `worker`
-service then runs a pass on the interval set under Settings, Sources, on the provider set
-under Settings, AI provider. Open `http://127.0.0.1:3000` and finish the setup
+exits; on later runs it brings the schema up to date. The web and the worker start only
+after it succeeds. It refuses a change that would lose data (a dropped or renamed
+column): then neither the web nor the worker starts, and `docker compose logs schema`
+names the change. To accept it, back up `db/applications.db` (stop the stack first, or
+copy it with SQLite's `.backup`, so the WAL sidecars are included), then run
+`docker compose run --rm schema --accept-data-loss` and `docker compose up -d` again. The
+`worker` service runs a pass on the interval set under Settings, Sources, on the provider
+set under Settings, AI provider. Open `http://127.0.0.1:3000` and finish the setup
 checklist. `docker compose logs -f worker` shows each pass.
 
 - **Providers**: `api` (any OpenAI-compatible endpoint, including OpenRouter),
   `openrouter-native` for the triage stage, and `ollama` on the host (the GPU stays
   there). For Ollama, set the base URL to `http://host.docker.internal:11434`. Docker
   Desktop forwards that to the host's loopback; under Docker Engine on Linux it is the
-  bridge gateway, so the host's Ollama must listen beyond loopback
-  (`OLLAMA_HOST=0.0.0.0` in its environment). `codex` and `claude-code` need a CLI login
-  on the host: native deploy only.
+  bridge gateway (`docker0`, usually `172.17.0.1`), so the host's Ollama must listen
+  there: `OLLAMA_HOST=172.17.0.1` in its environment, with Ollama started after Docker.
+  Ollama has no authentication; `0.0.0.0` serves it to your whole network, so use it only
+  behind a firewall that blocks port 11434 from outside the host. `codex` and
+  `claude-code` need a CLI login on the host: native deploy only.
+- **Triage provider**: set the triage stage to `openrouter-native` (the measured
+  provider, with a spend cap). Left on the default provider, triage runs `extract`:
+  unvalidated, no spend cap (only the triage limit), and its keep/skip verdicts are final
+  (nothing re-evaluates them).
 - **Browser sources** need the Playwright image: set `WORKER_TARGET=worker-browser` in
   `.env`, then `docker compose up -d --build worker`.
 - **A hand-run pass**: `docker compose run --rm worker --jev --once` (the daemon keeps
   its schedule; the pass lock beside the database refuses a second pass at once).
+- **Stopping**: the worker stops on SIGINT (`stop_signal`). Idle, it exits at once; a
+  pass the daemon is running can be killed at the end of the stop timeout and the next pass
+  records it abandoned, so stop between passes. A hand-run pass that is stopped records
+  itself failed.
 - **Test connection** is answered by the worker container.
 
 ## Path A — tracker only
@@ -75,8 +89,11 @@ python -m ats_worker.run --fetch-only --once
 ```
 
 Set the watchlist (Sources page), the candidate profile and the sources (Settings) in the
-web first; there is no config file. `make setup` copies only `.env.example` and does not
-overwrite an existing `.env`. Doctor reports the broader installation; a missing optional screen backend
+web first; there is no config file. `make setup` copies only `apps/worker/.env.example`
+to `apps/worker/.env` and does not overwrite an existing one. The root `.env.example` is
+the Docker install's template: copying it to the root `.env` (for example for the MCP
+keys of Path D) turns the worker profile on, and `docker compose up` then starts a second
+worker beside the native one. Delete its `COMPOSE_PROFILES` line on a native install. Doctor reports the broader installation; a missing optional screen backend
 is not a requirement to enable it. Fetch-only still applies the profile's title/candidate/age
 filters and runs the existing expiry/retry behavior. Dropping `--once` runs the daemon on
 the pass interval set under Settings, Sources. The web's All-jobs inventory lists every fetched posting.

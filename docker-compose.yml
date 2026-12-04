@@ -64,6 +64,13 @@ services:
       ATS_API_KEY_READ: "${ATS_API_KEY_READ:-}"
     volumes:
       - ./db:/data            # shared SQLite directory (db + WAL sidecars)
+    # Under the profile `worker`, web starts only after `schema` has pushed the schema it was
+    # built for. `required: false`: without the profile there is no `schema` service, and
+    # web starts as before.
+    depends_on:
+      schema:
+        condition: service_completed_successfully
+        required: false
     restart: unless-stopped
     # Probe DB reachability, NOT just the HTTP port: the WSL2 stale-bind-mount
     # failure leaves the server up but Prisma unable to open /data/applications.db
@@ -143,7 +150,8 @@ services:
 
   # Creates the schema in ./db on a new install and brings it up to date after an upgrade
   # (`prisma db push`, Prisma owns the schema), then exits. It refuses a change that would
-  # lose data, and the worker then does not start: read `docker compose logs schema`.
+  # lose data, and then neither web nor the worker starts: read `docker compose logs schema`
+  # (SETUP: back up, then `docker compose run --rm schema --accept-data-loss`).
   schema:
     profiles: ["worker"]
     build:
@@ -163,7 +171,7 @@ services:
   #
   # Providers in the container: `api`, `openrouter-native` and `ollama` on the host (base
   # URL http://host.docker.internal:11434; under Docker Engine on Linux, Ollama must listen
-  # beyond loopback, SETUP). `codex` and `claude-code` authenticate from a CLI login on
+  # on the docker0 address, SETUP). `codex` and `claude-code` authenticate from a CLI login on
   # the host and stay native deploy only. Browser-source boards need the Playwright image:
   # WORKER_TARGET=worker-browser in the root `.env`.
   worker:
@@ -188,4 +196,9 @@ services:
     depends_on:
       schema:
         condition: service_completed_successfully
+    # The worker is PID 1 and installs no SIGTERM handler, so SIGTERM would be ignored until
+    # the SIGKILL. SIGINT raises KeyboardInterrupt: an idle daemon exits at once, and a
+    # hand-run `--once` records its pass failed (a daemon's pass in flight runs in a
+    # scheduler thread and is killed at the stop timeout; the next pass marks it abandoned).
+    stop_signal: SIGINT
     restart: unless-stopped

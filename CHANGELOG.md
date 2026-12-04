@@ -142,7 +142,7 @@ config.yaml no longer set any runtime setting.
 
 - **The worker as a compose service (#255)**: `docker compose up` starts the web, a
   `schema` service that pushes the Prisma schema into `db/` (creating it on a new
-  install, no host Node) and a `worker` service that runs the daemon on the settings
+  install, no host Node; web and the worker wait for it) and a `worker` service that runs the daemon on the settings
   stored in the web, sharing the `./db` directory mount. Both start under the compose
   profile `worker`, which the new root `.env.example` sets; a root `.env` without it
   keeps the web-only stack, so a host with a native worker gets no second one. In the

@@ -3,7 +3,8 @@ database under compose"). Read as text: the worker carries no YAML parser."""
 import re
 from pathlib import Path
 
-COMPOSE = Path(__file__).resolve().parents[3] / "docker-compose.yml"
+ROOT = Path(__file__).resolve().parents[3]
+COMPOSE = ROOT / "docker-compose.yml"
 
 
 def _services(text: str) -> dict[str, list[str]]:
@@ -30,6 +31,9 @@ def test_compose_starts_the_worker_only_under_its_profile():
         assert 'profiles: ["worker"]' in services[name], name
     for name in ("web", "autoheal"):
         assert not any(line.startswith("profiles:") for line in services[name]), name
+    # The Docker install's template is what turns the profile on.
+    template = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    assert "COMPOSE_PROFILES=worker" in template
     # The shared database is a DIRECTORY mount everywhere (PRINCIPLES 11, WAL sidecars).
     for name in ("web", "schema", "worker"):
         assert any(re.match(r"- \./db:/data(\s|$)", line) for line in services[name]), name
