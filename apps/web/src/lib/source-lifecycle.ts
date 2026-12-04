@@ -10,7 +10,7 @@ export interface SourceLifecycleSummary {
     last_check_outcome: 'not_checked' | 'found' | 'confirmed_closed' | 'inconclusive'
     last_check_error_category: string | null
     content_revision: number | null
-    screen_freshness: SourceFreshness
+    requirements_freshness: SourceFreshness
 }
 
 type PostingEvidence = {
@@ -71,6 +71,6 @@ export function sourceLifecycleSummary(
         last_check_error_category: typeof errorCategory === 'string' && ERROR_CATEGORIES.has(errorCategory)
             ? errorCategory : null,
         content_revision: current,
-        screen_freshness: requirementsFreshness,
+        requirements_freshness: requirementsFreshness,
     }
 }

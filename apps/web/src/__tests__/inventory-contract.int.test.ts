@@ -71,7 +71,7 @@ test('All stage: puts a recent unscored row ahead of more than one page of older
 
     expect(firstPage.total).toBe(31)
     expect(firstPage.data[0].id).toBe(recent.id)
-    expect(firstPage.data[0].screen_summary.outcome).toBe('not_screened')
+    expect(firstPage.data[0].requirements_summary.outcome).toBe('not_run')
     expect(firstPage.data).toHaveLength(25)
 })
 
@@ -119,9 +119,9 @@ test('web standalone summaries match the shared worker contract fixture', async 
     const byName = new Map(all.data.map((item) => [item.job_title, item]))
     for (const item of sharedFixture.cases) {
         const row = byName.get(item.name)!
-        expect(row.screen_summary.outcome).toBe(item.expected_outcome)
-        expect(row.screen_summary.is_advisory).toBe(true)
-        expect(row.screen_summary.origin).toBe(item.state === null ? 'none' : 'job_screenings')
+        expect(row.requirements_summary.outcome).toBe(item.expected_outcome)
+        expect(row.requirements_summary.is_advisory).toBe(true)
+        expect(row.requirements_summary.origin).toBe(item.state === null ? 'none' : 'job_screenings')
     }
 })
 
@@ -149,12 +149,12 @@ test('web triage summaries match the shared worker fixture', async () => {
         expect(row.triage_summary.provenance).toBe(item.expected_provenance)
         expect(row.triage_summary.reason).not.toContain('Synthetic private error text')
     }
-    expect(byId.get(expectedIds.get('standalone_unrecognized_check')!)?.screen_summary.outcome)
+    expect(byId.get(expectedIds.get('standalone_unrecognized_check')!)?.requirements_summary.outcome)
         .toBe('disqualified')
-    expect(byId.get(expectedIds.get('standalone_duplicate_root_member')!)?.screen_summary.outcome)
+    expect(byId.get(expectedIds.get('standalone_duplicate_root_member')!)?.requirements_summary.outcome)
         .toBe('unknown')
-    expect(byId.get(expectedIds.get('no_assessment_evidence')!)?.screen_summary.outcome)
-        .toBe('not_screened')
+    expect(byId.get(expectedIds.get('no_assessment_evidence')!)?.requirements_summary.outcome)
+        .toBe('not_run')
 
     // The stage is the stored verdict's (all pending here), never the screen evidence.
     for (const item of triageFixture.cases) {

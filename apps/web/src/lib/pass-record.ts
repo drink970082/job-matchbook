@@ -100,7 +100,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
 
     const ran: string[] = []
     if (pass.fetchOnly) ran.push('fetch only')
-    if (cfg.screen) ran.push(`screen ${cfg.screen.backend} ${cfg.screen.model}${cfg.screen.effort ? ` (${cfg.screen.effort})` : ''}`)
+    if (cfg.screen) ran.push(`requirements ${cfg.screen.backend} ${cfg.screen.model}${cfg.screen.effort ? ` (${cfg.screen.effort})` : ''}`)
     if (cfg.triage) ran.push(`triage ${cfg.triage.backend}${cfg.triage.max_usd ? `, USD ${cfg.triage.max_usd} cap` : ''}`)
     ran.push(`every ${hours}h`)
 
@@ -127,11 +127,11 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     const s = c.screen
     lines.push(s?.skipped
         // The confirmation gate (#227): nothing is spent until the profile is confirmed.
-        ? { stage: 'screen', warn: true, text: `Screen: skipped (${s.skipped})`
+        ? { stage: 'requirements', warn: true, text: `Requirements: skipped (${s.skipped})`
             + (s.would_discard ? `; the current profile would discard ${n(s.would_discard)} waiting posting(s)` : '') }
-        : s ? { stage: 'screen', warn: n(s.errors) > 0,
-            text: `Screen: ${n(s.attempted)} screened, ${errors(s)}, ${n(s.uncalled)} deferred by the call cap` }
-        : { stage: 'screen', warn: false, text: `Screen: ${pass.fetchOnly ? 'not run (fetch only)' : absent}` })
+        : s ? { stage: 'requirements', warn: n(s.errors) > 0,
+            text: `Requirements: ${n(s.attempted)} checked, ${errors(s)}, ${n(s.uncalled)} deferred by the call cap` }
+        : { stage: 'requirements', warn: false, text: `Requirements: ${pass.fetchOnly ? 'not run (fetch only)' : absent}` })
 
     const t = c.triage
     if (t?.skipped) {

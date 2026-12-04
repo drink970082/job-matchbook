@@ -27,7 +27,7 @@
         "state": "complete",
         "result_json_raw": "{\"screen\":{\"authorization\":{\"pass\":false,\"note\":\"Synthetic sponsorship check\"}},\"disqualified\":true}"
       },
-      "expected_status": "screen_disqualified",
+      "expected_status": "requirements_disqualified",
       "expected_provenance": "job_screenings"
     },
     {
@@ -37,7 +37,7 @@
         "state": "complete",
         "result_json_raw": "{\"screen\":{\"location\":{\"pass\":false,\"note\":\"Synthetic location mismatch\"},\"degree\":{\"pass\":true,\"note\":\"Synthetic degree check\"}},\"disqualified\":true}"
       },
-      "expected_status": "screen_disqualified",
+      "expected_status": "requirements_disqualified",
       "expected_provenance": "job_screenings"
     },
     {

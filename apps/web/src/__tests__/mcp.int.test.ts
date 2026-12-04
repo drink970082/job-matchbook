@@ -61,8 +61,8 @@ test('get_job withholds the description, redacts URL secrets and folds source co
     expect(data).not.toHaveProperty('source_state')
     expect(data.source_lifecycle.state).toBe('unknown')
     expect(data.status).toBe('keep')
-    expect(data.screen_summary.outcome).toBe('not_screened')
-    expect(data.screen_summary.is_advisory).toBe(true)
+    expect(data.requirements_summary.outcome).toBe('not_run')
+    expect(data.requirements_summary.is_advisory).toBe(true)
     expect(data.applied_match).toBeNull()
 
     // An unlinked application that matches the posting is shown with its URL redacted too.

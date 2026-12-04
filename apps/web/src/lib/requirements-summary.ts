@@ -1,5 +1,5 @@
 export const REQUIREMENTS_OUTCOMES = [
-    'not_screened',
+    'not_run',
     'provider_error',
     'disqualified',
     'no_disqualifier_found',
@@ -122,7 +122,7 @@ export function validOffsetTimestamp(value: unknown): string | null {
 }
 
 export function standaloneRequirementsOutcome(record: Pick<StandaloneRequirementsRecord, 'state' | 'result_json'> | null | undefined): RequirementsOutcome {
-    if (!record) return 'not_screened'
+    if (!record) return 'not_run'
     if (record.state === 'provider_error') return 'provider_error'
     if (record.state !== 'complete' || typeof record.result_json !== 'string') return 'unknown'
 
@@ -157,7 +157,7 @@ export function standaloneRequirementsSummary(record: StandaloneRequirementsReco
     })()
     let reason: string | null
     switch (outcome) {
-        case 'not_screened':
+        case 'not_run':
             reason = null
             break
         case 'provider_error':

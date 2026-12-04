@@ -36,9 +36,9 @@ export interface JobPosting {
     status?: string
     verdict?: string
     profile_version?: number | null
-    jev?: JobTriage
+    triage?: JobTriage
     applied_match?: AppliedMatch | null
-    screen_summary?: RequirementsSummary
+    requirements_summary?: RequirementsSummary
     triage_summary?: JobTriageSummary
     source_lifecycle?: SourceLifecycleSummary
 }

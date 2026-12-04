@@ -1,6 +1,6 @@
 export const TRIAGE_STATUSES = [
     'rule_disqualified',
-    'screen_disqualified',
+    'requirements_disqualified',
     'candidate',
     'needs_review',
 ] as const
@@ -9,7 +9,7 @@ export type TriageStatus = (typeof TRIAGE_STATUSES)[number]
 
 export const TRIAGE_STATUS_LABELS: Record<TriageStatus, string> = {
     rule_disqualified: 'Rule-based rejection',
-    screen_disqualified: 'Standalone screening rejection',
+    requirements_disqualified: 'Standalone screening rejection',
     candidate: 'Candidate · retained for fit research',
     needs_review: 'Needs review',
 }
@@ -224,7 +224,7 @@ export function jobTriageSummary(
         )
     }
     if (result.status === 'disqualified') {
-        return summary('screen_disqualified', 'Standalone screening recorded a supported failing requirement.')
+        return summary('requirements_disqualified', 'Standalone screening recorded a supported failing requirement.')
     }
     if (result.status === 'candidate') {
         if (ACTIVE_CANDIDATE_STATUSES.has(pipelineStatus)) {

@@ -35,14 +35,14 @@ describe('source lifecycle summary', () => {
             last_check_outcome: 'inconclusive',
             last_check_error_category: 'timeout',
             content_revision: 2,
-            screen_freshness: 'current',
+            requirements_freshness: 'current',
         })
     })
 
     it('reads a screen captured at an older content revision as stale', () => {
         expect(sourceLifecycleSummary(posting, {
             state: 'complete', source_content_revision: 1,
-        }).screen_freshness).toBe('stale')
+        }).requirements_freshness).toBe('stale')
     })
 
     it('keeps the expiry sweep no_recheck_key category', () => {
@@ -56,7 +56,7 @@ describe('source lifecycle summary', () => {
             ...posting,
             source_content_revision: null,
         }, { state: 'provider_error', source_content_revision: null })).toMatchObject({
-            screen_freshness: 'provider_error',
+            requirements_freshness: 'provider_error',
         })
     })
 
@@ -81,7 +81,7 @@ describe('source lifecycle summary', () => {
         (requirementsRevision) => {
             expect(sourceLifecycleSummary(posting, {
                 state: 'complete', source_content_revision: requirementsRevision,
-            }).screen_freshness).toBe('unknown')
+            }).requirements_freshness).toBe('unknown')
         },
     )
 
@@ -91,7 +91,7 @@ describe('source lifecycle summary', () => {
             source_content_revision: Number.MAX_SAFE_INTEGER + 1,
         }, { state: 'complete', source_content_revision: 1 })).toMatchObject({
             content_revision: null,
-            screen_freshness: 'unknown',
+            requirements_freshness: 'unknown',
         })
     })
 })

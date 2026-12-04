@@ -27,7 +27,7 @@ describe('JobDetailModal', () => {
             ...props,
             job: {
                 ...workerShapedJob,
-                screen_summary: {
+                requirements_summary: {
                     outcome: 'disqualified',
                     is_advisory: true,
                     reason: 'requires 8+ years (candidate is entry-level)',
@@ -47,7 +47,7 @@ describe('JobDetailModal', () => {
             ...props,
             job: {
                 ...workerShapedJob,
-                screen_summary: {
+                requirements_summary: {
                     outcome: 'provider_error',
                     is_advisory: true,
                     reason: 'Screening provider failed.',
@@ -71,8 +71,8 @@ describe('JobDetailModal', () => {
             ...props,
             job: {
                 ...workerShapedJob,
-                screen_summary: {
-                    outcome: 'not_screened',
+                requirements_summary: {
+                    outcome: 'not_run',
                     is_advisory: true,
                     reason: null,
                     assessment_time: null,
@@ -102,7 +102,7 @@ describe('JobDetailModal', () => {
             source_lifecycle: {
                 state: 'available', last_seen_at: null, last_check_attempted_at: null,
                 last_checked_at: null, last_check_outcome: 'not_checked',
-                last_check_error_category: null, content_revision: 2, screen_freshness: 'stale',
+                last_check_error_category: null, content_revision: 2, requirements_freshness: 'stale',
             },
         }} />)
         expect(screen.getByText(/Standalone screen: Stale: assessment uses older source content/)).toBeInTheDocument()
@@ -126,7 +126,7 @@ describe('JobDetailModal', () => {
                 last_check_outcome: 'inconclusive',
                 last_check_error_category: 'timeout',
                 content_revision: 2,
-                screen_freshness: 'provider_error',
+                requirements_freshness: 'provider_error',
             },
         }} />)
         expect(screen.getByText('Available at source')).toBeInTheDocument()
@@ -138,7 +138,7 @@ describe('JobDetailModal', () => {
 describe('JobDetailModal JEV and actions', () => {
     it('shows the effective status, its profile version, reasons and the override', () => {
         render(<JobDetailModal {...props} job={{ ...workerShapedJob, status: 'keep', verdict: 'discarded', profile_version: 4,
-            jev: { reasons: ['preference_weak'], override: { decision: 'keep', reason: 'liked it', actor: 'mcp', set_at: 'x' } } } as any} />)
+            triage: { reasons: ['preference_weak'], override: { decision: 'keep', reason: 'liked it', actor: 'mcp', set_at: 'x' } } } as any} />)
         expect(screen.getByText('Status')).toBeInTheDocument()
         expect(screen.getByText('keep')).toBeInTheDocument()
         expect(screen.getByText('judged under profile v4')).toBeInTheDocument()

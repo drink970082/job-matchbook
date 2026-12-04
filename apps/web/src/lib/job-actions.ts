@@ -94,7 +94,7 @@ const FOR_YOU_SQL = `(${STAGE_SQL})='keep'`
 
 // Which line the list shows above "for you": triage is configured in the profile (a
 // target role or a custom context).
-export async function getJobsMode(): Promise<'jev' | 'screen'> {
+export async function getJobsMode(): Promise<'triage' | 'requirements'> {
     const profile = await prisma.candidate_profile.findUnique({
         where: { id: 1 }, select: { target_roles: true, custom_triage_context: true },
     })
@@ -105,7 +105,7 @@ export async function getJobsMode(): Promise<'jev' | 'screen'> {
         roles = []
     }
     return profile && ((Array.isArray(roles) && roles.length > 0) || profile.custom_triage_context != null)
-        ? 'jev' : 'screen'
+        ? 'triage' : 'requirements'
 }
 
 function triageReasons(raw: unknown): string[] {
@@ -231,12 +231,12 @@ function inventoryRow(row: RawInventoryPosting, open: UnlinkedApplications) {
     }
     return {
         ...posting,
-        screen_summary: standaloneRequirementsSummary(screening),
+        requirements_summary: standaloneRequirementsSummary(screening),
         triage_summary: jobTriageSummary(posting.pipeline_status, screening),
         source_lifecycle: sourceLifecycleSummary(posting, screening),
         profile_version: profile_version == null ? null : Number(profile_version),
         applied_match: row.application_id == null ? bestApplication(row, open) : null,
-        jev: {
+        triage: {
             reasons: triage_state === 'complete' ? triageReasons(triage_reasons_json) : [],
             override: override_decision == null ? null : {
                 decision: override_decision, reason: override_reason, actor: override_actor,

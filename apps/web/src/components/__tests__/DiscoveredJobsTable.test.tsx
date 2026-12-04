@@ -8,7 +8,7 @@ const mockJobs: any[] = [
     job_url: 'https://acme.example/jobs/1', description: 'x'.repeat(600), pipeline_status: 'new',
     posted_at: '2026-06-01', created_at: '2026-06-03T00:00:00.000Z', stage: 'keep',
     status: 'keep', verdict: 'keep', profile_version: 2,
-    jev: { reasons: [], override: null },
+    triage: { reasons: [], override: null },
   },
   {
     id: 2, source: 'lever', company_name: 'Globex', job_title: 'ML Engineer', location: 'NYC',

@@ -23,7 +23,7 @@ interface JobDetailModalProps {
 
 function standaloneOutcomeLabel(outcome?: RequirementsOutcome): string {
     switch (outcome) {
-        case 'not_screened': return 'No standalone record'
+        case 'not_run': return 'No standalone record'
         case 'provider_error': return 'Provider error'
         case 'disqualified': return 'Disqualified'
         case 'no_disqualifier_found': return 'No disqualifier found'
@@ -63,7 +63,7 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                 </DialogHeader>
 
                 <div className="space-y-4 max-h-[70vh] overflow-y-auto">
-                    {job.jev && job.status && (
+                    {job.triage && job.status && (
                         <div className="rounded-md border p-3 space-y-1.5">
                             <div className="text-xs font-semibold text-muted-foreground">Status</div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -73,15 +73,15 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                                 {job.profile_version != null && (
                                     <span className="text-xs text-muted-foreground">judged under profile v{job.profile_version}</span>
                                 )}
-                                {job.jev.reasons.length > 0 && (
-                                    <span className="text-sm text-muted-foreground">{job.jev.reasons.join(', ')}</span>
+                                {job.triage.reasons.length > 0 && (
+                                    <span className="text-sm text-muted-foreground">{job.triage.reasons.join(', ')}</span>
                                 )}
                             </div>
-                            {job.jev.override && (
+                            {job.triage.override && (
                                 <p className="text-xs text-muted-foreground">
-                                    Override {job.jev.override.decision}
+                                    Override {job.triage.override.decision}
                                     {` (stored verdict: ${job.verdict})`}
-                                    {job.jev.override.reason ? ` - ${job.jev.override.reason}` : ''}
+                                    {job.triage.override.reason ? ` - ${job.triage.override.reason}` : ''}
                                 </p>
                             )}
                         </div>
@@ -116,7 +116,7 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                                     ` · Last seen ${sourceDate(job.source_lifecycle.last_seen_at)}`}
                             </p>
                             <p className="text-xs text-muted-foreground">
-                                Standalone screen: {sourceFreshnessLabel(job.source_lifecycle.screen_freshness)}
+                                Standalone screen: {sourceFreshnessLabel(job.source_lifecycle.requirements_freshness)}
                             </p>
                         </div>
                     )}
@@ -139,18 +139,18 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                     <div className="rounded-md border p-3 space-y-1.5">
                         <div className="text-xs font-semibold text-muted-foreground">Standalone advisory screen</div>
                         <div className="flex flex-wrap items-center gap-2">
-                            <Badge variant="outline">Advisory · {standaloneOutcomeLabel(job.screen_summary?.outcome)}</Badge>
-                            {job.screen_summary?.reason && (
-                                <span className="text-sm text-muted-foreground">{job.screen_summary.reason}</span>
+                            <Badge variant="outline">Advisory · {standaloneOutcomeLabel(job.requirements_summary?.outcome)}</Badge>
+                            {job.requirements_summary?.reason && (
+                                <span className="text-sm text-muted-foreground">{job.requirements_summary.reason}</span>
                             )}
                         </div>
-                        {job.screen_summary?.origin === 'none' && (
+                        {job.requirements_summary?.origin === 'none' && (
                             <p className="text-xs text-muted-foreground">No standalone record.</p>
                         )}
-                        {(job.screen_summary?.backend || job.screen_summary?.model || job.screen_summary?.effort || job.screen_summary?.assessment_time) && (
+                        {(job.requirements_summary?.backend || job.requirements_summary?.model || job.requirements_summary?.effort || job.requirements_summary?.assessment_time) && (
                             <p className="text-xs text-muted-foreground">
-                                {[job.screen_summary.backend, job.screen_summary.model, job.screen_summary.effort,
-                                    job.screen_summary.assessment_time && `assessed ${job.screen_summary.assessment_time}`]
+                                {[job.requirements_summary.backend, job.requirements_summary.model, job.requirements_summary.effort,
+                                    job.requirements_summary.assessment_time && `assessed ${job.requirements_summary.assessment_time}`]
                                     .filter(Boolean).join(' · ')}
                             </p>
                         )}

@@ -50,7 +50,7 @@ const appProps = {
     initialCategories: [],
     categoryOptions: ['SWE', 'Others'],
 }
-const jobProps = { initialJobPostings: [], totalJobPostings: 0, categoryOptions: ['SWE', 'Others'], mode: 'jev' as const }
+const jobProps = { initialJobPostings: [], totalJobPostings: 0, categoryOptions: ['SWE', 'Others'], mode: 'triage' as const }
 
 function deferred<T>() {
     let resolve!: (value: T) => void
@@ -233,7 +233,7 @@ test('overlapping inventory requests never show stale rows under newer filters',
     const initialRow = {
         id: 1, source: 'synthetic', company_name: 'Old', job_title: 'Old page row', job_url: 'https://example.test/old',
         description: 'Old synthetic description', pipeline_status: 'new', created_at: '2026-10-22T10:00:00Z',
-        screen_summary: { outcome: 'not_screened', is_advisory: true, reason: null, assessment_time: null,
+        requirements_summary: { outcome: 'not_run', is_advisory: true, reason: null, assessment_time: null,
             backend: null, model: null, effort: null, evaluator_version: null, origin: 'none' },
     }
     render(<JobsView {...jobProps} initialJobPostings={[initialRow]} totalJobPostings={1} />)
@@ -282,7 +282,7 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     expect(screen.getByText(/^A pass failed since the last finished one, 24h 0m ago: abandoned/)).toBeInTheDocument()
     expect(screen.getByText(/^running for/)).toBeInTheDocument()
     expect(screen.getByText('Fetch: 5 boards, 1 failed; 2 new postings')).toBeInTheDocument()
-    expect(screen.getByText('Screen: not run (fetch only)')).toBeInTheDocument()
+    expect(screen.getByText('Requirements: not run (fetch only)')).toBeInTheDocument()
     expect(screen.getByText(/fetch only; every 24h/)).toBeInTheDocument()
     expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Listings seen1,070')
     expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Removed by a requirementauthorization 30, degree 1-30')

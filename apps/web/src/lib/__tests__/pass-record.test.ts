@@ -27,16 +27,16 @@ test('a finished pass: when, how long, what it ran with, one line per stage', ()
     const d = describePass(pass(), at(1))
     expect(d.problem).toBeNull()
     expect(d.state).toBe('finished in 4m 12s')
-    expect(d.ranWith).toBe('screen codex gpt-5.6-luna (low); triage openrouter-native, USD 0.25 cap; every 6h')
+    expect(d.ranWith).toBe('requirements codex gpt-5.6-luna (low); triage openrouter-native, USD 0.25 cap; every 6h')
     expect(d.lines.map((l) => l.text)).toEqual([
         'Fetch: 168 boards, 31 failed; 12 new postings',
         'Feed simplify: 900 listings, 40 resolved; 5 new postings',
         'Closures: 2 closed of 50 re-checked, 47 inconclusive',
         'Aged out unevaluated: 3',
-        'Screen: 69 screened, 2 errors (provider_auth 2), 4 deferred by the call cap',
+        'Requirements: 69 checked, 2 errors (provider_auth 2), 4 deferred by the call cap',
         'Triage: 262 assessed (100 keep, 160 skip), 2 errors (provider_unreachable 2), 0 deferred, USD 0.067',
     ])
-    expect(d.lines.filter((l) => l.warn).map((l) => l.stage)).toEqual(['fetch', 'screen', 'triage'])
+    expect(d.lines.filter((l) => l.warn).map((l) => l.stage)).toEqual(['fetch', 'requirements', 'triage'])
 })
 
 test('a failed pass is a problem that names its error category', () => {
@@ -45,7 +45,7 @@ test('a failed pass is a problem that names its error category', () => {
     expect(d.problem).toMatch(/^Last pass failed: abandoned/)
     expect(d.state).toBe('failed: abandoned')
     expect(d.lines.map((l) => l.text)).toEqual(['Fetch: 168 boards, 31 failed; 12 new postings',
-        'Screen: not reached', 'Triage: not reached'])
+        'Requirements: not reached', 'Triage: not reached'])
 })
 
 test('a pass that failed before its first stage names why, and a failed feed download is a warning', () => {
@@ -53,7 +53,7 @@ test('a pass that failed before its first stage names why, and a failed feed dow
         config: { schedule_hours: 6, screen: null, triage: null } }), at(1))
     expect(early.problem).toBe('Last pass failed: profile_invalid (the stored candidate profile could not be '
         + 'read; the worker log names the field).')
-    expect(early.lines.map((l) => l.text)).toEqual(['Screen: not reached', 'Triage: not reached'])
+    expect(early.lines.map((l) => l.text)).toEqual(['Requirements: not reached', 'Triage: not reached'])
     const unset = describePass(pass({ status: 'failed', errorCategory: 'settings_invalid', counts: {},
         config: { schedule_hours: 6, screen: null, triage: null } }), at(1))
     expect(unset.problem).toBe('Last pass failed: settings_invalid (no provider is set, or a runtime setting '
@@ -94,16 +94,16 @@ test('fetch-only and triage-off passes, a skipped triage, a triage stopped early
     const fetchOnly = describePass(pass({ fetchOnly: true, triageEnabled: false, config: {},
         counts: { fetch: COUNTS.fetch } }), at(1))
     expect(fetchOnly.ranWith).toBe('fetch only; every 24h')
-    expect(fetchOnly.lines.slice(-2).map((l) => l.text)).toEqual(['Screen: not run (fetch only)', 'Triage: off'])
+    expect(fetchOnly.lines.slice(-2).map((l) => l.text)).toEqual(['Requirements: not run (fetch only)', 'Triage: off'])
     const skipped = describePass(pass({ counts: { triage: { skipped: 'quota_exhausted' } } }), at(1))
     expect(skipped.lines.at(-1)).toEqual({ stage: 'triage', text: 'Triage: skipped (quota_exhausted)', warn: true })
     // The confirmation gate (#227) records the screen as skipped, not as zero screened.
     const gated = describePass(pass({ counts: { screen: { skipped: 'profile not confirmed' } } }), at(1))
-    expect(gated.lines.find((l) => l.stage === 'screen')).toEqual(
-        { stage: 'screen', text: 'Screen: skipped (profile not confirmed)', warn: true })
+    expect(gated.lines.find((l) => l.stage === 'requirements')).toEqual(
+        { stage: 'requirements', text: 'Requirements: skipped (profile not confirmed)', warn: true })
     const previewed = describePass(pass({ counts: { screen: { skipped: 'profile not confirmed', checked: 9, would_discard: 4 } } }), at(1))
-    expect(previewed.lines.find((l) => l.stage === 'screen')?.text).toBe(
-        'Screen: skipped (profile not confirmed); the current profile would discard 4 waiting posting(s)')
+    expect(previewed.lines.find((l) => l.stage === 'requirements')?.text).toBe(
+        'Requirements: skipped (profile not confirmed); the current profile would discard 4 waiting posting(s)')
     const stopped = describePass(pass({ counts: { triage: { ...COUNTS.triage, errors: 0, errors_by_category: {}, deferred: 40, stopped: 'max_usd' } } }), at(1))
     expect(stopped.lines.at(-1)).toEqual({ stage: 'triage', warn: true,
         text: 'Triage: 262 assessed (100 keep, 160 skip), 0 errors, 40 deferred, USD 0.067, stopped: max_usd' })

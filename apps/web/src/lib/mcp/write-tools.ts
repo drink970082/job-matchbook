@@ -134,16 +134,16 @@ export function addWriteTools(server: McpServer) {
             title_exclude: words(100, 100).optional().describe('Drop a posting whose title has one of these words.'),
             max_age_days: z.number().int().min(0).max(3650).optional().describe('Drop postings older than this at fetch; 0 = off.'),
             locations: words(50, 100).optional().describe("Where the operator can work, e.g. ['remote', " +
-                "'Boston']. Replaces the whole list; [] stops screening on location."),
+                "'Boston']. Replaces the whole list; [] stops checking location."),
             work_authorization: z.enum(['', ...WORK_AUTHORIZATIONS]).optional(),
             security_clearance: z.string().max(100).optional()
-                .describe("none, confidential, secret or top secret; '' stops screening on clearance."),
+                .describe("none, confidential, secret or top secret; '' stops checking clearance."),
             exclude_internships: z.boolean().optional(),
             exclude_contract: z.boolean().optional()
                 .describe('Skip contract, part-time and temporary roles (decided from the job title).'),
             education: z.array(z.record(z.string(), z.string())).optional().describe('Rows of {degree, field}; ' +
                 "degree is one of none, high school, associate, bachelor's, master's, phd. The highest one is " +
-                "what the screen compares against a posting's required degree; [] stops screening on degree."),
+                "what the requirements stage compares against a posting's required degree; [] stops checking degree."),
             experience: z.array(z.record(z.string(), z.unknown())).optional().describe('Rows of {title, company, ' +
                 'years}; years is a number the operator states. Their sum is the total years triage compares ' +
                 'against required experience.'),
