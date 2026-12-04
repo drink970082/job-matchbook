@@ -32,6 +32,10 @@ below (this release deletes them).
 Only then check out this release. Every schema-push step below assumes that is done:
 this release's push drops `score_detail`, which step 4 reads.
 
+**Upgrading past the web MCP write tools (#257)**: `make db-push` (or the compose `schema`
+service) adds the `board_checks` table, additive. Restart the worker daemon on this code,
+so it answers the web MCP's `add_source` board checks.
+
 **Upgrading a running worker past the removal of config.yaml (#314, #254)**, after the
 #252 note below. The worker no longer reads `config.yaml` at all: it no longer seeds an
 empty watchlist or a missing candidate profile from it, and `--config` and
@@ -97,6 +101,13 @@ config.yaml no longer set any runtime setting.
   answers an unexpected failure with `500` and a fixed message, logging the error in the
   web, where it used to return the error's text as a `400`; a malformed field or id and an
   action's own refusal stay `400` with their text. The worker's MCP shows that message.
+- **A database failure inside a write no longer reaches the caller as text (#257)**: the
+  write actions behind `/api/v1` (add, edit, status, link, Mark Applied, triage override,
+  candidate profile, watchlist add and remove) returned any exception's message as
+  `{success: false}`, so `/api/v1` sent driver text naming the database path as a `400`.
+  They now return `{success: false}` only for a refusal (`lib/refusal.ts`) and let anything
+  else throw: `/api/v1` answers `500` with its fixed message, and the Applications and Jobs
+  pages show "The change could not be saved".
 - **MCP `remove_source` no longer returns the recipe as stored.** It relayed the web's
   deleted row, so recipe header values and secret URL query values reached the AI client
   that `get_ats_record` hides them from. `remove_source` and `add_source` now redact the
@@ -140,6 +151,23 @@ config.yaml no longer set any runtime setting.
 
 ### Added
 
+- **MCP inside the web app, write tools (#257, part 2)**: a read-write key's session on
+  `127.0.0.1:3001/mcp` adds the nine write tools of the worker's stdio server, with its
+  names, inputs and refusals (`record_application`, `mark_job_applied`, `link_application`,
+  `update_application_status`, `update_application_notes`, `override_triage`,
+  `set_candidate_profile`, `add_source`, `remove_source`), each calling the action the web
+  writes with, and the prompts `log_application` and `update_from_email`. A read key's
+  session has neither. Both scopes gain `get_ats_overview`. `add_source` keeps its board
+  check (#231): the web inserts a `board_checks` row and the worker daemon reads the
+  board's list on a 5-second poll; no answer within a minute refuses the add. Differences
+  from the stdio server:
+  - `get_ats_overview` counts postings per stage (keep, skip, discarded, pending,
+    not_evaluated, other, closed) and applications per status, and returns the Activity
+    tab's last pass, last failure, 24h/7d counts and intake funnel. It drops the screen
+    state, screen outcome, backlog and unknown-value counts and the table counts.
+  - `add_source` and `remove_source` return `has_recipe` instead of the redacted recipe.
+  - The prompts no longer name `list_jobs`: `log_application` asks for a job id instead,
+    and `daily_brief` is not served until `list_jobs` is (#258).
 - **The worker as a compose service (#255)**: `docker compose up` starts the web, a
   `schema` service that pushes the Prisma schema into `db/` (creating it on a new
   install, no host Node; web and the worker wait for it) and a `worker` service that runs the daemon on the settings

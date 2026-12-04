@@ -245,7 +245,7 @@ phases: it promotes a `job_postings` row into an `applications` row.
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
 | Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
-| fetch / screen / JEV | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs, the screen backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--jev` |
+| fetch / screen / JEV | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the screen backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--jev` |
 | schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | ATS MCP (reads `mode=ro`; writes via web `/api/v1` when `ATS_API_KEY` is set) | **host** — stdio child of its dedicated tunnel-client user service | shared SQLite (`mode=ro`, `query_only`) |
 | Ollama | **host** (GPU) — not containerized | — |
@@ -496,6 +496,12 @@ the MCP server's entry point (`mcp/server.py`).
     beside its schedule and answers each request younger than 2 minutes, claiming it
     before the calls so a result that cannot be written is never retried (the row then
     reads finished with no result); it deletes requests older than a day.
+  - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
+    web MCP `add_source`'s `board_checks` rows younger than a minute: one read of the
+    board's list (`source_lifecycle.verify_board` over `fetch.board_has_listings`, no
+    detail call), storing the refusal reason or NULL when the board lists a posting. Each
+    row is claimed before its fetch, so an answer that cannot be written is not fetched
+    again; rows older than a day are deleted.
     `--test-connection` runs the same check from the command line and exits non-zero on
     a failure. `make doctor`'s `settings` row resolves the stored row with
     `settings.resolve` and names the providers, or the invalid setting.
@@ -781,7 +787,11 @@ through Prisma and writes only through Server Actions.
   `profile-`, `setup-`, `watchlist-actions.ts`). Shared helpers live in
   `action-helpers.ts`, which is not `'use server'` so they are not endpoints. Each write
   takes an `actor` (`web` or `mcp`) and writes its `audit_log` row in the same
-  transaction (§9 "Application invariants", "Watchlist").
+  transaction (§9 "Application invariants", "Watchlist"). A write returns `{success:
+  false, error}` only for an expected refusal (a `Refusal` from `lib/refusal.ts`, or one
+  it returns itself: not found, a duplicate, a malformed field); anything else it throws
+  propagates, so a database failure's text never becomes an answer. The UI shows "The
+  change could not be saved" for a thrown write.
 - **`app/api/v1/*` — the key-scoped write API the MCP server calls.** Each route is a thin
   wrapper over one Server Action, so write validation exists once; every write stamps
   `actor='mcp'`. Auth (`lib/api-v1.ts`): `Authorization: Bearer <key>` against
@@ -792,19 +802,32 @@ through Prisma and writes only through Server Actions.
   (a database failure) is logged by the web and answered `500` with a fixed message, never
   its text, which can name the database path. No route deletes an application or a
   history row.
-- **`lib/mcp/` — the MCP server inside the web (#257, being ported).** Streamable HTTP,
+- **`lib/mcp/` — the MCP server inside the web (#257).** Streamable HTTP,
   stateless, `POST /mcp` only (any other path `404`, another method `405`), on its own
   listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
   default `127.0.0.1`; it logs `MCP listening on host:port`, and a bind failure exits the
   process so the container restarts). The image sets `MCP_PORT=3001` and `MCP_HOST=0.0.0.0`; compose
   publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
   other web route. Keys are read as `/api/v1` reads them (`keyScope`): none set `503`, a
-  missing or wrong key `401`. Each request builds a server for its key's scope; the write
-  tools are not ported yet, so both scopes list the same ten read tools: `get_job`,
+  missing or wrong key `401`. Each request builds a server for its key's scope (§9 "MCP
+  key scope"). Both scopes list eleven read tools: `get_ats_overview`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
-  `list_sources`, `get_setup_status`, `get_candidate_profile`. Each calls the action the
-  web reads with (`getJobPosting`, `getApplications`, `getApplication`,
+  `list_sources`, `get_setup_status`, `get_candidate_profile`. A `read_write` key adds
+  nine write tools (`lib/mcp/write-tools.ts`), with the worker server's names, inputs and
+  refusals: `record_application`, `mark_job_applied`, `link_application`,
+  `update_application_status`, `update_application_notes` (appends after a blank line by
+  reading the notes and writing the field back, with no version check), `override_triage`,
+  `set_candidate_profile`, `add_source`, `remove_source`; and the prompts
+  `log_application` and `update_from_email`. Each write calls the action the web writes
+  with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to a
+  minute for the worker daemon's board check (`lib/board-check.ts`, a `board_checks` row,
+  §7.1 `run.py`), and adds the board only if it lists a posting; no answer in time is a
+  refusal too. `add_source` and `remove_source` return the row with its recipe only as
+  `has_recipe`. `get_ats_overview` counts postings per stage (`getJobStageCounts`),
+  applications per status and watchlist boards, and returns the Activity tab's last pass,
+  last failure, 24h/7d counts and intake funnel (`getActivityStatus`). Each read calls
+  the action the web reads with (`getJobPosting`, `getApplications`, `getApplication`,
   `getApplicationHistory`, `getLinkSuggestions`, `getWatchedCompanies`, `getSetupStatus`,
   `getCandidateProfile`) and only shapes the result: description and notes bodies are
   withheld (`*_is_null`, `*_chars`) and read in chunks of up to 16,000 code points, null
@@ -815,7 +838,8 @@ through Prisma and writes only through Server Actions.
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
   an invalid argument) is returned as a tool error; any other is logged by type and
   returned as a fixed message, never driver text or a database path. The worker's stdio
-  server (§7.1 `mcp/`) still serves every tool until this one has them.
+  server (§7.1 `mcp/`) still runs beside it; it alone has `list_jobs`, the record tools
+  and the `daily_brief` prompt.
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table
@@ -894,11 +918,11 @@ through Prisma and writes only through Server Actions.
 
 *Class: **Snapshot** — mirrors `schema.prisma` (the real source of truth); if they disagree, update this spec.*
 
-Fifteen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
+Sixteen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
 `status_history`, `job_postings`, `watched_companies`, `audit_log`, `feed_unresolved`,
 `app_settings`, `job_screenings`, `job_jev_assessments`,
 `job_triage_overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
-`connection_tests`, `worker_runs`). Dates are stored as **ISO-8601 strings** for sortability and
+`connection_tests`, `board_checks`, `worker_runs`). Dates are stored as **ISO-8601 strings** for sortability and
 timezone-independence (`date_applied` as `YYYY-MM-DD`; timestamps as full ISO with
 millisecond precision to match Prisma / the worker's `_now()`).
 
@@ -1125,6 +1149,17 @@ model connection_tests {         // "Test connection" (#253): the web asks, the 
   requested_at String
   finished_at  String?           // null until the worker answers
   result_json  String?           // per stage: backend, model, ok, closed category; no key, no URL
+}
+
+model board_checks {             // MCP add_source's board check (#257): the web asks, the worker answers
+  id           Int     @id @default(autoincrement())
+  source       String
+  slug         String
+  name         String
+  requested_at String
+  claimed_at   String?           // set before the fetch; claimed and never finished = no answer written
+  finished_at  String?
+  reason       String?           // why not to add it; null on a finished row = it lists a posting
 }
 
 model worker_runs {              // one row per worker pass (§7.1 run.py); worker-written, all kept
@@ -1433,8 +1468,9 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   `~/.config/ats-mcp/api-key` and never opens the DB) read
   a known-ATS board's list once and add it only if it lists a posting, never making a
   per-posting detail call; the script adds a recipe board unfetched (the skill validates
-  the recipe first); the web add cannot fetch, so its
-  row reads `never_fetched` until the next pass records it.
+  the recipe first). The web's MCP `add_source` has the worker daemon read it
+  (`board_checks`, §7.1) and refuses when no answer comes within a minute. The Sources
+  tab's add is not fetched, so its row reads `never_fetched` until the next pass records it.
 - **A browser board added while browser sources are off is warned about, not refused
   (#233).** `addWatchedCompany` (Sources tab, `/api/v1/watchlist`, dry run included) reads
   the flag from the latest pass record (`worker_runs.config_json.browser_sources`) and
@@ -1533,6 +1569,11 @@ Triage evidence with duplicate object members at its root, screen map, or check 
   **reverses the export formula-injection guard** — it strips a leading `'` that precedes
   a formula-lead char (`= + - @`, tab, CR) — so an export→import round-trip is lossless.
   Per-row validation `continue`s (missing field, duplicate) are unaffected.
+
+**MCP key scope** (§7.2 `lib/mcp/`): a read key reaches no write path. Its session
+registers no write tool and no prompt, so a write tool name is unknown to it and a call
+writes nothing; a `read_write` key's session lists the write tools. The guarantee is
+code, not the connection: both scopes use the web's read-write Prisma client.
 
 **Cross-service data invariant:** the schema is owned solely by Prisma; the worker
 reads/writes rows but issues **no DDL**. The worker's test fixture
@@ -1741,6 +1782,8 @@ changes it.
 | A board stopped early keeps what it walked and records the stopping error's category | `apps/worker/tests/test_phenom.py::test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error` |
 | Board health is one rule in worker and web (shared fixture) | `apps/worker/tests/test_mcp_write.py::test_list_sources_returns_each_boards_last_pass_health` |
 | MCP `add_source` refuses a board its list read cannot verify | `apps/worker/tests/test_mcp_write.py::test_add_source_rejects_a_board_its_fetch_cannot_verify` |
+| The web's MCP `add_source` refuses a board the worker's check cannot verify, or that no worker answers | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source refuses, adding nothing, when no worker answers the board check` |
+| The daemon answers a board check with `verify_board`'s reason, once | `apps/worker/tests/test_board_check.py::test_a_recent_request_is_answered_with_the_verify_board_reason` |
 | A web add is not fetched until the next pass | `apps/web/src/__tests__/watchlist.int.test.ts::a board just added is never fetched until a worker pass records it` |
 | A browser board add warns unless the latest pass had browser sources on | `apps/web/src/__tests__/api-v1.int.test.ts::adding a browser board warns unless the latest pass recorded browser sources on (#233)` |
 | Mark Applied creates the application and the back-link together | `apps/web/src/__tests__/actions.int.test.ts::markJobApplied creates the application and links the posting` |
@@ -1756,6 +1799,7 @@ changes it.
 | A rejected write leaves no audit row | `apps/web/src/__tests__/application-audit.int.test.ts::a rejected write is not audited` |
 | KPI buckets and the 60-day active window | `apps/web/src/__tests__/actions.int.test.ts::getKPIs aggregates all status buckets and the 60-day active window` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
+| A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
 | The worker's SQL fixture matches `schema.prisma` | `apps/worker/tests/test_schema_sync.py::test_schema_sql_matches_prisma_models` |
 | The worker issues no DDL | (no test) |
 | A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_screen_pipeline.py::test_provider_exception_text_is_not_persisted` |
@@ -1894,8 +1938,8 @@ changes it.
     moves; there a read key's guarantee is its session's tool set (read tools only),
     enforced in code on the read-write Prisma connection, not a read-only connection.
     An unexpected failure reaches neither caller as text (`/api/v1` answers `500`, MCP a
-    fixed tool error), but an action that catches a failure itself still returns its
-    message as a `400` `{success: false}`;
+    fixed tool error): a write action returns `{success: false}` only for a refusal
+    (§7.2 `lib/*-actions.ts`);
     the Server Actions beside it remain unauthenticated by design, so `actor` is an
     attribution aid, not proof: any loopback client of an action can stamp `mcp`.
   - **`autoheal` holds the Docker socket** — `docker-compose.yml` mounts

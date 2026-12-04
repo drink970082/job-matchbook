@@ -13,7 +13,8 @@ require a bearer key from `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` and answ
 when neither is set; the key scopes callers, it does not make the app safe to expose.
 `WEB_BIND` never applies to port 3001. On MCP a read key's guarantee is the tool set its
 session gets (read tools only), enforced in code on a read-write database connection,
-not a read-only connection. If you expose this
+not a read-only connection; a read-write key's session adds the write tools, which call
+the same Server Actions `/api/v1` wraps. If you expose this
 app beyond loopback (a public host, `0.0.0.0`, a reverse proxy without its own
 auth, etc.) you are outside the supported threat model and take on that risk
 yourself.
