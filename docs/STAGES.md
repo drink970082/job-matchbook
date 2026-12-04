@@ -459,10 +459,10 @@ makes no model call.
   `provider_error` flag, not exceptions, since `screen_posting` keeps the posting and
   raises nothing on a provider failure. The triage stage has its own breaker of the same
   shape. `extract=None` (`none`) is not a provider error.
-- **Caps.** `--screen-limit` (default 40, or `SCREEN_LIMIT`; must be positive) caps
-  provider calls per pass; results that need no provider call do not spend it and are
-  processed after the cap. `--screen-unlimited` removes the count cap and keeps the
-  breaker. Deferred postings keep their place in the window. There is no per-row retry
+- **Caps.** The call cap (stored in the web, else `--screen-limit` or `SCREEN_LIMIT`;
+  must be positive; unset = no cap) caps provider calls per pass; results that need no
+  provider call do not spend it and are processed after the cap. Without a cap the
+  breaker still applies. Deferred postings keep their place in the window. There is no per-row retry
   budget and no re-screen of a completed result.
 - **Concurrency.** Read-serial, network-parallel, write-serial: every database call stays
   on the calling thread (SQLite connections are not thread-safe); only provider calls
@@ -540,8 +540,9 @@ request carries the company, title, location, full description and the context.
   the pack's, each answer has its question's type, a choice is inside the criteria with a
   probability distribution over the complete criteria set summing to one, and the usage
   block has only known fields. A violation is `invalid_response`.
-- **Caps.** Sequential, no in-pass retries. `--jev-limit` (default 300) caps postings;
-  `--jev-max-usd` (default 0.10) caps settled charges, partial failures included,
+- **Caps.** Sequential, no in-pass retries. The triage limit (stored, else
+  `--jev-limit`; unset = no cap) caps postings; the spend cap (stored, else
+  `--jev-max-usd`; unset = no cap) caps settled charges, partial failures included,
   checked before each posting, so a pass can exceed it by one posting's two calls.
 - **An unknown charge stops the pass.** A missing, negative or non-finite cost, a BYOK
   reply, or any transport failure other than a connect timeout (which proves the request
@@ -561,9 +562,9 @@ questions last (Ollama drops overflow from the front); the description is trunca
 `num_ctx * 2` with the screen's marker; untrusted text cannot close its data tags. Ollama
 ignores the schema, so there the enum holds only through the code-side answer check. The
 recorded `model` names the prompt version, screen backend, model, effort and truncation
-width (provenance only). The seam reports no cost: `--jev-limit` is the only cap (default
-40 here), an explicit `--jev-max-usd` is refused, and no OpenRouter key is needed. Refused
-with `--screen-backend none`. **Unvalidated**: the measured basis (section 5.6) is
+width (provenance only). The seam reports no cost: the triage limit is the only cap
+(unset = none), a spend cap fails the pass `settings_invalid`, and no OpenRouter key is
+needed. A triage provider of `none` fails the pass the same way. **Unvalidated**: the measured basis (section 5.6) is
 native-only, and there is no shadow mode, so every verdict it writes is final.
 
 ### 4.6 Storage

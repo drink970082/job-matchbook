@@ -107,11 +107,10 @@ python -m ats_worker.run --once --screen-backend codex \
   --screen-model gpt-5.6-luna --screen-effort medium --screen-limit 40 --screen-workers 1
 ```
 
-The default cap is 40 provider calls per pass. To explicitly screen all eligible work,
-replace `--screen-limit 40` with `--screen-unlimited`; the two flags are mutually
-exclusive. Unlimited mode overrides the environment/default cap and keeps success
-caching, the provider breaker and the per-DB pass lock. Zero is still an invalid numeric
-limit.
+There is no default cap: leave out `--screen-limit` (and `SCREEN_LIMIT`) to screen all
+eligible work, keeping success caching, the provider breaker and the per-DB pass lock.
+Zero is an invalid limit. A value stored in the web beats every flag here
+(`--ignore-db-settings` runs on the flags alone).
 
 The expanded 103-row evaluation measured Luna at zero false disqualifications
 (30/37 recall, three flips) against seven for qwen3.5:4b (31/37, no flips).

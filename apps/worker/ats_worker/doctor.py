@@ -125,8 +125,13 @@ def _daemon_row(run_cmd) -> Check:
 def _backend_row(env) -> Check:
     """Which SCREEN_BACKEND is selected and what it needs; lists the registry so the
     operator (or onboard-me Step 0) sees every choice and which one is metered."""
-    name = env.get("SCREEN_BACKEND") or "ollama"
+    name = env.get("SCREEN_BACKEND")
     choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items())
+    if not name:
+        # No default backend (#252): the web may store one, which this check cannot see.
+        return Check("screen backend", True,
+                     f"not set in .env; a pass fails settings_invalid unless the web stores "
+                     f"one. Choices: {choices}", core=False)
     provider = PROVIDERS.get(name)
     if provider is None:
         return Check("screen backend", False, f"{name!r} is not a backend; one of: {choices}",

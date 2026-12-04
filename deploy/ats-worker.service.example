@@ -65,11 +65,13 @@ WorkingDirectory=/home/YOU/ats/apps/worker
 # only if you installed there; a pyenv/conda/venv user must give the absolute path to
 # THEIR python, because systemd does not read your shell rc and will not find a shim.
 #
-# EDIT the flags too. `--screen-limit` caps provider calls per pass (default 40, or
-# SCREEN_LIMIT); on a paid SCREEN_BACKEND it is the per-pass spend ceiling, and the
-# daemon applies it to EVERY slot. Add `--jev --jev-limit 300 --jev-max-usd 0.10` to run
-# triage, the paid keep/skip stage, after the screen (needs a target role in the
-# candidate profile + OPENROUTER_API_KEY).
+# EDIT the flags too. They are the fallback layer: a value stored in the web beats them.
+# `--screen-limit` caps provider calls per pass (or SCREEN_LIMIT; unset = no cap); on a
+# paid SCREEN_BACKEND it is the per-pass spend ceiling, and the daemon applies it to
+# EVERY slot. Add `--jev --jev-backend openrouter-native --jev-limit 300
+# --jev-max-usd 0.10` to run triage, the paid keep/skip stage, after the screen (needs a
+# target role in the candidate profile + OPENROUTER_API_KEY). There is no default
+# provider: name one here (`--screen-backend`, or SCREEN_BACKEND in .env) or in the web.
 ExecStart=/usr/bin/python3 -m ats_worker.run --screen-limit 40
 
 # LOAD-BEARING. The pipeline's progress lines are plain `print()` with no flush=, so under

@@ -43,7 +43,7 @@ a link moves nothing, and MCP still lists an applied posting. Phase 3 closes bot
 | Posting states in web and MCP | Web: seven stages (`keep`, `skip`, `discarded`, `pending`, `not_evaluated`, `other`, `closed`), of which it lists `keep`. MCP: five statuses, a separate `closed` filter and `pipeline_status` | Four: in progress, kept, cut (with reason), closed; the same word stored, in MCP and on the label |
 | Applications: posting links, status history, audited writes, CSV | Shipped; an application recorded without a posting links to nothing by itself | Core, kept minimal; an application links itself to a posting on an exact job-URL match |
 | MCP read and write tools | Shipped as a separate server (writes need `ATS_API_KEY`) | Moves into the web app and becomes the downstream contract ([#256](https://github.com/drink970082/job-matchbook/issues/256)) |
-| Runtime settings | Design decided ([note](superpowers/specs/2026-11-24-runtime-settings-design.md)); not built | DB only, set in the web only ([#251](https://github.com/drink970082/job-matchbook/issues/251)) |
+| Runtime settings | The store is built: the worker reads `runtime_settings` and `runtime_secrets` every pass, DB > flag > default ([note](superpowers/specs/2026-11-24-runtime-settings-design.md)); no web form writes them yet, and the daemon reads the pass interval only at start | DB only, set in the web only ([#251](https://github.com/drink970082/job-matchbook/issues/251)) |
 | Daily Brief | Interactive workflow works | An example downstream workflow, not a feature |
 
 ## Delivery order
@@ -55,7 +55,7 @@ on the branch `docs/audit-session-b`.
 
 | Phase | Epic | Tickets, in order | Depends on | Size |
 |---|---|---|---|---|
-| 1. Install | [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251) | #252 -> #253, #254 with A13 (no `config.yaml` seed paths), #255 -> A14 (delete `onboard-me`) | None | ~6 d |
+| 1. Install | [#251 Runtime settings in the web](https://github.com/drink970082/job-matchbook/issues/251) | #253, #254 with A13 (no `config.yaml` seed paths), #255 -> A14 (delete `onboard-me`) | None | ~6 d |
 | 2. Downstream contract | [#256 MCP as the downstream contract](https://github.com/drink970082/job-matchbook/issues/256) | Hosted tunnel check -> #257. #258 follows phase 3's state model and returns four states with a reason, the remaining set by default, and no applied posting | #258: A17 | ~5.5 d |
 | 3. One state model | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A15 (rename `screen` to `requirements` and finish `jev` to `triage`) -> A16 (triage on every pass, one age setting, no evaluation window) -> A17 (one state, derived in one place, with the data migration) -> #258, A18 (the web lists every state, shows the reason on a cut and rescues it), A19 (the funnel), A20 (exact-URL application links) | A15: #257; A16: #253 | ~9 d |
 | 4. First run for a new user | [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203), [#236 Sources are easy to extend](https://github.com/drink970082/job-matchbook/issues/236) | #203 decision, then its build; #239; A23 (the first pass runs at launch) | #203 is undecided; A23: #255 | #203 unsized; the rest ~1.5 d |

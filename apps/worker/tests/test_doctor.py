@@ -162,3 +162,5 @@ def test_backend_row_lists_the_registry_and_flags_an_unknown_value():
     assert row.ok and "api (metered)" in row.detail and "SCREEN_MODEL" in row.detail
     bad = _by_label(_run(env={"SCREEN_BACKEND": "openai-api"}))["screen backend"]
     assert not bad.ok and not bad.core
+    unset = _by_label(_run(env={}))["screen backend"]
+    assert unset.ok and "not set" in unset.detail and "ollama ->" not in unset.detail

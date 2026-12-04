@@ -32,6 +32,24 @@ below (this release deletes them).
 Only then check out this release. Every schema-push step below assumes that is done:
 this release's push drops `score_detail`, which step 4 reads.
 
+**Upgrading a running worker past the runtime settings store (#252)**, with the worker
+stopped:
+
+1. Remove `--screen-unlimited` from the worker's command line (the systemd unit or its
+   drop-in): the flag is gone, and a unit that still passes it fails to start. With no
+   `--screen-limit`, `SCREEN_LIMIT` or stored cap there is no cap, which is what
+   `--screen-unlimited` meant.
+2. Name the provider: `--screen-backend` on the command line or `SCREEN_BACKEND` in
+   `apps/worker/.env`. There is no default backend any more; a pass without one fails
+   `settings_invalid`.
+3. If triage runs on OpenRouter, add `--jev-backend openrouter-native` (or
+   `JEV_BACKEND=openrouter-native` in `.env`): with neither, triage now uses the default
+   provider through `extract`, and a `--jev-max-usd` with `extract` fails every pass
+   `settings_invalid`. `--jev-limit` and `--jev-max-usd` no longer default to 300 and
+   0.10: keep them on the command line to keep those caps.
+4. `make db-push` adds the `runtime_settings` and `runtime_secrets` tables; it is additive
+   and asks nothing. Until it runs, a pass reads no stored settings and runs on its flags.
+
 ### Fixed
 
 - **An unattended pass survives its inputs (#323)**: a feed download that fails (a
@@ -72,6 +90,16 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Added
 
+- **Runtime settings store (#252)**: two tables, `runtime_settings` (one row, every
+  column nullable) and `runtime_secrets` (one key per provider), read by the worker at
+  the start of every pass, so a change needs no restart. A stored value beats a flag, a
+  flag beats the default, and the pass prints one line per flag it overrides;
+  `--ignore-db-settings` runs on the flags alone. A default provider serves both stages;
+  either stage may store its own. No provider anywhere, or an invalid combination, fails
+  the pass `settings_invalid` before anything is fetched, and the daemon stays up. A
+  stored key goes only to the base URL it was stored for, never into `os.environ`, and
+  appears in no MCP read, pass record or audit row. The pass record names each setting's
+  source (`db`, `flag`, `default`). The web forms that write the tables are #253 and #254.
 - **Vocabulary check in CI (#307, A06)**: `make check-vocabulary` fails when a retired
   word of `docs/GLOSSARY.md` reappears in a tracked file, outside a pending list that
   names the issue removing each remaining use. Prose that used one was reworded.
@@ -184,6 +212,9 @@ this release's push drops `score_detail`, which step 4 reads.
 
 ### Removed
 
+- **`--screen-unlimited` and every built-in default cap and backend (#252)**: an unset
+  cap is no cap (the screen's 40 calls, triage's 300 postings and $0.10 are gone), and
+  there is no default `ollama` backend. See the upgrade note at the top of [Unreleased].
 - **Finished one-time migrations and dead code** (#306). The upgrade note at the top of
   [Unreleased] runs every one of them from `5250125`.
   - Worker: `migrate_profile.py` (it read two tables no schema has), with

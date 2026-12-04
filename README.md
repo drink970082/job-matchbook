@@ -74,8 +74,8 @@ python -m ats_worker.run --screen-backend codex \
   --screen-model gpt-5.6-luna --screen-effort medium --screen-limit 40 --once
 ```
 
-Run `codex login` on the host first. `--screen-unlimited` is an explicit alternative to
-`--screen-limit`, not unlimited subscription entitlement. Read [SETUP](docs/SETUP.md)
+Run `codex login` on the host first. Leaving out `--screen-limit` means no call cap,
+not unlimited subscription entitlement. Read [SETUP](docs/SETUP.md)
 before enabling a metered provider or the JEV filter (`--jev`).
 
 **Connect your assistant:** [SETUP Path D](docs/SETUP.md#path-d--ai-assistant-access-mcp)

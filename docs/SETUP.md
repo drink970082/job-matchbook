@@ -57,8 +57,8 @@ python -m ats_worker.run --screen-backend codex \
 
 Authenticate the Codex CLI on the host. Results live in `job_screenings` without changing posting lifecycle status. Completed
 is not synonymous with passed. Numeric limits count provider calls; deterministic checks
-need none. Explicit `--screen-unlimited` replaces the numeric limit while preserving
-cache/breaker behavior, but does not remove subscription limits.
+need none. Without `--screen-limit` (or a cap stored in the web) there is no cap; the
+breaker still applies, and subscription limits are the provider's.
 
 ## Path C2 — optional triage (JEV keep/skip)
 
@@ -69,11 +69,12 @@ target role (plus open to / not interested) in Settings or with MCP
 
 Then pick the keep/skip backend (`--jev-backend` / `JEV_BACKEND`):
 
-- `openrouter-native` (default) — metered OpenRouter calls, needs `OPENROUTER_API_KEY`,
-  `--jev-max-usd` caps settled spend per pass. SPEC's measurements are for the
+- `openrouter-native` — metered OpenRouter calls, needs `OPENROUTER_API_KEY`,
+  `--jev-max-usd` caps settled spend per pass (unset = no cap). SPEC's measurements are for the
   operator's private packs; the default packs are unmeasured on either backend.
-- `extract` — the screen backend answers the same packs (no OpenRouter key; it receives
-  your profile). Unvalidated; `--jev-limit` (default 40 postings) is the only cap.
+- `extract` (the default when neither is set) — the screen backend answers the same
+  packs (no OpenRouter key; it receives your profile). Unvalidated; `--jev-limit` is the
+  only cap (unset = no cap).
 
 ```bash
 python -m ats_worker.run ... --jev --once                       # native
