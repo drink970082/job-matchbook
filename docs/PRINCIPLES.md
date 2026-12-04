@@ -24,8 +24,9 @@ human, never automated.
   an apply, auto-adding a watchlist entry, auto-sending anything.
 
 **2. Deterministic tools for facts and state.** If a factual/state rule can be written,
-write it; models assist with extraction. ChatGPT may make contextual career judgments,
-but those are assessments, not deterministic source facts.
+write it; models assist with extraction. A judgment no rule captures belongs to the
+triage stage, stored as a verdict with its reasons; the AI client analyzes the remaining
+set over MCP and does not own elimination. Neither is a deterministic source fact.
 - *Why:* a rule is testable, free, and never mode-collapses; small models especially
   are unreliable judges.
 - *In this repo:* the location gate is `resolve_location` + pycountry off the board
@@ -180,8 +181,9 @@ graded honestly.
   reversed) by the next session.
 - *In this repo:* ROADMAP orders product work, linked issues own deliverable status and
   dependencies, PROGRESS preserves unfinished claims
-  and BACKLOG records deferred scope; iCIMS/ByteDance carry their recon evidence; dropped items
-  (embed-token, SuccessFactors) state why.
+  and BACKLOG records deferred scope: iCIMS (an adapter, plain HTTP via `?in_iframe=1`)
+  and ByteDance (a `custom` recipe) are fetched, and their feed listings wait on a
+  recorded `resolve_url` host router; dropped items (embed-token, SuccessFactors) state why.
 - *Smell:* a feature quietly scoped out with no PROGRESS line; "we'll do it later"
   with no recorded blocker; re-attempting a deferred item without addressing its
   recorded reason.
