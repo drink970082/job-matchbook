@@ -20,9 +20,10 @@ auth, etc.) you are outside the supported threat model and take on that risk
 yourself.
 
 The worker (`apps/worker`) runs as the compose `worker` service or natively on the
-host, and talks to external services (board APIs, Ollama, an optional CLI/API provider
-backend, OpenRouter for the optional triage stage) using operator-supplied
-credentials in a gitignored `.env` or stored in the local database. It is not a network-facing service.
+host, and talks to external services (job boards and the feed, and the provider each
+stage calls: Ollama, a CLI or API provider, OpenRouter for triage) using
+operator-supplied credentials stored in the local database or in a gitignored `.env`.
+It is not a network-facing service.
 
 A job description is untrusted text, so each provider backend is set up to give the model
 no tool that reads files, runs commands or fetches. The `ollama` and `api` backends send a plain chat
@@ -72,12 +73,25 @@ than a public multi-tenant service.
 
 Some risks are knowingly carried rather than fixed, because the fix cost (a
 major-version upgrade, or an architectural change) outweighs the risk in this
-app's single-user, loopback-only deployment model. They are enumerated — each
-with what is closed, what remains, and why it is acceptable — in
+app's single-user, loopback-only deployment model. Each is stated with what is closed,
+what remains, and why it is acceptable in
 [**`docs/SPEC.md` §11**](./docs/SPEC.md#11-non-functional-requirements),
-"Accepted security residuals". At the time of writing they cover the `next@14`
-dependency advisories, the `autoheal` sidecar's Docker-socket mount, the SSRF
-guard's no-DNS residual shapes, and JD prompt-injection blast radius.
+"Accepted security residuals":
+
+- `next@14` dependency advisories (three `next` GHSAs and the `postcss` it bundles),
+  which need the `next@16` major to clear.
+- The `/api/v1` and MCP keys are static bearer secrets with no rotation or expiry; a read
+  key's limit is its session's tool set, enforced in code on a read-write connection, and
+  the Server Actions beside them are unauthenticated, so `actor` is an attribution aid.
+- Provider keys entered in the web are stored in plain text in the SQLite file: anyone who
+  can read `db/`, or a copy or backup of it, can read them.
+- The `autoheal` sidecar holds the Docker socket (root-equivalent host control).
+- The SSRF guard is a string check with no DNS resolution: one discarded redirect GET on
+  the `browser` path, DNS rebinding, and a hostname that resolves internal stay reachable.
+- A hostile job description can skew a requirements verdict; what else it can reach
+  depends on the provider, as above.
+- MCP deliberately sends the ATS data its tools return to the connected model, with no
+  per-record or per-user authorization beyond the key.
 
 Anything with a route to closure is tracked in
 [`docs/BACKLOG.md`](./docs/BACKLOG.md#relevant-to-the-sourcetool-product).

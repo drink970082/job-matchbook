@@ -158,9 +158,9 @@ Two pains, addressed by the two services:
   (direction N1-N3).
 - **Tracking generates no résumé or cover letter, sends no reminder and has no kanban
   board** (direction N10).
-- **No required provider or GPU for the core tracker/discovery path.** Optional
-  model stages require a supported configured backend; current adapters and defaults
-  are specified in [STAGES](STAGES.md) section 3.4.
+- **No GPU required, and no provider for the tracker or a `--fetch-only` pass.** Both
+  stages run on every confirmed pass and need a configured provider; the adapters and
+  defaults are in [STAGES](STAGES.md) section 3.4.
 - **The worker issues no schema DDL** — Prisma owns the schema.
 
 ---
@@ -2004,6 +2004,9 @@ changes it.
     (§7.2 `lib/*-actions.ts`);
     the Server Actions beside it remain unauthenticated by design, so `actor` is an
     attribution aid, not proof: any loopback client of an action can stamp `mcp`.
+  - **Provider keys are stored in plain text** in `runtime_secrets` (§8): anyone who can
+    read `db/`, or a copy or backup of it, reads them. No read, audit row or pass record
+    returns one, and a key is sent only to the base URL it was stored for.
   - **`autoheal` holds the Docker socket** — `docker-compose.yml` mounts
     `/var/run/docker.sock` (root-equivalent host control) into
     `willfarrell/autoheal:1.2.0`, pinned by mutable tag, running as root — the

@@ -15,7 +15,7 @@ commands, and [ARCHITECTURE](ARCHITECTURE.md) distinguishes implemented paths fr
 | Node 24+ | Web development/tests or running web without Docker |
 | Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
-| A selected provider backend | Optional requirements stage; no model needed for fetch-only |
+| A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with none fails `settings_invalid` (a `--fetch-only` pass needs none) |
 | Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep/skip); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
 | `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP and the loopback write API `/api/v1` (both off without a key) |
@@ -26,30 +26,41 @@ bills.
 
 ## Docker install (default)
 
+There is no published image: compose builds the images from a checkout. You need git and
+Docker with Compose; no host Node or Python.
+
 ```bash
-cp .env.example .env     # sets COMPOSE_PROFILES=worker; HOST_UID/HOST_GID if you are not 1000
+git clone https://github.com/drink970082/job-matchbook.git
+cd job-matchbook
+cp .env.example .env     # sets COMPOSE_PROFILES=worker; set HOST_UID/HOST_GID if `id -u` is not 1000
 mkdir -p db
-docker compose up -d --build
+docker compose up -d --build     # the first build takes several minutes
 ```
 
-No host Node or Python. The `schema` service creates the database schema in `db/` and
-exits; on later runs it brings the schema up to date. The web and the worker start only
-after it succeeds. It refuses a change that would lose data (a dropped or renamed
-column): then neither the web nor the worker starts, and `docker compose logs schema`
-names the change. To accept it, back up `db/applications.db` (stop the stack first, or
-copy it with SQLite's `.backup`, so the WAL sidecars are included), then run
-`docker compose run --rm schema --accept-data-loss` and `docker compose up -d` again.
-**Never accept data loss on a database from before #318** (it still has the tables
-`job_screenings`, `job_jev_assessments` and `job_triage_overrides`): the push would drop
-them and every stored verdict with them. Run the #318 migration first, as the CHANGELOG
-upgrade note says; without Node 24 on the host, run it in a container from the
-repository root, with the stack down:
-`docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo node:24 node apps/web/prisma/migrate-one-state-318.mjs /repo/db/applications.db`
-(a dry run; add `--apply` to migrate). The schema push after it changes nothing. The
-`worker` service runs a pass when it starts (unless one started within the last
-interval), then on the interval set under Settings, Sources, on the provider set under
-Settings, AI provider. Open `http://127.0.0.1:3000` and finish the setup
-checklist. `docker compose logs -f worker` shows each pass.
+The `schema` service creates the database in `db/` and exits; the web and the worker
+start after it. The containers are named `ats-web`, `ats-worker` and `ats-autoheal`, and
+the web publishes `127.0.0.1:3000` and `127.0.0.1:3001`, so one host runs one install.
+The worker runs a pass at launch; on a new install it fails `settings_invalid`, because
+no provider is set yet (`docker compose logs worker`).
+
+Open `http://127.0.0.1:3000` and work through the setup checklist:
+
+1. **AI provider** (Settings): see the providers below; a provider that needs a key asks
+   for it under Keys.
+2. **Candidate profile** (Settings): the title filters, the maximum posting age, at least
+   one hard requirement, and at least one target role for triage.
+3. **A board** (Sources): paste a careers URL, such as `https://boards.greenhouse.io/acme`.
+4. **The first fetch**: the daemon fetches at its next pass slot, which is up to a day
+   away on the default 24-hour interval, so run one now:
+   `docker compose run --rm worker --once`. It fetches and applies your filters; no model
+   reads a posting before you confirm.
+5. **Confirm**: the checklist shows what your profile let through. Confirm it, and the
+   daemon evaluates the waiting postings at the next hourly tick (or run
+   `docker compose run --rm worker --once` again).
+
+After that the daemon runs a pass every interval (Settings, Sources; the slots are in
+`TZ` from `.env`, UTC when unset) on the provider set under Settings, AI provider.
+`docker compose logs -f worker` shows each pass.
 
 - **Providers**: `api` (any OpenAI-compatible endpoint, including OpenRouter),
   `openrouter-native` for the triage stage, and `ollama` on the host (the GPU stays
@@ -73,6 +84,19 @@ checklist. `docker compose logs -f worker` shows each pass.
   records it abandoned, so stop between passes. A hand-run pass that is stopped records
   itself failed.
 - **Test connection** is answered by the worker container.
+- **Upgrading**: `git pull`, then `docker compose up -d --build`. The `schema` service
+  brings the schema up to date, and refuses a change that would lose data (a dropped or
+  renamed column): then neither the web nor the worker starts, and
+  `docker compose logs schema` names the change. To accept it, back up
+  `db/applications.db` (stop the stack first, or copy it with SQLite's `.backup`, so the
+  WAL sidecars are included), then run `docker compose run --rm schema --accept-data-loss`
+  and `docker compose up -d` again. **Never accept data loss on a database from before
+  #318** (it still has the tables `job_screenings`, `job_jev_assessments` and
+  `job_triage_overrides`): the push would drop them and every stored verdict with them.
+  Run the #318 migration first, as the CHANGELOG upgrade note says; without Node 24 on the
+  host, run it in a container from the repository root, with the stack down:
+  `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo node:24 node apps/web/prisma/migrate-one-state-318.mjs /repo/db/applications.db`
+  (a dry run; add `--apply` to migrate). The schema push after it changes nothing.
 
 ## Path A — tracker only
 
@@ -93,7 +117,7 @@ make setup
 make doctor
 make up
 cd apps/worker
-python -m ats_worker.run
+python3 -m ats_worker.run
 ```
 
 Set the watchlist (Sources page), the candidate profile and the sources (Settings) in the
@@ -101,11 +125,12 @@ web first; there is no config file. `make setup` copies only `apps/worker/.env.e
 to `apps/worker/.env` and does not overwrite an existing one. The root `.env.example` is
 the Docker install's template: copying it to the root `.env` (for example for the MCP
 keys of Path D) turns the worker profile on, and `docker compose up` then starts a second
-worker beside the native one. Delete its `COMPOSE_PROFILES` line on a native install. Doctor reports the broader installation; a missing optional provider backend
-is not a requirement to enable it. The daemon runs a pass at launch (unless one started within
+worker beside the native one. Delete its `COMPOSE_PROFILES` line on a native install.
+`make doctor` fails only on a missing core prerequisite (the worker deps, the database);
+a provider row reporting `no` is information. The daemon runs a pass at launch (unless one started within
 the last interval), then on the pass interval set under Settings, Sources; `--once` runs
 one pass and exits. `--fetch-only` stops a pass before any model call; it still applies
-the profile's title/candidate/age filters and runs the existing expiry/retry behavior. The web's All-jobs inventory lists every fetched posting.
+the profile's title/candidate/age filters and runs the existing expiry/retry behavior.
 
 ## The AI provider
 
@@ -117,14 +142,14 @@ one per provider, and never shown again; changing a provider's base URL clears i
 **Keys are stored in plain text in the SQLite file**: anyone who can read `db/`, and any
 copy or backup of it, can read them. "Test connection" asks the running worker daemon to
 make one minimal call per stage (a metered provider charges for it); without a daemon,
-run `python -m ats_worker.run --test-connection` in `apps/worker`. The flags below still
+run `python3 -m ats_worker.run --test-connection` in `apps/worker`. The flags below still
 work for a hand run.
 
-## Path C — optional requirements stage
+## Path C — the requirements stage on a subscription CLI
 
 ```bash
 cd apps/worker
-python -m ats_worker.run --provider-backend codex \
+python3 -m ats_worker.run --provider-backend codex \
   --provider-model gpt-5.6-luna --provider-effort medium --requirements-call-cap 40 --once
 ```
 
@@ -152,9 +177,9 @@ Then pick the keep/skip backend (`--triage-backend` on the command line):
   posting per pass: set `--triage-limit`.
 
 ```bash
-python -m ats_worker.run ... --triage-backend openrouter-native \
-  --triage-limit 300 --triage-spend-cap-usd 0.10 --once                       # native
-python -m ats_worker.run ... --triage-backend extract --triage-limit 40 --once  # extract
+python3 -m ats_worker.run ... --triage-backend openrouter-native \
+  --triage-limit 300 --triage-spend-cap-usd 0.10 --once                        # native
+python3 -m ats_worker.run ... --triage-backend extract --triage-limit 40 --once  # extract
 ```
 
 Verdicts live in `triage_verdicts`; the web lists only `kept`, and MCP `list_jobs`
@@ -164,8 +189,8 @@ provider outage, a cap), the stage logs why and its postings wait in progress, c
 the pass record. A posting triage gives up on (its request over the size limit, or three
 failed attempts on its request) is kept with the reason `triage_given_up`.
 
-State your years of experience in `yoe-context.txt`: the example experience question
-skips a posting whose required minimum is above them.
+The years in your profile's experience entries are what the default experience question
+compares against: it cuts a posting whose required minimum is above them.
 
 **What works with what you have** (requirements = hard requirements; keep/skip = triage):
 
@@ -269,7 +294,7 @@ remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 | Candidate profile (title filters, max age, hard requirements, background, preferences) | DB | Settings, or MCP `set_candidate_profile` |
 | Pass interval, Simplify feed, browser sources | DB | Settings, Sources; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium` |
 | Watchlist | DB | The web Sources page (paste a careers URL, remove), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes |
-| Provider selection/secrets | Private `.env` and CLI flags | Choose an explicit mode; metered providers are opt-in |
+| AI provider, models, caps and provider keys | DB | Settings, AI provider; a stored value beats a typed flag. A native worker's `apps/worker/.env` holds only base URLs and keys (`OLLAMA_HOST`, `PROVIDER_API_*`, `OPENROUTER_API_KEY`) for a provider typed on the command line |
 | Private résumé/profile | `apps/worker/resume/` | Not read by the worker; private material for your AI client |
 | Downstream analysis rubric (optional) | ChatGPT/Claude task, project or accessible user-controlled document | Keep current and available to each run; memory is not a versioned config |
 | Application history and job evidence | Shared SQLite directory | Back up with SQLite-aware tools; preserve WAL sidecars |

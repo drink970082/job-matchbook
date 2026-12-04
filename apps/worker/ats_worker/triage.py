@@ -102,7 +102,7 @@ def request_body(posting: dict, pack: dict, candidate_context: str) -> bytes:
 
 
 # The YOE skip criteria: `three_plus` is the measured fixed 3-year floor (the operator's
-# pack); `above_candidate` compares the posting against the years in yoe-context.txt, so
+# pack); `above_candidate` compares the posting against the candidate profile's years, so
 # the filter fits any experience level.
 YOE_SKIP = {"three_plus": "required_yoe_3_plus", "above_candidate": "required_yoe_above_candidate"}
 

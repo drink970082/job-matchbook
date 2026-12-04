@@ -58,9 +58,9 @@ on the branch `docs/audit-session-b`.
 | Phase | Epic | Tickets, in order | Depends on | Size |
 |---|---|---|---|---|
 | 4. First run for a new user | [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203), [#236 Sources are easy to extend](https://github.com/drink970082/job-matchbook/issues/236) | #203 decision, then its build; #239 | #203 is undecided | #203 unsized; the rest ~1 d |
-| 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | A26 (README, SETUP, SECURITY and the worker README describe v2 as built); tag | Phase 4 | ~1.5 d |
+| 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | Tag | Phase 4 | - |
 
-Known build work is roughly 2.5 working days. #203 is the one
+Known build work is roughly 1 working day. #203 is the one
 unsized item.
 
 **Research and discussion (no build until decided):**

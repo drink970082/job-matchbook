@@ -75,46 +75,46 @@ stub-gate entry (that only costs a skipped optimization).
 ## Run
 
 The default install runs the worker as the compose `worker` service (`docs/SETUP.md`).
-Natively on the host (advanced, and the only path for `codex`/`claude-code`) it needs
-the Python deps installed, and Ollama running on the **host** (uses the GPU):
+Natively on the host (advanced, and the only path for `codex`/`claude-code`), it needs
+Python 3.11+ and the deps, and the schema pushed from the repository root first
+(`make db-push`; the worker issues no DDL). A database from v1.0.0 (before #225), or one
+in the shape before #318, first takes the upgrade notes at the top of `CHANGELOG.md`
+[Unreleased]. Ollama, if it is your provider, runs on the **host** (it uses the GPU):
+
 ```bash
-ollama pull qwen3.5:4b && ollama serve
-pip install -r requirements.txt
-python -m ats_worker.run --once     # single test pass
-python -m ats_worker.run            # daemon: a pass at launch, then wall-clock slots
-python -m ats_worker.run --run-now  # ... a launch pass even after a recent one
+ollama pull qwen3.5:4b && ollama serve   # only for the ollama provider
+python3 -m pip install -r requirements.txt
+python3 -m ats_worker.run --once     # one pass
+python3 -m ats_worker.run            # daemon: a pass at launch, then wall-clock slots
+python3 -m ats_worker.run --run-now  # ... a launch pass even after a recent one
 ```
 
 Without `COMPOSE_PROFILES=worker` in the root `.env`, `docker compose up` starts only the
 web stack, so a native worker never runs beside a containerized one. See `docs/SPEC.md`
 §6.
 
-## The requirements pass
+## The stages
 
-Every pass fetches as usual, runs the requirements stage and records the result in
-`requirements_verdicts`. It needs no résumé. Successful
-results are cached until an explicit one-shot re-run of the requirements stage; provider errors can retry on a
-later pass. Codex selection defaults to Luna at medium:
-
-Before the first use against an existing database, apply the Prisma-owned schema from
-the repository root with `make db-push`. A database from v1.0.0 (before #225), or one
-in the shape before #318, first takes the upgrade notes at the top of `CHANGELOG.md`
-[Unreleased]. The worker does not issue DDL.
+Every pass fetches. Once the candidate profile is confirmed, it then runs the
+requirements stage (`requirements_verdicts`) and triage (`triage_verdicts`). Neither needs a résumé. A
+verdict is stored once and nothing re-runs it: a profile change applies to postings
+evaluated from then on. A provider error is not a verdict, so the posting is retried on a
+later pass. The provider, model, effort and caps are stored in the web (Settings, AI
+provider), or typed for a hand run:
 
 ```bash
-cd apps/worker
-python -m ats_worker.run --once --provider-backend codex \
+python3 -m ats_worker.run --once --provider-backend codex \
   --provider-model gpt-5.6-luna --provider-effort medium --requirements-call-cap 40 --requirements-workers 1
 ```
 
 There is no default cap: leave out `--requirements-call-cap` to check all
-eligible work, keeping success caching, the provider breaker and the per-DB pass lock.
+eligible work, keeping the provider breaker and the per-DB pass lock.
 Zero is an invalid limit. A value stored in the web beats every flag here
 (`--ignore-db-settings` runs on the flags alone).
 
 The expanded 103-row evaluation measured Luna at zero false disqualifications
 (30/37 recall, three flips) against seven for qwen3.5:4b (31/37, no flips).
-That historical evaluation does not record effort, so medium is not separately
+That evaluation does not record effort, so medium is not separately
 measured. Do not rerun an unchanged evaluation.
 
 The worker hosts no MCP server: the web app serves MCP over HTTP
@@ -136,7 +136,7 @@ The worker hosts no MCP server: the web app serves MCP over HTTP
 ## Tests
 
 ```bash
-python -m pytest        # pure unit tests; no network / Ollama / Codex / Claude needed
+python3 -m pytest       # pure unit tests; no network / Ollama / Codex / Claude needed
 ```
 All external services are dependency-injected, so the suite runs anywhere Python +
 pytest exist.
