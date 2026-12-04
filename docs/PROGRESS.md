@@ -28,12 +28,9 @@ owns active branch claims. Documentation plans do not launch agents or deploy se
 
 ## Current implementation limitations
 
-- A new install's first counted pass runs at the first hourly tick after the provider is
-  set; a board added after that pass waits for the next slot (up to the interval, 24h by
-  default) unless the user runs `--once`. The Settings provider list offers `codex` and
-  `claude-code`, which a container cannot run. `docker-compose.yml` fixes the container
-  names, the `ats-*:local` image tags and the ports 3000-3001, so a host runs one install
-  and no test stack beside it.
+- The Settings provider list offers `codex` and `claude-code`, which a container cannot
+  run. `docker-compose.yml` fixes the container names, the `ats-*:local` image tags and
+  the ports 3000-3001, so a host runs one install and no test stack beside it.
 
 - The production landing page emits React hydration errors 418/423 before recovering
   on the client. The inventory/detail flow works; the same six errors reproduce with

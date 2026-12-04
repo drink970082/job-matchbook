@@ -1234,15 +1234,18 @@ def main(argv=None) -> None:
         # the web applies from the next hour with no restart; a skipped hour writes no
         # pass record. A slot right after a pass is skipped (`slot_taken`); a profile
         # confirmed since the last pass gets one at any tick (`catch_up_due`), and so does
-        # an install with no counted pass yet: its launch pass failed `settings_invalid`
-        # before the provider was set, and the first fetch should not wait for a slot. A
-        # not-counted failure stops before any fetch, so until then a tick costs one row.
-        # A fetch-only pass counts against none of these in an evaluating daemon.
+        # an install with no counted pass yet (its launch pass failed `settings_invalid`
+        # before the provider was set; a not-counted failure stops before any fetch, so
+        # until then a tick costs one row), and one with no posting stored and a board
+        # never fetched (added after the first pass; a fetch, failed or not, records it,
+        # so once per board). The first fetch never waits for a slot. A fetch-only pass
+        # counts against none of these in an evaluating daemon.
         conn = db.connect(args.db)
         try:
             hours = pass_interval(conn, ignore_db=args.ignore_db_settings)
             last = db.last_pass_started(conn, count_fetch_only=args.fetch_only)
             confirmed = db.profile_confirmed_at(conn)
+            first_fetch = last is None or db.first_fetch_owed(conn)
         finally:
             conn.close()
         if catch_up_due(confirmed, last):
@@ -1250,8 +1253,8 @@ def main(argv=None) -> None:
                   "pass: running one now", flush=True)
             once()
             return
-        if last is None:
-            print("[schedule] no pass has run yet: running one now", flush=True)
+        if first_fetch:
+            print("[schedule] the first fetch has not run yet: running a pass now", flush=True)
             once()
             return
         if not slot_due(_local_hour(), hours):

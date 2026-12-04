@@ -392,6 +392,64 @@ def test_a_tick_runs_a_pass_until_the_first_counted_one(monkeypatch, tmp_path, o
     assert len(_runs(dbfile)) == 4
 
 
+def _provider_set(dbfile) -> None:
+    conn = db.connect(dbfile)
+    conn.execute("INSERT INTO runtime_settings (id, provider_backend) VALUES (1, 'ollama')")
+    conn.commit()
+    conn.close()
+
+
+def test_a_board_added_after_the_first_pass_is_fetched_at_the_next_tick(
+        monkeypatch, tmp_path):
+    # The setup checklist sets the provider before the board: the first counted pass can
+    # run on an empty watchlist. With no posting stored, the next tick fetches the board
+    # once; the tick after runs none.
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    _provider_set(dbfile)
+    fetched = []
+    monkeypatch.setattr(run, "fetch_company", lambda *a, **_k: fetched.append(a) or [])
+    monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
+    monkeypatch.setattr(run, "make_extractor", _dead_backend)
+    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
+    tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
+    tick()
+    assert [r["status"] for r in _runs(dbfile)] == ["ok"] and fetched == []
+    conn = db.connect(dbfile)
+    insert_boards(conn, [{"source": "greenhouse", "slug": "a", "name": "A"}])
+    conn.close()
+    tick()
+    assert len(_runs(dbfile)) == 2 and len(fetched) == 1
+    tick()
+    assert len(_runs(dbfile)) == 2
+
+
+def test_a_stored_posting_ends_the_first_fetch_rule(tmp_path):
+    # Past the first fetch, a newly added board waits for its slot like any other.
+    conn = db.connect(_boot(tmp_path / "a.db", profile=False))
+    assert db.first_fetch_owed(conn) is True
+    db.upsert_postings(conn, [make_posting("1")], now=NOW)
+    assert db.first_fetch_owed(conn) is False
+    conn.close()
+
+
+def test_a_board_whose_first_fetch_fails_is_not_retried_hourly(monkeypatch, tmp_path):
+    dbfile = _boot(tmp_path / "a.db", profile=False)
+    _provider_set(dbfile)
+
+    def down(*_a, **_k):
+        raise ConnectionError("board is down")
+
+    monkeypatch.setattr(run, "fetch_company", down)
+    monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
+    monkeypatch.setattr(run, "make_extractor", _dead_backend)
+    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
+    tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
+    assert len(_runs(dbfile)) == 1                              # the launch pass
+    tick()
+    tick()
+    assert len(_runs(dbfile)) == 1
+
+
 def test_confirming_the_profile_runs_one_pass_at_the_next_tick(monkeypatch, tmp_path):
     dbfile = _boot(tmp_path / "a.db", profile=False)
     conn = db.connect(dbfile)
@@ -399,6 +457,8 @@ def test_confirming_the_profile_runs_one_pass_at_the_next_tick(monkeypatch, tmp_
     db.finish_pass(conn, db.start_pass(conn, now="2026-12-04T04:00:00.000Z", fetch_only=False,
                                        triage_enabled=False, config={}),
                    now="2026-12-04T04:01:00.000Z", counts={})
+    db.record_board_health(conn, "greenhouse", "a", now="2026-12-04T04:00:30.000Z",
+                           status="ok")                         # that pass fetched it
     conn.close()
     passes = []
 

@@ -457,11 +457,14 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     than the newest counted start, the launch, or else the next hourly tick, runs one pass
     (`catch_up_due`), so postings are judged within an hour of confirming. That pass
     starts after the confirmation, so it runs once.
-  - While no counted pass has ever started (`db.last_pass_started` is none), every hourly
-    tick runs a pass, slot or not: a new Docker install's launch pass fails
-    `settings_invalid` before a provider is set, so the first fetch comes within the hour
-    after the provider is set. Until then each tick writes one not-counted row and fetches
-    nothing. The first counted pass ends the rule for good.
+  - The first fetch does not wait for a slot. An hourly tick runs a pass, slot or not,
+    while no counted pass has ever started (`db.last_pass_started` is none: a new Docker
+    install's launch pass fails `settings_invalid` before a provider is set; each tick
+    until then writes one not-counted row and fetches nothing), or while no posting is
+    stored and a watchlist board has no fetch record (`db.first_fetch_owed`: the setup
+    checklist sets the provider before the board, so the first counted pass can find an
+    empty watchlist). A fetch writes the board's `last_fetch_status` whether it succeeds
+    or fails, so each board added is owed one pass, and a stored posting ends the rule.
   - The worker reads the candidate profile and the watchlist and never writes either:
     the web and MCP do. With no profile row a pass fetches unfiltered and stops at the
     confirmation gate below (`[gate] no candidate profile is stored`); an empty watchlist
@@ -1878,6 +1881,9 @@ changes it.
 | Confirming the profile runs one pass at the next hourly tick | `apps/worker/tests/test_worker_runs.py::test_confirming_the_profile_runs_one_pass_at_the_next_tick` |
 | An off-slot tick runs a pass only while no counted pass exists | `apps/worker/tests/test_run.py::test_an_off_slot_tick_runs_a_pass_only_while_no_counted_pass_exists` |
 | Before the first counted pass each tick runs a pass; a not-counted one fetches nothing | `apps/worker/tests/test_worker_runs.py::test_a_tick_runs_a_pass_until_the_first_counted_one` |
+| A board added after the first pass is fetched at the next tick, once | `apps/worker/tests/test_worker_runs.py::test_a_board_added_after_the_first_pass_is_fetched_at_the_next_tick` |
+| A stored posting ends the first-fetch rule | `apps/worker/tests/test_worker_runs.py::test_a_stored_posting_ends_the_first_fetch_rule` |
+| A board whose first fetch fails is not retried at every tick | `apps/worker/tests/test_worker_runs.py::test_a_board_whose_first_fetch_fails_is_not_retried_hourly` |
 | A launch just before a slot runs one pass, not two | `apps/worker/tests/test_run.py::test_a_launch_just_before_a_slot_runs_one_pass_not_two` |
 | Sponsorship: zero false disqualifications over the labeled corpus (`make eval-requirements`, manual) | (no test) |
 | Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |

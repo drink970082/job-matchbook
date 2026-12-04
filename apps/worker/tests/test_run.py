@@ -906,6 +906,7 @@ def test_a_scheduled_pass_skips_the_slot_instead_of_dying(monkeypatch, tmp_path,
     monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: None)
     monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: None)  # launch pass too
     monkeypatch.setattr(run.db, "profile_confirmed_at", lambda conn: None)
+    monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn: False)
     monkeypatch.setattr(run, "_local_hour", lambda: 0)
 
     db = str(tmp_path / "applications.db")
@@ -1004,6 +1005,7 @@ def _daemon_harness(monkeypatch, schedule_hours=4, with_ticks=False, last_starte
         last_started = _stamp(NOW - schedule_hours * 3600 + 60)
     monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: last_started)
     monkeypatch.setattr(run.db, "profile_confirmed_at", lambda conn: None)
+    monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn: False)
     monkeypatch.setattr(run, "_clock", lambda: NOW)
     if with_ticks:
         return started, passes, order, ticks, stored
@@ -1118,7 +1120,7 @@ def test_an_off_slot_tick_runs_a_pass_only_while_no_counted_pass_exists(
     run.main(["--env", str(tmp_path / "none.env")])
     (tick,) = ticks
     tick()
-    assert len(passes) == 2 and "no pass has run yet" in capsys.readouterr().out
+    assert len(passes) == 2 and "first fetch has not run yet" in capsys.readouterr().out
     monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: _stamp(NOW - 60))
     tick()
     assert len(passes) == 2
