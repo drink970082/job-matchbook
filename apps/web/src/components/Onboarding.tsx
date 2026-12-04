@@ -72,12 +72,12 @@ export function Onboarding({ steps, intake, wouldDiscard = null, templates }:
                         command line types a provider (<code>--provider-backend</code>); fetch-only passes need none.
                     </Step>
                     <Step done={steps.requirements} title={<>Fill in your candidate profile in <Link className="underline" href="/settings">Settings</Link></>}>
-                        Postings that fail a hard requirement are discarded for free, before any paid model reads them.
+                        Postings that fail a hard requirement are cut for free, before any paid model reads them.
                     </Step>
                     <Step done={steps.sources} title={<>Add at least one company board in <Link className="underline" href="/sources">Sources</Link></>} />
                     <Step done={steps.triage} title={<>Set up triage in <Link className="underline" href="/settings">Settings</Link></>}>
                         Add target roles to your profile; triage then reads each posting that passed your hard requirements
-                        against them and marks it keep or skip. Until then, those postings wait and are not listed.
+                        against them and keeps or cuts it. Until then, those postings wait, in progress.
                     </Step>
                     <Step done={steps.first_fetch} title="Wait for the first fetch">
                         The worker fetches your boards on its next pass; postings then show under Jobs.
@@ -87,9 +87,9 @@ export function Onboarding({ steps, intake, wouldDiscard = null, templates }:
                             Until you confirm, the worker only fetches and applies your title filters and hard
                             requirements, which cost nothing; no model reads a posting. Check what was dropped and
                             why below, then adjust the profile in{' '}
-                            <Link className="underline" href="/settings">Settings</Link>. A requirement you change now discards
-                            nothing until you confirm; a posting already discarded at fetch stays discarded (an AI
-                            client can rescue one with a keep override). After you confirm, the postings still waiting
+                            <Link className="underline" href="/settings">Settings</Link>. A requirement you change now cuts
+                            nothing until you confirm; a posting already cut at fetch stays cut until you rescue it
+                            (Jobs, Cut filter, or an AI client). After you confirm, the postings still waiting
                             are evaluated once, under the profile you confirmed.
                         </p>
                         {intake?.last_7_days.passes ? (
@@ -97,7 +97,7 @@ export function Onboarding({ steps, intake, wouldDiscard = null, templates }:
                                 <p className="mb-2 font-medium">
                                     Your filters and requirements let {waiting(intake.last_7_days).toLocaleString('en-US')} posting(s)
                                     through so far; they are evaluated after you confirm, a capped number per pass.
-                                    {wouldDiscard ? ` Your current requirements would discard ${wouldDiscard.toLocaleString('en-US')} of them for free first.` : ''}
+                                    {wouldDiscard ? ` Your current requirements would cut ${wouldDiscard.toLocaleString('en-US')} of them for free first.` : ''}
                                 </p>
                                 <Funnel title={`Last 7 days, passes: ${intake.last_7_days.passes}`} window={intake.last_7_days} />
                             </div>

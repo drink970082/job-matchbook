@@ -824,7 +824,7 @@ through Prisma and writes only through Server Actions.
     default, newest posted first ("The kept list", §9). Its writes are Mark Applied (with
     the link offer when an unlinked application matches), Not interested (a `cut`
     override, on a kept or in-progress row) and Rescue (a `kept` override, on a cut row).
-    Each Undo restores the override that was there before, else clears it.
+    Each Undo restores the override that was there before, with its actor, else clears it.
   - **Sources** (`SourcesTab`): the watchlist with each board's health; add by pasting a
     careers URL (resolved by `lib/board-url.ts`), remove after a confirm. A web add is not
     fetched: the row reads "Never fetched" until the next pass.

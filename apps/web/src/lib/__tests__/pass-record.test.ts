@@ -104,7 +104,7 @@ test('a fetch-only pass, a skipped triage and what waits, a triage stopped early
         { stage: 'requirements', text: 'Requirements: skipped (profile not confirmed)', warn: true })
     const previewed = describePass(pass({ counts: { screen: { skipped: 'profile not confirmed', checked: 9, would_discard: 4 } } }), at(1))
     expect(previewed.lines.find((l) => l.stage === 'requirements')?.text).toBe(
-        'Requirements: skipped (profile not confirmed); the current profile would discard 4 waiting posting(s)')
+        'Requirements: skipped (profile not confirmed); the current profile would cut 4 waiting posting(s)')
     const stopped = describePass(pass({ counts: { triage: { ...COUNTS.triage, errors: 0, errors_by_category: {}, given_up: 0,
         deferred: 40, stopped: 'max_usd', waiting: 40 } } }), at(1))
     expect(stopped.lines.at(-1)).toEqual({ stage: 'triage', warn: true,

@@ -88,10 +88,10 @@ test('Not interested writes a cut override and offers Undo', async () => {
     expect(jobActions.setOverride).toHaveBeenCalledWith(7, 'cut', 'Not interested (web)')
 })
 
-test('Rescue writes a kept override; Undo restores the cut override it replaced', async () => {
+test('Rescue writes a kept override; Undo restores the cut override it replaced, with its actor', async () => {
     const row = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7', state: 'cut',
         reason: { by: 'human', codes: [], text: 'Not interested (web)' },
-        override: { decision: 'cut', reason: 'Not interested (web)', actor: 'web', set_at: 'x' } }
+        override: { decision: 'cut', reason: 'Not interested (web)', actor: 'mcp', set_at: 'x' } }
     ;(jobActions.setOverride as jest.Mock).mockReset().mockResolvedValue({ success: true })
     ;(jobActions.getJobPostings as jest.Mock).mockResolvedValue({ data: [], total: 0 })
     render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
@@ -99,7 +99,7 @@ test('Rescue writes a kept override; Undo restores the cut override it replaced'
     await waitFor(() => expect(jobActions.setOverride).toHaveBeenCalledWith(7, 'kept', 'Rescued (web)'))
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Rescued: back in the kept list', expect.anything()))
     await act(async () => { (toast.success as jest.Mock).mock.calls.at(-1)[1].action.onClick() })
-    await waitFor(() => expect(jobActions.setOverride).toHaveBeenLastCalledWith(7, 'cut', 'Not interested (web)'))
+    await waitFor(() => expect(jobActions.setOverride).toHaveBeenLastCalledWith(7, 'cut', 'Not interested (web)', 'mcp'))
     expect(jobActions.clearOverride).not.toHaveBeenCalled()
 })
 
@@ -320,7 +320,7 @@ test('onboarding ticks done steps and hides their help; open steps link to their
     expect(screen.getByText('template claude-code.txt')).toBeInTheDocument()
     expect(screen.getByText('template prompt-set-me-up.txt')).toBeInTheDocument()
     expect(screen.getAllByLabelText('done')).toHaveLength(1)
-    expect(screen.queryByText(/discarded for free/)).toBeNull()
+    expect(screen.queryByText(/cut for free/)).toBeNull()
     expect(screen.getByRole('link', { name: 'Sources' })).toHaveAttribute('href', '/sources')
     // No confirm button before the first fetch: there is nothing to review yet.
     expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
@@ -345,7 +345,7 @@ test('after the first fetch the checklist shows the intake summary and confirms 
     expect(screen.getByText('Last 7 days, passes: 2')).toBeInTheDocument()
     expect(screen.getByText('location 5')).toBeInTheDocument()
     expect(screen.getByText(/let 4 posting\(s\) through so far/)).toHaveTextContent(
-        'Your current requirements would discard 3 of them for free first.')
+        'Your current requirements would cut 3 of them for free first.')
     const button = screen.getByRole('button', { name: 'Confirm profile and start evaluating' })
     fireEvent.click(button)
     expect(await screen.findByRole('alert')).toHaveTextContent('Fill in the candidate profile first')

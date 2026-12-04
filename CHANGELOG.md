@@ -256,7 +256,10 @@ config.yaml no longer set any runtime setting.
   stored reason in one line ("Cut by the requirements stage: degree", "Cut by triage:
   preference_weak", "Cut by you: ..."), and so does the detail modal. A cut row has
   Rescue, a `kept` override with Undo, in place of Not interested; a closed row has
-  neither. `readonly-dashboard.test.ts` pins Rescue as the view's third write.
+  neither. Undo restores the replaced override with its actor (it was re-attributed to
+  `web`). `readonly-dashboard.test.ts` pins Rescue as the view's third write. Onboarding,
+  Settings and Activity say cut, kept and in progress where they said discarded, skip
+  and "not listed".
 
 - **MCP `list_jobs`: the remaining set and every cut with its reason (#258, F6, F16)**:
   a read tool that pages one posting state by offset (`state`, default `kept`;

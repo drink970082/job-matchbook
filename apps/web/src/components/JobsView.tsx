@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react'
 import { clearOverride, getJobPostings, markJobApplied, setOverride } from '@/lib/job-actions'
 import type { JobViewScope } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
+import { ACTORS } from '@/lib/constants'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { DiscoveredJobsTable, type AppliedMatch, type JobTableFilters } from './DiscoveredJobsTable'
 import { JobDetailModal } from './JobDetailModal'
@@ -133,8 +134,8 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
     }
 
     // Not interested (#207) is a cut override and Rescue a kept one, actor web, each with
-    // Undo. Undo restores the override that was there before (e.g. an MCP rescue), else
-    // clears it.
+    // Undo. Undo restores the override that was there before (e.g. an MCP rescue), with its
+    // actor, else clears it.
     const overriding = useRef(new Set<number>())
     const handleOverride = async (id: number, decision: 'kept' | 'cut', reason: string, done: string) => {
         if (overriding.current.has(id)) return
@@ -150,7 +151,8 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         toast.success(done, {
             action: { label: 'Undo', onClick: async () => {
                 const undo = before
-                    ? await setOverride(id, before.decision, before.reason ?? undefined).catch(writeFailed)
+                    ? await setOverride(id, before.decision, before.reason ?? undefined,
+                        (ACTORS as readonly string[]).includes(before.actor) ? before.actor : 'web').catch(writeFailed)
                     : await clearOverride(id).catch(writeFailed)
                 if (!undo.success) return toast.error(undo.error)
                 await refreshJobPostings()

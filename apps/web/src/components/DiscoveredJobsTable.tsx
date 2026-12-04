@@ -8,7 +8,7 @@ import { safeHref } from '@/lib/utils'
 import type { JobViewScope, PostingState } from '@/lib/job-actions'
 import type { PostingReason } from '@/lib/posting-reason'
 import type { SourceLifecycleSummary } from '@/lib/source-lifecycle'
-import { ExternalLink, FileText, CheckCircle2, EyeOff, Undo2 } from 'lucide-react'
+import { ExternalLink, FileText, CheckCircle2, EyeOff, LifeBuoy } from 'lucide-react'
 
 // The human's override (the posting's state is JobPosting.state, lib/posting-state.mjs).
 export interface JobOverride { decision: string; reason: string | null; actor: string | null; set_at: string | null }
@@ -191,7 +191,7 @@ export function DiscoveredJobsTable({
                                         {job.state === 'cut' ? (
                                             <Button variant="ghost" size="icon" className="h-7 w-7" title="Rescue"
                                                 aria-label={`Rescue: ${job.job_title}`} onClick={() => onRescue(job.id)}>
-                                                <Undo2 className="h-3.5 w-3.5" />
+                                                <LifeBuoy className="h-3.5 w-3.5" />
                                             </Button>
                                         ) : job.state !== 'closed' && (
                                             <Button variant="ghost" size="icon" className="h-7 w-7" title="Not interested"
