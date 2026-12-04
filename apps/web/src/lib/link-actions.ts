@@ -86,7 +86,7 @@ export async function unlinkApplication(applicationId: number, actor: Actor = 'w
         checkedActor(actor)
         const jobId = await prisma.$transaction(async (tx) => {
             const app = await tx.applications.findUnique({ where: { id: applicationId },
-                include: { job_posting: { select: { id: true, company_name: true, job_title: true } } } })
+                include: { job_posting: { select: { id: true, company_name: true, job_title: true, verdict: true, application_id: true } } } })
             if (!app) throw new Refusal('Application not found')
             const { job_posting: job, ...row } = app
             if (!job) throw new Refusal(`Application ${applicationId} is not linked to a posting`)

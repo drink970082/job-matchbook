@@ -242,6 +242,28 @@ test('no link when two postings share the URL, when the one posting is linked, o
     expect(none.data.linked_job_id).toBeNull()
 })
 
+test('a URL-linked application is checked for duplicates as one given its job_id', async () => {
+    const old = await application({ company_name: 'Acme', job_title: 'Engineer' })
+    await job({ application_id: old.id })
+    const p = await job({ job_url: URL_A }) // the re-posted job
+    const res: any = await addApplication({ company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-12-01', application_url: URL_A })
+    expect([res.success, res.data?.linked_job_id]).toEqual([true, p.id])
+    const plain: any = await addApplication({ company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-12-01' })
+    expect([plain.success, plain.error]).toEqual([false, `Application for Acme - Engineer already exists (#${old.id})`])
+})
+
+test('a CSV row whose posting was linked after the lookup is added unlinked; the import goes on', async () => {
+    const other = await application({ company_name: 'Other' })
+    const p = await job({ job_url: URL_A, application_id: other.id })
+    // The lookup read the posting before it was linked.
+    const spy = jest.spyOn(prisma.job_postings, 'findMany').mockResolvedValueOnce([{ id: p.id, job_url: URL_A, application_id: null }] as any)
+    const csv = ['company_name,job_title,date_applied,application_url', `Acme,Late,2026-12-01,${URL_A}`, 'Acme,Next,2026-12-01,'].join('\n')
+    const res: any = await importApplicationsCSV(csv)
+    spy.mockRestore()
+    expect(res).toMatchObject({ success: true, added: 2, linked: 0, errors: [] })
+    expect((await posting(p.id)).application_id).toBe(other.id)
+})
+
 test('/api/v1 applications links on an exact URL match', async () => {
     const p = await job({ job_url: URL_A })
     const res = await createApplication(req({ company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-12-01', application_url: URL_A }))

@@ -88,8 +88,13 @@ export async function addApplication(data: {
         const category = data.category?.trim() || CATEGORY_FALLBACK
 
         const newApp = await prisma.$transaction(async (tx) => {
+            // No posting named: the one stored posting with this URL, if exactly one has it
+            // and it has no application (#321). Only here, at creation: an edit never links.
+            // Resolved first, so an application linked by URL is checked for duplicates as
+            // one given that job_id.
+            const jobId = data.job_id ?? [...(await postingsByUrl(tx, [data.application_url])).values()][0] ?? null
             // Throw to roll back the transaction; surfaced as a failure below.
-            const existing = await findDuplicate(tx, data, data.job_id !== undefined)
+            const existing = await findDuplicate(tx, data, jobId !== null)
             if (existing) throw duplicateError(existing)
 
             const row = await tx.applications.create({
@@ -107,9 +112,6 @@ export async function addApplication(data: {
             })
             await writeInitialHistory(tx, row)
             await tx.audit_log.create({ data: applicationAudit(actor, 'add', row.id, row) })
-            // No posting named: the one stored posting with this URL, if exactly one has it
-            // and it has no application (#321). Only here, at creation: an edit never links.
-            const jobId = data.job_id ?? [...(await postingsByUrl(tx, [row.application_url])).values()][0] ?? null
             if (jobId !== null) await linkPosting(tx, row.id, jobId, actor)
             return { ...row, linked_job_id: jobId }
         })

@@ -1502,10 +1502,13 @@ to other adapters.
   `urlIdentity` and no application, the two are linked in the creating transaction
   (audited `link`). Two postings with that URL (a feed and a board: dedup is
   `(source, external_id)`), or one already linked to another application, link nothing;
-  they stay suggestions. `addApplication` returns `linked_job_id` (the posting, or null).
+  they stay suggestions. The posting is resolved before the duplicate check, so an
+  application linked by URL is checked as one given that `job_id`. `addApplication`
+  returns `linked_job_id` (the posting, or null).
   CSV import reads every posting URL once per import, links each added row it can (a
   posting links once, so of two rows with its URL only the first links) and reports
-  `linked`. Only creation links: an edit never does.
+  `linked`; a posting linked elsewhere after that read leaves its row added unlinked, and
+  the import goes on. Only creation links: an edit never does.
   `unlinkApplication` (the web Applications table's Unlink) clears the posting's
   `application_id`, audited `unlink`; the posting returns to its state, and nothing links
   the pair again by itself. MCP and `/api/v1` have no unlink.
@@ -1814,6 +1817,8 @@ changes it.
 | No URL link when two postings share the URL or the posting is linked | `apps/web/src/__tests__/link.int.test.ts::no link when two postings share the URL, when the one posting is linked, or with no URL match` |
 | MCP `record_application` links on an exact URL | `apps/web/src/__tests__/mcp-write.int.test.ts::record_application links to the one stored posting with its URL (#321)` |
 | CSV import links by URL with one posting lookup and reports `linked` | `apps/web/src/__tests__/link.int.test.ts::a CSV import links each row with exactly one URL match, with one posting lookup, and counts them` |
+| A stale CSV URL lookup never fails a row | `apps/web/src/__tests__/link.int.test.ts::a CSV row whose posting was linked after the lookup is added unlinked; the import goes on` |
+| A URL-linked application is duplicate-checked as a linked one | `apps/web/src/__tests__/link.int.test.ts::a URL-linked application is checked for duplicates as one given its job_id` |
 | Status is the latest history row; a backdated change is not current | `apps/web/src/__tests__/actions.int.test.ts::a backdated status change does not become current; deleting either row recomputes` |
 | Creation writes the initial `Applied` row | `apps/web/src/__tests__/actions.int.test.ts::addApplication writes the initial Applied row dated date_applied` |
 | A status outside `STATUSES` is rejected | `apps/web/src/__tests__/actions.int.test.ts::updateApplicationStatus rejects an invalid status` |

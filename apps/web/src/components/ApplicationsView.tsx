@@ -56,7 +56,7 @@ export function ApplicationsView({
     // Link to postings (#241): one application, or 'all' unlinked ones.
     const [linking, setLinking] = useState<number | 'all' | null>(null)
 
-    // Light tier: apps + KPIs + status flow only. A status edit can't move
+    // Light refresh: apps + KPIs + status flow only. A status edit can't move
     // date_applied or category, so re-fetching the timeline/category charts on
     // a status-only mutation would be pure waste — use this from handlers that
     // only touch status/history.
@@ -72,7 +72,7 @@ export function ApplicationsView({
         if (flowRes.data) setStatusFlow(flowRes.data)
     }
 
-    // Full tier: the light core plus the timeline/category charts. Use this
+    // Full refresh: the light core plus the timeline/category charts. Use this
     // from handlers that can change date_applied, category, or row count.
     const refreshData = async () => {
         await refreshStatusData()

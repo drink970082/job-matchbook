@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { LEGACY_STATUS_MAP, STATUSES } from '@/lib/constants'
 import { duplicateKey, urlIdentity } from '@/lib/application-match'
 import { applicationAudit, linkPosting, postingsByUrl, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { Refusal } from '@/lib/refusal'
 
 const CSV_COLUMNS = [
     'company_name',
@@ -209,8 +210,15 @@ export async function importApplicationsCSV(csvText: string) {
                     const jobId = url === null ? undefined : byUrl.get(url)
                     if (jobId !== undefined) {
                         byUrl.delete(url!)
-                        await linkPosting(tx, created.id, jobId, 'web')
-                        l++
+                        // The lookup predates this chunk: a posting linked since stays with
+                        // its application and the row is added unlinked. linkPosting refuses
+                        // before it writes, so the chunk goes on.
+                        try {
+                            await linkPosting(tx, created.id, jobId, 'web')
+                            l++
+                        } catch (error) {
+                            if (!(error instanceof Refusal)) throw error
+                        }
                     }
                 }
 
