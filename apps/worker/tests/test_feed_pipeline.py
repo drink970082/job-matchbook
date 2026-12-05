@@ -697,7 +697,7 @@ def test_a_listing_labelled_no_sponsorship_is_stored_and_reaches_the_requirement
 
     def requirements_fn(posting):
         seen.append(posting["external_id"])
-        return {"screen": {"authorization": {"pass": False, "note": "no sponsorship"}},
+        return {"requirements": {"authorization": {"pass": False, "note": "no sponsorship"}},
                 "disqualified": True, "disqualification_reason": "no sponsorship"}
 
     pipeline.run_requirements(

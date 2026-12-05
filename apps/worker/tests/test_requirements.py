@@ -76,7 +76,7 @@ def test_evaluate_requirements_disqualifies_on_a_clearance_requirement():
     out = requirements_engine.evaluate_requirements(CLEARED_POSTING, extract=_ollama(http),
                                candidate={"security_clearance": "none"}, num_ctx=8192)
     assert out["disqualified"] is True
-    assert "screen" in out
+    assert "requirements" in out
     assert out["disqualification_reason"] == "clearance: requires security clearance"
 
 
@@ -90,7 +90,7 @@ def test_requirements_parse_failure_falls_back_to_scored_not_checked():
     )
     assert out["disqualified"] is False
     assert out["disqualification_reason"] == ""
-    assert out["screen"] == {}
+    assert out["requirements"] == {}
     assert len(http.calls) == 1                    # the (failed) requirements call
 
 
@@ -127,7 +127,7 @@ def test_extract_failure_errs_toward_keep():
     out = requirements_engine.evaluate_requirements(POSTING, extract=extract,
                                candidate={"highest_degree": "Master's"})
     assert out["disqualified"] is False
-    assert out["screen"] == {}
+    assert out["requirements"] == {}
 
 
 def test_extract_failure_is_flagged_provider_error():
@@ -168,7 +168,7 @@ def test_a_blind_response_is_a_provider_error_not_a_verdict(blind):
                                candidate={"work_authorization": "requires H-1B sponsorship"})
     assert out["provider_error"] is True
     assert out["disqualified"] is False
-    assert "authorization" not in out["screen"]
+    assert "authorization" not in out["requirements"]
 
 
 def test_the_flat_shape_is_a_verdict_and_is_honoured():
@@ -187,8 +187,8 @@ def test_the_flat_shape_is_a_verdict_and_is_honoured():
     assert "provider_error" not in out
     # The verdict is USED, not merely tolerated: a PhD bar disqualifies a Master's.
     assert out["disqualified"] is True
-    assert out["screen"]["degree"]["pass"] is False
-    assert out["screen"]["clearance"]["pass"] is True
+    assert out["requirements"]["degree"]["pass"] is False
+    assert out["requirements"]["clearance"]["pass"] is True
 
 
 def test_the_observed_flat_response_is_kept_not_discarded():
@@ -202,7 +202,7 @@ def test_the_observed_flat_response_is_kept_not_discarded():
                                           "security_clearance": "none"})
     assert "provider_error" not in out
     assert out["disqualified"] is False
-    assert out["screen"]["degree"]["pass"] is True
+    assert out["requirements"]["degree"]["pass"] is True
 
 
 def test_the_flat_shape_and_the_schema_shape_agree():
@@ -280,7 +280,7 @@ def test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor():
     assert out["disqualified"] is False
     # The key stays ABSENT rather than recording a pass: the row is left `new`, so
     # nothing downstream reads it and the next pass checks it properly.
-    assert "authorization" not in out["screen"]
+    assert "authorization" not in out["requirements"]
 
 
 def test_provider_backend_none_still_records_the_authorization_floor_verdict():
@@ -292,7 +292,7 @@ def test_provider_backend_none_still_records_the_authorization_floor_verdict():
                                candidate={"work_authorization": "requires H-1B sponsorship"})
     assert "provider_error" not in out
     assert out["disqualified"] is True
-    assert out["screen"]["authorization"]["pass"] is False
+    assert out["requirements"]["authorization"]["pass"] is False
 
 
 def test_requirements_request_sends_deterministic_options():
@@ -355,7 +355,7 @@ def test_foreign_location_disqualifies_from_board_string():
                                candidate={"locations": ["remote", "USA"]})
     assert out["disqualified"] is True
     assert out["disqualification_reason"] == "location: on-site in China"
-    assert out["screen"]["location"]["pass"] is False
+    assert out["requirements"]["location"]["pass"] is False
 
 
 def test_us_state_only_location_kept():
@@ -363,7 +363,7 @@ def test_us_state_only_location_kept():
     out = requirements_engine.evaluate_requirements(posting, extract=_ollama(FakeHttp()),
                                candidate={"locations": ["remote", "USA"]})
     assert out["disqualified"] is False
-    assert out["screen"]["location"]["pass"] is True
+    assert out["requirements"]["location"]["pass"] is True
 
 
 def test_locations_only_candidate_makes_no_ollama_call():
@@ -383,28 +383,28 @@ def test_missing_board_location_is_kept():
 
 
 def test_deterministic_requirements_flags_intern_and_location():
-    base = {"screen": {}, "disqualified": False, "disqualification_reason": ""}
+    base = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
     posting = {"job_title": "Data Science Intern", "location": "Shanghai, China"}
     out = requirements_engine.deterministic_requirements(
         base, posting, {"exclude_internships": True, "locations": ["remote", "USA"]})
     assert out["disqualified"] is True
-    assert out["screen"]["internships"]["pass"] is False
-    assert out["screen"]["location"]["pass"] is False
+    assert out["requirements"]["internships"]["pass"] is False
+    assert out["requirements"]["location"]["pass"] is False
     assert "internship/co-op role" in out["disqualification_reason"]
     assert "location: on-site in China" in out["disqualification_reason"]
 
 
 def test_deterministic_requirements_passes_clean_row():
-    base = {"screen": {}, "disqualified": False, "disqualification_reason": ""}
+    base = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
     posting = {"job_title": "Software Engineer", "location": "New York, New York"}
     out = requirements_engine.deterministic_requirements(base, posting, {"locations": ["remote", "USA"]})
     assert out["disqualified"] is False
 
 
 def test_deterministic_requirements_noop_without_candidate():
-    base = {"screen": {}, "disqualified": False, "disqualification_reason": ""}
+    base = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
     out = requirements_engine.deterministic_requirements(base, {"job_title": "Intern"}, None)
-    assert out == {"screen": {}, "disqualified": False, "disqualification_reason": ""}
+    assert out == {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
 
 
 # degree: the LLM extracts which levels the posting NAMES plus a required/preferred
@@ -454,7 +454,7 @@ def test_a_merely_preferred_degree_is_not_a_bar():
     # names a level but does not require it, so there is nothing to disqualify on.
     out = _degree_requirements(["phd"], False)
     assert out["disqualified"] is False
-    assert out["screen"]["degree"]["pass"] is True
+    assert out["requirements"]["degree"]["pass"] is True
 
 
 def test_unrecognized_degree_levels_are_dropped_not_ranked():
@@ -475,11 +475,11 @@ def test_blind_degree_levels_leave_a_gap_for_the_fallback():
                   {"degree_levels": [], "degree_required": True},
                   {"degree_levels": ["unclear"], "degree_required": True}):
         out = requirements_engine._requirements_verdict({"screen": {"degree": entry}}, cand, "JD")
-        assert "degree" not in out["screen"], entry
+        assert "degree" not in out["requirements"], entry
     # "no degree required" needs no levels — it is a real answer, not a gap.
     out = requirements_engine._requirements_verdict(
         {"screen": {"degree": {"degree_levels": [], "degree_required": False}}}, cand, "JD")
-    assert out["screen"]["degree"]["pass"] is True
+    assert out["requirements"]["degree"]["pass"] is True
 
 
 # authorization: these exercise the NO_SPONSOR_PHRASES floor specifically — the model's
@@ -555,7 +555,7 @@ def test_ungrounded_clearance_claim_keeps_the_posting():
     out = requirements_engine.evaluate_requirements(posting, extract=_ollama(http),
                                candidate={"security_clearance": "none"})
     assert out["disqualified"] is False
-    assert out["screen"]["clearance"]["pass"] is True
+    assert out["requirements"]["clearance"]["pass"] is True
 
 
 def test_clearance_grounded_in_the_title_alone_disqualifies():
@@ -648,7 +648,7 @@ def test_skill_gap_and_unknown_keys_do_not_disqualify():
     out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
                                candidate={"highest_degree": "Master's"})
     assert out["disqualified"] is False
-    assert "skills" not in out["screen"]
+    assert "skills" not in out["requirements"]
 
 
 def test_unconfigured_requirement_is_not_checked():
@@ -658,7 +658,7 @@ def test_unconfigured_requirement_is_not_checked():
     out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
                                candidate={"highest_degree": "Master's"})
     assert out["disqualified"] is False
-    assert "clearance" not in out["screen"]
+    assert "clearance" not in out["requirements"]
 
 
 def _raw_http(envelope=None, *, raise_exc=None):
@@ -685,7 +685,7 @@ def test_requirements_transport_failure_errs_toward_keep():
     out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
                                candidate={"highest_degree": "Master's"})
     assert out["disqualified"] is False
-    assert out["screen"] == {}
+    assert out["requirements"] == {}
 
 
 @pytest.mark.parametrize("gate,candidate", [
@@ -973,7 +973,7 @@ def test_the_authorization_clause_is_omitted_when_nothing_was_retrieved():
     # Assert on the CLAUSE, not the key: the header's worked example names every key.
     assert "- authorization:" not in prompt        # nothing to classify, so nothing asked
     assert "- degree:" in prompt                   # the other clauses are unaffected
-    assert out["screen"]["authorization"]["pass"] is True
+    assert out["requirements"]["authorization"]["pass"] is True
 
 
 def test_authorization_records_a_verdict_even_with_no_llm_call_at_all():
@@ -982,7 +982,7 @@ def test_authorization_records_a_verdict_even_with_no_llm_call_at_all():
     posting = dict(POSTING, description="A normal JD with no mention of immigration.")
     out = requirements_engine.evaluate_requirements(posting, extract=lambda p, s: pytest.fail("no call"),
                                candidate=_NEEDS_VISA)
-    assert out["screen"]["authorization"]["pass"] is True
+    assert out["requirements"]["authorization"]["pass"] is True
     assert out["disqualified"] is False
     # ...and the floor still stands on that no-call path.
     blunt = dict(POSTING, description="This employer does not sponsor work visas.")
@@ -1137,16 +1137,16 @@ def test_blind_requirements_entry_still_leaves_a_gap_for_the_fallback():
         data = {"screen": {"degree": {"required_degree": blank},
                            "clearance": {"requires_clearance": None}}}
         out = requirements_engine._requirements_verdict(data, cand, "JD text")
-        assert "degree" not in out["screen"], f"blind degree materialized for {blank!r}"
-        assert "clearance" not in out["screen"]
+        assert "degree" not in out["requirements"], f"blind degree materialized for {blank!r}"
+        assert "clearance" not in out["requirements"]
         assert out["disqualified"] is False
 
     # A real answer still materializes -- including `False`, which is a fact, not a gap.
     out = requirements_engine._requirements_verdict(
         {"screen": {"degree": {"required_degree": "phd"},
                     "clearance": {"requires_clearance": False}}}, cand, "JD text")
-    assert out["screen"]["clearance"]["pass"] is True
-    assert out["screen"]["degree"]["pass"] is False   # bachelors < phd
+    assert out["requirements"]["clearance"]["pass"] is True
+    assert out["requirements"]["degree"]["pass"] is False   # bachelors < phd
     assert out["disqualified"] is True
 
 
@@ -1157,7 +1157,7 @@ def test_authorization_still_ruled_when_the_model_returns_no_entry():
     posting = dict(POSTING, description="We do not sponsor work visas.")
     out = requirements_engine.evaluate_requirements(posting, extract=lambda p, s: {"screen": {}},
                                candidate={"work_authorization": "needs visa sponsorship"})
-    assert out["screen"]["authorization"]["pass"] is False
+    assert out["requirements"]["authorization"]["pass"] is False
     assert out["disqualified"] is True
 
 

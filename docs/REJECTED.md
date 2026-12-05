@@ -175,7 +175,7 @@
   when a check isn't configured, so an absent key **is** that state. The only genuine
   conflation is `pass` vs `unknown`, which is fixed by not writing the key on an empty
   extraction; a four-verdict enum plus stable codes would additionally break every
-  reader of the stored `screen` block — the web modal, the MCP read path, and every
+  reader of the stored `requirements` block — the web modal, the MCP read path, and every
   existing row.
   (2) *`confidence` on the location resolver.* Every ambiguous string the review
   offered as motivation already keeps, verified by execution: `Paris, TX`,

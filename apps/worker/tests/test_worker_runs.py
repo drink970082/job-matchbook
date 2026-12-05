@@ -77,7 +77,7 @@ def test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted(
     assert row["finished_at"] and row["started_at"]
     assert row["fetch_only"] == 0 and row["triage_enabled"] == 1  # triage runs on every pass
     assert row["counts"]["fetch"]["inserted"] == 2
-    tally = row["counts"]["screen"]
+    tally = row["counts"]["requirements"]
     assert tally["errors"] == 2 and tally["attempted"] == 2
     assert tally["errors_by_category"] == {"provider_unreachable": 2}
 
@@ -159,7 +159,7 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
     [row] = _runs(dbfile)
     assert "SECRET" not in json.dumps(row)
     assert row["config"] == {
-        "screen": {"backend": "api", "model": "m-1", "effort": None, "limit": 7,
+        "requirements": {"backend": "api", "model": "m-1", "effort": None, "limit": 7,
                    "workers": 2},
         "triage": {"backend": "openrouter-native", "limit": 9, "max_usd": "0.25"},
         "feeds": [], "browser_sources": True, "playwright": False, "max_age_days": 14,
@@ -242,7 +242,7 @@ def test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons(
         "failed", "abandoned")
     assert (new["status"], new["error_category"]) == ("failed", "profile_invalid")
     assert new["finished_at"] is not None and new["counts"] == {}
-    assert new["config"]["screen"] is None and new["config"]["max_age_days"] is None
+    assert new["config"]["requirements"] is None and new["config"]["max_age_days"] is None
 
 
 def _start_daemon(monkeypatch, dbfile, tmp_path):
@@ -659,7 +659,7 @@ def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
     assert (row["status"], row["error_category"]) == ("ok", None)
     assert row["counts"]["feed"]["simplify"]["download_failed"] == "timeout"
     assert row["counts"]["fetch"]["inserted"] == 2          # the boards ran
-    assert {"expire", "screen", "triage"} <= set(row["counts"])  # and the rest of the pass
+    assert {"expire", "requirements", "triage"} <= set(row["counts"])  # and the rest of the pass
 
 
 def test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass(
@@ -952,8 +952,8 @@ def test_run_requirements_counts_disqualifications_by_check(tmp_path):
     def requirements_fn(posting):
         if posting["external_id"] == "a":
             return {"disqualified": True, "disqualification_reason": "x",
-                    "screen": {"degree": {"pass": False}, "location": {"pass": False}}}
-        return {"disqualified": False, "screen": {"degree": {"pass": True}}}
+                    "requirements": {"degree": {"pass": False}, "location": {"pass": False}}}
+        return {"disqualified": False, "requirements": {"degree": {"pass": True}}}
 
     tally = pipeline.run_requirements(conn, now=NOW, requirements_fn=requirements_fn, extract=None,
                                 backend="none", model=None, effort=None)
@@ -965,7 +965,7 @@ def test_run_triage_counts_errors_by_category(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     db.upsert_postings(conn, [make_posting("a", posted_at=NOW[:10])], now=NOW)
     pid = conn.execute("SELECT id FROM job_postings").fetchone()[0]
-    db.save_requirements(conn, pid, state="complete", result={"screen": {}}, error_category=None,
+    db.save_requirements(conn, pid, state="complete", result={"requirements": {}}, error_category=None,
                       backend="none", model=None, effort=None, evaluator_version="v", now=NOW)
 
     def triage_fn(posting):

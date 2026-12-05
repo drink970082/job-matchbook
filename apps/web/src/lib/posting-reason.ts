@@ -29,7 +29,7 @@ export function disqualified(raw: string | null): boolean {
 // The requirement checks a cut failed; one posting can fail several.
 export function failedChecks(raw: string | null): string[] {
     let checks: unknown
-    try { checks = JSON.parse(raw ?? '')?.screen } catch { checks = null }
+    try { checks = JSON.parse(raw ?? '')?.requirements } catch { checks = null }
     const failed = isObject(checks) ? Object.keys(checks).filter((k) => (checks as any)[k]?.pass === false) : []
     return failed.length ? failed : ['unknown']
 }

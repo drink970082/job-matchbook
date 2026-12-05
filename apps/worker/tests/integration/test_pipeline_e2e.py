@@ -25,9 +25,9 @@ def test_a_pass_checks_new_rows_and_leaves_their_lifecycle_alone(monkeypatch, tm
     def fake_evaluate_requirements(posting, **_):
         if posting["external_id"] == "dq":
             return {"disqualified": True, "disqualification_reason": "degree: PhD",
-                    "screen": {"degree": {"pass": False, "note": "PhD"}}}
+                    "requirements": {"degree": {"pass": False, "note": "PhD"}}}
         return {"disqualified": False, "disqualification_reason": "",
-                "screen": {"degree": {"pass": True, "note": ""}}}
+                "requirements": {"degree": {"pass": True, "note": ""}}}
 
     monkeypatch.setattr(run, "evaluate_requirements", fake_evaluate_requirements)
     conn = dbmod.connect(dbfile)

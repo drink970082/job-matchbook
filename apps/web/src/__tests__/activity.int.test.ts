@@ -60,8 +60,8 @@ test('the status strip counts the postings waiting for triage and the old never-
         external_id, created_at: now, ...over }) })
     const passed = async (external_id: string, over: object = {}) => {
         const p = await posting(external_id, over)
-        await prisma.requirements_verdicts.create({ data: { job_posting_id: p.id, state: 'complete', result_json: '{"screen":{}}',
-            backend: 'codex', evaluator_version: 'screen-v1', last_attempted_at: now, created_at: now } })
+        await prisma.requirements_verdicts.create({ data: { job_posting_id: p.id, state: 'complete', result_json: '{"requirements":{}}',
+            backend: 'codex', evaluator_version: 'requirements-v1', last_attempted_at: now, created_at: now } })
     }
     await passed('waits')                                     // passed, triage has not judged it
     await passed('closed', { source_state: 'closed' })       // closed at the source: not waiting

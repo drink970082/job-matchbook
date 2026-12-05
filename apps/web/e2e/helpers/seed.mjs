@@ -33,7 +33,7 @@ export const POSTINGS = [
             "systems using Python and AWS. You'll partner with the platform team to scale " +
             'services, write tests, and ship production code that supports our core product.',
         verdict: 'kept', created_at: '2026-01-02T00:00:00.000Z',
-        requirements: '{"disqualified":false,"screen":{"location":{"pass":true}}}',
+        requirements: '{"disqualified":false,"requirements":{"location":{"pass":true}}}',
         triage: { verdict: 'kept', reasons_json: '[]' },
     },
     {
@@ -45,7 +45,7 @@ export const POSTINGS = [
             'across the full lifecycle from data pipelines to monitoring. You will ' +
             'collaborate with backend and data teams to ship reliable, well-tested models at scale.',
         verdict: 'cut', created_at: '2026-01-01T00:00:00.000Z',
-        requirements: '{"disqualified":false,"screen":{"location":{"pass":true}}}',
+        requirements: '{"disqualified":false,"requirements":{"location":{"pass":true}}}',
         triage: { verdict: 'cut', reasons_json: '["preference_weak"]' },
     },
     {
@@ -53,7 +53,7 @@ export const POSTINGS = [
         job_title: 'Platform Engineer', location: 'Austin',
         job_url: 'https://initech.example/jobs/3', description: 'Run the platform.',
         verdict: 'cut', created_at: '2026-01-01T00:00:00.000Z',
-        requirements: '{"disqualified":true,"disqualification_reason":"degree: requires a PhD","screen":{"degree":{"pass":false,"note":"requires a PhD"}}}',
+        requirements: '{"disqualified":true,"disqualification_reason":"degree: requires a PhD","requirements":{"degree":{"pass":false,"note":"requires a PhD"}}}',
     },
     {
         source: 'greenhouse', external_id: 'e2e-4', company_slug: 'umbrella', company_name: 'Umbrella Labs',
@@ -113,7 +113,7 @@ export async function seed(url = DATABASE_URL) {
             const row = await prisma.job_postings.create({ data: p })
             if (requirements) {
                 await prisma.requirements_verdicts.create({ data: { job_posting_id: row.id, state: 'complete',
-                    result_json: requirements, backend: 'synthetic', evaluator_version: 'screen-v1',
+                    result_json: requirements, backend: 'synthetic', evaluator_version: 'requirements-v1',
                     last_attempted_at: '2026-01-03T00:00:00.000Z', completed_at: '2026-01-03T00:00:00.000Z',
                     created_at: '2026-01-03T00:00:00.000Z' } })
             }

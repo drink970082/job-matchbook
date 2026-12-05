@@ -90,7 +90,7 @@ def fact_is_a_bar(drawn_for: str, facts: dict) -> bool | None:
     return None
 
 
-# The requirements verdict key each requirement lands under in `out["screen"]`.
+# The requirements verdict key each requirement lands under in `out["requirements"]`.
 VERDICT_KEY = {"clearance": "clearance", "degree": "degree",
                "sponsorship": "authorization"}
 
@@ -138,7 +138,7 @@ def unsupportable_bars(rows: list[dict]) -> list[tuple]:
 def measured_bar(out: dict, drawn_for: str) -> bool:
     """Did the requirements stage disqualify on THIS requirement? A requirement that recorded no
     verdict at all (a blind extraction) is not a disqualification — it is a miss."""
-    entry = (out.get("screen") or {}).get(VERDICT_KEY[drawn_for])
+    entry = (out.get("requirements") or {}).get(VERDICT_KEY[drawn_for])
     if not isinstance(entry, dict) or "pass" not in entry:
         return False
     return not entry["pass"]
@@ -322,10 +322,10 @@ def selftest() -> int:
 
     # A requirement with no recorded verdict is a MISS, never a disqualification —
     # the distinction the 2026-07-23 pass/unknown fix exists to preserve.
-    assert measured_bar({"screen": {}}, "degree") is False
-    assert measured_bar({"screen": {"degree": {"pass": True}}}, "degree") is False
-    assert measured_bar({"screen": {"degree": {"pass": False}}}, "degree") is True
-    assert measured_bar({"screen": {"clearance": {"pass": False}}}, "sponsorship") is False
+    assert measured_bar({"requirements": {}}, "degree") is False
+    assert measured_bar({"requirements": {"degree": {"pass": True}}}, "degree") is False
+    assert measured_bar({"requirements": {"degree": {"pass": False}}}, "degree") is True
+    assert measured_bar({"requirements": {"clearance": {"pass": False}}}, "sponsorship") is False
 
     row = {"id": 1, "drawn_for": "clearance", "company": "c", "title": "t",
            "facts": {"requires_clearance": False}, "gate": True, "note": ""}

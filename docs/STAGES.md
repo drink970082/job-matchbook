@@ -9,8 +9,8 @@ contracts:
   code: `triage.py`, `pipeline.run_triage`, the table `triage_verdicts`;
   `jev_contract.py` is the wire contract of JEV, its one provider.
 
-The stored `screen` key and a few pass-record keys keep their old words
-([GLOSSARY](GLOSSARY.md), "Not yet renamed"). Section 5 holds the measured constraints on LLM judges over postings, as
+The provider's response wraps its facts in a `screen` object, the one place the old word
+stays ([GLOSSARY](GLOSSARY.md), "Not yet renamed"). Section 5 holds the measured constraints on LLM judges over postings, as
 present-tense negative results; read it before changing a stage prompt, a provider or an
 eval. [SPEC](SPEC.md) section 9 holds the invariants and their tests;
 [EVALUATION](EVALUATION.md) says which check a change owes; [PRINCIPLES](PRINCIPLES.md)
@@ -164,12 +164,12 @@ posting.
 
 One row per posting in `requirements_verdicts`: `state` `complete` or `provider_error`, the
 result JSON, a closed `error_category`, a fixed error message, and provenance (`backend`,
-`model`, `effort`, `evaluator_version` `screen-v1`, `profile_version`). The stage settles
+`model`, `effort`, `evaluator_version` `requirements-v1`, `profile_version`). The stage settles
 the verdict (section 2) and writes nothing else on the posting. The result JSON:
 
 ```jsonc
 {
-  "screen": {                      // one entry per check that reached a verdict
+  "requirements": {                // one entry per check that reached a verdict
     "degree":          {"pass": true,  "note": ""},
     "authorization":   {"pass": false, "note": "no visa sponsorship offered"},
     "clearance":       {"pass": true,  "note": ""},
@@ -451,7 +451,7 @@ makes no model call.
   (`requirements.errors.PROVIDER_ERROR_CATEGORIES`): `provider_auth` (HTTP 401/403, or a
   CLI login failure), `quota_exhausted` (HTTP 429, or a CLI usage or rate-limit
   message), `provider_unreachable` (connection refused, such as a stopped Ollama),
-  `timeout`, `executable_missing`, else `provider_error` / `screen_error`. Only exception
+  `timeout`, `executable_missing`, else `provider_error` / `requirements_error`. Only exception
   types, status codes and CLI stderr markers are read, never stored. The CLI markers are
   phrases matched against the last five stderr lines, and a bare 401 or 429 counts only
   next to an HTTP, status or error word, so echoed posting text ("401(k)", "sales

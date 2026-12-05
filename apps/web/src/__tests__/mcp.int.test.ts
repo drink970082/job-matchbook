@@ -91,25 +91,25 @@ async function seedStates() {
 
     const kept = await posting('kept', { verdict: 'kept', posted_at: '2026-11-02',
         job_url: 'https://jobs.test/apply/1?token=private' })
-    await requirements(kept.id, '{"disqualified": false, "screen": {"location": {"pass": true}}}')
+    await requirements(kept.id, '{"disqualified": false, "requirements": {"location": {"pass": true}}}')
     await triage(kept.id, 'complete', 'kept', '["role_match"]')
     const givenUp = await posting('given_up', { verdict: 'kept', posted_at: '2026-11-01' })
     await triage(givenUp.id, 'given_up', null, '["triage_given_up"]')
     const rescued = await posting('rescued', { verdict: 'cut', posted_at: '2026-11-03' })
-    await requirements(rescued.id, '{"disqualified": true, "screen": {"location": {"pass": false}}}')
+    await requirements(rescued.id, '{"disqualified": true, "requirements": {"location": {"pass": false}}}')
     await override(rescued.id, 'kept', 'remote is fine')
 
     const reqCut = await posting('requirements_cut', { verdict: 'cut' })
-    await requirements(reqCut.id, '{"disqualified": true, "screen": {"location": {"pass": false}, ' +
+    await requirements(reqCut.id, '{"disqualified": true, "requirements": {"location": {"pass": false}, ' +
         '"clearance": {"pass": false}, "degree": {"pass": true}}}')
     const triageCut = await posting('triage_cut', { verdict: 'cut' })
-    await requirements(triageCut.id, '{"disqualified": false, "screen": {}}')
+    await requirements(triageCut.id, '{"disqualified": false, "requirements": {}}')
     await triage(triageCut.id, 'complete', 'cut', '["not_target_role"]')
     const humanCut = await posting('human_cut', { verdict: 'kept' })
     await override(humanCut.id, 'cut', 'not interested')
     // The human's cut decides over a requirements cut beneath it.
     const bothCut = await posting('human_over_requirements', { verdict: 'cut' })
-    await requirements(bothCut.id, '{"disqualified": true, "screen": {"location": {"pass": false}}}')
+    await requirements(bothCut.id, '{"disqualified": true, "requirements": {"location": {"pass": false}}}')
     await override(bothCut.id, 'cut', null)
 
     await posting('in_progress', { verdict: 'in_progress' })

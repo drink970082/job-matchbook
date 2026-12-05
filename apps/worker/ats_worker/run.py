@@ -315,7 +315,7 @@ def run_once(*, db_path, env,
                 "the candidate profile is not confirmed"
             print(f"[gate] {state}: no requirements stage or triage call this pass (set it up and "
                   "confirm it in the web setup checklist)")
-            record("screen", {"skipped": GATE_SKIPPED,
+            record("requirements", {"skipped": GATE_SKIPPED,
                               **pipeline.preview_gate(conn, now=now, candidate=candidate)})
             record("triage", {"skipped": GATE_SKIPPED})
             db.finish_pass(conn, run_id, now=_now(), counts=counts)
@@ -334,7 +334,7 @@ def run_once(*, db_path, env,
             return evaluate_requirements(posting, extract=requirements_extract,
                                    candidate=candidate, num_ctx=num_ctx)
 
-        record("screen", pipeline.run_requirements(
+        record("requirements", pipeline.run_requirements(
             conn, now=now, requirements_fn=requirements_only_fn, extract=requirements_extract,
             candidate=candidate, backend=req.backend, model=req.model,
             effort=req.effort, limit=st.requirements_call_cap,
@@ -539,9 +539,9 @@ def _pass_config(scope, *, requirements: dict | None, triage: dict | None,
     if settings is None:
         # `container` is known before anything resolves: a pass that fails on its settings
         # still tells the web not to offer a subscription CLI to a container worker.
-        return {"screen": requirements, "triage": triage, "feeds": None, "browser_sources": None,
+        return {"requirements": requirements, "triage": triage, "feeds": None, "browser_sources": None,
                 "max_age_days": None, "schedule_hours": None, "container": in_container()}
-    return {"screen": requirements, "triage": triage,
+    return {"requirements": requirements, "triage": triage,
             "feeds": [f.name for f in settings.feeds if f.enabled],
             "browser_sources": settings.browser_sources,
             # Whether browser boards can run here: the web warns when browser sources are

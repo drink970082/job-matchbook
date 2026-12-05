@@ -86,9 +86,9 @@ def test_a_stored_provider_beats_the_typed_flag_and_clearing_it_falls_back(
     run.run_once(db_path=dbfile, env={}, provider_backend="ollama", requirements_call_cap=40)
     assert "[settings]" not in capsys.readouterr().out
     first, second = (json.loads(r["config_json"]) for r in _runs(dbfile))
-    assert (first["screen"]["backend"], first["screen"]["limit"]) == ("codex", 3)
+    assert (first["requirements"]["backend"], first["requirements"]["limit"]) == ("codex", 3)
     assert first["sources"]["provider"] == "db"
-    assert (second["screen"]["backend"], second["screen"]["limit"]) == ("ollama", 40)
+    assert (second["requirements"]["backend"], second["requirements"]["limit"]) == ("ollama", 40)
     assert second["sources"]["provider"] == "flag"
     assert [b for b, _ in extractor] == ["codex", "ollama"]
 
