@@ -35,8 +35,11 @@ data before selecting it.
 
 - **Three watchlist boards answer 404 on their list** (slug changed or board gone); board
   health names them as `http_404`.
-- **`run_expire` is nearly all inconclusive** (48 of 50 in the 2026-11-24 pass), probably
-  Workday 429s (#273). The pass record keeps totals only, no reason per inconclusive check.
+- **`run_expire` is nearly all inconclusive** (674 of 700 checks over 14 passes to
+  2026-12-04). Workday answers this client with a Cloudflare JavaScript challenge served
+  as 429 (also on 26 of 28 Workday board lists), which the #273 pacer cannot clear; the
+  rest is smartrecruiters' `active: false` below. Measured in
+  `docs/superpowers/specs/2026-12-05-closure-coverage-research.md` (#329).
 - **`run_expire` reads smartrecruiters' `active: false` as alive.** Only a 404/410
   closes; smartrecruiters' `fetch_one` returns `None` on an explicitly inactive detail,
   which is recorded inconclusive. Oracle answers a closed or unknown requisition with a
