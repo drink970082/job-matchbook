@@ -491,8 +491,10 @@ def test_a_malformed_pass_start_stops_the_daemon_instead_of_reading_as_no_pass(
         _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
 
 
-def test_a_malformed_pass_start_at_a_tick_runs_no_pass_and_says_so(
-        monkeypatch, tmp_path, caplog):
+@pytest.mark.parametrize("table,column", [("worker_runs", "started_at"),
+                                          ("candidate_profile", "confirmed_at")])
+def test_a_malformed_stored_time_at_a_tick_runs_no_pass_and_says_so(
+        monkeypatch, tmp_path, caplog, table, column):
     dbfile = _boot(tmp_path / "a.db")
     conn = db.connect(dbfile)
     db.finish_pass(conn, db.start_pass(conn, now="2026-12-04T04:00:00.000Z", fetch_only=False,
@@ -505,17 +507,17 @@ def test_a_malformed_pass_start_at_a_tick_runs_no_pass_and_says_so(
     monkeypatch.setattr(run, "_local_hour", lambda: 0)          # a slot
     tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
     conn = db.connect(dbfile)
-    conn.execute("UPDATE worker_runs SET started_at='not a time'")
+    conn.execute(f"UPDATE {table} SET {column}='not a time'")
     conn.commit()
     conn.close()
     tick()
     assert "not a time" in caplog.text
 
 
-def test_a_tick_records_a_repeated_settings_failure_once(monkeypatch, tmp_path):
+def test_a_tick_records_a_repeated_settings_failure_once(monkeypatch, tmp_path, capsys):
     # No provider: the launch pass fails settings_invalid. The off-slot ticks after it
-    # (the first fetch is owed, the profile is confirmed) do not add a row an hour; the
-    # first tick after the provider is set runs.
+    # (the first fetch is owed, the profile is confirmed) do not add a row an hour; a
+    # slot still runs and records it; the first tick after the provider is set runs.
     dbfile = _boot(tmp_path / "a.db")
     monkeypatch.setattr(run, "fetch_company", lambda *_a, **_k: [])
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
@@ -525,9 +527,41 @@ def test_a_tick_records_a_repeated_settings_failure_once(monkeypatch, tmp_path):
     tick()
     tick()
     assert [r["error_category"] for r in _runs(dbfile)] == ["settings_invalid"]
+    capsys.readouterr()
+    monkeypatch.setattr(run, "_local_hour", lambda: 0)          # the slot
+    tick()
+    assert [r["error_category"] for r in _runs(dbfile)] == ["settings_invalid"] * 2
+    assert "no off-slot pass" not in capsys.readouterr().out
+    monkeypatch.setattr(run, "_local_hour", lambda: 3)
     _provider_set(dbfile)
     tick()
-    assert [r["status"] for r in _runs(dbfile)] == ["failed", "ok"]
+    assert [r["status"] for r in _runs(dbfile)] == ["failed", "failed", "ok"]
+
+
+def test_a_tick_records_a_repeated_profile_failure_once(monkeypatch, tmp_path):
+    # Provider set, the stored profile malformed: the newest row is profile_invalid and an
+    # off-slot tick that would fail the same way adds none; fixing the profile runs one.
+    dbfile = _boot(tmp_path / "a.db", profile=False)
+    _provider_set(dbfile)
+    _store_profile(dbfile, title_include="[1]")
+    conn = db.connect(dbfile)
+    db.fail_pass(conn, db.start_pass(conn, now="2026-12-04T04:00:00.000Z", fetch_only=False,
+                                     triage_enabled=True, config={}),
+                 now="2026-12-04T04:00:00.000Z", category="profile_invalid")
+    conn.close()
+    passes = []
+    monkeypatch.setattr(run, "run_once", lambda **_: passes.append(1))   # the launch pass
+    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
+    tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
+    passes.clear()
+    tick()
+    assert passes == []
+    conn = db.connect(dbfile)
+    conn.execute("UPDATE candidate_profile SET title_include='[]'")
+    conn.commit()
+    conn.close()
+    tick()
+    assert passes == [1]
 
 
 def test_confirming_the_profile_runs_one_pass_at_the_next_tick(monkeypatch, tmp_path):

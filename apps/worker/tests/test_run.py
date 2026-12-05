@@ -906,7 +906,7 @@ def test_a_scheduled_pass_skips_the_slot_instead_of_dying(monkeypatch, tmp_path,
     monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: None)
     monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: None)  # launch pass too
     monkeypatch.setattr(run.db, "profile_confirmed_at", lambda conn: None)
-    monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn: False)
+    monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn, **_: False)
     monkeypatch.setattr(run.db, "latest_pass_failure", lambda conn: None)
     monkeypatch.setattr(run, "_local_hour", lambda: 0)
 
@@ -1006,7 +1006,7 @@ def _daemon_harness(monkeypatch, schedule_hours=4, with_ticks=False, last_starte
         last_started = _stamp(NOW - schedule_hours * 3600 + 60)
     monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: last_started)
     monkeypatch.setattr(run.db, "profile_confirmed_at", lambda conn: None)
-    monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn: False)
+    monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn, **_: False)
     monkeypatch.setattr(run.db, "latest_pass_failure", lambda conn: None)
     monkeypatch.setattr(run, "_clock", lambda: NOW)
     if with_ticks:

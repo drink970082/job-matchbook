@@ -1284,8 +1284,10 @@ def main(argv=None) -> None:
             except MalformedStoredTime as exc:
                 logging.error("no pass this hour: %s", exc)
                 return
-            first_fetch = last is None or db.first_fetch_owed(conn)
-            recorded = (catch_up or first_fetch) and _no_work_failure_recorded(
+            first_fetch = last is None or db.first_fetch_owed(
+                conn, count_fetch_only=args.fetch_only)
+            slot = slot_due(_local_hour(), hours)
+            recorded = (catch_up or first_fetch) and not slot and _no_work_failure_recorded(
                 conn, flags, fetch_only=args.fetch_only, ignore_db=args.ignore_db_settings)
         finally:
             conn.close()
@@ -1301,7 +1303,7 @@ def main(argv=None) -> None:
             print("[schedule] the first fetch has not run yet: running a pass now", flush=True)
             once()
             return
-        if not slot_due(_local_hour(), hours):
+        if not slot:
             return
         if taken:
             print(f"[schedule] slot skipped: a pass started at {last}, within "
