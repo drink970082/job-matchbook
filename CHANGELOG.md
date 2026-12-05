@@ -7,6 +7,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+## [2.0.0] — 2026-12-04
+
 **Upgrading a database from v1.0.0 (any database from before evaluate-once, #225)**
 takes this path first, with the worker stopped and `db/` backed up, all of it in a
 checkout of commit `5250125`: the last commit that has every one-time migration named

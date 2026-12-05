@@ -11,12 +11,11 @@ This file orders unfinished work. [ARCHITECTURE](ARCHITECTURE.md) defines bounda
 [SPEC](SPEC.md) defines current behavior; [PROGRESS](PROGRESS.md) owns branch claims;
 issues own scope and status.
 
-## The next release
+## v2.0.0
 
-The target is the first version a stranger can install and get the direction's promise
-from. `v1.0.0` is already tagged, so this is `v2.0.0`. It is done when a person with
-Docker, an AI client and a clone of this repository can do all of this (the user builds
-the images; none is published):
+`v2.0.0` is the first version a stranger can install and get the direction's promise
+from. A person with Docker, an AI client and a clone of this repository can do all of
+this (the user builds the images; none is published):
 
 1. Start everything with `docker compose up --build`.
 2. Finish setup in the web UI: profile, sources, AI provider. No file is edited.
@@ -36,7 +35,7 @@ with the posting's exact job URL links itself.
 | Feature | Current state | Direction |
 |---|---|---|
 | Board/feed collection and JD hydration | Shipped; the feed drops on scope only (active, category), and a sponsorship cut is the requirements stage's, from the posting's text | Core |
-| Closure detection | By absence from 3 successful lists on greenhouse, lever, ashby, pinpoint and workable; by a per-id 404/410 recheck on workday, smartrecruiters, oracle and jobvite; phenom, browser, icims and custom boards are never closed | Extend after the release |
+| Closure detection | By absence from 3 successful lists on greenhouse, lever, ashby, pinpoint and workable; by a per-id 404/410 recheck on workday, smartrecruiters, oracle and jobvite; phenom, browser, icims and custom boards are never closed | Extend next ([#329](https://github.com/drink970082/job-matchbook/issues/329)) |
 | Board health, pass record, intake funnel | Shipped | Core; the funnel is the main view |
 | One candidate profile, evaluate once, stored verdict, confirmation gate | Shipped | Core |
 | Human rescue of a cut | Shipped: the web's Rescue on a cut row (with Undo), MCP `override_job` and `/api/v1` | Core |
@@ -49,8 +48,7 @@ with the posting's exact job URL links itself.
 
 ## Delivery order
 
-No build work is left before the release; what remains is the tag. Cold start is the
-web setup checklist and the confirmation gate as shipped (#203, option 3); no model stage
+Cold start is the web setup checklist and the confirmation gate as shipped (#203, option 3); no model stage
 runs until the profile is confirmed.
 
 **Research and discussion (no build until decided):**
@@ -60,7 +58,7 @@ runs until the profile is confirmed.
 | [#180 Screen as JEV packs](https://github.com/drink970082/job-matchbook/issues/180) (under [#182 provider-neutral epic](https://github.com/drink970082/job-matchbook/issues/182)) | Can typed question packs match the requirements stage's zero-false-disqualification bar? | Needs operator authorization for paid runs |
 | [#222 One criteria model](https://github.com/drink970082/job-matchbook/issues/222) | Is an extension point for new criteria worth a registry? | Open |
 
-## After the release
+## Next
 
 - Closure for the board types that nothing closes, and a per-id recheck that was
   inconclusive on 485 of the 500 postings it checked over ten passes (2026-11-30) ([#329](https://github.com/drink970082/job-matchbook/issues/329)).
