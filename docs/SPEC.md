@@ -474,8 +474,9 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     records the failure once, not once an hour. A slot tick does not apply this: slot
     passes still run and record it.
   - A stored pass start or confirmation time that does not parse is a data-integrity
-    failure, not "no pass": the daemon refuses to start, naming the value, and a tick
-    that reads one runs no pass and logs it (`MalformedStoredTime`).
+    failure, not "no pass": the launch and every tick that read one run no pass and log
+    the value (`MalformedStoredTime`); the daemon stays up, so connection tests and
+    board checks are still answered.
   - The worker reads the candidate profile and the watchlist and never writes either:
     the web and MCP do. With no profile row a pass fetches unfiltered and stops at the
     confirmation gate below (`[gate] no candidate profile is stored`); an empty watchlist
@@ -1899,7 +1900,7 @@ changes it.
 | A board whose first fetch fails is not retried at every tick | `apps/worker/tests/test_worker_runs.py::test_a_board_whose_first_fetch_fails_is_not_retried_hourly` |
 | A pass killed before reaching a board does not re-run the first fetch at every tick | `apps/worker/tests/test_worker_runs.py::test_a_pass_killed_mid_fetch_does_not_rerun_the_first_fetch_hourly` |
 | A repeated `settings_invalid` failure is recorded once, not at every off-slot tick | `apps/worker/tests/test_worker_runs.py::test_a_tick_records_a_repeated_settings_failure_once` |
-| A malformed pass start time stops the daemon instead of reading as no pass | `apps/worker/tests/test_worker_runs.py::test_a_malformed_pass_start_stops_the_daemon_instead_of_reading_as_no_pass` |
+| A malformed pass start time at launch runs no pass and is logged; the daemon stays up | `apps/worker/tests/test_worker_runs.py::test_a_malformed_pass_start_at_launch_runs_no_pass_and_the_daemon_stays_up` |
 | A malformed pass start or confirmation time at a tick runs no pass and is logged | `apps/worker/tests/test_worker_runs.py::test_a_malformed_stored_time_at_a_tick_runs_no_pass_and_says_so` |
 | A repeated `profile_invalid` failure is recorded once, not at every off-slot tick | `apps/worker/tests/test_worker_runs.py::test_a_tick_records_a_repeated_profile_failure_once` |
 | A launch just before a slot runs one pass, not two | `apps/worker/tests/test_run.py::test_a_launch_just_before_a_slot_runs_one_pass_not_two` |

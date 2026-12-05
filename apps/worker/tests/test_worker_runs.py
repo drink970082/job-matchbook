@@ -475,20 +475,29 @@ def test_a_pass_killed_mid_fetch_does_not_rerun_the_first_fetch_hourly(monkeypat
     assert len(_runs(dbfile)) == 1 and fetched == []
 
 
-def test_a_malformed_pass_start_stops_the_daemon_instead_of_reading_as_no_pass(
-        monkeypatch, tmp_path):
+def test_a_malformed_pass_start_at_launch_runs_no_pass_and_the_daemon_stays_up(
+        monkeypatch, tmp_path, caplog):
     # Data integrity: a start time that does not parse is not "no pass ever ran" (which
     # would run a pass at launch, and a catch-up at every tick while it sorts newest).
+    # The daemon stays up (connection tests and board checks are still answered), runs
+    # no pass, and logs the value at launch and at each tick.
     dbfile = _boot(tmp_path / "a.db")
     _provider_set(dbfile)
     conn = db.connect(dbfile)
     conn.execute("INSERT INTO worker_runs (started_at, status, config_json, counts_json) "
-                  "VALUES ('not a time', 'ok', '{}', '{}')")
+                 "VALUES ('not a time', 'ok', '{}', '{}')")
     conn.commit()
     conn.close()
+    loops = []
+    monkeypatch.setattr(run, "_start_check_loop", loops.append)
     monkeypatch.setattr(run, "run_once", lambda **_: pytest.fail("no pass may run"))
-    with pytest.raises(SystemExit, match="not a time"):
-        _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
+    monkeypatch.setattr(run, "_local_hour", lambda: 0)          # a slot
+    tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
+    assert len(loops) == 2                                      # checks still answered
+    assert "no pass at launch" in caplog.text and "not a time" in caplog.text
+    caplog.clear()
+    tick()
+    assert "not a time" in caplog.text
 
 
 @pytest.mark.parametrize("table,column", [("worker_runs", "started_at"),

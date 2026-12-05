@@ -16,8 +16,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   instead of once an hour: an off-slot tick skips a pass that would fail as the newest
   row already records; slot passes still run. A `worker_runs.started_at` (or
   `confirmed_at`) that does not parse no longer reads as "no pass" (a launch pass and a
-  catch-up at every tick): the daemon refuses to start, naming the value, and a tick logs
-  it and runs no pass.
+  catch-up at every tick): the launch and each tick log it and run no pass, and the
+  daemon stays up to answer connection tests and board checks.
 
 ## [2.0.0] — 2026-12-04
 

@@ -893,7 +893,8 @@ class MalformedStoredTime(ValueError):
 def _epoch(stamp: str | None) -> float | None:
     """Epoch seconds of a stored ISO-8601 stamp; None when absent. A malformed one raises
     `MalformedStoredTime` (data integrity: fail loud): read as absent, a pass start would
-    mean "no pass ever ran" and run a pass at launch and a catch-up at every tick."""
+    mean "no pass ever ran" and run a pass at launch and a catch-up at every tick. The
+    daemon then runs no pass, at launch or at a tick, and logs the value each time."""
     if stamp is None:
         return None
     try:
@@ -1252,12 +1253,15 @@ def main(argv=None) -> None:
         launch = (args.run_now or launch_due(last_started, _clock(), interval)
                   or catch_up_due(confirmed_at, last_evaluating))
     except MalformedStoredTime as exc:
-        raise SystemExit(f"{args.db}: {exc}. Then restart.") from None
-    if launch:
-        once()
+        # As at a tick: no pass, logged, and the daemon stays up so connection tests and
+        # board checks are still answered. Each tick logs it again until it is fixed.
+        logging.error("no pass at launch: %s", exc)
     else:
-        print(f"[schedule] no pass at launch: the last one started at {last_started}, "
-              f"within {interval}h (--run-now runs one)", flush=True)
+        if launch:
+            once()
+        else:
+            print(f"[schedule] no pass at launch: the last one started at {last_started}, "
+                  f"within {interval}h (--run-now runs one)", flush=True)
 
     def tick():
         # The hourly trigger's job. The interval is read at every tick, so a change in
