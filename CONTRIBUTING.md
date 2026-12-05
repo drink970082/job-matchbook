@@ -12,42 +12,14 @@ See [`docs/SPEC.md`](./docs/SPEC.md) for the authoritative system spec
 (architecture, data model, conventions, setup) and [`README.md`](./README.md) for
 the product overview.
 
-## Prerequisites
-
-- Node.js 24+ and npm
-- Python 3.11+
-- (For the full pipeline) Docker + Docker Compose, and a provider backend:
-  Ollama (free, local), or the Codex/Claude CLI, or a metered API key
-
 ## Getting started
 
-```bash
-mkdir -p db
-echo "DATABASE_URL=file:$PWD/db/applications.db" > apps/web/.env   # nothing else sets it
-make install        # web deps
-make db-push        # create/sync the SQLite schema
-make dev            # http://localhost:3000
-```
-
-`make help` lists every target. Each wraps the underlying per-service command,
-so you can always drop into `apps/web/` or `apps/worker/` and run npm/pytest
-directly.
-
-## Running the tests
-
-```bash
-make test           # both suites
-make test-web       # Jest  (cd apps/web && npm test)
-make test-worker    # pytest (cd apps/worker && python3 -m pytest)
-```
-
-The worker suite is **fully dependency-injected** — every external service
-(Ollama, the Codex/Claude CLIs, the provider APIs) is mocked, so it runs anywhere
-Python + pytest exist, with no network and no API keys.
-
-CI (`.github/workflows/ci.yml`) runs both suites on every pull request, on pushes
-to `main`, and nightly. Pushes to a feature branch do **not** trigger it — open the
-PR to get a run.
+[SETUP](./docs/SETUP.md) Path A runs the web app from a checkout; Path B adds the native
+worker. `make help` lists every target; each wraps a per-service command, so you can
+drop into `apps/web/` or `apps/worker/` and run npm or pytest directly. `make test` runs
+both suites; the worker suite mocks every external service, so it needs no network and
+no keys. CI (`.github/workflows/ci.yml`) runs on every pull request, on pushes to `main`
+and nightly, not on pushes to a feature branch: open the PR to get a run.
 
 ## Conventions
 
@@ -56,18 +28,13 @@ PR to get a run.
 - **Python**: 4-space indent; keep modules pure and inject externals (the test
   suite depends on this). Wiring to real services lives in
   `ats_worker/run.py`.
-- **Database schema** is owned solely by Prisma
-  (`apps/web/prisma/schema.prisma`). The worker reads/writes rows but issues no
-  DDL. Change the schema there, then `make db-push`.
 - **Commits**: short imperative subject, optional `type(scope):` prefix
   (e.g. `feat(worker): ...`, `fix(web): ...`). Keep each commit self-consistent
   and green.
 - **Worker dependencies**: any new module-load or test-exercised runtime import
   MUST be mirrored into `apps/worker/requirements-dev.txt` in the same commit
   that adds it to `requirements.txt` — the two files duplicate their pins (no
-  include mechanism exists without adding tooling), and that duplication has
-  broken CI once already (the `geonamescache` fix in the
-  [CHANGELOG](./CHANGELOG.md)).
+  include mechanism exists without adding tooling).
 
 ## Branching and releases
 
@@ -93,21 +60,3 @@ gh pr create --fill --base main           # CI runs; squash-merge when green
   `CHANGELOG.md`'s `[Unreleased]` entries into a new dated version section, bump the
   version in `apps/web/package.json` and `apps/worker/pyproject.toml`, tag, then
   `gh release create vX.Y.Z` with that section as the notes.
-
-## Keeping your real resume private
-
-All of `apps/worker/resume/` is gitignored; the only tracked files there are
-`README.md`, `resume.txt.example`, and `personal_profile.txt.example`. Copy the
-template to get started:
-
-```bash
-cd apps/worker
-cp resume/resume.txt.example resume/resume.txt
-```
-
-See `apps/worker/resume/README.md` for what goes there (targeted versions and the
-optional profile file). The worker reads nothing there; both stages read the candidate
-profile in the database.
-
-Secrets (`apps/worker/.env`), the résumé (`apps/worker/resume/`), and the
-database (`db/`) are gitignored — never commit them.

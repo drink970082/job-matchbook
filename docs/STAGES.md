@@ -23,7 +23,7 @@ Contents:
 3. The requirements stage
 4. The triage stage
 5. Measured history
-6. Open questions and the rebuild checklist
+6. Open questions
 
 ---
 
@@ -243,13 +243,10 @@ promoted to an argparse default.
   `--strict-mcp-config` with no `--mcp-config` loads no MCP server, `--disallowedTools
   "mcp__*"` removes any MCP tool left, `--no-session-persistence` keeps the posting out of
   a transcript. The schema goes in inline as JSON text (`--json-schema <json>`, not a
-  path, despite the flag name; verified behaviorally against the CLI 2026-07-23). The adapter reads the
-  envelope's `result` field. The flags come from `claude --help` and the CLI reference
-  (v2.1.332) and are pinned by a test on the command line. Three live requirements calls
-  (2026-12-03, CLI 2.1.332) returned the schema output with `--tools ""`: the envelope
-  carries it as JSON text in `result`, which the adapter reads, equal to the
-  `structured_output` object. None tried to read a file, so the file-read boundary rests
-  on the CLI's documentation.
+  path, despite the flag name). The adapter reads the envelope's `result` field, JSON text
+  equal to the `structured_output` object. The flags come from `claude --help` and the CLI
+  reference (v2.1.332) and are pinned by a test on the command line; the file-read
+  boundary rests on the CLI's documentation.
 - **`none`**. No model call: `make_extractor` returns `None`. The deterministic gates and
   the authorization phrase floor (section 3.7.2) still run, so sponsorship recall is low
   (section 5.2).
@@ -737,10 +734,6 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   failed 19 of 23; re-drawn K=3 at batch sizes 1/5/10, agreement fell 3/4 -> 2/4 -> 1/4,
   and at size 5 one row became stably wrong. One posting per call. (Independent
   single-item concurrency is a different thing and is fine.)
-- **A numeric score is noise at band edges; categorical verdicts are not.** The retired
-  fit scorer's flip rate was rubric-band quantization at the threshold while its
-  per-dimension verdicts stayed stable. Route on a verdict; treat any new numeric
-  threshold as unstable until measured.
 - **Synthetic probes do not predict real-posting behaviour.** A cheaper model with a
   tighter synthetic spread was worse on real postings on both gate axes (agreement 76% vs
   86%, flip rate 38% vs 29%); a third, vendor-recommended for extraction, ran about 3x
@@ -769,9 +762,6 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
 | Find the sentence about sponsorship | not needed | code does it exactly |
 | Classify one retrieved sentence's stance | yes | with 2 keep-direction vetoes |
 | Decide whether a posting needs a clearance | no | 83% wrong without an evidence floor |
-| Judge seniority against a stated bar | yes (strong model) | 95% agreement (retired fit scorer) |
-| Judge field or domain fit | yes (strong model) | 5% flip after profile tuning (retired fit scorer) |
-| Produce a calibrated 0-100 number | no | quantizes to band edges, flips run to run |
 
 Small models are fine at bounded extraction with a closed vocabulary, and unreliable the
 moment the answer needs a judgment about degree of obligation ("required" against
@@ -792,24 +782,13 @@ The levers, in order of what has worked:
 4. **Add a keep-direction veto:** a pattern that can overturn a cut and never create one.
    A wrong veto costs one kept posting; the error it prevents deletes a job.
 
-Known to fail:
-
-- Widening a floor's vocabulary (clearance tokens, sponsorship phrases): every floor is
-  narrow by measurement, and widening reopens the false-cut direction.
-- Merging retrieved snippets: one label for two statements loses offers that co-occur
-  with refusals.
-- A second independent vote on a check the stage already answered: it doubles the
-  false-positive surface exactly where a false positive deletes a job.
-- Treating a badly shaped answer (a wrong count, an off-vocabulary label, `[]` against
-  retrieved snippets) as silence: falling to the blunt floor is where the recorded false
-  positives came from.
-- Recording a pass from a blind check: it makes the gap invisible to every later stage.
-- Any new numeric threshold (section 5.6).
-- Trusting list position over an explicit tag (section 5.6).
+Known to fail, beyond the negative results in sections 5.1-5.6: a second independent vote
+on a check the stage already answered. It doubles the false-positive surface exactly where
+a false positive deletes a job.
 
 ---
 
-## 6. Open questions and the rebuild checklist
+## 6. Open questions
 
 Open: sponsorship snippet windows on bullet lists; the local model's preferred-versus-
 required degree errors (section 5.1); the blind-but-live fork (section 3.9); the
@@ -817,22 +796,3 @@ required degree errors (section 5.1); the blind-but-live fork (section 3.9); the
 (section 4). Take one up only when changing that capability; a model change needs a new
 scoped question and representative evidence, not a repeat of an old passing run.
 [ROADMAP](ROADMAP.md) and [EVALUATION](EVALUATION.md) govern selection and acceptance.
-
-A rebuilt requirements stage keeps all of these:
-
-- A provider failure keeps every posting and cuts none.
-- A blind response is an error, not a verdict, and one function decides "blind" and
-  "readable".
-- Both the wrapped and the flat response shapes are accepted.
-- A check the model did not answer records no verdict, not a pass.
-- `min(rank)` over the listed degree levels, never a model-chosen minimum.
-- Sponsorship snippets are retrieved by code, one per `sponsor` sentence, one neighbour
-  each side, never merged.
-- Any `offers` label keeps, whatever else is labelled `refuses`.
-- A label-count mismatch drops the check and does not reach the phrase floor.
-- The phrase floor runs only on silence, never on a provider error.
-- Both regex vetoes can only overturn a refusal, never create one.
-- A clearance `true` needs a corroborating token in the description or the title.
-- The location and title gates use no model, may cut on their own, and run first.
-- The eval reuses the production wiring and gates on zero false disqualification in any
-  draw, reporting recall.

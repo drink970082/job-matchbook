@@ -3,9 +3,8 @@
 The default install is Docker: the web app and the worker run as compose services and
 share SQLite. A native worker (Path B) is the advanced path, and the only one for the
 `codex` and `claude-code` providers. The web app also serves MCP over HTTP on its own
-loopback port. Path D connects an assistant end to end;
-[SPEC §12](SPEC.md#12-setup-and-deployment) carries the longhand worker/deployment
-commands, and [ARCHITECTURE](ARCHITECTURE.md) distinguishes implemented paths from targets.
+loopback port. Path D connects an assistant end to end; [SPEC §6](SPEC.md#6-architecture)
+describes the deployment topology.
 
 ## Prerequisites by path
 
@@ -145,6 +144,21 @@ the last interval), then on the pass interval set under Settings, Sources; `--on
 one pass and exits. `--fetch-only` stops a pass before any model call; it still applies
 the profile's title/candidate/age filters and runs the existing expiry/retry behavior.
 
+For `--provider-backend ollama`, run `ollama pull qwen3.5:4b && ollama serve` on the host
+first; no other backend needs Ollama. For anything unattended, install the systemd user
+unit (`deploy/ats-worker.service.example`) instead of a shell: a shell-run daemon dies
+with the terminal, is not restarted, and does not appear in `make doctor`'s daemon row.
+The daemon needs `apscheduler` from `requirements.txt`, which `requirements-dev.txt`
+omits (`--once` never imports it); `make doctor` flags that on its `daemon dep` row.
+Passes fire on wall-clock slots, which the daemon prints at startup:
+
+```
+[schedule] passes at 0,4,8,12,16,20:00 America/New_York (every 4h, wall-clock; the interval is re-read every hour)
+```
+
+The timezone comes from `tzlocal`, so a host running UTC defeats the point of wall-clock
+slots; `TZ=America/New_York` in the environment is the override.
+
 ## The AI provider
 
 Every pass but `--fetch-only` needs a default provider; a pass with none fails
@@ -158,49 +172,29 @@ make one minimal call per stage (a metered provider charges for it); without a d
 run `python3 -m ats_worker.run --test-connection` in `apps/worker`. The flags below still
 work for a hand run.
 
-## Path C — the requirements stage on a subscription CLI
+## Path C — the stages from the command line
+
+A native worker takes the provider and triage settings as flags when none is stored
+(a stored value wins). The requirements stage on the Codex CLI (authenticated on the
+host), and triage on each backend:
 
 ```bash
 cd apps/worker
 python3 -m ats_worker.run --provider-backend codex \
   --provider-model gpt-5.6-luna --provider-effort medium --requirements-call-cap 40 --once
-```
-
-Authenticate the Codex CLI on the host. Results live in `requirements_verdicts`; a cut sets the posting's verdict. Completed
-is not synonymous with passed. Numeric limits count provider calls; deterministic checks
-need none. Without `--requirements-call-cap` (or a cap stored in the web) there is no cap; the
-breaker still applies, and subscription limits are the provider's.
-
-## Path C2 — triage (keep/skip)
-
-Triage runs on every confirmed pass, after the requirements stage. It reads the candidate
-profile: fill in your education, experience and at least one
-target role (plus open to / not interested) in Settings or with MCP
-`set_candidate_profile`. It uses the committed default question packs
-(`apps/worker/ats_worker/triage_packs/`); nothing else to set up.
-
-Then pick the keep/skip backend (`--triage-backend` on the command line):
-
-- `openrouter-native` — metered OpenRouter calls, needs `OPENROUTER_API_KEY`,
-  `--triage-spend-cap-usd` caps settled spend per pass (unset = no cap). SPEC's measurements are for the
-  operator's private packs; the default packs are unmeasured on either backend.
-- `extract` (the default when unset) — the provider backend answers the same
-  packs (no OpenRouter key; it receives your profile). Unvalidated; `--triage-limit` is the
-  only cap (unset = no cap). On a metered `api` provider that is two uncapped calls per
-  posting per pass: set `--triage-limit`.
-
-```bash
 python3 -m ats_worker.run ... --triage-backend openrouter-native \
   --triage-limit 300 --triage-spend-cap-usd 0.10 --once                        # native
 python3 -m ats_worker.run ... --triage-backend extract --triage-limit 40 --once  # extract
 ```
 
-Verdicts live in `triage_verdicts`; the web lists only `kept`, and MCP `list_jobs`
-lists any state with each posting's reason. When triage cannot run
-(native without the key, no target role, a profile too large for any request, a
-provider outage, a cap), the stage logs why and its postings wait in progress, counted in
-the pass record. A posting triage gives up on (its request over the size limit, or three
-failed attempts on its request) is kept with the reason `triage_given_up`.
+Triage reads the candidate profile (education, experience, at least one target role)
+and the committed default question packs (`apps/worker/ats_worker/triage_packs/`).
+`openrouter-native` needs `OPENROUTER_API_KEY` and is capped by `--triage-spend-cap-usd`;
+`extract` (the default when unset) has the provider backend answer the same packs (it
+receives your profile), unvalidated, with `--triage-limit` as its only cap: on a metered
+`api` provider that is two uncapped calls per posting per pass unless you set it. The
+measurements in SPEC are for the operator's private packs; the default packs are
+unmeasured on either backend.
 
 The years in your profile's experience entries are what the default experience question
 compares against: it cuts a posting whose required minimum is above them.

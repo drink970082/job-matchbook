@@ -16,35 +16,19 @@ data before selecting it.
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
   date fallbacks need per-source observation. Full-JD quality feeds the requirements stage, triage and
   the MCP reader alike. Large legacy backfill counts require fresh dry-runs.
-- **Intake policy:** a new user sets the free filters in the web setup checklist, and no
-  model stage runs until the profile is confirmed. Cutting discovery to match a model
-  budget is not the product priority.
 - **Usage telemetry:** after a `codex` requirements call the pass takes one best-effort HTTP usage
   snapshot (`quota.json`), which has failed intermittently with 403. It is a
   display, not a spend limit; triage's limit is `--triage-spend-cap-usd`.
-- **Infrastructure:** retain SQLite directory/WAL mounts, health/autoheal verification,
-  schema ownership and privacy boundaries.
-- **Data integrity:** application uniqueness/identity (no DB
-  `@@unique`; the transactional code paths hold the normalized duplicate check, and two
-  applications to different postings may share company and title, so a constraint does not
-  fit), literal URL matches vs normalized requisitions,
-  and schema migration strategy (`db push` keeps no history) remain scoped maintenance
-  questions, not reasons to alter application history.
-
 ## Fetch
 
 - **Three watchlist boards answer 404 on their list** (slug changed or board gone); board
   health names them as `http_404`.
-- **`run_expire` is nearly all inconclusive** (674 of 700 checks over 14 passes to
-  2026-12-04). Workday answers this client with a Cloudflare JavaScript challenge served
-  as 429 (also on 26 of 28 Workday board lists), which the #273 pacer cannot clear; the
-  rest is smartrecruiters' `active: false` below. Measured in
-  `docs/specs/2026-12-05-closure-coverage-research.md` (#329).
-- **`run_expire` reads smartrecruiters' `active: false` as alive.** Only a 404/410
-  closes; smartrecruiters' `fetch_one` returns `None` on an explicitly inactive detail,
-  which is recorded inconclusive. Oracle answers a closed or unknown requisition with a
-  real 404 and jobvite's closed-job redirect is read as a 404, both checked live
-  2026-11-23; workday answers a nonexistent `/job/` path with a JSON 404.
+- **`run_expire` is nearly all inconclusive:** Workday's Cloudflare challenge served as
+  429, and smartrecruiters' `active: false` read as alive (oracle answers a closed
+  requisition with a real 404, and jobvite's closed-job redirect reads as one, both
+  checked live 2026-11-23). Measured, with a recommendation
+  per board type, in [the closure note](specs/2026-12-05-closure-coverage-research.md)
+  (#329).
 - **Wasted re-fetch GETs.** Workday's `existing_external_ids` prune never matches (the
   feed carries `externalPath`, the DB stores the GUID), so every feed-surfaced Workday
   listing costs one CXS GET per pass; Microsoft files about 50 `empty_description` rows
@@ -62,8 +46,10 @@ data before selecting it.
   `feed_unresolved` rows. No path fetches a recipe board before adding it: the
   `onboard-board` skill checks the recipe against a captured response, and MCP does not
   add recipe boards.
-- **`custom` has no `html` list mode** (its list `mode` is `json` or `next-data`). Citi and
-  Barclays, held off the watchlist for browser render cost, would use it. An `html` executor must accept a list-form
+- **`custom` has no `html` list mode** (its list `mode` is `json` or `next-data`). Citi
+  (~3.5k postings) and Barclays (~1k), held off the watchlist for browser render cost (a
+  `browser` `detail:` block is one Chromium render per posting, with no stub gate), would
+  use it; Bloomberg and Moody's are held off for the same cost. An `html` executor must accept a list-form
   `description`, raise on `page: {type: url}` (silently returning page 1 looks like
   success), let `type: page` start at 1 (most server-rendered pagers are 1-indexed),
   decode `resp.content` rather than `resp.text` (bodies without a `charset` mojibake),
@@ -101,8 +87,6 @@ data before selecting it.
   America / Americas are regions (`Europe`, `EMEA` name no members), so a user who lists
   one of those discards postings in it. Matters more since #206 removed the assumed US.
 
-- The expanded Luna requirements comparison has no recorded effort. Do not claim medium-specific
-  accuracy or start a large unchanged eval to repair provenance automatically.
 - **Sponsorship sentence window on bullet lists:** `_sentences` splits only on `[.!?]`
   after collapsing whitespace, so a period-free bullet block is one "sentence". On a
   random 3,000 live descriptions the median longest-sentence share is 13% and 5% exceed
@@ -114,12 +98,6 @@ data before selecting it.
   fields and `deterministic_requirements` always writes `location.pass`. Resolving it changes
   requirements outcomes and a SPEC §9 clause. A free model fallback for the ~3% of strings the
   gazetteer cannot resolve (location tiers 2-3) is unbuilt.
-- Blind/empty answer handling and local-model degree/clearance limitations remain
-  relevant when changing the requirements stage; the blind-backend fork is STAGES section 3.9. Read STAGES
-  and REJECTED before revisiting them.
-- More requirements-stage providers and cache experiments require a demonstrated need and a specific
-  evaluation question.
-
 ## Web, docs and skills
 
 - `deleteApplication`, `deleteHistoryItem`, `exportApplicationsCSV`,
@@ -142,12 +120,6 @@ data before selecting it.
   to a real WSL2 stale mount is unobserved; renaming the DB's directory under a
   throwaway container simulates it (SPEC §6).
 
-## Issue ownership
-
-The open workflow gate and conditional extensions are linked in ROADMAP.
-Their status/dependencies live on GitHub; this file retains background and unselected
-ideas.
-
 ## Deferred extensions
 
 - MCP writes beyond epic #152's scope: saved assessments.
@@ -156,11 +128,3 @@ ideas.
 - Standard search/fetch compatibility for clients that require it.
 - New boards and bulk onboarding after choosing actual coverage gaps. Follow onboard-board;
   do not add an adapter when a reviewed recipe suffices.
-
-## Cleanup policy
-
-Keep private corpora, human answers, reports and unmerged branch work intact. Preserve
-negative findings; remove obsolete universal priorities and instructions to repeat them.
-This file is not authority to spend allowance or restart a deferred run. Do not infer
-that a planned feature, an old passing experiment or a host-only deployment script is
-available in a clean clone.

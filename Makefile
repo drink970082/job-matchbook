@@ -83,7 +83,7 @@ db-push: ## Sync the Prisma schema into the SQLite db
 seed-dev: ## Append realistic sample applications to the local db (vars: DB, COUNT)
 	node apps/web/prisma/seed-dev.mjs "$(DB)" $(COUNT)
 
-up: ## Build + start the compose stack: web + autoheal, plus schema + worker when the root .env sets COMPOSE_PROFILES=worker (SPEC §12)
+up: ## Build + start the compose stack: web + autoheal, plus schema + worker when the root .env sets COMPOSE_PROFILES=worker (docs/SETUP.md)
 	mkdir -p db
 	HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose up --build -d
 	$(MAKE) health

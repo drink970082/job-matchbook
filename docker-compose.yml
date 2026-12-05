@@ -4,7 +4,7 @@
 #   COMPOSE_PROFILES=worker, so `docker compose up` also starts `schema` (creates or
 #   updates the database schema) and `worker` (the pass loop).
 # - Native worker (advanced): without that profile, `docker compose up` starts the web and
-#   autoheal only, and the worker runs on the host (SPEC section 12). A host whose root
+#   autoheal only, and the worker runs on the host (docs/SETUP.md Path B). A host whose root
 #   `.env` predates the profile stays on this path: no second worker writes its database.
 
 services:

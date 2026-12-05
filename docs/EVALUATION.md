@@ -39,7 +39,10 @@ Ordering the kept postings is not a product goal.
 Tool paths are relative to `apps/worker/tools`. The eval corpora are gitignored, so a
 fresh clone can run neither `eval-requirements` nor `--selftest`, and CI runs neither. The tool
 builds the requirements stage with the production `make_extractor` and `evaluate_requirements`, but passes no
-reasoning effort: a `codex` run uses the CLI's default effort, not the deployed `medium`.
+reasoning effort: a `codex` run uses the CLI's default effort, not the deployed `medium`. It mirrors production's model
+resolution otherwise: `REQUIREMENTS_EVAL_OLLAMA_MODEL` / `REQUIREMENTS_EVAL_MODEL` and
+`OLLAMA_NUM_CTX` (which also sets the `num_ctx*2` JD cap), and the report header names
+the model actually used.
 
 ## Corpus inventory and interpretation
 
@@ -49,8 +52,8 @@ proposing or spending on a run. Never repair ID-only labels by fuzzy title remap
 
 - **Requirements facts:** 103 real-JD excerpts with fixed candidate facts. A K=3 comparison
   has local qwen3.5:4b at 7 false disqualifications (recall 31/37) and Codex
-  gpt-5.6-luna at 0 (recall 30/37, flip 3), effort unrecorded, so it does not certify the
-  deployed **medium** effort. One passing run is insufficient; use repeated draws.
+  gpt-5.6-luna at 0 (recall 30/37, flip 3); its effort is unrecorded ([STAGES](STAGES.md)
+  section 5.5). One passing run is insufficient; use repeated draws.
   Its conventions are load-bearing for every row added:
   - The clearance half can fail only because 14 golden-`false` rows carry a clearance
     token in a non-security sense (customs/import clearance, permits, trading
@@ -73,12 +76,11 @@ proposing or spending on a run. Never repair ID-only labels by fuzzy title remap
 
 ## Negative results about measuring
 
-The negative results about the stages themselves (batching, small-model limits, numeric
-noise, model selection) are [STAGES](STAGES.md) section 5. These are about measuring:
+The negative results about the stages themselves (batching, small-model limits, model
+selection) are [STAGES](STAGES.md) section 5. These are about measuring:
 
 - A model-labelled comparison favors the labelling model; self-disagreement needs its own
   report.
-- Verdict agreement is not calibrated fit.
 - A JD-shape rate measured on the oldest rows (`ORDER BY id LIMIT n`) or on corpus
   excerpts misleads: the bullet-list sentence-window defect read 27%/14% that way and
   13%/5% on a random 3,000 live descriptions. Randomize over the id range and name the
