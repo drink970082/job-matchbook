@@ -66,7 +66,7 @@ test("the funnel's open is the kept postings its passes stored, and its cuts are
     const started = new Date(Date.now() - 3_600_000).toISOString()
     await prisma.worker_runs.create({ data: { started_at: started, status: 'ok', config_json: '{}',
         counts_json: JSON.stringify({ fetch: { listed: 8, inserted: 8, already_stored: 0 }, feed: {} }) } })
-    const disqualified = '{"screen": {"location": {"pass": false, "note": ""}}, "disqualified": true}'
+    const disqualified = '{"requirements": {"location": {"pass": false, "note": ""}}, "disqualified": true}'
     const add = async (id: string, verdict: string, extra: { override?: string; result?: string; applied?: boolean;
         closed?: boolean } = {}) => {
         const app = extra.applied ? await prisma.applications.create({ data: makeApplication({ company_name: id }) }) : null

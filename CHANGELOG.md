@@ -7,6 +7,41 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+**Upgrading past the requirements stage's stored words (#360)**: the stored rows are
+rewritten once by a script; no reader knows the old words. No schema change, no
+`make db-push`. Between the script and the web rebuild (or with new code before the
+script), the web and MCP read every stored requirements cut as failing check `unknown`,
+and the Activity page's requirements line reads "not reached". With Node 24 (the script uses `node:sqlite`) and util-linux `flock`, from a
+checkout of this release:
+
+1. Stop the worker: a pass from an older worker writes the old words again.
+2. Back up `db/` (the directory, so the `-wal` and `-shm` sidecars come along).
+3. Dry run: `node apps/web/prisma/migrate-requirements-key-360.mjs <absolute db path>`.
+   It rewrites a temporary copy and prints the rows per rewrite; the database itself is
+   opened read-only. Without Node 24 on the host: `docker run --rm --user "$(id -u):$(id
+   -g)" -v "$PWD:/repo" -w /repo node:24 node
+   apps/web/prisma/migrate-requirements-key-360.mjs /repo/db/applications.db`. It
+   refuses (exit 1, `REFUSED: ...`, writing nothing) while a pass holds the pass lock, on
+   a database from before #318, and on a stored shape it does not know (it names the
+   row ids).
+4. Apply: the same command with `--apply`. One transaction; it commits only when both
+   tables keep their row counts, no old word is left and the rows rewritten equal the
+   dry run's. A second run prints `Nothing to do`.
+5. Rebuild and start the web, then start the worker.
+
+### Changed
+
+- **The requirements stage's stored words are the glossary's (#360).** The `screen` key of
+  `requirements_verdicts.result_json`, `worker_runs.counts_json` and
+  `worker_runs.config_json` is `requirements`; the evaluator version `screen-v1` is
+  `requirements-v1`; the error category `screen_error` (stored and in the pass record's
+  `errors_by_category`) is `requirements_error`, and its fixed message reads "The
+  requirements provider failed; retry is pending." The worker writes, and the web, MCP and
+  the intake funnel read, only the new words;
+  `apps/web/prisma/migrate-requirements-key-360.mjs` rewrites the stored rows.
+  `screen-v1` and `screen_error` are retired words (`make check-vocabulary`). The
+  provider's response still wraps its facts in `screen`: renaming it changes the prompt.
+
 ### Fixed
 
 - **Applications and Discovered Jobs hydrate without React errors 418/423.** Each Sankey

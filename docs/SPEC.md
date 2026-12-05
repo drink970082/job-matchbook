@@ -1725,9 +1725,13 @@ one (named by its `error_category`, even while a newer pass runs), a `running` r
 than the pass interval, or no pass within the interval is shown as a problem. A killed
 pass still reads `running` until the next pass starts or the interval elapses. The
 tallies use the glossary's words: the requirements gate's cuts at fetch are `cut` and
-`cut_by_reason` (per failed check), a feed's `cut`, triage's verdicts `kept` and `cut`.
-Records written before #320 are rewritten once by `apps/web/prisma/migrate-pass-record-320.mjs`
-(dry run by default, `--apply`, safe to re-run); no reader knows the old keys.
+`cut_by_reason` (per failed check), a feed's `cut`, triage's verdicts `kept` and `cut`;
+the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
+`requirements`, as its checks do in `requirements_verdicts.result_json` (evaluator version
+`requirements-v1`, fallback error category `requirements_error`).
+Records written before #320 are rewritten once by `apps/web/prisma/migrate-pass-record-320.mjs`,
+and rows written before #360 by `apps/web/prisma/migrate-requirements-key-360.mjs` (each a
+dry run by default, `--apply`, safe to re-run); no reader knows the old keys.
 
 **Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page, MCP
 `get_ats_overview.intake_funnel`, one rule in both, pinned by

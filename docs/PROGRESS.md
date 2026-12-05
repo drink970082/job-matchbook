@@ -16,8 +16,7 @@ before changing them. No older research authorization schedules new provider cal
 
 `v2.0.0` is tagged ([ROADMAP](ROADMAP.md#v200)).
 
-1. #360: rename the stored screen JSON key (a second data migration).
-2. #329: closure for the board types that nothing closes.
+1. #329: closure for the board types that nothing closes.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229).
 

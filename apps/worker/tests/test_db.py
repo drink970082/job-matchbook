@@ -131,9 +131,9 @@ LONG_DESC = "Build backend services in Python and Go across data pipelines. " * 
 def test_upsert_stores_a_requirements_discard_only_on_insert(db_path):
     conn = db.connect(db_path)
     db.upsert_postings(conn, [posting("1")], now=NOW)
-    discard = {"result": {"screen": {"location": {"pass": False, "note": "x"}},
+    discard = {"result": {"requirements": {"location": {"pass": False, "note": "x"}},
                           "disqualified": True, "disqualification_reason": "location: x"},
-               "evaluator_version": "screen-v1", "profile_version": 2}
+               "evaluator_version": "requirements-v1", "profile_version": 2}
     db.upsert_postings(conn, [posting("1", requirements=discard),
                               posting("2", requirements=discard)], now=NOW)
     rows = {r["external_id"]: r["verdict"] for r in conn.execute(

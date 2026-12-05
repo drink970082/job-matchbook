@@ -252,7 +252,7 @@ model worker_runs {
   fetch_only     Boolean @default(false)
   triage_enabled Boolean @default(false) // true on every pass that is not fetch-only: triage runs on every confirmed pass
   config_json    String  // JSON: effective runtime config; never secrets
-  counts_json    String  // JSON: per-stage tallies: fetch, feed, expire, screen (the requirements stage), triage
+  counts_json    String  // JSON: per-stage tallies: fetch, feed, expire, requirements, triage
 
   @@index([started_at])
 }

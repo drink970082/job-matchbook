@@ -30,7 +30,7 @@ test('setup is complete once the default provider, requirements, triage, a board
     expect(review.intake).toHaveProperty('last_7_days')
     expect(review.wouldDiscard).toBeNull() // no gated pass recorded yet
     await prisma.worker_runs.create({ data: { started_at: new Date().toISOString(), status: 'ok', config_json: '{}',
-        counts_json: JSON.stringify({ screen: { skipped: 'profile not confirmed', checked: 3, would_discard: 2 } }) } })
+        counts_json: JSON.stringify({ requirements: { skipped: 'profile not confirmed', checked: 3, would_discard: 2 } }) } })
     expect((await getSetupStatus()).wouldDiscard).toBe(2)
 
     expect(await confirmCandidateProfile()).toEqual({ success: true })

@@ -137,7 +137,7 @@ def test_run_fetch_stores_a_location_miss_as_a_requirements_discard(db_path):
     req = _requirements(conn, "1")
     result = _json.loads(req["result_json"])
     assert result["disqualified"] is True
-    assert result["screen"]["location"]["pass"] is False
+    assert result["requirements"]["location"]["pass"] is False
     assert tuple(req)[0:1] + tuple(req)[2:] == (
         "complete", "deterministic", None, None, pipeline.REQUIREMENTS_EVALUATOR_VERSION, 3,
         NOW)

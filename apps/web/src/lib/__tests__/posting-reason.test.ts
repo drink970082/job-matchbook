@@ -11,18 +11,18 @@ const requirements = (codes: string[]) => ({ by: 'requirements', codes, text: nu
 const triage = (codes: string[]) => ({ by: 'triage', codes, text: null })
 
 test.each([
-    ['explicit disqualification', '{"screen":{"degree":{"pass":false,"note":"n"}},"disqualified":true}', requirements(['degree'])],
-    ['a rule and a passing check', '{"screen":{"location":{"pass":false},"degree":{"pass":true}},"disqualified":true}', requirements(['location'])],
-    ['several failing checks', '{"screen":{"location":{"pass":false},"degree":{"pass":false}},"disqualified":true}', requirements(['location', 'degree'])],
+    ['explicit disqualification', '{"requirements":{"degree":{"pass":false,"note":"n"}},"disqualified":true}', requirements(['degree'])],
+    ['a rule and a passing check', '{"requirements":{"location":{"pass":false},"degree":{"pass":true}},"disqualified":true}', requirements(['location'])],
+    ['several failing checks', '{"requirements":{"location":{"pass":false},"degree":{"pass":false}},"disqualified":true}', requirements(['location', 'degree'])],
     ['disqualification without checks', '{"disqualified":true}', requirements(['unknown'])],
-    ['unsubstantiated disqualification', '{"screen":{"degree":{"pass":true}},"disqualified":true}', requirements(['unknown'])],
-    ['checks as an array', '{"screen":[{"pass":false}],"disqualified":true}', requirements(['unknown'])],
-    ['pass as the string "false"', '{"screen":{"degree":{"pass":"false"}},"disqualified":true}', requirements(['unknown'])],
-    ['duplicate root member, the last one wins', '{"screen":{"degree":{"pass":true}},"disqualified":false,"disqualified":true}', requirements(['unknown'])],
-    ['duplicate check key, the last one wins', '{"screen":{"degree":{"pass":false},"degree":{"pass":true}},"disqualified":true}', requirements(['unknown'])],
+    ['unsubstantiated disqualification', '{"requirements":{"degree":{"pass":true}},"disqualified":true}', requirements(['unknown'])],
+    ['checks as an array', '{"requirements":[{"pass":false}],"disqualified":true}', requirements(['unknown'])],
+    ['pass as the string "false"', '{"requirements":{"degree":{"pass":"false"}},"disqualified":true}', requirements(['unknown'])],
+    ['duplicate root member, the last one wins', '{"requirements":{"degree":{"pass":true}},"disqualified":false,"disqualified":true}', requirements(['unknown'])],
+    ['duplicate check key, the last one wins', '{"requirements":{"degree":{"pass":false},"degree":{"pass":true}},"disqualified":true}', requirements(['unknown'])],
     ['malformed JSON', '{malformed', triage([])],
-    ['a failing check under disqualified false', '{"screen":{"degree":{"pass":false}},"disqualified":false}', triage([])],
-    ['disqualified as the string "true"', '{"screen":{"degree":{"pass":false}},"disqualified":"true"}', triage([])],
+    ['a failing check under disqualified false', '{"requirements":{"degree":{"pass":false}},"disqualified":false}', triage([])],
+    ['disqualified as the string "true"', '{"requirements":{"degree":{"pass":false}},"disqualified":"true"}', triage([])],
     ['no requirements result', null, triage([])],
 ])('a cut with %s', (_name, raw, expected) => {
     expect(postingReason(cut(raw))).toEqual(expected)
@@ -38,7 +38,7 @@ test('triage codes count only once triage settled, and a malformed list reads as
 })
 
 test("the human's override decides when it matches the state, whatever the stored result", () => {
-    const disqualifying = '{"screen":{"degree":{"pass":false}},"disqualified":true}'
+    const disqualifying = '{"requirements":{"degree":{"pass":false}},"disqualified":true}'
     expect(postingReason(cut(disqualifying, { override_decision: 'cut', override_reason: 'Not interested (web)' })))
         .toEqual({ by: 'human', codes: [], text: 'Not interested (web)' })
     expect(postingReason(cut(disqualifying, { state: 'kept', override_decision: 'kept', override_reason: null })))

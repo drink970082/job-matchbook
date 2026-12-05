@@ -83,13 +83,15 @@ application, or one stored before triage ran on every pass and never evaluated (
 ## Retired words
 
 Each names something the product no longer does: the fit scorer, ranking, notifications,
-and posting states nothing writes any more. Write no new use of one. `make
-check-vocabulary` fails CI on every term in the list below, outside the pending list in
-`tools/check_vocabulary.mjs` that names the issue removing each remaining use. Each bullet
+posting states nothing writes any more, and the requirements stage's old stored values.
+Write no new use of one. `make check-vocabulary` fails CI on every term in the list below,
+outside the pending list in `tools/check_vocabulary.mjs` that names the issue removing
+each remaining use. Each bullet
 is one line of backticked terms separated by commas; the check fails on any other bullet.
 
 - `score_detail`, `scored`, `notified`, `fit_freshness`, `fit score`, `match score`
 - `ranking`, `preselection`
+- `screen-v1`, `screen_error`
 
 The column `pipeline_status` is gone, and its values `expired`, `removed` and `failed`
 with it. As plain words they are everywhere, so the check does not look for them.
@@ -102,4 +104,4 @@ more.
 
 | In code today | Glossary word | Removed by |
 |---|---|---|
-| the stored `screen` key of `result_json`, `counts_json` and `config_json`; the stored values `screen-v1`, `screen_error` and its message | requirements stage | [#360](https://github.com/drink970082/job-matchbook/issues/360) |
+| the `screen` object the requirements provider answers in (`REQUIREMENTS_SCHEMA`, `prompts/requirements_stage.txt`); never stored | requirements stage | no issue yet: a prompt change, so it owes `make eval-requirements` ([EVALUATION](EVALUATION.md)) |

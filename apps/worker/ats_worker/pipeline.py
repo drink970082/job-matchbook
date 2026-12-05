@@ -98,7 +98,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             return "drop"
         if candidate:
             verdict = requirements.deterministic_requirements(
-                {"screen": {}, "disqualified": False, "disqualification_reason": ""},
+                {"requirements": {}, "disqualified": False, "disqualification_reason": ""},
                 stub, candidate)
             if verdict.get("disqualified"):
                 return "discard"
@@ -230,7 +230,7 @@ def _gate_discard(posting: dict, candidate, profile_version: int | None) -> bool
     if not candidate:
         return False
     verdict = requirements.deterministic_requirements(
-        {"screen": {}, "disqualified": False, "disqualification_reason": ""},
+        {"requirements": {}, "disqualified": False, "disqualification_reason": ""},
         posting, candidate)
     if not verdict.get("disqualified"):
         return False
@@ -242,7 +242,7 @@ def _gate_discard(posting: dict, candidate, profile_version: int | None) -> bool
 def _count_failed_checks(by_reason: dict, verdict: dict) -> None:
     """Count a disqualification under each requirements check it failed (the check names
     are a closed set; the free-text reason is not). One posting can fail several."""
-    for check, result in (verdict.get("screen") or {}).items():
+    for check, result in (verdict.get("requirements") or {}).items():
         if isinstance(result, dict) and result.get("pass") is False:
             by_reason[check] = by_reason.get(check, 0) + 1
 
@@ -695,7 +695,7 @@ class _BackendBreaker:
         return self.successes == 0 and self.failures >= self.limit
 
 
-REQUIREMENTS_EVALUATOR_VERSION = "screen-v1"
+REQUIREMENTS_EVALUATOR_VERSION = "requirements-v1"
 
 
 def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_usd,
@@ -784,7 +784,7 @@ def _requirements_error_category(exc: Exception | None) -> str:
     if exc is None:
         return "provider_error"
     category = provider_failure_category(exc)
-    return "screen_error" if category == "provider_error" else category
+    return "requirements_error" if category == "provider_error" else category
 
 
 def preview_gate(conn, *, now: str, candidate) -> dict:
@@ -799,7 +799,7 @@ def preview_gate(conn, *, now: str, candidate) -> dict:
     for row in db.get_requirements_candidates(conn):
         tally["checked"] += 1
         verdict = requirements.deterministic_requirements(
-            {"screen": {}, "disqualified": False, "disqualification_reason": ""}, row, candidate)
+            {"requirements": {}, "disqualified": False, "disqualification_reason": ""}, row, candidate)
         if verdict["disqualified"]:
             tally["would_discard"] += 1
             _count_failed_checks(tally["would_discard_by_reason"], verdict)
@@ -852,7 +852,7 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
         else:
             if not isinstance(result, dict):
                 state, stored = "provider_error", None
-                category = "screen_error"
+                category = "requirements_error"
                 tally["errors"] += 1
                 if provider_attempted:
                     breaker.record_failure()
@@ -867,7 +867,7 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                     tally["disqualified"] += 1
                     _count_failed_checks(tally["disqualified_by_reason"], result)
                 else:
-                    checks = (result.get("screen") or {}).values()
+                    checks = (result.get("requirements") or {}).values()
                     has_verdict = any(isinstance(check, dict) and "pass" in check
                                       for check in checks)
                     tally["passed" if has_verdict else "unknown"] += 1
