@@ -96,11 +96,10 @@ needed heavy dep ships in its own module behind config, and leaves when its feat
 leaves.
 - *Why:* the worker's portability and hermetic test suite are load-bearing; every dep
   is a standing tax.
-- *In this repo:* `pycountry` was accepted (offline data, small, keeps tests
-  hermetic) over shipping a curated list; Playwright ships exactly this way — its own
-  `requirements-browser.txt`, confined to `fetch/browser.py`, and off unless
-  browser sources are on (a stored runtime setting); `tectonic`/`pypdf` were deleted with the tailoring
-  feature.
+- *In this repo:* `pycountry` and `geonamescache` are offline data that keep the tests
+  hermetic; Playwright ships exactly this way — its own `requirements-browser.txt`,
+  confined to `fetch/browser.py`, and off unless browser sources are on (a stored
+  runtime setting).
 - *Smell:* `pip install` as the first move; a heavy dep imported at module top-level
   of core pipeline code; a dep that outlives its feature.
 
@@ -124,43 +123,18 @@ not circumvent.
   without bound, sooner than `Retry-After` asks, or under a changed identity (user agent,
   session, address), "just parse the internal Next.js payload" for a walled source.
 
-**9. Prisma owns the schema; the worker issues no DDL.** Destructive schema changes
-need a DB backup first.
-- *Why:* one schema owner means drift is detectable (and detected — CI runs the
-  drift guard); `db push` keeps no migration history, so a destructive change has no
-  rollback.
-- *In this repo:* `schema.prisma` is the single source; the worker's SQL fixture is
-  held in sync by `make check-schema`; SPEC §8 documents the backup rule.
-- *Smell:* `CREATE TABLE`/`ALTER` anywhere in worker code; a column dropped or
-  renamed without a backup note in the change.
+**9-11. The structural conventions** are AGENTS.md "Conventions" and "Gotchas": Prisma
+owns the schema and the worker issues no DDL (back up before a destructive change, SPEC
+§8); worker modules are pure and dependency-injected, with wiring only in `run.py`; SQLite
+runs WAL + `busy_timeout`, DB calls stay on the main thread, and the database is mounted
+as a directory.
+- *Smell:* `CREATE TABLE`/`ALTER` in worker code; a module calling `requests` directly or
+  `datetime.now()` inside pipeline logic; a test that needs a key or the network; a DB
+  call inside a thread-pool task; a single-file mount.
 
-**10. Purity + DI in the worker; wiring only in `run.py`.** Every external (HTTP,
-board APIs, requirements-stage providers, clock) is injected.
-- *Why:* the whole worker suite runs with zero network and zero keys, anywhere,
-  forever — that property is worth more than any convenience import.
-- *In this repo:* modules are pure; `run.py` is the only place that knows about
-  secrets/services; even `now` is injected per pass.
-- *Smell:* a module importing `requests`/`anthropic` and calling it directly; a test
-  that needs a key, the network, or patches deep internals; `datetime.now()` inside
-  pipeline logic.
-
-**11. SQLite discipline.** WAL + `busy_timeout`, DB reads/writes on the main thread
-only, the database mounted as a directory.
-- *Why:* the web and the worker (a container or native) co-write one file DB; each rule closes
-  a real corruption or lock failure, and each breaks silently when violated.
-- *In this repo:* `db.py:connect` sets the pragmas; `run_feed` fans out network work
-  to threads but keeps every DB touch on the main thread; compose mounts `./db` as a
-  directory into every service so WAL sidecars are shared.
-- *Smell:* a DB call inside a thread-pool task; "simplify" the mount to a single
-  file; a new sustained-writer workload added without revisiting the contention story.
-
-**12. Privacy red lines.** Resume, `.env`, `config.yaml`, and `db/` never enter git;
-the repo ships `*.example` templates only. Posting/JD text is untrusted input —
-data, not instructions.
-- *Why:* the repo is public-shaped; one leaked commit is unrecoverable. And a JD is
-  attacker-controlled text that flows into prompts.
-- *In this repo:* all four paths are gitignored and `make check-privacy` fails CI
-  on a tracked one; the requirements prompt marks the JOB text as data, not directives.
+**12. Privacy red lines.** The private paths (AGENTS.md "Privacy") never enter git, and
+posting text is untrusted input — data, not instructions: the requirements prompt marks
+the JOB text as data.
 - *Smell:* a fixture containing a real JD/resume; secrets read anywhere but `run.py`;
   interpolating posting text into a prompt as instructions.
 
@@ -223,19 +197,7 @@ the policy:
 
 ## Decision procedure
 
-How a design decision is *made* here — the process the principles plug into:
-
-1. **Research the fork before choosing.** Recon precedes commitment (probing found the
-   plain-HTTP list iCIMS is read from, where its front end looked like a bot wall).
-2. **Forks go to the user.** Present the options with researched trade-offs and a
-   recommendation; **the user makes the call.** Never silently finalize a fork —
-   including "small" ones like a new dependency or a changed default.
-3. **Record rejected alternatives** and why, in the design spec (precedent: pycountry
-   chosen over geonamescache and a curated list, reasons written down).
-4. **New or changed behavior lands as a contract**: a SPEC §9 clause + a row in the
-   invariant→test traceability table + the test itself, same commit.
-5. **When principles conflict, surface the conflict** (e.g. coverage vs. bot walls;
-   simplicity vs. fail-loud) — present the tension to the user rather than silently
-   picking a winner.
-6. **Overturning a principle is allowed** — with the user's sign-off, and the change
-   edits this file in the same commit. This file must never drift into aspiration.
+The process is `docs/DEVELOPMENT.md` section 3: research the fork, the user decides,
+record rejected alternatives, and surface a conflict between principles rather than
+pick a winner. **Overturning a principle is allowed** with the user's sign-off, and the
+change edits this file in the same commit. This file must never drift into aspiration.

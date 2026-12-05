@@ -232,7 +232,7 @@ model candidate_profile {
   not_interested        String  @default("[]") // JSON string array
   custom_packs          String? // JSON {preference_pack, yoe_pack} (pack JSON texts); null = committed defaults
   custom_triage_context String? // JSON {profile_text, yoe_context} sent verbatim; null = rendered from the fields
-  version               Int     @default(1)
+  version               Int     @default(1) // +1 per actual change
   actor                 String  // config | web | mcp (migration on rows the retired profile migration wrote)
   changed_at            String?
   confirmed_at          String?

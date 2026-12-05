@@ -12,8 +12,6 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- `docs/audit-2-dedupe`: docs audit 2/3, #379.
-
 ## Do next — the pick order
 
 `v2.0.0` is tagged ([ROADMAP](ROADMAP.md#v200)).
@@ -42,8 +40,7 @@ owns active branch claims. Documentation plans do not launch agents or deploy se
 - `--triage-backend extract` is unmeasured and has no shadow mode: every posting triaged
   while it runs keeps that verdict for good (nothing re-evaluates). Do not switch
   production to it before a measurement path exists.
-- Model-stage quality remains bounded by corpus provenance. Luna/medium requirements
-  lacks an effort-identified accuracy run.
+- Model-stage quality remains bounded by corpus provenance.
   These limitations matter for judgment changes, not as blockers for unrelated work.
 
 ## Evaluation and cost

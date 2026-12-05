@@ -8,7 +8,7 @@
 > **Read the entry for your block before proposing a redesign of it.** Entries are named
 > by block rather than tagged (`Fetch capability registry…`, `Screen shape changes…`,
 > `Orchestration-layer shapes…`). Negative results about LLM judgment over postings
-> (batching, numeric-score noise, model selection) are in
+> (batching, model selection) are in
 > [STAGES section 5](./STAGES.md#5-measured-history).
 > A rejection here is not permanent — several name the trigger that would reopen them
 > (usually a counted instance).
@@ -17,31 +17,18 @@
 > Open work lives in [`BACKLOG.md`](./BACKLOG.md); the live delta and open defects in
 > [`PROGRESS.md`](./PROGRESS.md).
 
-- **Ranking or match scores as the product — rejected · do not re-derive.** A ranked
-  "best matches" list (fit score, or JEV ranking within `keep`, formerly #135). Fit scores
-  measured as rubric-band noise at the decision threshold, and ranking within `keep` tied
-  publication-time order. The product direction is elimination with stated, rescuable
-  reasons ([positioning](specs/2026-11-20-elimination-filter-positioning.md)).
-  Not reopenable: the direction lists it under Never (N1-N3).
-- **An optional stage, or the AI client as the owner of elimination — rejected · do not
-  re-derive.** A cut must be stored, stated and rescuable, and a chat verdict is none of
-  these. A stage that can be off leaves postings kept unjudged: on a pass without triage,
-  passing the requirements stage is the final keep. The decision (direction N8): a
-  posting whose triage has not run is in progress, not kept and not hidden; setup is not
-  complete without a provider; `off` for triage and `none` for the requirements stage are
-  not user settings. `none` remains a backend for tests and development: there triage is
-  skipped and its postings wait.
-- **A separate evaluation window beside the scope age — rejected · do not re-derive.**
-  Measured on the operator's instance (2026-11): with a maximum posting age of 30 days and
-  a 7-day evaluation window, 281 of the 282 postings finalized `not_evaluated` after
-  2026-11-19 had been stored at an age of 8-30 days: collected and never judged. The
-  decision (direction N13): one age setting, and every stored posting is evaluated.
-- **Finalizing an unjudged posting by the calendar — rejected · do not re-derive.** With
-  triage enabled and no API key, a dead model endpoint or invalid packs, every posting
-  that passed the requirements stage waits as `pending` and is finalized `not_evaluated`
-  once its date leaves the window. The decision: a posting whose triage cannot run stays
-  in progress and is retried; when triage fails for good on a posting (a deterministic
-  failure, or three failed attempts) the posting is kept with a stored reason.
+- **The product-level rejections** (a recommender or ranking, an optional stage or the AI
+  client owning elimination, a mass-apply tool, a broad-market aggregator, the Daily Brief
+  as a product feature) are the direction's "Rejected alternatives" and its Not doing list
+  (N1-N4, N7-N9); [positioning](specs/2026-11-20-elimination-filter-positioning.md). JobSpy
+  as a source is the aggregator shape.
+- **An evaluation window beside the scope age, or finalizing an unjudged posting by the
+  calendar — rejected · do not re-derive.** Measured on the operator's instance (2026-11):
+  with a maximum posting age of 30 days and a 7-day evaluation window, 281 of the 282
+  postings finalized `not_evaluated` after 2026-11-19 had been stored at an age of 8-30
+  days: collected and never judged. The decision (direction N13): one age setting, every
+  stored posting is evaluated, a posting whose triage cannot run stays in progress and is
+  retried, and one triage fails for good on is kept with a stored reason.
 - **Dropping feed listings on the feed's sponsorship label — rejected · do not
   re-derive.** It was a requirement cut made as a scope drop: no stored reason, no rescue,
   applied to every candidate whatever their work authorization, on third-party metadata.
@@ -51,10 +38,6 @@
   to a posting on an exact job-URL match; weaker matches are suggestions. An application created without a posting links
   itself to the one stored, unapplied posting with that URL (#321); every other link is
   made by the human or the AI client.
-- **The Daily Brief as a product feature; a delivery ledger (#95) — rejected.** The brief
-  is an example of a downstream workflow (direction N9). The worker has no brief stage and
-  the product keeps no delivery state; [the example](examples/daily-brief.md) has no
-  acceptance checklist.
 - **A surface-only vocabulary with a mapping glossary; `screen` as an engineering alias
   for the requirements stage — rejected · do not re-derive.** A mapping table is one more
   document to keep in step, an agent works in the code and would translate every
@@ -63,10 +46,6 @@
   `triage` 560 for one stage. One word per concept, in code as well: `docs/GLOSSARY.md`
   lists the code words not yet renamed, and a CI check
   (`make check-vocabulary`) holds the retired words out.
-- **Offline ranking and preselection tooling inside the runtime package — removed · do
-  not restore.** About 9,000 lines whose inputs nothing produced, counted in the worker's
-  coverage floor; a web panel mounted nowhere rendered a score out of 100 and made web CI
-  start a Python process. Git history keeps the code.
 - **One candidate profile, evaluated once: the alternatives (epic #223) — rejected · do
   not re-derive.** *Two profile tables behind one form:* the duplicated degree survives
   in storage. *Re-running, or flagging stale, on a profile change:* it spends quota on old
@@ -78,13 +57,6 @@
   and a bad first pass stays. *Sharing the status SQL through `/api/v1`:* a stored verdict
   deletes the derivation instead. *Dropping requirement discards before storage, like the
   title filter:* the discard would have no stored reason and no rescue (direction N11).
-- **A mass-apply tool (auto-submit) — rejected · do not re-derive.** It breaks PRINCIPLES
-  1 and direction N4; the space is served by Jobright-style agents, and volume without
-  eligibility filtering is the problem this product solves.
-- **A broad-market aggregator — rejected · do not re-derive.** Free hosted aggregators
-  index tens of thousands of company boards; a self-hosted watchlist cannot match that and
-  does not try (direction N7). JobSpy as a source is this shape. LinkedIn's public
-  surface is a separate, unselected extension (direction X4).
 - **An autoheal entrypoint watchdog — built, drilled, and rejected · do not re-derive.** The idea (a `sh -c` wrapper that pings the socket in a loop and exits when it
   dies, so `restart:` fires) was in the approved plan and its own drill **passed**: bogus
   socket path -> exit 1, restarted 7x in 8s; real socket -> healthy, `RestartCount 0`.
@@ -197,12 +169,6 @@
   source-coverage matrix). **Still unguarded (deliberate scope call — fragile, low value):**
   the stored verdict and state literals (`in_progress`, `kept`, `cut`, scattered across
   worker + web) — documented, not guarded, hand-duplicated with "must match" comments only.
-- **`requirements-dev.txt` duplicates base pins** — accepted (no include mechanism
-  exists without adding tooling), but the duplication bit once — see the
-  [CHANGELOG](../CHANGELOG.md) geonamescache CI fix. The standing rule it produced is
-  a *convention*, so it lives in [`CONTRIBUTING.md`](../CONTRIBUTING.md) where it is
-  read at the moment it applies — adding a dependency — not here.
-
 - **Fetch levers measured dead — do not re-open.**
   (1) *Workday prose-date age gating.* Workday's ladder tops out at `"Posted 30+ Days
   Ago"`, which parses to exactly 30 days, and `_too_old` tests `> max_age_days`, so at
@@ -224,14 +190,6 @@
   working rung, and a wall is per host, not per company. If a board resists it,
   Patchright is the drop-in next rung; Camoufox (200MB+ per instance, ~42s per
   challenge) is the wrong shape for a several-times-daily pipeline.
-- **A retry that changes identity or ignores the server — rejected (direction N6).** A
-  bounded wait on the same session that honors `Retry-After` is compliance with a rate
-  limit. When the server asks for longer than the cap, phenom stops the board for the
-  pass and the Workday pacer stops sending to that host for a cooldown.
-- **Boards held off the watchlist — decision recorded.** Validated but not added because
-  of the board, not a bug. *Render cost:* Citi (~3.5k postings), Barclays (~1k),
-  Bloomberg, Moody's — a `browser` `detail:` block costs one Chromium render per posting
-  with no stub gate. Reopen when `custom` gains an HTML mode (for Citi/Barclays).
 - **Feed-resolution targets not worth a resolver.** Greenhouse embed-token links carry a
   job id but no board slug, so they cannot resolve to a watchlist row; SuccessFactors
   does not appear in the feed at all.

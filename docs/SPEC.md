@@ -1,134 +1,31 @@
 # Job Matchbook — System Specification
 
-> **What the code does today.** This document describes
-> the system *as it actually exists* and is written to be verified against the
-> code. When code and this spec disagree, that is a bug in one of them — fix it,
-> don't let them drift. New work should update this file in the same change.
->
-> Companion documents: [`ARCHITECTURE.md`](./ARCHITECTURE.md) (ownership/boundaries),
-> [`ROADMAP.md`](./ROADMAP.md) (product order), [`PROGRESS.md`](./PROGRESS.md)
-> (branch claims and current gaps), [`BACKLOG.md`](./BACKLOG.md) (residual triage),
-> [`EVALUATION.md`](./EVALUATION.md) (checks and corpus readiness),
-> [`REJECTED.md`](./REJECTED.md) (turned-down proposals),
-> [`../CHANGELOG.md`](../CHANGELOG.md) (release history),
-> [`../CONTRIBUTING.md`](../CONTRIBUTING.md) (conventions).
-
-- **Project:** Job Matchbook (`job-matchbook`) — a self-hosted, semi-automated
-  job-application system
-- **Repo:** https://github.com/drink970082/job-matchbook
-- **Version:** 2.0.0 · **License:** MIT
-
----
-
-## Product direction and implementation boundary
-
-[The approved direction](specs/2026-11-20-elimination-filter-positioning.md)
-makes Job Matchbook an **elimination filter, not a recommender**: it cuts the user's own
-sources down to the open postings they can get and have not ruled out, shows every cut, and
-never scores or ranks. The direction's "Not doing" list is a test, and it outranks this
-document.
-
-This specification describes the code as it is. Where the code is behind the direction,
-[ROADMAP](ROADMAP.md) "Feature readiness" names the gap and orders the work; a gap is not
-intended behavior because it is specified here. [ARCHITECTURE](ARCHITECTURE.md) states who
-owns what. [GLOSSARY](GLOSSARY.md) defines the words.
-
-## Table of contents
-
-0. [How to read this spec: contract vs. snapshot](#how-to-read-this-spec-contract-vs-snapshot)
-1. [Overview](#1-overview)
-2. [Problem and motivation](#2-problem-and-motivation)
-3. [Users and principles](#3-users-and-principles)
-4. [Goals and non-goals](#4-goals-and-non-goals)
-5. [System overview](#5-system-overview)
-6. [Architecture](#6-architecture)
-7. [Component specifications](#7-component-specifications)
-8. [Data model](#8-data-model)
-9. [Behaviors and invariants](#9-behaviors-and-invariants)
-10. [Design decisions and rationale](#10-design-decisions-and-rationale)
-11. [Non-functional requirements](#11-non-functional-requirements)
-12. [Setup and deployment](#12-setup-and-deployment)
-13. [Testing and quality](#13-testing-and-quality)
-14. [References](#14-references)
-
----
+What the code does today, written to be checked against it: when the two disagree, fix one
+of them in the same change. [The direction](specs/2026-11-20-elimination-filter-positioning.md)
+outranks this document; where the code is behind it, [ROADMAP](ROADMAP.md) names the gap,
+and a gap is not intended behavior because it is specified here. Words are defined in
+[GLOSSARY](GLOSSARY.md).
 
 ## How to read this spec: contract vs. snapshot
 
-Not every statement here is authoritative in the same way. Clauses fall into two classes that resolve
-disagreements with the code differently:
+- **Contract — spec wins.** **Goals and non-goals (§4)** and **Behaviors and invariants
+  (§9)**. If the code disagrees, the code is the bug: fix it and its guarding test. §9
+  ends with the invariant → test traceability table.
+- **Snapshot — code wins.** **System overview (§5)**, **Architecture (§6)**, **Component
+  specifications (§7)** and **Data model (§8)**, down to a route's path or a module's
+  name. If the code disagrees, update the spec.
 
-- **Contract — spec wins.** Normative clauses the code must satisfy: **Goals and
-  non-goals (§4)** and **Behaviors and invariants (§9)**. If the code and a contract
-  clause disagree, the *code* is the bug — fix the code (and its guarding test). Each
-  contract clause should be covered by a test; §9 carries the invariant → test
-  traceability (and flags the ones that currently aren't).
-- **Snapshot — code wins.** Descriptive clauses recording how the system is
-  *currently* built: **System overview (§5)**, **Architecture (§6)**, **Component
-  specifications (§7)**, **Data model (§8)**, and **Setup and deployment (§12)** —
-  including details like a route's path or a module's name. If the code and a
-  snapshot clause disagree, the *spec* is stale — update the spec to match reality.
-
-The product-context preamble (§1–§3) and the supporting material (§10–§11, §13–§14)
-are explanatory. Each section is tagged with its class under its heading.
+§1 and §10–§14 are explanatory.
 
 ---
 
 ## 1. Overview
 
-Job Matchbook collects official job evidence and tracks applications in a shared
-SQLite database. Its Next.js web UI and Python worker provide complementary access to
-that data. The web app holds tracking, setup and the kept postings, serves a key-scoped
-loopback write API (`/api/v1`), and serves MCP over streamable HTTP on its own loopback
-port for an AI assistant's research.
-
-A worker pass fetches postings and checks them against the candidate's hard
-requirements (`--fetch-only` stops before the requirements stage), then runs the triage
-keep/skip stage over checked survivors; a survivor is in progress until triage judges it. Until the candidate profile is
-confirmed (`confirmed_at`, set once in the web checklist after the intake summary), a
-pass also stops before the requirements stage: no model stage is built or called and the postings
-stay `in_progress`. The pass record shows requirements (and triage) `skipped: profile not
-confirmed`, plus a dry run of the free deterministic gate over the pending in-window
-postings (`preview_gate`: `would_discard` by reason; the dry run writes nothing). The
-requirements gate at fetch time does write: a posting fetched before confirmation that
-fails a hard requirement already set is stored as a cut (§9 "Stage gating"). A
-`--fetch-only` pass records no preview. The first confirmed pass evaluates the pending postings.
-There is no fit scorer and no notification stage.
-
----
-
-## 2. Problem and motivation
-
-Job hunting generates a lot of state per application — company, role, date applied,
-current status, interview rounds, where it stalled, category (a user-defined label
-set — engineering, finance, product, … — see §8). A spreadsheet handles the first two
-columns but falls over once you
-want to ask "what's my offer rate by category?" or "where do most of my
-applications die?"
-
-Two pains, addressed by the two services:
-
-1. **Tracking** is tedious and hard to analyze in a spreadsheet → the web app is
-   "the spreadsheet plus the answers" (KPIs, heatmap, Sankey).
-2. **Discovery** is repetitive: scanning boards and retrieving JD evidence → the
-   worker collects it and removes what the candidate is ineligible for, with a stated
-   reason; the human, or an AI client over MCP, analyzes the rest and applies by hand.
-
----
-
-## 3. Users and principles
-
-- **Single, self-hosting user.** No multi-tenant accounts, no auth layer — you run
-  it on your own machine against your own data.
-- **Human always in the loop.** The pipeline invests *nothing* in auto-apply. It
-  prepares (fetch, requirements); you review and submit by hand, then
-  one-click "Mark Applied" records it.
-- **Privacy first.** Resume, secrets, target-company list, and the database are all
-  gitignored; the repo ships only `*.example` templates so a clean clone runs
-  without exposing personal data.
-- **Cheap judgment on every stored posting; eliminate, don't recommend.** Both stages run
-  on every confirmed pass, each on the cheapest adequate provider, and judge every stored
-  posting whatever its age. See PRINCIPLES 4.
+Job Matchbook collects job postings from the user's own sources into a shared SQLite
+database, cuts them in two stages (requirements, then triage), and tracks applications.
+The web app holds tracking, setup and the kept postings, the loopback write API
+(`/api/v1`) and the MCP server. A worker pass and its confirmation gate are §7.1
+`run.py` and §9 "Stage gating". There is no fit scorer and no notification stage.
 
 ---
 
@@ -195,17 +92,9 @@ stream resolved back to boards, JD fetched with the same adapters). Both dedup o
 `(source, external_id)` of the underlying board, so the feed is a *transport*, never
 a `source`.
 
-The watchlist path additionally runs deterministic, no-LLM filtering **at fetch**,
-before either ingestion path ever reaches a provider backend: `fetch.prefilter_postings` (the
-candidate profile's `title_include` keep-list + `title_exclude` drop + `max_age_days` freshness drop)
-narrows what each company fetch returns, and the same intern/location gate the
-requirements stage uses (`requirements.deterministic_requirements`) runs immediately after — a gate
-miss is stored with a completed requirements result (`requirements_verdicts`, backend
-`deterministic`, the same shape as a rule cut at the requirements stage) and the final verdict
-`cut`, skipping the provider call entirely. The feed runs the same
-`prefilter_postings` over its listings' own metadata before resolving them (§9 "Feed
-ingestion"), and the same gate (`pipeline._gate_discard`) before its upsert, so a
-watchlist miss and a feed miss of the same posting are stored identically.
+Both paths run the scope filter and the deterministic requirements gate before a posting
+is stored, so a miss costs no provider call and is stored the same way on either path
+(§7.1 `fetch/` and `pipeline.py`, §9 "Feed ingestion").
 
 Each stored posting is in one state (`in_progress`, `kept`, `cut`, `closed`) or, once
 applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invariants)). "Mark Applied" is the seam between the two
@@ -252,18 +141,6 @@ phases: it promotes a `job_postings` row into an `applications` row.
 | Ollama | **host** (GPU) — not containerized | — |
 | SQLite db | `./db` directory, bind-mounted into the `web`, `schema` and `worker` containers | — |
 
-**Operator runtime:** the native worker service uses explicit
-Codex `gpt-5.6-luna`, medium effort, no requirements call cap and one requirements stage worker,
-plus `--triage-backend openrouter-native --triage-limit 300 --triage-spend-cap-usd 0.10`. Quota refresh is disabled in this mode.
-It runs from a separate persistent deployment checkout with the existing private
-configuration and shared database, and a dedicated tunnel serves the web's MCP port to
-the AI assistant. The `ats-web` container (compose project `ats`) is built from that same
-checkout; a local, git-excluded `docker-compose.override.yml` there mounts the original
-checkout's `db/` directory by absolute path, and its `.env` carries
-`ATS_API_KEY_READ_WRITE`. Legacy rows keep unknown source state/revision until evidence
-is observed; no source refresh or model pass is triggered by deployment. These deployment
-choices do not change CLI defaults.
-
 **The worker service** (`apps/worker/Dockerfile`, build context `apps/` so the web-owned
 `recipe.schema.json` resolves) runs the daemon on `DB_PATH=/data/applications.db`,
 as the host UID/GID. It starts only under the compose profile `worker`, which the root
@@ -299,98 +176,27 @@ single-file mount silently breaks cross-container WAL. Ollama runs on the host
 because GPU pass-through into a container under WSL2 is fiddly; a native worker reaches it
 via `localhost:11434`, the worker container via `host.docker.internal:11434`.
 
-**Resilience: stale bind mount → autoheal.** On WSL2, Docker bind mounts ride the
-WSL2 VM's filesystem share; when the VM suspends/resumes, a *long-running*
-container can end up with a stale view of `./db` while the host and freshly-started
-containers see it fine. Prisma then fails with `SQLITE_CANTOPEN` (Error code 14) —
-the browser shows only a Next.js error digest; the real stack trace is in
-`docker logs ats-web` — even though permissions, ownership, disk, and the mount
-config are all correct.
+**Resilience: stale bind mount → autoheal.** On WSL2 a long-running container can lose
+its view of `./db` after the VM suspends and resumes, while the host and fresh containers
+see it fine; Prisma then fails with `SQLITE_CANTOPEN` (error 14), visible only in
+`docker logs ats-web`. `web` exposes `GET /api/health`, which reads an application table
+(`SELECT 1 FROM job_postings LIMIT 1` → `200`, else `503`; the comment in `route.ts`
+holds the probe measurements), wired to a Docker `healthcheck`. The `autoheal` sidecar
+(label `autoheal=true`, the mounted Docker socket) restarts a container Docker marks
+**unhealthy**; nothing else in compose acts on `unhealthy` (`restart:` fires on exit,
+and `depends_on: service_healthy` would hold the sidecar down when web needs repair).
+The probe cannot see a break that happens after connect (reads go through the open fd).
 
-**The operator's cure is `docker compose up -d --force-recreate web`.** `docker restart
-ats-web` often suffices and is cheaper, but it re-uses the bind source pinned at create
-time (below), so it cannot fix the case where the host inode was replaced — prefer
-`--force-recreate` when the restart does not take. Note what does *not* work at all:
-`make up` will **not** recreate a running container whose config hash is unchanged, so
-"just run `make up`" is a no-op here.
-**The same applies to the sidecar** — if `ats-autoheal` is the thing that is broken,
-`docker compose up -d --force-recreate autoheal` is its cure, for the same reason. Its
-restart policy restarts it, which buys visibility rather than repair.
-
-To make it self-healing, `web` exposes `GET /api/health`, which actually opens the DB
-and **reads an application table** (`SELECT 1 FROM job_postings LIMIT 1` → `200`, else
-`503`), wired to a Docker `healthcheck`; the `autoheal`
-sidecar (watches the `autoheal=true` label via the mounted Docker socket) restarts
-any container Docker marks **unhealthy**. **No compose mechanism acts on `unhealthy`** —
-`restart:` fires on container *exit* only, and `depends_on: service_healthy` is a startup
-gate that would be actively harmful here (it would hold the sidecar down exactly when web
-is the thing needing repair). The sidecar is the only thing that closes that loop.
-
-**Does a restart re-resolve the bind mount? On this host, NO — measured 2026-07-28.**
-Docker Desktop on WSL2 pins a bind source through a create-time hashed path under
-`/run/desktop/mnt/host/wsl/docker-desktop-bind-mounts/`. With a directory bind of the
-same shape as `./db`, replacing the source directory on the host and then
-`docker restart`ing showed the **old** contents, while a freshly *created* container on
-the same path showed the new ones. So restart re-uses the pinned source; only
-re-**creation** picks up a different inode. (This may well differ on native Linux Docker,
-which mounts at start — do not generalize this line beyond WSL2.)
-
-**What that does and does not say about the stale-mount cure.** The two failure modes are
-different: the measurement above is *the source inode was replaced*, whereas the WSL2
-symptom is *the same inode, a broken view*. A restart re-establishes the container's mount
-namespace and is a plausible cure for the second; it is proven not to be a cure for the
-first — and if the source path is gone entirely the restart cannot even start the
-container. The recovery leg was drilled 2026-07-22 (autoheal does restart a labeled unhealthy
-container), so "autoheal restarting `ats-web`
-cures a stale mount" remains **reasonable and unproven**, not established. Prefer
-`docker compose up -d --force-recreate web`, which works in both cases.
-
-**What the probe can and cannot detect — MEASURED 2026-07-29**, against a throwaway copy of
-the live DB: three candidate probe bodies x four filesystem failures. This replaced a
-reasoned argument that turned out to be wrong, and the table is why the probe names an
-application table.
-
-| failure mode | `SELECT 1` | `sqlite_master` read | `job_postings` read |
-|---|---|---|---|
-| rename the DB's directory **after** connect | 200 | 200 | 200 |
-| delete the DB file **after** connect | 200 | 200 | 200 |
-| rename the DB's directory **before** connect | 503 | 503 | 503 |
-| delete the DB file **before** connect | **200** | **200** | **503** |
-
-Three things follow.
-(1) **`SELECT 1` and a `sqlite_master` read are indistinguishable** in every mode. The
-"a constant expression is answered without a page read" argument is true about SQLite and
-irrelevant here: once the connection is open, *both* read through the same already-open fd.
-(2) **Nothing detects a break that happens after connect**, for that same reason — POSIX
-keeps the inode reachable through a live descriptor. Accepted, not fixable by a probe; a
-restart re-opens. It is also why the earlier `chmod 000` drill left the live probe at 200
-for five minutes, and why `chmod` was rejected as a proxy.
-(3) **A missing DB file is the mode that discriminates, and it is the dangerous one:**
-SQLite silently **creates an empty database**, so the two weaker probes report healthy
-forever against a tracker holding no data. Naming a real table turns that into `no such
-table: job_postings` → 503 → autoheal restarts. The cost is that a checkout whose schema was
-never pushed reports unhealthy — correct, since that web container genuinely cannot serve.
-
-**Guarding the guard.** The sidecar's health check is not the image's
-`pgrep -f autoheal` — a check that **cannot fail while the container runs**, because
-`Cmd=["autoheal"]` puts that string in the process's own argv and the check matches
-itself. It is a socket **ping** (`curl --unix-socket … /_ping`), which
-asks the question that matters: can this sidecar still reach the Docker API. Measured in a
-socket-less container held up artificially, with a faster interval than shipped:
-socket-ping reached `unhealthy`, `pgrep` reported healthy throughout. At the shipped 30s
-interval a real socket-less sidecar usually exits before three probes can fail, so what
-`make health` sees is `starting` — which it also fails on. The ping is what makes the
-signal real; the timing is what makes it visible.
-
-**No watchdog, and that is a deliberate reversal.** An entrypoint wrapper that exits when
-the socket dies was built and drilled, and then removed, because two measurements killed
-it. (1) The image's `/docker-entrypoint` already runs under `set -e -o pipefail`, so a
-failed Docker API call exits the script: with the socket killed under a live sidecar the
-**stock** image went `Exited (7)` and `restart: unless-stopped` climbed to 8 restarts
-unaided — the "live sidecar doing nothing forever" state the wrapper targeted does not
-exist. (2) The wrapper *created* a worse one: as PID 1 it survives its child, so killing
-the autoheal loop left the container `Up (healthy)` with `RestartCount 0` and no autoheal
-running, indefinitely.
+- **The operator's cure** is `docker compose up -d --force-recreate web` (or `autoheal`,
+  if the sidecar is the broken one). On Docker Desktop under WSL2 a `docker restart`
+  re-uses the bind source pinned at create time, so it cannot fix a replaced host inode;
+  whether autoheal's restart cures the same-inode stale view is unproven. `make up` does
+  not recreate a running container whose config is unchanged.
+- **The sidecar's own health check** is a Docker API ping (`curl --unix-socket … /_ping`),
+  not the image's `pgrep -f autoheal`, which matches its own argv and cannot fail. There
+  is **no entrypoint watchdog**: the stock entrypoint exits on a failed Docker API call
+  and `restart: unless-stopped` restarts it, while a PID-1 wrapper would outlive a dead
+  autoheal loop and report healthy. The comments in `docker-compose.yml` hold the details.
 
 **`make health`** (invoked by `make up`) polls both containers for `healthy`, treats a
 missing healthcheck as failure, and waits out web's 40s `start_period`.
@@ -401,20 +207,6 @@ nosniff`, `Referrer-Policy: same-origin`, and a `Content-Security-Policy` that i
 `default-src 'self'` but keeps `'unsafe-inline'`/`'unsafe-eval'` on `script-src` for
 Next's inline runtime — minimal hardening (clickjacking / MIME-sniff / framing) for
 a single-user localhost app, not a strict script CSP.
-
-**Stack**
-
-| Layer | Web (`apps/web`) | Worker (`apps/worker`) |
-|-------|------------------|------------------------|
-| Language | TypeScript 5 | Python 3.11 |
-| Framework | Next.js 14 (App Router, Server Actions, `output: standalone`) | APScheduler (cron) |
-| Data | Prisma 6 + SQLite | `sqlite3` stdlib (raw SQL, WAL) |
-| UI | React 18, Tailwind CSS 4, Radix UI primitives | — |
-| Charts | Recharts (donut) + hand-rolled SVG (heatmap, Sankey) | — |
-| Forms | react-hook-form + Zod | — |
-| External | — | Ollama HTTP, Codex/Claude CLI subprocesses, any OpenAI-compatible API (the metered `api` provider backend), OpenRouter (triage, `openrouter-native`) |
-| Tests | Jest + Testing Library + jest-mock-extended; Playwright e2e | pytest (fully mocked) |
-| Container | Alpine multi-stage, non-root | `python:3.11-slim`, non-root (`worker`, `worker-browser` targets) |
 
 ---
 
@@ -665,10 +457,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3.
 - **`profile.py` — the candidate profile** (#224). One `candidate_profile` row (§8), the only
   candidate input; `run_once` reads it once per pass (`profile.load`). Fetch reads the search
-  scope: `title_include` (keep a title containing any keyword, substring), `title_exclude`
-  (drop a title carrying any keyword **as a whole word**; the deliberate asymmetry) and
-  `max_age_days` (drop a parsed `posted_at` older than N days; `0` = off; a
-  null/unparseable date is kept). The requirements stage reads `requirements_candidate()`: the hard
+  scope (`title_include`, `title_exclude`, `max_age_days`; the rules are §7.1 `fetch/`).
+  The requirements stage reads `requirements_candidate()`: the hard
   requirements plus the **derived** highest degree (`profile.highest_degree`, the
   highest `DEGREES` value over the education rows, `''` with none, so degree is then not
   checked); `None` when nothing is set (no gate, no requirements call). Triage reads
@@ -700,23 +490,11 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   apart, when a failure is retryable) and writes
   a snapshot to `quota.json` in the shared db dir
   (`{backend, plan_type, as_of, limits:[{key, used_percent, window_minutes, resets_at}]}`).
-  Best-effort by contract: `capture_usage` never raises, and a failed fetch leaves the
-  PREVIOUS snapshot in place rather than truncating it — a transient 429 should dim the
-  bar's freshness (the web reads file mtime as `as_of`), not blank it. The write is
-  atomic (tmp + `os.replace`, tmp name keyed by pid+thread). **A failed capture is
-  announced WITH ITS CAUSE**: every route to a `False` return
-  prints what happened — a non-200 with its status and reason, an `HTTPError` (which
-  `urlopen` *raises*, so the status check never sees a 4xx), a connection or truncated-body
-  failure with its exception type, "not logged in", a 200 whose body is not an object at all, a 200
-  whose payload has no `rate_limit`, a 200 whose windows carry a null `used_percent`, an
-  unknown backend, and the blanket catch that covers the file write. The claude fetcher
-  carries the same prints, so the guarantee is not codex-only. The narrow `_get_json` catch
-  is only defensible because that blanket one speaks: `http.client.HTTPException`
-  (`IncompleteRead`, `BadStatusLine`) subclasses neither `OSError` nor `ValueError`, so it
-  is named in the tuple rather than left to fall through silently. **Why this much:** with a
-  bare `False`, a 403, an expired token, a DNS blip and a malformed body are
-  indistinguishable. The write also stamps an offset-aware `as_of` into the snapshot itself — a stale
-  reading and a fresh one are otherwise indistinguishable to anything but `ls -la`. A
+  Best-effort: `capture_usage` never raises, and a failed fetch leaves the previous
+  snapshot in place (the web reads the file's mtime as its age). The write is atomic
+  (tmp + `os.replace`) and stamps an offset-aware `as_of`. Every route to a failed
+  capture prints its cause (status and reason, exception type, "not logged in", a
+  malformed or partial payload), for both fetchers. A
   pass on a registry row with `quota=True` (`codex`, `claude-code`) calls it after the
   requirements stage and before triage (never on a `--fetch-only` or unconfirmed pass); the web quota bar (§7.2) shows the last snapshot written. A logged-out
   codex publishes `auth_required` plus a ready-to-paste `login_command` (codex:
@@ -747,7 +525,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     (`db.record_board_listing`), applies the scope filter and then, when hard requirements
     are set, the deterministic requirements gate (`requirements.deterministic_requirements`, the
     requirements stage's own code) before the upsert: a gate miss is stored with its requirements
-    result and the verdict `cut`, and makes no model call. A posting with no
+    result (backend `deterministic`) and the verdict `cut`, and makes no model call. A posting with no
     description is not stored: it is recorded in `feed_unresolved` (`feed="watchlist"`,
     `reason="empty_description"`) and stays re-fetchable, and the record clears once the
     board returns the body. Each board's last pass is written on its watchlist row (§9
@@ -874,7 +652,15 @@ through Prisma and writes only through Server Actions.
   - **Settings**: the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
     form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
-    re-evaluates nothing.
+    re-evaluates nothing, so it asks no cost confirmation. The profile form holds the
+    search scope, the hard requirements, the background (education rows with a degree
+    select, experience rows; the derived highest degree and total years shown), the
+    preferences (target roles / open to / not interested) and triage (default or custom
+    packs, with "use the default packs"; a stored custom context is edited as the JSON it
+    is: one input per string/number, nested objects and lists, `{id, text}` entries as
+    one row, list entries added or removed, with the raw text under Advanced; an unedited
+    context keeps its stored bytes, an edit keeps compact JSON compact). One Save sends every field through `setCandidateProfile` (actor
+    `web`); it loads with `getCandidateProfile`.
   - **AI provider** (`ProviderSettings`, `lib/provider-actions.ts`, the rules in
     `lib/provider-settings.ts`): the web is the only writer of `runtime_settings`'
     provider columns and of `runtime_secrets`. One default provider (backend, model, base
@@ -936,250 +722,8 @@ Sixteen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
 timezone-independence (`date_applied` as `YYYY-MM-DD`; timestamps as full ISO with
 millisecond precision to match Prisma / the worker's `_now()`).
 
-```prisma
-model applications {
-  id              Int              @id @default(autoincrement())
-  company_name    String
-  job_title       String
-  application_url String?
-  date_applied    String           // YYYY-MM-DD
-  category        String?          // free-form user label (vocabulary in app_settings)
-  status          String           // one of STATUSES
-  notes           String?
-  last_updated    String?
-  actor           String           @default("web") // who created it: web | mcp (ACTORS)
-  status_history  status_history[]
-  job_posting     job_postings?    // the one posting linked to it, if any
-}
-
-model status_history {
-  id             Int          @id @default(autoincrement())
-  application_id Int
-  status         String
-  timestamp      String
-  actor          String       @default("web") // who made the change: web | mcp
-  applications   applications @relation(fields: [application_id], references: [id],
-                                         onDelete: Cascade, onUpdate: NoAction)
-
-  @@index([application_id])  // getApplicationHistory / deleteHistoryItem / getStatusFlow
-}
-
-model job_postings {
-  id              Int           @id @default(autoincrement())
-  source          String        // any VALID_SOURCES board (11 watchlist-capable) or feed-only oracle|jobvite
-  external_id     String        // id returned by the board
-  company_slug    String?       // board slug this posting came from (per-board grouping: Sources postings_30d, MCP list_sources; null on legacy rows)
-  company_name    String
-  job_title       String
-  location        String?
-  job_url         String
-  description     String        // full JD text (fed to the LLM)
-  verdict         String        @default("in_progress") // in_progress|kept|cut; written once by the worker (#225); not_evaluated only on rows stored before triage ran on every pass (never queued, in no state)
-  verdict_at      String?       // when the verdict left in_progress
-  application_id  Int?          @unique // the application, once marked applied or linked; at most one posting per application
-  application     applications? @relation(fields: [application_id], references: [id], onDelete: SetNull)
-  requirements_verdict requirements_verdicts?
-  triage_verdict  triage_verdicts?
-  override        overrides?
-  created_at      String
-  updated_at      String?
-  posted_at       String?       // board posting date YYYY-MM-DD; scrape-date fallback for dateless boards; null on legacy pre-backfill rows
-  source_state                    String  @default("unknown") // unknown|available|closed
-  source_last_seen_at             String? // latest exact identity in a list or detail response
-  source_absent_count             Int     @default(0) // consecutive successful non-empty board lists without it; 3 closes
-  source_last_check_attempted_at  String? // latest detail check attempt, including errors
-  source_last_checked_at          String? // latest conclusive detail check
-  source_last_check_outcome        String  @default("not_checked") // not_checked|found|confirmed_closed|inconclusive
-  source_last_check_error_category String? // fixed safe category; never raw provider output
-  source_content_hash              String? // SHA-256 of company/title/location/description
-
-  @@unique([source, external_id])  // dedup key
-  @@index([verdict])
-  @@index([source, source_last_check_attempted_at])
-}
-
-model requirements_verdicts {
-  id                Int          @id @default(autoincrement())
-  job_posting_id    Int          @unique
-  state             String       // complete | provider_error
-  result_json       String?      // nested hard-requirements result; null on provider error
-  error_category    String?
-  error_message     String?      // fixed safe summary; never provider output
-  backend           String
-  model             String?
-  effort            String?
-  evaluator_version String
-  last_attempted_at String
-  completed_at      String?
-  profile_version   Int?         // candidate_profile.version it ran under (display only)
-  created_at        String
-  updated_at        String?
-  job_posting       job_postings @relation(fields: [job_posting_id], references: [id], onDelete: Cascade)
-
-  @@index([state, last_attempted_at])
-}
-
-model overrides {     // the human's kept/cut over the stored verdict; the worker never reads or writes it
-  id                      Int          @id @default(autoincrement())
-  job_posting_id          Int          @unique
-  decision                String       // kept | cut
-  reason                  String?
-  actor                   String       // web | mcp
-  created_at              String
-  job_posting             job_postings @relation(fields: [job_posting_id], references: [id], onDelete: Cascade)
-}
-
-// the triage stage (worker `run_triage`). One assessment per posting, made once; a
-// completed one sets job_postings.verdict.
-model triage_verdicts {
-  id                      Int          @id @default(autoincrement())
-  job_posting_id          Int          @unique
-  state                   String       // complete | provider_error (retried) | given_up (failed for good; posting kept)
-  verdict                 String?      // kept | cut; null on provider_error and given_up
-  reasons_json            String?      // JSON array of closed reason codes; ["triage_given_up"] on given_up
-  result_json             String?      // native answers of both questions
-  error_category          String?      // the latest failure; on given_up, why triage did not run
-  failed_attempts         Int          @default(0) // counted only for a failure of the posting's own request (§9 "Triage outcomes")
-  model                   String?
-  profile_version         Int?         // candidate_profile.version it ran under (display only)
-  cost_usd                String?
-  last_attempted_at       String
-  completed_at            String?
-  created_at              String
-  updated_at              String?
-  job_posting             job_postings @relation(fields: [job_posting_id], references: [id], onDelete: Cascade)
-
-  @@index([state, last_attempted_at])
-}
-
-model watched_companies {        // the DB-owned watchlist (web-managed)
-  id          Int     @id @default(autoincrement())
-  source      String  // greenhouse|lever|ashby|workday|pinpoint|smartrecruiters|workable|icims|phenom|custom|browser
-  slug        String  // board identifier (workday packs tenant/datacenter/site)
-  name        String
-  recipe      String? // JSON recipe for source=custom|browser (declarative fetch); NULL otherwise
-  created_at  String
-  // last worker pass (#231), all NULL until the first: written by run_fetch
-  last_fetched_at   String?
-  last_fetch_status String?  // ok | disabled | an observation_error_category (counts NULL then)
-  last_fetched      Int?     // listed (stub-gate boards: stubs seen)
-  last_kept         Int?     // stored with a description (gate discards, bodyless excluded)
-  last_new          Int?
-  last_bodyless     Int?
-  last_detail_failed Int?    // passed the stub gate, detail call returned nothing
-  last_desc_median  Int?     // median description chars of the hydrated kept postings; NULL if none
-  @@unique([source, slug])       // dedup key
-}
-
-model audit_log {                // append-only record of web writes: watchlist, override, candidate profile, applications, runtime settings and keys
-  id        Int    @id @default(autoincrement())
-  at        String
-  actor     String // web | mcp
-  action    String // add | update | remove | status | remove_history | link | unlink | confirm
-  entity    String // watched_companies | applications | overrides | candidate_profile | runtime_settings | runtime_secrets
-  entity_id Int
-  payload   String // JSON of the row as added / as removed
-  @@index([entity, id])
-}
-
-model feed_unresolved {          // listings not ingested; no surface reads them yet (BACKLOG)
-  id           Int     @id @default(autoincrement())
-  feed         String  // e.g. "simplify"
-  url          String
-  company_name String
-  job_title    String
-  host         String  // parsed hostname, for prioritising
-  reason       String  // workday_deferred | embedded_greenhouse | unsupported_host | list_fetch_failed | detail_fetch_failed | empty_description
-  created_at   String
-  updated_at   String?
-  @@unique([url])                // upsert key — no pile-up across passes
-  @@index([reason])
-}
-
-model app_settings {             // web key-value prefs ('categories'); a worker pass never reads it
-  key         String  @id        // e.g. 'categories'
-  value       String             // JSON — for 'categories', the user's label list
-  updated_at  String?
-}
-
-model candidate_profile {        // the one candidate input (§7.1 `profile.py`); one row, id=1
-  id                    Int     @id
-  title_include         String  @default("[]") // search scope (fetch): JSON string arrays
-  title_exclude         String  @default("[]")
-  max_age_days          Int     @default(0)    // 0 = off
-  locations             String  @default("[]") // hard requirements (the requirements stage)
-  work_authorization    String  @default("")   // closed vocabulary (§7.1)
-  security_clearance    String  @default("")
-  exclude_internships   Boolean @default(false)
-  exclude_contract      Boolean @default(false)
-  education             String  @default("[]") // background: [{degree (DEGREES), field}]
-  experience            String  @default("[]") // [{title, company, years}]
-  target_roles          String  @default("[]") // preferences (triage)
-  open_to               String  @default("[]")
-  not_interested        String  @default("[]")
-  custom_packs          String?                // {preference_pack, yoe_pack} texts; null = defaults
-  custom_triage_context String?                // {profile_text, yoe_context} verbatim; null = rendered
-  version               Int     @default(1)    // +1 per actual change
-  actor                 String                 // web | mcp (config | migration: rows written by removed seeds)
-  changed_at            String?                // last change after the row was first written; null = never changed
-  confirmed_at          String?                // the confirmation gate (#227): null = no model stage runs
-  updated_at            String
-}
-
-model runtime_settings {         // the runtime settings (§7.1 run.py); one row, id=1, all nullable
-  id                    Int      @id
-  provider_backend      String?  // the default provider, both stages; also _base_url, _model, _effort
-  requirements_backend  String?  // the requirements stage's own provider; same four columns
-  triage_backend        String?  // the triage stage's own provider (not none); same four columns
-  requirements_call_cap Int?     // NULL = no cap
-  requirements_workers  Int?
-  triage_limit          Int?     // NULL = no cap
-  triage_spend_cap_usd  Float?   // openrouter-native only; NULL = no cap
-  feeds_enabled         Boolean?
-  feed_categories       String?  // JSON string array
-  browser_sources       Boolean?
-  pass_interval_hours   Int?     // divides 24
-  updated_at            String?
-}
-
-model runtime_secrets {          // one key per provider; read only by run.py, never returned
-  name       String  @id         // settings.secret_name: api | openrouter
-  value      String
-  base_url   String              // the URL the key was stored for; sent nowhere else
-  updated_at String
-}
-
-model connection_tests {         // "Test connection" (#253): the web asks, the worker answers
-  id           Int     @id @default(autoincrement())
-  requested_at String
-  finished_at  String?           // null until the worker answers
-  result_json  String?           // per stage: backend, model, ok, closed category; no key, no URL
-}
-
-model board_checks {             // MCP add_source's board check (#257): the web asks, the worker answers
-  id           Int     @id @default(autoincrement())
-  source       String
-  slug         String
-  name         String
-  requested_at String
-  claimed_at   String?           // set before the fetch; claimed and never finished = no answer written
-  finished_at  String?
-  reason       String?           // why not to add it; null on a finished row = it lists a posting
-}
-
-model worker_runs {              // one row per worker pass (§7.1 run.py); worker-written, all kept
-  id             Int     @id @default(autoincrement())
-  started_at     String
-  finished_at    String?          // null while running and on an abandoned (killed) pass
-  status         String           // running | ok | failed
-  error_category String?          // abandoned | crashed | profile_invalid | settings_invalid
-  fetch_only     Boolean @default(false)
-  triage_enabled Boolean @default(false) // true on every pass that is not fetch-only
-  config_json    String           // effective runtime config; never secrets
-  counts_json    String           // per-stage tallies
-  @@index([started_at])
-}
-```
+The tables, columns and per-column meaning are in `schema.prisma`'s own comments; this
+section holds only what the schema cannot show.
 
 Relationships: deleting an application **cascades** to its `status_history` and
 **nulls** the `application_id` on its linked posting, which returns to its state. A
@@ -1195,18 +739,12 @@ result. Inconclusive errors preserve the last confirmed state/time and use a fix
 error category. `source_content_hash` is SHA-256 over stable JSON containing only
 company, title, location, and description. No worker stage rewrites a stored posting's
 content. The one writer that does, `tools/backfill_descriptions.py --apply`, sets the new
-hash in the same statement as the description; it re-evaluates nothing, since a verdict
-is made once and never re-run (look forward only). Provider errors do not claim a
+hash in the same statement as the description; it re-evaluates nothing (§9 "Each
+posting is evaluated once"). Provider errors do not claim a
 requirements verdict. The tracker separates the
 current positive source observation and its last-seen time from the last conclusive
 exact-ID detail-check time; a newer inconclusive attempt shows its attempt time without
 assigning the older detail-check time to a possibly newer list-based source state.
-
-Normal SmartRecruiters feed and watchlist ingestion drops a detail response whose
-`active` field is explicitly `false` before canonical posting ingestion. It does not
-insert a posting or reopen a closed source state, and it never writes `closed`. Missing `active` remains accepted
-on normal ingestion for compatibility. This rule is SmartRecruiters-specific and does
-not change other adapters.
 
 **Enums** (single source: `apps/web/src/lib/constants.ts`):
 
@@ -1223,31 +761,16 @@ a convention held by review and by the schema-drift guard, not by the database.
   Engineering, Data & Analytics, Product, Design, Finance, Marketing, Operations, Sales,
   Others) is only the seed/fallback before the user chooses. Category values are free-form
   labels — nothing in the pipeline reads them.
-- **Settings:** `/settings` holds the one candidate profile form (`SettingsPanel`, §8
-  `candidate_profile`): search scope, hard requirements, background (education rows with
-  a degree select, experience rows; the derived highest degree and total years shown),
-  preferences (target roles / open to / not interested) and triage (default or custom
-  packs, with "use the default packs"; a stored custom context is edited as the JSON it
-  is: one input per string/number, nested objects and lists, `{id, text}` entries as one
-  row, list entries added or removed, with the raw text under Advanced; an unedited
-  context keeps its stored bytes, an edit keeps compact JSON compact). One Save sends
-  every field through `setCandidateProfile` (actor `web`); it loads with
-  `getCandidateProfile`. A save re-assesses nothing already evaluated, so it asks no
-  cost confirmation.
 
-**Schema changes and migrations.** The schema is applied with `prisma db push`
-(`make db-push`, or the compose `schema` service on every `docker compose up` under the
-`worker` profile, which the Docker install's `.env.example` sets; it refuses a change that would lose data, keeping web and the worker
-down until `docker compose run --rm schema --accept-data-loss` after a backup, which is
-never the answer on a database from before #318: that one takes the one-shot
-`apps/web/prisma/migrate-one-state-318.mjs` first, a rename the push cannot do; it also
-means a lost `./db`
-source there gets a new empty schema rather than the health probe's 503, §6), so there is
-**no migration history**. This is a deliberate tradeoff
-for a single-user, rebuildable tool, but it has a real edge: a *destructive* change
-(dropping or renaming a column) has no migration/backfill path and can lose retained
-`applications` / `status_history` data with no rollback. Back up `db/applications.db`
-before schema changes — additive changes are low-risk, destructive ones are not.
+**Schema changes.** The schema is applied with `prisma db push` (`make db-push`, or the
+compose `schema` service under the `worker` profile), so there is **no migration
+history**. The push refuses a change that would lose data, and web and the worker stay
+down until `docker compose run --rm schema --accept-data-loss` after a backup (SETUP);
+a rename the push cannot do ships as a one-shot script under `apps/web/prisma/`, run
+first, which the release notes name. A destructive change (dropping or renaming a
+column) can lose `applications` / `status_history` data with no rollback: back up
+`db/applications.db` first. A lost `./db` source gets a new empty schema from the push,
+not the health probe's 503 (§6).
 
 ---
 
@@ -1294,8 +817,9 @@ expire:       no application, detail source, board 404/410 -> source_state='clos
                                                 first; any other error -> left alone)
 ```
 
-Normal ingestion filters an explicit SmartRecruiters `active=false` detail response at
-the adapter boundary; it does not close the row or advance its source-seen time. A
+Normal ingestion (feed and watchlist) filters an explicit SmartRecruiters `active=false`
+detail response at the adapter boundary: it inserts no posting, reopens no closed source
+state, never writes `closed`, and does not advance the source-seen time. A
 missing `active` value remains compatible with normal ingestion. This does not extend
 to other adapters.
 
@@ -1333,8 +857,7 @@ to other adapters.
   `getJobsMode` (triage configured in the profile: a target role or a custom triage
   context) only picks the line above the list. The Jobs nav badge counts this
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
-  sort is newest posted. The web's state filter and MCP `list_jobs` list any one state,
-  `kept` by default.
+  sort is newest posted.
 
 - **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count, or `all` (every stored posting, the MCP routes' scope); any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker never reads `overrides`: a posting the human cut is still screened and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested (web)", "Kept by you: Rescued (web)"; a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps use a strict calendar/offset-aware validation and invalid values are null (`offset_timestamp_contract.json`). The view is read-only except Mark Applied, Not interested and Rescue; Mark Applied revalidates the exact current view/filter scope (the state included) at the server boundary and keeps duplicate protection and transaction behavior; no display component imports a server action, and `JobsView` wires exactly these (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
 
@@ -1636,12 +1159,10 @@ worker natively never gets a second one from `docker compose up`. Every service 
 
 **Failure handling and recovery limits:**
 
-- **A stored verdict is final for the worker.** Nothing re-queues it. A cut is rescued
-  by an override, not by re-evaluation: `kept` over a `cut` verdict makes the posting's
+- **A cut is rescued by an override, not by re-evaluation:** `kept` over a `cut` verdict makes the posting's
   state `kept` ("The posting state" above). It is set
   through MCP `override_job`, `POST /api/v1/jobs/{id}/override`, or the web's Rescue on a
-  cut row. The web's state filter and MCP `list_jobs(state=cut)` list every cut with its
-  reason; the Activity intake funnel counts cuts by reason.
+  cut row. The Activity intake funnel counts cuts by reason.
 - **A provider failure is not a verdict, and a dead provider circuit-breaks the
   requirements stage.** A failed call is stored as a retryable `provider_error` with a closed
   category, and the posting stays pending: it is retried oldest-attempt-first on a later
@@ -1654,68 +1175,44 @@ worker natively never gets a second one from `docker compose up`. Every service 
   error — there is no provider, and the deterministic gates run alone. (PRINCIPLES
   "the four kinds of uncertainty" — circuit break.)
 
-- **Wall-clock slots systematically collide with the operator's habits, and the lock
-  skips rather than queues.** Passes land on fixed wall-clock slots
-  (every pass interval from 00:00: 00:00/04:00/08:00... at 4), not at launch time + N. An operator who habitually
-  runs `--once` at 08:00 will therefore kill the 08:00 *scheduled* pass every single day
-  — `pass_lock` refuses the second one outright, and a skipped slot is not made up. A
-  hand pass started less than min(1h, half the interval) before a slot takes that slot
-  too (`slot_taken`); a hand `--fetch-only` pass never takes an evaluating daemon's slot. This
-  is accepted, not a defect: jitter would reintroduce exactly the drift wall-clock slots
-  exist to remove. The mitigation is visibility — the skip logs at `WARNING` — and the
-  workaround is to hand-run off the slot times.
+- **Wall-clock slots collide with habits, and the lock skips rather than queues.** Passes
+  land on fixed wall-clock slots (every pass interval from 00:00), not launch time + N,
+  so a hand `--once` at a slot time kills that slot's scheduled pass (`pass_lock`
+  refuses it, and a skipped slot is not made up). A hand pass started less than
+  min(1h, half the interval) before a slot takes that slot too (`slot_taken`); a hand
+  `--fetch-only` pass never takes an evaluating daemon's slot. Accepted: jitter would
+  bring back the drift slots exist to remove. The skip logs at `WARNING`.
 
-- **Two pipeline passes never overlap on the same database.** The guard is keyed on the
-  `resolve()`d `--db` path (`<db>.pass.lock`, beside the DB), which is the resource it
-  actually protects: that DB plus its provider accounts. A lock keyed on
-  `tempfile.gettempdir()` does not hold — a daemon under cron or a systemd unit with
-  `PrivateTmp=yes` resolves a *different* temp dir than an interactive shell that
-  exports `TMPDIR`, so both would acquire it and double-spend on the same DB. Keying on
-  the DB also lets two checkouts pointed at two DBs run at once. `resolve()` is load-bearing: the guard is void the moment two
-  passes name the same file differently, for example through a symlink or a relative
-  path. APScheduler's `max_instances=1`
-  stops the scheduler overlapping *itself* (a long pass makes the next firing skip), but
-  not a hand-run pass landing inside a scheduled one — likelier the higher the cadence.
-  A duplicated pass re-spends provider quota. `run.pass_lock` wraps
-  the whole pass in a non-blocking exclusive `flock`. It is an `flock`, not a PID file,
-  because that makes **staleness self-solving**: the kernel drops the lock when the
-  holder dies, so a host killed mid-pass leaves a file the next pass takes immediately —
-  no operator deleting anything, no guessing whether a recorded pid was reused. Release
-  therefore covers every exit — normal return, exception, SIGINT (the `finally` runs),
-  SIGTERM/SIGKILL (the kernel). The file is truncated and rewritten with the holder's
-  pid so a refusal can name it, and is **never unlinked** (unlinking races: a second
-  process can end up holding a lock on an inode no longer at that path). A refused pass
-  is non-destructive and total — it neither queues, blocks, nor partially runs: `--once`
-  raises `SystemExit` with the message (non-zero, before any fetch or provider call), a
-  scheduled firing logs one `logging.WARNING` and waits for the next slot.
-  `_run_scheduler` installs the handler that record wants (`basicConfig`, INFO,
-  timestamped) in the daemon branch only, so a bare import still configures nothing.
+- **Two pipeline passes never overlap on the same database.** `run.pass_lock` wraps the
+  whole pass in a non-blocking exclusive `flock` on `<resolved db>.pass.lock`, beside the
+  DB: the resource it protects is that DB and its provider accounts (a temp-dir lock
+  does not hold across `PrivateTmp=yes` units), and two DBs may run at once. `resolve()`
+  is load-bearing: two passes naming one file differently (a symlink, a relative path)
+  would void it. APScheduler's `max_instances=1` stops only the scheduler overlapping
+  itself. The kernel drops an `flock` when its holder dies, so a killed pass leaves a
+  file the next pass takes at once; the file is rewritten with the holder's pid so a
+  refusal can name it, and is never unlinked (unlinking races). A refused pass neither
+  queues, blocks nor partially runs: `--once` raises `SystemExit` with the message
+  (non-zero, before any fetch or provider call), a scheduled firing logs one `WARNING`
+  and waits for the next slot. `_run_scheduler` configures logging (`basicConfig`, INFO,
+  timestamped) in the daemon branch only, so a bare import configures nothing.
 
 **Unenforced clause (asserted, not checked).** One contract-flavored claim has no
 deterministic gate; treat it as an *intention backed by the human in the loop*, not a
 guarantee:
 
-- **Hard-constraint checks**: work authorization is **retrieve-then-classify**
-  (**D1**, [STAGES](STAGES.md) section 3.7.2) — CODE retrieves the `sponsor` sentences, the model only labels them,
-  so it cannot supply text and hallucination cannot disqualify by construction. It is
-  **gated** by hand: `make eval-requirements` measures 0 false disqualifications over 21 labeled
-  live rows (2026-07-28). What stays unenforced is **recall** — the `sponsor`-only
-  vocabulary gives up bars phrased without that word, deliberately, and each is a miss
-  that keeps the posting for triage or the human; **clearance** remains an LLM *semantic* extraction with a
-  code check, floored on JD evidence (`CLEARANCE_TOKENS` over description + title,
-  [STAGES](STAGES.md) section 3.7.3) so an ungrounded `requires_clearance` cannot discard — the residual is a
-  **miss**: a clearance bar phrased in none of those words keeps the posting.
-  The stored `disqualification_reason` says why; a wrong discard is rescued by an
-  override ("Failure handling and recovery limits").
-- **Location** (`location_verdict`, **D2**, [STAGES](STAGES.md) section 3.7.4) errs toward keep. It is **gated** in CI:
-  `test_location.py` measures **0 false discards** across all 1,611 distinct location
-  strings in the live DB, in CI, against a committed corpus whose labels come from an
-  independent oracle rather than the code under test. What stays unenforced is the
-  *residual leak*, pinned at 6 strings / 14 rows rather than driven to zero: a city whose
-  highest-population bearer is foreign still discards when the posting meant a smaller US
-  namesake ("Manchester" → GB, though Manchester NH exists; real boards append the state,
-  which the US-state guard keeps), and a string the gazetteer cannot resolve still keeps.
-  A discard is stored with its `disqualification_reason` and rescued by an override.
+- **Hard-constraint checks** ([STAGES](STAGES.md) sections 3.7.2 and 3.7.3). Work
+  authorization is retrieve-then-classify (**D1**) and gated by hand
+  (`make eval-requirements`: 0 false disqualifications over 21 labeled live rows,
+  2026-07-28; [EVALUATION](EVALUATION.md) has the current corpus); clearance is floored on JD evidence (`CLEARANCE_TOKENS`).
+  What stays unenforced is **recall**: a sponsorship or clearance bar phrased in none of
+  the retrieved words is a miss that keeps the posting. A wrong discard carries its
+  `disqualification_reason` and is rescued by an override.
+- **Location** (`location_verdict`, **D2**, [STAGES](STAGES.md) section 3.7.4) is gated
+  in CI by `test_location.py` (0 false discards over the 1,611 distinct live location
+  strings, labelled by an independent oracle). What stays
+  unenforced is the pinned *residual leak* (a city whose largest namesake is foreign,
+  "Manchester" → GB, still discards; an unresolvable string still keeps).
 
 **Runtime settings** (§7.1 `run.py`): read at the start of every pass, so a change
 needs no restart. A stored value beats a flag and a flag beats the default; a stored key
@@ -1742,9 +1239,8 @@ tallies use the glossary's words: the requirements gate's cuts at fetch are `cut
 the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
 `requirements`, as its checks do in `requirements_verdicts.result_json` (evaluator version
 `requirements-v1`, fallback error category `requirements_error`).
-Records written before #320 are rewritten once by `apps/web/prisma/migrate-pass-record-320.mjs`,
-and rows written before #360 by `apps/web/prisma/migrate-requirements-key-360.mjs` (each a
-dry run by default, `--apply`, safe to re-run); no reader knows the old keys.
+No reader knows the keys from before #320 or #360; CHANGELOG's upgrade notes name the
+one-shot scripts that rewrite them.
 
 **Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page, MCP
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
@@ -2092,116 +1588,14 @@ changes it.
 
 ## 12. Setup and deployment
 
-*Class: **Snapshot** — current build; if code disagrees, update this spec.*
-
-This section is the authoritative command list.
-[`SETUP.md`](./SETUP.md) is the friendlier front door — prerequisites in table
-form, the tracker-only vs. full-pipeline decision, and where each setting lives —
-and links back here for the commands themselves.
-
-**Prerequisites:** Docker + Compose (≥ 24) for the Docker install; Node 24+ and Python
-3.11+ for local non-Docker dev/tests and a native worker (§6); for the requirements
-stage, Ollama reachable — a
-local GPU, or a remote/cloud instance via `OLLAMA_HOST` — **or** one of the other
-`--provider-backend` values (`codex`, `claude-code`, `api`, `none`; [STAGES](STAGES.md) section 3.4) if there is no
-GPU and no Ollama at all.
-
-`make setup` bootstraps a checkout in one command (web + worker deps, `db-push`,
-and non-clobbering `*.example` template copies); `make doctor` is the preflight —
-one status line per prerequisite, exiting non-zero only when a *universal* one
-(worker deps + a set-up DB) is missing, while provider rows (ollama/codex/claude/…)
-report `ok`/`no` without failing the exit code.
-
-**Web app only (no pipeline):**
-
-```bash
-# Local dev (SETUP Path A): nothing sets DATABASE_URL for apps/web until you do
-mkdir -p db
-echo "DATABASE_URL=file:$PWD/db/applications.db" > apps/web/.env
-make install && make db-push && make dev   # :3000
-# Docker, web service only
-HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up web --build -d
-```
-
-**Docker install (default):** `cp .env.example .env` (sets `COMPOSE_PROFILES=worker`),
-`mkdir -p db`, then `docker compose up -d --build` (or `make up`). The `schema` service
-pushes the Prisma schema into `db/applications.db` (creating it on a new install; it fails
-on a change that would lose data, and then neither web nor the worker starts; SETUP
-has the backup and `--accept-data-loss` step), and the `worker`
-service runs the daemon. No host Node, Python or `DATABASE_URL`. A hand-run pass:
-`docker compose run --rm worker --once`.
-
-**Full pipeline, native worker (advanced):** `make setup` does deps, `db-push`, and step 2's `.env` copy (only
-when the target is absent). Longhand:
-
-1. In the web: Settings (the AI provider, the sources, the candidate profile) and the
-   Sources page (the watchlist boards), or the setup checklist that walks them. There is
-   no config file.
-2. `cp apps/worker/.env.example apps/worker/.env` — fill `OLLAMA_HOST`
-   (`http://localhost:11434`), or for `--provider-backend api`
-   `PROVIDER_API_BASE_URL`/`PROVIDER_API_KEY`; optional `OLLAMA_NUM_CTX`. The provider,
-   model, effort, caps and workers are typed flags or stored in the web, never `.env`.
-   The `codex`/`claude-code` provider backends authenticate from the CLI's own login.
-3. On the host: `ollama pull qwen3.5:4b && ollama serve` — only needed for
-   `--provider-backend ollama`; skip it entirely on one of the four other provider backends
-   ([STAGES](STAGES.md) section 3.4). There is no default backend: a pass with none
-   stored or given fails `settings_invalid`.
-4. From the repo root, with no `COMPOSE_PROFILES=worker` in the root `.env`:
-   `HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up --build -d`
-   (or `make up`) starts the **web app + autoheal only**. Run the worker natively on the
-   same host:
-   `cd apps/worker && python3 -m ats_worker.run` — but for anything unattended install the
-   **systemd user unit** instead (§6): a shell-run daemon dies with the terminal, is not
-   restarted, and does not appear in `make doctor`'s daemon row. Note the daemon needs
-   `apscheduler` from `requirements.txt`, which `requirements-dev.txt` omits — `--once`
-   never imports it, so a tests-only checkout crash-loops as a daemon and `make doctor`
-   flags that on its `daemon dep` row. It runs a pass at launch unless one started
-   within the last pass interval (§6), then passes fire on wall-clock slots every pass
-   interval. It prints the slots and timezone on startup, because a daemon that ran
-   no launch pass is otherwise indistinguishable from a hung one for up to the pass
-   interval:
-   ```
-   [schedule] passes at 0,4,8,12,16,20:00 America/New_York (every 4h, wall-clock; the interval is re-read every hour)
-   ```
-   **The timezone comes from `tzlocal`**, so a host running UTC defeats the point of
-   wall-clock slots. `TZ=America/New_York` in the environment is the no-code override.
-
-**MCP server:** the web app's listener at `http://127.0.0.1:3001/mcp` (§7.2 `lib/mcp/`;
-the image sets `MCP_PORT=3001`, a web run outside Docker needs `MCP_PORT` set), enabled
-by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env`. It has no user
-authentication beyond the key, so restrict tunnel/workspace access to trusted users.
-Client connection steps (OpenAI Secure MCP Tunnel, Claude Code, Codex, Claude Desktop)
-are in [SETUP Path D](./SETUP.md#path-d--ai-assistant-access-mcp).
-
-**One-off test pass:**
-`cd apps/worker && python3 -m ats_worker.run --once` (reads `.env` in the cwd; pass
-`--env` for a different path).
-
-**Volumes & env:** `./db` → `/data` (directory mount; the web and schema containers read
-`DATABASE_URL=file:/data/applications.db`, the worker container `DB_PATH` at the same
-file). The native worker defaults to
-`DB_PATH=../web/prisma/applications.db`, which no install step creates: set `DB_PATH` to
-`db/applications.db` (SETUP Path A). `make` targets
-wrap all of this — see §[13](#13-testing-and-quality) and `make help`.
+[`SETUP.md`](./SETUP.md) is the command list: prerequisites, the Docker install, the
+native worker, the providers and MCP. The deployment topology is §6.
 
 ---
 
 ## 13. Testing and quality
 
-**Entry points** (root `Makefile`; `make help` lists all):
-
-| Target | What |
-|--------|------|
-| `make test` | both suites |
-| `make test-web` | Jest (`apps/web && npm test`) |
-| `make test-worker` | pytest (`apps/worker && python3 -m pytest`) |
-| `make test-integration` | worker `-m integration` + web `npm run test:integration` |
-| `make test-e2e` | Playwright (builds web, seeds a throwaway DB) |
-| `make test-coverage` | both suites with coverage gates |
-| `make check-schema` | fail if the worker SQL fixture drifts from `schema.prisma` |
-| `make eval-requirements` | hard-requirement accuracy gate for the **requirements** prompt vs `apps/worker/eval/screen_golden.jsonl` — **PASS = zero false disqualification**, judged on *any* of K=3 draws, not the majority: a check that discards a good posting one time in three is not a passing check. Recall and flip-rate are **reported, never gated** — a miss reaches the human, a false discard is reviewed by nobody. 83 rows / 249 calls on local Ollama, free, ~10 min (**manual, not a CI gate** — CI has no Ollama). `REQUIREMENTS_EVAL_BACKEND` picks the backend (no default; `ollama` is free) and A/Bs a hosted one, and the run mirrors production's model resolution exactly — `REQUIREMENTS_EVAL_OLLAMA_MODEL` / `REQUIREMENTS_EVAL_MODEL` **and** `OLLAMA_NUM_CTX`, which feeds both the extractor and `evaluate_requirements`'s `num_ctx*2` JD cap; the report header names the model actually used (the real default, `run.DEFAULT_OLLAMA_MODEL` or the backend's `providers.PROVIDERS` default, not "backend default"), since that is what an A/B is diffed on. `--selftest` is a free hermetic check of the gate logic and the corpus's own invariants — including that a row labeled as a **bar** carries that requirement's vocabulary in its own excerpt+title (`unsupportable_bars`). That is a check on the CORPUS, not the model: an excerpt truncated before the sentence its label rests on is a guaranteed miss for any model or prompt, so recall computed over it is meaningless. Only the bar direction is asserted — for clearance and sponsorship, absence of the vocabulary *is* the evidence of no bar. The corpus is gitignored (`apps/worker/eval/`), so the gate is only reproducible with the operator's local files |
-| `make db-push` | sync Prisma schema into SQLite |
-| `make up` / `make down` | Docker Compose stack up/down |
+`make help` lists every target; [EVALUATION](EVALUATION.md) covers `make eval-requirements`.
 
 - **Web:** Jest unit (`jest.config.ts`, Prisma mocked via `jest-mock-extended`) +
   integration (`jest.integration.config.ts`, real Prisma over a throwaway SQLite) +
@@ -2242,17 +1636,4 @@ wrap all of this — see §[13](#13-testing-and-quality) and `make help`.
 
 ## 14. References
 
-- **Status (in flight, pick order, defects):** [`PROGRESS.md`](./PROGRESS.md); unselected work is
-  [`BACKLOG.md`](./BACKLOG.md), turned-down proposals
-  [`REJECTED.md`](./REJECTED.md)
-- **Release history:** [`../CHANGELOG.md`](../CHANGELOG.md)
-- **Contributor conventions:** [`../CONTRIBUTING.md`](../CONTRIBUTING.md)
-- **Design principles (decision DNA):** [`PRINCIPLES.md`](./PRINCIPLES.md)
-- **Stage contracts and measured constraints:** [`STAGES.md`](./STAGES.md); which check a
-  change owes: [`EVALUATION.md`](./EVALUATION.md)
-- **Session protocol & definition of done:** [`DEVELOPMENT.md`](./DEVELOPMENT.md)
-- **Setup front door:** [`SETUP.md`](./SETUP.md)
-- **Service READMEs:** [`../apps/web`](../apps/web), [`../apps/worker/README.md`](../apps/worker/README.md)
-- **Code anchors:** schema `apps/web/prisma/schema.prisma` · enums
-  `apps/web/src/lib/constants.ts` · server actions `apps/web/src/lib/*-actions.ts` ·
-  pipeline `apps/worker/ats_worker/pipeline.py` · wiring `apps/worker/ats_worker/run.py`
+The documentation map is the table in [`../README.md`](../README.md#documentation).

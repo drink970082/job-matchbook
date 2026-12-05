@@ -110,15 +110,11 @@ distinguish OPT from H-1B.
 
 ## Principles
 
-- **1 (human owns the trigger):** Job Matchbook never applies. A downstream tool may, on
-  the human's instruction.
-- **2 (deterministic for facts):** a requirement cut rests on extracted facts decided by
-  code, wherever a rule can be written.
-- **3 (err toward keep):** the product's core risk is a wrong cut, because a lost job is
-  invisible. Cuts must be visible and rescuable. Missing facts keep a posting.
-- **4 (cheap assistance):** triage runs on the cheapest adequate backend, on every
-  stored posting. A posting is never hidden because a model call did not happen.
-- **5 (fail loud):** a broken source or a listing dropped as too old is counted on screen.
+[PRINCIPLES](../PRINCIPLES.md) 1-5 apply as written. Here they mean: Job Matchbook never
+applies; a requirement cut rests on facts decided by code; a missing fact keeps a posting,
+and every cut is visible and rescuable; triage runs on the cheapest adequate backend over
+every stored posting, and no posting is hidden because a model call did not happen; a
+broken source or a listing dropped as too old is counted on screen.
 
 ## Why this position
 
@@ -189,13 +185,3 @@ it):**
 - **X5.** Importing a single posting by URL.
 - **X6.** More community list feeds (for example, the Jobright GitHub lists).
 - **X7.** A remaining-set export for non-MCP consumers.
-
-## Consequences
-
-- #135 (JEV ranking -> MCP) is closed.
-- New work this direction adds: one age setting, so every stored posting is evaluated;
-  both stages' cuts shown as one `cut` state; the Daily Brief re-scoped to an example
-  workflow (#94), with no delivery ledger (#95).
-- Priority goes to the three promises, in [ROADMAP](../ROADMAP.md)'s order: the next
-  release covers the first two; closure on the board types absence does not cover comes
-  after it.

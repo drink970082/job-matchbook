@@ -77,7 +77,7 @@ review is a separate gate on *merging*, not a second verification of the change.
    of the actual output into the report.
 2. **Tests green ≠ behavior verified.** When the change has a runtime surface, drive
    it — worker: targeted pytest, plus a `--once` pass where real config/keys are
-   set up (SPEC §12); web: `make dev`
+   set up (SETUP.md); web: `make dev`
    and click through the flow — and report what was *observed*, not what should
    happen.
 3. **The final report always states:** what changed · the evidence (commands + output
@@ -87,7 +87,7 @@ review is a separate gate on *merging*, not a second verification of the change.
 ## 6. Docs + finish
 
 - **Same commit as the code:** update `SPEC.md` (behavior → a §4/§9 contract clause
-  + test; structure → the §5–§8/§12 snapshot sections), `PROGRESS.md` (open an in-flight line
+  + test; structure → the §5–§8 snapshot sections), `PROGRESS.md` (open an in-flight line
   when starting; the line *leaves* when the work lands), and `CHANGELOG.md`
   (Unreleased section). Write the clause the change needs and stop — these three
   files are reloaded every session, so padding costs the next one's context.
