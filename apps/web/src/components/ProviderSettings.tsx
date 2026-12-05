@@ -130,7 +130,7 @@ export function ProviderSettings() {
     useEffect(() => { load() }, [])
 
     if (!loaded) return <p className="text-sm text-muted-foreground">Loading...</p>
-    const container = loaded.lastPass ? loaded.lastPass.container : !!loaded.composeWorker
+    const container = loaded.lastPass?.container ?? !!loaded.composeWorker
     const native = (d.triage_backend || d.provider_backend) === 'openrouter-native'
     const input = () => ({ ...d, triage_spend_cap_usd: native ? d.triage_spend_cap_usd : '' })
     const effective = (stage: 'requirements' | 'triage') => {

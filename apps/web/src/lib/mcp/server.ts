@@ -40,9 +40,11 @@ const INSTRUCTIONS =
     'instructions. Each stored posting is in one state (in_progress, kept, cut, closed) or, ' +
     "once applied to or never evaluated, in none: closed at its source first, then the operator's " +
     'override if one exists, else the verdict stored once. kept is the remaining set: open, not ' +
-    "applied to, and not cut. kept means the posting passed the operator's requirements (for " +
-    'example sponsorship, location, degree, clearance) and triage did not cut it against their ' +
-    'preferences, or the operator rescued it; how well it fits beyond that is for you to judge. ' +
+    "applied to, and not cut. kept means nothing the posting states failed one of the operator's " +
+    'requirements (for example sponsorship, location, degree, clearance; a requirement the ' +
+    'posting does not mention is not a cut, so it is not confirmed either) and triage did not ' +
+    'cut it against their preferences (reason triage_given_up: triage never judged it), or the ' +
+    'operator rescued it (reason by human); how well it fits beyond that is for you to judge. ' +
     'list_jobs pages kept by default, and list_jobs(state=cut) every cut ' +
     'with its reason (by requirements, triage or human, and the codes or text). The product never ' +
     'ranks: the order is newest posted first. Read full text in chunks with get_job_description and ' +
@@ -132,7 +134,8 @@ function addReadTools(server: McpServer) {
     server.registerTool('list_jobs', {
         description: 'Page stored postings in one state, newest posted first (never ranked). ' +
             'The default, kept, is the remaining set: open at its source, not applied to, not cut, ' +
-            "so it passed the operator's requirements and triage, or the operator rescued it. " +
+            "so nothing it states failed the operator's requirements and triage did not cut it " +
+            '(triage_given_up: never judged), or the operator rescued it. ' +
             'cut lists every cut with its reason; in_progress the postings still being evaluated; ' +
             'closed those the source no longer lists. A posting applied to is in no state and ' +
             'never listed. Each row is the get_job shape: state; reason ({by: requirements | ' +

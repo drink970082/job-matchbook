@@ -519,8 +519,10 @@ def _pass_config(scope, *, requirements: dict | None, triage: dict | None,
     resolved runtime settings, or None before they are (then feeds, browser sources and
     the interval are recorded unknown: None)."""
     if settings is None:
+        # `container` is known before anything resolves: a pass that fails on its settings
+        # still tells the web not to offer a subscription CLI to a container worker.
         return {"screen": requirements, "triage": triage, "feeds": None, "browser_sources": None,
-                "max_age_days": None, "schedule_hours": None}
+                "max_age_days": None, "schedule_hours": None, "container": in_container()}
     return {"screen": requirements, "triage": triage,
             "feeds": [f.name for f in settings.feeds if f.enabled],
             "browser_sources": settings.browser_sources,

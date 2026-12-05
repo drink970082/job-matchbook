@@ -102,6 +102,14 @@ it('before the first pass the compose worker profile hides them; a saved one sta
     expect(options('Requirements stage provider')).toEqual(['', 'ollama', 'api'])
 })
 
+it('a pass row without the container key is unknown, so the compose profile decides', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, composeWorker: true,
+        lastPass: { started_at: 'x', container: null, requirements: null, triage: null, sources: null } }) as any)
+    render(<ProviderSettings />)
+    await screen.findByLabelText('Default provider')
+    expect(options('Default provider')).toEqual(['', 'ollama', 'api'])
+})
+
 it('a native pass outranks the compose profile', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, composeWorker: true,
         lastPass: { started_at: 'x', container: false, requirements: null, triage: null, sources: null } }) as any)
