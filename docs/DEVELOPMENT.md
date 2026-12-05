@@ -6,24 +6,18 @@
 > how to *decide*, and this file how to *work*. `make help` lists every command the
 > gates below use; CI runs the same gates, so local green ≈ CI green.
 
-The rail has six steps. Steps 1, 5, and 6 apply to **every** change; 2–4 scale with
-the task. [§7](#7-working-as-a-team-of-sessions) is not a step — it is how sessions
+Boot is the read order in `AGENTS.md`. Steps 5 and 6 apply to **every** change; 2–4
+scale with the task. [§7](#7-working-as-a-team-of-sessions) is not a step — it is how sessions
 share the repo (claiming work, branches, PRs, and what a session may merge alone).
 
 ---
-
-## 1. Boot
-
-Follow the read order in `AGENTS.md` ("Read before you touch code"): the direction's
-Not doing list, `docs/GLOSSARY.md` and `docs/PROGRESS.md` "In flight" always, the rest as
-the task needs. Do this before touching anything; the rest of the rail assumes it.
 
 ## 2. Classify the task
 
 | Type | Definition | Rail |
 |------|------------|------|
 | **Design-shaped** | Changes behavior or a SPEC §9 invariant, adds a dependency, touches `schema.prisma`, or has *any* open fork — and no approved spec exists yet | Full rail: 3 → 4 → 5 → 6 |
-| **Execution-shaped** | An approved spec (and plan, if multi-step) already exists under `docs/superpowers/` | Skip 3: execute the plan as written; a deviation discovered mid-flight goes back through 3 |
+| **Execution-shaped** | An approved spec (and plan, if multi-step) already exists under `docs/specs/` | Skip 3: execute the plan as written; a deviation discovered mid-flight goes back through 3 |
 | **Maintenance** | Restores already-specified behavior without changing any invariant (clear-repro bug, doc drift, dependency bump) — or **adds tests/verification for already-specified behavior** (close the matching **(no test)** row in SPEC §9's traceability table) | Skip 3; 5–6 still apply in full |
 
 **Unsure → design-shaped.** A maintenance fix that starts wanting to change an
@@ -37,14 +31,13 @@ early as context insurance produces exactly such drafts).
 
 - Check the idea against `PRINCIPLES.md` explicitly; cite principle numbers in the
   spec. When principles conflict, surface the conflict.
-- Brainstorm before building (the superpowers `brainstorming` skill, where
-  available): purpose, constraints, 2–3 approaches.
+- Before building, lay out purpose, constraints and 2–3 approaches.
 - **Every fork goes to the user** with researched trade-offs and a recommendation —
   the user decides. This includes new dependencies and changed defaults.
-- Write the spec to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` (rejected
+- Write the spec to `docs/specs/YYYY-MM-DD-<topic>-design.md` (rejected
   alternatives + reasons included) and commit it. Its `**Status:**` header becomes
   `approved` only after the user signs off. Multi-step work also gets a plan in
-  `docs/superpowers/plans/`.
+  `docs/plans/`.
 - **A spec or plan is deleted in the PR that lands its last slice.** Until then its
   `**Status:**` stays `approved`. What shipped moves to `SPEC.md` and `CHANGELOG.md`,
   negative results to `REJECTED.md` or `STAGES.md`; an open question with no work behind
@@ -136,8 +129,6 @@ outright (`push declined due to repository rule violations`). Never force-push `
 Releasing is an explicit, separate act — [`CONTRIBUTING.md`](../CONTRIBUTING.md)
 "Branching and releases".
 
-Each rule below was paid for by an incident on 2026-07-24:
-
 - **Cut from `main`, and pass `--base main` explicitly.** `gh pr create` infers a base
   from the current upstream and will happily target another feature branch. Check
   `gh pr view <n> --json baseRefName` before merging — a PR that merged into the wrong
@@ -163,7 +154,7 @@ Each rule below was paid for by an incident on 2026-07-24:
 | Do it | Ask first |
 |---|---|
 | Create a branch, commit, push it, open a PR | Merging a PR whose review raised anything unresolved |
-| **Merge your own PR — CI green *and* a passing fresh-subagent review (below)** | Merging **another session's** work |
+| **Merge your own PR — CI green; a code change also needs a passing fresh-subagent review (below)** | Merging **another session's** work |
 | Resolve conflicts; keep SPEC/PROGRESS/CHANGELOG in sync | Force-push anything; deleting unmerged work |
 | Record a defect you found instead of fixing it | Tags and releases |
 | Anything free and reversible | Reverting another session's commit |
@@ -180,7 +171,10 @@ intent instead of the code: it already believes the edge case is handled, so it 
 that the code matches the plan rather than that the plan was right. That is the failure
 mode a review exists to catch, and it is exactly the one an author cannot catch.
 
-So before self-merging, dispatch a **fresh subagent** and give it only what a reviewer
+The review is owed by a PR that touches code, a prompt or the schema. A PR that only
+touches docs, tests or dependency pins merges on green CI.
+
+So before self-merging a code change, dispatch a **fresh subagent** and give it only what a reviewer
 would have:
 
 - the diff (`git diff main...HEAD`), the branch's commits, and the spec or PROGRESS
@@ -188,8 +182,7 @@ would have:
 - **not** the working session's reasoning, its justifications, or its summary of what
   the change does. Those are the very claims under review.
 
-Ask it to find defects, not to confirm the work. Treat what it returns the way the
-`superpowers:receiving-code-review` skill does — verify the technical claims rather than
+Ask it to find defects, not to confirm the work. Verify the technical claims it returns rather than
 implementing or dismissing them on sight; a reviewer with no context also has no
 context, and some findings will be wrong. **Any finding that survives verification
 blocks the merge** until it is fixed or the operator waives it.
@@ -201,7 +194,7 @@ tests, not about whether the change is right.
 ### Issues and repository documents
 
 GitHub issues own deliverable scope, dependencies, acceptance checklists and open/closed
-status. ROADMAP owns product order and links issues; PROGRESS owns active branch claims
+status; never read a remaining backlog as permission to start another issue. ROADMAP owns product order and links issues; PROGRESS owns active branch claims
 and the limitations a user or agent must know today; BACKLOG owns unselected work,
 including defects nobody is fixing, linking a ticket rather than duplicating its status.
 Plans own execution detail. Shipped behavior belongs in SPEC and completion history in
@@ -212,38 +205,3 @@ Only assign an issue when its dependencies and scoped plan are ready. `enhanceme
 remain deferred until their stated selection/design gate is met. An implementation PR
 references its issue; close it only after the operator accepts the deliverable.
 Planning/documentation PRs must not auto-close future implementation tickets.
-
-## Handoff and review
-
-- Implement from current `main` in an isolated branch/worktree, one selected issue and
-  its approved plan at a time; run the relevant checks, update shipped-behavior docs and
-  open a PR. Do not deploy; merge under §7.
-- The author is not its own reviewer: a fresh session checks the exact PR head against
-  the issue's contract and evidence. Green CI plus that review allows merge under §7.
-  Deployments and live model workloads need separately established scope.
-- Never read a remaining backlog as permission to start another issue, change models,
-  spend evaluation quota or clean data.
-
-## Session kickoff template
-
-Start a development session with this prompt (fill the angle brackets):
-
-```text
-Read AGENTS.md and follow its read order, then follow docs/DEVELOPMENT.md as the
-working protocol.
-
-Task: <one line — what and why now>
-Type: <design-shaped | execution-shaped | maintenance> — self-check against
-DEVELOPMENT.md §2; if unsure, treat as design-shaped.
-
-Non-negotiables:
-- Design forks come to me with researched trade-offs and your recommendation
-  before you finalize anything (PRINCIPLES.md, Decision procedure).
-- Scope is the ask: raise a concern in a sentence and keep going; don't widen,
-  narrow, or transform the task on your own.
-- Definition of done = the §5 evidence table for everything you touched, plus
-  same-commit doc updates per §6.
-- Branch off main for anything substantive; land it as a squash-merged PR with
-  CI green. Never force-push main.
-- Your final report must state what you did NOT verify.
-```

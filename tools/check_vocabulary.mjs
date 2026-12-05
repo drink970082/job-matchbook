@@ -17,7 +17,7 @@ const SKIP = new Map([
     ['CHANGELOG.md', 'the record of what was removed and when'],
     ['docs/REJECTED.md', 'names the proposals it turns down'],
     [GLOSSARY, 'defines the retired words'],
-    ['docs/superpowers/specs/2026-11-20-elimination-filter-positioning.md', 'the direction names what the product never does'],
+    ['docs/specs/2026-11-20-elimination-filter-positioning.md', 'the direction names what the product never does'],
     ['tools/check_vocabulary.mjs', 'this script: its pending list names the words'],
     ['apps/worker/tests/fixtures/bytedance.json', 'captured third-party posting text, not our vocabulary'],
     ['apps/web/prisma/migrate-one-state-318.mjs', 'the #318 migration must recognize the old stored values'],

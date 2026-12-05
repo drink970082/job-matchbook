@@ -8,7 +8,7 @@ adds the rules that apply to Claude Code only.
 Three things are unconditional:
 
 - **The direction's "Not doing" list**
-  (`docs/superpowers/specs/2026-11-20-elimination-filter-positioning.md`, N1-N13 and
+  (`docs/specs/2026-11-20-elimination-filter-positioning.md`, N1-N13 and
   X1-X7). Each line is a test: code, UI, MCP surface or text that does the thing is out of
   date. The direction outranks every document below. Where SPEC describes behavior the
   direction rules out, the code is behind and ROADMAP lists the gap.
@@ -69,7 +69,7 @@ of *what happened*. So, everywhere else:
 - **Doc length matches substance.** `SPEC.md`/`PROGRESS.md`/`CHANGELOG.md` are
   large, and a session pays for every line it loads. Write the clause the change needs —
   no padded sections, restated summaries, or boilerplate. Same for specs and plans
-  under `docs/superpowers/`.
+  under `docs/specs/`.
 - **The verify gate is the verification.** `docs/DEVELOPMENT.md` §5 means run the
   commands and paste the output — that *is* the check. Don't stack a self-review on top;
   §7's pre-merge review is a separate gate on *merging*, not a second verification.
@@ -86,8 +86,7 @@ format. `.agents/skills` is a symlink to that directory for agents that look the
 `.claude/skills/` on its own, so the link is load-bearing rather than decorative.
 Other agents are untested; if yours does not follow it, read `.claude/skills/` directly.
 
-Current skills: `session-boot` (load repo state before substantive work) and
-`onboard-board` (add a company to the fetch watchlist).
+Current skill: `onboard-board` (add a company to the fetch watchlist).
 
 ## What this is
 

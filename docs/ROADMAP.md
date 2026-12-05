@@ -1,10 +1,10 @@
 # Roadmap — an elimination filter for job seekers
 
-**Direction ([approved](superpowers/specs/2026-11-20-elimination-filter-positioning.md)):**
+**Direction ([approved](specs/2026-11-20-elimination-filter-positioning.md)):**
 Job Matchbook cuts a job seeker's own sources down to the open postings they can get and
 have not ruled out, and shows every cut. It never scores or ranks. The user's AI client
 analyzes the remaining set over MCP; the human applies. The direction's
-[Not doing](superpowers/specs/2026-11-20-elimination-filter-positioning.md#not-doing)
+[Not doing](specs/2026-11-20-elimination-filter-positioning.md#not-doing)
 list is the test for what is out of scope.
 
 This file orders unfinished work. [ARCHITECTURE](ARCHITECTURE.md) defines boundaries;
@@ -44,7 +44,7 @@ with the posting's exact job URL links itself.
 | Posting states in web and MCP | Four, stored as words and derived in one place (`apps/web/src/lib/posting-state.mjs`); MCP `list_jobs` and the web's state filter list any one with its reason | Four: in progress, kept, cut (with reason), closed; the same word stored, in MCP and on the label |
 | Applications: posting links, status history, audited writes, CSV | Shipped; a new application links itself to a posting on an exact job-URL match | Core, kept minimal |
 | MCP read and write tools | Served by the web app over streamable HTTP on loopback port 3001 (a read-write key adds the write tools); `list_jobs` returns the remaining set by default, each posting with its state and reason | The downstream contract ([#256](https://github.com/drink970082/job-matchbook/issues/256)) |
-| Runtime settings | Shipped: Settings writes them (AI provider, keys, sources, pass interval); the worker reads `runtime_settings` and `runtime_secrets` every pass, DB > flag > default ([note](superpowers/specs/2026-11-24-runtime-settings-design.md)) | DB only, set in the web only ([#251](https://github.com/drink970082/job-matchbook/issues/251)) |
+| Runtime settings | Shipped: Settings writes them (AI provider, keys, sources, pass interval); the worker reads `runtime_settings` and `runtime_secrets` every pass, DB > flag > default | DB only, set in the web only ([#251](https://github.com/drink970082/job-matchbook/issues/251)) |
 
 ## Delivery order
 

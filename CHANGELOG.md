@@ -7,6 +7,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Agent protocol slimmed**: a PR that only touches docs, tests or dependency pins merges on
+  green CI; the fresh-subagent review is owed by code, prompt and schema changes. `docs/superpowers/specs/` is
+  now `docs/specs/`; the `session-boot` skill and the two landed design notes (MCP read
+  path, runtime settings) are gone.
+
 **Upgrading past the requirements stage's stored words (#360)**: the stored rows are
 rewritten once by a script; no reader knows the old words. No schema change, no
 `make db-push`. Between the script and the web rebuild (or with new code before the
