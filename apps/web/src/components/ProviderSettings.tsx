@@ -51,7 +51,8 @@ function Slot({ prefix, label, d, set, backends, inherit, container }: {
                 <select id={`p-${prefix}`} value={backend} onChange={(e) => set(f('backend'), e.target.value)}
                     className="flex h-9 w-full rounded-md border bg-transparent px-3 text-sm">
                     <option value="">{inherit ? '(the default provider)' : '(choose one)'}</option>
-                    {backends.map((b) => <option key={b} value={b}>
+                    {/* A container worker cannot run a subscription CLI: offered only when already saved. */}
+                    {backends.filter((b) => !container || !SUBSCRIPTION_BACKENDS.includes(b) || b === backend).map((b) => <option key={b} value={b}>
                         {container && SUBSCRIPTION_BACKENDS.includes(b) ? `${b} (native deploy only)` : b}</option>)}
                 </select>
             </div>
@@ -129,7 +130,7 @@ export function ProviderSettings() {
     useEffect(() => { load() }, [])
 
     if (!loaded) return <p className="text-sm text-muted-foreground">Loading...</p>
-    const container = !!loaded.lastPass?.container
+    const container = loaded.lastPass?.container ?? !!loaded.composeWorker
     const native = (d.triage_backend || d.provider_backend) === 'openrouter-native'
     const input = () => ({ ...d, triage_spend_cap_usd: native ? d.triage_spend_cap_usd : '' })
     const effective = (stage: 'requirements' | 'triage') => {

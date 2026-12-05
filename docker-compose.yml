@@ -62,6 +62,9 @@ services:
       # (disabled).
       ATS_API_KEY_READ_WRITE: "${ATS_API_KEY_READ_WRITE:-}"
       ATS_API_KEY_READ: "${ATS_API_KEY_READ:-}"
+      # Names the `worker` profile when the worker runs in its container: before the first
+      # pass, Settings then offers no subscription CLI provider (codex, claude-code).
+      COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"
     volumes:
       - ./db:/data            # shared SQLite directory (db + WAL sidecars)
     # Under the profile `worker`, web starts only after `schema` has pushed the schema it was

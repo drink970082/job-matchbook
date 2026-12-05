@@ -261,10 +261,13 @@ def _bad_interval(monkeypatch):
 def test_a_daemon_whose_startup_check_fails_leaves_a_failed_row(monkeypatch, tmp_path):
     dbfile = _boot(tmp_path / "a.db")
     _bad_interval(monkeypatch)
+    monkeypatch.setattr(run, "in_container", lambda: True)
     with pytest.raises(run.settings_mod.SettingsInvalid):
         _start_daemon(monkeypatch, dbfile, tmp_path)
     [row] = _runs(dbfile)
     assert (row["status"], row["error_category"]) == ("failed", "settings_invalid")
+    # Recorded before any setting resolves, so the web still hides the subscription CLIs.
+    assert row["config"]["container"] is True
 
 
 def test_a_daemon_restart_loop_records_its_startup_failure_once(monkeypatch, tmp_path):

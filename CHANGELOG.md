@@ -207,6 +207,13 @@ config.yaml no longer set any runtime setting.
 
 ### Fixed
 
+- **A container worker is not offered `codex` or `claude-code`**: Settings lists them only
+  for a native worker, judged by the last pass or, before any pass, by the compose `worker`
+  profile (the web now receives `COMPOSE_PROFILES`); a saved one stays, marked.
+- **MCP says what `kept` means**: the server instructions and `list_jobs` state that a kept
+  posting stated nothing that failed the operator's requirements and triage did not cut it
+  (or it was rescued), and leave fit to the client. A pass that fails before its settings
+  resolve now records `container` too.
 - **A new install's first fetch no longer waits for a pass slot (#324)**: the launch pass
   of a Docker install fails `settings_invalid` before a provider is set, and the hourly
   tick ran no pass until the next slot, up to 24h away. An hourly tick now runs a pass

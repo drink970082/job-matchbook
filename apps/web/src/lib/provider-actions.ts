@@ -36,8 +36,13 @@ export async function getProviderSettings() {
         lastPass: pass && config ? {
             started_at: pass.started_at,
             requirements: config.screen ?? null, triage: config.triage ?? null,
-            sources: config.sources ?? null, container: config.container === true,
+            sources: config.sources ?? null,
+            // null when the row predates the key: unknown, so the compose profile decides.
+            container: typeof config.container === 'boolean' ? config.container : null,
         } : null,
+        // Before the first pass: `COMPOSE_PROFILES` (passed through by compose) names the
+        // `worker` profile when the worker runs in its container.
+        composeWorker: (process.env.COMPOSE_PROFILES ?? '').split(',').includes('worker'),
     }
 }
 

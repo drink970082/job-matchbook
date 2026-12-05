@@ -278,7 +278,9 @@ gateway; under Docker Engine on Linux, Ollama must listen on the `docker0` addre
 loopback) and
 `openrouter-native`. `codex` and
 `claude-code` authenticate from a CLI login on the host and are not in the image: native
-deploy only, which the web labels when the last pass recorded `container`. The image target
+deploy only: Settings does not offer them for a container worker (the last pass recorded
+`container`, or before any pass the web's `COMPOSE_PROFILES` names `worker`); a saved one
+stays listed, marked. The image target
 `worker-browser` (`WORKER_TARGET`) adds Playwright and Chromium for browser-source boards.
 The pass lock is `<db>.pass.lock` beside the database, so it holds across containers and a
 native `--once`.
@@ -876,8 +878,8 @@ through Prisma and writes only through Server Actions.
     the status read selects `name` and `updated_at` only; each write is audited with the
     name and the action, never the value. A combination other than the measured ones
     (requirements on `codex` `gpt-5.6-luna`, triage on `openrouter-native`) is labelled
-    unvalidated, linking EVALUATION; `codex` and `claude-code` read "native deploy only"
-    when the last pass recorded `container`. "Test connection" inserts a
+    unvalidated, linking EVALUATION; `codex` and `claude-code` are not offered for a container
+    worker (§6), and a saved one reads "native deploy only". "Test connection" inserts a
     `connection_tests` row and polls it for two minutes; the worker answers it (§7.1
     `run.py`), so the web never holds a key.
   - **Sources** (`SourceSettings`, `lib/source-settings-actions.ts`, the rules in
@@ -1312,7 +1314,9 @@ to other adapters.
   The `not_evaluated` rows stored before triage ran on every pass stay stored, are in no
   state, are never listed and are never queued.
 
-- **The kept list** (`state` `kept`, the default; #207) is the remaining set. A posting kept
+- **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
+  requirements stage (nothing the posting states failed a requirement) and triage did not cut
+  it, or the human rescued it. MCP says so and leaves fit beyond that to the client. A posting kept
   because triage failed for good on it is listed with the reason `triage_given_up`;
   `getJobsMode` (triage configured in the profile: a target role or a custom triage
   context) only picks the line above the list. The Jobs nav badge counts this
