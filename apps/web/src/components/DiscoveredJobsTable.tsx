@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Pagination } from './Pagination'
 import { safeHref } from '@/lib/utils'
+import { useNow } from '@/lib/use-now'
 import type { JobViewScope, PostingState } from '@/lib/job-actions'
 import type { PostingReason } from '@/lib/posting-reason'
 import type { SourceLifecycleSummary } from '@/lib/source-lifecycle'
@@ -106,7 +107,8 @@ export function DiscoveredJobsTable({
 }: DiscoveredJobsTableProps) {
     const updateFilters = (patch: Partial<JobTableFilters>) => onFilterChange({ ...filters, ...patch })
     const filtered = Boolean(filters.search || filters.postedSince)
-    const within = filters.postedSince ? String(daysAgo(filters.postedSince, Date.now())) : ''
+    const now = useNow()
+    const within = filters.postedSince && now != null ? String(daysAgo(filters.postedSince, now)) : ''
 
     return (
         <div className="space-y-4">
@@ -174,7 +176,7 @@ export function DiscoveredJobsTable({
                                 </TableCell>
                                 <TableCell className="whitespace-normal break-words">{job.company_name}</TableCell>
                                 <TableCell className="whitespace-normal break-words text-muted-foreground">{job.location}</TableCell>
-                                <TableCell className="text-muted-foreground" title={job.posted_at ?? undefined}>{postedAgo(job.posted_at)}</TableCell>
+                                <TableCell className="text-muted-foreground" title={job.posted_at ?? undefined}>{now != null && postedAgo(job.posted_at, now)}</TableCell>
                                 <TableCell className="text-right">
                                     <div className="flex justify-end gap-0.5">
                                         {safeHref(job.job_url) !== '#' && (

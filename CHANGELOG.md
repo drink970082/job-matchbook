@@ -9,11 +9,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ### Fixed
 
-- **The Applications page hydrates without React errors 418/423.** Each Sankey node's
-  `<title>` tooltip was two JSX text children (`{name}: {value}`); the server flattens a
-  `<title>` to one string while the client expects one text node per child, so every node
-  mismatched (six errors, then a 423 client re-render of the whole root). The tooltip is
-  now one template string, and a jest test renders the chart server-side and hydrates it.
+- **Applications and Discovered Jobs hydrate without React errors 418/423.** Each Sankey
+  node's `<title>` tooltip had two JSX children (`{name}: {value}`); Next's bundled React
+  renders such a `<title>` empty on the server, leaving the client's text nothing to
+  hydrate against (six 418s and a 423 on every load). The tooltip is now one string.
+  The activity heatmap and the posted age ("3d ago") were computed from "today" during
+  render, which the UTC container and a browser in another zone disagree on for hours
+  each day; both now render only after mount (`useNow`). `ServerRender.test.tsx` pins
+  the server HTML of all three.
 
 ## [2.0.0] — 2026-12-04
 

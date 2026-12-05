@@ -29,6 +29,11 @@ owns active branch claims. Documentation plans do not launch agents or deploy se
 - `docker-compose.yml` fixes the container names, the `ats-*:local` image tags and
   the ports 3000-3001, so a host runs one install and no test stack beside it.
 
+- An Applications row's date shows its year only outside the current year, and the
+  server judges "current" by its UTC clock, so `/applications` can still fail hydration
+  (418/423) in the hours around New Year when the server's and browser's years differ
+  (`formatAppliedDate` in `ApplicationTable.tsx`).
+
 - Fetch applies candidate/title gates before the agent sees the data. Existing dedup
   ignores repeated source/external IDs rather than generally refreshing their JDs.
 - Board absence closes postings only for greenhouse, lever, ashby, pinpoint and
