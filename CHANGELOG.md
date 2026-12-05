@@ -654,6 +654,12 @@ config.yaml no longer set any runtime setting.
 
 ### Changed
 
+- **The release target is a clone, not a published image**: `v2.0.0` is done when a
+  person with Docker, an AI client and a clone builds and runs it with
+  `docker compose up --build`; no image is published. Cold start is the setup checklist
+  and confirmation gate as shipped (#203 closed, option 3), and MCP does not add custom
+  (recipe) boards (#239 closed). CI now runs `tsc --noEmit`, since Jest does not
+  type-check.
 - **README, SETUP, SECURITY and the worker README describe the product as built (#327,
   A26, F41, F43, F51, F59)**: no stage is called optional; the README leads with the
   elimination filter, and the Docker install starts from a `git clone` (there is no

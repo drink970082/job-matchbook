@@ -17,11 +17,10 @@ before changing them. No older research authorization schedules new provider cal
 The target is the next release: a stranger can install it and get the direction's
 promise ([ROADMAP](ROADMAP.md#the-next-release)).
 
-1. [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) decision and build; #239.
-2. Release: tag.
+1. Release: tag.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229); deploy #227
-(#223); the deployed ChatGPT tunnel moves to the web's MCP port, an operator step (#257).
+(#223).
 
 [ROADMAP](ROADMAP.md) links every issue and dependency. Issues own status; this file
 owns active branch claims. Documentation plans do not launch agents or deploy services.
