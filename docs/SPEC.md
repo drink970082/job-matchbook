@@ -259,8 +259,7 @@ the AI assistant. The `ats-web` container (compose project `ats`) is built from 
 checkout; a local, git-excluded `docker-compose.override.yml` there mounts the original
 checkout's `db/` directory by absolute path, and its `.env` carries
 `ATS_API_KEY_READ_WRITE`. Legacy rows keep unknown source state/revision until evidence
-is observed; no source refresh or model pass is triggered by deployment. The landing page
-emits React hydration errors 418/423 before recovering on the client. These deployment
+is observed; no source refresh or model pass is triggered by deployment. These deployment
 choices do not change CLI defaults.
 
 **The worker service** (`apps/worker/Dockerfile`, build context `apps/` so the web-owned

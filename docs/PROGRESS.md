@@ -29,10 +29,6 @@ owns active branch claims. Documentation plans do not launch agents or deploy se
 - `docker-compose.yml` fixes the container names, the `ats-*:local` image tags and
   the ports 3000-3001, so a host runs one install and no test stack beside it.
 
-- The production landing page emits React hydration errors 418/423 before recovering
-  on the client. The inventory/detail flow works; the same six errors reproduce with
-  the previous production image against the same database.
-
 - Fetch applies candidate/title gates before the agent sees the data. Existing dedup
   ignores repeated source/external IDs rather than generally refreshing their JDs.
 - Board absence closes postings only for greenhouse, lever, ashby, pinpoint and

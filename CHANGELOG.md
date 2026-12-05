@@ -7,6 +7,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Applications page hydrates without React errors 418/423.** Each Sankey node's
+  `<title>` tooltip was two JSX text children (`{name}: {value}`); the server flattens a
+  `<title>` to one string while the client expects one text node per child, so every node
+  mismatched (six errors, then a 423 client re-render of the whole root). The tooltip is
+  now one template string, and a jest test renders the chart server-side and hydrates it.
+
 ## [2.0.0] — 2026-12-04
 
 **Upgrading a database from v1.0.0 (any database from before evaluate-once, #225)**
