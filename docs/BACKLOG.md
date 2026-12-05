@@ -56,8 +56,9 @@ data before selecting it.
 - **A well-formed recipe can still miss the live payload:** the recipe schema rejects
   bad keys and values at write time, but an `item_path` or field path that matches
   nothing in the real response only shows at fetch time, as an empty board or
-  `feed_unresolved` rows. The `onboard-board` skill fetches once before it adds a board;
-  the web and MCP do not.
+  `feed_unresolved` rows. No path fetches a recipe board before adding it: the
+  `onboard-board` skill checks the recipe against a captured response, and MCP does not
+  add recipe boards.
 - **`custom` has no `html` list mode** (its list `mode` is `json` or `next-data`). Citi and
   Barclays, held off the watchlist for browser render cost, would use it. An `html` executor must accept a list-form
   `description`, raise on `page: {type: url}` (silently returning page 1 looks like

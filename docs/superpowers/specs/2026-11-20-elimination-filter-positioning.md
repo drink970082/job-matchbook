@@ -91,8 +91,8 @@ states and is not shown.
 
 | Promise | Meaning | Gap today |
 |---|---|---|
-| Nothing missed, within scope | Every in-scope posting from the user's sources and feeds is collected, and a failing source is shown as failing. This is not a claim of market coverage. | Adding recipe boards needs a local checkout (#236); cold-start scope for a new user is undecided (#203) |
-| Nothing wrongly cut | Every cut on a stored posting has a stated reason, is visible, and can be rescued | Triage is measured on one profile (0 of 7 real applications skipped); web and MCP expose `skip` and `discarded` as separate states |
+| Nothing missed, within scope | Every in-scope posting from the user's sources and feeds is collected, and a failing source is shown as failing. This is not a claim of market coverage. | Adding a recipe board needs a checkout (the `onboard-board` skill) |
+| Nothing wrongly cut | Every cut on a stored posting has a stated reason, is visible, and can be rescued | Triage is measured on one profile (0 of 7 real applications skipped) |
 | Nothing stale | Everything shown was on the company's board at the last successful check. This is not a claim that the employer is still hiring. | Absence closes postings only on greenhouse, lever, ashby, pinpoint and workable boards |
 
 The **intake funnel** is the product's main view: listed -> out of scope -> cut by
@@ -197,5 +197,5 @@ it):**
   `skip` and `discarded` shown as one cut state; the Daily Brief re-scoped to an example
   workflow (#94), with no delivery ledger (#95).
 - Priority goes to the three promises, in [ROADMAP](../../ROADMAP.md)'s order: the next
-  release works on the first two (the state model, then breadth within scope:
-  #236, #203); closure on the board types absence does not cover comes after it.
+  release covers the first two; closure on the board types absence does not cover comes
+  after it.

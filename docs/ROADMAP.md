@@ -24,9 +24,9 @@ the images; none is published):
 4. Connect their AI client over MCP and read the remaining set with its reasons.
 5. Record an application and see it leave the remaining set.
 
-All five steps hold. Setup is the web's checklist, except that browser-source boards need
-`WORKER_TARGET` in `.env` and a custom (recipe) board needs the `onboard-board` skill; MCP
-does not add custom boards. MCP `list_jobs` pages the remaining set, and every cut with its
+All five steps hold for the boards and feeds the web adds. Two source kinds are outside
+step 2: browser-source boards need `WORKER_TARGET` in `.env`, and a custom (recipe) board
+needs the `onboard-board` skill; MCP does not add custom boards. MCP `list_jobs` pages the remaining set, and every cut with its
 reason. The web lists the stored postings by state, each cut with its reason, and rescues a
 cut. An application leaves the remaining set once linked to its posting, and one recorded
 with the posting's exact job URL links itself.
@@ -54,13 +54,9 @@ of the codebase audit of 2026-11-30; [#304 Apply the codebase audit](https://git
 specified in [the audit's issue list](https://github.com/drink970082/job-matchbook/blob/docs/audit-session-b/docs/superpowers/audit/ISSUES.md)
 on the branch `docs/audit-session-b`.
 
-| Phase | Epic | Tickets, in order | Depends on | Size |
-|---|---|---|---|---|
-| 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | Tag | - | - |
-
-No build work is left before the release. Cold start is the web setup checklist and the
-confirmation gate as shipped (#203, option 3); no model stage runs until the profile is
-confirmed.
+No build work is left before the release; what remains is the tag. Cold start is the
+web setup checklist and the confirmation gate as shipped (#203, option 3); no model stage
+runs until the profile is confirmed.
 
 **Research and discussion (no build until decided):**
 
