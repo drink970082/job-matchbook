@@ -14,13 +14,12 @@ before changing them. No older research authorization schedules new provider cal
 
 ## Do next — the pick order
 
-The target is the next release: a stranger can install it and get the direction's
-promise ([ROADMAP](ROADMAP.md#the-next-release)).
+`v2.0.0` is tagged ([ROADMAP](ROADMAP.md#v200)).
 
-1. Release: tag.
+1. #360: rename the stored screen JSON key (a second data migration).
+2. #329: closure for the board types that nothing closes.
 
-Still owed from finished epics: #273's week of passes after a deploy (#229); deploy #227
-(#223).
+Still owed from finished epics: #273's week of passes after a deploy (#229).
 
 [ROADMAP](ROADMAP.md) links every issue and dependency. Issues own status; this file
 owns active branch claims. Documentation plans do not launch agents or deploy services.
