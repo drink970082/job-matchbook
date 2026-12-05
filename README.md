@@ -40,7 +40,7 @@ scores or ranks a posting.
 - **Write API:** a key-scoped loopback `/api/v1` for scripts, off until a key is set.
 
 No auto-apply, no notifications, no login or CAPTCHA workarounds, no hosted service. Your
-configuration, résumé and database stay on your machine and out of git. The stages send
+settings, candidate profile and database stay on your machine and out of git. The stages send
 each posting's text and your candidate profile to the provider you choose; connecting an
 AI client gives that chat whatever its MCP tools return.
 
@@ -64,6 +64,9 @@ confirmation. No model reads a posting before you confirm; after it, the worker
 evaluates on every pass. [SETUP](docs/SETUP.md#docker-install-default) walks these
 steps and the providers, and the native worker for the `codex` and `claude-code`
 subscription providers.
+
+**Upgrading from v1.0.0:** the database needs one-time migrations first; follow the
+[v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) before you check out v2.0.0.
 
 **Tracker only** (applications, no worker or model; needs Node 24): [SETUP Path A](docs/SETUP.md#path-a--tracker-only).
 

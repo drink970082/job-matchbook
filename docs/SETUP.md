@@ -69,7 +69,8 @@ After that the daemon runs a pass every interval (Settings, Sources; the slots a
   there: `OLLAMA_HOST=172.17.0.1` in its environment, with Ollama started after Docker.
   Ollama has no authentication; `0.0.0.0` serves it to your whole network, so use it only
   behind a firewall that blocks port 11434 from outside the host. `codex` and
-  `claude-code` need a CLI login on the host: native deploy only.
+  `claude-code` need a CLI login on the host: native deploy only, so Settings does not
+  offer them while the worker runs in its container.
 - **Triage provider**: set the triage stage to `openrouter-native` (the measured
   provider, with a spend cap). Left on the default provider, triage runs `extract`:
   unvalidated, no spend cap (only the triage limit), and its keep/skip verdicts are final
@@ -92,7 +93,7 @@ After that the daemon runs a pass every interval (Settings, Sources; the slots a
   and `docker compose up -d` again. **Never accept data loss on a database from before
   #318** (it still has the tables `job_screenings`, `job_jev_assessments` and
   `job_triage_overrides`): the push would drop them and every stored verdict with them.
-  Run the #318 migration first, as the CHANGELOG upgrade note says; without Node 24 on the
+  Run the #318 migration first, as the [v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) say; without Node 24 on the
   host, run it in a container from the repository root, with the stack down:
   `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo node:24 node apps/web/prisma/migrate-one-state-318.mjs /repo/db/applications.db`
   (a dry run; add `--apply` to migrate). The schema push after it changes nothing.
