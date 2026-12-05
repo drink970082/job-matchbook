@@ -7,6 +7,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Docs audit 1/3 (#378)**: claims that contradicted the code are corrected across SPEC, STAGES, PRINCIPLES, REJECTED, ROADMAP, EVALUATION, CONTRIBUTING, the direction spec, and three code comments; no behavior change.
 - **Agent protocol slimmed**: a PR that only touches docs, tests or dependency pins merges on
   green CI; the fresh-subagent review is owed by code, prompt and schema changes. `docs/superpowers/specs/` is
   now `docs/specs/`; the `session-boot` skill and the two landed design notes (MCP read

@@ -22,6 +22,8 @@ the product overview.
 ## Getting started
 
 ```bash
+mkdir -p db
+echo "DATABASE_URL=file:$PWD/db/applications.db" > apps/web/.env   # nothing else sets it
 make install        # web deps
 make db-push        # create/sync the SQLite schema
 make dev            # http://localhost:3000
@@ -103,8 +105,9 @@ cd apps/worker
 cp resume/resume.txt.example resume/resume.txt
 ```
 
-See `apps/worker/resume/README.md` for what goes there (targeted versions, the
-optional profile file, and the triage packs).
+See `apps/worker/resume/README.md` for what goes there (targeted versions and the
+optional profile file). The worker reads nothing there; both stages read the candidate
+profile in the database.
 
 Secrets (`apps/worker/.env`), the résumé (`apps/worker/resume/`), and the
 database (`db/`) are gitignored — never commit them.

@@ -48,9 +48,9 @@
   The sponsorship cut rests on the posting's own text, in the requirements stage.
 - **Taking applied postings out of the remaining set by match at read time — rejected.**
   It gives the remaining set two definitions. The decision: an application links itself
-  to a posting on an exact job-URL match; weaker matches are suggestions. Today a posting
-  is linked only when the human or the AI client links it; ROADMAP lists the exact-URL
-  link (A20).
+  to a posting on an exact job-URL match; weaker matches are suggestions. An application created without a posting links
+  itself to the one stored, unapplied posting with that URL (#321); every other link is
+  made by the human or the AI client.
 - **The Daily Brief as a product feature; a delivery ledger (#95) — rejected.** The brief
   is an example of a downstream workflow (direction N9). The worker has no brief stage and
   the product keeps no delivery state; [the example](examples/daily-brief.md) has no
@@ -186,7 +186,7 @@
   the resolver to be **more conservative**, not more granular.
   (3) *`disqualification_codes` array + `primary_disqualification_code`.*
   `disqualification_reason` is already `"; ".join(failures)` — it carries every
-  reason, not one — and `screen{}` already stores each check's verdict and note. The
+  reason, not one — and the `requirements` block of `result_json` already stores each check's verdict and note. The
   only thing missing is machine-readable codes, and nothing consumes them today.
   (4) *A six-field structured `authorization:` config* (country / authorization_type /
   requires_future_sponsorship / citizen / permanent_resident / currently_authorized).

@@ -87,7 +87,7 @@ Every row where the split was wrong produced a measured defect (section 5).
 
 The triage stage is the one place a model judges rather than extracts, and even there
 code decides: the provider answers closed-choice questions, and `triage.decide` maps the
-answers to keep or skip (section 4.3).
+answers to kept or cut (section 4.3).
 
 ---
 
@@ -97,15 +97,15 @@ answers to keep or skip (section 4.3).
 confirmation gate, the requirements stage, the quota capture, then the triage stage. Both
 stages run on every confirmed pass. The stage rules:
 
-- **Every pending posting, whatever its age.** Both stages take postings that are `new`,
-  verdict `pending` and not closed at the source (`source_state<>'closed'`). The scope's
+- **Every posting in progress, whatever its age.** Both stages take postings with verdict
+  `in_progress`, no application, and not closed at the source (`source_state<>'closed'`). The scope's
   `max_age_days`, applied at fetch, is the one age setting; nothing is finalized by the
   calendar.
 - **Evaluated once.** The stage that finishes a posting writes `job_postings.verdict` in
-  the same transaction as its result: a requirements cut is `discarded`; a completed
-  triage keep or skip is the verdict; a posting triage fails for good on is `keep`, its
+  the same transaction as its result: a requirements cut is `cut`; a completed
+  triage verdict is `kept` or `cut`; a posting triage fails for good on is `kept`, its
   triage row `given_up` with the reason. Passing the requirements stage is no verdict: the
-  posting stays `pending` for triage. A verdict once set never changes.
+  posting stays `in_progress` for triage. A verdict once set never changes.
   Nothing re-queues: a profile edit, a content change, a model or pack change applies
   only to postings evaluated afterwards. `evaluator_version`, backend, model and
   `profile_version` are recorded on each result and never compared.
@@ -116,7 +116,7 @@ stages run on every confirmed pass. The stage rules:
   OpenRouter key, the model metadata unreachable, `provider_unavailable` (a 429, 5xx, 401,
   402 or 403, a connect timeout, any `extract` exception), the breaker (five consecutive
   failures, whatever succeeded earlier), the triage limit or spend cap, `unknown_charge`:
-  the posting stays `pending`, no attempt is counted, and the pass record's triage tally
+  the posting stays `in_progress`, no attempt is counted, and the pass record's triage tally
   names the reason and `waiting`, the postings still in progress for triage.
 - **When triage fails for good, the posting is kept** (DEC-2 (c)). `request_too_large`
   is deterministic (the request is built locally, and the same posting is always too
@@ -128,7 +128,7 @@ stages run on every confirmed pass. The stage rules:
   `given_up` with `error_category` and the reason code `triage_given_up`.
 - **The confirmation gate.** Until the candidate profile is confirmed (`confirmed_at`), a
   pass builds and calls no model stage. The pass record holds a dry run of the
-  deterministic gates over the pending postings (`pipeline.preview_gate`); nothing is
+  deterministic gates over the postings in progress (`pipeline.preview_gate`); nothing is
   written. `--fetch-only` stops at the same point and records no dry run.
 - **The fetch-time gate.** `run_fetch` and `run_feed` apply the requirements stage's
   deterministic gates (`requirements.deterministic_requirements`) to newly fetched postings,
@@ -471,11 +471,11 @@ makes no model call.
 - **Caps.** The call cap (stored in the web, else `--requirements-call-cap`;
   must be positive; unset = no cap) caps provider calls per pass; results that need no
   provider call do not spend it and are processed after the cap. Without a cap the
-  breaker still applies. Deferred postings keep their place in the window. There is no per-row retry
+  breaker still applies. Deferred postings stay in progress for a later pass. There is no per-row retry
   budget and no re-run of a completed result.
 - **Concurrency.** Read-serial, network-parallel, write-serial: every database call stays
   on the calling thread (SQLite connections are not thread-safe); only provider calls
-  run in a thread pool (stored workers or `--requirements-workers`, default 1). Results are persisted in
+  run in a thread pool (stored workers or `--requirements-workers`; the default 0 means 1). Results are persisted in
   submission order, so writes stay deterministic and correctly associated.
 
 ### 3.9 The open design fork
@@ -529,9 +529,9 @@ and stored but do not change the verdict.
 
 ### 4.3 The decision
 
-`triage.decide`: `skip` when the preference answer is `weak`, or the experience answer is a
+`triage.decide`: `cut` when the preference answer is `weak`, or the experience answer is a
 `triage.YOE_SKIP` key (`three_plus`, a fixed 3-year floor, the operator's measured pack;
-`above_candidate`, above the years in the experience context). Everything else is `keep`,
+`above_candidate`, above the years in the experience context). Everything else is `kept`,
 including `unknown`, `not_stated` and `unclear`. The reasons are stored
 (`preference_weak`, `required_yoe_3_plus`, `required_yoe_above_candidate`).
 
@@ -557,10 +557,10 @@ request carries the company, title, location, full description and the context.
   reply, or any transport failure other than a connect timeout (which proves the request
   never left) is `unknown_charge`: spend that cannot be counted must not keep spending.
 - A request over 32,768 bytes is never sent: it is stored `request_too_large`, never
-  retried, does not count toward the breaker, and ages out.
+  retried, does not count toward the breaker, and is kept at once (section 2).
 - A dead backend trips the breaker (section 3.8). Other failures are stored
   `provider_error` with a closed category (`triage.ERROR_CATEGORIES`, never provider text)
-  and retried oldest-attempt-first after fresh work, inside the window only.
+  and retried oldest-attempt-first after fresh work.
 
 ### 4.5 `extract`
 
