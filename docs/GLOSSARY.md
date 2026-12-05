@@ -98,7 +98,7 @@ with it. As plain words they are everywhere, so the check does not look for them
 
 ## Not yet renamed
 
-Deleted by the issue named ([ROADMAP](ROADMAP.md#delivery-order) lists them). While a row
+Deleted by the issue named. While a row
 is here, the code word stands for the glossary word beside it; the row says where it means
 more.
 

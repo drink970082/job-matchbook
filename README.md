@@ -81,8 +81,7 @@ Oracle/Jobvite resolve feed listings rather than per-company watchlist rows.
 
 Next.js 14 / React 18 / Prisma 6 / SQLite web app, which also serves MCP over streamable
 HTTP; Python 3.11 worker (container or native); Docker Compose for the schema push, web,
-worker and autoheal. See [architecture](docs/ARCHITECTURE.md) and the
-[specification](docs/SPEC.md).
+worker and autoheal. See the [specification](docs/SPEC.md).
 
 ## Documentation
 
@@ -108,10 +107,8 @@ worker and autoheal. See [architecture](docs/ARCHITECTURE.md) and the
 
 | Document | Purpose |
 |---|---|
-| [Spec](docs/SPEC.md) | Shipped capabilities, contracts, data model and operational reference |
-| [Architecture](docs/ARCHITECTURE.md) | Ownership boundary and current implementation |
-| [Roadmap](docs/ROADMAP.md) | Feature readiness and delivery order |
-| [Progress](docs/PROGRESS.md) | Branch claims, next work and current limitations |
+| [Spec](docs/SPEC.md) | Ownership boundary, shipped capabilities, contracts, data model and operational reference |
+| [Progress](docs/PROGRESS.md) | Open work: branch claims, pick order, research questions and current limitations |
 | [Backlog](docs/BACKLOG.md) / [Rejected](docs/REJECTED.md) | Unselected work; negative findings to consult before a redesign |
 | [Evaluation](docs/EVALUATION.md) / [Stages](docs/STAGES.md) | Which checks apply; the stage contracts and measured failure modes |
 

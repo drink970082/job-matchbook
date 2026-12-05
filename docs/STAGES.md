@@ -795,4 +795,4 @@ required degree errors (section 5.1); the blind-but-live fork (section 3.9); the
 `claude-code` flags (section 3.4); the `extract` triage backend and the default packs
 (section 4). Take one up only when changing that capability; a model change needs a new
 scoped question and representative evidence, not a repeat of an old passing run.
-[ROADMAP](ROADMAP.md) and [EVALUATION](EVALUATION.md) govern selection and acceptance.
+[PROGRESS](PROGRESS.md) and [EVALUATION](EVALUATION.md) govern selection and acceptance.

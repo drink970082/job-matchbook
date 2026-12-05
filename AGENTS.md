@@ -11,7 +11,7 @@ Three things are unconditional:
   (`docs/specs/2026-11-20-elimination-filter-positioning.md`, N1-N13 and
   X1-X7). Each line is a test: code, UI, MCP surface or text that does the thing is out of
   date. The direction outranks every document below. Where SPEC describes behavior the
-  direction rules out, the code is behind and ROADMAP lists the gap.
+  direction rules out, the code is behind and PROGRESS lists the gap.
 - **`docs/GLOSSARY.md`**: one word per concept. Read it before you name anything.
 - **`docs/PROGRESS.md`, "In flight"**: the claim registry. Skipping it is how two sessions
   collide on one branch.
@@ -20,8 +20,8 @@ Pull in the rest as the task needs:
 
 - **`docs/SPEC.md`**: what the code does today: capability map, data model, behaviors and
   invariants. It is large; read the sections the change touches.
-- **`docs/PROGRESS.md`**: the delta only: in flight, the pick order, branch claims, current
-  limitations. `docs/BACKLOG.md` holds unselected work, including defects nobody is fixing;
+- **`docs/PROGRESS.md`**: the open work only: in flight, the pick order, research
+  questions, extension candidates, current limitations. `docs/BACKLOG.md` holds unselected work, including defects nobody is fixing;
   `docs/REJECTED.md` holds proposals evaluated and turned down. Read your block's entry in
   REJECTED before proposing a redesign.
 - **`docs/PRINCIPLES.md`**: the design DNA, for design forks. The four-way uncertainty
@@ -29,9 +29,6 @@ Pull in the rest as the task needs:
   toward keep" is one row of four.
 - **`docs/DEVELOPMENT.md`**: task classification, the verify gate, definition of done, and
   the branch, PR and merge protocol (section 7).
-- **`docs/ARCHITECTURE.md`** and **`docs/ROADMAP.md`**: who owns what (the product owns
-  collection, elimination and tracking; the AI client analyzes the remaining set over MCP)
-  and the order of unfinished work. A target is not a shipped capability.
 - **`docs/STAGES.md`**: the contracts of the requirements stage and the triage stage, and
   the measured constraints on LLM judges. Read before touching a stage prompt, a provider
   or an eval.

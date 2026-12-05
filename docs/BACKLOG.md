@@ -1,8 +1,8 @@
 # Backlog — current triage
 
-[ROADMAP](ROADMAP.md) owns the product order. This file holds unselected work:
-residual defects, unverified behavior and optional extensions; [PROGRESS](PROGRESS.md)
-owns branch claims and current limitations, [REJECTED](REJECTED.md) the levers already
+This file holds unselected work: residual defects, unverified behavior and optional
+extensions; [PROGRESS](PROGRESS.md) owns the pick order, branch claims and current
+limitations, [REJECTED](REJECTED.md) the levers already
 measured dead. Counts below are samples: revalidate an entry against current code and
 data before selecting it.
 

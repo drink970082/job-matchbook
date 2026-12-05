@@ -47,8 +47,8 @@ early as context insurance produces exactly such drafts).
 ## 4. Implement
 
 - Test-first (red → green → refactor); one focused commit per green step where
-  practical. Product order comes from ROADMAP, branch claims from PROGRESS; consult
-  ARCHITECTURE before implementing target boundaries. EVALUATION scopes model checks:
+  practical. Product order and branch claims come from PROGRESS; the ownership
+  boundary is SPEC section 5. EVALUATION scopes model checks:
   unrelated docs/source/tool work owes no live model eval.
 - Hold the structural invariants while coding: worker modules stay pure + dependency-
   injected (wiring only in `run.py`); web mutations go through Server Actions; the
@@ -194,7 +194,7 @@ tests, not about whether the change is right.
 ### Issues and repository documents
 
 GitHub issues own deliverable scope, dependencies, acceptance checklists and open/closed
-status; never read a remaining backlog as permission to start another issue. ROADMAP owns product order and links issues; PROGRESS owns active branch claims
+status; never read a remaining backlog as permission to start another issue. PROGRESS owns product order, links issues, and owns active branch claims
 and the limitations a user or agent must know today; BACKLOG owns unselected work,
 including defects nobody is fixing, linking a ticket rather than duplicating its status.
 Plans own execution detail. Shipped behavior belongs in SPEC and completion history in
