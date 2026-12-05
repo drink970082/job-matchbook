@@ -2,7 +2,7 @@
 
 **Status:** the ownership boundary. [SPEC](SPEC.md) describes shipped behavior in
 detail; [ROADMAP](ROADMAP.md) holds the order of unfinished work. The
-[product direction](superpowers/specs/2026-11-20-elimination-filter-positioning.md) makes Job Matchbook an
+[product direction](specs/2026-11-20-elimination-filter-positioning.md) makes Job Matchbook an
 elimination filter: it owns collection, elimination and tracking; the user's AI client
 consumes the remaining set over MCP.
 

@@ -21,7 +21,7 @@
   "best matches" list (fit score, or JEV ranking within `keep`, formerly #135). Fit scores
   measured as rubric-band noise at the decision threshold, and ranking within `keep` tied
   publication-time order. The product direction is elimination with stated, rescuable
-  reasons ([positioning](superpowers/specs/2026-11-20-elimination-filter-positioning.md)).
+  reasons ([positioning](specs/2026-11-20-elimination-filter-positioning.md)).
   Not reopenable: the direction lists it under Never (N1-N3).
 - **An optional stage, or the AI client as the owner of elimination — rejected · do not
   re-derive.** A cut must be stored, stated and rescuable, and a chat verdict is none of

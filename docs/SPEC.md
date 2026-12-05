@@ -22,7 +22,7 @@
 
 ## Product direction and implementation boundary
 
-[The approved direction](superpowers/specs/2026-11-20-elimination-filter-positioning.md)
+[The approved direction](specs/2026-11-20-elimination-filter-positioning.md)
 makes Job Matchbook an **elimination filter, not a recommender**: it cuts the user's own
 sources down to the open postings they can get and have not ruled out, shows every cut, and
 never scores or ranks. The direction's "Not doing" list is a test, and it outranks this
