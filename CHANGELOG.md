@@ -13,10 +13,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   node's `<title>` tooltip had two JSX children (`{name}: {value}`); Next's bundled React
   renders such a `<title>` empty on the server, leaving the client's text nothing to
   hydrate against (six 418s and a 423 on every load). The tooltip is now one string.
-  The activity heatmap and the posted age ("3d ago") were computed from "today" during
-  render, which the UTC container and a browser in another zone disagree on for hours
-  each day; both now render only after mount (`useNow`). `ServerRender.test.tsx` pins
-  the server HTML of all three.
+  The activity heatmap, the posted age ("3d ago") and the Applications date's
+  current-year check were computed from "today" during render, which the UTC container
+  and a browser in another zone disagree on for hours each day (around New Year for the
+  year); all three now read the clock only after mount (`useNow`), and an Applications
+  date shows its year until then. `ServerRender.test.tsx` pins the server HTML of each.
 
 ## [2.0.0] — 2026-12-04
 

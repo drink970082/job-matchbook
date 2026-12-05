@@ -123,4 +123,5 @@ test('formatAppliedDate adds the year only outside the current year', () => {
   const now = new Date('2026-06-01T12:00:00')
   expect(formatAppliedDate('2026-11-03', now)).toBe('Nov 3')
   expect(formatAppliedDate('2025-11-03', now)).toBe('Nov 3, 2025')
+  expect(formatAppliedDate('2026-11-03', null)).toBe('Nov 3, 2026')
 })

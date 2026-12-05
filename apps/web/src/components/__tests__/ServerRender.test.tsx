@@ -1,6 +1,7 @@
 import { render } from '@testing-library/react'
 import { renderToString } from 'react-dom/server.node'
 
+import { ApplicationTable } from '../ApplicationTable'
 import { DiscoveredJobsTable } from '../DiscoveredJobsTable'
 import { SankeyChart } from '../SankeyChart'
 import { TimelineHeatmap } from '../TimelineHeatmap'
@@ -42,4 +43,18 @@ it('DiscoveredJobsTable renders the posted age only after mount', () => {
     expect(renderToString(<DiscoveredJobsTable {...props} />)).not.toMatch(/(\d+d ago|today)<\/td>/)
     const { container } = render(<DiscoveredJobsTable {...props} />)
     expect(container.textContent).toMatch(/\d+d ago/)
+})
+
+it('ApplicationTable drops this year from a date only after mount', () => {
+    const year = new Date().getFullYear()
+    const props = {
+        data: [{ id: 1, company_name: 'Acme', job_title: 'SWE', status: 'Applied', category: 'SWE',
+            date_applied: `${year}-03-05`, notes: '' }] as any[],
+        categories: ['SWE'], total: 1, page: 0, size: 10, onPageChange: jest.fn(), onFilterChange: jest.fn(),
+        onStatusChange: jest.fn(), onDelete: jest.fn(), onHistory: jest.fn(), onLink: jest.fn(), onUnlink: jest.fn(),
+    }
+    expect(renderToString(<ApplicationTable {...props} />)).toContain(`Mar 5, ${year}`)
+    const { container } = render(<ApplicationTable {...props} />)
+    expect(container.textContent).toContain('Mar 5')
+    expect(container.textContent).not.toContain(`Mar 5, ${year}`)
 })

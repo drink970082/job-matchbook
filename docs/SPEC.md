@@ -1982,8 +1982,9 @@ changes it.
 - **Performance:** the local requirements stage runs ~2 s/posting on an 8 GB
   GPU; a hosted provider backend is one call per posting.
   The root page is `force-dynamic` (no stale cache).
-- **Time zone:** the heatmap and the Discovered Jobs posted age use the browser's
-  local "today", computed only after mount so the UTC server's HTML cannot disagree.
+- **Time zone:** the heatmap, the Discovered Jobs posted age and the Applications
+  date's current-year check use the browser's local "today", computed only after mount
+  so the UTC server's HTML cannot disagree.
   A date the server stamps (marking a job applied) uses the container's zone; set `TZ`
   on the container if deploying in a different zone from where you live.
 - **Security:** the JOB text is marked as *data, not instructions* in the requirements stage
