@@ -16,9 +16,9 @@ data before selecting it.
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
   date fallbacks need per-source observation. Full-JD quality feeds the requirements stage, triage and
   the MCP reader alike. Large legacy backfill counts require fresh dry-runs.
-- **Intake policy:** onboarding a new user's free filters is an open design discussion in
-  [#203](https://github.com/drink970082/job-matchbook/issues/203). Cutting discovery to
-  match a model budget is not the product priority.
+- **Intake policy:** a new user sets the free filters in the web setup checklist, and no
+  model stage runs until the profile is confirmed. Cutting discovery to match a model
+  budget is not the product priority.
 - **Usage telemetry:** after a `codex` requirements call the pass takes one best-effort HTTP usage
   snapshot (`quota.json`), which has failed intermittently with 403. It is a
   display, not a spend limit; triage's limit is `--triage-spend-cap-usd`.
@@ -56,7 +56,8 @@ data before selecting it.
 - **A well-formed recipe can still miss the live payload:** the recipe schema rejects
   bad keys and values at write time, but an `item_path` or field path that matches
   nothing in the real response only shows at fetch time, as an empty board or
-  `feed_unresolved` rows. A dry run before add is #239.
+  `feed_unresolved` rows. The `onboard-board` skill fetches once before it adds a board;
+  the web and MCP do not.
 - **`custom` has no `html` list mode** (its list `mode` is `json` or `next-data`). Citi and
   Barclays, held off the watchlist for browser render cost, would use it. An `html` executor must accept a list-form
   `description`, raise on `page: {type: url}` (silently returning page 1 looks like

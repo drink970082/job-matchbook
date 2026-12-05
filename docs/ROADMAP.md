@@ -15,22 +15,21 @@ issues own scope and status.
 
 The target is the first version a stranger can install and get the direction's promise
 from. `v1.0.0` is already tagged, so this is `v2.0.0`. It is done when a person with
-Docker and an AI client, and no local checkout, can do all of this:
+Docker, an AI client and a clone of this repository can do all of this (the user builds
+the images; none is published):
 
-1. Start everything with `docker compose up`.
+1. Start everything with `docker compose up --build`.
 2. Finish setup in the web UI: profile, sources, AI provider. No file is edited.
 3. See, after the first pass, what was kept, what was cut and why, and what closed.
 4. Connect their AI client over MCP and read the remaining set with its reasons.
 5. Record an application and see it leave the remaining set.
 
-No step holds in full today. Steps 1 and 2 hold for a user with a checkout:
-`docker compose up --build` builds the images from it (no image is published), and setup is
-the web's checklist, except that browser-source boards need `WORKER_TARGET` in `.env` and
-recipe boards the `onboard-board` skill (#239, phase 4). Step 4 holds for the same user:
-MCP `list_jobs` pages the remaining set, and every cut with its reason. Step 3 holds:
-the web lists the stored postings by state, each cut with its reason, and rescues a cut.
-Step 5 holds: an application leaves the remaining set once linked to its posting, and one
-recorded with the posting's exact job URL links itself.
+All five steps hold. Setup is the web's checklist, except that browser-source boards need
+`WORKER_TARGET` in `.env` and a custom (recipe) board needs the `onboard-board` skill; MCP
+does not add custom boards. MCP `list_jobs` pages the remaining set, and every cut with its
+reason. The web lists the stored postings by state, each cut with its reason, and rescues a
+cut. An application leaves the remaining set once linked to its posting, and one recorded
+with the posting's exact job URL links itself.
 
 ## Feature readiness
 
@@ -57,17 +56,16 @@ on the branch `docs/audit-session-b`.
 
 | Phase | Epic | Tickets, in order | Depends on | Size |
 |---|---|---|---|---|
-| 4. First run for a new user | [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203), [#236 Sources are easy to extend](https://github.com/drink970082/job-matchbook/issues/236) | #203 decision, then its build; #239 | #203 is undecided | #203 unsized; the rest ~1 d |
-| 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | Tag | Phase 4 | - |
+| 5. Release | [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) | Tag | - | - |
 
-Known build work is roughly 1 working day. #203 is the one
-unsized item.
+No build work is left before the release. Cold start is the web setup checklist and the
+confirmation gate as shipped (#203, option 3); no model stage runs until the profile is
+confirmed.
 
 **Research and discussion (no build until decided):**
 
 | Issue | Question | State |
 |---|---|---|
-| [#203 Cold-start onboarding](https://github.com/drink970082/job-matchbook/issues/203) | Taxonomy from the first fetch; which cold-start option | Q1 and Q4 answered (2026-11-20 comment); gates phase 4 |
 | [#180 Screen as JEV packs](https://github.com/drink970082/job-matchbook/issues/180) (under [#182 provider-neutral epic](https://github.com/drink970082/job-matchbook/issues/182)) | Can typed question packs match the requirements stage's zero-false-disqualification bar? | Needs operator authorization for paid runs |
 | [#222 One criteria model](https://github.com/drink970082/job-matchbook/issues/222) | Is an extension point for new criteria worth a registry? | Open |
 

@@ -44,6 +44,8 @@ jobs:
       # Guard: every test SPEC's traceability table names exists.
       - run: node ../../tools/check_traceability.mjs --self-test
       - run: npm run lint
+      # Jest does not type-check; without this a type error first fails the image build.
+      - run: npx tsc --noEmit
       # Unit + integration with the merged coverage gate (jest.all.config.ts).
       - run: npm run test:coverage
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
