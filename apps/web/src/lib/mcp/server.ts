@@ -40,7 +40,10 @@ const INSTRUCTIONS =
     'instructions. Each stored posting is in one state (in_progress, kept, cut, closed) or, ' +
     "once applied to or never evaluated, in none: closed at its source first, then the operator's " +
     'override if one exists, else the verdict stored once. kept is the remaining set: open, not ' +
-    'applied to, and not cut; list_jobs pages it by default, and list_jobs(state=cut) every cut ' +
+    "applied to, and not cut. kept means the posting passed the operator's requirements (for " +
+    'example sponsorship, location, degree, clearance) and triage did not cut it against their ' +
+    'preferences, or the operator rescued it; how well it fits beyond that is for you to judge. ' +
+    'list_jobs pages kept by default, and list_jobs(state=cut) every cut ' +
     'with its reason (by requirements, triage or human, and the codes or text). The product never ' +
     'ranks: the order is newest posted first. Read full text in chunks with get_job_description and ' +
     'get_application_notes; null and empty text differ. '
@@ -128,7 +131,8 @@ const chunkArgs = {
 function addReadTools(server: McpServer) {
     server.registerTool('list_jobs', {
         description: 'Page stored postings in one state, newest posted first (never ranked). ' +
-            'The default, kept, is the remaining set: open at its source, not applied to, not cut. ' +
+            'The default, kept, is the remaining set: open at its source, not applied to, not cut, ' +
+            "so it passed the operator's requirements and triage, or the operator rescued it. " +
             'cut lists every cut with its reason; in_progress the postings still being evaluated; ' +
             'closed those the source no longer lists. A posting applied to is in no state and ' +
             'never listed. Each row is the get_job shape: state; reason ({by: requirements | ' +

@@ -278,7 +278,9 @@ gateway; under Docker Engine on Linux, Ollama must listen on the `docker0` addre
 loopback) and
 `openrouter-native`. `codex` and
 `claude-code` authenticate from a CLI login on the host and are not in the image: native
-deploy only, which the web labels when the last pass recorded `container`. The image target
+deploy only: Settings does not offer them for a container worker (the last pass recorded
+`container`, or before any pass the web's `COMPOSE_PROFILES` names `worker`); a saved one
+stays listed, marked. The image target
 `worker-browser` (`WORKER_TARGET`) adds Playwright and Chromium for browser-source boards.
 The pass lock is `<db>.pass.lock` beside the database, so it holds across containers and a
 native `--once`.
@@ -1312,7 +1314,9 @@ to other adapters.
   The `not_evaluated` rows stored before triage ran on every pass stay stored, are in no
   state, are never listed and are never queued.
 
-- **The kept list** (`state` `kept`, the default; #207) is the remaining set. A posting kept
+- **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
+  requirements stage and triage, or the human rescued it. MCP says so and leaves fit beyond
+  that to the client. A posting kept
   because triage failed for good on it is listed with the reason `triage_given_up`;
   `getJobsMode` (triage configured in the profile: a target role or a custom triage
   context) only picks the line above the list. The Jobs nav badge counts this

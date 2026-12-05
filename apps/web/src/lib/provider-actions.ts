@@ -38,6 +38,9 @@ export async function getProviderSettings() {
             requirements: config.screen ?? null, triage: config.triage ?? null,
             sources: config.sources ?? null, container: config.container === true,
         } : null,
+        // Before the first pass: `COMPOSE_PROFILES` (passed through by compose) names the
+        // `worker` profile when the worker runs in its container.
+        composeWorker: (process.env.COMPOSE_PROFILES ?? '').split(',').includes('worker'),
     }
 }
 

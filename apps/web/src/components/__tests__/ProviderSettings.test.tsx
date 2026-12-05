@@ -83,14 +83,31 @@ it('a key is written, never read back: set sends the typed value once, then the 
     await waitFor(() => expect(clearProviderKey).toHaveBeenCalledWith('openrouter'))
 })
 
-it('subscription CLIs are marked native deploy only when the worker runs in a container', async () => {
+it('a container worker is not offered the subscription CLIs', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, lastPass: { started_at: 'x', container: true,
         requirements: { backend: 'api', model: 'm-1' }, triage: { backend: 'openrouter-native' }, sources: { provider: 'db' } } }) as any)
     render(<ProviderSettings />)
-    const select = await screen.findByLabelText('Default provider')
-    expect(within(select).getByRole('option', { name: 'codex (native deploy only)' })).toBeInTheDocument()
-    expect(within(select).getByRole('option', { name: 'ollama' })).toBeInTheDocument()
+    await screen.findByLabelText('Default provider')
+    expect(options('Default provider')).toEqual(['', 'ollama', 'api'])
     expect(screen.getByText(/http:\/\/host\.docker\.internal:11434/)).toBeInTheDocument()
+})
+
+it('before the first pass the compose worker profile hides them; a saved one stays, marked', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'codex' },
+        composeWorker: true }) as any)
+    render(<ProviderSettings />)
+    const select = await screen.findByLabelText('Default provider')
+    expect(options('Default provider')).toEqual(['', 'ollama', 'codex', 'api'])
+    expect(within(select).getByRole('option', { name: 'codex (native deploy only)' })).toBeInTheDocument()
+    expect(options('Requirements stage provider')).toEqual(['', 'ollama', 'api'])
+})
+
+it('a native pass outranks the compose profile', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, composeWorker: true,
+        lastPass: { started_at: 'x', container: false, requirements: null, triage: null, sources: null } }) as any)
+    render(<ProviderSettings />)
+    await screen.findByLabelText('Default provider')
+    expect(options('Default provider')).toEqual(['', 'ollama', 'codex', 'claude-code', 'api'])
 })
 
 it('test connection asks the worker and shows each stage, a wrong key as provider_auth', async () => {

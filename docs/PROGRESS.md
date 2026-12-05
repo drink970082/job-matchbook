@@ -27,8 +27,7 @@ owns active branch claims. Documentation plans do not launch agents or deploy se
 
 ## Current implementation limitations
 
-- The Settings provider list offers `codex` and `claude-code`, which a container cannot
-  run. `docker-compose.yml` fixes the container names, the `ats-*:local` image tags and
+- `docker-compose.yml` fixes the container names, the `ats-*:local` image tags and
   the ports 3000-3001, so a host runs one install and no test stack beside it.
 
 - The production landing page emits React hydration errors 418/423 before recovering
