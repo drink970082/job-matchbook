@@ -779,12 +779,17 @@ def profile_confirmed_at(conn: sqlite3.Connection) -> str | None:
 
 def first_fetch_owed(conn: sqlite3.Connection) -> bool:
     """No posting is stored and a board the next pass would fetch (`get_watchlist`) has
-    no fetch record yet. A fetch writes `last_fetch_status` whether it succeeds or fails,
-    so each added board is owed at most one pass."""
+    no fetch record yet and was added no earlier than the newest counted pass started
+    (`last_pass_started`). A fetch writes `last_fetch_status` whether it succeeds or
+    fails, and a pass that started after the board was added had it on its watchlist even
+    if it was killed before reaching it, so each added board is owed at most one pass.
+    Both times are canonical UTC ISO strings (`...T..:..:...sssZ`), compared as text."""
     if conn.execute("SELECT 1 FROM job_postings LIMIT 1").fetchone():
         return False
+    since = last_pass_started(conn) or ""
     unfetched = {(r[0], r[1]) for r in conn.execute(
-        "SELECT source, slug FROM watched_companies WHERE last_fetch_status IS NULL")}
+        "SELECT source, slug FROM watched_companies WHERE last_fetch_status IS NULL "
+        "AND created_at >= ?", (since,))}
     return bool(unfetched) and any(
         (c["source"], c["slug"]) in unfetched for c in get_watchlist(conn))
 

@@ -7,6 +7,18 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The first-fetch rule and the pass record (#324 residuals)**: a pass killed before
+  reaching a board no longer makes every hourly tick re-run the first fetch on an install
+  with no posting: only a board added since the newest counted pass started is owed one.
+  An install with no provider records `settings_invalid` (or `profile_invalid`) once
+  instead of once an hour: an off-slot tick skips a pass that would fail as the newest
+  row already records; slot passes still run. A `worker_runs.started_at` (or
+  `confirmed_at`) that does not parse no longer reads as "no pass" (a launch pass and a
+  catch-up at every tick): the daemon refuses to start, naming the value, and a tick logs
+  it and runs no pass.
+
 ## [2.0.0] — 2026-12-04
 
 **Upgrading a database from v1.0.0 (any database from before evaluate-once, #225)**

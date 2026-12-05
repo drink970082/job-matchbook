@@ -51,13 +51,14 @@ def bootstrap_db(path) -> str:
 
 def insert_boards(conn, boards) -> None:
     """Write watchlist rows, as the web's Sources tab does: dicts of source, slug, name
-    and an optional recipe mapping."""
+    and an optional recipe mapping and `created_at` (else NOW)."""
     for b in boards:
         recipe = b.get("recipe")
         conn.execute(
             "INSERT INTO watched_companies (source, slug, name, recipe, created_at) "
             "VALUES (?, ?, ?, ?, ?)",
-            (b["source"], b["slug"], b["name"], json.dumps(recipe) if recipe else None, NOW))
+            (b["source"], b["slug"], b["name"], json.dumps(recipe) if recipe else None,
+             b.get("created_at", NOW)))
     conn.commit()
 
 
