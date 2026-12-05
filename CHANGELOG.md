@@ -7,7 +7,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
-- **Docs audit 2/3 (#379)**: duplicated and historical text deleted (SPEC 2,258 -> ~1,650 lines: the schema copy, sections 2-3, the operator runtime, the autoheal history, the setup commands now in SETUP); STAGES, CONTRIBUTING, PRINCIPLES, REJECTED, BACKLOG, EVALUATION, SETUP and the direction spec trimmed. No behavior change.
+- **Docs audit 2/3 (#379)**: duplicated and historical text deleted (SPEC 2,258 -> 1,639 lines: the schema copy, sections 2-3, the operator runtime, the autoheal history, the setup commands now in SETUP); STAGES, CONTRIBUTING, PRINCIPLES, REJECTED, BACKLOG, EVALUATION, SETUP and the direction spec trimmed. No behavior change.
 - **Docs audit 1/3 (#378)**: claims that contradicted the code are corrected across SPEC, STAGES, PRINCIPLES, REJECTED, ROADMAP, EVALUATION, CONTRIBUTING, the direction spec, and three code comments; no behavior change.
 - **Agent protocol slimmed**: a PR that only touches docs, tests or dependency pins merges on
   green CI; the fresh-subagent review is owed by code, prompt and schema changes. `docs/superpowers/specs/` is
