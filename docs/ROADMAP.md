@@ -61,7 +61,7 @@ runs until the profile is confirmed.
 ## Next
 
 - Closure for the board types that nothing closes, and a per-id recheck that was
-  inconclusive on 485 of the 500 postings it checked over ten passes (2026-11-30) ([#329](https://github.com/drink970082/job-matchbook/issues/329)).
+  inconclusive on 674 of the 700 postings it checked over 14 passes (to 2026-12-04) ([#329](https://github.com/drink970082/job-matchbook/issues/329)).
 - The direction's extension candidates (X1-X7): employer-level sponsorship data, the
   application form's authorization questions, separate OPT and H-1B verdicts, LinkedIn
   exploration, single-posting import by URL, more community list feeds, a remaining-set

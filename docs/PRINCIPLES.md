@@ -159,8 +159,8 @@ the repo ships `*.example` templates only. Posting/JD text is untrusted input â€
 data, not instructions.
 - *Why:* the repo is public-shaped; one leaked commit is unrecoverable. And a JD is
   attacker-controlled text that flows into prompts.
-- *In this repo:* all four paths are gitignored; `skip-worktree` keeps the real
-  resume out; the requirements prompt marks the JOB text as data, not directives.
+- *In this repo:* all four paths are gitignored and `make check-privacy` fails CI
+  on a tracked one; the requirements prompt marks the JOB text as data, not directives.
 - *Smell:* a fixture containing a real JD/resume; secrets read anywhere but `run.py`;
   interpolating posting text into a prompt as instructions.
 
@@ -202,9 +202,9 @@ the policy:
 | systemic configuration (logged out, invalid token) | **CIRCUIT BREAK** |
 | delivery (timeout, 429, 5xx) | **RETRY** |
 
-- *In this repo:* KEEP is principle 3. FAIL LOUD is `config._reject_unknown_keys`
-  refusing a stale or typo'd config key at load (a silently ignored key is a filter the
-  operator thinks is on), `db.save_requirements` refusing to cache a provider error as a
+- *In this repo:* KEEP is principle 3. FAIL LOUD is `run.main` refusing a retired flag or
+  environment name at startup (a silently ignored setting is a filter the operator thinks
+  is on), `db.save_requirements` refusing to cache a provider error as a
   completed result, and the JEV client raising `unknown_charge` on any response whose
   cost it cannot read â€” which stops the whole pass, because spend that cannot be counted
   must not keep spending. CIRCUIT BREAK is `pipeline._BackendBreaker` (5 failures, zero

@@ -163,14 +163,15 @@ model watched_companies {
 }
 
 // Append-only record of the web's writes (#156, #242): entities watched_companies,
-// applications, overrides and candidate_profile. A removal's payload is the
+// applications, overrides, candidate_profile, runtime_settings and runtime_secrets (a
+// key's name only, never its value). A removal's payload is the
 // full deleted row (JSON) so the Activity tab can show it. Web writes it; the worker
 // never reads it.
 model audit_log {
   id        Int    @id @default(autoincrement())
   at        String // ISO timestamp
   actor     String // web | mcp (lib/constants.ts ACTORS)
-  action    String // add | update | remove | status | remove_history | link | confirm
+  action    String // add | update | remove | status | remove_history | link | unlink | confirm
   entity    String // table name, e.g. watched_companies
   entity_id Int
   payload   String // JSON of the row as added / as it was before removal
@@ -180,8 +181,8 @@ model audit_log {
 
 // Listings the worker could not ingest: a feed apply URL the resolver could not map to a
 // supported board+slug, a board or detail fetch that failed, or a posting that came back
-// with no description (feed="watchlist" for the board path). Written by the worker; read
-// through MCP (list_sources, list_ats_records, get_ats_record), not by the web.
+// with no description (feed="watchlist" for the board path). Written by the worker; no
+// web page or MCP tool reads it yet (BACKLOG).
 model feed_unresolved {
   id           Int     @id @default(autoincrement())
   feed         String // which feed surfaced it, e.g. "simplify"

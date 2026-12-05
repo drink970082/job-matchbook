@@ -16,7 +16,7 @@
 - **Project:** Job Matchbook (`job-matchbook`) — a self-hosted, semi-automated
   job-application system
 - **Repo:** https://github.com/drink970082/job-matchbook
-- **Version:** 1.0.0 (first public release) · **License:** MIT
+- **Version:** 2.0.0 · **License:** MIT
 
 ---
 
@@ -181,8 +181,10 @@ Phase 1 — Discovery & requirements (apps/worker, scheduled)
             ─► requirements (hard requirements; result in requirements_verdicts)
                      [location: deterministic code gate off the board field, not the LLM]
 
-Phase 2 — Triage & tracking (apps/web, browser)
-  Discovered Jobs tab ─► review JD + match analysis
+            ─► triage (keep/skip; result in triage_verdicts)
+
+Phase 2 — Tracking (apps/web, browser)
+  Discovered Jobs tab (/jobs) ─► review the kept postings
             ─► you apply by hand ─► one-click "Mark Applied"
             ─► becomes a tracked application ─► flows into KPIs + charts
 ```
@@ -194,13 +196,13 @@ stream resolved back to boards, JD fetched with the same adapters). Both dedup o
 a `source`.
 
 The watchlist path additionally runs deterministic, no-LLM filtering **at fetch**,
-before either ingestion path ever reaches Ollama: `fetch.prefilter_postings` (the
+before either ingestion path ever reaches a provider backend: `fetch.prefilter_postings` (the
 candidate profile's `title_include` keep-list + `title_exclude` drop + `max_age_days` freshness drop)
 narrows what each company fetch returns, and the same intern/location gate the
 requirements stage uses (`requirements.deterministic_requirements`) runs immediately after — a gate
 miss is stored with a completed requirements result (`requirements_verdicts`, backend
 `deterministic`, the same shape as a rule cut at the requirements stage) and the final verdict
-`cut`, skipping the Ollama call entirely. The feed runs the same
+`cut`, skipping the provider call entirely. The feed runs the same
 `prefilter_postings` over its listings' own metadata before resolving them (§9 "Feed
 ingestion"), and the same gate (`pipeline._gate_discard`) before its upsert, so a
 watchlist miss and a feed miss of the same posting are stored identically.
@@ -216,13 +218,13 @@ phases: it promotes a `job_postings` row into an `applications` row.
 *Class: **Snapshot** — current build; if code disagrees, update this spec.*
 
 ```
-            ATS boards          Ollama (host GPU)  Codex CLI/Claude
-      11 platforms + custom/          │                 │
-        browser recipes               │                 │
-                  │                    ▼                 ▼
-   ┌──────────────┴────────────────────────────────────────────────────┐
+            ATS boards          provider backend        OpenRouter
+      11 platforms + custom/   (Ollama, Codex/Claude    (triage,
+        browser recipes        CLI, or an API)          openrouter-native)
+                  │                    │                     │
+   ┌──────────────┴────────────────────▼─────────────────────▼─────────┐
    │  apps/worker  (Python 3.11, APScheduler)                          │
-   │     fetch ──► requirements                                            │
+   │     fetch ──► requirements ──► triage                             │
    └───────────────┬───────────────────────────────────────────────────┘
                    │ writes job_postings rows
                    ▼
@@ -388,7 +390,7 @@ failed Docker API call exits the script: with the socket killed under a live sid
 unaided — the "live sidecar doing nothing forever" state the wrapper targeted does not
 exist. (2) The wrapper *created* a worse one: as PID 1 it survives its child, so killing
 the autoheal loop left the container `Up (healthy)` with `RestartCount 0` and no autoheal
-running, indefinitely. Details in PROGRESS.
+running, indefinitely.
 
 **`make health`** (invoked by `make up`) polls both containers for `healthy`, treats a
 missing healthcheck as failure, and waits out web's 40s `start_period`.
@@ -410,7 +412,7 @@ a single-user localhost app, not a strict script CSP.
 | UI | React 18, Tailwind CSS 4, Radix UI primitives | — |
 | Charts | Recharts (donut) + hand-rolled SVG (heatmap, Sankey) | — |
 | Forms | react-hook-form + Zod | — |
-| External | — | Ollama HTTP, Codex/Claude CLI subprocesses, any OpenAI-compatible API (the metered `api` provider backend) |
+| External | — | Ollama HTTP, Codex/Claude CLI subprocesses, any OpenAI-compatible API (the metered `api` provider backend), OpenRouter (triage, `openrouter-native`) |
 | Tests | Jest + Testing Library + jest-mock-extended; Playwright e2e | pytest (fully mocked) |
 | Container | Alpine multi-stage, non-root | `python:3.11-slim`, non-root (`worker`, `worker-browser` targets) |
 
@@ -483,7 +485,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - One pass at a time per database: `pass_lock`, an `flock` on `<resolved db>.pass.lock`
     taken per pass (§9 "Failure handling and recovery limits").
   - Until the candidate profile is confirmed (`confirmed_at`), a pass stops after fetch,
-    feed, expire and age-out: no model stage is built or called, and the requirements tally
+    feed and expire: no model stage is built or called, and the requirements tally
     holds a dry run of the deterministic requirements gate over the pending postings
     (`pipeline.preview_gate`). The fetch-time gate cuts newly fetched postings whether or
     not the profile is confirmed (§9 "Stage gating"). `--fetch-only` stops at the same
@@ -499,7 +501,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     / `SCREEN_API_BASE_URL`, now `PROVIDER_API_KEY` / `PROVIDER_API_BASE_URL`) set in
     `.env` or the process environment stops `run.main` before any pass, naming its
     replacement, and `doctor` fails on it; nothing reads an old name. A renamed flag
-    (`run.RETIRED_FLAGS`, e.g. `--screen-backend`, `--jev`) is refused the same way.
+    (`run.RETIRED_FLAGS`, e.g. `--screen-backend`) is refused the same way, and a removed one
+(`run.REMOVED_FLAGS`: `--triage`, `--jev`) is refused with the reason to drop it.
     `--ignore-db-settings` runs on the flags alone. A
     provider slot (the default provider, which serves both stages, or a stage's own)
     resolves as one unit: a stored backend brings its stored model, effort and base URL,
@@ -661,7 +664,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   posting, and the verdict on a cut or a final pass. The contract, every check's rule and
   the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3.
 - **`profile.py` — the candidate profile** (#224). One `candidate_profile` row (§8), the only
-  candidate input; `run._profile_for_pass` reads it once per pass. Fetch reads the search
+  candidate input; `run_once` reads it once per pass (`profile.load`). Fetch reads the search
   scope: `title_include` (keep a title containing any keyword, substring), `title_exclude`
   (drop a title carrying any keyword **as a whole word**; the deliberate asymmetry) and
   `max_age_days` (drop a parsed `posted_at` older than N days; `0` = off; a
@@ -780,7 +783,7 @@ through Prisma and writes only through Server Actions.
 
 - **`lib/*-actions.ts` — every mutation and aggregation**, one `'use server'` file per
   domain (`activity-`, `analytics-`, `application-`, `category-`, `csv-`, `job-`, `link-`,
-  `profile-`, `setup-`, `watchlist-actions.ts`). Shared helpers live in
+  `profile-`, `provider-`, `setup-`, `source-settings-`, `watchlist-actions.ts`). Shared helpers live in
   `action-helpers.ts`, which is not `'use server'` so they are not endpoints. Each write
   takes an `actor` (`web` or `mcp`) and writes its `audit_log` row in the same
   transaction (§9 "Application invariants", "Watchlist"). A write returns `{success:
@@ -911,7 +914,7 @@ through Prisma and writes only through Server Actions.
     without a hard requirement and sets `confirmed_at` once. It carries copy-paste MCP
     client configs from `apps/web/templates/mcp/`, each pointed at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
-    ChatGPT through the tunnel).
+    ChatGPT through the tunnel, the Codex CLI and Claude Code by a one-time terminal command).
 - **`lib/constants.ts`** — `STATUSES`, `DEFAULT_CATEGORIES` (the seed of the editable
   category list in `app_settings`), `VALID_SOURCES` (mirrors the worker, checked by
   `test_source_enums_sync.py`). Extend statuses or sources here.
@@ -1068,12 +1071,12 @@ model watched_companies {        // the DB-owned watchlist (web-managed)
   @@unique([source, slug])       // dedup key
 }
 
-model audit_log {                // append-only record of web writes: watchlist, override, candidate profile, applications
+model audit_log {                // append-only record of web writes: watchlist, override, candidate profile, applications, runtime settings and keys
   id        Int    @id @default(autoincrement())
   at        String
   actor     String // web | mcp
-  action    String // add | update | remove | status | remove_history | link | confirm
-  entity    String // watched_companies | applications | overrides | candidate_profile
+  action    String // add | update | remove | status | remove_history | link | unlink | confirm
+  entity    String // watched_companies | applications | overrides | candidate_profile | runtime_settings | runtime_secrets
   entity_id Int
   payload   String // JSON of the row as added / as removed
   @@index([entity, id])
@@ -1212,7 +1215,7 @@ vocabulary, and the code that writes a value owns it. That the worker issues no 
 a convention held by review and by the schema-drift guard, not by the database.
 
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
-  `Accepted`; terminals `Rejected`, `Withdrew`. CSV import maps the 14 older names through
+  `Accepted`; terminals `Rejected`, `Withdrew`. CSV import maps the 9 older names through
   `LEGACY_STATUS_MAP` (`legacy-statuses.json`).
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
   in `app_settings` (key `categories`) and is edited in-app (the **Application categories**
@@ -1233,8 +1236,8 @@ a convention held by review and by the schema-drift guard, not by the database.
   cost confirmation.
 
 **Schema changes and migrations.** The schema is applied with `prisma db push`
-(`make db-push`, or the compose `schema` service on every `docker compose up` of the
-Docker install, which refuses a change that would lose data, keeping web and the worker
+(`make db-push`, or the compose `schema` service on every `docker compose up` under the
+`worker` profile, which the Docker install's `.env.example` sets; it refuses a change that would lose data, keeping web and the worker
 down until `docker compose run --rm schema --accept-data-loss` after a backup, which is
 never the answer on a database from before #318: that one takes the one-shot
 `apps/web/prisma/migrate-one-state-318.mjs` first, a rename the push cannot do; it also
@@ -1512,7 +1515,7 @@ to other adapters.
   `cause`, `triageStatus` and the `score` sort are rejected filter keys. Every row carries
   `state` (null when in none), `verdict` (stored), `application_id`, `profile_version` and
   `triage {reasons, override}`.
-- **`markJobApplied(id, category?)`** runs in a `$transaction`: when an unlinked application
+- **`markJobApplied(id, category, scope, actor?, { date?, createNew? })`** runs in a `$transaction`: when an unlinked application
   matches the posting by `url` or `title` (below) it writes nothing and returns it as `match`,
   unless `createNew`; else it creates the
   application (`status='Applied'`, dated `date`, default today, `category` chosen by the user at apply time from the
@@ -1669,8 +1672,8 @@ worker natively never gets a second one from `docker compose up`. Every service 
   `PrivateTmp=yes` resolves a *different* temp dir than an interactive shell that
   exports `TMPDIR`, so both would acquire it and double-spend on the same DB. Keying on
   the DB also lets two checkouts pointed at two DBs run at once. `resolve()` is load-bearing: the guard is void the moment two
-  passes name the same file differently, and `apps/web/prisma/applications.db` is a
-  symlink to `db/applications.db`. APScheduler's `max_instances=1`
+  passes name the same file differently, for example through a symlink or a relative
+  path. APScheduler's `max_instances=1`
   stops the scheduler overlapping *itself* (a long pass makes the next firing skip), but
   not a hand-run pass landing inside a scheduled one — likelier the higher the cadence.
   A duplicated pass re-spends provider quota. `run.pass_lock` wraps
@@ -1986,8 +1989,8 @@ changes it.
 
 ## 11. Non-functional requirements
 
-- **Privacy:** resume (`apps/worker/resume/`), secrets (`apps/worker/.env`),
-  config (`config.yaml`), the database (`db/`), and local
+- **Privacy:** resume (`apps/worker/resume/`), secrets (`apps/worker/.env` and the root
+  `.env`), the database (`db/`), and local
   `job_search_profile_*_with_evidence/` source archives are gitignored. The repo ships
   only `*.example` templates; real resume files are untracked, so no extra git
   steps are needed for *new* work (see `CONTRIBUTING.md`).
@@ -2000,15 +2003,16 @@ changes it.
   dual-write load.
 - **Performance:** the local requirements stage runs ~2 s/posting on an 8 GB
   GPU; a hosted provider backend is one call per posting.
-  The root page is `force-dynamic` (no stale cache).
+  Every page that reads the database (`/applications`, `/jobs`, `/sources`, `/activity`,
+  `/settings`) is `force-dynamic` (no stale cache); the root page only redirects.
 - **Time zone:** the heatmap, the Discovered Jobs posted age and the Applications
   date's current-year check use the browser's local "today", computed only after mount
   so the UTC server's HTML cannot disagree.
   A date the server stamps (marking a job applied) uses the container's zone; set `TZ`
   on the container if deploying in a different zone from where you live.
 - **Security:** the JOB text is marked as *data, not instructions* in the requirements stage
-  prompt (a posting can't inject directives); secrets live only in the gitignored
-  `.env`, read by `run.py`.
+  prompt (a posting can't inject directives); a provider key stored in the web
+  lives in `runtime_secrets` (below), every other secret in the gitignored `.env`.
   Watchlist **slugs** are structurally validated at both write boundaries
   (`watchlist-actions.ts`, `config.py`; onboard-board's `add_watched.py` writes through the first); the two sources that pack a hostname
   in the slug additionally run the built host through `is_safe_public_url` in their
@@ -2111,9 +2115,10 @@ report `ok`/`no` without failing the exit code.
 **Web app only (no pipeline):**
 
 ```bash
-# Local dev
-cd apps/web && npm install && npx prisma generate && npm run dev   # :3000
-npx prisma db push          # if db/applications.db doesn't exist yet
+# Local dev (SETUP Path A): nothing sets DATABASE_URL for apps/web until you do
+mkdir -p db
+echo "DATABASE_URL=file:$PWD/db/applications.db" > apps/web/.env
+make install && make db-push && make dev   # :3000
 # Docker, web service only
 HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up web --build -d
 ```
@@ -2175,8 +2180,8 @@ are in [SETUP Path D](./SETUP.md#path-d--ai-assistant-access-mcp).
 **Volumes & env:** `./db` → `/data` (directory mount; the web and schema containers read
 `DATABASE_URL=file:/data/applications.db`, the worker container `DB_PATH` at the same
 file). The native worker defaults to
-`DB_PATH=../web/prisma/applications.db` — a symlink onto the same
-`db/applications.db`. `make` targets
+`DB_PATH=../web/prisma/applications.db`, which no install step creates: set `DB_PATH` to
+`db/applications.db` (SETUP Path A). `make` targets
 wrap all of this — see §[13](#13-testing-and-quality) and `make help`.
 
 ---
@@ -2194,7 +2199,7 @@ wrap all of this — see §[13](#13-testing-and-quality) and `make help`.
 | `make test-e2e` | Playwright (builds web, seeds a throwaway DB) |
 | `make test-coverage` | both suites with coverage gates |
 | `make check-schema` | fail if the worker SQL fixture drifts from `schema.prisma` |
-| `make eval-requirements` | hard-requirement accuracy gate for the **requirements** prompt vs `apps/worker/eval/screen_golden.jsonl` — **PASS = zero false disqualification**, judged on *any* of K=3 draws, not the majority: a check that discards a good posting one time in three is not a passing check. Recall and flip-rate are **reported, never gated** — a miss reaches the human, a false discard is reviewed by nobody. 83 rows / 249 calls on local Ollama, free, ~10 min (**manual, not a CI gate** — CI has no Ollama). `SCREEN_BACKEND` A/Bs a hosted backend, and the run mirrors production's model resolution exactly — `OLLAMA_MODEL` / `SCREEN_MODEL` **and** `OLLAMA_NUM_CTX`, which feeds both the extractor and `evaluate_requirements`'s `num_ctx*2` JD cap; the report header names the model actually used (the real `DEFAULT_*_SCREEN_MODEL`, not "backend default"), since that is what an A/B is diffed on. `--selftest` is a free hermetic check of the gate logic and the corpus's own invariants — including that a row labeled as a **bar** carries that requirement's vocabulary in its own excerpt+title (`unsupportable_bars`). That is a check on the CORPUS, not the model: an excerpt truncated before the sentence its label rests on is a guaranteed miss for any model or prompt, so recall computed over it is meaningless. Only the bar direction is asserted — for clearance and sponsorship, absence of the vocabulary *is* the evidence of no bar. The corpus is gitignored (`apps/worker/eval/`), so the gate is only reproducible with the operator's local files |
+| `make eval-requirements` | hard-requirement accuracy gate for the **requirements** prompt vs `apps/worker/eval/screen_golden.jsonl` — **PASS = zero false disqualification**, judged on *any* of K=3 draws, not the majority: a check that discards a good posting one time in three is not a passing check. Recall and flip-rate are **reported, never gated** — a miss reaches the human, a false discard is reviewed by nobody. 83 rows / 249 calls on local Ollama, free, ~10 min (**manual, not a CI gate** — CI has no Ollama). `REQUIREMENTS_EVAL_BACKEND` picks the backend (no default; `ollama` is free) and A/Bs a hosted one, and the run mirrors production's model resolution exactly — `REQUIREMENTS_EVAL_OLLAMA_MODEL` / `REQUIREMENTS_EVAL_MODEL` **and** `OLLAMA_NUM_CTX`, which feeds both the extractor and `evaluate_requirements`'s `num_ctx*2` JD cap; the report header names the model actually used (the real default, `run.DEFAULT_OLLAMA_MODEL` or the backend's `providers.PROVIDERS` default, not "backend default"), since that is what an A/B is diffed on. `--selftest` is a free hermetic check of the gate logic and the corpus's own invariants — including that a row labeled as a **bar** carries that requirement's vocabulary in its own excerpt+title (`unsupportable_bars`). That is a check on the CORPUS, not the model: an excerpt truncated before the sentence its label rests on is a guaranteed miss for any model or prompt, so recall computed over it is meaningless. Only the bar direction is asserted — for clearance and sponsorship, absence of the vocabulary *is* the evidence of no bar. The corpus is gitignored (`apps/worker/eval/`), so the gate is only reproducible with the operator's local files |
 | `make db-push` | sync Prisma schema into SQLite |
 | `make up` / `make down` | Docker Compose stack up/down |
 

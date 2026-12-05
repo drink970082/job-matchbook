@@ -12,8 +12,6 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- `docs/audit-1-fix-claims`: docs audit 1/3, #378.
-
 ## Do next — the pick order
 
 `v2.0.0` is tagged ([ROADMAP](ROADMAP.md#v200)).

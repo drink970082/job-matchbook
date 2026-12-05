@@ -68,8 +68,8 @@ proposing or spending on a run. Never repair ID-only labels by fuzzy title remap
   - A row labelled as a bar must carry that requirement's vocabulary in its own
     excerpt+title (`--selftest`'s `unsupportable_bars`); rebuild a truncated excerpt from
     a +/-780-character window on the match, not from `sponsorship_snippets`.
-- **Machine-labelled frames and seniority sets:** useful for sampling, agreement and flip
-  rate, not unbiased accuracy claims.
+- **Machine-labelled frames and seniority sets:** corpora of the retired fit scorer;
+  no tool reads them.
 
 ## Negative results about measuring
 

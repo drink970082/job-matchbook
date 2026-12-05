@@ -13,10 +13,10 @@ and have not ruled out**, and shows every cut.
 - It cuts stored postings on two grounds, and only these two:
   - **Requirements:** facts the candidate cannot change. Location, work authorization
     and sponsorship, degree, clearance, required years of experience.
-  - **Preferences:** a keep/skip judgment against the preferences stated in the
+  - **Preferences:** a keep or cut judgment against the preferences stated in the
     candidate profile.
 - Every cut has a stated reason, is visible, and can be rescued by the human.
-- It never scores or ranks. A model stage outputs a verdict (keep or skip, pass or fail)
+- It never scores or ranks. A model stage outputs a verdict (kept or cut, pass or fail)
   plus its reasons, and nothing else. What remains is ordered by stored facts, newest
   first.
 - It records what the user applied to, so applied postings leave the set and the history
@@ -78,7 +78,7 @@ A stored posting is shown in exactly one of four states:
 A posting the user applied to leaves these lists and lives under Applications.
 
 The **remaining set** is the kept postings: source not closed, no application, and
-effective status `keep` (the triage verdict, or a human rescue).
+state `kept` (the triage verdict, or a human rescue).
 
 Every stored posting is evaluated. Maximum posting age is one setting: a posting too
 old to be evaluated is out of scope and is not stored. When triage fails for good on a
@@ -93,7 +93,7 @@ states and is not shown.
 |---|---|---|
 | Nothing missed, within scope | Every in-scope posting from the user's sources and feeds is collected, and a failing source is shown as failing. This is not a claim of market coverage. | Adding a recipe board needs a checkout (the `onboard-board` skill) |
 | Nothing wrongly cut | Every cut on a stored posting has a stated reason, is visible, and can be rescued | Triage is measured on one profile (0 of 7 real applications skipped) |
-| Nothing stale | Everything shown was on the company's board at the last successful check. This is not a claim that the employer is still hiring. | Absence closes postings only on greenhouse, lever, ashby, pinpoint and workable boards |
+| Nothing stale | Everything shown was on the company's board at the last successful check. This is not a claim that the employer is still hiring. | Absence closes postings only on greenhouse, lever, ashby, pinpoint and workable boards; a per-id recheck (50 postings a pass) closes a 404/410 on workday, smartrecruiters, oracle and jobvite |
 
 The **intake funnel** is the product's main view: listed -> out of scope -> cut by
 reason -> kept.
@@ -118,7 +118,7 @@ distinguish OPT from H-1B.
   invisible. Cuts must be visible and rescuable. Missing facts keep a posting.
 - **4 (cheap assistance):** triage runs on the cheapest adequate backend, on every
   stored posting. A posting is never hidden because a model call did not happen.
-- **5 (fail loud):** a broken source or an aged-out posting is counted on screen.
+- **5 (fail loud):** a broken source or a listing dropped as too old is counted on screen.
 
 ## Why this position
 
@@ -194,8 +194,8 @@ it):**
 
 - #135 (JEV ranking -> MCP) is closed.
 - New work this direction adds: one age setting, so every stored posting is evaluated;
-  `skip` and `discarded` shown as one cut state; the Daily Brief re-scoped to an example
+  both stages' cuts shown as one `cut` state; the Daily Brief re-scoped to an example
   workflow (#94), with no delivery ledger (#95).
-- Priority goes to the three promises, in [ROADMAP](../../ROADMAP.md)'s order: the next
+- Priority goes to the three promises, in [ROADMAP](../ROADMAP.md)'s order: the next
   release covers the first two; closure on the board types absence does not cover comes
   after it.

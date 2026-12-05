@@ -1061,8 +1061,8 @@ def main(argv=None) -> None:
                              "category per stage, and exit (non-zero on a failure). "
                              "Makes real provider calls")
     parser.add_argument("--env", default=".env")
-    # The default targets the checkout layout — ../web/prisma/applications.db is a
-    # symlink onto the shared db/applications.db; override via DB_PATH or --db.
+    # No install step creates ../web/prisma/applications.db: set DB_PATH (or --db) to the
+    # shared db/applications.db (SETUP Path A).
     parser.add_argument("--db",
                         default=os.environ.get("DB_PATH", "../web/prisma/applications.db"))
     # The runtime settings flags below are the fallback layer: a value stored in the web
