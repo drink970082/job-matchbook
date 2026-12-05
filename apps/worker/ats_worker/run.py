@@ -510,6 +510,24 @@ def _record_startup_failure(conn, args, exc: BaseException) -> None:
         print(f"[startup] the failure was not recorded in the pass record: {rec}", flush=True)
 
 
+def _no_work_failure_recorded(conn, flags, *, fetch_only: bool = False,
+                              ignore_db: bool = False) -> str | None:
+    """The category a pass would fail with before any work (`settings_invalid`,
+    `profile_invalid`), when the newest pass row already records that failure; else
+    None. Checks the settings and the profile as `run_once` reads them."""
+    latest = db.latest_pass_failure(conn)
+    if latest not in db.NO_WORK_FAILURES:
+        return None
+    try:
+        settings_mod.resolve(db.get_runtime_settings(conn), flags, requirements=not fetch_only,
+                             triage=not fetch_only, ignore_db=ignore_db)
+        profile.load(conn)
+    except (settings_mod.SettingsInvalid, profile.ProfileError) as exc:
+        category = _pass_failure_category(exc)
+        return category if category == latest else None
+    return None
+
+
 def _pass_config(scope, *, requirements: dict | None, triage: dict | None,
                  settings=None) -> dict:
     """The effective runtime config a pass records (worker_runs.config_json). Built
@@ -868,16 +886,23 @@ def slot_due(hour: int, schedule_hours: int) -> bool:
     return hour % schedule_hours == 0
 
 
+class MalformedStoredTime(ValueError):
+    """A stored pass start or confirmation time does not parse."""
+
+
 def _epoch(stamp: str | None) -> float | None:
-    """Epoch seconds of a stored ISO-8601 stamp; None when absent. A malformed one is
-    logged and treated as absent, so it cannot crash the daemon at launch or at a tick."""
+    """Epoch seconds of a stored ISO-8601 stamp; None when absent. A malformed one raises
+    `MalformedStoredTime` (data integrity: fail loud): read as absent, a pass start would
+    mean "no pass ever ran" and run a pass at launch and a catch-up at every tick. The
+    daemon then runs no pass, at launch or at a tick, and logs the value each time."""
     if stamp is None:
         return None
     try:
         return datetime.fromisoformat(stamp).timestamp()
     except (TypeError, ValueError):
-        logging.warning("ignoring a malformed stored time %r", stamp)
-        return None
+        raise MalformedStoredTime(
+            f"a stored time does not parse: {stamp!r} (worker_runs.started_at or "
+            "candidate_profile.confirmed_at); correct or delete that row") from None
 
 
 def launch_due(started_at: str | None, now: float, schedule_hours: int) -> bool:
@@ -1224,12 +1249,19 @@ def main(argv=None) -> None:
     _start_check_loop(lambda: answer_connection_tests(
         args.db, env=env, flags=flags, ignore_db=args.ignore_db_settings))
     _start_check_loop(lambda: answer_board_checks(args.db))
-    if (args.run_now or launch_due(last_started, _clock(), interval)
-            or catch_up_due(confirmed_at, last_evaluating)):
-        once()
+    try:
+        launch = (args.run_now or launch_due(last_started, _clock(), interval)
+                  or catch_up_due(confirmed_at, last_evaluating))
+    except MalformedStoredTime as exc:
+        # As at a tick: no pass, logged, and the daemon stays up so connection tests and
+        # board checks are still answered. Each tick logs it again until it is fixed.
+        logging.error("no pass at launch: %s", exc)
     else:
-        print(f"[schedule] no pass at launch: the last one started at {last_started}, "
-              f"within {interval}h (--run-now runs one)", flush=True)
+        if launch:
+            once()
+        else:
+            print(f"[schedule] no pass at launch: the last one started at {last_started}, "
+                  f"within {interval}h (--run-now runs one)", flush=True)
 
     def tick():
         # The hourly trigger's job. The interval is read at every tick, so a change in
@@ -1237,31 +1269,47 @@ def main(argv=None) -> None:
         # pass record. A slot right after a pass is skipped (`slot_taken`); a profile
         # confirmed since the last pass gets one at any tick (`catch_up_due`), and so does
         # an install with no counted pass yet (its launch pass failed `settings_invalid`
-        # before the provider was set; a not-counted failure stops before any fetch, so
-        # until then a tick costs one row), and one with no posting stored and a board
-        # never fetched (added after the first pass; a fetch, failed or not, records it,
-        # so once per board). The first fetch never waits for a slot. A fetch-only pass
-        # counts against none of these in an evaluating daemon.
+        # before the provider was set), and one with no posting stored and a board never
+        # fetched that was added since the last counted pass started (a fetch, failed or
+        # not, records it, and a pass killed before reaching it had it on its watchlist,
+        # so once per board). The first fetch never waits for a slot. An off-slot pass
+        # that would fail as the newest row already records (still no provider) is not
+        # run: the failure is recorded once, and the slots still run. A fetch-only pass
+        # counts against none of these in an evaluating daemon. A malformed stored time
+        # runs no pass and is logged each hour (data integrity: fail loud).
         conn = db.connect(args.db)
         try:
             hours = pass_interval(conn, ignore_db=args.ignore_db_settings)
             last = db.last_pass_started(conn, count_fetch_only=args.fetch_only)
             confirmed = db.profile_confirmed_at(conn)
-            first_fetch = last is None or db.first_fetch_owed(conn)
+            try:
+                catch_up = catch_up_due(confirmed, last)
+                taken = slot_taken(last, _clock(), hours)
+            except MalformedStoredTime as exc:
+                logging.error("no pass this hour: %s", exc)
+                return
+            first_fetch = last is None or db.first_fetch_owed(
+                conn, count_fetch_only=args.fetch_only)
+            slot = slot_due(_local_hour(), hours)
+            recorded = (catch_up or first_fetch) and not slot and _no_work_failure_recorded(
+                conn, flags, fetch_only=args.fetch_only, ignore_db=args.ignore_db_settings)
         finally:
             conn.close()
-        if catch_up_due(confirmed, last):
+        if recorded:
+            print(f"[schedule] the last pass failed {recorded} and would again: no "
+                  "off-slot pass", flush=True)
+        elif catch_up:
             print(f"[schedule] the profile was confirmed at {confirmed}, after the last "
                   "pass: running one now", flush=True)
             once()
             return
-        if first_fetch:
+        elif first_fetch:
             print("[schedule] the first fetch has not run yet: running a pass now", flush=True)
             once()
             return
-        if not slot_due(_local_hour(), hours):
+        if not slot:
             return
-        if slot_taken(last, _clock(), hours):
+        if taken:
             print(f"[schedule] slot skipped: a pass started at {last}, within "
                   f"min(1h, {hours}h/2)", flush=True)
             return

@@ -460,12 +460,22 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     starts after the confirmation, so it runs once.
   - The first fetch does not wait for a slot. An hourly tick runs a pass, slot or not,
     while no counted pass has ever started (`db.last_pass_started` is none: a new Docker
-    install's launch pass fails `settings_invalid` before a provider is set; each tick
-    until then writes one not-counted row and fetches nothing), or while no posting is
-    stored and a watchlist board has no fetch record (`db.first_fetch_owed`: the setup
-    checklist sets the provider before the board, so the first counted pass can find an
-    empty watchlist). A fetch writes the board's `last_fetch_status` whether it succeeds
-    or fails, so each board added is owed one pass, and a stored posting ends the rule.
+    install's launch pass fails `settings_invalid` before a provider is set), or while no
+    posting is stored and a watchlist board added since the newest counted pass started
+    has no fetch record (`db.first_fetch_owed`: the setup checklist sets the provider
+    before the board, so the first counted pass can find an empty watchlist). A fetch
+    writes the board's `last_fetch_status` whether it succeeds or fails, and a pass killed
+    before reaching a board still had it on its watchlist, so each board added is owed one
+    pass; a stored posting ends the rule.
+  - An off-slot pass (the catch-up or the first fetch) is not run while the newest pass
+    row is `failed` `settings_invalid` or `profile_invalid` and the settings and profile
+    would fail the same way (`_no_work_failure_recorded`): an install with no provider
+    records the failure once, not once an hour. A slot tick does not apply this: slot
+    passes still run and record it.
+  - A stored pass start or confirmation time that does not parse is a data-integrity
+    failure, not "no pass": the launch and every tick that read one run no pass and log
+    the value (`MalformedStoredTime`); the daemon stays up, so connection tests and
+    board checks are still answered.
   - The worker reads the candidate profile and the watchlist and never writes either:
     the web and MCP do. With no profile row a pass fetches unfiltered and stops at the
     confirmation gate below (`[gate] no candidate profile is stored`); an empty watchlist
@@ -1887,10 +1897,15 @@ changes it.
 | A pass that failed before any work does not hold back the next slot | `apps/worker/tests/test_worker_runs.py::test_a_settings_invalid_launch_pass_does_not_skip_the_next_slot` |
 | Confirming the profile runs one pass at the next hourly tick | `apps/worker/tests/test_worker_runs.py::test_confirming_the_profile_runs_one_pass_at_the_next_tick` |
 | An off-slot tick runs a pass only while no counted pass exists | `apps/worker/tests/test_run.py::test_an_off_slot_tick_runs_a_pass_only_while_no_counted_pass_exists` |
-| Before the first counted pass each tick runs a pass; a not-counted one fetches nothing | `apps/worker/tests/test_worker_runs.py::test_a_tick_runs_a_pass_until_the_first_counted_one` |
+| Before the first counted pass an off-slot tick runs a pass once the failure is fixed; a not-counted one fetches nothing | `apps/worker/tests/test_worker_runs.py::test_a_tick_runs_a_pass_until_the_first_counted_one` |
 | A board added after the first pass is fetched at the next tick, once | `apps/worker/tests/test_worker_runs.py::test_a_board_added_after_the_first_pass_is_fetched_at_the_next_tick` |
 | A stored posting ends the first-fetch rule | `apps/worker/tests/test_worker_runs.py::test_a_stored_posting_ends_the_first_fetch_rule` |
 | A board whose first fetch fails is not retried at every tick | `apps/worker/tests/test_worker_runs.py::test_a_board_whose_first_fetch_fails_is_not_retried_hourly` |
+| A pass killed before reaching a board does not re-run the first fetch at every tick | `apps/worker/tests/test_worker_runs.py::test_a_pass_killed_mid_fetch_does_not_rerun_the_first_fetch_hourly` |
+| A repeated `settings_invalid` failure is recorded once, not at every off-slot tick | `apps/worker/tests/test_worker_runs.py::test_a_tick_records_a_repeated_settings_failure_once` |
+| A malformed pass start time at launch runs no pass and is logged; the daemon stays up | `apps/worker/tests/test_worker_runs.py::test_a_malformed_pass_start_at_launch_runs_no_pass_and_the_daemon_stays_up` |
+| A malformed pass start or confirmation time at a tick runs no pass and is logged | `apps/worker/tests/test_worker_runs.py::test_a_malformed_stored_time_at_a_tick_runs_no_pass_and_says_so` |
+| A repeated `profile_invalid` failure is recorded once, not at every off-slot tick | `apps/worker/tests/test_worker_runs.py::test_a_tick_records_a_repeated_profile_failure_once` |
 | A launch just before a slot runs one pass, not two | `apps/worker/tests/test_run.py::test_a_launch_just_before_a_slot_runs_one_pass_not_two` |
 | Sponsorship: zero false disqualifications over the labeled corpus (`make eval-requirements`, manual) | (no test) |
 | Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |

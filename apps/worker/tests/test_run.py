@@ -906,7 +906,8 @@ def test_a_scheduled_pass_skips_the_slot_instead_of_dying(monkeypatch, tmp_path,
     monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: None)
     monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: None)  # launch pass too
     monkeypatch.setattr(run.db, "profile_confirmed_at", lambda conn: None)
-    monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn: False)
+    monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn, **_: False)
+    monkeypatch.setattr(run.db, "latest_pass_failure", lambda conn: None)
     monkeypatch.setattr(run, "_local_hour", lambda: 0)
 
     db = str(tmp_path / "applications.db")
@@ -1005,7 +1006,8 @@ def _daemon_harness(monkeypatch, schedule_hours=4, with_ticks=False, last_starte
         last_started = _stamp(NOW - schedule_hours * 3600 + 60)
     monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: last_started)
     monkeypatch.setattr(run.db, "profile_confirmed_at", lambda conn: None)
-    monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn: False)
+    monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn, **_: False)
+    monkeypatch.setattr(run.db, "latest_pass_failure", lambda conn: None)
     monkeypatch.setattr(run, "_clock", lambda: NOW)
     if with_ticks:
         return started, passes, order, ticks, stored
@@ -1105,11 +1107,12 @@ def test_a_confirmation_after_the_last_pass_is_due_a_catch_up(confirmed, started
     assert run.catch_up_due(confirmed, started) is due
 
 
-def test_a_malformed_stored_time_is_treated_as_absent_and_logged(caplog):
-    assert run.launch_due("not a time", NOW, 24) is True
-    assert run.slot_taken("not a time", NOW, 24) is False
-    assert run.catch_up_due("not a time", None) is False
-    assert "malformed" in caplog.text
+def test_a_malformed_stored_time_raises_instead_of_reading_as_absent():
+    for check in (lambda: run.launch_due("not a time", NOW, 24),
+                  lambda: run.slot_taken("not a time", NOW, 24),
+                  lambda: run.catch_up_due("not a time", None)):
+        with pytest.raises(run.MalformedStoredTime, match="not a time"):
+            check()
 
 
 def test_an_off_slot_tick_runs_a_pass_only_while_no_counted_pass_exists(

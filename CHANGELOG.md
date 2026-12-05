@@ -44,6 +44,15 @@ checkout of this release:
 
 ### Fixed
 
+- **The first-fetch rule and the pass record (#324 residuals)**: a pass killed before
+  reaching a board no longer makes every hourly tick re-run the first fetch on an install
+  with no posting: only a board added since the newest counted pass started is owed one.
+  An install with no provider records `settings_invalid` (or `profile_invalid`) once
+  instead of once an hour: an off-slot tick skips a pass that would fail as the newest
+  row already records; slot passes still run. A `worker_runs.started_at` (or
+  `confirmed_at`) that does not parse no longer reads as "no pass" (a launch pass and a
+  catch-up at every tick): the launch and each tick log it and run no pass, and the
+  daemon stays up to answer connection tests and board checks.
 - **Applications and Discovered Jobs hydrate without React errors 418/423.** Each Sankey
   node's `<title>` tooltip had two JSX children (`{name}: {value}`); Next's bundled React
   renders such a `<title>` empty on the server, leaving the client's text nothing to
