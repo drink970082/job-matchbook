@@ -9,8 +9,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 **Upgrading past the requirements stage's stored words (#360)**: the stored rows are
 rewritten once by a script; no reader knows the old words. No schema change, no
-`make db-push`. Until the script runs, the web and MCP read every stored requirements cut
-as failing check `unknown`, and the Activity page's requirements line reads "not
+`make db-push`. Between the script and the web rebuild (or with new code before the
+script), the web and MCP read every stored requirements cut as failing check `unknown`, and the Activity page's requirements line reads "not
 reached". With Node 24 (the script uses `node:sqlite`) and util-linux `flock`, from a
 checkout of this release:
 
