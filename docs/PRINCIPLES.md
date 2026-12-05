@@ -152,8 +152,8 @@ rebuildable beats migratable.
 graded honestly.
 - *Why:* an unwritten rejection gets relitigated from scratch (or worse, silently
   reversed) by the next session.
-- *In this repo:* ROADMAP orders product work, linked issues own deliverable status and
-  dependencies, PROGRESS preserves unfinished claims
+- *In this repo:* PROGRESS orders product work and preserves unfinished claims, linked
+  issues own deliverable status and dependencies,
   and BACKLOG records deferred scope: iCIMS (an adapter, plain HTTP via `?in_iframe=1`)
   and ByteDance (a `custom` recipe) are fetched; their feed entries wait on a `resolve_url`
   host route and a per-listing `fetch_one` (BACKLOG "Feed coverage tail"); dropped items

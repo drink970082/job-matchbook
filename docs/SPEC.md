@@ -2,7 +2,7 @@
 
 What the code does today, written to be checked against it: when the two disagree, fix one
 of them in the same change. [The direction](specs/2026-11-20-elimination-filter-positioning.md)
-outranks this document; where the code is behind it, [ROADMAP](ROADMAP.md) names the gap,
+outranks this document; where the code is behind it, [PROGRESS](PROGRESS.md) names the gap,
 and a gap is not intended behavior because it is specified here. Words are defined in
 [GLOSSARY](GLOSSARY.md).
 
@@ -66,24 +66,31 @@ The web app holds tracking, setup and the kept postings, the loopback write API
 
 *Class: **Snapshot** — current build; if code disagrees, update this spec.*
 
-The two-phase workflow:
+Job Matchbook owns collection, elimination and tracking; the user's AI client analyzes
+the remaining set over MCP, and the human applies.
 
-```
-Phase 1 — Discovery & requirements (apps/worker, scheduled)
-  watchlist (DB) ─► fetch (9 watchlist platform adapters + custom/browser recipes) ────┐
-  feed (Simplify) ─► prefilter ─► resolve URL→board ─► fetch/fetch_one (reuse) ────────┤
-                    (per-listing detail sources: Oracle/Jobvite)                       │
-                    (unresolvable URL → feed_unresolved backlog)                       │
-            (both paths upsert job_postings, deduped on source+id) ◄──┘
-            ─► requirements (hard requirements; result in requirements_verdicts)
-                     [location: deterministic code gate off the board field, not the LLM]
+| Concern | Job Matchbook | AI client (downstream) |
+|---|---|---|
+| Discovery | Scheduled board/feed collection, official URLs, full JD storage | None. Whatever the user's client does outside the product is not product behavior |
+| Evidence | Posting identity, source text, timestamps, availability and data quality | Read evidence; verify official pages before recommending |
+| Elimination | The requirements stage and the triage stage; every cut has a stored reason and can be rescued by the human | None. It analyzes and prioritizes the remaining set |
+| Personal context | One candidate profile (`candidate_profile`) in the DB: search scope, hard requirements, background, preferences | Nothing the product stores. What the user gives their own client is theirs |
+| Delivery | None from the worker; service health stays local | Any workflow the user builds. The [Daily Brief](examples/daily-brief.md) is an example, not a feature |
+| Tracking | Applications, status history, watchlist, backups | Consult application history |
 
-            ─► triage (keep/skip; result in triage_verdicts)
-
-Phase 2 — Tracking (apps/web, browser)
-  Discovered Jobs tab (/jobs) ─► review the kept postings
-            ─► you apply by hand ─► one-click "Mark Applied"
-            ─► becomes a tracked application ─► flows into KPIs + charts
+```mermaid
+flowchart LR
+    Sources[Official boards and discovery feeds] --> Fetch[Fetch and hydrate]
+    Fetch --> DB[(SQLite evidence and application records)]
+    DB --> Req[Requirements stage]
+    Req --> Tri[Triage stage]
+    Tri --> DB
+    DB --> UI[Local web tracker]
+    DB --> MCP[Web MCP server]
+    MCP --> Chat[AI client: analysis of the remaining set]
+    API[Loopback /api/v1 write API] --> DB
+    Chat --> Human[Human reviews and applies]
+    Human --> UI
 ```
 
 Two ingestion paths feed the same `job_postings` table: the **watchlist** (companies
@@ -97,8 +104,25 @@ is stored, so a miss costs no provider call and is stored the same way on either
 (§7.1 `fetch/` and `pipeline.py`, §9 "Feed ingestion").
 
 Each stored posting is in one state (`in_progress`, `kept`, `cut`, `closed`) or, once
-applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invariants)). "Mark Applied" is the seam between the two
-phases: it promotes a `job_postings` row into an `applications` row.
+applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invariants)). "Mark Applied" promotes a
+`job_postings` row into an `applications` row.
+
+**Boundaries.**
+
+- Raw JD text and official identity are kept apart from the stages' verdicts. A cut
+  posting is never deleted: it stays stored with its reason, listable and rescuable.
+  The scope filter runs before any model sees a posting, so changing the requirements
+  stage does not bring back a posting dropped at intake.
+- The MCP tools and `/api/v1` call the server actions the UI uses, so each rule has one
+  implementation, and every write records its `actor` (`web` / `mcp`). The web is
+  read-only except Applications, Settings, Sources add/remove, and the Discovered Jobs
+  Mark Applied, "Not interested" and Rescue.
+- The product keeps no delivery state. A chat does not wake on database changes; a
+  scheduled client task reads whatever the last pass stored. Application history is the
+  source of truth even when an application has no posting link.
+- Extensions use the fetch adapters and recipes, repository queries and the
+  dependency-injected worker modules; literal search and SQL filters come before a vector
+  database, and operational health alerts stay apart from job recommendations.
 
 ---
 
