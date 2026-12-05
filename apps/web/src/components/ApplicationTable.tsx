@@ -22,6 +22,7 @@ import { Trash2, FileText, Link2, Unlink, ArrowUp, ArrowDown } from 'lucide-reac
 import { Pagination } from './Pagination'
 import { STATUSES, getStatusColor } from '@/lib/constants'
 import { safeHref } from '@/lib/utils'
+import { useNow } from '@/lib/use-now'
 import type { ApplicationSort } from '@/lib/application-actions'
 
 interface Application {
@@ -38,10 +39,12 @@ interface Application {
 
 type SortKey = ApplicationSort['sort']
 
-// `Nov 3`, plus the year when it is not this year.
-export function formatAppliedDate(iso: string, now = new Date()) {
+// `Nov 3`, plus the year when it is not this year. With no clock (`now` null: the
+// server and the hydrating render, which disagree on the year around New Year) the
+// year is always shown.
+export function formatAppliedDate(iso: string, now: Date | null = new Date()) {
     const d = new Date(iso + 'T00:00:00')
-    return d.toLocaleDateString('en-US', d.getFullYear() === now.getFullYear()
+    return d.toLocaleDateString('en-US', d.getFullYear() === now?.getFullYear()
         ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
@@ -74,6 +77,7 @@ export function ApplicationTable({
     onLink,
     onUnlink,
 }: ApplicationTableProps) {
+    const now = useNow()
     const [search, setSearch] = useState('')
     const [statusFilter, setStatusFilter] = useState('all')
     const [historicalStatusFilter, setHistoricalStatusFilter] = useState('all')
@@ -188,7 +192,7 @@ export function ApplicationTable({
                                             </span>
                                         </TableCell>
                                         <TableCell className="text-muted-foreground text-xs">
-                                            {formatAppliedDate(app.date_applied)}
+                                            {formatAppliedDate(app.date_applied, now == null ? null : new Date(now))}
                                         </TableCell>
                                         <TableCell>
                                             <div className="flex items-center gap-1">

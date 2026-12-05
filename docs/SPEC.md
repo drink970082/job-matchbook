@@ -259,8 +259,7 @@ the AI assistant. The `ats-web` container (compose project `ats`) is built from 
 checkout; a local, git-excluded `docker-compose.override.yml` there mounts the original
 checkout's `db/` directory by absolute path, and its `.env` carries
 `ATS_API_KEY_READ_WRITE`. Legacy rows keep unknown source state/revision until evidence
-is observed; no source refresh or model pass is triggered by deployment. The landing page
-emits React hydration errors 418/423 before recovering on the client. These deployment
+is observed; no source refresh or model pass is triggered by deployment. These deployment
 choices do not change CLI defaults.
 
 **The worker service** (`apps/worker/Dockerfile`, build context `apps/` so the web-owned
@@ -1983,8 +1982,11 @@ changes it.
 - **Performance:** the local requirements stage runs ~2 s/posting on an 8 GB
   GPU; a hosted provider backend is one call per posting.
   The root page is `force-dynamic` (no stale cache).
-- **Time zone:** the heatmap uses the server's local "today"; set `TZ` on the
-  container if deploying in a different zone from where you live.
+- **Time zone:** the heatmap, the Discovered Jobs posted age and the Applications
+  date's current-year check use the browser's local "today", computed only after mount
+  so the UTC server's HTML cannot disagree.
+  A date the server stamps (marking a job applied) uses the container's zone; set `TZ`
+  on the container if deploying in a different zone from where you live.
 - **Security:** the JOB text is marked as *data, not instructions* in the requirements stage
   prompt (a posting can't inject directives); secrets live only in the gitignored
   `.env`, read by `run.py`.
