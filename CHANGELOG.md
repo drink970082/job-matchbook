@@ -10,8 +10,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 **Upgrading past the requirements stage's stored words (#360)**: the stored rows are
 rewritten once by a script; no reader knows the old words. No schema change, no
 `make db-push`. Between the script and the web rebuild (or with new code before the
-script), the web and MCP read every stored requirements cut as failing check `unknown`, and the Activity page's requirements line reads "not
-reached". With Node 24 (the script uses `node:sqlite`) and util-linux `flock`, from a
+script), the web and MCP read every stored requirements cut as failing check `unknown`,
+and the Activity page's requirements line reads "not reached". With Node 24 (the script uses `node:sqlite`) and util-linux `flock`, from a
 checkout of this release:
 
 1. Stop the worker: a pass from an older worker writes the old words again.
@@ -41,6 +41,18 @@ checkout of this release:
   `apps/web/prisma/migrate-requirements-key-360.mjs` rewrites the stored rows.
   `screen-v1` and `screen_error` are retired words (`make check-vocabulary`). The
   provider's response still wraps its facts in `screen`: renaming it changes the prompt.
+
+### Fixed
+
+- **Applications and Discovered Jobs hydrate without React errors 418/423.** Each Sankey
+  node's `<title>` tooltip had two JSX children (`{name}: {value}`); Next's bundled React
+  renders such a `<title>` empty on the server, leaving the client's text nothing to
+  hydrate against (six 418s and a 423 on every load). The tooltip is now one string.
+  The activity heatmap, the posted age ("3d ago") and the Applications date's
+  current-year check were computed from "today" during render, which the UTC container
+  and a browser in another zone disagree on for hours each day (around New Year for the
+  year); all three now read the clock only after mount (`useNow`), and an Applications
+  date shows its year until then. `ServerRender.test.tsx` pins the server HTML of each.
 
 ## [2.0.0] — 2026-12-04
 
