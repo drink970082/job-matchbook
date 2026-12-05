@@ -99,7 +99,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
 
     const ran: string[] = []
     if (pass.fetchOnly) ran.push('fetch only')
-    if (cfg.screen) ran.push(`requirements ${cfg.screen.backend} ${cfg.screen.model}${cfg.screen.effort ? ` (${cfg.screen.effort})` : ''}`)
+    if (cfg.requirements) ran.push(`requirements ${cfg.requirements.backend} ${cfg.requirements.model}${cfg.requirements.effort ? ` (${cfg.requirements.effort})` : ''}`)
     if (cfg.triage) ran.push(`triage ${cfg.triage.backend}${cfg.triage.max_usd ? `, USD ${cfg.triage.max_usd} cap` : ''}`)
     ran.push(`every ${hours}h`)
 
@@ -122,7 +122,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
             text: `Closures: ${n(c.expire.closed)} closed of ${n(c.expire.checked)} re-checked, ${n(c.expire.inconclusive)} inconclusive` })
     }
 
-    const s = c.screen
+    const s = c.requirements
     lines.push(s?.skipped
         // The confirmation gate (#227): nothing is spent until the profile is confirmed.
         ? { stage: 'requirements', warn: true, text: `Requirements: skipped (${s.skipped})`

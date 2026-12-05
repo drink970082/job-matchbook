@@ -31,7 +31,7 @@ export async function getSetupStatus() {
     // among the waiting postings once confirmed.
     const pass = intake && await prisma.worker_runs.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
         select: { counts_json: true } })
-    const preview = pass ? parseObject(pass.counts_json).screen : null
+    const preview = pass ? parseObject(pass.counts_json).requirements : null
     const wouldDiscard = Number.isInteger(preview?.would_discard) ? preview.would_discard as number : null
     return { steps, complete, intake, wouldDiscard }
 }

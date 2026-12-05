@@ -183,7 +183,7 @@ def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provi
     counts = json.loads(conn.execute(
         "SELECT counts_json FROM worker_runs ORDER BY id DESC LIMIT 1").fetchone()[0])
     assert counts["triage"] == {"skipped": "profile not confirmed"}
-    assert counts["screen"]["skipped"] == "profile not confirmed"
+    assert counts["requirements"]["skipped"] == "profile not confirmed"
     conn.execute("UPDATE candidate_profile SET confirmed_at='2026-11-25T00:00:00.000Z'")
     conn.commit()
     conn.close()
@@ -216,7 +216,7 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
     assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
     conn = db.connect(dbfile)
     tally = json.loads(conn.execute(
-        "SELECT counts_json FROM worker_runs ORDER BY id DESC LIMIT 1").fetchone()[0])["screen"]
+        "SELECT counts_json FROM worker_runs ORDER BY id DESC LIMIT 1").fetchone()[0])["requirements"]
     assert conn.execute("SELECT COUNT(*) FROM requirements_verdicts").fetchone()[0] == 0
     assert (tally["checked"], tally["would_discard"], tally["would_discard_by_reason"]) == (
         3, 1, {"internships": 1})

@@ -22,6 +22,8 @@ const SKIP = new Map([
     ['apps/worker/tests/fixtures/bytedance.json', 'captured third-party posting text, not our vocabulary'],
     ['apps/web/prisma/migrate-one-state-318.mjs', 'the #318 migration must recognize the old stored values'],
     ['apps/web/src/__tests__/migrate-one-state.int.test.ts', 'seeds the old stored values the #318 migration rewrites'],
+    ['apps/web/prisma/migrate-requirements-key-360.mjs', 'the #360 migration must recognize the old stored values'],
+    ['apps/web/src/__tests__/migrate-requirements-key.int.test.ts', 'seeds the old stored values the #360 migration rewrites'],
 ])
 // Sections skipped inside a file: the negative results name what was tried and failed.
 const SKIP_SECTION = new Map([

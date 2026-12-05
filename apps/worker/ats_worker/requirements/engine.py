@@ -59,7 +59,7 @@ def deterministic_requirements(result: dict, posting: dict, candidate: dict | No
     if candidate and candidate.get("exclude_internships") and _is_internship(
         str(posting.get("job_title") or "")
     ):
-        result.setdefault("screen", {})["internships"] = {"pass": False, "note": "internship/co-op role"}
+        result.setdefault("requirements", {})["internships"] = {"pass": False, "note": "internship/co-op role"}
         prior = result.get("disqualification_reason") or ""
         result["disqualified"] = True
         result["disqualification_reason"] = (
@@ -68,7 +68,7 @@ def deterministic_requirements(result: dict, posting: dict, candidate: dict | No
     if candidate and candidate.get("exclude_contract") and _is_non_fulltime(
         str(posting.get("job_title") or "")
     ):
-        result.setdefault("screen", {})["employment_type"] = {
+        result.setdefault("requirements", {})["employment_type"] = {
             "pass": False, "note": "contract/part-time/temporary role"}
         prior = result.get("disqualification_reason") or ""
         reason = "contract/part-time/temporary role"
@@ -76,7 +76,7 @@ def deterministic_requirements(result: dict, posting: dict, candidate: dict | No
         result["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
     if candidate and candidate.get("locations"):
         passed, note = resolve_location(posting.get("location"), candidate["locations"])
-        result.setdefault("screen", {})["location"] = {"pass": passed, "note": note}
+        result.setdefault("requirements", {})["location"] = {"pass": passed, "note": note}
         if not passed:
             prior = result.get("disqualification_reason") or ""
             reason = f"location: {note}" if note else "location"
@@ -95,7 +95,7 @@ def requirements_need_provider(posting: dict, *, extract, candidate: dict | None
     if extract is None:
         return False
     gated = deterministic_requirements(
-        {"screen": {}, "disqualified": False, "disqualification_reason": ""},
+        {"requirements": {}, "disqualified": False, "disqualification_reason": ""},
         posting, candidate)
     if gated["disqualified"]:
         return False
@@ -124,7 +124,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     that differs between ollama / codex / claude / openai / none. Build it with
     `make_ollama_extract` or a callable from `requirements.backends`; run.py wires it.
 
-    Returns `{"screen": {...}, "disqualified": bool, "disqualification_reason": str}`.
+    Returns `{"requirements": {...}, "disqualified": bool, "disqualification_reason": str}`.
     """
     # The two CODE-only gates run FIRST, and a disqualification here returns before the
     # model call. They cost 0.26 ms, need no provider, and their verdict already stands
@@ -134,7 +134,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     # on a row nobody will look at, which is the same trade `run_fetch`'s pre-filter
     # already makes by dropping bodyless rows before any call.
     gated = deterministic_requirements(
-        {"screen": {}, "disqualified": False, "disqualification_reason": ""},
+        {"requirements": {}, "disqualified": False, "disqualification_reason": ""},
         posting, candidate)
     if gated["disqualified"]:
         return gated
@@ -145,7 +145,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     # to LABEL. The model is never asked to find it — see `_check_authorization`.
     snippets = sponsorship_snippets(description)
     checklist = _candidate_block(candidate, snippets)
-    result = {"screen": {}, "disqualified": False, "disqualification_reason": ""}
+    result = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
     provider_error = False
     provider_error_category = None
     if checklist and extract is not None:
@@ -173,7 +173,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
                                      str(posting.get("job_title") or ""), snippets)
         except Exception as exc:  # noqa: BLE001 — exception may contain JD text
             print("[requirements] provider error, keeping posting unchecked")
-            result = {"screen": {}, "disqualified": False, "disqualification_reason": ""}
+            result = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
             provider_error = True
             provider_error_category = provider_failure_category(exc)
 
@@ -181,7 +181,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     # shared helper so the fetch-time pre-filter applies the SAME verdict. No LLM.
     # This second call can no longer CHANGE `disqualified`: anything these gates kill
     # returned at the top. It runs to record the PASSING `location`/`internships`
-    # entries into the model's `screen` dict, which the UI and the fallback merge read.
+    # entries into the result's `requirements` dict, which the UI and the fallback merge read.
     out = deterministic_requirements(result, posting, candidate)
     # `authorization` must ALWAYS record a verdict when the candidate configured it —
     # even when nothing was retrieved, so no clause was asked and no LLM call was made
@@ -201,10 +201,10 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     # docs/STAGES.md section 3.8 both say this out loud.
     if candidate and str(candidate.get("work_authorization") or "").strip() \
             and not provider_error \
-            and "authorization" not in out.get("screen", {}):
+            and "authorization" not in out.get("requirements", {}):
         passed, note = _check_authorization(candidate.get("work_authorization"),
                                             description, None, snippets)
-        out.setdefault("screen", {})["authorization"] = {"pass": passed, "note": note}
+        out.setdefault("requirements", {})["authorization"] = {"pass": passed, "note": note}
         if not passed:
             prior = out.get("disqualification_reason") or ""
             reason = f"authorization: {note}"
@@ -383,7 +383,7 @@ def _requirements_verdict(data: dict, candidate: dict, description: str = "",
                            f"{description}\n{title}"))
 
     return {
-        "screen": clean,
+        "requirements": clean,
         "disqualified": bool(failures),
         "disqualification_reason": "; ".join(failures),
     }

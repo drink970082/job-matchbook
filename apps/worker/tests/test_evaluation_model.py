@@ -43,7 +43,7 @@ def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None,
                        now=now)
     pipeline.run_requirements(
         conn, now=now, extract=None, backend="codex", model="m", effort="medium", limit=None,
-        requirements_fn=lambda p: {"screen": {}, "disqualified": cut and p["external_id"] == "p"})
+        requirements_fn=lambda p: {"requirements": {}, "disqualified": cut and p["external_id"] == "p"})
     if triage == "skipped":
         return None
     if tail:  # a retry attempted last far ahead: the error queue serves it after `p`

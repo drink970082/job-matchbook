@@ -7,7 +7,7 @@ import re
 # Every category a requirements-stage provider failure can be stored or counted as. Names the
 # cause so an expired login or a stopped Ollama reads as such, never as raw text.
 PROVIDER_ERROR_CATEGORIES = frozenset({
-    "provider_error", "timeout", "executable_missing", "screen_error",
+    "provider_error", "timeout", "executable_missing", "requirements_error",
     "provider_auth", "provider_unreachable", "quota_exhausted",
 })
 

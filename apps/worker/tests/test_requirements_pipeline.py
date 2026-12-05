@@ -9,7 +9,7 @@ from tests._helpers import NOW, bootstrap_db, make_posting
 
 def _requirements_result(*, disqualified=False):
     return {
-        "screen": {"degree": {"pass": True, "note": ""}},
+        "requirements": {"degree": {"pass": True, "note": ""}},
         "disqualified": disqualified,
         "disqualification_reason": "test" if disqualified else "",
     }
@@ -118,7 +118,7 @@ def test_provider_cap_counts_failures_and_errors_retry_oldest_first(tmp_path):
         ).fetchone()[0] == 2
         assert conn.execute(
             "SELECT DISTINCT error_message FROM requirements_verdicts"
-        ).fetchone()[0] == "Screen provider failed; retry is pending."
+        ).fetchone()[0] == "The requirements provider failed; retry is pending."
 
         attempted.clear()
         _run(conn, lambda p: attempted.append(p["external_id"]) or _requirements_result(),
@@ -242,7 +242,7 @@ def test_provider_exception_text_is_not_persisted(tmp_path):
         stored = tuple(conn.execute(
             "SELECT error_category, error_message, result_json FROM requirements_verdicts"
         ).fetchone())
-        assert stored == ("screen_error", "Screen provider failed; retry is pending.", None)
+        assert stored == ("requirements_error", "The requirements provider failed; retry is pending.", None)
     finally:
         conn.close()
 

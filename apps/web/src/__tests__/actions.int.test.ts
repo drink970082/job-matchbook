@@ -535,7 +535,7 @@ test('getCandidateProfile returns the row and no re-assessment count (look forwa
         const p = await prisma.job_postings.create({ data: makeJobPosting({ external_id: `set-${i}`, posted_at,
             application_id: app?.id ?? null }) })
         await prisma.requirements_verdicts.create({ data: { job_posting_id: p.id, state: 'complete', result_json, backend: 'ollama',
-            evaluator_version: 'screen-v1', last_attempted_at: 'x', created_at: 'x' } })
+            evaluator_version: 'requirements-v1', last_attempted_at: 'x', created_at: 'x' } })
     }
     const s = await getCandidateProfile()
     expect(s.profile).toMatchObject({ locations: ['remote'], packs: 'custom', version: 1, actor: 'config', triage_configured: false })

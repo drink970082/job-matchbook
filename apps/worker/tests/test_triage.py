@@ -205,9 +205,9 @@ def _passed_requirements_db(tmp_path, ids, *, disqualified=()):
     db.upsert_postings(conn, [make_posting(i) for i in ids], now=NOW)
     for row in conn.execute("SELECT id, external_id FROM job_postings").fetchall():
         db.save_requirements(conn, row["id"], state="complete",
-                          result={"screen": {}, "disqualified": row["external_id"] in disqualified},
+                          result={"requirements": {}, "disqualified": row["external_id"] in disqualified},
                           error_category=None, backend="codex", model="m", effort="medium",
-                          evaluator_version="screen-v1", now=NOW)
+                          evaluator_version="requirements-v1", now=NOW)
     return conn
 
 

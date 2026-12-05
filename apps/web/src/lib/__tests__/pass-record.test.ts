@@ -9,7 +9,7 @@ const COUNTS = {
     fetch: { boards_attempted: 168, boards_failed: 31, inserted: 12 },
     feed: { simplify: { listings: 900, resolved: 40, inserted: 5 } },
     expire: { checked: 50, closed: 2, inconclusive: 47 },
-    screen: { attempted: 69, errors: 2, uncalled: 4, errors_by_category: { provider_auth: 2 } },
+    requirements: { attempted: 69, errors: 2, uncalled: 4, errors_by_category: { provider_auth: 2 } },
     triage: { attempted: 262, kept: 100, cut: 160, given_up: 1, deferred: 0, errors: 2, spent_usd: '0.067', stopped: null,
         errors_by_category: { provider_unreachable: 2 }, waiting: 2 },
 }
@@ -17,7 +17,7 @@ const COUNTS = {
 const pass = (over: Partial<PassRecord> = {}): PassRecord => ({
     startedAt: START, finishedAt: '2026-11-22T00:04:12.000Z', status: 'ok', errorCategory: null,
     fetchOnly: false, triageEnabled: true, counts: COUNTS,
-    config: { schedule_hours: 6, screen: { backend: 'codex', model: 'gpt-5.6-luna', effort: 'low' },
+    config: { schedule_hours: 6, requirements: { backend: 'codex', model: 'gpt-5.6-luna', effort: 'low' },
         triage: { backend: 'openrouter-native', limit: 300, max_usd: '0.25' } },
     ...over,
 })
@@ -49,12 +49,12 @@ test('a failed pass is a problem that names its error category', () => {
 
 test('a pass that failed before its first stage names why, and a failed feed download is a warning', () => {
     const early = describePass(pass({ status: 'failed', errorCategory: 'profile_invalid', counts: {},
-        config: { schedule_hours: 6, screen: null, triage: null } }), at(1))
+        config: { schedule_hours: 6, requirements: null, triage: null } }), at(1))
     expect(early.problem).toBe('Last pass failed: profile_invalid (the stored candidate profile could not be '
         + 'read; the worker log names the field).')
     expect(early.lines.map((l) => l.text)).toEqual(['Requirements: not reached', 'Triage: not reached'])
     const unset = describePass(pass({ status: 'failed', errorCategory: 'settings_invalid', counts: {},
-        config: { schedule_hours: 6, screen: null, triage: null } }), at(1))
+        config: { schedule_hours: 6, requirements: null, triage: null } }), at(1))
     expect(unset.problem).toBe('Last pass failed: settings_invalid (no provider is set, or a runtime setting '
         + 'is invalid; the worker log names the setting).')
     const dead = describePass(pass({ counts: { ...COUNTS, feed: { simplify: { download_failed: 'timeout' } } } }), at(1))
@@ -99,10 +99,10 @@ test('a fetch-only pass, a skipped triage and what waits, a triage stopped early
     const skipped = describePass(pass({ counts: { triage: { skipped: 'no_api_key', waiting: 14 } } }), at(1))
     expect(skipped.lines.at(-1)).toEqual({ stage: 'triage', text: 'Triage: skipped (no_api_key); 14 waiting', warn: true })
     // The confirmation gate (#227) records the requirements stage as skipped, not as zero checked.
-    const gated = describePass(pass({ counts: { screen: { skipped: 'profile not confirmed' } } }), at(1))
+    const gated = describePass(pass({ counts: { requirements: { skipped: 'profile not confirmed' } } }), at(1))
     expect(gated.lines.find((l) => l.stage === 'requirements')).toEqual(
         { stage: 'requirements', text: 'Requirements: skipped (profile not confirmed)', warn: true })
-    const previewed = describePass(pass({ counts: { screen: { skipped: 'profile not confirmed', checked: 9, would_discard: 4 } } }), at(1))
+    const previewed = describePass(pass({ counts: { requirements: { skipped: 'profile not confirmed', checked: 9, would_discard: 4 } } }), at(1))
     expect(previewed.lines.find((l) => l.stage === 'requirements')?.text).toBe(
         'Requirements: skipped (profile not confirmed); the current profile would cut 4 waiting posting(s)')
     const stopped = describePass(pass({ counts: { triage: { ...COUNTS.triage, errors: 0, errors_by_category: {}, given_up: 0,
