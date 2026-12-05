@@ -49,11 +49,6 @@ with the posting's exact job URL links itself.
 
 ## Delivery order
 
-Ordered by what the next release needs. Sizes are estimates. `A01`-`A28` are the work items
-of the codebase audit of 2026-11-30; [#304 Apply the codebase audit](https://github.com/drink970082/job-matchbook/issues/304) maps each to its GitHub issue, and each is
-specified in [the audit's issue list](https://github.com/drink970082/job-matchbook/blob/docs/audit-session-b/docs/superpowers/audit/ISSUES.md)
-on the branch `docs/audit-session-b`.
-
 No build work is left before the release; what remains is the tag. Cold start is the
 web setup checklist and the confirmation gate as shipped (#203, option 3); no model stage
 runs until the profile is confirmed.
@@ -68,7 +63,7 @@ runs until the profile is confirmed.
 ## After the release
 
 - Closure for the board types that nothing closes, and a per-id recheck that was
-  inconclusive on 485 of the 500 postings it checked over ten passes (2026-11-30) (A28).
+  inconclusive on 485 of the 500 postings it checked over ten passes (2026-11-30) ([#329](https://github.com/drink970082/job-matchbook/issues/329)).
 - The direction's extension candidates (X1-X7): employer-level sponsorship data, the
   application form's authorization questions, separate OPT and H-1B verdicts, LinkedIn
   exploration, single-posting import by URL, more community list feeds, a remaining-set
@@ -76,7 +71,6 @@ runs until the profile is confirmed.
 
 ## Pick rule
 
-Take the lowest phase with unblocked work. Within a phase, a ticket whose dependency is
-unmet waits; take the next. An extension candidate needs the operator's selection before
+Take the next unblocked item; a ticket whose dependency is unmet waits. An extension candidate needs the operator's selection before
 any code; agent-invoked refresh stays an unselected idea. Writes need explicit
 provenance, authorization and lifecycle contracts.
