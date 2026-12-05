@@ -252,7 +252,7 @@ export function SankeyChart({ data }: SankeyChartProps) {
                                 strokeOpacity={0.7}
                                 strokeWidth={1}
                             >
-                                <title>{name}: {pos.value}</title>
+                                <title>{`${name}: ${pos.value}`}</title>
                             </rect>
                             <text
                                 x={pos.x + 10}

@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from 'react'
 
+import { useNow } from '@/lib/use-now'
+
 interface TimelineHeatmapProps {
     data: { date: string; count: number }[]
 }
@@ -20,7 +22,11 @@ function getColor(count: number, max: number): string {
 export function TimelineHeatmap({ data }: TimelineHeatmapProps) {
     const [tooltip, setTooltip] = useState<{ x: number; y: number; date: string; count: number } | null>(null)
 
+    // The grid ends on the viewer's local today, which the UTC server cannot know: it
+    // renders an empty grid and the cells appear after mount.
+    const now = useNow()
     const { weeks, monthLabels, maxCount } = useMemo(() => {
+        if (now == null) return { weeks: [], monthLabels: [], maxCount: 1 }
         const countMap = new Map<string, number>()
         let maxCount = 1
         for (const d of data) {
@@ -28,10 +34,8 @@ export function TimelineHeatmap({ data }: TimelineHeatmapProps) {
             if (d.count > maxCount) maxCount = d.count
         }
 
-        // Use a fixed reference: today's date as YYYY-MM-DD (avoids hydration mismatch)
-        const now = new Date()
-        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-        const today = new Date(todayStr + 'T00:00:00')
+        const local = new Date(now)
+        const today = new Date(local.getFullYear(), local.getMonth(), local.getDate())
 
         const startDate = new Date(today)
         startDate.setFullYear(startDate.getFullYear() - 1)
@@ -69,20 +73,20 @@ export function TimelineHeatmap({ data }: TimelineHeatmapProps) {
         if (currentWeek.length > 0) weeks.push(currentWeek)
 
         return { weeks, monthLabels, maxCount }
-    }, [data])
+    }, [data, now])
 
     const CELL = 10
     const GAP = 2
     const LEFT = 28
     const TOP = 16
-    const svgW = LEFT + weeks.length * (CELL + GAP)
+    const svgW = LEFT + (weeks.length || 53) * (CELL + GAP) // a year's width before mount too
     const svgH = TOP + 7 * (CELL + GAP) + 20
 
     return (
-        <div className="w-full relative" suppressHydrationWarning>
+        <div className="w-full relative">
             {/* Scales to the card width (viewBox), so the whole year fits with no scrollbar. */}
             <div>
-                <svg viewBox={`0 0 ${svgW} ${svgH}`} width="100%" className="block" suppressHydrationWarning>
+                <svg viewBox={`0 0 ${svgW} ${svgH}`} width="100%" className="block">
                     {/* Month labels */}
                     {monthLabels.map((m, i) => (
                         <text key={`${m.label}-${i}`} x={LEFT + m.weekIndex * (CELL + GAP)} y={11} fill="#9ca3af" fontSize={9}>
