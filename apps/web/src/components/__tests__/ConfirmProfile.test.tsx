@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AppShell } from '@/components/AppShell'
 import { ProviderSettings } from '@/components/ProviderSettings'
 import { SettingsPanel } from '@/components/SettingsPanel'
+import { ANSWER_MS } from '@/components/ShownProfile'
 import { getCandidateProfile, confirmCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import { getProviderSettings, saveProviderSettings } from '@/lib/provider-actions'
 import { getMcpTemplates, getSetupStatus } from '@/lib/setup-actions'
@@ -148,6 +149,7 @@ describe('while a save or a confirmation runs', () => {
         const release = hold(confirmCandidateProfile)
         fireEvent.click(button())
         controls().forEach((c) => expect(c).toBeDisabled())
+        expect(button()).toBeDisabled()
         await release()
         await waitFor(() => controls().forEach((c) => expect(c).toBeEnabled()))
         expect(locations()).toHaveValue(how === 'refused' ? 'USA' : 'Canada')
@@ -265,4 +267,88 @@ it('a confirmation that throws says so and leaves the button usable', async () =
     fireEvent.click(button())
     expect(await screen.findByRole('alert')).toHaveTextContent('offline')
     expect(button()).toBeEnabled()
+})
+
+describe('a call that never answers (Next drops queued actions on a navigation)', () => {
+    const never = () => new Promise<never>(() => {})
+    const giveUp = () => act(async () => { await jest.advanceTimersByTimeAsync(ANSWER_MS) })
+    beforeEach(() => { jest.useFakeTimers() })
+    afterEach(() => { jest.useRealTimers() })
+
+    it('a save opens the form again with the edits, says so, and confirms nothing until a re-read', async () => {
+        await open()
+        type('Mexico')
+        // It did reach the server, and answers long after the form gave up on it.
+        let late!: () => void
+        jest.mocked(setCandidateProfile).mockImplementationOnce((p) => new Promise((resolve) => {
+            late = () => { edit(p.locations as string[]); resolve({ success: true, data: { unchanged: false } } as any) }
+        }))
+        save()
+        controls().forEach((c) => expect(c).toBeDisabled())
+        await giveUp()
+        controls().forEach((c) => expect(c).toBeEnabled())
+        expect(locations()).toHaveValue('Mexico')
+        expect(screen.getByText(/may not have happened/)).toBeInTheDocument()
+        expect(button()).toBeDisabled()
+        // Nor when the fields match the last version read: the save may have replaced it.
+        type('Canada')
+        expect(button()).toBeDisabled()
+        expect(screen.getByRole('button', { name: 'Show it' })).toBeEnabled()
+        type('Peru')
+        await act(async () => late())
+        expect(locations()).toHaveValue('Peru')
+        expect(button()).toBeDisabled()
+        expect(getCandidateProfile).toHaveBeenCalledTimes(1)
+
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard changes' })) })
+        expect(locations()).toHaveValue('Mexico')
+        expect(screen.queryByText(/may not have happened/)).toBeNull()
+        await act(async () => { fireEvent.click(button()) })
+        expect(confirmCandidateProfile).toHaveBeenCalledWith(2)
+    })
+
+    it('after an unanswered save that did happen, going back to the old custom context is saved', async () => {
+        stored.context = goal('backend')
+        await open()
+        fill(screen.getByLabelText('goal'), 'sales')
+        jest.mocked(setCandidateProfile).mockImplementationOnce((p) => {
+            edit(p.locations as string[])
+            stored.context = p.custom_triage_context as Stored['context']
+            return never()
+        })
+        save()
+        await giveUp()
+        fill(screen.getByLabelText('goal'), 'backend')
+        await act(async () => save())
+        expect(stored.context).toEqual(goal('backend'))
+        expect(button()).toBeEnabled()
+    })
+
+    it('a first load reaches Try again, and its late answer changes nothing', async () => {
+        let late!: (v: any) => void
+        jest.mocked(getCandidateProfile).mockReturnValueOnce(new Promise((resolve) => { late = resolve }))
+        render(await page(true))
+        await giveUp()
+        expect(screen.getByText('The candidate profile could not be loaded.')).toBeInTheDocument()
+        await act(async () => late(read()))
+        expect(button()).toBeDisabled()
+        edit(['USA'])
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })) })
+        expect(locations()).toHaveValue('USA')
+        expect(button()).toBeEnabled()
+    })
+
+    it('a confirmation opens the form and the button again; a late refusal changes nothing', async () => {
+        await open()
+        let late!: (v: any) => void
+        jest.mocked(confirmCandidateProfile).mockReturnValueOnce(new Promise((resolve) => { late = resolve }))
+        fireEvent.click(button())
+        await giveUp()
+        expect(screen.getByText(/Could not confirm: no answer/)).toBeInTheDocument()
+        expect(button()).toBeEnabled()
+        type('Mexico')
+        await act(async () => late({ success: false, error: CHANGED }))
+        expect(locations()).toHaveValue('Mexico')
+        expect(screen.queryByText(CHANGED)).toBeNull()
+    })
 })

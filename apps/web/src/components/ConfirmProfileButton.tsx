@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { confirmCandidateProfile } from '@/lib/profile-actions'
-import { useShownProfile } from './ShownProfile'
+import { answer, useShownProfile } from './ShownProfile'
 
 // The confirmation gate (#227): the one click that lets the worker spend on model stages.
 // On a page with the profile form it confirms the version that form shows, and only while the
@@ -16,7 +16,7 @@ export function ConfirmProfileButton({ version }: { version: number }) {
     const confirm = () => run(async () => {
         if (shown === null) return
         try {
-            const res = await confirmCandidateProfile(shown)
+            const res = await answer(confirmCandidateProfile(shown))
             if (!res.success) {
                 setRefusal(res.error ?? 'Could not confirm')
                 await form?.reload()

@@ -20,7 +20,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   the one the form shows; elsewhere, the one the page was rendered with), and another stored
   version is refused with a message to review it again. It is disabled while the form holds
   unsaved edits, which the new "Discard changes" button drops, and the form is read-only
-  while a save or a confirmation runs.
+  while a save or a confirmation runs, with a limit of 10 seconds for each server call.
 - **E2E on every pull request (#485)**: the `E2E (Playwright)` CI job no longer needs the `e2e` label, so a UI break shows before the merge; adding a label no longer starts a CI run. Pushes to `main` and the nightly run are unchanged.
 - **Docs audit 3/3 (#380)**: `docs/ARCHITECTURE.md` is gone (its ownership table, diagram and boundaries are SPEC section 5) and `docs/ROADMAP.md` is merged into `docs/PROGRESS.md`, the one open-work file; the v2.0.0 summary and the shipped-feature table are dropped. No behavior change.
 - **Docs audit 2/3 (#379)**: duplicated and historical text deleted (SPEC 2,258 -> 1,639 lines: the schema copy, sections 2-3, the operator runtime, the autoheal history, the setup commands now in SETUP); STAGES, CONTRIBUTING, PRINCIPLES, REJECTED, BACKLOG, EVALUATION, SETUP and the direction spec trimmed. No behavior change.

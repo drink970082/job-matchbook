@@ -690,6 +690,11 @@ through Prisma and writes only through Server Actions.
     `web`); it loads with `getCandidateProfile`. The whole form is
     read-only while a load, a save or a confirmation runs. "Discard changes" drops the edits
     and shows what is stored; a form that could not load offers a retry.
+    Each of these server actions is given 10 seconds (`ANSWER_MS`): Next runs a page's
+    actions one at a time and a navigation drops the queued ones, which then never answer.
+    After that the form opens again and a late answer is ignored. A save that threw or got no
+    answer keeps the edits, says it may not have happened, and holds Confirm back until the
+    stored profile is read again.
   - **AI provider** (`ProviderSettings`, `lib/provider-actions.ts`, the rules in
     `lib/provider-settings.ts`): the web is the only writer of `runtime_settings`'
     provider columns and of `runtime_secrets`. One default provider (backend, model, base
@@ -1322,6 +1327,7 @@ changes it.
 | A fetch-time gate miss is stored as a cut with its requirements result and makes no model call | `apps/worker/tests/test_pipeline.py::test_run_fetch_stores_a_location_miss_as_a_requirements_discard` |
 | A watchlist miss and a feed miss of one posting are stored identically | `apps/worker/tests/test_feed_pipeline.py::test_a_watchlist_and_a_feed_location_miss_are_stored_identically` |
 | The profile form is read-only while a save or a confirmation runs | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a first custom context takes no typing during its save, so none is lost after it` |
+| A save that never answers gives the form back with its edits, and nothing is confirmed until a re-read | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a save opens the form again with the edits, says so, and confirms nothing until a re-read` |
 | Confirm confirms only the version the profile form on its page shows, and nothing while that form holds unsaved edits | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a refresh from another form does not let the button confirm a version the profile form does not show` |
 | Before confirmation a fetched requirements miss is stored in progress and counted in the dry run; the first confirmed pass cuts it with no provider call | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress` |
 | Before confirmation the stub gate drops on scope only | `apps/worker/tests/test_evaluate_once.py::test_the_stub_gate_judges_requirements_only_once_confirmed` |

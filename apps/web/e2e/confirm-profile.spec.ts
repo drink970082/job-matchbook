@@ -61,9 +61,40 @@ test('the form is read-only while a save runs, and its text from before the save
 
 test('a click on Confirm that turns typed list text into an edit confirms nothing', async ({ page }) => {
     await page.locator('#j-open').pressSequentially('Data')
-    const box = (await page.getByRole('button', { name: 'Confirm profile and start evaluating' }).boundingBox())!
-    await page.mouse.click(box.x + 10, box.y + 10) // the text box loses focus and adds its text
+    // Scrolled to first, then checked: typing had scrolled the page, and a click at a stale
+    // position lands on nothing and proves nothing.
+    const confirm = page.getByRole('button', { name: 'Confirm profile and start evaluating' })
+    await confirm.scrollIntoViewIfNeeded()
+    const box = (await confirm.boundingBox())!
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+    expect(await confirm.evaluate((el, p) => el.contains(document.elementFromPoint(p[0], p[1])), [x, y])).toBe(true)
+    await expect(page.locator('#j-open')).toBeFocused()
+    await page.mouse.click(x, y) // the text box loses focus and adds its text
     await expect(page.getByText(/unsaved changes: save or discard them first/)).toBeVisible()
     await page.waitForTimeout(300)
     expect((await readProfile()).confirmed_at).toBeNull()
+})
+
+test('a save that a navigation drops gives the form back with its edits', async ({ page }) => {
+    const locations = page.getByLabel('Locations (one per line)')
+    const confirm = page.getByRole('button', { name: 'Confirm profile and start evaluating' })
+    await page.route('**/settings', async (route) => { // slow server actions
+        if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 300))
+        await route.continue()
+    })
+    await locations.fill('Mexico')
+    await page.getByLabel('Default provider').selectOption('ollama')
+    // Next queues the second action behind the first, and the click on the tab drops it.
+    await page.getByRole('button', { name: 'Save AI provider' }).click()
+    await page.getByRole('button', { name: 'Save profile' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).first().click()
+    await expect(locations).toBeDisabled()
+    await expect(page.getByText(/may not have happened/)).toBeVisible({ timeout: 15_000 })
+    await expect(locations).toBeEnabled()
+    await expect(locations).toHaveValue('Mexico')
+    await expect(confirm).toBeDisabled()
+    expect((await readProfile()).version).toBe(1)
+    await page.getByRole('button', { name: 'Save profile' }).click()
+    await expect(page.getByText(/Version 2, last set by web/)).toBeVisible()
+    await expect(confirm).toBeEnabled()
 })
