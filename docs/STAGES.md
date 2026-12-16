@@ -114,10 +114,11 @@ stages run on every confirmed pass. The stage rules:
   SHA-256 of `requirements_candidate()`, key and list order ignored). Triage takes only
   postings whose hash is the current candidate's; a waiting posting with another hash, or
   none, goes back to the requirements stage. So an edit to a field no requirement reads
-  costs no call, and an edit to one costs at most one call per waiting posting, none where
-  the deterministic gates cut it or no clause is left to ask. A release that changes the
-  function or the keys it covers re-checks every waiting posting once. Closed, applied and
-  overridden postings are left alone; they are checked if they are in progress again.
+  costs no call, and an edit to one costs at most one call per waiting posting (a failed
+  one is retried, section 3.8), none where the deterministic gates cut it or no clause is left to ask. A release that changes the
+  function or the keys it covers re-checks every waiting posting once. A closed or
+  applied posting is left alone, and so is an overridden one whose result completed (a
+  provider error under an override is still retried); it is checked if it is in progress again.
 - **When triage cannot run, the posting waits** (DEC-2 (b)). No triage provider (the
   default provider `none`), nothing in the profile to judge against (no target role and
   no custom triage context), invalid stored custom packs, a profile too large for any
@@ -484,9 +485,11 @@ makes no model call.
   provider call do not spend it and are processed after the cap. Without a cap the
   breaker still applies. Deferred postings stay in progress for a later pass. There is no per-row retry
   budget. The order is rechecks of waiting postings (section 2; oldest check first), new
-  postings, then provider errors: each edit queues a fixed number of rechecks, so they
-  delay new postings by a bounded number of passes, where the reverse order could hold a
-  recheck back for as long as new postings use up the cap.
+  postings, then provider errors. An edit queues a fixed number of rechecks, so they delay
+  new postings by a bounded number of passes. A recheck is first only until it fails: it is
+  then a provider error behind the new postings, and where new postings use up the cap on
+  every pass it can wait indefinitely, as any failed check can
+  ([#471](https://github.com/drink970082/job-matchbook/issues/471)).
 - **Concurrency.** Read-serial, network-parallel, write-serial: every database call stays
   on the calling thread (SQLite connections are not thread-safe); only provider calls
   run in a thread pool (stored workers or `--requirements-workers`; the default 0 means 1). Results are persisted in
@@ -596,8 +599,9 @@ One row per posting in `triage_verdicts`: state, verdict (`kept` or `cut`), reas
 answers, the cost, the model and the `profile_version`. A completed verdict is the
 posting's verdict; the requirements result is never touched. An override
 (`overrides`, set through MCP `override_job` or the web's "Not
-interested") is read-side only: the stage never reads or writes it, and readers show the
-override when one exists, else the stored verdict.
+interested") is never written by the stage and changes none of its judgments: the stage reads it only to
+leave overridden postings out of the `waiting` count, and readers show the override when one
+exists, else the stored verdict.
 
 ---
 

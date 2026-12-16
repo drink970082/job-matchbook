@@ -15,7 +15,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   new postings. The waiting count leaves out postings you overrode. **On the first pass after
   the upgrade every waiting posting is checked once more**, because its stored result does
   not say what it was checked against: at most one requirements call each ("Waiting for
-  triage" on the Activity page is the number), within the call cap when one is set. No
+  triage" on the Activity page is the number; a failed call is retried on a later pass), within the call cap when one is set. No
   schema change.
 - **Nothing is cut before the profile is confirmed (#446)**: a newly fetched posting that
   failed a requirement was cut for good even while the profile was still being set up. Until

@@ -130,8 +130,9 @@ export function addWriteTools(server: McpServer) {
     server.registerTool('set_candidate_profile', {
         description: 'Update the candidate profile, only as the operator states it. Omitted fields ' +
             'keep their stored value; a list replaces the whole list. A change bumps the version and ' +
-            'applies to postings evaluated from the next worker pass on: every posting already evaluated ' +
-            'keeps its verdict, and nothing is re-assessed. A restatement is a no-op. Custom packs cannot be set here.',
+            'applies from the next worker pass on. Every posting already kept or cut keeps its verdict; a ' +
+            'changed requirement has each posting still waiting for triage checked again, up to one ' +
+            'requirements call each. A restatement is a no-op. Custom packs cannot be set here.',
         inputSchema: {
             title_include: words(100, 100).optional().describe('Keep a posting only if its title contains ' +
                 'one of these (case-insensitive); [] keeps every title. Applies to postings fetched from now on.'),

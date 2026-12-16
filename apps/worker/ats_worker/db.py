@@ -459,11 +459,12 @@ def get_requirements_candidates(conn: sqlite3.Connection, candidate_hash: str) -
     postings waiting for triage whose result was checked against another one (#470),
     oldest check first; then pending rows with no result, newest-first; then provider
     errors, oldest attempt first. Any other completed result is never re-queued, an
-    overridden posting is not re-checked, and a posting closed at the source is never
+    overridden posting is not re-checked (its provider error is still retried), and a posting closed at the source is never
     checked.
     """
-    # First, so that a call cap spent on new postings every pass cannot hold them back for
-    # good. Each is here once per edit: checked, it is current, or an error in the last group.
+    # First, so that new postings using up the call cap every pass do not hold them back. That
+    # lasts until a recheck fails: it is then a provider error in the last group, behind the
+    # new postings, and under such a cap can wait there indefinitely (#471).
     outdated = conn.execute(
         "SELECT p.* FROM job_postings p "
         "JOIN requirements_verdicts s ON s.job_posting_id=p.id "

@@ -311,7 +311,7 @@ function addReadTools(server: McpServer) {
             'security_clearance, exclude_internships, exclude_contract, education, experience; ' +
             'highest_degree and total_years derived), preferences (target_roles, open_to, ' +
             'not_interested) and triage (packs, custom_triage_context). Null until set. An edit ' +
-            'applies to postings evaluated afterwards only.',
+            'applies to postings that have no verdict yet.',
         annotations: READ_ONLY,
     }, () => run(async () => ({ candidate_profile: (await getCandidateProfile()).profile })))
 }
