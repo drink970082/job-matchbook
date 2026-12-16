@@ -300,7 +300,8 @@ function addReadTools(server: McpServer) {
         description: 'What this install still needs before the worker evaluates postings for the operator ' +
             '(`steps`, `complete`). Until the operator confirms the profile in the web setup ' +
             'checklist no requirements or triage call runs; `intake` is the intake funnel to walk them ' +
-            'through first, and `wouldDiscard` what the current profile would cut. No MCP tool confirms.',
+            'through first, and `wouldDiscard` what the current profile would cut. `profileVersion` is ' +
+            'the stored version the steps were read from (null until one is set). No MCP tool confirms.',
         annotations: READ_ONLY,
     }, () => run(async () => getSetupStatus()))
 

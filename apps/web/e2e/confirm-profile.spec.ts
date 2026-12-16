@@ -1,0 +1,100 @@
+import { expect, test } from '@playwright/test'
+import { editProfile, readProfile, seed } from './helpers/seed.mjs'
+
+// #469 in a real build: router.refresh() re-reads the checklist but keeps the profile
+// form's state, so only the form may say which version Confirm confirms.
+test.beforeEach(async ({ page }) => {
+    await seed()
+    await editProfile({ locations: '["Canada"]' })
+    await page.goto('/settings')
+    await expect(page.getByLabel('Locations (one per line)')).toHaveValue('Canada')
+})
+
+test('Confirm confirms only the profile version the form on the page shows', async ({ page }) => {
+    const locations = page.getByLabel('Locations (one per line)')
+    const confirm = page.getByRole('button', { name: 'Confirm profile and start evaluating' })
+    // Another client edits the profile; saving the AI provider refreshes the checklist only.
+    await editProfile({ locations: '["USA"]', version: 2 })
+    await page.getByLabel('Default provider').selectOption('ollama')
+    await page.getByRole('button', { name: 'Save AI provider' }).click()
+    await expect(page.getByText(/AI provider saved/)).toBeVisible()
+    await expect(page.getByText(/Until it is set, a pass/)).toBeHidden() // the checklist was re-read
+    await expect(locations).toHaveValue('Canada')
+
+    await confirm.click()
+    await expect(page.getByText(/The profile changed since this page loaded/)).toBeVisible()
+    await expect(locations).toHaveValue('USA')
+    await expect(page.getByText(/Version 2, last set by/)).toBeVisible()
+    expect((await readProfile()).confirmed_at).toBeNull()
+
+    await locations.fill('Mexico')
+    await expect(confirm).toBeDisabled()
+    await page.getByRole('button', { name: 'Discard changes' }).click()
+    await expect(locations).toHaveValue('USA')
+    await confirm.click()
+    await expect(confirm).toBeHidden()
+    const row = await readProfile()
+    expect(row.version).toBe(2)
+    expect(row.confirmed_at).toBeTruthy()
+})
+
+test('the form is read-only while a save runs, and its text from before the save is an edit after it', async ({ page }) => {
+    await editProfile({ custom_triage_context: JSON.stringify({ profile_text: '{"goal":"backend"}', yoe_context: 'MS.' }), version: 2 })
+    await page.reload()
+    const goal = page.getByLabel('goal')
+    const confirm = page.getByRole('button', { name: 'Confirm profile and start evaluating' })
+    await expect(goal).toHaveValue('backend')
+    await goal.fill('sales')
+    await page.route('**/settings', async (route) => { // a slow server action
+        if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 400))
+        await route.continue()
+    })
+    await page.getByRole('button', { name: 'Save profile' }).click()
+    await expect(goal).toBeDisabled()
+    await expect(page.getByLabel('Locations (one per line)')).toBeDisabled()
+    await expect(confirm).toBeDisabled()
+    await expect(page.getByText(/Version 3, last set by web/)).toBeVisible()
+    await expect(confirm).toBeEnabled()
+    await goal.fill('backend')
+    await expect(confirm).toBeDisabled()
+})
+
+test('a click on Confirm that turns typed list text into an edit confirms nothing', async ({ page }) => {
+    await page.locator('#j-open').pressSequentially('Data')
+    // Scrolled to first, then checked: typing had scrolled the page, and a click at a stale
+    // position lands on nothing and proves nothing.
+    const confirm = page.getByRole('button', { name: 'Confirm profile and start evaluating' })
+    await confirm.scrollIntoViewIfNeeded()
+    const box = (await confirm.boundingBox())!
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+    expect(await confirm.evaluate((el, p) => el.contains(document.elementFromPoint(p[0], p[1])), [x, y])).toBe(true)
+    await expect(page.locator('#j-open')).toBeFocused()
+    await page.mouse.click(x, y) // the text box loses focus and adds its text
+    await expect(page.getByText(/unsaved changes: save or discard them first/)).toBeVisible()
+    await page.waitForTimeout(300)
+    expect((await readProfile()).confirmed_at).toBeNull()
+})
+
+test('a save that a navigation drops gives the form back with its edits', async ({ page }) => {
+    const locations = page.getByLabel('Locations (one per line)')
+    const confirm = page.getByRole('button', { name: 'Confirm profile and start evaluating' })
+    await page.route('**/settings', async (route) => { // slow server actions
+        if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 300))
+        await route.continue()
+    })
+    await locations.fill('Mexico')
+    await page.getByLabel('Default provider').selectOption('ollama')
+    // Next queues the second action behind the first, and the click on the tab drops it.
+    await page.getByRole('button', { name: 'Save AI provider' }).click()
+    await page.getByRole('button', { name: 'Save profile' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).first().click()
+    await expect(locations).toBeDisabled()
+    await expect(page.getByText(/may not have happened/)).toBeVisible({ timeout: 15_000 })
+    await expect(locations).toBeEnabled()
+    await expect(locations).toHaveValue('Mexico')
+    await expect(confirm).toBeDisabled()
+    expect((await readProfile()).version).toBe(1)
+    await page.getByRole('button', { name: 'Save profile' }).click()
+    await expect(page.getByText(/Version 2, last set by web/)).toBeVisible()
+    await expect(confirm).toBeEnabled()
+})

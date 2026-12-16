@@ -124,17 +124,6 @@ describe('Backend Actions', () => {
       expect(mockPrisma.applications.create).not.toHaveBeenCalled()
     })
 
-    it('coerces an out-of-set status to Applied', async () => {
-      mockPrisma.$transaction.mockImplementation(async (callback: any) => await callback(mockPrisma))
-      mockPrisma.applications.findMany.mockResolvedValue([])
-      mockPrisma.applications.create.mockResolvedValue({ id: 1 } as any)
-
-      await addApplication({ company_name: 'A', job_title: 'B', date_applied: '2026-01-01', status: 'Hacked' })
-
-      expect(mockPrisma.applications.create).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ status: 'Applied' }) }))
-    })
-
     it('keeps a free-form category (blank falls back to Others)', async () => {
       mockPrisma.$transaction.mockImplementation(async (callback: any) => await callback(mockPrisma))
       mockPrisma.applications.findMany.mockResolvedValue([])

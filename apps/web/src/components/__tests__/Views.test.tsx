@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ApplicationsView } from '@/components/ApplicationsView'
 import { JobsView } from '@/components/JobsView'
 import { ActivityTab } from '@/components/ActivityTab'
 import { Onboarding } from '@/components/Onboarding'
+import { ShownProfileProvider } from '@/components/ShownProfile'
 import type { FunnelWindow } from '@/lib/intake-funnel'
 import * as applicationActions from '@/lib/application-actions'
 import * as analyticsActions from '@/lib/analytics-actions'
@@ -367,7 +368,7 @@ const TEMPLATES = Object.fromEntries(['claude-code.txt', 'claude-desktop.json', 
     'prompt-set-me-up.txt', 'prompt-log-application.txt', 'prompt-update-from-email.txt'].map((f) => [f, `template ${f}`])) as any
 
 test('onboarding ticks done steps and hides their help; open steps link to their page', () => {
-    render(<Onboarding templates={TEMPLATES} intake={null}
+    render(<Onboarding templates={TEMPLATES} intake={null} profileVersion={1}
         steps={{ aiClient: false, provider: false, requirements: true, sources: false, triage: false, first_fetch: false, confirmed: false }} />)
     expect(screen.getByText('template claude-code.txt')).toBeInTheDocument()
     expect(screen.getByText('template prompt-set-me-up.txt')).toBeInTheDocument()
@@ -380,7 +381,7 @@ test('onboarding ticks done steps and hides their help; open steps link to their
 
 test('after the first fetch the checklist shows the intake summary and confirms the profile (#227)', async () => {
     const profileActions = jest.requireMock('@/lib/profile-actions')
-    profileActions.confirmCandidateProfile.mockResolvedValueOnce({ success: false, error: 'Fill in the candidate profile first' })
+    profileActions.confirmCandidateProfile.mockResolvedValueOnce({ success: false, error: 'The profile changed' })
         .mockResolvedValueOnce({ success: true })
     const window: FunnelWindow = { passes: 2, passes_without_intake: 0, since: 'x', open: 5, stages: [
         { stage: 'dropped', input: 40, reasons: { title: 30 }, output: 10 },
@@ -388,20 +389,113 @@ test('after the first fetch the checklist shows the intake summary and confirms 
         { stage: 'cut', input: 6, reasons: { requirements: 5, triage: 0, human: 0 }, checks: { location: 5 }, output: 1 }] }
     const steps = { aiClient: true, provider: true, requirements: true, sources: true, triage: false, first_fetch: true, confirmed: false }
     // No requirement yet: no button, and the step says why.
-    const { unmount } = render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }}
+    const { unmount } = render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }} profileVersion={3}
         steps={{ ...steps, requirements: false }} />)
     expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
     expect(screen.getByText('Set at least one hard requirement before you confirm.')).toBeInTheDocument()
     unmount()
-    render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }} wouldDiscard={3} steps={steps} />)
+    render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }} wouldDiscard={3} profileVersion={3} steps={steps} />,
+        { wrapper: ShownProfileProvider })
     expect(screen.getByText('Last 7 days, passes: 2')).toBeInTheDocument()
     expect(screen.getByText('by a requirement 5 (location 5)')).toBeInTheDocument()
     expect(screen.getByText(/let 4 posting\(s\) through so far/)).toHaveTextContent(
         'Your current requirements would cut 3 of them for free first.')
+    // Before confirmation no requirement cuts, but scope drops do apply (#446).
+    expect(screen.getByText(/no requirement cuts one/)).toHaveTextContent(
+        'Your title filters and maximum posting age do apply: a posting outside them is dropped, not stored.')
     const button = screen.getByRole('button', { name: 'Confirm profile and start evaluating' })
     fireEvent.click(button)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Fill in the candidate profile first')
-    expect(refresh).not.toHaveBeenCalled()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The profile changed')
+    // The click confirms the version shown; a refusal re-reads the checklist, so the next
+    // click sends the version the user has now been told to review (#469).
+    expect(profileActions.confirmCandidateProfile).toHaveBeenLastCalledWith(3)
+    expect(refresh).toHaveBeenCalledTimes(1)
     fireEvent.click(button)
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('alert')).toBeNull()
+})
+
+// --- the Applications forms: what each keeps when its write is not made (#462) -------------
+
+const stubAnalytics = () => {
+    ;(analyticsActions.getKPIs as jest.Mock).mockResolvedValue(appProps.initialKpis)
+    for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData]) {
+        ;(read as jest.Mock).mockResolvedValue({ success: true, data: [] })
+    }
+}
+const refusals: Array<[string, () => Promise<any>, string]> = [
+    ['a refusal', () => Promise.resolve({ success: false, error: 'already exists (#3)' }), 'already exists (#3)'],
+    ['a thrown call', () => Promise.reject(new Error('driver text')), 'The change could not be saved'],
+]
+
+test.each(refusals)('the add form keeps what was typed after %s, and is cleared by the add', async (_why, answer, message) => {
+    stubAnalytics()
+    ;(applicationActions.addApplication as jest.Mock).mockReset().mockImplementationOnce(answer).mockResolvedValue({ success: true, data: { id: 5, linked_job_id: 7 } })
+    render(<ApplicationsView {...appProps} />)
+    const company = screen.getByPlaceholderText('Company Name')
+    fireEvent.change(company, { target: { value: 'Acme' } })
+    fireEvent.change(screen.getByPlaceholderText('Job Title'), { target: { value: 'Eng' } })
+    fireEvent.click(screen.getByRole('button', { name: /Add Application/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith(message))
+    expect(company).toHaveValue('Acme')
+    await waitFor(() => expect(screen.getByRole('button', { name: /Add Application/ })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: /Add Application/ }))
+    await waitFor(() => expect(company).toHaveValue(''))
+})
+
+const openedApp = { id: 3, company_name: 'Acme', job_title: 'Eng', category: 'SWE', application_url: '', date_applied: '2026-01-05', status: 'Applied', notes: 'old' }
+const openEdit = async () => {
+    ;(applicationActions.getApplicationHistory as jest.Mock).mockResolvedValue({ success: true, data: [] })
+    ;(applicationActions.getApplications as jest.Mock).mockResolvedValue({ data: [openedApp], total: 1 })
+    render(<ApplicationsView {...appProps} initialApps={[openedApp]} totalApps={1} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    return within(screen.getByRole('dialog'))
+}
+
+test.each(refusals)('the edit form keeps what was typed after %s', async (_why, answer, message) => {
+    stubAnalytics()
+    ;(applicationActions.getApplication as jest.Mock).mockReset().mockRejectedValue(new Error('down')) // the reload fails too
+    ;(applicationActions.updateApplicationDetails as jest.Mock).mockReset().mockImplementationOnce(answer).mockResolvedValue({ success: true })
+    const dialog = await openEdit()
+    fireEvent.change(dialog.getByPlaceholderText('Job Title'), { target: { value: 'Engineer II' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith(message))
+    expect(dialog.getByPlaceholderText('Job Title')).toHaveValue('Engineer II')
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled())
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(await dialog.findByText(/History for Acme — Engineer II/)).toBeInTheDocument()
+})
+
+test('after a stale notes edit the form keeps the text, and Cancel then Edit shows the stored notes', async () => {
+    stubAnalytics()
+    ;(applicationActions.updateApplicationDetails as jest.Mock).mockReset().mockResolvedValue({ success: false, error: 'The notes changed' })
+    ;(applicationActions.getApplication as jest.Mock).mockReset().mockResolvedValue({ ...openedApp, notes: 'newer' })
+    const dialog = await openEdit()
+    fireEvent.change(dialog.getByPlaceholderText('Notes...'), { target: { value: 'mine' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(applicationActions.getApplication).toHaveBeenCalledWith(3))
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled())
+    expect(applicationActions.updateApplicationDetails).toHaveBeenCalledWith(3, { notes: 'mine', notes_from: 'old' })
+    expect(toast.error).toHaveBeenLastCalledWith('The notes changed')
+    expect(dialog.getByPlaceholderText('Notes...')).toHaveValue('mine')
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Edit' }))
+    expect(dialog.getByPlaceholderText('Notes...')).toHaveValue('newer')
+})
+
+test('a saved date applied reloads the history it moved; another field does not', async () => {
+    stubAnalytics()
+    ;(applicationActions.updateApplicationDetails as jest.Mock).mockReset().mockResolvedValue({ success: true })
+    const dialog = await openEdit()
+    const reads = applicationActions.getApplicationHistory as jest.Mock
+    reads.mockClear().mockResolvedValue({ success: true, data: [{ id: 1, status: 'Withdrew', timestamp: '2026-01-02T12:00:00.000Z' }] })
+    fireEvent.change(dialog.getByPlaceholderText('Job Title'), { target: { value: 'Engineer II' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    fireEvent.click(await dialog.findByRole('button', { name: 'Edit' }))
+    expect(reads).not.toHaveBeenCalled()
+    fireEvent.change(dialog.getByLabelText('Date applied'), { target: { value: '2026-01-02' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(await dialog.findByText('Withdrew', { selector: 'div' })).toBeInTheDocument()
+    expect(applicationActions.updateApplicationDetails).toHaveBeenLastCalledWith(3, { date_applied: '2026-01-02' })
 })

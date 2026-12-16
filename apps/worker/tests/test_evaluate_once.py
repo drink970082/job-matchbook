@@ -79,7 +79,7 @@ def _pass(dbfile, **kw):
 
 def test_editing_the_profile_requeues_nothing(tmp_path, board, provider):
     dbfile = _boot(tmp_path / "a.db")
-    _profile(dbfile)
+    _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z")
     _pass(dbfile)
     first = _state(dbfile)
     assert {v[0] for v in first.values()} <= {"kept", "cut"}
@@ -144,7 +144,7 @@ def test_a_default_provider_of_none_still_collects_and_leaves_triage_waiting(
 
 def test_a_fetch_discard_is_final_and_counted(tmp_path, board, provider):
     dbfile = _boot(tmp_path / "a.db")
-    _profile(dbfile)
+    _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z")
     board.append(make_posting("far", location="Shanghai, China"))
     _pass(dbfile, fetch_only=True)
     assert _state(dbfile)["far"] == ("cut", 1, None)
@@ -166,7 +166,6 @@ def test_an_old_posting_is_evaluated_and_nothing_ages_out(tmp_path, board, provi
     assert "verdict" not in _last_counts(dbfile)
 
 
-@pytest.mark.real_gate
 def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provider, monkeypatch):
     # #227: a fresh install fetches and runs the free gates, but no model stage is built
     # or called until the operator confirms; the first confirmed pass then evaluates the
@@ -196,7 +195,108 @@ def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provi
     assert len(provider) == spent
 
 
-@pytest.mark.real_gate
+@pytest.mark.parametrize("before", [
+    {"education": "[]", "locations": "[]"},                     # no requirement yet
+    {"education": "[]", "locations": '["Canada", "USA"]'},      # an earlier requirement
+])
+def test_confirming_during_fetch_waits_for_the_catch_up_pass(
+        tmp_path, board, provider, monkeypatch, before):
+    # #469: the profile and its confirmation are one read. An edit confirmed while the pass
+    # fetches is not what that pass loaded, so it calls no provider and stores no result.
+    clock = {"now": "2026-12-04T10:00:00.000Z"}
+    monkeypatch.setattr(run, "_now", lambda: clock["now"])
+    dbfile = _boot(tmp_path / "a.db")
+    _profile(dbfile, **before)
+
+    def edit_and_confirm_while_fetching(*_a, **_k):
+        conn = db.connect(dbfile)
+        conn.execute("UPDATE candidate_profile SET version=2, locations='[\"Canada\"]', "
+                     "confirmed_at='2026-12-04T10:05:00.000Z' WHERE confirmed_at IS NULL")
+        conn.commit()
+        conn.close()
+        return [dict(p) for p in board]
+    board[:] = [make_posting("1", location="Toronto, Canada"),
+                make_posting("2", location="New York, NY, USA")]
+    monkeypatch.setattr(run, "fetch_company", edit_and_confirm_while_fetching)
+    _pass(dbfile)
+    assert provider == []
+    assert _state(dbfile) == {"1": ("in_progress", None, None), "2": ("in_progress", None, None)}
+
+    conn = db.connect(dbfile)
+    assert run.catch_up_due(db.profile_confirmed_at(conn), db.last_pass_started(conn))
+    conn.close()
+    clock["now"] = "2026-12-04T11:00:00.000Z"
+    _pass(dbfile)
+    after = _state(dbfile)
+    assert after["1"][0] in ("kept", "cut") and after["1"][1:] == (2, 2)
+    assert after["2"] == ("cut", 2, None)
+
+
+def test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress(
+        tmp_path, board, provider):
+    # #446: nothing is cut before the profile is confirmed, at fetch either (a fetch-only
+    # pass too). The miss is stored in progress and counted in the dry run; the first
+    # confirmed pass cuts it without a provider call. Scope drops apply throughout.
+    board[:] = [make_posting("far", location="Shanghai, China"),
+                make_posting("off", job_title="Accountant")]
+    dbfile = _boot(tmp_path / "a.db")
+    _profile(dbfile, title_include='["engineer"]')
+    _pass(dbfile, fetch_only=True)
+    assert _state(dbfile) == {"far": ("in_progress", None, None)}
+    board.append(make_posting("far2", location="Shanghai, China"))
+    _pass(dbfile)
+    assert _state(dbfile) == {"far": ("in_progress", None, None), "far2": ("in_progress", None, None)}
+    counts = _last_counts(dbfile)
+    assert (counts["fetch"]["cut"], counts["fetch"]["dropped_title"]) == (0, 1)
+    assert (counts["requirements"]["checked"], counts["requirements"]["would_discard"],
+            counts["requirements"]["would_discard_by_reason"]) == (2, 2, {"location": 2})
+
+    conn = db.connect(dbfile)
+    conn.execute("UPDATE candidate_profile SET confirmed_at='2026-11-25T00:00:00.000Z'")
+    conn.commit()
+    conn.close()
+    _pass(dbfile)
+    assert _state(dbfile) == {"far": ("cut", 1, None), "far2": ("cut", 1, None)}
+    assert provider == []
+
+
+@pytest.mark.parametrize("confirmed_at,far", [(None, "hydrate"),
+                                              ("2026-11-25T00:00:00.000Z", "discard")])
+def test_the_stub_gate_judges_requirements_only_once_confirmed(
+        tmp_path, board, provider, monkeypatch, confirmed_at, far):
+    # #446: a stub gate that skipped the detail call would store the miss as a cut.
+    verdicts = []
+
+    def phenom(_source, _slug, _name, *, keep, **_k):
+        verdicts.extend(keep(dict(make_posting("x"), **stub)) for stub in (
+            {"location": "Shanghai, China"}, {"job_title": "Accountant"}))
+        return []
+    monkeypatch.setattr(run, "fetch_company", phenom)
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    conn = db.connect(dbfile)
+    insert_boards(conn, [{"source": "phenom", "slug": "a", "name": "A"}])
+    conn.close()
+    _profile(dbfile, title_include='["engineer"]', confirmed_at=confirmed_at)
+    _pass(dbfile)
+    assert verdicts == [far, "drop"]
+
+
+@pytest.mark.parametrize("confirmed_at,gated", [(None, False), ("2026-11-25T00:00:00.000Z", True)])
+def test_the_feed_gets_the_requirements_only_once_confirmed(
+        tmp_path, board, provider, monkeypatch, confirmed_at, gated):
+    seen = {}
+    monkeypatch.setattr(run.pipeline, "run_feed", lambda *_a, **k: seen.update(k) or 0)
+    dbfile = _boot(tmp_path / "a.db")
+    conn = db.connect(dbfile)
+    conn.execute("INSERT INTO runtime_settings (id, feeds_enabled) VALUES (1, 1)")
+    conn.commit()
+    conn.close()
+    _profile(dbfile, title_include='["engineer"]', confirmed_at=confirmed_at)
+    _pass(dbfile)
+    assert (seen["candidate"] is not None) is gated
+    assert seen["title_filter"] == ["engineer"]
+
+
 def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, monkeypatch):
     # Boards watched before the profile existed: the first fetch gated nothing. A
     # requirement tried out during the review is counted, not applied: an intermediate
@@ -228,15 +328,3 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
     gated_pass()
     assert _state(dbfile)["3"][0] == "cut"
-
-
-@pytest.mark.real_gate
-def test_profile_confirmed_reads_the_stored_stamp(tmp_path):
-    dbfile = _boot(tmp_path / "a.db")
-    conn = db.connect(dbfile)
-    assert db.profile_confirmed(conn) is False  # no row
-    conn.execute("INSERT INTO candidate_profile (id, actor, updated_at) VALUES (1, 'web', 'x')")
-    assert db.profile_confirmed(conn) is False
-    conn.execute("UPDATE candidate_profile SET confirmed_at='2026-11-25T00:00:00.000Z'")
-    assert db.profile_confirmed(conn) is True
-    conn.close()

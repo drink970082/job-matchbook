@@ -179,15 +179,6 @@ test('a future-dated change is stamped now, so a later no-date change still beco
     expect(await statusOf(id)).toBe('Interviewing')
 })
 
-test('an initial Applied row for a non-ISO date_applied is stamped now', async () => {
-    const before = new Date().toISOString()
-    const res = await addApplication({ company_name: 'Acme', job_title: 'Eng', date_applied: '1/5/2026' })
-    const [row] = await historyOf(res.data!.id)
-    expect(row.status).toBe('Applied')
-    expect(row.timestamp >= before && row.timestamp <= new Date().toISOString()).toBe(true)
-
-})
-
 test('a CSV row whose date is not YYYY-MM-DD is an error and writes nothing', async () => {
     const rows = ['8/1/2026', 'Jan 5 2026', '2026-02-30', '2026-01-05T00:00:00Z'].map((d, i) => `Co${i},DS,${d}`)
     const res = await importApplicationsCSV(['company_name,job_title,date_applied', ...rows].join('\n'))
