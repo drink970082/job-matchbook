@@ -7,6 +7,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Triage uses the glossary's words (#431)**: a new triage result stores the preference
+  answer under `preference` instead of `policy_c`. Results stored before keep the old key;
+  nothing reads it, and their verdicts and reasons show as before. A pass's triage line (Activity
+  page, worker log) says "attempted" instead of "assessed", since it counts errors too, and the
+  24 h figure on the Activity page is "Triage judged".
+  Requests, verdicts, reason codes and the pass record are unchanged.
 - **Triage reads the profile's fields and asks the same questions on every install (#433)**:
   custom question packs and the custom triage context are gone, with their two columns, the
   form's JSON editor and the parameters `custom_profile_text`, `custom_yoe_context`,

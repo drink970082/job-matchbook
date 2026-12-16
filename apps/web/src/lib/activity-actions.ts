@@ -17,7 +17,7 @@ const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
 // posting and triage counts from their own columns. `lib/pass-record.ts` turns the pass
 // into the strip's lines.
 export async function getActivityStatus() {
-    const [run, settings, new24h, new7d, assessed24h, failures24h, spend, waitingForTriage] = await Promise.all([
+    const [run, settings, new24h, new7d, judged24h, failures24h, spend, waitingForTriage] = await Promise.all([
         prisma.worker_runs.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }] }),
         prisma.runtime_settings.findUnique({ where: { id: 1 }, select: { pass_interval_hours: true } }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(DAY) } } }),
@@ -52,7 +52,7 @@ export async function getActivityStatus() {
         counts: parseObject(run.counts_json),
     }
     return {
-        lastPass, lastFailure, passIntervalHours: settings?.pass_interval_hours ?? DEFAULT_PASS_INTERVAL, new24h, new7d, assessed24h, failures24h,
+        lastPass, lastFailure, passIntervalHours: settings?.pass_interval_hours ?? DEFAULT_PASS_INTERVAL, new24h, new7d, judged24h, failures24h,
         spend7dUsd: Math.round(spend7d * 10_000) / 10_000, waitingForTriage, funnel,
     }
 }

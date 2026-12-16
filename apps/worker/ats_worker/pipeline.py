@@ -14,7 +14,7 @@ Stage gating:
                 marks the 404/410 ones source_state='closed'
   run_requirements -> requirements stage of pending 'new' rows, once each, and again for one
                 that still waits for triage when the requirements changed
-  run_triage    -> triage (keep/skip) of pending rows that passed, once each
+  run_triage    -> triage (keep or cut) of pending rows that passed, once each
 
 Each posting is evaluated once, whatever its age; the stage that finishes it writes
 job_postings.verdict. A posting stays in progress until then: a requirements pass is not
@@ -664,7 +664,7 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
             candidate: dict | None,
             clock: Callable[[], str] | None = None,
             profile_version: int | None = None) -> dict:
-    """Triage each pending, checked, not-disqualified posting once; a completed keep/skip
+    """Triage each pending, checked, not-disqualified posting once; a completed keep or cut
     is its final verdict and records `profile_version`. `candidate` is the one this pass's
     requirements stage checked against: a posting whose result is for another is not taken
     (its recheck was deferred or failed) and waits.
@@ -737,7 +737,7 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
         tally["given_up"] += db.count_triage_failures(
             conn, failed, now=clock() if clock is not None else now)
     tally["waiting"] = db.count_waiting(conn)
-    print(f"[triage] {tally['attempted']} assessed: {tally['kept']} kept, {tally['cut']} cut, "
+    print(f"[triage] {tally['attempted']} attempted: {tally['kept']} kept, {tally['cut']} cut, "
           f"{tally['errors']} error(s), {tally['given_up']} given up (kept), "
           f"{tally['deferred']} deferred, {tally['waiting']} waiting, USD {tally['spent_usd']}"
           + (f", stopped: {tally['stopped']}" if tally["stopped"] else ""))

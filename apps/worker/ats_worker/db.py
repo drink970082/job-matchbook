@@ -481,7 +481,7 @@ def get_triage_candidates(conn: sqlite3.Connection, candidate_hash: str) -> list
     the candidate `candidate_hash` identifies; one that passed under another waits for its
     recheck (get_requirements_candidates).
 
-    Unassessed postings first, newest-first; then provider errors, oldest attempt first.
+    Never-attempted postings first, newest-first; then provider errors, oldest attempt first.
     A completed verdict or a `given_up` is never re-queued, whatever changes afterwards.
     """
     fresh = conn.execute(
@@ -520,7 +520,7 @@ def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdic
     if state not in {"complete", "provider_error", "given_up"}:
         raise ValueError(f"invalid triage state: {state!r}")
     if state == "complete" and verdict not in {"kept", "cut"}:
-        raise ValueError("a completed triage assessment requires kept or cut")
+        raise ValueError("a completed triage verdict requires kept or cut")
     if state != "complete" and (verdict is not None or result is not None):
         raise ValueError("a triage failure cannot carry a verdict")
     if state == "given_up":

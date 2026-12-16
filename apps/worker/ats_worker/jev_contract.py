@@ -40,7 +40,7 @@ class ValidatedNativeJevAnswer:
 
 
 @dataclass(frozen=True)
-class ValidatedNativeAssessment:
+class ValidatedNativeJevResponse:
     answers: tuple[ValidatedNativeJevAnswer, ...]
 
 
@@ -119,7 +119,7 @@ def validate_jev_response(
     question_set: NativeJevQuestionSet,
     *,
     expected_model: str | None = None,
-) -> ValidatedNativeAssessment:
+) -> ValidatedNativeJevResponse:
     """Validate exact native answer cardinality and all distributions/rubrics."""
     payload = _object(value, "response")
     if set(payload) - {"id", "model", "provider", "answers", "usage"}:
@@ -151,7 +151,7 @@ def validate_jev_response(
         validated.append(ValidatedNativeJevAnswer(question.id, choice))
 
     _validate_native_usage(payload.get("usage"))
-    return ValidatedNativeAssessment(tuple(validated))
+    return ValidatedNativeJevResponse(tuple(validated))
 
 
 def _validate_native_usage(value: Any) -> None:

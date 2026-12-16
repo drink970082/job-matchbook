@@ -24,6 +24,9 @@ before changing them. No older research authorization schedules new provider cal
   triage context go. Waits for the operator's approved `preference` question; the one in
   `triage_packs/preference-pack.json` is an unmeasured placeholder and must not be merged.
   Deploys only together with #430 and #432.
+- [#431](https://github.com/drink970082/job-matchbook/issues/431), branch
+  `refactor/431-triage-words`, stacked on #433's branch: triage uses the glossary's words.
+  Lands after #433.
 
 ## Do next — the pick order
 
@@ -88,7 +91,7 @@ artifacts. Subscription-backed Luna assistance is
 acceptable; its allowance is finite, and old strong-fit token/cache measurements are not
 current Luna/medium budget forecasts. Nothing requires draining every row.
 
-A worker pass is fetch -> requirements -> triage, the keep/skip stage. Current operational mode is in
+A worker pass is fetch -> requirements -> triage, the keep or cut stage. Current operational mode is in
 [SPEC §6](SPEC.md#6-architecture). Use fresh telemetry before making workload decisions.
 
 ## Other work

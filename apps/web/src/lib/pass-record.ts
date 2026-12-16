@@ -155,7 +155,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
             + `${TRIAGE_SKIP_HINT[t.skipped] ? `: ${TRIAGE_SKIP_HINT[t.skipped]}` : ''})${waiting}` })
     } else if (t) {
         lines.push({ stage: 'triage', warn: n(t.errors) > 0 || !!t.stopped,
-            text: `Triage: ${n(t.attempted)} assessed (${n(t.kept)} kept, ${n(t.cut)} cut), ${errors(t)}, `
+            text: `Triage: ${n(t.attempted)} attempted (${n(t.kept)} kept, ${n(t.cut)} cut), ${errors(t)}, `
                 + `${n(t.given_up)} given up (kept), ${n(t.deferred)} deferred, USD ${t.spent_usd ?? 0}`
                 + `${t.stopped ? `, stopped: ${t.stopped}` : ''}${waiting}` })
     } else {

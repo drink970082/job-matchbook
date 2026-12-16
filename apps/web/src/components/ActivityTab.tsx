@@ -112,7 +112,7 @@ export function ActivityTab({ status, initial, loadMore }: Props) {
                     <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
                         <Stat label="New postings, 24h" value={String(status.new24h)} />
                         <Stat label="New postings, 7d" value={String(status.new7d)} />
-                        <Stat label="Triage assessed, 24h" value={String(status.assessed24h)} />
+                        <Stat label="Triage judged, 24h" value={String(status.judged24h)} />
                         <Stat label="Triage cost, 7d" value={`USD ${status.spend7dUsd.toFixed(status.spend7dUsd < 0.01 ? 4 : 2)}`} />
                         <Stat label="Triage failures, 24h" value={String(status.failures24h)} warn={status.failures24h > 0} />
                         <Stat label="Waiting for triage" value={String(status.waitingForTriage)} />
