@@ -18,7 +18,8 @@ VALID_SOURCES = ("greenhouse", "lever", "ashby", "workday", "pinpoint",
                  "smartrecruiters", "workable", "icims", "phenom", "custom", "browser")
 
 # Sources whose fetch is driven by a declarative `recipe` (not a slug alone). A
-# watchlist row for one of these MUST carry a recipe mapping.
+# watchlist row for one of these MUST carry a recipe mapping, and `fetch` passes the
+# `recipe` kwarg only to these: a plain adapter would reject it.
 RECIPE_SOURCES = ("custom", "browser")
 
 # The pass interval when none is stored.

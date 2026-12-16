@@ -5,6 +5,7 @@ import re
 from datetime import date
 
 from ats_worker import recipe_schema
+from ats_worker.config import RECIPE_SOURCES
 
 from . import (ashby, browser, custom, greenhouse, icims, jobvite, lever, oracle,
                phenom, pinpoint, smartrecruiters, workable, workday)
@@ -28,10 +29,6 @@ ADAPTERS = {
     oracle.SOURCE: oracle,
     jobvite.SOURCE: jobvite,
 }
-
-# Sources whose fetch takes a declarative `recipe` kwarg (custom + browser). The
-# dispatcher passes `recipe` only to these — plain adapters would reject the kwarg.
-RECIPE_SOURCES = frozenset({"custom", "browser"})
 
 # Sources whose fetch accepts a `keep` stub-gate predicate — the two-step (N+1)
 # adapters where skipping a per-item detail call is the dominant saving. Passed

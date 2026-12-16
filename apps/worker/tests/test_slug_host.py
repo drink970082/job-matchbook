@@ -12,9 +12,10 @@ import pytest
 import urllib3
 
 from ats_worker import util
+from ats_worker.config import RECIPE_SOURCES
 from ats_worker.feed.resolve import resolve_url
-from ats_worker.fetch import (ADAPTERS, DETAIL_SOURCES, RECIPE_SOURCES, board_has_listings,
-                              fetch_company, fetch_one_company)
+from ats_worker.fetch import (ADAPTERS, DETAIL_SOURCES, board_has_listings, fetch_company,
+                              fetch_one_company)
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "board-url-cases.json")
                    .read_text(encoding="utf-8"))["cases"]
@@ -47,7 +48,7 @@ def _verify(source, slug, session):
     return board_has_listings(source, slug, "X", session=session)
 
 
-SOURCES = sorted(set(ADAPTERS) - RECIPE_SOURCES)
+SOURCES = sorted(set(ADAPTERS) - set(RECIPE_SOURCES))
 ENTRIES = [pytest.param(source, call, id=f"{source}-{call.__name__.strip('_')}")
            for source in SOURCES for call in (_list, _one, _verify)
            if (source in DETAIL_SOURCES if call is _one else hasattr(ADAPTERS[source], "fetch"))]
