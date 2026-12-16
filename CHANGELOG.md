@@ -117,6 +117,9 @@ left, so if the script above deleted the newest posting its number is used again
 
 ### Changed
 
+- **The web and MCP return a posting's source timestamps as stored (#459)**, or null: the
+  check of their calendar date and offset is gone. Only the worker writes them, always as
+  `YYYY-MM-DDTHH:MM:SS.000Z`, so what is shown does not change.
 - **The source error categories of the worker and the web are pinned to each other (#408)**: a
   category that only one side knows fails a test instead of showing as none, and so does a
   stored one outside the list. No behavior change.
