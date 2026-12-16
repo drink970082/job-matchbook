@@ -129,6 +129,27 @@ def is_safe_public_url(url: str | None) -> bool:
     return ipaddress.ip_address(socket.inet_ntoa(packed)).is_global
 
 
+# A host as the parsers of every HTTP client read it: dot-joined labels, nothing that ends
+# or re-splits the authority ('/', '\\', '?', '#', '@', ':', '%', whitespace, non-ASCII).
+_PLAIN_HOST_RE = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
+
+
+def slug_url(template: str, **parts: str) -> str:
+    """Fill `template` with parts of a board slug, for a template that puts one in the
+    HOST, or raise ValueError when the result is not a safe public URL.
+
+    Two checks. The template's host, once filled in, must be a plain host name: a part
+    such as "evil.com/x" or "10.0.0.5\\" would end the authority early and drop the
+    suffix the template fixes (".icims.com"), and URL parsers disagree on where. Then the
+    URL must pass `is_safe_public_url`, which is what refuses an IP literal where the part
+    is the whole host (phenom, oracle)."""
+    host = template.split("/")[2].format(**parts)
+    url = template.format(**parts)
+    if not _PLAIN_HOST_RE.fullmatch(host) or not is_safe_public_url(url):
+        raise ValueError(f"slug builds an unsafe host: {host!r}")
+    return url
+
+
 def get_redirect_safe(http, url, *, timeout, method="get", max_redirects=5, **kwargs):
     """GET/POST `url` via `http` (a `requests.Session` or the `requests` module),
     following redirects MANUALLY so every hop — the initial URL and each 3xx

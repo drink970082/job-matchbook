@@ -1536,12 +1536,14 @@ changes it.
 - **Security:** the JOB text is marked as *data, not instructions* in the requirements stage
   prompt (a posting can't inject directives); a provider key stored in the web
   lives in `runtime_secrets` (below), every other secret in the gitignored `.env`.
-  Watchlist **slugs** are structurally validated at both write boundaries
-  (`watchlist-actions.ts`, `config.py`; onboard-board's `add_watched.py` writes through the first); the two sources that pack a hostname
-  in the slug additionally run the built host through `is_safe_public_url` in their
-  `_parts` (`phenom` — the segment *is* the host; `workday` — belt-and-braces, its
-  `.myworkdayjobs.com` suffix is hardcoded), so an internal-IP slug raises instead
-  of being fetched.
+  Watchlist **slugs** are structurally validated at the one write boundary
+  (`watchlist-actions.ts`; `/api/v1`, MCP and onboard-board's `add_watched.py` write
+  through it), which refuses a `.` or `/` in the slug of a source addressed by a
+  subdomain (`icims`, `pinpoint`). Every adapter whose slug reaches the request host
+  (`icims`, `pinpoint`, `workday`, `phenom`, `oracle`) builds its URL with
+  `util.slug_url`, which raises before any request unless the filled-in host is plain
+  dot-joined labels, so a slug cannot drop a suffix the adapter fixes, and the URL passes
+  `is_safe_public_url`.
 - **Accepted security residuals** (deliberate, documented — single-user,
   loopback-bound, curated-input deployment; `SECURITY.md` points here):
   - **`next@14.2.35` dependency advisories.** `npm audit --omit=dev` reports the

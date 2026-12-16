@@ -56,6 +56,12 @@ checkout of this release:
 
 ### Fixed
 
+- **A board slug cannot choose the host the worker requests (#394).** `icims` and
+  `pinpoint` put the slug in the request host unchecked, so a slug such as `10.0.0.5/x`
+  sent the request to that address; `oracle` (feed-only) had the same gap. Every adapter
+  whose slug reaches the host now refuses one that is not a plain public host name. The
+  web, `/api/v1` and MCP no longer add an iCIMS or Pinpoint slug holding a `.` or `/`; a
+  stored row is not touched.
 - **Test connection no longer reports a lost result while the check is running (#490).** The
   form keeps waiting on a request the worker has claimed, and reports the result as lost
   only when the two-minute wait ends without one.

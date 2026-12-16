@@ -21,7 +21,7 @@ import requests
 
 from ats_worker.fetch._pacing import retry_after
 from ats_worker.fetch._paged import paged_details
-from ats_worker.util import html_to_text, is_safe_public_url, to_iso_date
+from ats_worker.util import html_to_text, slug_url, to_iso_date
 
 SOURCE = "phenom"
 
@@ -53,15 +53,11 @@ RETRY_MAX_WAIT = 30.0
 
 
 def _parts(slug: str):
+    """(base url, domain) of a "host/domain" slug. The host part IS the request host."""
     host, _, domain = slug.partition("/")
     if not host or not domain:
         raise ValueError(f"phenom slug must be 'host/domain', got {slug!r}")
-    # The slug's first segment IS the request host, and the config/UI slug charset
-    # ([A-Za-z0-9._/-]) can't tell a careers hostname from an internal IP literal —
-    # so the host is checked here, where it's known. (SPEC §11.)
-    if not is_safe_public_url(f"https://{host}/"):
-        raise ValueError(f"phenom slug host is not a public target: {host!r}")
-    return host, domain
+    return slug_url("https://{host}", host=host), domain
 
 
 def _require_ok(env: dict) -> dict:
@@ -121,10 +117,9 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
     `stopped`, when given, receives the HTTPError of a search page past the first whose
     Retry-After asks for more than RETRY_MAX_WAIT, and the postings walked before it are
     returned. Without it that error raises."""
-    host, domain = _parts(slug)
-    search_url = f"https://{host}/api/pcsx/search"
-    detail_url = f"https://{host}/api/pcsx/position_details"
-    base_url = f"https://{host}"
+    base_url, domain = _parts(slug)
+    search_url = f"{base_url}/api/pcsx/search"
+    detail_url = f"{base_url}/api/pcsx/position_details"
     wait_fn = sleep or time.sleep
     now_fn = clock or time.time
 
