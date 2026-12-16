@@ -8,13 +8,13 @@ multi-user or public-facing deployment. The web app is designed to run on
 [`docs/SPEC.md`](./docs/SPEC.md) §6/§11): the UI has deliberately **no
 authentication layer**, because the threat model assumes the only thing that
 can reach the app is the operator's own loopback interface. The exceptions are
-the write API under `/api/v1` and the MCP listener on `127.0.0.1:3001` (`/mcp`), which
+the one write route, `POST /api/v1/watchlist`, and the MCP listener on `127.0.0.1:3001` (`/mcp`), which
 require a bearer key from `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` and answer `503`
 when neither is set; the key scopes callers, it does not make the app safe to expose.
 `WEB_BIND` never applies to port 3001. On MCP a read key's guarantee is the tool set its
 session gets (read tools only), enforced in code on a read-write database connection,
 not a read-only connection; a read-write key's session adds the write tools, which call
-the same Server Actions `/api/v1` wraps. If you expose this
+the same Server Actions the web does. If you expose this
 app beyond loopback (a public host, `0.0.0.0`, a reverse proxy without its own
 auth, etc.) you are outside the supported threat model and take on that risk
 yourself.
@@ -80,7 +80,7 @@ what remains, and why it is acceptable in
 
 - `next@14` dependency advisories (three `next` GHSAs and the `postcss` it bundles),
   which need the `next@16` major to clear.
-- The `/api/v1` and MCP keys are static bearer secrets with no rotation or expiry; a read
+- The `/api/v1/watchlist` and MCP keys are static bearer secrets with no rotation or expiry; a read
   key's limit is its session's tool set, enforced in code on a read-write connection, and
   the Server Actions beside them are unauthenticated, so `actor` is an attribution aid.
 - Provider keys entered in the web are stored in plain text in the SQLite file: anyone who

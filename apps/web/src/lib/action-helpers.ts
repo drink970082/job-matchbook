@@ -46,7 +46,7 @@ export async function syncStatusFromHistory(tx: Prisma.TransactionClient, applic
 
 // An application's first history: an Applied row at the start of date_applied (UTC),
 // never later than now, so a same-day change (dated noon, or now) sorts after it; a
-// date_applied that does not start YYYY-MM-DD (CSV and /api/v1 take any string) is
+// date_applied that does not start YYYY-MM-DD (CSV takes any string) is
 // stamped now.
 // A non-Applied creation status gets a second row on the same timestamp; its later id
 // makes it current.

@@ -1,5 +1,5 @@
 // Does this application belong to this posting? (#241). Pure, the only implementation:
-// the web form, Mark Applied and the /api/v1 suggest route (MCP) all call it.
+// the web form, Mark Applied and MCP suggest_application_links all use it.
 //
 //   url      same posting: the two URLs identify the same page
 //   title    same company and the same title, normalized
