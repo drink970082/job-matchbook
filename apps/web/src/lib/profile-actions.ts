@@ -25,9 +25,9 @@ const snapshot = (row: Record<string, unknown>) => ({ ...row, custom_packs: row.
 // the profile here, after reading the intake summary. No /api/v1 route and no MCP tool:
 // the human who pays confirms. It needs a hard requirement, as setup completion does;
 // without one every title-filter survivor would go straight to paid triage. `version` is the
-// one the checklist showed: another stored version (an AI client's edit, another tab) is
-// refused, so nobody confirms a profile they have not seen (#469). Once set it stays set;
-// later edits apply look-forward.
+// one the click is for: the version the profile form shows, or, on a page without the form,
+// the one that page was last rendered with. Another stored version (an AI client's edit,
+// another tab) is refused (#469). Once set it stays set; later edits apply look-forward.
 export async function confirmCandidateProfile(version: number) {
     const error = await prisma.$transaction(async (tx) => {
         const row = await tx.candidate_profile.findUnique({ where: { id: 1 } })

@@ -687,8 +687,9 @@ through Prisma and writes only through Server Actions.
     is: one input per string/number, nested objects and lists, `{id, text}` entries as
     one row, list entries added or removed, with the raw text under Advanced; an unedited
     context keeps its stored bytes, an edit keeps compact JSON compact). One Save sends every field through `setCandidateProfile` (actor
-    `web`); it loads with `getCandidateProfile`. A reload never replaces an edit that is not
-    saved; "Discard changes" drops the edits and shows what is stored.
+    `web`); it loads with `getCandidateProfile`. The whole form is
+    read-only while a load, a save or a confirmation runs. "Discard changes" drops the edits
+    and shows what is stored; a form that could not load offers a retry.
   - **AI provider** (`ProviderSettings`, `lib/provider-actions.ts`, the rules in
     `lib/provider-settings.ts`): the web is the only writer of `runtime_settings`'
     provider columns and of `runtime_secrets`. One default provider (backend, model, base
@@ -727,11 +728,13 @@ through Prisma and writes only through Server Actions.
     AI client step is the one optional step.
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
     without a hard requirement, is refused when a version other than the one it sends is
-    stored, and sets `confirmed_at` once. It sends the version the user can see: on a page
-    with the profile form, the version that form shows (`ShownProfileProvider` in `AppShell`
-    carries it across), and it is disabled while the form loads or holds unsaved edits;
-    elsewhere, the version the page was rendered with. A refusal makes the form and the
-    checklist re-read what is stored. The checklist carries copy-paste MCP
+    stored, and sets `confirmed_at` once. On Settings it sends the version the profile form
+    shows (`ShownProfileProvider` in `AppShell` carries it across), and it is disabled while
+    the form holds unsaved edits or shows no stored profile; the second case offers "Show
+    it". Other pages do not show the profile: there it sends the version the page was last
+    rendered with, and a refresh of that page moves it. After a refusal the form and the
+    checklist re-read what is stored. The second click of a double click does nothing. The
+    checklist carries copy-paste MCP
     client configs from `apps/web/templates/mcp/`, each pointed at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, the Codex CLI and Claude Code by a one-time terminal command).
@@ -919,7 +922,8 @@ to other adapters.
   The profile and `confirmed_at` are one read at the start of the pass. A pass that
   started unconfirmed runs no model stage, whatever is confirmed meanwhile; the later
   `confirmed_at` makes the next hourly tick run a pass (`catch_up_due`). The web confirms
-  only the profile version the user can see (§7.2 "Setup checklist"). `confirmed_at` is
+  only the stored version its click names: the one the profile form shows, or, on a page
+  without the form, the one the page was last rendered with (§7.2 "Setup checklist"). `confirmed_at` is
   stamped just before its transaction commits: a pass that starts and reads the profile
   between the two, in a later second than the stamp, gets no catch-up pass, and its
   postings wait for the next slot.
@@ -1318,6 +1322,7 @@ changes it.
 |---|---|
 | A fetch-time gate miss is stored as a cut with its requirements result and makes no model call | `apps/worker/tests/test_pipeline.py::test_run_fetch_stores_a_location_miss_as_a_requirements_discard` |
 | A watchlist miss and a feed miss of one posting are stored identically | `apps/worker/tests/test_feed_pipeline.py::test_a_watchlist_and_a_feed_location_miss_are_stored_identically` |
+| The profile form is read-only while a save or a confirmation runs | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a first custom context takes no typing during its save, so none is lost after it` |
 | Confirm confirms only the version the profile form on its page shows, and nothing while that form holds unsaved edits | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a refresh from another form does not let the button confirm a version the profile form does not show` |
 | Before confirmation a fetched requirements miss is stored in progress and counted in the dry run; the first confirmed pass cuts it with no provider call | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress` |
 | Before confirmation the stub gate drops on scope only | `apps/worker/tests/test_evaluate_once.py::test_the_stub_gate_judges_requirements_only_once_confirmed` |

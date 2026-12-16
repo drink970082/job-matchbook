@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -75,32 +75,30 @@ export function SettingsPanel() {
     const [loaded, setLoaded] = useState<Loaded | null>(null)
     const [d, setD] = useState<Draft>(draftFrom(null))
     const [editorKey, setEditorKey] = useState(0)
-    const [saving, setSaving] = useState(false)
+    const [failed, setFailed] = useState(false)  // the last load failed: there is nothing to show
     const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
 
     const stored = loaded?.profile ?? null
     const dirty = !!loaded && JSON.stringify(d) !== JSON.stringify(draftFrom(stored))
-    // The current draft, for the awaits below: an edit typed while one runs is never dropped.
-    const latest = useRef({ d, dirty })
-    latest.current = { d, dirty }
 
-    const load = useCallback((s: Loaded) => { setLoaded(s); setD(draftFrom(s.profile)); setEditorKey((k) => k + 1) }, [])
-    const read = useCallback(async (mayReplace: () => boolean) => {
+    // Shared with the checklist's Confirm button, which confirms only what this form shows
+    // (#469). While a load, a save or a confirmation runs (`busy`) the form is read-only, so a
+    // reload never meets an edit typed meanwhile.
+    const { setForm, busy, run } = useShownProfile()
+    const reload = useCallback(async () => {
         try {
             const s = await getCandidateProfile()
-            if (mayReplace()) load(s)
+            setLoaded(s); setD(draftFrom(s.profile)); setEditorKey((k) => k + 1); setFailed(false)
         } catch (e: any) {
             toast.error(`Could not load the profile: ${e.message}`)
+            setLoaded(null); setFailed(true)
         }
-    }, [load])
-    const reload = useCallback(() => read(() => !latest.current.dirty), [read])
-    const discard = () => { const dropped = d; return read(() => latest.current.d === dropped) }
-    useEffect(() => { reload() }, [reload])
-
-    // The checklist's Confirm button confirms only what this form shows (#469).
-    const { setForm } = useShownProfile()
+    }, [])
+    useEffect(() => { run(reload) }, [run, reload])
     const version = stored?.version ?? null
-    useEffect(() => {
+    // A layout effect: a click on Confirm takes the focus, which can turn typed text into an
+    // edit, and the button has to be off before that same click lands.
+    useLayoutEffect(() => {
         setForm({ version, dirty, reload })
         return () => setForm(null)
     }, [setForm, version, dirty, reload])
@@ -123,30 +121,34 @@ export function SettingsPanel() {
         ...(d.dropPacks ? { custom_packs: null } : {}),
     })
 
-    const save = async () => {
+    const save = () => {
         let clean: ReturnType<typeof validateProfilePatch>
-        try { clean = validateProfilePatch(patch(), stored?.custom_triage_context?.profile_text) } catch (e: any) { return toast.error(e.message) }
-        setSaving(true)
-        try {
-            const result = await setCandidateProfile(clean)
-            if (!result.success) return toast.error(result.error)
-            toast.success(result.data?.unchanged ? 'Candidate profile: nothing changed' : 'Candidate profile saved')
-            const s = await getCandidateProfile()
-            if (latest.current.d === d) load(s)
-            else setLoaded(s)  // edited since the click: that edit stays, unsaved
-            router.refresh() // the onboarding checklist re-reads setup status
-        } catch (e: any) {
-            toast.error(e.message)
-        } finally {
-            setSaving(false)
-        }
+        try { clean = validateProfilePatch(patch(), stored?.custom_triage_context?.profile_text) } catch (e: any) { toast.error(e.message); return }
+        return run(async () => {
+            try {
+                const result = await setCandidateProfile(clean)
+                if (!result.success) { toast.error(result.error); return }
+                toast.success(result.data?.unchanged ? 'Candidate profile: nothing changed' : 'Candidate profile saved')
+                await reload()
+                router.refresh() // the onboarding checklist re-reads setup status
+            } catch (e: any) {
+                toast.error(e.message)
+            }
+        })
     }
 
-    if (!loaded) return <p className="text-sm text-muted-foreground">Loading...</p>
+    if (!loaded) {
+        return failed && !busy ? (
+            <div className="flex items-center gap-3 text-sm">
+                <p>The candidate profile could not be loaded.</p>
+                <Button variant="outline" size="sm" onClick={() => run(reload)}>Try again</Button>
+            </div>
+        ) : <p className="text-sm text-muted-foreground">Loading...</p>
+    }
     const degree = highestDegree(d.education)
     const row = 'grid grid-cols-[1fr_1fr_auto] gap-2'
     return (
-        <div className="space-y-8">
+        <fieldset disabled={busy} className="min-w-0 space-y-8">
             <div className="space-y-1">
                 <h2 className="text-xl font-semibold">Candidate profile</h2>
                 <p className="text-sm text-muted-foreground">
@@ -333,10 +335,10 @@ export function SettingsPanel() {
             </section>
 
             <div className="flex items-center gap-3 border-t pt-6">
-                <Button onClick={save} disabled={saving}>Save profile</Button>
-                {dirty && <Button variant="outline" onClick={discard} disabled={saving}>Discard changes</Button>}
+                <Button onClick={save}>Save profile</Button>
+                {dirty && <Button variant="outline" onClick={() => run(reload)}>Discard changes</Button>}
                 <span className="text-sm text-muted-foreground">Saving re-assesses nothing already evaluated, so it costs nothing.</span>
             </div>
-        </div>
+        </fieldset>
     )
 }

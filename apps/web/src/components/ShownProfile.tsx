@@ -1,22 +1,41 @@
 'use client'
 
-import { createContext, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useState } from 'react'
 
-// What the profile form on this page shows, for the checklist's Confirm button (#469).
-// They are siblings under AppShell and read the profile separately, so without this the
-// button could confirm a version the form does not show. `form` is null on a page without one.
+// What the profile form and the checklist's Confirm button share (#469). They are siblings
+// under AppShell and read the profile separately, so without this the button could confirm a
+// version the form does not show.
 export interface ShownForm {
-    version: number | null  // the stored version the form was filled from; null = none, or still loading
-    dirty: boolean          // it holds edits that are not saved
-    reload: () => Promise<void>  // show what is stored now, unless that would drop an edit
+    version: number | null       // the stored version the form shows; null = it shows none
+    dirty: boolean               // it holds edits that are not saved
+    reload: () => Promise<void>  // replace its fields with what is stored now; call inside `run`
 }
 
-const Context = createContext<{ form: ShownForm | null; setForm: (f: ShownForm | null) => void }>(
-    { form: null, setForm: () => {} })
+interface Shared {
+    form: ShownForm | null       // null on a page without the form
+    setForm: (f: ShownForm | null) => void
+    busy: boolean                // a load, a save or a confirmation runs: form and button are locked
+    run: (work: () => Promise<void>) => Promise<void>  // runs `work` under that lock
+    refusal: string | null       // why the last confirmation did not happen
+    setRefusal: (message: string | null) => void
+}
 
-export const useShownProfile = () => useContext(Context)
+const Context = createContext<Shared | null>(null)
+
+export function useShownProfile() {
+    const shared = useContext(Context)
+    if (!shared) throw new Error('useShownProfile needs a ShownProfileProvider (AppShell)')
+    return shared
+}
 
 export function ShownProfileProvider({ children }: { children: React.ReactNode }) {
     const [form, setForm] = useState<ShownForm | null>(null)
-    return <Context.Provider value={{ form, setForm }}>{children}</Context.Provider>
+    const [running, setRunning] = useState(0)
+    const [refusal, setRefusal] = useState<string | null>(null)
+    const run = useCallback(async (work: () => Promise<void>) => {
+        setRunning((n) => n + 1)
+        setRefusal(null)
+        try { await work() } finally { setRunning((n) => n - 1) }
+    }, [])
+    return <Context.Provider value={{ form, setForm, busy: running > 0, run, refusal, setRefusal }}>{children}</Context.Provider>
 }

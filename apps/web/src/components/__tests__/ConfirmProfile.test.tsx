@@ -18,12 +18,14 @@ jest.mock('@/lib/profile-actions')
 jest.mock('@/lib/provider-actions')
 
 const CHANGED = 'The profile changed since this page loaded.'
-let stored: { version: number; locations: string[]; confirmed: boolean }
+interface Stored { version: number; locations: string[]; confirmed: boolean; context: null | { profile_text: string; yoe_context: string } }
+let stored: Stored
 const edit = (locations: string[]) => { stored = { ...stored, version: stored.version + 1, locations } }
-const read = () => ({ profile: {
+const goal = (text: string) => ({ profile_text: JSON.stringify({ goal: text }), yoe_context: 'MS.' })
+const read = () => ({ profile: stored.version === 0 ? null : {
     title_include: [], title_exclude: [], max_age_days: 0, locations: stored.locations, work_authorization: '',
     security_clearance: '', exclude_internships: false, exclude_contract: false, education: [], experience: [],
-    target_roles: ['Backend'], open_to: [], not_interested: [], custom_triage_context: null, packs: 'default',
+    target_roles: ['Backend'], open_to: [], not_interested: [], custom_triage_context: stored.context, packs: 'default',
     version: stored.version, actor: 'mcp', confirmed_at: null } }) as any
 
 const page = async (form: boolean) => AppShell({ active: form ? '/settings' : '/jobs',
@@ -33,20 +35,38 @@ async function open(form = true) {
     refresh.mockImplementation(async () => { const next = await page(form); act(() => rerender(next)) })
     if (form) await screen.findByLabelText('Locations (one per line)')
 }
+// Hold an action open until release(): what a slow server looks like.
+function hold(action: unknown) {
+    const real = (action as jest.Mock).getMockImplementation()!
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    ;(action as jest.Mock).mockImplementationOnce(async (...args: unknown[]) => { await gate; return real(...args) })
+    return () => act(async () => { release() })
+}
+// Every field, list, checkbox and button of the form, the JSON editors included.
+const controls = () => Array.from(screen.getByRole('button', { name: 'Save profile' }).closest('fieldset')!
+    .querySelectorAll('input, textarea, select, button'))
 const button = () => screen.getByRole('button', { name: 'Confirm profile and start evaluating' })
 const locations = () => screen.getByLabelText('Locations (one per line)')
-const type = (value: string) => fireEvent.change(locations(), { target: { value } })
+// As a browser does: a field inside a disabled fieldset takes no typing.
+const fill = (field: HTMLElement, value: string) => {
+    if (!field.closest('fieldset:disabled, fieldset[disabled]')) fireEvent.change(field, { target: { value } })
+}
+const type = (value: string) => fill(locations(), value)
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
 
 beforeEach(() => {
     jest.resetAllMocks()
-    stored = { version: 1, locations: ['Canada'], confirmed: false }
+    stored = { version: 1, locations: ['Canada'], confirmed: false, context: null }
     jest.mocked(getMcpTemplates).mockResolvedValue({} as any)
     jest.mocked(getSetupStatus).mockImplementation(async () => ({ complete: stored.confirmed, intake: null, wouldDiscard: null,
-        profileVersion: stored.version, steps: { aiClient: true, provider: true, requirements: true, sources: true,
+        profileVersion: stored.version || null, steps: { aiClient: true, provider: true, requirements: stored.version > 0, sources: true,
             triage: true, first_fetch: true, confirmed: stored.confirmed } }))
     jest.mocked(getCandidateProfile).mockImplementation(async () => read())
     jest.mocked(setCandidateProfile).mockImplementation(async (p) => {
-        edit(p.locations as string[]); return { success: true, data: { unchanged: false } } as any })
+        edit(p.locations as string[])
+        if (p.custom_triage_context !== undefined) stored.context = p.custom_triage_context as Stored['context']
+        return { success: true, data: { unchanged: false } } as any })
     jest.mocked(confirmCandidateProfile).mockImplementation(async (version) => {
         if (version !== stored.version) return { success: false, error: CHANGED }
         stored.confirmed = true
@@ -98,24 +118,114 @@ it('unsaved edits hold the confirmation back until they are saved or discarded',
     await waitFor(() => expect(button()).toBeEnabled())
     fireEvent.click(button())
     await waitFor(() => expect(confirmCandidateProfile).toHaveBeenCalledWith(3))
-    expect(stored).toEqual({ version: 3, locations: ['Mexico'], confirmed: true })
+    expect(stored).toMatchObject({ version: 3, locations: ['Mexico'], confirmed: true })
 })
 
-it('an edit typed while a confirmation or a save is in flight is kept, as unsaved', async () => {
-    await open()
-    edit(['USA'])
-    fireEvent.click(button())
-    type('Mexico')
-    expect(await screen.findByText(CHANGED)).toBeInTheDocument()
-    await waitFor(() => expect(refresh).toHaveBeenCalled())
-    expect(locations()).toHaveValue('Mexico')
-    expect(button()).toBeDisabled()
+describe('while a save or a confirmation runs', () => {
+    it.each(['saved', 'refused', 'thrown'])('the form is read-only and the button off until the save is %s', async (how) => {
+        stored.context = goal('backend')
+        await open()
+        await waitFor(() => expect(button()).toBeEnabled())
+        type('Mexico')
+        if (how === 'refused') jest.mocked(setCandidateProfile).mockImplementation(async () => ({ success: false, error: 'no' }) as any)
+        if (how === 'thrown') jest.mocked(setCandidateProfile).mockImplementation(async () => { throw new Error('offline') })
+        const release = hold(setCandidateProfile)
+        fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+        expect(controls().length).toBeGreaterThan(20)
+        controls().forEach((c) => expect(c).toBeDisabled())
+        expect(button()).toBeDisabled()
+        await release()
+        await waitFor(() => controls().forEach((c) => expect(c).toBeEnabled()))
+        expect(locations()).toHaveValue('Mexico')  // saved, or kept as the unsaved edit it is
+        if (how === 'saved') expect(button()).toBeEnabled()
+        else expect(button()).toBeDisabled()
+    })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
-    type('Mexico\nPeru')
-    await waitFor(() => expect(screen.getByText(/Version 3/)).toBeInTheDocument())
-    expect(locations()).toHaveValue('Mexico\nPeru')
+    it.each(['confirmed', 'refused', 'thrown'])('the form is read-only until the confirmation is %s', async (how) => {
+        await open()
+        if (how === 'refused') edit(['USA'])
+        if (how === 'thrown') jest.mocked(confirmCandidateProfile).mockImplementation(async () => { throw new Error('offline') })
+        const release = hold(confirmCandidateProfile)
+        fireEvent.click(button())
+        controls().forEach((c) => expect(c).toBeDisabled())
+        await release()
+        await waitFor(() => controls().forEach((c) => expect(c).toBeEnabled()))
+        expect(locations()).toHaveValue(how === 'refused' ? 'USA' : 'Canada')
+        expect(stored.confirmed).toBe(how === 'confirmed')
+    })
+
+    it('after a save, going back to the text from before it is an edit', async () => {
+        stored.context = goal('backend')
+        await open()
+        const box = () => screen.getByLabelText('goal')
+        fill(box(), 'sales')
+        const release = hold(setCandidateProfile)
+        save()
+        type('Mexico')
+        await release()
+        await screen.findByText(/Version 2/)
+        type('Canada')
+        fill(box(), 'backend')
+        expect(button()).toBeDisabled()
+        save()
+        await waitFor(() => expect(stored.context).toEqual(goal('backend')))
+    })
+
+    it('a first custom context takes no typing during its save, so none is lost after it', async () => {
+        await open()
+        const box = screen.getByLabelText('Profile (a JSON object, sent as written)')
+        fill(box, '{"goal":"a"}')
+        fill(screen.getByLabelText('Education and experience'), 'MS.')
+        const release = hold(setCandidateProfile)
+        save()
+        fill(box, '{"goal":"ab"}')
+        expect(box).toHaveValue('{"goal":"a"}')
+        await release()
+        expect(await screen.findByLabelText('goal')).toHaveValue('a')
+        expect(button()).toBeEnabled()
+    })
+})
+
+it('a refusal leaves the screen at the next save or discard', async () => {
+    await open()
+    for (const [next, click] of [['USA', 'Discard changes'], ['Peru', 'Save profile']]) {
+        edit([next])
+        await waitFor(() => expect(button()).toBeEnabled())
+        fireEvent.click(button())
+        expect(await screen.findByText(CHANGED)).toBeInTheDocument()
+        await waitFor(() => expect(locations()).toHaveValue(next))
+        type('Mexico')
+        expect(screen.getByText(CHANGED)).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: click }))
+        await waitFor(() => expect(button()).toBeEnabled())
+        expect(screen.queryByText(CHANGED)).toBeNull()
+    }
+})
+
+it('a profile another client sets behind an empty form can be shown, then confirmed', async () => {
+    stored.version = 0
+    await open()
+    expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
+    edit(['USA'])
+    await act(async () => { await refresh() })
     expect(button()).toBeDisabled()
+    expect(locations()).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: 'Show it' }))
+    await waitFor(() => expect(locations()).toHaveValue('USA'))
+    fireEvent.click(button())
+    await waitFor(() => expect(stored.confirmed).toBe(true))
+    expect(confirmCandidateProfile).toHaveBeenCalledWith(1)
+})
+
+it('a form that could not load says so, and loads on a retry', async () => {
+    jest.mocked(getCandidateProfile).mockRejectedValueOnce(new Error('offline'))
+    render(await page(true))
+    expect(await screen.findByText('The candidate profile could not be loaded.')).toBeInTheDocument()
+    expect(button()).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Show it' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(locations()).toHaveValue('Canada'))
+    expect(button()).toBeEnabled()
 })
 
 it('until the form has loaded there is nothing to confirm', async () => {
@@ -125,6 +235,17 @@ it('until the form has loaded there is nothing to confirm', async () => {
     expect(button()).toBeDisabled()
     await act(async () => answer(read()))
     expect(button()).toBeEnabled()
+})
+
+it('the second half of a double click confirms nothing', async () => {
+    await open()
+    edit(['USA'])
+    fireEvent.click(button(), { detail: 1 })
+    await waitFor(() => expect(locations()).toHaveValue('USA'))
+    await waitFor(() => expect(button()).toBeEnabled())
+    fireEvent.click(button(), { detail: 2 })
+    await act(async () => {})
+    expect(confirmCandidateProfile).toHaveBeenCalledTimes(1)
 })
 
 it('on a page without the form the button sends the version the page was rendered with', async () => {
