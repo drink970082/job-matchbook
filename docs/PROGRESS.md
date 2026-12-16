@@ -14,6 +14,9 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- [#417](https://github.com/drink970082/job-matchbook/issues/417), branch
+  `refactor/417-settings-web-only`: runtime settings come from the web only.
+
 ## Do next — the pick order
 
 1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's
@@ -64,7 +67,7 @@ non-MCP consumers. None is selected.
   postings of boards off the watchlist, or legacy rows with no `company_slug` (#329).
 - Imported/manual applications may have no posting link. Deduplicate against the
   applications table, not only `application_id`.
-- `--triage-backend extract` is unmeasured and has no shadow mode: every posting triaged
+- Triage on any provider but `openrouter-native` (`extract`) is unmeasured and has no shadow mode: every posting triaged
   while it runs keeps that verdict for good (nothing re-evaluates). Do not switch
   production to it before a measurement path exists.
 - Model-stage quality remains bounded by corpus provenance.

@@ -36,7 +36,6 @@ export async function getProviderSettings() {
         lastPass: pass && config ? {
             started_at: pass.started_at,
             requirements: config.requirements ?? null, triage: config.triage ?? null,
-            sources: config.sources ?? null,
             // null when the row predates the key: unknown, so the compose profile decides.
             container: typeof config.container === 'boolean' ? config.container : null,
         } : null,

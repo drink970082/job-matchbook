@@ -3,8 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ats_worker import run, usage
-from ats_worker.providers import PROVIDERS, RETIRED
+from ats_worker import usage
+from ats_worker.providers import PROVIDERS
 
 
 def test_registry_imports_stdlib_only():
@@ -18,11 +18,6 @@ def test_registry_imports_stdlib_only():
 
 def test_quota_rows_have_a_usage_fetcher():
     assert {n for n, p in PROVIDERS.items() if p.quota} == set(usage._FETCHERS)
-
-
-def test_cli_choices_are_the_registry_and_retired_names_are_gone():
-    assert run.PROVIDER_BACKENDS == tuple(PROVIDERS)
-    assert not set(RETIRED) & set(PROVIDERS)
 
 
 def test_only_the_api_backend_is_metered():

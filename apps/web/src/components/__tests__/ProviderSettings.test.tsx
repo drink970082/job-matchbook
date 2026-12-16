@@ -85,7 +85,7 @@ it('a key is written, never read back: set sends the typed value once, then the 
 
 it('a container worker is not offered the subscription CLIs', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, lastPass: { started_at: 'x', container: true,
-        requirements: { backend: 'api', model: 'm-1' }, triage: { backend: 'openrouter-native' }, sources: { provider: 'db' } } }) as any)
+        requirements: { backend: 'api', model: 'm-1' }, triage: { backend: 'openrouter-native' } } }) as any)
     render(<ProviderSettings />)
     await screen.findByLabelText('Default provider')
     expect(options('Default provider')).toEqual(['', 'ollama', 'api'])
@@ -104,7 +104,7 @@ it('before the first pass the compose worker profile hides them; a saved one sta
 
 it('a pass row without the container key is unknown, so the compose profile decides', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, composeWorker: true,
-        lastPass: { started_at: 'x', container: null, requirements: null, triage: null, sources: null } }) as any)
+        lastPass: { started_at: 'x', container: null, requirements: null, triage: null } }) as any)
     render(<ProviderSettings />)
     await screen.findByLabelText('Default provider')
     expect(options('Default provider')).toEqual(['', 'ollama', 'api'])
@@ -112,7 +112,7 @@ it('a pass row without the container key is unknown, so the compose profile deci
 
 it('a native pass outranks the compose profile', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, composeWorker: true,
-        lastPass: { started_at: 'x', container: false, requirements: null, triage: null, sources: null } }) as any)
+        lastPass: { started_at: 'x', container: false, requirements: null, triage: null } }) as any)
     render(<ProviderSettings />)
     await screen.findByLabelText('Default provider')
     expect(options('Default provider')).toEqual(['', 'ollama', 'codex', 'claude-code', 'api'])

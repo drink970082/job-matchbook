@@ -7,6 +7,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Runtime settings come from the web only (#417)**: the provider, the triage provider, the
+  models, the caps and the keys are the ones stored in Settings, else the defaults. The
+  worker took them from flags and `.env` too, so it could run on settings the web did not
+  show. The flags are gone and the worker does not start while one is on its command line,
+  nor on an abbreviation of any flag; a key or base URL in `.env` is no longer read.
+  `make doctor` says when a stored provider has no key, and checks the stored Ollama URL.
+  The pass record no longer names where each setting came from. **See "Upgrading past the
+  settings flags" before you update a native worker.**
 - **A posting waiting for triage is checked under the current requirements (#470)**: a posting
   that had passed the requirements stage and waited for triage (a cap, a provider outage, no
   target role) was triaged and kept on that result even after a requirement was tightened.
@@ -44,6 +52,26 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   green CI; the fresh-subagent review is owed by code, prompt and schema changes. `docs/superpowers/specs/` is
   now `docs/specs/`; the `session-boot` skill and the two landed design notes (MCP read
   path, runtime settings) are gone.
+
+**Upgrading past the settings flags (#417)**: for a native worker whose service unit or
+script passes settings. The Docker install passes none and needs nothing. No schema change.
+
+1. In the web, under Settings, AI provider, enter what the flags say and save: the default
+   provider with its model, effort and base URL, the triage stage provider, every cap and the
+   number of concurrent calls. A cap left empty is no cap, so copy each one. Enter the keys
+   that `apps/worker/.env` holds (`PROVIDER_API_KEY`, `OPENROUTER_API_KEY`) under Keys, after
+   saving the provider; then delete them from `.env`, with `PROVIDER_API_BASE_URL` and
+   `OLLAMA_HOST`, which the worker no longer reads. `--provider-backend none` has no
+   replacement: a pass needs a provider.
+2. Stop the worker, update the checkout, and remove these flags from the unit's `ExecStart`:
+   `--provider-backend`, `--provider-model`, `--model`, `--provider-effort`,
+   `--requirements-call-cap`, `--requirements-workers`, `--triage-backend`, `--triage-limit`,
+   `--triage-spend-cap-usd`, `--ignore-db-settings`. The worker does not start while one is
+   there: it exits with status 2 and names it in the log. `--db`, `--env`, `--once`,
+   `--run-now`, `--fetch-only` and `--test-connection` stay, spelled in full.
+3. `systemctl --user daemon-reload`, then `systemctl --user restart ats-worker` (after
+   `systemctl --user reset-failed ats-worker` if it had already failed).
+4. `make doctor`: the `settings` row names the stored providers and says when a key is missing.
 
 **Upgrading past the requirements stage's stored words (#360)**: the stored rows are
 rewritten once by a script; no reader knows the old words. No schema change, no

@@ -68,9 +68,8 @@ stub-gate entry (that only costs a skipped optimization).
    sources (Settings). The worker reads them from the database at every pass and writes
    none of them; there is no config file. The requirements stage records a verdict per posting in
    `requirements_verdicts` and never deletes one.
-2. `.env` — copy `.env.example` → `.env` and set `OLLAMA_HOST` (only the metered API
-   backends need a key there). The provider itself is typed on the command line
-   (`--provider-backend`) or stored in the web; there is no default.
+2. `.env` — copy `.env.example` → `.env`: `DB_PATH`, and optionally `OLLAMA_NUM_CTX`. No
+   provider, key or cap is read from it or from a flag; there is no default provider.
 
 ## Run
 
@@ -102,17 +101,8 @@ requirements stage (`requirements_verdicts`) and triage (`triage_verdicts`). Nei
 verdict is stored once and nothing re-runs it: a profile change applies to postings
 that have none yet, and a changed requirement has those waiting for triage checked again. A provider error is not a verdict, so the posting is retried on a
 later pass. The provider, model, effort and caps are stored in the web (Settings, AI
-provider), or typed for a hand run:
-
-```bash
-python3 -m ats_worker.run --once --provider-backend codex \
-  --provider-model gpt-5.6-luna --provider-effort medium --requirements-call-cap 40 --requirements-workers 1
-```
-
-There is no default cap: leave out `--requirements-call-cap` to check all
+provider) and read at the start of every pass. An empty cap is no cap: the pass checks all
 eligible work, keeping the provider breaker and the per-DB pass lock.
-Zero is an invalid limit. A value stored in the web beats every flag here
-(`--ignore-db-settings` runs on the flags alone).
 
 The expanded 103-row evaluation measured Luna at zero false disqualifications
 (30/37 recall, three flips) against seven for qwen3.5:4b (31/37, no flips).

@@ -1,6 +1,6 @@
-"""The runtime settings store in a real pass (#252): read at every pass start, the stored
-value beats a flag, an invalid or missing provider fails the pass as `settings_invalid`
-before anything is fetched, and a stored key reaches only its provider."""
+"""The runtime settings store in a real pass (#252, #417): read at every pass start, the
+only source of the provider, caps and keys; an invalid or missing provider fails the pass as
+`settings_invalid` before anything is fetched, and a stored key reaches only its provider."""
 from __future__ import annotations
 
 import json
@@ -72,47 +72,73 @@ def _confirm_profile(dbfile):
                   "'2026-11-20T00:00:00Z', '2026-11-20T00:00:00Z')")
 
 
-def test_a_stored_provider_beats_the_typed_flag_and_clearing_it_falls_back(
-        tmp_path, offline, extractor, capsys):
+def test_a_pass_runs_on_the_row_stored_when_it_starts(tmp_path, offline, extractor):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
-    _store(dbfile, provider_backend="codex", requirements_call_cap=3)
-    run.run_once(db_path=dbfile, env={}, provider_backend="ollama", requirements_call_cap=40)
-    out = capsys.readouterr().out
-    assert "[settings] provider: the stored value overrides the flag" in out
-    assert "[settings] requirements_call_cap: the stored value overrides" in out
-    # The same process, the row cleared between passes: no restart, the flag is back.
-    _store(dbfile)
-    run.run_once(db_path=dbfile, env={}, provider_backend="ollama", requirements_call_cap=40)
-    assert "[settings]" not in capsys.readouterr().out
+    _store(dbfile, provider_backend="codex", requirements_call_cap=3, triage_limit=5)
+    run.run_once(db_path=dbfile, env={})
+    # The same process, the row changed between passes: no restart. A cleared cap is no
+    # cap, as the form says of an empty field.
+    _store(dbfile, provider_backend="ollama", requirements_call_cap=None)
+    run.run_once(db_path=dbfile, env={})
     first, second = (json.loads(r["config_json"]) for r in _runs(dbfile))
-    assert (first["requirements"]["backend"], first["requirements"]["limit"]) == ("codex", 3)
-    assert first["sources"]["provider"] == "db"
-    assert (second["requirements"]["backend"], second["requirements"]["limit"]) == ("ollama", 40)
-    assert second["sources"]["provider"] == "flag"
+    assert first["requirements"] == {"backend": "codex", "model": "gpt-5.6-luna",
+                                     "effort": "medium", "limit": 3, "workers": 1}
+    assert (first["triage"]["provider"], first["triage"]["limit"]) == ("codex", 5)
+    assert (second["requirements"]["backend"], second["requirements"]["limit"]) == ("ollama", None)
+    assert (second["triage"]["provider"], second["triage"]["limit"]) == ("ollama", None)
     assert [b for b, _ in extractor] == ["codex", "ollama"]
 
 
-def test_ignore_db_settings_runs_on_the_flags(tmp_path, offline, extractor):
+# Every name the worker read a provider, a base URL or a key from before #417.
+OLD_ENV = {"PROVIDER_API_KEY": "sk-ENV", "PROVIDER_API_BASE_URL": "https://env.example/v1",
+           "OPENROUTER_API_KEY": "sk-ENV", "OLLAMA_HOST": "http://env.example:1"}
+
+
+def _main_once(tmp_path, monkeypatch, dbfile):
+    """`--once` with OLD_ENV both in .env and in the process environment."""
+    env_file = tmp_path / ".env"
+    env_file.write_text("".join(f"{k}={v}\n" for k, v in OLD_ENV.items()))
+    for k, v in OLD_ENV.items():
+        monkeypatch.setenv(k, v)
+    run.main(["--once", "--env", str(env_file), "--db", dbfile])
+
+
+def test_a_key_or_provider_in_the_environment_is_never_used(
+        tmp_path, offline, extractor, monkeypatch, capsys):
+    # Nothing stored: the environment names no provider, so no pass runs on one.
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
-    _store(dbfile, provider_backend="codex")
-    run.run_once(db_path=dbfile, env={}, provider_backend="ollama",
-                 ignore_db_settings=True)
-    assert [b for b, _ in extractor] == ["ollama"]
+    with pytest.raises(SystemExit, match="provider: no default provider"):
+        _main_once(tmp_path, monkeypatch, dbfile)
+    assert offline == [] and extractor == []
+    # A paid provider stored with no key: the requirements adapter gets the stored URL and
+    # no key, and triage is skipped, not run on the environment's key.
+    _store(dbfile, provider_backend="api", provider_model="m", triage_backend="openrouter-native",
+           provider_base_url="https://stored.example/v1")
+    monkeypatch.setattr(run.triage, "OpenRouterClient", lambda *_a: pytest.fail("called OpenRouter"))
+    _main_once(tmp_path, monkeypatch, dbfile)
+    [(backend, kw)] = extractor
+    assert (backend, kw["env"]) == ("api", {"PROVIDER_API_BASE_URL": "https://stored.example/v1"})
+    assert json.loads(_runs(dbfile)[-1]["counts_json"])["triage"]["skipped"] == "no_api_key"
+    # Ollama: the default base URL, not OLLAMA_HOST.
+    _store(dbfile, provider_backend="ollama")
+    _main_once(tmp_path, monkeypatch, dbfile)
+    assert extractor[-1][1]["env"] == {"OLLAMA_HOST": "http://localhost:11434"}
+    assert "sk-ENV" not in capsys.readouterr().out + json.dumps(_runs(dbfile))
 
 
-def test_main_passes_ignore_db_settings_through(tmp_path, monkeypatch):
-    seen = {}
-    monkeypatch.setattr(run, "run_once", lambda **kw: seen.update(kw))
-    env_file = tmp_path / ".env"
-    env_file.write_text("")
-    run.main(["--once", "--ignore-db-settings", "--provider-backend", "ollama",
-              "--env", str(env_file), "--db", str(tmp_path / "d.db")])
-    assert seen["ignore_db_settings"] is True
+def test_the_connection_test_uses_no_key_from_the_environment(tmp_path, monkeypatch):
+    dbfile = _boot(tmp_path / "a.db")
+    _store(dbfile, provider_backend="codex", triage_backend="openrouter-native")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-ENV")
+    monkeypatch.setattr(run.triage, "OpenRouterClient", lambda *_a: pytest.fail("called OpenRouter"))
+    rows = run.check_providers(dbfile, env=OLD_ENV, build=lambda *_a, **_k: lambda *_x: {"ok": True})
+    assert [(r["stage"], r["category"]) for r in rows] == [
+        ("requirements", None), ("triage", "provider_auth")]
 
 
-@pytest.mark.parametrize("stored", [{}, {"provider_backend": "api"},
+@pytest.mark.parametrize("stored", [{}, {"provider_backend": "api"}, {"provider_backend": "none"},
                                     {"provider_backend": "codex", "requirements_call_cap": 0}])
 def test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call(
         tmp_path, offline, extractor, stored):
@@ -149,14 +175,13 @@ def test_a_daemon_slot_without_a_provider_logs_and_carries_on(tmp_path, monkeypa
     assert "[settings] the pass did not run: provider" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("stored,ignore,expected", [
-    ({"pass_interval_hours": 6}, False, 6), ({"pass_interval_hours": 6}, True, 24),
-    ({}, False, 24), ({"pass_interval_hours": 5}, False, 24)])
-def test_the_daemon_schedules_on_the_stored_interval(tmp_path, stored, ignore, expected):
+@pytest.mark.parametrize("stored,expected", [
+    ({"pass_interval_hours": 6}, 6), ({}, 24), ({"pass_interval_hours": 5}, 24)])
+def test_the_daemon_schedules_on_the_stored_interval(tmp_path, stored, expected):
     dbfile = _boot(tmp_path / "a.db")
     _store(dbfile, **stored)
     conn = db.connect(dbfile)
-    assert run.pass_interval(conn, ignore_db=ignore) == expected
+    assert run.pass_interval(conn) == expected
     conn.close()
 
 
@@ -166,13 +191,14 @@ def test_a_fetch_only_pass_needs_no_provider(tmp_path, offline):
     assert _runs(dbfile)[0]["status"] == "ok" and offline == ["a"]
 
 
-def test_a_database_without_the_tables_runs_on_the_flags(tmp_path, offline, extractor):
+def test_a_database_without_the_tables_has_no_provider(tmp_path, offline, extractor):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _exec(dbfile, "DROP TABLE runtime_settings")
     _exec(dbfile, "DROP TABLE runtime_secrets")
-    run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
-    assert [b for b, _ in extractor] == ["ollama"]
+    with pytest.raises(settings.SettingsInvalid):
+        run.run_once(db_path=dbfile, env={})
+    assert offline == [] and extractor == []
 
 
 # --- keys --------------------------------------------------------------------

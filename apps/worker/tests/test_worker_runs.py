@@ -12,7 +12,8 @@ from ats_worker import db, pipeline, run
 from ats_worker.triage import TriageError
 from ats_worker.requirements import backends, candidate_hash
 from ats_worker.requirements.errors import ModelResponseError, provider_failure_category
-from tests._helpers import NOW, bootstrap_db, insert_boards, make_posting, write_profile
+from tests._helpers import (
+    NOW, bootstrap_db, insert_boards, make_posting, run_pass, store_settings, write_profile)
 
 
 def _boot(path, profile=None) -> str:
@@ -32,11 +33,7 @@ _MASTERS = [{"degree": "master's", "field": ""}]
 
 def _feed_on(dbfile, categories=None) -> None:
     """The Simplify feed is a stored runtime setting (#252)."""
-    conn = db.connect(dbfile)
-    conn.execute("INSERT INTO runtime_settings (id, feeds_enabled, feed_categories) "
-                 "VALUES (1, 1, ?)", (categories,))
-    conn.commit()
-    conn.close()
+    store_settings(dbfile, feeds_enabled=1, feed_categories=categories)
 
 
 def _runs(dbfile) -> list[dict]:
@@ -71,7 +68,7 @@ def test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted(
         monkeypatch, tmp_path, offline):
     dbfile = _boot(tmp_path / "a.db")
     monkeypatch.setattr(run, "make_extractor", _dead_backend)
-    run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
+    run_pass(dbfile, provider_backend="ollama")
     [row] = _runs(dbfile)
     assert row["status"] == "ok" and row["error_category"] is None
     assert row["finished_at"] and row["started_at"]
@@ -92,7 +89,7 @@ def test_a_pass_raising_midway_is_marked_failed_crashed_at_once(
 
     monkeypatch.setattr(run.pipeline, "run_expire", boom)
     with pytest.raises(RuntimeError, match="killed mid-pass"):
-        run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
+        run_pass(dbfile, provider_backend="ollama")
     [dead] = _runs(dbfile)
     assert (dead["status"], dead["error_category"]) == ("failed", "crashed")
     assert dead["finished_at"] is not None
@@ -110,7 +107,7 @@ def test_a_pass_stopped_by_sigint_is_marked_failed_at_once(monkeypatch, tmp_path
 
     monkeypatch.setattr(run.pipeline, "run_expire", stop)
     with pytest.raises(KeyboardInterrupt):
-        run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
+        run_pass(dbfile, provider_backend="ollama")
     [dead] = _runs(dbfile)
     assert (dead["status"], dead["error_category"]) == ("failed", "crashed")
     assert dead["finished_at"] is not None
@@ -126,7 +123,7 @@ def test_a_crash_that_cannot_mark_the_row_still_raises_the_original(
     monkeypatch.setattr(run.pipeline, "run_expire", boom)
     monkeypatch.setattr(run.db, "fail_pass", lambda *_a, **_k: 1 / 0)
     with pytest.raises(RuntimeError, match="original"):
-        run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
+        run_pass(dbfile, provider_backend="ollama")
     [dead] = _runs(dbfile)
     assert dead["status"] == "running"   # the next pass marks it abandoned
 
@@ -153,9 +150,10 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
                  "feeds_enabled) VALUES (1, 1, 6, 0)")
     conn.commit()
     conn.close()
-    run.run_once(db_path=dbfile, env=env, provider_backend="api", provider_model="m-1",
-                 requirements_call_cap=7, requirements_workers=2, triage_limit=9,
-                 triage_spend_cap_usd=Decimal("0.25"), triage_backend="openrouter-native")
+    run_pass(dbfile, env=env, provider_backend="api", provider_model="m-1",
+             provider_base_url="https://llm-SECRET.example/v1",
+             requirements_call_cap=7, requirements_workers=2, triage_limit=9,
+             triage_spend_cap_usd=0.25, triage_backend="openrouter-native")
     [row] = _runs(dbfile)
     assert "SECRET" not in json.dumps(row)
     assert row["config"] == {
@@ -165,11 +163,6 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
         "feeds": [], "browser_sources": True, "playwright": False, "max_age_days": 14,
         "schedule_hours": 6,
         "container": True,
-        "sources": {"provider": "flag", "requirements_provider": "default",
-                    "triage_provider": "flag", "requirements_call_cap": "flag",
-                    "requirements_workers": "flag", "triage_limit": "flag",
-                    "triage_spend_cap_usd": "flag", "browser_sources": "db",
-                    "pass_interval_hours": "db", "feeds": "db"},
         "uncapped": [],
     }
     assert row["triage_enabled"] == 1
@@ -236,7 +229,7 @@ def test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons(
     conn.close()
     _store_profile(dbfile, title_include="[1]")
     with pytest.raises(run.profile.ProfileError, match="title_include"):
-        run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
+        run_pass(dbfile, provider_backend="ollama")
     old, new = _runs(dbfile)
     assert old["id"] == killed and (old["status"], old["error_category"]) == (
         "failed", "abandoned")
@@ -654,7 +647,7 @@ def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
 
     monkeypatch.setattr(run.simplify, "fetch", dead_feed)
     _feed_on(dbfile)
-    run.run_once(db_path=dbfile, env={}, provider_backend="ollama")
+    run_pass(dbfile, provider_backend="ollama")
     [row] = _runs(dbfile)
     assert (row["status"], row["error_category"]) == ("ok", None)
     assert row["counts"]["feed"]["simplify"]["download_failed"] == "timeout"

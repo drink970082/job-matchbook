@@ -10,7 +10,7 @@ OpenAI-compatible `api` backend for every hosted vendor (OpenAI, OpenRouter, Gem
 LM Studio, vLLM, ...), and `none` (deterministic gates only).
 
 AUTO-DETECTION MUST NEVER SELECT A PAID BACKEND: there is no default backend (#252); the
-operator names one in the web or on the command line, and a pass with none fails.
+operator names one in the web, and a pass with none fails.
 """
 from __future__ import annotations
 
@@ -20,33 +20,20 @@ from typing import Callable
 DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 DEFAULT_API_BASE_URL = "https://api.openai.com/v1"
 
-# Environment names the worker no longer reads -> what replaces each. The runtime settings
-# left .env in #252 (stored in the web, else typed on the command line); the provider key
-# and base URL were renamed in #316. `run.main` refuses to start while one is set, and
-# `doctor` names it: ignoring it would run a stage on another provider, and a verdict is
-# stored once. Nothing reads an old name as a fallback. Here rather than in settings.py so
+# Environment names the worker no longer reads. The runtime settings left .env in #252 and
+# the provider keys and base URLs in #417: all are stored in the web. `run.main` refuses to
+# start while one of these is set, and `doctor` names it: ignoring it would run a stage on
+# another provider, and a verdict is stored once. Here rather than in settings.py so
 # stdlib-only `doctor` can import it.
-RETIRED_ENV = {
-    "SCREEN_BACKEND": "--provider-backend or the web (Settings)",
-    "SCREEN_MODEL": "--provider-model or the web (Settings)",
-    "SCREEN_EFFORT": "--provider-effort or the web (Settings)",
-    "SCREEN_LIMIT": "--requirements-call-cap or the web (Settings)",
-    "SCREEN_WORKERS": "--requirements-workers or the web (Settings)",
-    "OLLAMA_MODEL": "--model or the web (Settings)",
-    "JEV_BACKEND": "--triage-backend or the web (Settings)",
-    "SCREEN_API_KEY": "PROVIDER_API_KEY",
-    "SCREEN_API_BASE_URL": "PROVIDER_API_BASE_URL",
-}
+RETIRED_ENV = ("SCREEN_BACKEND", "SCREEN_MODEL", "SCREEN_EFFORT", "SCREEN_LIMIT",
+               "SCREEN_WORKERS", "OLLAMA_MODEL", "JEV_BACKEND", "SCREEN_API_KEY",
+               "SCREEN_API_BASE_URL")
 
 
 def retired_env(*envs: dict) -> list[str]:
-    """One line per retired name set (non-empty) in any of `envs`, naming its replacement."""
+    """One line per retired name set (non-empty) in any of `envs`."""
     names = sorted({k for env in envs for k in RETIRED_ENV if env.get(k)})
-    return [f"{k} is no longer read: use {RETIRED_ENV[k]}" for k in names]
-
-
-# Retired values -> what replaces them; `run.main` fails startup with this hint.
-RETIRED = {"openai-api": "api", "claude-api": "api (e.g. via OpenRouter)"}
+    return [f"{k} is no longer read: set it in the web (Settings)" for k in names]
 
 
 @dataclass(frozen=True)
@@ -58,7 +45,7 @@ class Provider:
     paid: bool
     doctor_hint: str          # what the backend needs, shown by `doctor`
     quota: bool = False       # has a subscription usage fetcher (usage._FETCHERS)
-    effort: bool = False      # honours --provider-effort
+    effort: bool = False      # takes a reasoning effort
     model_required: bool = False
 
 
@@ -89,7 +76,7 @@ def _api(env, http, model, effort, num_ctx):
 
 PROVIDERS: dict[str, Provider] = {p.name: p for p in (
     Provider("ollama", _ollama, "qwen3.5:4b", paid=False,
-             doctor_hint="a running Ollama (OLLAMA_HOST)"),
+             doctor_hint="a running Ollama (its base URL)"),
     Provider("codex", _codex, "gpt-5.6-luna", paid=False, quota=True, effort=True,
              doctor_hint="the codex CLI, logged in (ChatGPT subscription)"),
     Provider("claude-code", _claude_code, None, paid=False, quota=True,

@@ -8,8 +8,8 @@ export const DEFAULT_BASE_URL: Record<string, string> = { api: 'https://api.open
 export const DEFAULT_MODEL: Record<string, string> = { ollama: 'qwen3.5:4b', codex: 'gpt-5.6-luna' }
 export const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 
-// What the form offers. `none` is a flag value for tests and development, never offered
-// (DEC-8); triage has no `off` (DEC-2 (a)); `openrouter-native` is the triage stage's own
+// What the form offers. `none` (no model call) is for the worker's tests: never offered,
+// and refused in a stored row by both sides (DEC-8); triage has no `off` (DEC-2 (a)); `openrouter-native` is the triage stage's own
 // provider only (the worker refuses it in any other slot).
 export const PROVIDER_BACKENDS = ['ollama', 'codex', 'claude-code', 'api'] as const
 export const REQUIREMENTS_BACKENDS = PROVIDER_BACKENDS
@@ -57,7 +57,7 @@ function baseUrl(setting: string, value: unknown): string | null {
 
 // The row a save stores, or an Error whose message starts with the setting it names (the
 // worker's SettingsInvalid.setting). It refuses everything the worker would fail a pass
-// on, plus what only a writer can refuse: `none`, a URL that could carry a secret, two
+// on, plus what only a writer can refuse: a URL that could carry a secret, two
 // `api` providers at two base URLs (they share one key, bound to one URL), a fractional cap.
 export function validateProviderRow(input: Record<string, unknown>): ProviderRow {
     const row = Object.fromEntries(PROVIDER_COLUMNS.map((c) => [c, null])) as ProviderRow
