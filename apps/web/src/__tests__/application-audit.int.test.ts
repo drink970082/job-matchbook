@@ -47,7 +47,7 @@ test('a delete that fails leaves the posting linked', async () => {
 test('UI writes: each of the five leaves one audit row, actor=web, with before/after', async () => {
     const created = await addApplication({ company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-11-17' })
     const id = (created as any).data.id
-    await updateApplicationDetails(id, { notes: 'recruiter called' })
+    await updateApplicationDetails(id, { notes: 'recruiter called', notes_from: '' })
     await updateApplicationStatus(id, 'Screening', '2026-11-18')
     const hist = await prisma.status_history.findFirstOrThrow({ where: { application_id: id, status: 'Screening' } })
     await deleteHistoryItem(hist.id)
@@ -97,7 +97,7 @@ test('a rejected write is not audited', async () => {
     const app = await prisma.applications.create({ data: makeApplication() })
     await addApplication({ company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-11-17' }) // duplicate
     await updateApplicationStatus(app.id, 'Applied')                                                   // no-op
-    await updateApplicationDetails(999, { notes: 'x' })                                                // missing
+    await updateApplicationDetails(999, { notes: 'x', notes_from: '' })                                // missing
     await deleteHistoryItem(999)
     expect(await prisma.audit_log.count()).toBe(0)
 })
@@ -106,7 +106,7 @@ test('the activity timeline shows edits and deletes once, and creates/status cha
     const created = await addApplication({ company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-11-17' })
     const id = (created as any).data.id
     await updateApplicationStatus(id, 'Screening', '2026-11-18')
-    await updateApplicationDetails(id, { notes: 'n' })
+    await updateApplicationDetails(id, { notes: 'n', notes_from: '' })
     const h = await prisma.status_history.create({ data: makeStatusHistory({ application_id: id, status: 'Rejected', timestamp: '2026-11-19T12:00:00.000Z' }) })
     await deleteHistoryItem(h.id)
     const kept = await addApplication({ company_name: 'Beta', job_title: 'Analyst', date_applied: '2026-11-16' })

@@ -1,9 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { prisma } from '@/lib/db'
 import { STATUSES, WORK_AUTHORIZATIONS } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
-import { addApplication, updateApplicationDetails, updateApplicationStatus } from '@/lib/application-actions'
+import { addApplication, appendApplicationNotes, updateApplicationStatus } from '@/lib/application-actions'
 import { clearOverride, markJobApplied, setOverride } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
 import { setCandidateProfile } from '@/lib/profile-actions'
@@ -102,12 +101,7 @@ export function addWriteTools(server: McpServer) {
         inputSchema: { application_id: id, text: z.string().min(1).max(20_000) },
         annotations: WRITE,
     }, ({ application_id, text: note }) => write(async () => {
-        // Read whole and written back with no version check: a web edit in between is lost.
-        const row = await prisma.applications.findUnique({ where: { id: application_id }, select: { notes: true } })
-        if (!row) throw new ToolInputError('application was not found')
-        const current = row.notes ?? ''
-        const notes = current.trim() ? `${current.trimEnd()}\n\n${note}` : note
-        data(await updateApplicationDetails(application_id, { notes }, 'mcp'))
+        const { notes } = data(await appendApplicationNotes(application_id, note, 'mcp'))
         return { application_id, notes_chars: Array.from(notes).length }
     }))
 

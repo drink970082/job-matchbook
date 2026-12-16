@@ -60,7 +60,7 @@ test('editing company or title runs the same check, and only then', async () => 
     // A pair stored before the check: other edits still work.
     const [x] = [await prisma.applications.create({ data: makeApplication({ company_name: 'Old', job_title: 'Role' }) }),
         await prisma.applications.create({ data: makeApplication({ company_name: 'old', job_title: 'role' }) })]
-    expect((await updateApplicationDetails(x.id, { company_name: 'OLD', job_title: 'Role', notes: 'x' })).success).toBe(true)
+    expect((await updateApplicationDetails(x.id, { company_name: 'OLD', job_title: 'Role', notes: 'x', notes_from: '' })).success).toBe(true)
 })
 
 test('CSV import skips a normalized duplicate of a stored row and of an earlier row', async () => {

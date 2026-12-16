@@ -15,7 +15,7 @@ interface ApplicationsTabProps {
     timeline: any[]
     categories: any[]
     statusFlow: any[]
-    onAddApplication: (data: any) => void
+    onAddApplication: (data: any) => Promise<boolean>
     onPageChange: (page: number) => void
     onFilterChange: (filters: any) => void
     onStatusChange: (id: number, newStatus: string) => void
