@@ -34,7 +34,6 @@ Ordering the kept postings is not a product goal.
 |---|---|---|
 | `make eval-requirements` / `tools/requirements_eval.py` | Requirements fact/verdict accuracy; zero false disqualification in any draw, recall reported | Manual, provider-using; needs the private `apps/worker/eval/` corpus and `REQUIREMENTS_EVAL_BACKEND` in the environment (no default) |
 | `--selftest` on that tool | Gate/parser/rule checks without model calls | Does not certify model quality; reads the same private corpus |
-| `backfill_descriptions.py` | Explicit JD hydration maintenance | Data-quality tool |
 
 Tool paths are relative to `apps/worker/tools`. The eval corpora are gitignored, so a
 fresh clone can run neither `eval-requirements` nor `--selftest`, and CI runs neither. The tool

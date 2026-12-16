@@ -116,9 +116,6 @@ export function ActivityTab({ status, initial, loadMore }: Props) {
                         <Stat label="Triage cost, 7d" value={`USD ${status.spend7dUsd.toFixed(status.spend7dUsd < 0.01 ? 4 : 2)}`} />
                         <Stat label="Triage failures, 24h" value={String(status.failures24h)} warn={status.failures24h > 0} />
                         <Stat label="Waiting for triage" value={String(status.waitingForTriage)} />
-                        {status.neverEvaluated > 0 && (
-                            <Stat label="Never evaluated (stored before triage ran on every pass)" value={String(status.neverEvaluated)} />
-                        )}
                     </div>
                     <QuotaBar />
                 </CardContent>

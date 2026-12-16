@@ -1,7 +1,12 @@
 """TDD for the worker's SQLite layer: WAL pragmas, dedup upsert, state writes."""
 from __future__ import annotations
 
+import ast
 import json
+import re
+from pathlib import Path
+
+import pytest
 
 from ats_worker import db
 from tests._helpers import LATER, NOW, all_postings, link_application, make_posting as posting
@@ -149,3 +154,77 @@ def test_upsert_defaults_to_in_progress(db_path):
     row = all_postings(conn)[0]
     assert row["verdict"] == "in_progress"
     assert row["external_id"] == "2"
+
+
+# --- the verdict vocabulary -----------------------------------------------
+
+def _strings(path):
+    """Every string in a module as Python joins it; an f-string's expressions read `{}`."""
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.JoinedStr):
+            yield "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.values)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield node.value
+
+
+def test_the_worker_writes_only_the_three_verdicts(db_path):
+    """`in_progress`, `kept` and `cut` are the only values that reach job_postings.verdict:
+    every statement that sets it is listed here, and every path through them is driven with
+    a trigger recording what was stored."""
+    module = Path(db.__file__)
+    assert "verdict" not in db._INSERT      # a new row takes the schema's default
+    writes = re.compile(r"(UPDATE|INTO)\s+job_postings\b", re.I)
+    setters = {s for s in _strings(module) if writes.search(s) and "verdict" in s}
+    assert setters == {"UPDATE job_postings SET verdict='cut',verdict_at=? WHERE id=?",
+                       "UPDATE job_postings SET verdict=?,verdict_at=? WHERE id=? AND verdict='in_progress'"}
+    settled = re.findall(r"(?<!def )_settle\(conn, \w+, ([^,]+),", module.read_text())
+    assert sorted(settled) == ['"cut"', '"kept"', '"kept"', "verdict"]
+    for other in module.parent.rglob("*.py"):
+        if other != module:
+            assert not any(writes.search(s) for s in _strings(other)), other
+
+    conn = db.connect(db_path)
+    conn.executescript("""
+        CREATE TEMP TABLE written (verdict TEXT);
+        CREATE TEMP TRIGGER ins AFTER INSERT ON main.job_postings
+            BEGIN INSERT INTO written VALUES (NEW.verdict); END;
+        CREATE TEMP TRIGGER upd AFTER UPDATE OF verdict ON main.job_postings
+            BEGIN INSERT INTO written VALUES (NEW.verdict); END;
+    """)
+
+    def written():
+        rows = [r[0] for r in conn.execute("SELECT verdict FROM written ORDER BY rowid")]
+        conn.execute("DELETE FROM written")
+        conn.commit()
+        return rows
+
+    gate_miss = {"result": {"disqualified": True}, "evaluator_version": "v"}
+    db.upsert_postings(conn, [posting(str(i)) for i in range(6)] + [posting("gate", requirements=gate_miss)],
+                       now=NOW)
+    assert written() == ["in_progress"] * 7 + ["cut"]
+    ids = [r["id"] for r in all_postings(conn)]
+
+    def requirements(pid, disqualified):
+        db.save_requirements(conn, pid, state="complete", result={"disqualified": disqualified},
+                             error_category=None, backend="api", model="m", effort=None,
+                             evaluator_version="v", now=NOW)
+
+    def triage(pid, state, verdict=None, error=None):
+        db.save_triage(conn, pid, state=state, verdict=verdict, reasons=None, result=None,
+                       error_category=error, model="m", cost_usd=None, now=NOW)
+
+    requirements(ids[0], True)
+    requirements(ids[1], False)
+    assert written() == ["cut"]
+    triage(ids[1], "complete", "kept")
+    triage(ids[2], "complete", "cut")
+    triage(ids[3], "given_up", error="request_too_large")
+    assert written() == ["kept", "cut", "kept"]
+    triage(ids[4], "provider_error", error="provider_error")
+    assert written() == []
+    for _ in range(db.TRIAGE_ATTEMPTS):
+        db.count_triage_failures(conn, [ids[4]], now=LATER)
+    assert written() == ["kept"]
+    with pytest.raises(ValueError):
+        triage(ids[5], "complete", "in_progress")
+    assert written() == []

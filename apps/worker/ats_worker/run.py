@@ -1228,8 +1228,8 @@ def main(argv=None) -> None:
 
     conn = db.connect(args.db)
     try:
-        # A schema this worker does not write (no worker_runs, no failed_attempts, the shape
-        # before #318) would fail each slot while the daemon looked alive, or pay for a
+        # A schema this worker does not write (no worker_runs, no failed_attempts, a
+        # database from before v2.0.0) would fail each slot while the daemon looked alive, or pay for a
         # triage call it then cannot store. Refuse to start instead.
         problem = db.schema_problem(conn)
         if problem:

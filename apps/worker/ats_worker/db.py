@@ -407,9 +407,7 @@ def existing_external_ids(conn: sqlite3.Connection, source: str, ids) -> set[str
 
 # --- queries --------------------------------------------------------------
 
-# The schema this worker reads and writes (#318). A database in the old shape (tables
-# job_screenings / job_jev_assessments, job_postings.pipeline_status) has not been
-# migrated: the worker refuses it rather than write the old values.
+# What this worker needs of the schema; it refuses a database without it.
 REQUIRED_SCHEMA = {
     "requirements_verdicts": (),
     "triage_verdicts": ("failed_attempts",),
@@ -419,14 +417,13 @@ REQUIRED_SCHEMA = {
 
 def schema_problem(conn: sqlite3.Connection) -> str | None:
     """What makes this database unusable by this worker, or None. The worker issues no
-    DDL: the fix is the operator's (the #318 migration, or `prisma db push`)."""
-    if has_column(conn, "job_postings", "pipeline_status") or has_table(conn, "job_screenings"):
-        return ("it is in the shape before #318 (job_postings.pipeline_status, job_screenings): "
-                "run apps/web/prisma/migrate-one-state-318.mjs (CHANGELOG upgrade note), "
-                "then `prisma db push`")
+    DDL: the fix is the operator's. For a database from before v2.0.0 that is not
+    `prisma db push`, which would drop its verdict tables: they have other names there."""
     for table, cols in REQUIRED_SCHEMA.items():
         if not has_table(conn, table):
-            return f"it has no {table} table: run `make db-push`"
+            return (f"it has no {table} table. A database from before v2.0.0 must go to v2.0.0 "
+                    'first (docs/SETUP.md, "Upgrading"): a schema push here would drop its '
+                    "verdicts. For any other database, a new one included, run `make db-push`")
         for col in cols:
             if not has_column(conn, table, col):
                 return f"it has no {table}.{col}: run `make db-push`"

@@ -78,8 +78,8 @@ The default install runs the worker as the compose `worker` service (`docs/SETUP
 Natively on the host (advanced, and the only path for `codex`/`claude-code`), it needs
 Python 3.11+ and the deps, and the schema pushed from the repository root first (SETUP
 Path A: `DATABASE_URL` for `apps/web`, then `make db-push`; the worker issues no DDL). A
-database from v1.0.0 (before #225), or one in the shape before #318, first takes the
-upgrade notes at the top of `CHANGELOG.md` [Unreleased]. Ollama, if it is your provider, runs on the **host** (it uses the GPU):
+database from before v2.0.0 must go to v2.0.0 first (SETUP, "Upgrading"): that push would
+drop its verdicts. Ollama, if it is your provider, runs on the **host** (it uses the GPU):
 
 ```bash
 ollama pull qwen3.5:4b && ollama serve   # only for the ollama provider
