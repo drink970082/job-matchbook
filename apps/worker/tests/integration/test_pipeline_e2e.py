@@ -9,7 +9,7 @@ import pytest
 
 from ats_worker import db as dbmod
 from ats_worker import run
-from tests._helpers import bootstrap_db, make_posting, write_profile
+from tests._helpers import bootstrap_db, make_posting, run_pass, write_profile
 
 pytestmark = pytest.mark.integration
 
@@ -34,7 +34,7 @@ def test_a_pass_checks_new_rows_and_leaves_their_lifecycle_alone(monkeypatch, tm
     write_profile(conn, education=[{"degree": "master's", "field": ""}])
     conn.close()
 
-    run.run_once(db_path=dbfile, env={"OLLAMA_HOST": "h"}, provider_backend="ollama")
+    run_pass(dbfile, provider_backend="ollama")
 
     conn = dbmod.connect(dbfile)
     rows = conn.execute(

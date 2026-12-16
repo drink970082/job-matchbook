@@ -1,6 +1,8 @@
 """Preflight (`ats_worker.doctor`): status-line report, core-hard exit semantics."""
 import sqlite3
 
+import pytest
+
 from ats_worker import doctor
 
 
@@ -24,15 +26,21 @@ def _by_label(checks):
     return {c.label: c for c in checks}
 
 
-def _make_db(path, *, with_table=True, provider="codex"):
+def _make_db(path, *, with_table=True, provider="codex", triage="openrouter-native",
+             base_url=None, key=("openrouter", "https://openrouter.ai/api/v1")):
     conn = sqlite3.connect(path)
     if with_table:
         conn.execute("CREATE TABLE job_postings (id INTEGER PRIMARY KEY)")
         conn.execute("CREATE TABLE runtime_settings (id INTEGER PRIMARY KEY, "
-                     "provider_backend TEXT, triage_backend TEXT)")
+                     "provider_backend TEXT, triage_backend TEXT, provider_model TEXT, "
+                     "provider_base_url TEXT)")
+        conn.execute("CREATE TABLE runtime_secrets (name TEXT PRIMARY KEY, value TEXT, "
+                     "base_url TEXT)")
         if provider:
-            conn.execute("INSERT INTO runtime_settings VALUES (1, ?, 'openrouter-native')",
-                         (provider,))
+            conn.execute("INSERT INTO runtime_settings VALUES (1, ?, ?, 'm', ?)",
+                         (provider, triage, base_url))
+        if key:
+            conn.execute("INSERT INTO runtime_secrets VALUES (?, 'sk-SECRET', ?)", key)
     conn.commit()
     conn.close()
 
@@ -50,8 +58,7 @@ def test_all_present_no_core_failure(tmp_path):
     db = tmp_path / "applications.db"
     _make_db(str(db))
     checks = _run(db_path=str(db),
-                  env={"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "c",
-                  "OPENROUTER_API_KEY": "k"})
+                  env={"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "c"})
     assert all(c.ok for c in checks)
     assert [c for c in checks if c.core and not c.ok] == []
 
@@ -163,11 +170,12 @@ def test_the_daemon_dep_row_flags_apscheduler_before_the_unit_crash_loops():
 
 def test_backend_row_lists_the_registry_and_flags_an_unknown_value():
     row = _by_label(_run(env={}))["provider backend"]
-    assert row.ok and "api (metered)" in row.detail and "--provider-backend" in row.detail
+    assert row.ok and "api (metered)" in row.detail and "Settings, AI provider" in row.detail
+    assert "--" not in row.detail and "none (" not in row.detail
     # A retired name in .env stops the worker (#252, #316): name it and its replacement.
     stale = _by_label(_run(env={"SCREEN_API_KEY": "k"}))["provider backend"]
     assert not stale.ok and stale.core
-    assert "SCREEN_API_KEY is no longer read: use PROVIDER_API_KEY" in stale.detail
+    assert "SCREEN_API_KEY is no longer read: set it in the web (Settings)" in stale.detail
 
 
 def test_backend_row_fails_on_a_retired_name_in_the_process_environment(monkeypatch):
@@ -182,7 +190,7 @@ def test_the_settings_row_resolves_the_stored_row_like_a_pass(tmp_path):
     _make_db(str(db))
     row = _by_label(_run(db_path=str(db)))["settings"]
     assert row.ok and not row.core
-    assert "requirements codex gpt-5.6-luna" in row.detail
+    assert "requirements codex m" in row.detail
     assert "triage openrouter-native" in row.detail
 
     unset = tmp_path / "unset.db"
@@ -195,3 +203,52 @@ def test_the_settings_row_resolves_the_stored_row_like_a_pass(tmp_path):
     bare = tmp_path / "bare.db"
     _make_db(str(bare), with_table=False)
     assert "no default provider" in _by_label(_run(db_path=str(bare)))["settings"].detail
+
+
+API = "https://api.openai.com/v1"
+
+
+@pytest.mark.parametrize("db,ok,says", [
+    # openrouter-native and a known hosted URL always need a key; another server may not.
+    (dict(key=None), False, "NO KEY is stored for the triage provider (openrouter-native): set it"),
+    (dict(provider="api", triage=None, key=None), False, "for the requirements provider (api): set it"),
+    (dict(provider="api", triage=None, key=("api", API)), True, None),
+    (dict(provider="api", triage=None, key=("api", "https://other.example/v1")), False, "NO KEY"),
+    (dict(provider="api", triage=None, key=None, base_url="http://localhost:1234/v1"), True,
+     "which only a keyless server accepts"),
+    (dict(provider="api", triage=None, base_url="https://openrouter.ai/api/v1"), True, None),
+    (dict(provider="ollama", triage=None, key=None), True, None),
+])
+def test_the_settings_row_says_when_a_needed_key_is_missing(tmp_path, db, ok, says):
+    path = tmp_path / "applications.db"
+    _make_db(str(path), **db)
+    # A key in the environment is not one the worker uses.
+    checks = _run(db_path=str(path), env={"OPENROUTER_API_KEY": "sk-ENV", "PROVIDER_API_KEY": "sk-ENV"})
+    row = _by_label(checks)["settings"]
+    assert (row.ok, row.core) == (ok, False)
+    assert (says in row.detail) if says else ("NO KEY" not in row.detail)
+    report = doctor.format_report(checks)
+    assert "SECRET" not in report and "sk-ENV" not in report
+    assert not {"provider api", "openrouter api key"} & set(_by_label(checks))
+
+
+@pytest.mark.parametrize("provider,base_url,probed", [
+    ("ollama", "http://gpu.example:1", "http://gpu.example:1/api/tags"),
+    ("codex", None, "http://localhost:11434/api/tags")])
+def test_the_ollama_row_probes_the_server_a_pass_would_call(tmp_path, provider, base_url, probed):
+    path = tmp_path / "applications.db"
+    _make_db(str(path), provider=provider, base_url=base_url)
+    seen = []
+    _run(db_path=str(path), env={"OLLAMA_HOST": "http://env.example:1"},
+         http_get=lambda url: seen.append(url) or _http_ok(url))
+    assert seen == [probed]
+
+
+def test_doctor_opens_the_database_the_worker_would(tmp_path, monkeypatch, capsys):
+    # run.main lets the process environment win over .env; doctor must report that install.
+    _make_db(str(tmp_path / "process.db"))
+    (tmp_path / ".env").write_text(f"DB_PATH={tmp_path / 'file.db'}\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "process.db"))
+    assert doctor.main() == 0
+    assert "process.db" in capsys.readouterr().out

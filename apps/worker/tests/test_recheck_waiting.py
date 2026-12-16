@@ -12,7 +12,7 @@ import pytest
 from ats_worker import db, pipeline, profile, requirements, run
 from ats_worker.triage import TriageError
 from tests._helpers import (NOW, bootstrap_db, insert_boards, link_application, make_posting,
-                            write_profile)
+                            run_pass, write_profile)
 
 CANDIDATE = {"highest_degree": "master's", "work_authorization": "", "security_clearance": "",
              "locations": ["Canada", "USA"], "exclude_internships": False,
@@ -43,8 +43,7 @@ def world(monkeypatch, tmp_path):
 
         def one_pass(self, **kw):
             self.calls = []
-            run.run_once(db_path=self.dbfile, env={}, provider_backend="ollama",
-                         triage_backend="extract", **kw)
+            run_pass(self.dbfile, provider_backend="ollama", **kw)
 
         def edit(self, **cols):
             conn = db.connect(self.dbfile)

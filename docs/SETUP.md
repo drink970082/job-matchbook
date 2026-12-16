@@ -14,7 +14,7 @@ describes the deployment topology.
 | Node 24+ | Web development/tests or running web without Docker |
 | Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
-| A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with none fails `settings_invalid` (a `--fetch-only` pass needs none) |
+| A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with no provider for a stage fails `settings_invalid` (a `--fetch-only` pass needs none) |
 | Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep/skip); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
 | `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs the read-write key (both off without a key) |
@@ -144,7 +144,7 @@ the last interval), then on the pass interval set under Settings, Sources; `--on
 one pass and exits. `--fetch-only` stops a pass before any model call; it still applies
 the profile's title/candidate/age filters and runs the existing expiry/retry behavior.
 
-For `--provider-backend ollama`, run `ollama pull qwen3.5:4b && ollama serve` on the host
+For the `ollama` provider, run `ollama pull qwen3.5:4b && ollama serve` on the host
 first; no other backend needs Ollama. For anything unattended, install the systemd user
 unit (`deploy/ats-worker.service.example`) instead of a shell: a shell-run daemon dies
 with the terminal, is not restarted, and does not appear in `make doctor`'s daemon row.
@@ -161,55 +161,38 @@ slots; `TZ=America/New_York` in the environment is the override.
 
 ## The AI provider
 
-Every pass but `--fetch-only` needs a default provider; a pass with none fails
-`settings_invalid`. Set it in the web under Settings, AI provider: the default provider
+Every pass but `--fetch-only` needs a provider for both stages, else it fails
+`settings_invalid`. Set the default one in the web under Settings, AI provider: the default provider
 serves both stages, either stage may use its own, and the caps live there too (empty is
-no cap). A stored setting beats the matching command-line flag. Keys are entered there,
-one per provider, and never shown again; changing a provider's base URL clears its key.
+no cap). The worker reads them from the database only: no flag and no `.env` value sets one,
+and it refuses to start on a flag it does not know. Keys are entered there too, one per
+provider, and never shown again; changing a provider's base URL clears its key.
 **Keys are stored in plain text in the SQLite file**: anyone who can read `db/`, and any
 copy or backup of it, can read them. "Test connection" asks the running worker daemon to
 make one minimal call per stage (a metered provider charges for it); without a daemon,
-run `python3 -m ats_worker.run --test-connection` in `apps/worker`. The flags below still
-work for a hand run.
-
-## Path C — the stages from the command line
-
-A native worker takes the provider and triage settings as flags when none is stored
-(a stored value wins). The requirements stage on the Codex CLI (authenticated on the
-host), and triage on each backend:
-
-```bash
-cd apps/worker
-python3 -m ats_worker.run --provider-backend codex \
-  --provider-model gpt-5.6-luna --provider-effort medium --requirements-call-cap 40 --once
-python3 -m ats_worker.run ... --triage-backend openrouter-native \
-  --triage-limit 300 --triage-spend-cap-usd 0.10 --once                        # native
-python3 -m ats_worker.run ... --triage-backend extract --triage-limit 40 --once  # extract
-```
+run `python3 -m ats_worker.run --test-connection` in `apps/worker`.
 
 Triage reads the candidate profile (education, experience, at least one target role)
 and the committed default question packs (`apps/worker/ats_worker/triage_packs/`).
-`openrouter-native` needs `OPENROUTER_API_KEY` and is capped by `--triage-spend-cap-usd`;
-`extract` (the default when unset) has the provider backend answer the same packs (it
-receives your profile), unvalidated, with `--triage-limit` as its only cap: on a metered
-`api` provider that is two uncapped calls per posting per pass unless you set it. The
-measurements in SPEC are for the operator's private packs; the default packs are
-unmeasured on either backend.
+`openrouter-native` needs an OpenRouter key and is capped by the triage spend cap; any other
+provider (`extract`) answers the same packs (it receives your profile), unvalidated, with the
+triage limit as its only cap: on a metered `api` provider that is two uncapped calls per
+posting per pass unless you set it. The measurements in SPEC are for the operator's private
+packs; the default packs are unmeasured on either.
 
 The years in your profile's experience entries are what the default experience question
 compares against: it cuts a posting whose required minimum is above them.
 
-**What works with what you have** (requirements = hard requirements; keep/skip = triage):
+**What works with what you have** (keys go under Settings, AI provider, Keys):
 
-| You have | Requirements (`--provider-backend`) | Keep/skip |
+| You have | Default provider | Triage stage provider |
 |---|---|---|
-| nothing | `none` (deterministic gates only, low recall on sponsorship) | none: postings wait in progress |
-| a GPU, or any Ollama host | `ollama` (free) | `extract` |
-| ChatGPT subscription | `codex` (`codex login`) | `extract` |
-| Claude subscription | `claude-code` (`claude` logged in) | `extract` |
-| an API key (OpenAI, Gemini, ...) | `api` + `--provider-model` + `PROVIDER_API_KEY` in `.env` (+ `PROVIDER_API_BASE_URL` for non-OpenAI), metered | `extract` |
-| a local OpenAI-compatible server (LM Studio, vLLM) | `api` + `--provider-model` + `PROVIDER_API_BASE_URL` in `.env`, no key | `extract` |
-| an OpenRouter key | `api` + `--provider-model` + `PROVIDER_API_BASE_URL=https://openrouter.ai/api/v1` and `PROVIDER_API_KEY` in `.env`, metered | `openrouter-native` (same key as `OPENROUTER_API_KEY`) or `extract` |
+| a GPU, or any Ollama host | `ollama` (free) | the default provider |
+| ChatGPT subscription | `codex` (`codex login`; native worker only) | the default provider |
+| Claude subscription | `claude-code` (`claude` logged in; native worker only) | the default provider |
+| an API key (OpenAI, Gemini, ...) | `api` with a model, the base URL when it is not OpenAI, and the `api` key; metered | the default provider |
+| a local OpenAI-compatible server (LM Studio, vLLM) | `api` with a model and its base URL, no key | the default provider |
+| an OpenRouter key | `api` with a model, base URL `https://openrouter.ai/api/v1` and the `openrouter` key; metered | `openrouter-native` (the same key) or the default provider |
 
 ## Path D — AI-assistant access (MCP)
 
@@ -301,7 +284,8 @@ remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 | Candidate profile (title filters, max age, hard requirements, background, preferences) | DB | Settings, or MCP `set_candidate_profile` |
 | Pass interval, Simplify feed, browser sources | DB | Settings, Sources; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium` |
 | Watchlist | DB | The web Sources page (paste a careers URL, remove), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes |
-| AI provider, models, caps and provider keys | DB | Settings, AI provider; a stored value beats a typed flag. A native worker's `apps/worker/.env` holds only base URLs and keys (`OLLAMA_HOST`, `PROVIDER_API_*`, `OPENROUTER_API_KEY`) for a provider typed on the command line |
+| AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next pass, no restart |
+| Database path, context window (`DB_PATH`, `OLLAMA_NUM_CTX`) | `apps/worker/.env`, native worker | Restart the worker; `--db` beats `DB_PATH` |
 | Private résumé/profile | `apps/worker/resume/` | Not read by the worker; private material for your AI client |
 | Downstream analysis rubric (optional) | ChatGPT/Claude task, project or accessible user-controlled document | Keep current and available to each run; memory is not a versioned config |
 | Application history and job evidence | Shared SQLite directory | Back up with SQLite-aware tools; preserve WAL sidecars |

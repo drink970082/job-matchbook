@@ -176,8 +176,8 @@ the policy:
 | systemic configuration (logged out, invalid token) | **CIRCUIT BREAK** |
 | delivery (timeout, 429, 5xx) | **RETRY** |
 
-- *In this repo:* KEEP is principle 3. FAIL LOUD is `run.main` refusing a retired flag or
-  environment name at startup (a silently ignored setting is a filter the operator thinks
+- *In this repo:* KEEP is principle 3. FAIL LOUD is `run.main` refusing an unknown flag or a
+  retired environment name at startup (a silently ignored setting is a filter the operator thinks
   is on), `db.save_requirements` refusing to cache a provider error as a
   completed result, and the JEV client raising `unknown_charge` on any response whose
   cost it cannot read — which stops the whole pass, because spend that cannot be counted
