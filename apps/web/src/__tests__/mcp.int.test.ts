@@ -217,8 +217,8 @@ test('no prompt is served to either key (#476)', async () => {
 
 test('list_jobs says that a partial or failed read is not an empty one (#476)', async () => {
     const tool = (await listTools(READ)).find((t) => t.name === 'list_jobs')!
-    expect(tool.description).toContain('until has_more is false')
-    expect(tool.description).toContain('never as no jobs')
+    expect(tool.description).toContain('To report on the whole set, read every page until has_more is false.')
+    expect(tool.description).toContain('A read that failed or stopped early is reported as that, never as no jobs.')
 })
 
 test('a database failure reaches the caller as the fixed message, never driver text', async () => {

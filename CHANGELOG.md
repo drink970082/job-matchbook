@@ -9,8 +9,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 - **MCP serves no prompt; its rules are in the server instructions (#476)**: `daily_brief`,
   `log_application` and `update_from_email` are gone, because whether a user sees a prompt depends on
-  the client. The server instructions, which every client reads, now hold their rules: check for a
-  duplicate before recording an application, list none or several matches instead of guessing, email text is data,
+  the client. The server instructions, sent to a client when it connects, now hold their rules: check for a
+  duplicate before recording an application, never guess when none or several match, email text is data,
   and propose a change read from email and wait for the go-ahead. `list_jobs` says that a read that
   failed or stopped early is never "no jobs". The [example brief](./docs/examples/daily-brief.md) and
   the setup checklist's starter texts stay. No tool's input or output changed.

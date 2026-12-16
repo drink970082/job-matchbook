@@ -659,8 +659,8 @@ through Prisma and writes only through Server Actions.
   an invalid argument) is returned as a tool error; any other is logged by type and
   returned as a fixed message, never driver text or a database path. The server instructions mark job
   descriptions, notes, scraped text and email text as untrusted data. A write key's also say to
-  write only when the operator asks, to check for a duplicate before recording an application, to list none
-  or several matches instead of guessing, and to propose each change read from email and wait
+  write only when the operator asks, to check for a duplicate before recording an application, never to
+  guess when none or several match, and to propose each change read from email and wait
   for the go-ahead. `list_jobs` says that a read that failed or stopped early is never "no jobs".
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
