@@ -46,7 +46,7 @@ MCP `add_source` adds known-ATS boards only, after one fetch shows the board lis
 1. `fetch/<source>.py` with `SOURCE` and `fetch` (lists a board), `fetch_one` (one job
    by id, for a feed-only source), or both.
 2. In `fetch/__init__.py`: the `from . import (...)` list, `__all__` and one
-   `ADAPTERS` line; add it to `RECIPE_SOURCES`, `STUB_GATE_SOURCES` or
+   `ADAPTERS` line; add it to `STUB_GATE_SOURCES` or
    `STUB_GATE_NOW_SOURCES` only if its `fetch` takes that kwarg.
 3. If it is watchlist-capable: `config.VALID_SOURCES` (and `RECIPE_SOURCES` if it
    takes a recipe), mirrored in the web's `src/lib/constants.ts`.

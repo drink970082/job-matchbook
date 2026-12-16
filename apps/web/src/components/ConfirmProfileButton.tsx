@@ -3,7 +3,8 @@
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { confirmCandidateProfile } from '@/lib/profile-actions'
-import { answer, useShownProfile } from './ShownProfile'
+import { answer } from '@/lib/answer'
+import { useShownProfile } from './ShownProfile'
 
 // The confirmation gate (#227): the one click that lets the worker spend on model stages.
 // On a page with the profile form it confirms the version that form shows, and only while the

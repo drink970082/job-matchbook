@@ -2,6 +2,7 @@ import { duplicateKey, urlIdentity } from '@/lib/application-match'
 import { Prisma } from '@prisma/client'
 import { ACTORS, type Actor } from '@/lib/constants'
 import { Refusal } from '@/lib/refusal'
+import { historyDay } from '@/lib/utils'
 
 // A LIKE pattern for a literal substring: '!' escapes itself, '%' and '_' (use ESCAPE '!').
 export function likeLiteral(value: string): string {
@@ -90,19 +91,35 @@ async function firstAppliedRow(tx: Prisma.TransactionClient, app: { id: number; 
     return matches.length === 1 ? matches[0] : null
 }
 
+// Server Actions take arbitrary arguments: a zone this machine does not know counts as none.
+function knownZone(timeZone: string | undefined): string | undefined {
+    try {
+        return timeZone && new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone
+    } catch {
+        return undefined
+    }
+}
+
 // date_applied is being changed from app.date_applied to `date`: move the first Applied row
-// with it. Refused when another row would then come before it: an application is not answered
-// before it is made. Returns the row before and after, or null when there is no such row (it
-// was deleted, or cannot be told apart): then only the column changes. The caller
-// recomputes the status.
-export async function moveFirstApplied(tx: Prisma.TransactionClient, app: { id: number; date_applied: string }, date: string) {
+// with it. Refused when `date` is after the day of another row, in the editor's `timeZone`: an
+// application is not answered before it is made. Returns the row before and after, or null when
+// there is no such row (it was deleted, or cannot be told apart): then only the column changes.
+// The caller recomputes the status.
+export async function moveFirstApplied(tx: Prisma.TransactionClient, app: { id: number; date_applied: string }, date: string, timeZone?: string) {
     const row = await firstAppliedRow(tx, app)
     if (!row) return null
-    const timestamp = firstStamp(date)
+    let timestamp = firstStamp(date)
     const next = await tx.status_history.findFirst({ where: { application_id: app.id, id: { not: row.id } },
         orderBy: [{ timestamp: 'asc' }, { id: 'asc' }] })
-    if (next && (timestamp > next.timestamp || (timestamp === next.timestamp && row.id > next.id))) {
-        throw new Refusal(`The date applied cannot be later than the next status: ${next.status} on ${next.timestamp.slice(0, 10)}`)
+    if (next) {
+        const day = historyDay(next.timestamp, knownZone(timeZone))
+        if (date > day || (timestamp >= next.timestamp && row.id > next.id)) {
+            throw new Refusal(`The date applied cannot be later than the next status: ${next.status} on ${day}. ` +
+                'If that status has the wrong day, delete it, save this date, then add it again.')
+        }
+        // East of UTC a status stamped in the morning is before the start (UTC) of its own
+        // day: the first row then shares its stamp, and stays first by its lower id.
+        if (timestamp > next.timestamp) timestamp = next.timestamp
     }
     return { before: row, after: await tx.status_history.update({ where: { id: row.id }, data: { timestamp } }) }
 }

@@ -93,21 +93,17 @@ function parseCSV(text: string): string[][] {
 }
 
 export async function exportApplicationsCSV() {
-    try {
-        const apps = await prisma.applications.findMany({
-            orderBy: { date_applied: 'desc' },
-        })
+    const apps = await prisma.applications.findMany({
+        orderBy: { date_applied: 'desc' },
+    })
 
-        const header = CSV_COLUMNS.join(',')
-        const lines = apps.map((app) =>
-            CSV_COLUMNS.map((col) => csvEscape((app as any)[col])).join(',')
-        )
+    const header = CSV_COLUMNS.join(',')
+    const lines = apps.map((app) =>
+        CSV_COLUMNS.map((col) => csvEscape((app as any)[col])).join(',')
+    )
 
-        const csv = [header, ...lines].join('\n') + '\n'
-        return { success: true, csv, count: apps.length }
-    } catch (error: any) {
-        return { success: false, error: error.message }
-    }
+    const csv = [header, ...lines].join('\n') + '\n'
+    return { csv, count: apps.length }
 }
 
 export async function importApplicationsCSV(csvText: string) {

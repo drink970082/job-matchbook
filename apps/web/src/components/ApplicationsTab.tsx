@@ -3,18 +3,19 @@
 import { AddApplicationForm } from './AddApplicationForm'
 import { ApplicationTable } from './ApplicationTable'
 import { TimelineHeatmap } from './TimelineHeatmap'
-import { CategoryDonut } from './CategoryDonut'
 import { SankeyChart } from './SankeyChart'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 interface ApplicationsTabProps {
     apps: any[]
+    appsFailed: boolean
     categoryOptions: string[]
     total: number
     page: number
-    timeline: any[]
-    categories: any[]
-    statusFlow: any[]
+    targetPage: number
+    // Null: the chart could not be read, which is not the same as no data.
+    timeline: any[] | null
+    statusFlow: any[] | null
     onAddApplication: (data: any) => Promise<boolean>
     onPageChange: (page: number) => void
     onFilterChange: (filters: any) => void
@@ -25,13 +26,18 @@ interface ApplicationsTabProps {
     onUnlink: (id: number) => void
 }
 
+const ChartFailed = () => (
+    <p className="flex h-[240px] items-center justify-center text-sm text-muted-foreground">This chart could not be loaded.</p>
+)
+
 export function ApplicationsTab({
     apps,
+    appsFailed,
     categoryOptions,
     total,
     page,
+    targetPage,
     timeline,
-    categories,
     statusFlow,
     onAddApplication,
     onPageChange,
@@ -62,9 +68,11 @@ export function ApplicationsTab({
                 <div className="col-span-8">
                     <ApplicationTable
                         data={apps}
+                        failed={appsFailed}
                         categories={categoryOptions}
                         total={total}
                         page={page}
+                        targetPage={targetPage}
                         size={10}
                         onPageChange={onPageChange}
                         onFilterChange={onFilterChange}
@@ -78,32 +86,21 @@ export function ApplicationsTab({
             </div>
 
             {/* Charts */}
-            <div className="grid gap-6 grid-cols-2">
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardTitle className="text-lg">Application Timeline</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <TimelineHeatmap data={timeline} />
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardTitle className="text-lg">Categories</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <CategoryDonut data={categories} />
-                    </CardContent>
-                </Card>
-            </div>
+            <Card>
+                <CardHeader className="pb-3">
+                    <CardTitle className="text-lg">Application Timeline</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    {timeline ? <TimelineHeatmap data={timeline} /> : <ChartFailed />}
+                </CardContent>
+            </Card>
 
             <Card>
                 <CardHeader className="pb-3">
                     <CardTitle className="text-lg">Status Flow</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    <SankeyChart data={statusFlow} />
+                    {statusFlow ? <SankeyChart data={statusFlow} /> : <ChartFailed />}
                 </CardContent>
             </Card>
         </>

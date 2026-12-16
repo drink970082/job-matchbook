@@ -28,6 +28,18 @@ export function todayISO(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+// The day a status_history timestamp stands for. A day the user chose is stored as its start
+// or its noon (UTC) and is that day in every zone; a change stamped when it was made is an
+// instant, and its day is the reader's: `timeZone`, else this machine's. The history dialog
+// and the refusal of a late date applied both read it, so they name the same day.
+export function historyDay(timestamp: string, timeZone?: string): string {
+  const at = new Date(timestamp)
+  if (/^\d{4}-\d{2}-\d{2}(T(00|12):00:00\.000Z)?$/.test(timestamp) || Number.isNaN(at.getTime())) return timestamp.slice(0, 10)
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at)
+  const part = (type: string) => parts.find((p) => p.type === type)!.value
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
 // Scraped job_url is untrusted; an <a href> with a javascript:/data: scheme executes
 // on click. Allow only http(s); anything else (or a parse failure) renders as '#'.
 export function safeHref(url: string | null | undefined): string {

@@ -12,14 +12,16 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
-import { todayISO } from '@/lib/utils'
+import { historyDay, todayISO } from '@/lib/utils'
 import { STATUSES, getStatusColor } from '@/lib/constants'
 import { Trash2 } from 'lucide-react'
 
 const EDITABLE = ['company_name', 'job_title', 'category', 'application_url', 'date_applied', 'notes'] as const
 type EditForm = Record<(typeof EDITABLE)[number], string>
-// What an edit sends: the fields the user changed, and with the notes the text they started from.
-export type ApplicationEdit = Partial<EditForm> & { notes_from?: string }
+// What an edit sends: the fields the user changed, and with the notes the text they started from
+// (or the texts that may be stored, after a save whose answer was lost).
+export type ApplicationEdit = Partial<EditForm> & { notes_from?: string | string[] }
+export type EditResult = 'saved' | 'not saved' | 'unknown'    // unknown: the answer was lost
 
 interface StatusHistoryModalProps {
     isOpen: boolean
@@ -43,11 +45,11 @@ interface StatusHistoryModalProps {
     }>
     onAddStatus: (data: { status: string; date: string }) => void
     onDeleteHistory: (id: number) => void
-    // Whether the edit was saved: the form stays open with what was typed when it was not.
+    // The form stays open with what was typed unless it was saved.
     onEditApplication: (
         id: number,
         data: ApplicationEdit
-    ) => Promise<boolean>
+    ) => Promise<EditResult>
 }
 
 export function StatusHistoryModal({
@@ -73,6 +75,9 @@ export function StatusHistoryModal({
     const [editForm, setEditForm] = useState(stored)
     // The values this edit started from. Not `application`: it is reloaded after a refusal.
     const [startForm, setStartForm] = useState(editForm)
+    // What the saves with a lost answer sent: the server holds either that or the values from
+    // before. `application` is the one shown then: another one was read since, and is the truth.
+    const [unknown, setUnknown] = useState<{ application: object; fields: string[]; notes: string[] } | null>(null)
     const [newStatus, setNewStatus] = useState<string>(STATUSES[0])
     const [newDate, setNewDate] = useState(todayISO())
 
@@ -87,19 +92,31 @@ export function StatusHistoryModal({
     const handleStartEdit = () => {
         setStartForm(stored())
         setEditForm(stored())
+        if (unknown?.application !== application) setUnknown(null)
         setIsEditing(true)
     }
 
     const handleSaveEdit = async () => {
         const changes: ApplicationEdit = {}
-        for (const field of EDITABLE) if (editForm[field] !== startForm[field]) changes[field] = editForm[field]
-        if (changes.notes !== undefined) changes.notes_from = startForm.notes
+        // A field whose change may be stored is sent also when it was put back.
+        for (const field of EDITABLE) {
+            if (editForm[field] !== startForm[field] || unknown?.fields.includes(field)) changes[field] = editForm[field]
+        }
+        if (changes.notes !== undefined) changes.notes_from = unknown?.notes.length ? [startForm.notes, ...unknown.notes] : startForm.notes
         if (Object.keys(changes).length === 0) return setIsEditing(false)
         setIsSaving(true)
         try {
-            if (await onEditApplication(application.id, changes)) setIsEditing(false)
-        } catch {
-            // Not saved: the form keeps what was typed.
+            const result = await onEditApplication(application.id, changes)
+            if (result === 'saved') {
+                setUnknown(null)
+                setIsEditing(false)
+            } else if (result === 'unknown') {
+                setUnknown({
+                    application,
+                    fields: EDITABLE.filter((field) => changes[field] !== undefined),    // those of an earlier one are among them
+                    notes: changes.notes === undefined ? [] : [...(unknown?.notes ?? []), changes.notes],
+                })
+            }
         } finally {
             setIsSaving(false)
         }
@@ -168,7 +185,8 @@ export function StatusHistoryModal({
     )
 
     return (
-        <Dialog open={isOpen} onOpenChange={onClose}>
+        // Not while a save runs: refused, it needs the form to come back to.
+        <Dialog open={isOpen} onOpenChange={() => { if (!isSaving) onClose() }}>
             <DialogContent className="max-w-[600px]">
                 <DialogHeader>
                     <DialogTitle asChild>
@@ -191,7 +209,7 @@ export function StatusHistoryModal({
                                             <div>
                                                 <div className="font-semibold text-sm">{item.status}</div>
                                                 <div className="text-xs text-muted-foreground">
-                                                    {new Date(item.timestamp).toLocaleDateString()}
+                                                    {new Date(`${historyDay(item.timestamp)}T00:00:00`).toLocaleDateString()}
                                                     {item.actor === 'mcp' && ' · via MCP'}
                                                 </div>
                                             </div>

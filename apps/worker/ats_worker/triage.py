@@ -24,7 +24,8 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
-from .jev_contract import JevContractError, jev_question_set_from_value, validate_jev_response
+from .jev_contract import (JevContractError, NativeJevQuestionSet, jev_question_set_from_value,
+                           validate_jev_response)
 from .requirements.prompts import _truncate
 
 REQUESTED_MODEL = "typesafe/jev-1.13"
@@ -58,21 +59,26 @@ def enc(value: Any) -> bytes:
 
 @dataclass(frozen=True)
 class TriageInputs:
+    """Build it with `inputs_from_texts`, which validates the packs once. Each pack is held
+    as sent, beside its validated questions, which every native reply is checked against."""
     profile_text: str
     c_pack: dict
+    c_questions: NativeJevQuestionSet
     yoe_pack: dict
+    yoe_questions: NativeJevQuestionSet
     yoe_context: str
 
 
-def _pack(text: str, name: str, required_question: str, skip_keys: set[str]) -> dict:
+def _pack(text: str, name: str, required_question: str,
+          skip_keys: set[str]) -> tuple[dict, NativeJevQuestionSet]:
     """`decide` skips on `skip_keys`; a pack without one would silently keep everything."""
     value = json.loads(text)
-    questions = {q.id: q for q in jev_question_set_from_value(value).questions}
-    q = questions.get(required_question)
+    question_set = jev_question_set_from_value(value)
+    q = {q.id: q for q in question_set.questions}.get(required_question)
     if q is None or q.question_type != "choice" or not skip_keys & set(dict(q.choice_criteria)):
         raise ValueError(f"{name} needs a choice question {required_question!r} with a "
                          f"{' or '.join(repr(k) for k in sorted(skip_keys))} criterion")
-    return value
+    return value, question_set
 
 
 # The inputs as texts (what the candidate profile yields).
@@ -80,12 +86,11 @@ INPUT_TEXTS = ("profile_text", "c_pack", "yoe_pack", "yoe_context")
 
 
 def inputs_from_texts(texts: dict[str, str]) -> TriageInputs:
+    c_pack, c_questions = _pack(texts["c_pack"], "question-pack.json", PREFERENCE_Q, {"weak"})
+    yoe_pack, yoe_questions = _pack(texts["yoe_pack"], "yoe-pack.json", YOE_Q, set(YOE_SKIP))
     return TriageInputs(
-        profile_text=texts["profile_text"],
-        c_pack=_pack(texts["c_pack"], "question-pack.json", PREFERENCE_Q, {"weak"}),
-        yoe_pack=_pack(texts["yoe_pack"], "yoe-pack.json", YOE_Q, set(YOE_SKIP)),
-        yoe_context=texts["yoe_context"].strip(),
-    )
+        profile_text=texts["profile_text"], c_pack=c_pack, c_questions=c_questions,
+        yoe_pack=yoe_pack, yoe_questions=yoe_questions, yoe_context=texts["yoe_context"].strip())
 
 
 def _wire(pack: dict) -> dict:
@@ -185,7 +190,7 @@ def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple
     if any(len(b) > MAX_REQUEST_BYTES for b in bodies):
         raise TriageError("request_too_large")
     answers, cost = [], Decimal(0)
-    for (pack, _), body in zip(calls, bodies):
+    for question_set, body in zip((inputs.c_questions, inputs.yoe_questions), bodies):
         try:
             value, charge = post(body)
         except TriageError as exc:
@@ -193,8 +198,7 @@ def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple
             raise
         cost += charge
         try:
-            native = validate_jev_response(value, jev_question_set_from_value(pack),
-                                           expected_model=resolved_model)
+            native = validate_jev_response(value, question_set, expected_model=resolved_model)
         except JevContractError:
             error = TriageError("invalid_response")
             error.cost = cost

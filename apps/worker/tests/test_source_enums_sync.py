@@ -28,9 +28,8 @@ def test_valid_sources_match_web():
     assert list(config.VALID_SOURCES) == _ts_array("VALID_SOURCES")
 
 
-def test_recipe_sources_match_web_and_fetch():
+def test_recipe_sources_match_web():
     assert list(config.RECIPE_SOURCES) == _ts_array("RECIPE_SOURCES")
-    assert set(config.RECIPE_SOURCES) == set(fetch.RECIPE_SOURCES)
 
 
 def test_valid_sources_are_real_adapters():
