@@ -207,6 +207,31 @@ test('a process killed after the delete leaves the database as it was', () => {
     expect(dump()).toEqual(before)
 })
 
+// Runs `then` in the script's process right after it begins its transaction.
+const afterBegin = (then: string) => `import { DatabaseSync } from 'node:sqlite'
+    const exec = DatabaseSync.prototype.exec
+    DatabaseSync.prototype.exec = function (text) {
+        exec.call(this, text)
+        if (text.startsWith('BEGIN')) { const db = this; ${then} }
+    }`
+
+test('the dry run cannot write: its connection is read-only', () => {
+    seed()
+    const before = dump()
+    const out = script([], afterBegin("db.prepare('DELETE FROM job_postings').run()"))
+    expect([out.status, out.stderr]).toEqual([1, expect.stringContaining('attempt to write a readonly database')])
+    expect(dump()).toEqual(before)
+})
+
+test('--apply holds the write lock before it reads anything', () => {
+    seed()
+    const out = script(['--apply'], afterBegin(`const other = new DatabaseSync(process.argv[2], { timeout: 0 })
+        try { exec.call(other, 'BEGIN IMMEDIATE'); console.log('another writer got in') }
+        catch (e) { console.log('another writer: ' + e.message) }
+        other.close()`))
+    expect([out.status, out.stdout]).toEqual([0, expect.stringContaining('another writer: database is locked')])
+})
+
 test('says the database is busy while another process holds the write lock', () => {
     seed()
     const before = dump()
@@ -227,6 +252,8 @@ test.each([
     ['another column', 'ALTER TABLE job_postings ADD COLUMN extra TEXT', 'the columns of job_postings are'],
     ['another reference to a posting', 'CREATE TABLE more (p INTEGER REFERENCES job_postings (id) ON DELETE CASCADE)', 'more.p -> job_postings CASCADE'],
     ['a trigger', 'CREATE TRIGGER t AFTER DELETE ON job_postings BEGIN DELETE FROM applications; END', 'it has triggers (t)'],
+    ['foreign keys that are already broken', "PRAGMA foreign_keys = OFF; INSERT INTO status_history (application_id, status, timestamp) VALUES (99, 'Applied', 't')",
+        'the foreign key check fails on 1 rows before any change'],
     ['an unknown verdict', "UPDATE job_postings SET verdict = 'skip' WHERE id = 7", 'unknown verdict in job_postings: skip'],
 ])('refuses %s', (_name, change, message) => {
     seed()
