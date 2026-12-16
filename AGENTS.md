@@ -120,7 +120,8 @@ elimination and cannot start a pass. A human applies by hand.
   domain); the `/api/v1` route handlers are thin wrappers over them. Run `make lint` before pushing.
 - **Never force-push `main`.**
 - **Privacy:** never commit `.env`, `resume/`, `config.yaml`, or `db/` — enforced by
-  `.gitignore` and `make check-privacy` in CI.
+  `.gitignore`, the pre-commit hook (`make install` turns it on) and `make check-privacy`
+  in CI.
 
 ## Gotchas
 

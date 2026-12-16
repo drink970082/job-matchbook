@@ -19,7 +19,8 @@ const RULES = [
     // ALLOW exempts *.example, which is the only one the repo ships.
     [/(^|\/)\.env($|\.)/, 'secrets file (commit .env.example instead)'],
     [/(^|\/)config\.ya?ml($|\.)/, 'a legacy per-user worker config (the worker reads none; settings live in the DB)'],
-    [/\.db($|-wal$|-shm$)|^db\//, 'the SQLite database'],
+    // Any suffix: sidecars (-wal, -journal) and backups (.backup-*) hold the same rows.
+    [/\.(db|sqlite)|^db(\.[^/]*)?\//i, 'the SQLite database or a copy of it'],
     [/^apps\/worker\/resume\//, 'the real resume / personal profile'],
     [/^apps\/worker\/eval\//, 'eval data (real postings + resume context)'],
     [/^resumes\//, 'tailored resume PDFs'],
@@ -49,20 +50,29 @@ if (process.argv.includes('--self-test')) {
         'apps/worker/config.yaml.example',
         'job_search_profile_1.0.2_draft_with_evidence/evidence/manifest.sha256',
         'db/applications.db-wal',
+        'db/notes.txt',
+        'db.bak-20261201/notes.txt',
+        'applications.db.backup-20261201',
+        'apps/web/prisma/dev.db-journal',
+        'apps/worker/cache.sqlite',
+        'apps/worker/cache.sqlite3-wal',
+        'apps/web/src/lib/db.ts',
+        'apps/worker/ats_worker/db.py',
         'apps/worker/quant_job_boards.txt',
         'apps/web/src/lib/job-actions.ts',
     ]).map(([p]) => p))
     // The .env.<suffix> rows are the 2026-07-29 gap: the rule used to be a literal
     // `.env`, so a backup was invisible here AND unignored by .gitignore.
-    const want = ['apps/worker/resume/resume.txt', 'apps/worker/.env', '.env.bak-tsserve', 'apps/worker/.env.production', 'apps/worker/config.yaml', 'apps/worker/config.yaml.bak-20261118-pre-jev', 'job_search_profile_1.0.2_draft_with_evidence/evidence/manifest.sha256', 'db/applications.db-wal', 'apps/worker/quant_job_boards.txt']
-    const wantNot = ['apps/worker/config.yaml.example', 'apps/worker/resume/resume.txt.example', 'apps/worker/resume/README.md', 'apps/worker/.env.example', 'apps/web/src/environment.ts', 'apps/web/src/lib/job-actions.ts']
+    const want = ['apps/worker/resume/resume.txt', 'apps/worker/.env', '.env.bak-tsserve', 'apps/worker/.env.production', 'apps/worker/config.yaml', 'apps/worker/config.yaml.bak-20261118-pre-jev', 'job_search_profile_1.0.2_draft_with_evidence/evidence/manifest.sha256', 'db/applications.db-wal', 'db/notes.txt', 'db.bak-20261201/notes.txt', 'applications.db.backup-20261201', 'apps/web/prisma/dev.db-journal', 'apps/worker/cache.sqlite', 'apps/worker/cache.sqlite3-wal', 'apps/worker/quant_job_boards.txt']
+    const wantNot = ['apps/web/src/lib/db.ts', 'apps/worker/ats_worker/db.py', 'apps/worker/config.yaml.example', 'apps/worker/resume/resume.txt.example', 'apps/worker/resume/README.md', 'apps/worker/.env.example', 'apps/web/src/environment.ts', 'apps/web/src/lib/job-actions.ts']
     const bad = [...want.filter((p) => !flagged.has(p)), ...wantNot.filter((p) => flagged.has(p))]
     if (bad.length) { console.error('SELF-TEST FAILED: ' + bad.join(', ')); process.exit(1) }
     console.log('self-test ok')
     process.exit(0)
 }
 
-const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean)
+// -z: without it git quotes a non-ASCII path, and the leading quote defeats every `^` rule.
+const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
 const found = offenders(tracked)
 for (const [path, why] of found) console.error(`PRIVATE FILE TRACKED: ${path} — ${why}`)
 if (found.length) {
