@@ -1641,14 +1641,14 @@ native worker, the providers and MCP. The deployment topology is §6.
 - **Web:** Jest unit (`jest.config.ts`, Prisma mocked via `jest-mock-extended`) +
   integration (`jest.integration.config.ts`, real Prisma over a throwaway SQLite) +
   merged coverage (`jest.all.config.ts`). Playwright e2e (`e2e/`) runs against a
-  seeded throwaway DB and is gated in CI.
+  seeded throwaway DB.
 - **Worker:** pytest, **fully dependency-injected** — no network / Ollama / Claude
   needed. `integration` marker runs `run_once` end-to-end over
   a temp SQLite. Coverage floor `fail_under` (single source of truth in
   `pyproject.toml`, read by both `make test-coverage` and CI).
-- **CI** (`.github/workflows/ci.yml`): runs both suites on push / PR / nightly, with
-  coverage gates, web lint + `prisma generate`, the schema-drift and privacy guards,
-  and a gated Playwright e2e job.
+- **CI** (`.github/workflows/ci.yml`): runs both suites and the Playwright
+  e2e job on every PR, on pushes to `main` and nightly, with
+  coverage gates, web lint + `prisma generate`, and the schema-drift and privacy guards.
 - **Schema-drift guard:** `tools/check_schema_drift.mjs` fails if
   `apps/worker/tests/fixtures/schema.sql` and `apps/web/prisma/schema.prisma` fall
   out of sync.
