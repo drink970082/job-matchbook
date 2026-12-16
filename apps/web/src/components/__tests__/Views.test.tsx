@@ -337,7 +337,7 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
             checks: { authorization: 29, degree: 1 }, output: 3 },
     ] }
     const status = { lastPass, lastFailure, new24h: 3, new7d: 40, assessed24h: 12, failures24h: 1, spend7dUsd: 0.0042,
-        waitingForTriage: 7, neverEvaluated: 9, funnel: { latest_pass: funnelWindow, last_7_days: { ...funnelWindow, passes: 4, passes_without_intake: 1 } } }
+        waitingForTriage: 7, funnel: { latest_pass: funnelWindow, last_7_days: { ...funnelWindow, passes: 4, passes_without_intake: 1 } } }
     const initial = { items: [
         { key: 'c9', at: '2026-11-19T00:00:00Z', actor: 'web', text: 'Updated the candidate profile' },
         { key: 'a5', at: '2026-11-18', actor: 'mcp', text: 'Applied to Acme - Engineer' },
@@ -347,7 +347,6 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     render(<ActivityTab status={status} initial={initial} loadMore={loadMore} />)
     expect(screen.getByText('USD 0.0042')).toBeInTheDocument()
     expect(screen.getByText('Waiting for triage').nextSibling).toHaveTextContent('7')
-    expect(screen.getByText('Never evaluated (stored before triage ran on every pass)')).toBeInTheDocument()
     expect(screen.getByText(/^A pass failed since the last finished one, 24h 0m ago: abandoned/)).toBeInTheDocument()
     expect(screen.getByText(/^running for/)).toBeInTheDocument()
     expect(screen.getByText('Fetch: 5 boards, 1 failed; 2 new postings')).toBeInTheDocument()
@@ -385,7 +384,7 @@ test('after the first fetch the checklist shows the intake summary and confirms 
         .mockResolvedValueOnce({ success: true })
     const window: FunnelWindow = { passes: 2, passes_without_intake: 0, since: 'x', open: 5, stages: [
         { stage: 'dropped', input: 40, reasons: { title: 30 }, output: 10 },
-        { stage: 'in_progress', input: 10, reasons: { in_progress: 4, not_evaluated: 0 }, output: 6 },
+        { stage: 'in_progress', input: 10, reasons: { in_progress: 4 }, output: 6 },
         { stage: 'cut', input: 6, reasons: { requirements: 5, triage: 0, human: 0 }, checks: { location: 5 }, output: 1 }] }
     const steps = { aiClient: true, provider: true, requirements: true, sources: true, triage: false, first_fetch: true, confirmed: false }
     // No requirement yet: no button, and the step says why.

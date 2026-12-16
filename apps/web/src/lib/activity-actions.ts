@@ -16,7 +16,7 @@ const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
 // posting and triage counts from their own columns. `lib/pass-record.ts` turns the pass
 // into the strip's lines.
 export async function getActivityStatus() {
-    const [run, new24h, new7d, assessed24h, failures24h, spend, waitingForTriage, neverEvaluated] = await Promise.all([
+    const [run, new24h, new7d, assessed24h, failures24h, spend, waitingForTriage] = await Promise.all([
         prisma.worker_runs.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }] }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(DAY) } } }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(7 * DAY) } } }),
@@ -30,8 +30,6 @@ export async function getActivityStatus() {
         // JSON that is not disqualified; the worker stores no other complete result in progress.
         prisma.job_postings.count({ where: { application_id: null, verdict: 'in_progress', source_state: { not: 'closed' },
             requirements_verdict: { is: { state: 'complete' } }, override: { is: null } } }),
-        // Stored before triage ran on every pass and never evaluated: never listed, never queued.
-        prisma.job_postings.count({ where: { verdict: 'not_evaluated' } }),
     ])
     const spend7d = spend.reduce((n, r) => n + (Number(r.cost_usd) || 0), 0)
     // A dead pass is marked failed only as the next one starts running, so the latest
@@ -53,7 +51,7 @@ export async function getActivityStatus() {
     }
     return {
         lastPass, lastFailure, new24h, new7d, assessed24h, failures24h,
-        spend7dUsd: Math.round(spend7d * 10_000) / 10_000, waitingForTriage, neverEvaluated, funnel,
+        spend7dUsd: Math.round(spend7d * 10_000) / 10_000, waitingForTriage, funnel,
     }
 }
 

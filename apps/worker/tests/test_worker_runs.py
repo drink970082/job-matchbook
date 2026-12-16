@@ -1056,9 +1056,6 @@ def test_a_categorized_requirements_failure_is_stored_on_the_requirements(tmp_pa
     (True, None, None),
     (False, "DROP TABLE worker_runs", "make db-push"),    # a DB pushed before #247
     (False, "ALTER TABLE triage_verdicts DROP COLUMN failed_attempts", "make db-push"),  # #317
-    # Not migrated to one state (#318): the old code's table is still there.
-    (False, "CREATE TABLE job_screenings (id INTEGER)", "migrate-one-state-318.mjs"),
-    (False, "ALTER TABLE job_postings ADD COLUMN pipeline_status TEXT", "migrate-one-state-318.mjs"),
 ])
 def test_the_daemon_refuses_to_start_on_a_schema_it_does_not_write(
         has_table, drop, fix, monkeypatch, tmp_path):
@@ -1080,14 +1077,28 @@ def test_the_daemon_refuses_to_start_on_a_schema_it_does_not_write(
         assert fix in str(info.value.code) and started == []
 
 
-def test_a_pass_on_the_shape_before_318_writes_nothing(tmp_path):
-    """New code on an unmigrated database fails before its first write (no pass record, no
-    fetch), never writing the old values or the new ones into the old tables."""
+def test_a_database_from_before_v2_is_sent_to_v2_not_to_the_schema_push(tmp_path):
+    """Before v2.0.0 the verdict tables had other names, so `make db-push` would drop them:
+    the message says that first. A new, empty database is told to push."""
+    import sqlite3
+    old = sqlite3.connect(_boot(tmp_path / "old.db"))
+    old.execute("ALTER TABLE requirements_verdicts RENAME TO job_screenings")
+    for conn in (old, sqlite3.connect(tmp_path / "empty.db")):
+        problem = db.schema_problem(conn)
+        warning, push = problem.split(" For any other database, a new one included, ")
+        assert 'A database from before v2.0.0 must go to v2.0.0 first (docs/SETUP.md, "Upgrading")' in warning
+        assert "would drop its verdicts" in warning and "make db-push" not in warning
+        assert push == "run `make db-push`"
+
+
+def test_a_pass_on_a_schema_it_does_not_write_writes_nothing(tmp_path):
+    """A database the schema push has not reached fails the pass before its first write: no
+    pass record, no fetch."""
     import sqlite3
     dbfile = _boot(tmp_path / "a.db")
     with sqlite3.connect(dbfile) as raw:
-        raw.execute("ALTER TABLE job_postings ADD COLUMN pipeline_status TEXT")
-    with pytest.raises(SystemExit, match="migrate-one-state-318"):
+        raw.execute("ALTER TABLE triage_verdicts DROP COLUMN failed_attempts")
+    with pytest.raises(SystemExit, match="make db-push"):
         run.run_once(db_path=dbfile, env={}, fetch_only=True)
     conn = db.connect(dbfile)
     assert conn.execute("SELECT COUNT(*) FROM worker_runs").fetchone()[0] == 0

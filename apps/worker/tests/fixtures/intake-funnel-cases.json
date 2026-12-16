@@ -1,5 +1,5 @@
 {
- "_doc": "Intake funnel (#248, #320): passes and postings read by the web (lib/intake-funnel.ts, src/__tests__/intake-funnel.int.test.ts), whose MCP get_ats_overview returns the same funnel. A pass counts once it recorded both fetch and feed; passes_without_intake are the other finished passes in the window. A posting belongs to the pass whose started_at is its created_at. Each stored posting sits in its state (lib/posting-state.mjs); a cut is counted under its reason's `by` (lib/posting-reason.ts: human when an override decides, requirements when the requirements result disqualified it, else triage), and `checks` counts the requirements cuts' failed checks. An applied posting leaves at the last stage with the closed ones; `open` is the kept postings. The older pass has no already_stored or inactive tally, so its remainder is unaccounted.",
+ "_doc": "Intake funnel (#248, #320): passes and postings read by the web (lib/intake-funnel.ts, src/__tests__/intake-funnel.int.test.ts), whose MCP get_ats_overview returns the same funnel. A pass counts once it recorded both fetch and feed; passes_without_intake are the other finished passes in the window. A posting belongs to the pass whose started_at is its created_at. Each stored posting sits in its state (lib/posting-state.mjs); a cut is counted under its reason's `by` (lib/posting-reason.ts: human when an override decides, requirements when the requirements result disqualified it, else triage), and `checks` counts the requirements cuts' failed checks. An applied posting leaves at the last stage with the closed ones; `open` is the kept postings. The older pass has no already_stored or inactive tally, so its remainder is unaccounted, and so is the posting whose verdict no code writes.",
  "now": "2026-11-24T12:00:00.000Z",
  "runs": [
   {
@@ -186,7 +186,7 @@
   },
   {
    "created_at": "2026-11-24T05:00:00.000Z",
-   "verdict": "not_evaluated",
+   "verdict": "no_such_verdict",
    "source_state": "available",
    "override": null,
    "requirements_result": null
@@ -281,16 +281,15 @@
       "duplicate": 1,
       "unreadable": 8,
       "closed": 1,
-      "unaccounted": 0
+      "unaccounted": 1
      },
-     "output": 11
+     "output": 10
     },
     {
      "stage": "in_progress",
-     "input": 11,
+     "input": 10,
      "reasons": {
-      "in_progress": 1,
-      "not_evaluated": 1
+      "in_progress": 1
      },
      "output": 9
     },
@@ -344,16 +343,15 @@
       "duplicate": 1,
       "unreadable": 8,
       "closed": 1,
-      "unaccounted": 7
+      "unaccounted": 8
      },
-     "output": 14
+     "output": 13
     },
     {
      "stage": "in_progress",
-     "input": 14,
+     "input": 13,
      "reasons": {
-      "in_progress": 1,
-      "not_evaluated": 1
+      "in_progress": 1
      },
      "output": 12
     },

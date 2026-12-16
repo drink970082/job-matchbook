@@ -788,11 +788,8 @@ listing or detail observation. Detail-check attempt time advances on every detai
 the conclusive-check time advances only for a verified `found` or `confirmed_closed`
 result. Inconclusive errors preserve the last confirmed state/time and use a fixed safe
 error category. `source_content_hash` is SHA-256 over stable JSON containing only
-company, title, location, and description. No worker stage rewrites a stored posting's
-content. The one writer that does, `tools/backfill_descriptions.py --apply`, sets the new
-hash in the same statement as the description; it re-evaluates nothing (§9 "Each
-posting is evaluated once"). Provider errors do not claim a
-requirements verdict. The tracker separates the
+company, title, location, and description. Nothing rewrites a stored posting's content.
+Provider errors do not claim a requirements verdict. The tracker separates the
 current positive source observation and its last-seen time from the last conclusive
 exact-ID detail-check time; a newer inconclusive attempt shows its attempt time without
 assigning the older detail-check time to a possibly newer list-based source state.
@@ -815,11 +812,9 @@ a convention held by review and by the schema-drift guard, not by the database.
 **Schema changes.** The schema is applied with `prisma db push` (`make db-push`, or the
 compose `schema` service under the `worker` profile), so there is **no migration
 history**. The push refuses a change that would lose data, and web and the worker stay
-down until `docker compose run --rm schema --accept-data-loss` after a backup (SETUP);
-a rename the push cannot do ships as a one-shot script under `apps/web/prisma/`, run
-first, which the release notes name. A destructive change (dropping or renaming a
-column) can lose `applications` / `status_history` data with no rollback: back up
-`db/applications.db` first. A lost `./db` source gets a new empty schema from the push,
+down until `docker compose run --rm schema --accept-data-loss` after a backup (SETUP). A
+destructive change (dropping or renaming a column) can lose `applications` /
+`status_history` data with no rollback: back up `db/applications.db` first. A lost `./db` source gets a new empty schema from the push,
 not the health probe's 503 (§6).
 
 ---
@@ -838,10 +833,10 @@ counts, the Jobs badge, the funnel and MCP all read that one expression. First m
 
 | Stored facts | State |
 |---|---|
-| `application_id` set (the human applied), or verdict `not_evaluated` | none |
+| `application_id` set (the human applied) | none |
 | `source_state='closed'` | `closed` |
 | an override row | its decision, `kept` or `cut` |
-| otherwise | the verdict: `in_progress`, `kept` or `cut` |
+| otherwise | the verdict: `in_progress`, `kept` or `cut`; none for any other value, which no code writes |
 
 The worker writes the verdict once (`in_progress` until a stage settles it, then `kept`
 or `cut`); the human writes the override and the application link; the source checks
@@ -898,8 +893,6 @@ to other adapters.
   record's triage tally names the skip or stop reason and `waiting`, the postings still
   in progress for triage after the stage (one owed a requirements recheck included, an
   overridden one not); the Activity strip shows "Waiting for triage".
-  The `not_evaluated` rows stored before triage ran on every pass stay stored, are in no
-  state, are never listed and are never queued.
 
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
   requirements stage (nothing the posting states failed a requirement) and triage did not cut
@@ -1352,26 +1345,23 @@ tallies use the glossary's words: the requirements gate's cuts at fetch are `cut
 the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
 `requirements`, as its checks do in `requirements_verdicts.result_json` (evaluator version
 `requirements-v1`, fallback error category `requirements_error`).
-No reader knows the keys from before #320 or #360; CHANGELOG's upgrade notes name the
-one-shot scripts that rewrite them.
+No reader knows the keys from before #320 or #360.
 
 **Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page, MCP
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
 `worker/tests/fixtures/intake-funnel-cases.json`): for the latest pass and the passes
 started in the last 7 days, stages `dropped` (scope: `title`, `age`, `feed_gate` = the
-feed's own inactive/category gate), `new` (`already_stored`, `duplicate` in the feed, `unreadable`, `closed`, `unaccounted`), `in_progress` (`in_progress`,
-`not_evaluated`), `cut` (`requirements`, `triage`, `human`, with `checks`: the
+feed's own inactive/category gate), `new` (`already_stored`, `duplicate` in the feed, `unreadable`, `closed`, `unaccounted`), `in_progress` (`in_progress`), `cut` (`requirements`, `triage`, `human`, with `checks`: the
 requirements cuts' failed checks, a posting can fail several), `closed` (`closed`,
 `applied`), then `open`. Each stage has `input`, `reasons` and `output`; it takes the sum
 of its reasons, and its input is the previous stage's output. The first two come from the
 pass record; the rest are the current states (§9 "The posting state") of the postings
-those passes inserted (`created_at` = the pass's `started_at`): `not_evaluated` is no
-state without an application, a `cut` is counted under its reason's `by`
+those passes inserted (`created_at` = the pass's `started_at`): a `cut` is counted under its reason's `by`
 (`lib/posting-reason.ts`, as MCP reports it), `applied` is no state with an application,
 and `open` is the `kept` ones: for a single pass, the remaining set it stored. A pass counts once it
 recorded both `fetch` and `feed`; `passes_without_intake` counts the other finished ones.
 A stored listing is counted again by every pass that lists it. `unaccounted` is what a
-record leaves unexplained; records without the `already_stored` tally have one.
+record leaves unexplained, and a posting whose verdict no code writes; records without the `already_stored` tally have one.
 
 ### Invariant → test traceability
 
@@ -1406,12 +1396,13 @@ changes it.
 | A provider outage, before or after a verdict, counts no triage attempt; a breaker-long run of failures stops the stage and counts none | `apps/worker/tests/test_evaluation_model.py::test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict` |
 | Only a status that points at the request counts as the posting's attempt | `apps/worker/tests/test_triage.py::test_client_failures_map_to_closed_categories` |
 | A profile too large for any request skips triage before any call | `apps/worker/tests/test_triage.py::test_a_profile_too_large_for_any_request_skips_triage_and_counts_nothing` |
-| The daemon refuses to start on a schema it does not write: without `failed_attempts`, or in the shape before #318 | `apps/worker/tests/test_worker_runs.py::test_the_daemon_refuses_to_start_on_a_schema_it_does_not_write` |
-| A pass on the shape before #318 fails before its first write | `apps/worker/tests/test_worker_runs.py::test_a_pass_on_the_shape_before_318_writes_nothing` |
+| The daemon refuses to start on a schema it does not write: for example without `failed_attempts` | `apps/worker/tests/test_worker_runs.py::test_the_daemon_refuses_to_start_on_a_schema_it_does_not_write` |
+| On a database from before v2.0.0 the worker says to go to v2.0.0 first, before it names the schema push | `apps/worker/tests/test_worker_runs.py::test_a_database_from_before_v2_is_sent_to_v2_not_to_the_schema_push` |
+| A pass on a schema the worker does not write fails before its first write | `apps/worker/tests/test_worker_runs.py::test_a_pass_on_a_schema_it_does_not_write_writes_nothing` |
 | An oversized triage request keeps the posting at once with the reason | `apps/worker/tests/test_triage.py::test_an_oversized_request_is_kept_at_once_with_the_reason` |
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
 | The removed `--triage` flag refuses the start and says to drop it | `apps/worker/tests/test_triage.py::test_the_removed_triage_flag_refuses_the_start_and_says_to_drop_it` |
-| The Activity strip counts the postings waiting for triage | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the postings waiting for triage and the old never-evaluated rows (#317)` |
+| The Activity strip counts the postings waiting for triage | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the postings waiting for triage (#317)` |
 | Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A profile edit re-queues no posting with a verdict | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
 | A requirement edit checks a waiting posting again before triage, whatever it waits for; an edit to other fields costs no call | `apps/worker/tests/test_recheck_waiting.py::test_a_requirement_edit_rechecks_the_waiting_posting_before_triage` |
@@ -1445,18 +1436,14 @@ changes it.
 | Sources whose list can be short without raising never close by absence | `apps/worker/tests/test_closure.py::test_sources_without_a_complete_id_list_never_close_by_absence` |
 | A closed posting leaves the requirements stage and triage queues | `apps/worker/tests/test_closure.py::test_closed_rows_leave_the_requirements_and_triage_queues` |
 | An explicitly inactive SmartRecruiters detail does not reopen a closed posting | `apps/worker/tests/test_feed_pipeline.py::test_run_fetch_does_not_reopen_closed_smartrecruiters_row_from_inactive_detail` |
-| One derivation gives each posting its state: no state with an application or never evaluated, then closed, then the override, then the verdict | `apps/web/src/__tests__/posting-state.int.test.ts::every row reports its state` |
+| One derivation gives each posting its state: no state with an application, then closed, then the override, then the verdict (a value no code writes is no state) | `apps/web/src/__tests__/posting-state.int.test.ts::every row reports its state` |
+| The worker writes only the verdicts `in_progress`, `kept` and `cut` | `apps/worker/tests/test_db.py::test_the_worker_writes_only_the_three_verdicts` |
 | Each state's list, its count and the default (`kept`) agree | `apps/web/src/__tests__/posting-state.int.test.ts::each state lists exactly its cases, the counts agree, and kept is the default` |
 | `kept` rescues a requirements cut into the kept list, and survives a content change | `apps/web/src/__tests__/posting-state.int.test.ts::a requirements cut rescued by kept enters the kept list and the badge` |
 | A posting marked applied leaves every state | `apps/web/src/__tests__/posting-state.int.test.ts::mark applied is limited to the view that offered it, and the posting leaves every state` |
 | The worker reads `overrides` only for the waiting count and the recheck | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
 | Each row shows the profile version its verdict was judged under | `apps/web/src/__tests__/posting-state.int.test.ts::each row shows the profile version its verdict was judged under` |
 | Retired stages, states and filter keys are rejected | `apps/web/src/__tests__/posting-state.int.test.ts::the filter rejects retired stages and keys` |
-| The #318 migration dry run reports every transition and writes nothing | `apps/web/src/__tests__/migrate-one-state.int.test.ts::dry run reports every transition and writes nothing` |
-| The #318 migration keeps every row and leaves nothing for the schema push | `apps/web/src/__tests__/migrate-one-state.int.test.ts::applies once: values, renames, every row kept, and the schema push changes nothing` |
-| The #318 migration is idempotent | `apps/web/src/__tests__/migrate-one-state.int.test.ts::is idempotent: a second run changes nothing` |
-| The #318 migration refuses a legacy `removed` or `expired` posting the derivation would bring back | `apps/web/src/__tests__/migrate-one-state.int.test.ts::refuses a legacy removed or expired posting that would come back, and writes nothing` |
-| The #318 migration refuses while a pass runs, also when given a symlink to the database; it checks again inside the write transaction | `apps/web/src/__tests__/migrate-one-state.int.test.ts::refuses while a pass holds the pass lock` |
 | The Jobs view writes only Mark Applied, Not interested and Rescue | `apps/web/src/__tests__/readonly-dashboard.test.ts::the Jobs view wires only reads, Mark Applied, Not interested and Rescue from the job actions` |
 | The web lists every state; a cut shows its reason; Rescue and Undo | `apps/web/e2e/discovered.spec.ts::the state filter lists every state; a cut shows its reason; Rescue and Undo` |
 | Mark Applied revalidates the view it was offered from | `apps/web/src/__tests__/inventory-contract.int.test.ts::Mark Applied validates the exact view/filter scope it was offered from` |
@@ -1587,7 +1574,6 @@ changes it.
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |
 | Each funnel stage's input is the previous stage's output (shared case) | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel matches the shared case and every stage takes the previous stage's output` |
 | The funnel's `open` (web and MCP `get_ats_overview`) is the kept postings its passes stored, the part of the remaining set (web list, MCP `list_jobs`) those passes added; its cuts count by the reason MCP gives | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel's open is the kept postings its passes stored, and its cuts are counted by the reason MCP gives` |
-| The pass-record key rename writes nothing on a dry run, renames once, and changes nothing on a re-run | `apps/web/src/__tests__/migrate-pass-record.int.test.ts::a dry run writes nothing; --apply renames every old key once; a second run changes nothing` |
 | A recorded pass leaves nothing unaccounted | `apps/worker/tests/test_worker_runs.py::test_run_fetch_counts_every_drop_by_cause` |
 | Every posting a pass inserts carries the pass's `started_at` | `apps/worker/tests/test_worker_runs.py::test_every_posting_a_pass_inserts_carries_the_pass_started_at` |
 

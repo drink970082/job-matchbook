@@ -315,7 +315,7 @@ def test_save_triage_validates_state_and_skips_non_new_rows(tmp_path):
         db.save_triage(conn, pid, state="provider_error", verdict="kept", **kw)
     with pytest.raises(ValueError):  # given_up needs its reason
         db.save_triage(conn, pid, state="given_up", verdict=None, **kw)
-    conn.execute("UPDATE job_postings SET verdict='not_evaluated'")
+    conn.execute("UPDATE job_postings SET verdict='kept'")
     conn.commit()
     assert db.save_triage(conn, pid, state="complete", verdict="kept", **kw) is False
     conn.execute("UPDATE job_postings SET verdict='in_progress'")

@@ -50,7 +50,7 @@ rewritten once by a script; no reader knows the old words. No schema change, no
 `make db-push`. Between the script and the web rebuild (or with new code before the
 script), the web and MCP read every stored requirements cut as failing check `unknown`,
 and the Activity page's requirements line reads "not reached". With Node 24 (the script uses `node:sqlite`) and util-linux `flock`, from a
-checkout of this release:
+checkout of commit `95e0ab5` (later versions do not carry the script, #385):
 
 1. Stop the worker: a pass from an older worker writes the old words again.
 2. Back up `db/` (the directory, so the `-wal` and `-shm` sidecars come along).
@@ -66,6 +66,25 @@ checkout of this release:
    tables keep their row counts, no old word is left and the rows rewritten equal the
    dry run's. A second run prints `Nothing to do`.
 5. Rebuild and start the web, then start the worker.
+
+**Upgrading past the never-evaluated postings (#384)**: a database that stored postings
+before triage ran on every pass may hold rows whose verdict is `not_evaluated`. One script
+deletes them, with their verdict rows, and keeps the ones linked to an application as
+`in_progress`. No schema change, no `make db-push`. Run it before the web is rebuilt: with
+the new web and such rows still stored, one that is closed or overridden is listed as any
+other posting is. A deleted posting that is still listed and inside the maximum posting age is
+collected again and evaluated like a new one, within the per-pass caps; lower the maximum
+posting age first if you do not want that. With Node 24, from a checkout of this version (no
+`npm install` needed):
+
+1. Stop the worker and back up `db/` (the directory, so the `-wal` and `-shm` sidecars come along).
+2. Dry run: `node --no-warnings apps/web/prisma/delete-never-evaluated-384.mjs <absolute db
+   path>`. It opens the database read-only, prints how many rows it keeps and deletes, and
+   exits 1 with the reason if `--apply` would refuse: an application with no posting
+   matches one of the rows by URL (link them first), or a row has an override.
+3. Apply: the same command with `--apply`. One transaction, checked before it commits. A
+   second run prints `Nothing to do`.
+4. Rebuild and start the web, then start the worker.
 
 ### Added
 
@@ -96,6 +115,20 @@ checkout of this release:
 
 ### Removed
 
+- **The verdict `not_evaluated` (#384)**: the posting state, the intake funnel's "never
+  evaluated" reason (web and MCP `get_ats_overview`), the Activity page's count of such
+  postings and the documents no longer know it. A verdict is `in_progress`, `kept` or
+  `cut`, which a test of the worker's writes pins; a stored row with any other value is
+  still in no state, and the funnel counts it as unaccounted. The upgrade note above
+  removes the old rows.
+- **`apps/worker/tools/backfill_descriptions.py` (#403)**, with its test: nothing rewrites
+  a stored posting's content now.
+- **The three one-shot migration scripts (#385)**: `migrate-one-state-318.mjs`,
+  `migrate-pass-record-320.mjs` and `migrate-requirements-key-360.mjs`, with their tests.
+  The worker no longer recognizes a database from before #318 by name; it still refuses
+  any database without the tables and columns it writes, and says that a database from
+  before v2.0.0 must go to v2.0.0 first (the first two scripts are in that tag), because
+  `make db-push` would drop its verdicts. After v2.0.0, follow the #360 note above.
 - **Every `/api/v1` route but `POST /api/v1/watchlist` (#475).** Gone: `POST
   /api/v1/applications`, `PATCH /api/v1/applications/{id}` and its `status` and `link`,
   `PUT /api/v1/candidate-profile`, `POST /api/v1/jobs/{id}/applied`, `POST` and `DELETE

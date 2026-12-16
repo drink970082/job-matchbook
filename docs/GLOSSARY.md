@@ -50,8 +50,7 @@ it, or list it under "Not yet renamed" with the issue that will.
 A stored posting with no application is in exactly one state. The stored words are
 `in_progress`, `kept`, `cut` and `closed`; one SQL expression derives the state
 (`apps/web/src/lib/posting-state.mjs`), and nothing stores it. A posting with an
-application, or one stored before triage ran on every pass and never evaluated (verdict
-`not_evaluated`, which nothing writes), is in no state.
+application is in no state.
 
 - **in progress**: evaluation has not finished.
   - **waiting**: an in-progress posting the requirements stage passed and triage has not

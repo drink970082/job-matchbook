@@ -9,7 +9,8 @@ import { prisma, resetDb } from '@/test-utils/db'
 import { makeJobPosting } from '@/test-utils/factories'
 
 type Case = { name: string; verdict: string; source_state: string; override: string | null; applied?: boolean; state: string | null }
-// First match: an application or never evaluated -> no state; closed; the override; the verdict.
+// First match: an application -> no state; closed; the override; the verdict, where a value no
+// code writes -> no state.
 const CASES: Case[] = [
     { name: 'in progress', verdict: 'in_progress', source_state: 'available', override: null, state: 'in_progress' },
     { name: 'kept, source state unknown', verdict: 'kept', source_state: 'unknown', override: null, state: 'kept' },
@@ -19,9 +20,8 @@ const CASES: Case[] = [
     { name: 'in progress cut by the human', verdict: 'in_progress', source_state: 'available', override: 'cut', state: 'cut' },
     { name: 'kept then closed', verdict: 'kept', source_state: 'closed', override: null, state: 'closed' },
     { name: 'rescued then closed', verdict: 'cut', source_state: 'closed', override: 'kept', state: 'closed' },
-    { name: 'never evaluated', verdict: 'not_evaluated', source_state: 'available', override: null, state: null },
-    { name: 'never evaluated, closed', verdict: 'not_evaluated', source_state: 'closed', override: null, state: null },
-    { name: 'never evaluated, overridden', verdict: 'not_evaluated', source_state: 'available', override: 'kept', state: null },
+    { name: 'unknown verdict', verdict: 'no_such_verdict', source_state: 'available', override: null, state: null },
+    { name: 'unknown verdict, closed', verdict: 'no_such_verdict', source_state: 'closed', override: null, state: 'closed' },
     { name: 'kept and applied', verdict: 'kept', source_state: 'available', override: null, applied: true, state: null },
     { name: 'cut, rescued and applied', verdict: 'cut', source_state: 'closed', override: 'kept', applied: true, state: null },
 ]
@@ -117,7 +117,7 @@ test('the filter rejects retired stages and keys', async () => {
     await expect(getJobPostings({ bucket: 'matched' } as any)).rejects.toThrow('Unsupported job filter: bucket')
     await expect(getJobPostings({ sort: 'score' } as any)).rejects.toThrow('Unsupported job filter: sort')
     await expect(getJobPostings({ stage: 'keep' } as any)).rejects.toThrow('Unsupported job filter: stage')
-    for (const state of ['for_you', 'keep', 'skip', 'discarded', 'pending', 'not_evaluated', 'other', 'removed']) {
+    for (const state of ['for_you', 'keep', 'skip', 'discarded', 'pending', 'other', 'removed']) {
         await expect(getJobPostings({ state } as any)).rejects.toThrow('Unsupported posting state')
     }
 })
