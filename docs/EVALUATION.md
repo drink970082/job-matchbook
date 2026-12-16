@@ -25,7 +25,8 @@ before spending subscription allowance or money. Hermetic checks need no provide
 The native triage backend rests on a model-proxy measurement, not human truth
 ([STAGES](STAGES.md) section 5.6): 0 of 7 real applications skipped is a small recall
 sample. There is no committed corpus and no `make` target for it; a re-measurement uses
-the operator's private data. The `extract` backend and the default packs are unmeasured.
+the operator's private data. The `extract` backend, the default packs and a request
+that asks the preference question alone are unmeasured.
 Ordering the kept postings is not a product goal.
 
 ## Tools and their scope

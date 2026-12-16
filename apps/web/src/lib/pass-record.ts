@@ -41,6 +41,12 @@ const FAILURE_HINT: Record<string, string> = {
     settings_invalid: 'no provider is set, or a runtime setting is invalid; the worker log names the setting',
 }
 
+// What to do about a triage skip whose code alone does not say it.
+const TRIAGE_SKIP_HINT: Record<string, string> = {
+    invalid_packs: 'the stored custom question packs cannot be used; tick "Use the committed default packs instead" '
+        + 'in Settings, or have the AI client call set_candidate_profile with clear_custom_packs',
+}
+
 // The worker writes both JSON columns (`config_json`, `counts_json`); a value it could not have written reads as empty.
 export function parseObject(raw: string): Record<string, any> {
     try {
@@ -136,7 +142,8 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     const t = c.triage
     const waiting = typeof t?.waiting === 'number' ? `; ${t.waiting} waiting` : ''
     if (t?.skipped) {
-        lines.push({ stage: 'triage', warn: true, text: `Triage: skipped (${t.skipped})${waiting}` })
+        lines.push({ stage: 'triage', warn: true, text: `Triage: skipped (${t.skipped}`
+            + `${TRIAGE_SKIP_HINT[t.skipped] ? `: ${TRIAGE_SKIP_HINT[t.skipped]}` : ''})${waiting}` })
     } else if (t) {
         lines.push({ stage: 'triage', warn: n(t.errors) > 0 || !!t.stopped,
             text: `Triage: ${n(t.attempted)} assessed (${n(t.kept)} kept, ${n(t.cut)} cut), ${errors(t)}, `

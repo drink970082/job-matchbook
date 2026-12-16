@@ -7,6 +7,15 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Triage asks and stores only the two answers that decide (#430)**: a question pack holds
+  one `choice` question, `preference` or `required_yoe_for_candidate`. A pack with another
+  question, or a `noul` question (a number from 0 to 1), is refused. The default packs
+  already had that shape, so their requests, verdicts and reasons are unchanged. **Stored
+  custom packs with more questions stop triage**: every pass skips it as `invalid_packs`
+  before any triage call, and the postings wait in progress. The worker log and the Activity
+  page say what to do: "Use the committed default packs instead" in Settings, or MCP
+  `set_candidate_profile` with `clear_custom_packs` (the log named a parameter the tool does
+  not have). Results stored before stay as they are.
 - **The category donut is gone (#466)**, and with it the `recharts` dependency: the table filters by category. The timeline takes the whole row. The status flow calls an application still at Applied "No reply recorded" instead of "No Response": a reply may have come and not been recorded.
 - **The Applications page says what it knows when something fails (#464)**:
   - A database failure's text no longer reaches the page from a delete, a category save, the

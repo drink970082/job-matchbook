@@ -518,7 +518,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
 - **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
   provider: `triage.py` builds the requests, decides keep or skip and holds the two
   transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question
-  packs and the native replies. The contract and the measured basis are
+  packs (one `choice` question each, the one that decides) and the native replies. The contract and the measured basis are
   [STAGES](STAGES.md) sections 2, 4 and 5.6.
 - **`usage.py` — quota telemetry (free).** `capture_usage(path, backend)`
   GETs a subscription backend's own usage endpoint (up to four attempts, 2 / 8 / 20 s
@@ -897,7 +897,8 @@ to other adapters.
   per pass (and, on `unknown_charge`, an uncounted charge), shown as waiting. The pass
   record's triage tally names the skip or stop reason and `waiting`, the postings still
   in progress for triage after the stage (one owed a requirements recheck included, an
-  overridden one not); the Activity strip shows "Waiting for triage".
+  overridden one not); the Activity strip shows "Waiting for triage", and for
+  `invalid_packs` says how to clear the custom packs.
 
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
   requirements stage (nothing the posting states failed a requirement) and triage did not cut
@@ -1445,6 +1446,10 @@ changes it.
 | A completed result is not checked again while its posting is closed, applied or overridden | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
 | The candidate hash reaches neither MCP nor the web | `apps/web/src/__tests__/mcp.int.test.ts::the hash a requirements result stores of its candidate reaches neither MCP nor the web (#470)` |
 | A completed triage `kept` or `cut` is the verdict and touches nothing else | `apps/worker/tests/test_triage.py::test_run_triage_persists_verdicts_and_leaves_lifecycle_alone` |
+| A triage pack holds only the `choice` question that decides | `apps/worker/tests/test_triage.py::test_a_pack_holds_only_the_choice_question_that_decides` |
+| A stored pack with another question is refused before any triage call; its postings wait until the packs are cleared | `apps/worker/tests/test_triage.py::test_a_stored_pack_with_an_extra_question_is_refused_before_any_call` |
+| The Activity strip says how to clear invalid packs | `apps/web/src/lib/__tests__/pass-record.test.ts::a fetch-only pass, a skipped triage and what waits, a triage stopped early` |
+| Stored answers that decided nothing reach neither MCP nor the web | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
 | Triage skips only on a weak preference or a YOE skip key | `apps/worker/tests/test_triage.py::test_decide_skips_only_weak_preference_or_three_plus_years` |
 | A result is saved only while its posting is still in progress with no application | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
 | Concurrent requirements calls write on the calling thread | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_saves_sample_clock_after_each_result_on_the_db_thread` |

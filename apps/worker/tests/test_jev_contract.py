@@ -23,7 +23,12 @@ QUESTIONS = {
             "instructions": "Classify the synthetic role evidence.",
             "criteria": {"expanded": "More scope.", "stable": "Same scope.", "unknown": "Unclear."},
         },
-        {"id": "certainty", "type": "noul", "instructions": "Estimate a bounded chance."},
+        {
+            "id": "level",
+            "type": "choice",
+            "instructions": "Classify the synthetic level.",
+            "criteria": {"low": "Low.", "high": "High."},
+        },
     ],
 }
 MODEL = "fake-jev-test-v1"
@@ -40,7 +45,8 @@ def native_reply():
                 "probabilities": {"expanded": 0.2, "stable": 0.7, "unknown": 0.1},
                 "confidence": 0.7,
             },
-            "certainty": {"type": "noul", "noul": 0.35},
+            "level": {"type": "choice", "choice": "low",
+                      "probabilities": {"low": 0.6, "high": 0.4}, "confidence": 0.6},
         },
         "usage": {
             "input_tokens": 123, "output_tokens": 41, "cached_input_tokens": 5,
@@ -54,13 +60,11 @@ def native_reply():
     }
 
 
-def test_native_choice_and_noul_contract():
+def test_native_choice_contract():
     question_set = jev_question_set_from_value(QUESTIONS)
     assert isinstance(question_set, NativeJevQuestionSet)
     validated = validate_jev_response(native_reply(), question_set, expected_model=MODEL)
-    answers = {answer.question_id: answer for answer in validated.answers}
-    assert answers["role"].choice == "stable"
-    assert answers["certainty"].noul == 0.35
+    assert {a.question_id: a.choice for a in validated.answers} == {"role": "stable", "level": "low"}
 
 
 @pytest.mark.parametrize(
@@ -76,7 +80,7 @@ def test_native_choice_and_noul_contract():
         lambda value: value["questions"][0].update(criteria={"long" * 40: "text"}),
         lambda value: value["questions"][0].update(criteria={"stable": "line\nbreak"}),
         lambda value: value["questions"][1].update(extra="field"),
-        lambda value: value["questions"][1].update(criteria={"a": "noul takes none"}),
+        lambda value: value["questions"][1].pop("criteria"),
     ],
 )
 def test_question_set_rejects_invalid_shapes_and_criteria(mutate):
@@ -86,24 +90,20 @@ def test_question_set_rejects_invalid_shapes_and_criteria(mutate):
         jev_question_set_from_value(value)
 
 
-@pytest.mark.parametrize("question_type", [[], {}, True, "unsupported"])
+@pytest.mark.parametrize("question_type", [[], {}, True, None, "unsupported"])
 def test_question_set_rejects_invalid_question_types(question_type):
     value = {"version": "synthetic-v1", "questions": [
-        {"id": "field", "type": question_type, "instructions": "text"},
+        {"id": "field", "type": question_type, "instructions": "text", "criteria": {"a": "b"}},
     ]}
-    with pytest.raises(JevContractError):
+    with pytest.raises(JevContractError, match="type"):
         jev_question_set_from_value(value)
 
 
-def test_question_set_rejects_duplicate_ids_and_extra_noul_criteria():
+def test_question_set_rejects_duplicate_ids():
     duplicate = deepcopy(QUESTIONS)
     duplicate["questions"][1]["id"] = duplicate["questions"][0]["id"]
     with pytest.raises(JevContractError, match="duplicated"):
         jev_question_set_from_value(duplicate)
-    invalid_noul = deepcopy(QUESTIONS)
-    invalid_noul["questions"][1]["criteria"] = ["not supported"]
-    with pytest.raises(JevContractError, match="object shape"):
-        jev_question_set_from_value(invalid_noul)
 
 
 @pytest.mark.parametrize(
@@ -118,10 +118,14 @@ def test_question_set_rejects_duplicate_ids_and_extra_noul_criteria():
         lambda payload: payload["answers"]["role"].update(probabilities={"stable": 1.0}),
         lambda payload: payload["answers"]["role"].update(
             probabilities={"expanded": 0.1, "stable": 0.1, "unknown": 0.1}),
+        # Sums to one, so only the range of each number refuses it.
+        lambda payload: payload["answers"]["role"].update(
+            probabilities={"expanded": -0.2, "stable": 1.0, "unknown": 0.2}),
         lambda payload: payload["answers"]["role"].update(choice="not-allowed"),
-        lambda payload: payload["answers"]["certainty"].update(extra="field"),
-        lambda payload: payload["answers"]["certainty"].update(noul=1.1),
-        lambda payload: payload["answers"].pop("certainty"),
+        lambda payload: payload["answers"]["role"].update(extra="field"),
+        lambda payload: payload["answers"].update(level={"type": "noul", "noul": 0.35}),
+        lambda payload: payload["answers"].pop("level"),
+        lambda payload: payload["answers"].update(odds=payload["answers"]["level"]),
     ],
 )
 def test_native_response_rejects_malformed_or_unbound_answers(mutate):
@@ -163,17 +167,20 @@ def test_question_set_rejects_non_object_empty_or_unknown_shape(value):
         jev_question_set_from_value(value)
 
 
-def test_a_pack_cannot_ask_for_a_score():
+@pytest.mark.parametrize("question", [
+    {"id": "risk", "type": "score", "instructions": "Rate.", "criteria": ["Low", "High"]},
+    {"id": "odds", "type": "noul", "instructions": "Estimate a chance."},
+])
+def test_a_pack_cannot_ask_for_a_number(question):
     # Direction N2: a model stage stores a verdict and its reasons, never a number to
-    # order postings by. The question type that asked for one is refused at load.
-    pack = {"version": "v1", "questions": [
-        {"id": "risk", "type": "score", "instructions": "Rate.", "criteria": ["Low", "High"]}]}
-    with pytest.raises(JevContractError, match="type is unsupported"):
+    # order postings by. The question types that asked for one are refused at load.
+    pack = {"version": "v1", "questions": [question]}
+    with pytest.raises(JevContractError, match="type must be 'choice'"):
         jev_question_set_from_value(pack)
 
 
 def test_native_response_rejects_oversized_integer():
     payload = native_reply()
-    payload["answers"]["certainty"]["noul"] = 10**400
+    payload["answers"]["role"]["confidence"] = 10**400
     with pytest.raises(JevContractError, match="numeric size"):
         validate_jev_response(payload, jev_question_set_from_value(QUESTIONS), expected_model=MODEL)
