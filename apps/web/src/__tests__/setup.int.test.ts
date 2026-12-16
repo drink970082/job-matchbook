@@ -97,3 +97,21 @@ test('confirming a profile version other than the stored one is refused (#469)',
     expect(await confirmCandidateProfile((await getSetupStatus()).profileVersion!)).toEqual({ success: true })
     expect((await stored())!.confirmed_at).toBeTruthy()
 })
+
+test('the confirmation is stamped once its transaction runs, not while it waits to start (#469)', async () => {
+    await setCandidateProfile({ locations: ['Canada'] })
+    const transaction = prisma.$transaction.bind(prisma)
+    let started = ''
+    const spy = jest.spyOn(prisma, '$transaction').mockImplementation((async (run: any) => {
+        await new Promise((r) => setTimeout(r, 30))
+        started = new Date().toISOString()
+        return transaction(run)
+    }) as any)
+    try {
+        expect(await confirmCandidateProfile(1)).toEqual({ success: true })
+    } finally {
+        spy.mockRestore()
+    }
+    const row = await prisma.candidate_profile.findUnique({ where: { id: 1 } })
+    expect(row!.confirmed_at! >= started).toBe(true)
+})

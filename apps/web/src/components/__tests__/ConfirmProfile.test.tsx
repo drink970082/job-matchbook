@@ -1,0 +1,147 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { AppShell } from '@/components/AppShell'
+import { ProviderSettings } from '@/components/ProviderSettings'
+import { SettingsPanel } from '@/components/SettingsPanel'
+import { getCandidateProfile, confirmCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
+import { getProviderSettings, saveProviderSettings } from '@/lib/provider-actions'
+import { getMcpTemplates, getSetupStatus } from '@/lib/setup-actions'
+
+// The checklist's Confirm button and the profile form on one page (#469): the button may
+// confirm only what the form shows. The page is the real AppShell; router.refresh()
+// re-renders it, as Next does, keeping the client components' state.
+const refresh = jest.fn()
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
+jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
+jest.mock('@/lib/setup-actions')
+jest.mock('@/lib/job-actions', () => ({ getNewJobsCount: async () => 0 }))
+jest.mock('@/lib/profile-actions')
+jest.mock('@/lib/provider-actions')
+
+const CHANGED = 'The profile changed since this page loaded.'
+let stored: { version: number; locations: string[]; confirmed: boolean }
+const edit = (locations: string[]) => { stored = { ...stored, version: stored.version + 1, locations } }
+const read = () => ({ profile: {
+    title_include: [], title_exclude: [], max_age_days: 0, locations: stored.locations, work_authorization: '',
+    security_clearance: '', exclude_internships: false, exclude_contract: false, education: [], experience: [],
+    target_roles: ['Backend'], open_to: [], not_interested: [], custom_triage_context: null, packs: 'default',
+    version: stored.version, actor: 'mcp', confirmed_at: null } }) as any
+
+const page = async (form: boolean) => AppShell({ active: form ? '/settings' : '/jobs',
+    children: form ? <><ProviderSettings /><SettingsPanel /></> : null })
+async function open(form = true) {
+    const { rerender } = render(await page(form))
+    refresh.mockImplementation(async () => { const next = await page(form); act(() => rerender(next)) })
+    if (form) await screen.findByLabelText('Locations (one per line)')
+}
+const button = () => screen.getByRole('button', { name: 'Confirm profile and start evaluating' })
+const locations = () => screen.getByLabelText('Locations (one per line)')
+const type = (value: string) => fireEvent.change(locations(), { target: { value } })
+
+beforeEach(() => {
+    jest.resetAllMocks()
+    stored = { version: 1, locations: ['Canada'], confirmed: false }
+    jest.mocked(getMcpTemplates).mockResolvedValue({} as any)
+    jest.mocked(getSetupStatus).mockImplementation(async () => ({ complete: stored.confirmed, intake: null, wouldDiscard: null,
+        profileVersion: stored.version, steps: { aiClient: true, provider: true, requirements: true, sources: true,
+            triage: true, first_fetch: true, confirmed: stored.confirmed } }))
+    jest.mocked(getCandidateProfile).mockImplementation(async () => read())
+    jest.mocked(setCandidateProfile).mockImplementation(async (p) => {
+        edit(p.locations as string[]); return { success: true, data: { unchanged: false } } as any })
+    jest.mocked(confirmCandidateProfile).mockImplementation(async (version) => {
+        if (version !== stored.version) return { success: false, error: CHANGED }
+        stored.confirmed = true
+        return { success: true }
+    })
+    jest.mocked(getProviderSettings).mockResolvedValue({ settings: null, keys: [], lastPass: null } as any)
+    jest.mocked(saveProviderSettings).mockResolvedValue({ success: true, data: { unchanged: false, keysCleared: [] } } as any)
+})
+
+it('a refused confirmation shows the stored profile, and the next click confirms that one', async () => {
+    await open()
+    edit(['USA'])
+    fireEvent.click(button())
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument()
+    await waitFor(() => expect(locations()).toHaveValue('USA'))
+    expect(screen.getByText(/Version 2, last set by mcp/)).toBeInTheDocument()
+    expect(stored.confirmed).toBe(false)
+    await waitFor(() => expect(button()).toBeEnabled())
+    fireEvent.click(button())
+    await waitFor(() => expect(stored.confirmed).toBe(true))
+    expect(jest.mocked(confirmCandidateProfile).mock.calls).toEqual([[1], [2]])
+})
+
+it('a refresh from another form does not let the button confirm a version the profile form does not show', async () => {
+    await open()
+    edit(['USA'])
+    fireEvent.change(await screen.findByLabelText('Default provider'), { target: { value: 'codex' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
+    await waitFor(() => expect(getSetupStatus).toHaveBeenCalledTimes(2))
+    expect(locations()).toHaveValue('Canada')
+    fireEvent.click(button())
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument()
+    expect(stored.confirmed).toBe(false)
+    expect(confirmCandidateProfile).toHaveBeenCalledWith(1)
+    await waitFor(() => expect(locations()).toHaveValue('USA'))
+})
+
+it('unsaved edits hold the confirmation back until they are saved or discarded', async () => {
+    await open()
+    type('Mexico')
+    expect(button()).toBeDisabled()
+    expect(screen.getByText(/unsaved changes: save or discard them first/)).toBeInTheDocument()
+    edit(['USA'])
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    await waitFor(() => expect(locations()).toHaveValue('USA'))  // what is stored now
+    expect(button()).toBeEnabled()
+    type('Mexico')
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    await waitFor(() => expect(button()).toBeEnabled())
+    fireEvent.click(button())
+    await waitFor(() => expect(confirmCandidateProfile).toHaveBeenCalledWith(3))
+    expect(stored).toEqual({ version: 3, locations: ['Mexico'], confirmed: true })
+})
+
+it('an edit typed while a confirmation or a save is in flight is kept, as unsaved', async () => {
+    await open()
+    edit(['USA'])
+    fireEvent.click(button())
+    type('Mexico')
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument()
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+    expect(locations()).toHaveValue('Mexico')
+    expect(button()).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    type('Mexico\nPeru')
+    await waitFor(() => expect(screen.getByText(/Version 3/)).toBeInTheDocument())
+    expect(locations()).toHaveValue('Mexico\nPeru')
+    expect(button()).toBeDisabled()
+})
+
+it('until the form has loaded there is nothing to confirm', async () => {
+    let answer!: (v: any) => void
+    jest.mocked(getCandidateProfile).mockReturnValue(new Promise((r) => { answer = r }))
+    render(await page(true))
+    expect(button()).toBeDisabled()
+    await act(async () => answer(read()))
+    expect(button()).toBeEnabled()
+})
+
+it('on a page without the form the button sends the version the page was rendered with', async () => {
+    await open(false)
+    edit(['USA'])
+    fireEvent.click(button())
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument()
+    await waitFor(() => expect(getSetupStatus).toHaveBeenCalledTimes(2))
+    fireEvent.click(button())
+    await waitFor(() => expect(stored.confirmed).toBe(true))
+    expect(jest.mocked(confirmCandidateProfile).mock.calls).toEqual([[1], [2]])
+})
+
+it('a confirmation that throws says so and leaves the button usable', async () => {
+    jest.mocked(confirmCandidateProfile).mockRejectedValueOnce(new Error('offline'))
+    await open(false)
+    fireEvent.click(button())
+    expect(await screen.findByRole('alert')).toHaveTextContent('offline')
+    expect(button()).toBeEnabled()
+})

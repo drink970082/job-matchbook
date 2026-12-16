@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,6 +13,7 @@ import {
     highestDegree, totalYears, validateProfilePatch,
 } from '@/lib/candidate-profile'
 import { CustomContextEditor, Help, ListEditor } from './ProfileEditors'
+import { useShownProfile } from './ShownProfile'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -77,13 +78,33 @@ export function SettingsPanel() {
     const [saving, setSaving] = useState(false)
     const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
 
-    const load = (s: Loaded) => { setLoaded(s); setD(draftFrom(s.profile)); setEditorKey((k) => k + 1) }
-    useEffect(() => {
-        getCandidateProfile().catch((e) => { toast.error(`Could not load the profile: ${e.message}`); return null })
-            .then((s) => { if (s) load(s) })
-    }, [])
-
     const stored = loaded?.profile ?? null
+    const dirty = !!loaded && JSON.stringify(d) !== JSON.stringify(draftFrom(stored))
+    // The current draft, for the awaits below: an edit typed while one runs is never dropped.
+    const latest = useRef({ d, dirty })
+    latest.current = { d, dirty }
+
+    const load = useCallback((s: Loaded) => { setLoaded(s); setD(draftFrom(s.profile)); setEditorKey((k) => k + 1) }, [])
+    const read = useCallback(async (mayReplace: () => boolean) => {
+        try {
+            const s = await getCandidateProfile()
+            if (mayReplace()) load(s)
+        } catch (e: any) {
+            toast.error(`Could not load the profile: ${e.message}`)
+        }
+    }, [load])
+    const reload = useCallback(() => read(() => !latest.current.dirty), [read])
+    const discard = () => { const dropped = d; return read(() => latest.current.d === dropped) }
+    useEffect(() => { reload() }, [reload])
+
+    // The checklist's Confirm button confirms only what this form shows (#469).
+    const { setForm } = useShownProfile()
+    const version = stored?.version ?? null
+    useEffect(() => {
+        setForm({ version, dirty, reload })
+        return () => setForm(null)
+    }, [setForm, version, dirty, reload])
+
     const placeList = lines(d.places)
     // Unedited locations go back as stored (order and case), so a no-edit save is a no-op.
     const storedLocs = stored?.locations ?? []
@@ -110,7 +131,9 @@ export function SettingsPanel() {
             const result = await setCandidateProfile(clean)
             if (!result.success) return toast.error(result.error)
             toast.success(result.data?.unchanged ? 'Candidate profile: nothing changed' : 'Candidate profile saved')
-            load(await getCandidateProfile())
+            const s = await getCandidateProfile()
+            if (latest.current.d === d) load(s)
+            else setLoaded(s)  // edited since the click: that edit stays, unsaved
             router.refresh() // the onboarding checklist re-reads setup status
         } catch (e: any) {
             toast.error(e.message)
@@ -311,6 +334,7 @@ export function SettingsPanel() {
 
             <div className="flex items-center gap-3 border-t pt-6">
                 <Button onClick={save} disabled={saving}>Save profile</Button>
+                {dirty && <Button variant="outline" onClick={discard} disabled={saving}>Discard changes</Button>}
                 <span className="text-sm text-muted-foreground">Saving re-assesses nothing already evaluated, so it costs nothing.</span>
             </div>
         </div>

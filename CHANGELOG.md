@@ -16,8 +16,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **A pass reads the confirmation with the profile (#469)**: a profile edited and confirmed
   while a pass was fetching had that pass's postings judged, for good, under the profile
   from before the edit. A pass that started unconfirmed now runs no model stage; the
-  catch-up pass judges them. The Confirm button sends the profile version the checklist
-  showed, and another stored version is refused with a message to review it again.
+  catch-up pass judges them. The Confirm button sends the profile version the user can
+  see (the one the profile form shows, on Settings), and another stored version is refused
+  and then shown, to review it again. It is disabled while the form holds unsaved edits,
+  which the new "Discard changes" button drops.
 - **E2E on every pull request (#485)**: the `E2E (Playwright)` CI job no longer needs the `e2e` label, so a UI break shows before the merge; adding a label no longer starts a CI run. Pushes to `main` and the nightly run are unchanged.
 - **Docs audit 3/3 (#380)**: `docs/ARCHITECTURE.md` is gone (its ownership table, diagram and boundaries are SPEC section 5) and `docs/ROADMAP.md` is merged into `docs/PROGRESS.md`, the one open-work file; the v2.0.0 summary and the shipped-feature table are dropped. No behavior change.
 - **Docs audit 2/3 (#379)**: duplicated and historical text deleted (SPEC 2,258 -> 1,639 lines: the schema copy, sections 2-3, the operator runtime, the autoheal history, the setup commands now in SETUP); STAGES, CONTRIBUTING, PRINCIPLES, REJECTED, BACKLOG, EVALUATION, SETUP and the direction spec trimmed. No behavior change.

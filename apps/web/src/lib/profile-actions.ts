@@ -29,7 +29,6 @@ const snapshot = (row: Record<string, unknown>) => ({ ...row, custom_packs: row.
 // refused, so nobody confirms a profile they have not seen (#469). Once set it stays set;
 // later edits apply look-forward.
 export async function confirmCandidateProfile(version: number) {
-    const now = new Date().toISOString()
     const error = await prisma.$transaction(async (tx) => {
         const row = await tx.candidate_profile.findUnique({ where: { id: 1 } })
         if (!row) return 'Fill in the candidate profile first'
@@ -37,6 +36,9 @@ export async function confirmCandidateProfile(version: number) {
             return 'The profile changed since this page loaded. Review it again in Settings, then confirm'
         }
         if (!requirementsConfigured(profileView(row))) return 'Set at least one hard requirement first'
+        // Stamped here, not before the transaction waited to start: the worker's catch-up pass
+        // needs `confirmed_at` later than the start of a pass that could not see it.
+        const now = new Date().toISOString()
         const { count } = await tx.candidate_profile.updateMany({ where: { id: 1, confirmed_at: null },
             data: { confirmed_at: now } })
         if (count) {

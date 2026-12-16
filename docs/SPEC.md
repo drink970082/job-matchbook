@@ -687,7 +687,8 @@ through Prisma and writes only through Server Actions.
     is: one input per string/number, nested objects and lists, `{id, text}` entries as
     one row, list entries added or removed, with the raw text under Advanced; an unedited
     context keeps its stored bytes, an edit keeps compact JSON compact). One Save sends every field through `setCandidateProfile` (actor
-    `web`); it loads with `getCandidateProfile`.
+    `web`); it loads with `getCandidateProfile`. A reload never replaces an edit that is not
+    saved; "Discard changes" drops the edits and shows what is stored.
   - **AI provider** (`ProviderSettings`, `lib/provider-actions.ts`, the rules in
     `lib/provider-settings.ts`): the web is the only writer of `runtime_settings`'
     provider columns and of `runtime_secrets`. One default provider (backend, model, base
@@ -725,8 +726,12 @@ through Prisma and writes only through Server Actions.
     custom triage context), a board watched, a posting fetched, the profile confirmed. The
     AI client step is the one optional step.
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
-    without a hard requirement, sends the profile version the checklist showed, is refused
-    when another version is stored, and sets `confirmed_at` once. The checklist carries copy-paste MCP
+    without a hard requirement, is refused when a version other than the one it sends is
+    stored, and sets `confirmed_at` once. It sends the version the user can see: on a page
+    with the profile form, the version that form shows (`ShownProfileProvider` in `AppShell`
+    carries it across), and it is disabled while the form loads or holds unsaved edits;
+    elsewhere, the version the page was rendered with. A refusal makes the form and the
+    checklist re-read what is stored. The checklist carries copy-paste MCP
     client configs from `apps/web/templates/mcp/`, each pointed at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, the Codex CLI and Claude Code by a one-time terminal command).
@@ -904,8 +909,9 @@ to other adapters.
   ingest-gate cut stores its requirements result (including
   `disqualification_reason`) in `requirements_verdicts`, so the cut has its reason.
 - **Nothing is cut before the profile is confirmed.** Until then `run_fetch` and `run_feed`
-  get no candidate: every posting in scope is stored in progress (a stub-gated board makes
-  its detail call), and the dry run counts what the current requirements would cut. Scope
+  get no candidate: a posting in scope is stored in progress whatever the requirements say (a
+  stub-gated board makes its detail call; one with no description, or whose detail call
+  failed, is not stored, as on any pass), and the dry run counts what the current requirements would cut. Scope
   drops (title, age) apply throughout. The first confirmed pass applies the deterministic
   gate (location, intern, contract) to the waiting postings before any model reads them,
   and from then on the gate also runs at fetch.
@@ -913,7 +919,10 @@ to other adapters.
   The profile and `confirmed_at` are one read at the start of the pass. A pass that
   started unconfirmed runs no model stage, whatever is confirmed meanwhile; the later
   `confirmed_at` makes the next hourly tick run a pass (`catch_up_due`). The web confirms
-  only the profile version its checklist showed.
+  only the profile version the user can see (§7.2 "Setup checklist"). `confirmed_at` is
+  stamped just before its transaction commits: a pass that starts and reads the profile
+  between the two, in a later second than the stamp, gets no catch-up pass, and its
+  postings wait for the next slot.
 - **The stub gate decides which detail calls a pass makes.**
   For `fetch.STUB_GATE_SOURCES` (§7.1 `fetch/`) `run_fetch` hands the adapter a `keep`
   predicate that judges each list stub before its detail call: a title or age miss is
@@ -1309,6 +1318,7 @@ changes it.
 |---|---|
 | A fetch-time gate miss is stored as a cut with its requirements result and makes no model call | `apps/worker/tests/test_pipeline.py::test_run_fetch_stores_a_location_miss_as_a_requirements_discard` |
 | A watchlist miss and a feed miss of one posting are stored identically | `apps/worker/tests/test_feed_pipeline.py::test_a_watchlist_and_a_feed_location_miss_are_stored_identically` |
+| Confirm confirms only the version the profile form on its page shows, and nothing while that form holds unsaved edits | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a refresh from another form does not let the button confirm a version the profile form does not show` |
 | Before confirmation a fetched requirements miss is stored in progress and counted in the dry run; the first confirmed pass cuts it with no provider call | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress` |
 | Before confirmation the stub gate drops on scope only | `apps/worker/tests/test_evaluate_once.py::test_the_stub_gate_judges_requirements_only_once_confirmed` |
 | Before confirmation the feed gets the scope and no requirement | `apps/worker/tests/test_evaluate_once.py::test_the_feed_gets_the_requirements_only_once_confirmed` |

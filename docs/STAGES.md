@@ -134,8 +134,8 @@ stages run on every confirmed pass. The stage rules:
   runs takes effect on the next.
 - **The fetch-time gate.** `run_fetch` and `run_feed` apply the requirements stage's
   deterministic gates (`requirements.deterministic_requirements`) to newly fetched postings
-  once the profile is confirmed, whenever a hard requirement is set; before that they store
-  every posting in scope, and the dry run counts the misses. A gate miss is stored
+  once the profile is confirmed, whenever a hard requirement is set; before that a posting
+  that fails one is stored like any other, and the dry run counts it. A gate miss is stored
   with a completed `requirements_verdicts` row (backend `deterministic`) and the verdict
   `cut`, and never reaches a model.
 - **Persistence.** A result is saved in a short transaction that re-checks the posting
