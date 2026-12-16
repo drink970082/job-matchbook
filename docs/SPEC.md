@@ -1534,7 +1534,7 @@ changes it.
 | An add refuses a blank name, a bad date and an unknown status | `apps/web/src/__tests__/application-edit.int.test.ts::addApplication refuses a blank company or title, a bad date and an unknown status, and writes nothing` |
 | An edit checks only the fields it changes | `apps/web/src/__tests__/application-edit.int.test.ts::a row stored before these rules can have another field edited, sent alone or with the bad values unchanged` |
 | The add form keeps what was typed when nothing was added | `apps/web/src/components/__tests__/AddApplicationForm.test.tsx::keeps what was typed when the add was refused, and submits it again` |
-| The edit form keeps what was typed when nothing was saved | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::stays in edit mode with what was typed when the save was refused or threw` |
+| The edit form keeps what was typed when nothing was saved | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::stays in edit mode with what was typed when the save was refused or got no answer` |
 | An edit leaves the fields it does not change, newer notes included | `apps/web/src/__tests__/application-edit.int.test.ts::a title edit leaves a newer note intact` |
 | A stale notes edit is refused whole | `apps/web/src/__tests__/application-edit.int.test.ts::a stale notes edit is refused, with nothing of the same save stored` |
 | The form compares with the text its edit started from, not the row reloaded after a refusal | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::sends a notes edit with the text it started from, also after the application changed under it` |
