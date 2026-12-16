@@ -370,7 +370,7 @@ test('notes typed on after a save whose answer was lost: saved over that save, r
 
 test('every creator: Mark Applied, CSV import and MCP write a first row that an edit can move', async () => {
     const job = await prisma.job_postings.create({ data: makeJobPosting({ company_name: 'Gamma' }) })
-    await markJobApplied(job.id, undefined, { state: 'all' }, 'web', { date: '2026-12-10' })
+    await markJobApplied(job.id, undefined, 'web', { date: '2026-12-10' })
     await importApplicationsCSV('company_name,job_title,date_applied\nBeta,DS,2026-12-10\n')
     await call('record_application', { company_name: 'Delta', job_title: 'Dev', date_applied: '2026-12-10' }, RW)
     const apps = await prisma.applications.findMany()

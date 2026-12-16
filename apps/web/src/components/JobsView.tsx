@@ -2,7 +2,6 @@
 
 import { useCallback, useRef, useState } from 'react'
 import { clearOverride, getJobPostings, markJobApplied, setOverride } from '@/lib/job-actions'
-import type { JobViewScope } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
 import { ACTORS } from '@/lib/constants'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -88,19 +87,18 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         void requestJobPostings(jobViewRef.current.filters, newPage)
     }
 
-    const handleViewJD = (id: number, scope: JobViewScope = jobFilters) => {
+    const handleViewJD = (id: number) => {
         const job = jobPostings.find((j: any) => j.id === id)
         if (job) {
-            setSelectedJob({ ...job, __viewScope: scope })
+            setSelectedJob(job)
             setIsJobDetailOpen(true)
         }
     }
 
     // Mark Applied now opens a dialog to pick the application category (instead of
     // always defaulting to 'Others'). The actual apply happens on confirm.
-    const handleMarkApplied = (id: number, scope?: JobViewScope) => {
-        const job = jobPostings.find((j: any) => j.id === id) || { id }
-        setApplyJob({ ...job, __viewScope: scope ?? selectedJob?.__viewScope ?? jobFilters })
+    const handleMarkApplied = (id: number) => {
+        setApplyJob(jobPostings.find((j: any) => j.id === id) || { id })
         setIsJobDetailOpen(false)
     }
 
@@ -112,7 +110,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
             toast.success(done)
             setSelectedJob((cur: any) => (cur?.id === jobId ? null : cur))
         } else {
-            // E.g. the first triage pass changed which postings are kept since this loaded.
+            // E.g. an AI client recorded the application since this loaded.
             toast.error(result.error)
         }
         settleApply(jobId, () => null)
@@ -121,7 +119,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
 
     const handleConfirmApply = async (category: string, date: string, createNew: boolean) => {
         if (!applyJob) return
-        const result = await markJobApplied(applyJob.id, category, applyJob.__viewScope, 'web', { date, createNew }).catch(writeFailed)
+        const result = await markJobApplied(applyJob.id, category, 'web', { date, createNew }).catch(writeFailed)
         // An application was recorded since this list loaded: offer linking it (#241).
         const match: AppliedMatch | undefined = 'match' in result ? result.match : undefined
         if (match) return settleApply(applyJob.id, (cur: any) => ({ ...cur, applied_match: match }))

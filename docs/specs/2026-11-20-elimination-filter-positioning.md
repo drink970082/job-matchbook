@@ -61,8 +61,8 @@ The AI client does not own elimination. The requirements stage and the triage st
 the product's own judgment, stored with their reasons, and they are not optional
 add-ons.
 
-The **Daily Brief** is an example of a downstream workflow, shipped as an MCP prompt or
-a skill. It is not a product feature: the worker has no brief stage, the product keeps
+The **Daily Brief** is an example of a downstream workflow, shipped as an example
+document. It is not a product feature: the worker has no brief stage, the product keeps
 no delivery state for it, and its acceptance is not a product gate.
 
 ## Posting states and the remaining set

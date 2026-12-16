@@ -165,8 +165,8 @@ test('a match found at write time turns the dialog into the same choice; New kee
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await waitFor(() => expect(jobActions.markJobApplied).toHaveBeenCalledTimes(2))
     const calls = (jobActions.markJobApplied as jest.Mock).mock.calls
-    expect(calls.map((c) => [c[0], c[1], c[4]])).toEqual([
-        [7, 'SWE', { date: '2026-11-03', createNew: false }], [7, 'SWE', { date: '2026-11-03', createNew: true }]])
+    expect(calls).toEqual([
+        [7, 'SWE', 'web', { date: '2026-11-03', createNew: false }], [7, 'SWE', 'web', { date: '2026-11-03', createNew: true }]])
 })
 
 test('a second click while Mark Applied is in flight writes nothing more', async () => {
