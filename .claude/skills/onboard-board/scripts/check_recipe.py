@@ -38,7 +38,8 @@ try:
     import soupsieve
     from bs4 import BeautifulSoup
     from ats_worker import db, pipeline, recipe_schema
-    from ats_worker.fetch import RECIPE_SOURCES, _detail, browser, custom
+    from ats_worker.config import RECIPE_SOURCES
+    from ats_worker.fetch import _detail, browser, custom
     from ats_worker.util import is_safe_public_url
 except ImportError as exc:
     sys.exit(f"check_recipe.py needs the worker's dependencies (pip install -r apps/worker/requirements.txt): {exc}")

@@ -29,7 +29,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WORKER = os.path.normpath(os.path.join(HERE, "../../../../apps/worker"))  # <repo>/apps/worker
 sys.path.insert(0, WORKER)
 
-from ats_worker.fetch import RECIPE_SOURCES, board_has_listings  # noqa: E402
+from ats_worker.config import RECIPE_SOURCES  # noqa: E402
+from ats_worker.fetch import board_has_listings  # noqa: E402
 from ats_worker.write_client import WriteAPIError, write_client_from_env  # noqa: E402
 from ats_worker.source_lifecycle import verify_board  # noqa: E402
 

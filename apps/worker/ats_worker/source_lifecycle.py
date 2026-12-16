@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 
+from .config import RECIPE_SOURCES
 
 SOURCE_ERROR_CATEGORIES = frozenset({
     "invalid_request", "malformed_response", "identity_mismatch", "company_mismatch",
@@ -62,7 +63,6 @@ def verify_board(has_listings, source: str, slug: str, name: str) -> str | None:
 
     `has_listings` has `fetch.board_has_listings`' shape: it reads the board's list
     alone, never a per-posting detail call."""
-    from .fetch import RECIPE_SOURCES  # lazy: keeps this module free of the adapters
     if source in RECIPE_SOURCES:
         return f"{source} boards are not verified here: add them with the onboard-board skill"
     try:

@@ -76,6 +76,8 @@ checkout of this release:
 
 ### Changed
 
+- **One `RECIPE_SOURCES` in the worker (#409)**: `config.py` owns it and `fetch` imports it.
+  No behavior change.
 - **onboard-board checks the description length before it adds a recipe board (#416).** The
   new `check_recipe.py` runs the worker's extraction on saved responses and refuses a
   recipe whose median description is under the worker's teaser threshold, unless the user
