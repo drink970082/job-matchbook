@@ -16,6 +16,11 @@ import { todayISO } from '@/lib/utils'
 import { STATUSES, getStatusColor } from '@/lib/constants'
 import { Trash2 } from 'lucide-react'
 
+const EDITABLE = ['company_name', 'job_title', 'category', 'application_url', 'date_applied', 'notes'] as const
+type EditForm = Record<(typeof EDITABLE)[number], string>
+// What an edit sends: the fields the user changed, and with the notes the text they started from.
+export type ApplicationEdit = Partial<EditForm> & { notes_from?: string }
+
 interface StatusHistoryModalProps {
     isOpen: boolean
     onClose: () => void
@@ -38,17 +43,11 @@ interface StatusHistoryModalProps {
     }>
     onAddStatus: (data: { status: string; date: string }) => void
     onDeleteHistory: (id: number) => void
+    // Whether the edit was saved: the form stays open with what was typed when it was not.
     onEditApplication: (
         id: number,
-        data: {
-            company_name: string
-            job_title: string
-            category: string
-            application_url: string
-            date_applied: string
-            notes: string
-        }
-    ) => Promise<void>
+        data: ApplicationEdit
+    ) => Promise<boolean>
 }
 
 export function StatusHistoryModal({
@@ -62,7 +61,8 @@ export function StatusHistoryModal({
     onEditApplication,
 }: StatusHistoryModalProps) {
     const [isEditing, setIsEditing] = useState(false)
-    const [editForm, setEditForm] = useState({
+    const [isSaving, setIsSaving] = useState(false)
+    const stored = (): EditForm => ({
         company_name: application.company_name,
         job_title: application.job_title,
         category: application.category || '',
@@ -70,6 +70,9 @@ export function StatusHistoryModal({
         date_applied: application.date_applied || '',
         notes: application.notes || '',
     })
+    const [editForm, setEditForm] = useState(stored)
+    // The values this edit started from. Not `application`: it is reloaded after a refusal.
+    const [startForm, setStartForm] = useState(editForm)
     const [newStatus, setNewStatus] = useState<string>(STATUSES[0])
     const [newDate, setNewDate] = useState(todayISO())
 
@@ -81,25 +84,29 @@ export function StatusHistoryModal({
         })
     }
 
-    const handleSaveEdit = async () => {
-        await onEditApplication(application.id, editForm)
-        setIsEditing(false)
+    const handleStartEdit = () => {
+        setStartForm(stored())
+        setEditForm(stored())
+        setIsEditing(true)
     }
 
-    const handleCancelEdit = () => {
-        setEditForm({
-            company_name: application.company_name,
-            job_title: application.job_title,
-            category: application.category || '',
-            application_url: application.application_url || '',
-            date_applied: application.date_applied || '',
-            notes: application.notes || '',
-        })
-        setIsEditing(false)
+    const handleSaveEdit = async () => {
+        const changes: ApplicationEdit = {}
+        for (const field of EDITABLE) if (editForm[field] !== startForm[field]) changes[field] = editForm[field]
+        if (changes.notes !== undefined) changes.notes_from = startForm.notes
+        if (Object.keys(changes).length === 0) return setIsEditing(false)
+        setIsSaving(true)
+        try {
+            if (await onEditApplication(application.id, changes)) setIsEditing(false)
+        } catch {
+            // Not saved: the form keeps what was typed.
+        } finally {
+            setIsSaving(false)
+        }
     }
 
     const titleContent = isEditing ? (
-        <div className="flex flex-col gap-2 mt-2 font-normal">
+        <fieldset disabled={isSaving} className="flex min-w-0 flex-col gap-2 mt-2 font-normal">
             <Input
                 value={editForm.company_name}
                 onChange={(e) => setEditForm(prev => ({ ...prev, company_name: e.target.value }))}
@@ -125,6 +132,7 @@ export function StatusHistoryModal({
                 </select>
                 <Input
                     type="date"
+                    aria-label="Date applied"
                     value={editForm.date_applied}
                     onChange={(e) => setEditForm(prev => ({ ...prev, date_applied: e.target.value }))}
                     className="h-8"
@@ -145,9 +153,9 @@ export function StatusHistoryModal({
             />
             <div className="flex gap-2">
                 <Button size="sm" onClick={handleSaveEdit}>Save</Button>
-                <Button size="sm" variant="ghost" onClick={handleCancelEdit}>Cancel</Button>
+                <Button size="sm" variant="ghost" onClick={() => setIsEditing(false)}>Cancel</Button>
             </div>
-        </div>
+        </fieldset>
     ) : (
         <div className="flex justify-between items-start pr-6">
             <div>
@@ -155,7 +163,7 @@ export function StatusHistoryModal({
                 {application.category && <span className="ml-2 px-1.5 py-0.5 rounded text-xs bg-secondary text-secondary-foreground">{application.category}</span>}
                 {application.actor === 'mcp' && <span className="ml-2 text-xs font-normal text-muted-foreground">logged via MCP</span>}
             </div>
-            <Button size="sm" variant="outline" onClick={() => setIsEditing(true)}>Edit</Button>
+            <Button size="sm" variant="outline" onClick={handleStartEdit}>Edit</Button>
         </div>
     )
 

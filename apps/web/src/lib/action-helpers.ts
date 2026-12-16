@@ -44,25 +44,72 @@ export async function syncStatusFromHistory(tx: Prisma.TransactionClient, applic
     return tx.applications.update({ where: { id: applicationId }, data: { ...data, status: latest?.status ?? 'Applied' } })
 }
 
-// An application's first history: an Applied row at the start of date_applied (UTC),
-// never later than now, so a same-day change (dated noon, or now) sorts after it; a
-// date_applied that does not start YYYY-MM-DD (addApplication takes any string) is
-// stamped now.
+// The stamp of an application's first Applied row: the start of date_applied (UTC), never
+// later than now, so a same-day change (dated noon, or now) sorts after it. Every writer
+// checks the date first (checkedDate, isDay).
+function firstStamp(dateApplied: string): string {
+    const now = new Date().toISOString()
+    const start = `${dateApplied}${START_OF_DAY}`
+    return start < now ? start : now
+}
+const START_OF_DAY = 'T00:00:00.000Z'
+
+// An application's first history: an Applied row on firstStamp(date_applied).
 // A non-Applied creation status gets a second row on the same timestamp; its later id
 // makes it current.
 export async function writeInitialHistory(tx: Prisma.TransactionClient,
     app: { id: number; date_applied: string; status: string; actor: string }) {
-    const now = new Date().toISOString()
-    const day = /^\d{4}-\d{2}-\d{2}(T|$)/.test(app.date_applied) ? app.date_applied.slice(0, 10) : null
-    const start = day ? `${day}T00:00:00.000Z` : now
-    const timestamp = start < now ? start : now
+    const timestamp = firstStamp(app.date_applied)
     for (const status of app.status === 'Applied' ? ['Applied'] : ['Applied', app.status]) {
         await tx.status_history.create({ data: { application_id: app.id, status, timestamp, actor: app.actor } })
     }
 }
 
+// The Applied row writeInitialHistory wrote for this application, or null when the stored
+// data does not single it out (#474). Nothing on the row marks it, so it is:
+// - the row an earlier date edit moved, which that edit's audit row names; else
+// - the only Applied row stamped either at the start (UTC) of a day that is or was this
+//   application's date_applied, or between the creation's own two stamps (last_updated,
+//   then the audit row's `at`), which finds a row stamped now.
+// A status change is stamped noon or now, after the creation, so the user's own Applied
+// rows do not match.
+async function firstAppliedRow(tx: Prisma.TransactionClient, app: { id: number; date_applied: string }) {
+    const applied = await tx.status_history.findMany({ where: { application_id: app.id, status: 'Applied' } })
+    if (!applied.length) return null
+    const writes = (await tx.audit_log.findMany({ orderBy: { id: 'asc' },
+        where: { entity: 'applications', entity_id: app.id, action: { in: ['add', 'update'] } } }))
+        .map((w) => ({ ...w, payload: JSON.parse(w.payload) }))
+    const movedId = writes.findLast((w) => w.payload.moved)?.payload.moved.after.id
+    if (movedId !== undefined) return applied.find((h) => h.id === movedId) ?? null
+
+    const added = writes.find((w) => w.action === 'add')
+    const stamps = new Set([app, added?.payload, ...writes.map((w) => w.payload.before)]
+        .filter(Boolean).map((row) => `${row.date_applied.slice(0, 10)}${START_OF_DAY}`))
+    const matches = applied.filter((h) => stamps.has(h.timestamp)
+        || (added && added.payload.last_updated <= h.timestamp && h.timestamp <= added.at))
+    return matches.length === 1 ? matches[0] : null
+}
+
+// date_applied is being changed from app.date_applied to `date`: move the first Applied row
+// with it. Refused when another row would then come before it: an application is not answered
+// before it is made. Returns the row before and after, or null when there is no such row (it
+// was deleted, or cannot be told apart): then only the column changes. The caller
+// recomputes the status.
+export async function moveFirstApplied(tx: Prisma.TransactionClient, app: { id: number; date_applied: string }, date: string) {
+    const row = await firstAppliedRow(tx, app)
+    if (!row) return null
+    const timestamp = firstStamp(date)
+    const next = await tx.status_history.findFirst({ where: { application_id: app.id, id: { not: row.id } },
+        orderBy: [{ timestamp: 'asc' }, { id: 'asc' }] })
+    if (next && (timestamp > next.timestamp || (timestamp === next.timestamp && row.id > next.id))) {
+        throw new Refusal(`The date applied cannot be later than the next status: ${next.status} on ${next.timestamp.slice(0, 10)}`)
+    }
+    return { before: row, after: await tx.status_history.update({ where: { id: row.id }, data: { timestamp } }) }
+}
+
 // One audit_log row for an application write (#242). Actions: add | update | status |
-// remove_history | remove | link | unlink. The payload is the row as added/removed, or {before, after}.
+// remove_history | remove | link | unlink. The payload is the row as added/removed, or {before, after};
+// an update that moved the first history row adds `moved`, that row's {before, after}.
 export function applicationAudit(actor: Actor, action: string, entityId: number, payload: unknown) {
     return {
         at: new Date().toISOString(), actor, action,
@@ -113,6 +160,12 @@ export async function postingsByUrl(tx: Pick<Prisma.TransactionClient, 'job_post
         if (key && wanted.has(key)) hits.set(key, [...(hits.get(key) ?? []), r])
     }
     return new Map([...hits].flatMap(([key, [one, ...more]]) => (more.length || one.application_id != null ? [] : [[key, one.id]])))
+}
+
+// A name with nothing to read in it. Server Actions take arbitrary arguments, so a value
+// that is not a string is blank too.
+export function isBlank(value: unknown): boolean {
+    return typeof value !== 'string' || !value.trim()
 }
 
 // A real calendar day written YYYY-MM-DD.

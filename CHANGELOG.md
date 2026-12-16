@@ -17,6 +17,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   not say what it was checked against: at most one requirements call each ("Waiting for
   triage" on the Activity page is the number; a failed call is retried on a later pass), within the call cap when one is set. No
   schema change.
+- **Correcting the date applied moves the first history row (#474)**: the edit changed the column only, so an application corrected from December 10 to November 1 stayed Applied behind a rejection dated November 20. The `Applied` row written at creation moves with the date and the status is recomputed; a date later than another history row is refused. An application corrected before this version gets its status right the next time its date is changed.
+- **Editing an application never overwrites notes written elsewhere (#473)**: the edit form sent every field as it was when the form was opened, so saving a corrected title erased a note the AI client had added since. It sends only the changed fields now, and a notes edit whose starting text is no longer the stored one is refused with the typed text kept. MCP `update_application_notes` appends in one transaction, so it no longer loses a web edit made in between.
+- **Adding or editing an application refuses a blank field and a bad date (#462)**: an edit stored a blank company, title or date as it was sent, and an add stored any text as the date and turned an unknown status into Applied. Both are refused now, from the web and MCP; an edit checks only the fields it changes. A refused or failed save no longer clears the add form or closes the edit form.
 - **Nothing is cut before the profile is confirmed (#446)**: a newly fetched posting that
   failed a requirement was cut for good even while the profile was still being set up. Until
   confirmation it is now stored in progress and counted in the dry run, and the first

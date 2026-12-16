@@ -631,8 +631,8 @@ through Prisma and writes only through Server Actions.
   and leave the order to the client, the short form of
   [the example workflow](examples/daily-brief.md). A `read_write` key adds
   nine write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
-  `update_application_status`, `update_application_notes` (appends after a blank line by
-  reading the notes and writing the field back, with no version check), `override_job`,
+  `update_application_status`, `update_application_notes` (appends after a blank line, reading and
+  writing the notes in one transaction, `appendApplicationNotes`), `override_job`,
   `set_candidate_profile`, `add_source`, `remove_source`; and the prompts
   `log_application` and `update_from_email`. Each write calls the action the web writes
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
@@ -1158,10 +1158,32 @@ to other adapters.
   backdated change is recorded but does not become current unless it is the latest.
 - **Creation writes the initial `Applied` row.** `addApplication`, `markJobApplied` and
   CSV import insert an `Applied` row at the start of `date_applied` (`T00:00:00.000Z`,
-  clamped to now so a same-day change sorts after it; now when `date_applied` does not
-  start `YYYY-MM-DD`); a non-`Applied` creation status
-  adds a second row on the same timestamp. The row is dated from `date_applied` at
-  creation; a later `date_applied` edit does not move it.
+  clamped to now so a same-day change sorts after it); a non-`Applied` creation status
+  adds a second row on the same timestamp. An edit of `date_applied` moves the first row (below).
+- **A blank name and a bad date are refused.** `addApplication` refuses a blank (empty or
+  whitespace) company, title or date, a `date_applied` that is not a real `YYYY-MM-DD` day
+  and a status not in `STATUSES` (none given is `Applied`). `updateApplicationDetails`
+  refuses a blank company or title and a bad date only in a field the edit changes, so a
+  row stored with one can still have its other fields edited. A refusal writes nothing of
+  the save. The add form is cleared, and the dialog leaves edit mode, only when the write
+  was made; after a refusal or a failed call each keeps what was typed. Both forms are
+  locked while their write is in flight.
+- **Correcting `date_applied` moves the first history row.** In the same transaction the
+  `Applied` row written at creation is restamped from the new date by the creation rule, and
+  the status is recomputed, so a status recorded between the two dates becomes current. The
+  save is refused when another history row would then come before the first one. No mark on a
+  row says it is the first (`firstAppliedRow`): it is the row an earlier date edit moved
+  (named by that edit's audit row), else the only `Applied` row stamped at the start (UTC)
+  of a day that is or was the application's `date_applied` (from its audit rows), or between
+  the creation's `last_updated` and its audit row. With no such row, or more than one, only
+  the column changes: the user deleted it, or it came from the #243 backfill with a stamp
+  just before an older row. A second row written at creation (a non-`Applied` status) stays.
+- **Notes written elsewhere are never overwritten.** The edit form sends only the fields
+  the user changed, so an edit leaves what another writer stored in the others. A notes
+  edit also sends the text it started from (`notes_from`); when that is not the stored text
+  (no notes and empty notes are the same), or is not given, the whole save is refused. The
+  form then keeps what was typed and the next edit starts from the stored row. The MCP
+  append reads and writes in one transaction, so it keeps a web edit and another append.
 - **Status changes append history.** `updateApplicationStatus` rejects values not
   in `STATUSES`, rejects a no-op (same as the current status), and in one transaction
   inserts a `status_history` row and recomputes the status. Timestamp: a date at
@@ -1192,7 +1214,8 @@ to other adapters.
   (`web` | `mcp`) and write one `audit_log` row (`entity='applications'`, `entity_id` =
   application id) in the same transaction: action `add` (payload: the row), `update` /
   `status` / `remove_history` (`{before, after}`, plus `history` or `removed` for the
-  history row), `remove` (the row with its `status_history` and `job_posting_ids`), `link` and `unlink` (the row and the posting as it was). CSV
+  history row; an `update` that moved the first history row adds `moved`, that row's
+  `{before, after}`), `remove` (the row with its `status_history` and `job_posting_ids`), `link` and `unlink` (the row and the posting as it was). CSV
   import audits one `add` (actor `web`) per imported row. A rejected write writes none.
 - **KPIs** (`getKPIs`): `total` = every application; `active` = not Offer / Accepted /
   Rejected / Withdrew and the latest status-history date (else `date_applied`) within
@@ -1467,6 +1490,18 @@ changes it.
 | A status outside `STATUSES` is rejected | `apps/web/src/__tests__/actions.int.test.ts::updateApplicationStatus rejects an invalid status` |
 | A duplicate is the same normalized names unless both have a posting | `apps/web/src/__tests__/duplicate-check.int.test.ts::same company and title, linked to two different postings, is allowed; the same posting twice is not` |
 | `deleteHistoryItem` recomputes the status in one transaction | `apps/web/src/__tests__/actions.int.test.ts::deleteHistoryItem atomically deletes and recomputes status` |
+| An add refuses a blank name, a bad date and an unknown status | `apps/web/src/__tests__/application-edit.int.test.ts::addApplication refuses a blank company or title, a bad date and an unknown status, and writes nothing` |
+| An edit checks only the fields it changes | `apps/web/src/__tests__/application-edit.int.test.ts::a row stored before these rules can have another field edited, sent alone or with the bad values unchanged` |
+| The add form keeps what was typed when nothing was added | `apps/web/src/components/__tests__/AddApplicationForm.test.tsx::keeps what was typed when the add was refused, and submits it again` |
+| The edit form keeps what was typed when nothing was saved | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::stays in edit mode with what was typed when the save was refused or threw` |
+| An edit leaves the fields it does not change, newer notes included | `apps/web/src/__tests__/application-edit.int.test.ts::a title edit leaves a newer note intact` |
+| A stale notes edit is refused whole | `apps/web/src/__tests__/application-edit.int.test.ts::a stale notes edit is refused, with nothing of the same save stored` |
+| The form compares with the text its edit started from, not the row reloaded after a refusal | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::sends a notes edit with the text it started from, also after the application changed under it` |
+| A notes append keeps a web edit and another append | `apps/web/src/__tests__/application-edit.int.test.ts::an append after a web edit keeps both, and so do two appends` |
+| A `date_applied` edit moves the first history row and recomputes the status | `apps/web/src/__tests__/application-edit.int.test.ts::correcting the date applied moves the first history row, and the status follows` |
+| A `date_applied` later than another history row is refused | `apps/web/src/__tests__/application-edit.int.test.ts::a date applied later than another status is refused, with nothing of the same save stored` |
+| With the first history row deleted, only the column changes | `apps/web/src/__tests__/application-edit.int.test.ts::when the first history row was deleted, only the column changes` |
+| The user's own `Applied` rows never move | `apps/web/src/__tests__/application-edit.int.test.ts::another Applied row, on the same day or an earlier one, is never the one moved` |
 | `deleteApplication` frees its postings | `apps/web/src/__tests__/application-audit.int.test.ts::deleting an application unlinks its posting, so markJobApplied succeeds again` |
 | Every application write leaves one audit row | `apps/web/src/__tests__/application-audit.int.test.ts::UI writes: each of the five leaves one audit row, actor=web, with before/after` |
 | A rejected write leaves no audit row | `apps/web/src/__tests__/application-audit.int.test.ts::a rejected write is not audited` |
