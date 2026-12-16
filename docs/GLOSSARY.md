@@ -42,7 +42,8 @@ it, or list it under "Not yet renamed" with the issue that will.
 - **rescue**: the human keeps a posting that was cut.
 - **override**: the human's stored decision over the product's verdict. A rescue, or a cut
   the human makes.
-- **confirmation**: the user accepting the candidate profile. No model stage runs before it.
+- **confirmation**: the user accepting the candidate profile. Before it nothing is cut and no
+  model stage runs.
 
 ## State
 

@@ -232,6 +232,71 @@ def test_confirming_during_fetch_waits_for_the_catch_up_pass(
     assert after["2"] == ("cut", 2, None)
 
 
+def test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress(
+        tmp_path, board, provider):
+    # #446: nothing is cut before the profile is confirmed, at fetch either (a fetch-only
+    # pass too). The miss is stored in progress and counted in the dry run; the first
+    # confirmed pass cuts it without a provider call. Scope drops apply throughout.
+    board[:] = [make_posting("far", location="Shanghai, China"),
+                make_posting("off", job_title="Accountant")]
+    dbfile = _boot(tmp_path / "a.db")
+    _profile(dbfile, title_include='["engineer"]')
+    _pass(dbfile, fetch_only=True)
+    assert _state(dbfile) == {"far": ("in_progress", None, None)}
+    board.append(make_posting("far2", location="Shanghai, China"))
+    _pass(dbfile)
+    assert _state(dbfile) == {"far": ("in_progress", None, None), "far2": ("in_progress", None, None)}
+    counts = _last_counts(dbfile)
+    assert (counts["fetch"]["cut"], counts["fetch"]["dropped_title"]) == (0, 1)
+    assert (counts["requirements"]["checked"], counts["requirements"]["would_discard"],
+            counts["requirements"]["would_discard_by_reason"]) == (2, 2, {"location": 2})
+
+    conn = db.connect(dbfile)
+    conn.execute("UPDATE candidate_profile SET confirmed_at='2026-11-25T00:00:00.000Z'")
+    conn.commit()
+    conn.close()
+    _pass(dbfile)
+    assert _state(dbfile) == {"far": ("cut", 1, None), "far2": ("cut", 1, None)}
+    assert provider == []
+
+
+@pytest.mark.parametrize("confirmed_at,far", [(None, "hydrate"),
+                                              ("2026-11-25T00:00:00.000Z", "discard")])
+def test_the_stub_gate_judges_requirements_only_once_confirmed(
+        tmp_path, board, provider, monkeypatch, confirmed_at, far):
+    # #446: a stub gate that skipped the detail call would store the miss as a cut.
+    verdicts = []
+
+    def phenom(_source, _slug, _name, *, keep, **_k):
+        verdicts.extend(keep(dict(make_posting("x"), **stub)) for stub in (
+            {"location": "Shanghai, China"}, {"job_title": "Accountant"}))
+        return []
+    monkeypatch.setattr(run, "fetch_company", phenom)
+    dbfile = bootstrap_db(tmp_path / "a.db")
+    conn = db.connect(dbfile)
+    insert_boards(conn, [{"source": "phenom", "slug": "a", "name": "A"}])
+    conn.close()
+    _profile(dbfile, title_include='["engineer"]', confirmed_at=confirmed_at)
+    _pass(dbfile)
+    assert verdicts == [far, "drop"]
+
+
+@pytest.mark.parametrize("confirmed_at,gated", [(None, False), ("2026-11-25T00:00:00.000Z", True)])
+def test_the_feed_gets_the_requirements_only_once_confirmed(
+        tmp_path, board, provider, monkeypatch, confirmed_at, gated):
+    seen = {}
+    monkeypatch.setattr(run.pipeline, "run_feed", lambda *_a, **k: seen.update(k) or 0)
+    dbfile = _boot(tmp_path / "a.db")
+    conn = db.connect(dbfile)
+    conn.execute("INSERT INTO runtime_settings (id, feeds_enabled) VALUES (1, 1)")
+    conn.commit()
+    conn.close()
+    _profile(dbfile, title_include='["engineer"]', confirmed_at=confirmed_at)
+    _pass(dbfile)
+    assert (seen["candidate"] is not None) is gated
+    assert seen["title_filter"] == ["engineer"]
+
+
 def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, monkeypatch):
     # Boards watched before the profile existed: the first fetch gated nothing. A
     # requirement tried out during the review is counted, not applied: an intermediate

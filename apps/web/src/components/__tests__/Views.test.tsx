@@ -362,6 +362,9 @@ test('after the first fetch the checklist shows the intake summary and confirms 
     expect(screen.getByText('by a requirement 5 (location 5)')).toBeInTheDocument()
     expect(screen.getByText(/let 4 posting\(s\) through so far/)).toHaveTextContent(
         'Your current requirements would cut 3 of them for free first.')
+    // Before confirmation no requirement cuts, but scope drops do apply (#446).
+    expect(screen.getByText(/no requirement cuts one/)).toHaveTextContent(
+        'Your title filters and maximum posting age do apply: a posting outside them is dropped, not stored.')
     const button = screen.getByRole('button', { name: 'Confirm profile and start evaluating' })
     fireEvent.click(button)
     expect(await screen.findByRole('alert')).toHaveTextContent('The profile changed')

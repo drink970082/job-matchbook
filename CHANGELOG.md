@@ -7,6 +7,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Nothing is cut before the profile is confirmed (#446)**: a newly fetched posting that
+  failed a requirement was cut for good even while the profile was still being set up. Until
+  confirmation it is now stored in progress and counted in the dry run, and the first
+  confirmed pass cuts it before any model call. Title and age drops still apply, and the
+  setup checklist says so. Boards whose stub gate skipped a detail request for such a
+  posting make it during setup. Cuts already stored are unchanged.
 - **A pass reads the confirmation with the profile (#469)**: a profile edited and confirmed
   while a pass was fetching had that pass's postings judged, for good, under the profile
   from before the edit. A pass that started unconfirmed now runs no model stage; the

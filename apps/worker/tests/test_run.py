@@ -1318,8 +1318,8 @@ def test_a_fresh_install_is_configured_by_the_row_alone(monkeypatch, tmp_path):
     # Configured only through the form / set_candidate_profile: the row drives the scope
     # and the requirements stage, with the degree derived from the education rows.
     _set(dbfile, "INSERT INTO candidate_profile (id, title_include, education, actor, "
-                 "updated_at) VALUES (1, '[\"engineer\"]', '[{\"degree\":\"bachelor''s\",\"field\":\"CS\"},"
-                 "{\"degree\":\"phd\",\"field\":\"Math\"}]', 'web', '2026-11-20T00:00:00Z')")
+                 "updated_at, confirmed_at) VALUES (1, '[\"engineer\"]', '[{\"degree\":\"bachelor''s\",\"field\":\"CS\"},"
+                 "{\"degree\":\"phd\",\"field\":\"Math\"}]', 'web', '2026-11-20T00:00:00Z', '2026-11-20T00:00:00Z')")
     run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
     assert seen["title_filter"] == ["engineer"]
     assert seen["candidate"]["highest_degree"] == "phd"

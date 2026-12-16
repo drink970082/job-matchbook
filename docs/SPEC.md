@@ -99,8 +99,8 @@ stream resolved back to boards, JD fetched with the same adapters). Both dedup o
 `(source, external_id)` of the underlying board, so the feed is a *transport*, never
 a `source`.
 
-Both paths run the scope filter and the deterministic requirements gate before a posting
-is stored, so a miss costs no provider call and is stored the same way on either path
+Both paths run the scope filter and, once the profile is confirmed, the deterministic
+requirements gate before a posting is stored, so a miss costs no provider call and is stored the same way on either path
 (§7.1 `fetch/` and `pipeline.py`, §9 "Feed ingestion").
 
 Each stored posting is in one state (`in_progress`, `kept`, `cut`, `closed`) or, once
@@ -305,8 +305,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     holds a dry run of the deterministic requirements gate over the pending postings
     (`pipeline.preview_gate`). `confirmed_at` is read with the profile, in one row read at
     the start of the pass (`profile.load`), so a profile confirmed while a pass runs is
-    judged by the catch-up pass, not by that one. The fetch-time gate cuts newly fetched postings whether or
-    not the profile is confirmed (§9 "Stage gating"). `--fetch-only` stops at the same
+    judged by the catch-up pass, not by that one. Nothing is cut before confirmation, at
+    fetch either (§9 "Stage gating"). `--fetch-only` stops at the same
     point and records no dry run.
   - **Runtime settings (#252).** At the start of every pass, before anything is fetched,
     `run_once` reads the `runtime_settings` row (§8) and `settings.resolve` merges it with
@@ -395,8 +395,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     workday list stub is dated from its relative prose ("Posted 30+ Days Ago"); a form
     that does not parse leaves it undated.
   - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, icims,
-    custom, browser) the scope filter and the deterministic requirements gate judge the
-    list stub before its per-posting detail call. workday and smartrecruiters honor only a
+    custom, browser) the scope filter and, once the profile is confirmed, the deterministic
+    requirements gate judge the list stub before its per-posting detail call. workday and smartrecruiters honor only a
     drop: a stored workday stub would key on `jobReqId` rather than the GUID its detail
     carries, and a stored smartrecruiters stub would have no description. A stub-gated
     requirements cut on the others is stored with an empty description and never
@@ -550,7 +550,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   Rules:
   - **`run_fetch`** records each board's listing before any filter
     (`db.record_board_listing`), applies the scope filter and then, when hard requirements
-    are set, the deterministic requirements gate (`requirements.deterministic_requirements`, the
+    are set and the profile is confirmed, the deterministic requirements gate (`requirements.deterministic_requirements`, the
     requirements stage's own code) before the upsert: a gate miss is stored with its requirements
     result (backend `deterministic`) and the verdict `cut`, and makes no model call. A posting with no
     description is not stored: it is recorded in `feed_unresolved` (`feed="watchlist"`,
@@ -903,10 +903,12 @@ to other adapters.
   `--requirements-call-cap`); with none, success caching and the provider breaker still apply. An
   ingest-gate cut stores its requirements result (including
   `disqualification_reason`) in `requirements_verdicts`, so the cut has its reason.
-- **The fetch-time requirements gate runs before confirmation.** `run_fetch` and
-  `run_feed` apply the deterministic gate (location, intern, contract) whenever a hard
-  requirement is set, whether or not `confirmed_at` is set; the confirmation gate holds
-  back only the model stages. A cut made this way is rescued like any other.
+- **Nothing is cut before the profile is confirmed.** Until then `run_fetch` and `run_feed`
+  get no candidate: every posting in scope is stored in progress (a stub-gated board makes
+  its detail call), and the dry run counts what the current requirements would cut. Scope
+  drops (title, age) apply throughout. The first confirmed pass applies the deterministic
+  gate (location, intern, contract) to the waiting postings before any model reads them,
+  and from then on the gate also runs at fetch.
 - **A pass judges postings only under a profile that was confirmed when the pass read it.**
   The profile and `confirmed_at` are one read at the start of the pass. A pass that
   started unconfirmed runs no model stage, whatever is confirmed meanwhile; the later
@@ -915,8 +917,8 @@ to other adapters.
 - **The stub gate decides which detail calls a pass makes.**
   For `fetch.STUB_GATE_SOURCES` (§7.1 `fetch/`) `run_fetch` hands the adapter a `keep`
   predicate that judges each list stub before its detail call: a title or age miss is
-  `drop` (no detail call, never stored), a deterministic requirements miss is `discard`
-  (no detail call, stored un-hydrated), anything else `hydrate`. `run_fetch` re-runs both
+  `drop` (no detail call, never stored), a deterministic requirements miss is, once the
+  profile is confirmed, `discard` (no detail call, stored un-hydrated), anything else `hydrate`. `run_fetch` re-runs both
   filters and the requirements gate on what comes back, so where the stub carries the
   title, location and date its detail would (phenom, icims, a recipe whose
   `detail.fields` sets only `description`) a gated board stores the verdicts an ungated
@@ -1307,7 +1309,9 @@ changes it.
 |---|---|
 | A fetch-time gate miss is stored as a cut with its requirements result and makes no model call | `apps/worker/tests/test_pipeline.py::test_run_fetch_stores_a_location_miss_as_a_requirements_discard` |
 | A watchlist miss and a feed miss of one posting are stored identically | `apps/worker/tests/test_feed_pipeline.py::test_a_watchlist_and_a_feed_location_miss_are_stored_identically` |
-| The fetch-time requirements gate cuts newly fetched postings before the profile is confirmed | (no test) |
+| Before confirmation a fetched requirements miss is stored in progress and counted in the dry run; the first confirmed pass cuts it with no provider call | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress` |
+| Before confirmation the stub gate drops on scope only | `apps/worker/tests/test_evaluate_once.py::test_the_stub_gate_judges_requirements_only_once_confirmed` |
+| Before confirmation the feed gets the scope and no requirement | `apps/worker/tests/test_evaluate_once.py::test_the_feed_gets_the_requirements_only_once_confirmed` |
 | No model stage runs before the profile is confirmed | `apps/worker/tests/test_evaluate_once.py::test_nothing_is_spent_before_the_profile_is_confirmed` |
 | A profile confirmed while a pass fetches is judged by the catch-up pass, under the confirmed version, not by that pass | `apps/worker/tests/test_evaluate_once.py::test_confirming_during_fetch_waits_for_the_catch_up_pass` |
 | Confirming a profile version other than the stored one is refused | `apps/web/src/__tests__/setup.int.test.ts::confirming a profile version other than the stored one is refused (#469)` |
