@@ -3,7 +3,6 @@
 import { AddApplicationForm } from './AddApplicationForm'
 import { ApplicationTable } from './ApplicationTable'
 import { TimelineHeatmap } from './TimelineHeatmap'
-import { CategoryDonut } from './CategoryDonut'
 import { SankeyChart } from './SankeyChart'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
@@ -15,7 +14,6 @@ interface ApplicationsTabProps {
     page: number
     // Null: the chart could not be read, which is not the same as no data.
     timeline: any[] | null
-    categories: any[] | null
     statusFlow: any[] | null
     onAddApplication: (data: any) => Promise<boolean>
     onPageChange: (page: number) => void
@@ -38,7 +36,6 @@ export function ApplicationsTab({
     total,
     page,
     timeline,
-    categories,
     statusFlow,
     onAddApplication,
     onPageChange,
@@ -86,25 +83,14 @@ export function ApplicationsTab({
             </div>
 
             {/* Charts */}
-            <div className="grid gap-6 grid-cols-2">
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardTitle className="text-lg">Application Timeline</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        {timeline ? <TimelineHeatmap data={timeline} /> : <ChartFailed />}
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardTitle className="text-lg">Categories</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        {categories ? <CategoryDonut data={categories} /> : <ChartFailed />}
-                    </CardContent>
-                </Card>
-            </div>
+            <Card>
+                <CardHeader className="pb-3">
+                    <CardTitle className="text-lg">Application Timeline</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    {timeline ? <TimelineHeatmap data={timeline} /> : <ChartFailed />}
+                </CardContent>
+            </Card>
 
             <Card>
                 <CardHeader className="pb-3">

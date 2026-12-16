@@ -16,8 +16,7 @@ import { ANSWER_MS } from '@/lib/answer'
 import { toast } from 'sonner'
 
 // Smoke tests of the per-route views (#211): each page renders its own view.
-// Stub the server actions (no real Prisma) and the recharts-based charts (jsdom
-// has no layout, so ResponsiveContainer renders nothing).
+// Stub the server actions (no real Prisma) and the charts.
 jest.mock('@/lib/application-actions')
 jest.mock('@/lib/analytics-actions')
 jest.mock('@/lib/csv-actions')
@@ -33,7 +32,6 @@ jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 jest.mock('@/components/QuotaBar', () => ({ QuotaBar: () => <div data-testid="quota" /> }))
 jest.mock('@/components/SankeyChart', () => ({ SankeyChart: () => <div data-testid="sankey" /> }))
 jest.mock('@/components/TimelineHeatmap', () => ({ TimelineHeatmap: () => <div data-testid="heatmap" /> }))
-jest.mock('@/components/CategoryDonut', () => ({ CategoryDonut: () => <div data-testid="donut" /> }))
 
 // The mounted tables fire a debounced fetch on mount; give those actions a real
 // resolved shape so Dashboard's `await getJobPostings()`/`getApplications()`
@@ -52,7 +50,6 @@ const appProps = {
     totalApps: 0,
     initialStatusFlow: [],
     initialTimeline: [],
-    initialCategories: [],
     categoryOptions: ['SWE', 'Others'],
 }
 const jobProps = { initialJobPostings: [], totalJobPostings: 0, categoryOptions: ['SWE', 'Others'], mode: 'triage' as const }
@@ -73,7 +70,7 @@ test('the Applications view shows the KPI grid and the CSV actions', () => {
 
 test('a CSV import with row errors counts them in the toast and lists them in the open dialog', async () => {
     ;(analyticsActions.getKPIs as jest.Mock).mockResolvedValue(appProps.initialKpis)
-    for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData]) {
+    for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData]) {
         ;(read as jest.Mock).mockResolvedValue([])
     }
     ;(csvActions.importApplicationsCSV as jest.Mock).mockResolvedValue({ success: true, added: 2, linked: 0, skipped: 0,
@@ -261,7 +258,7 @@ test('adding an application opens its candidates when it has any, and only then'
         await waitFor(() => expect(linkActions.getLinkSuggestions).toHaveBeenCalledWith({ applicationId: 5 }))
     }
     ;(analyticsActions.getKPIs as jest.Mock).mockResolvedValue(appProps.initialKpis)
-    for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData]) {
+    for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData]) {
         ;(read as jest.Mock).mockResolvedValue([])
     }
     ;(applicationActions.addApplication as jest.Mock).mockResolvedValue({ success: true, data: { id: 5 } })
@@ -281,7 +278,7 @@ test('adding an application opens its candidates when it has any, and only then'
 
 test('an application linked by its URL on creation says so and looks up no candidates', async () => {
     ;(analyticsActions.getKPIs as jest.Mock).mockResolvedValue(appProps.initialKpis)
-    for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData]) {
+    for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData]) {
         ;(read as jest.Mock).mockResolvedValue([])
     }
     ;(applicationActions.addApplication as jest.Mock).mockResolvedValue({ success: true, data: { id: 5, linked_job_id: 7 } })
@@ -420,7 +417,7 @@ test('after the first fetch the checklist shows the intake summary and confirms 
 
 const stubAnalytics = () => {
     ;(analyticsActions.getKPIs as jest.Mock).mockResolvedValue(appProps.initialKpis)
-    for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData]) {
+    for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData]) {
         ;(read as jest.Mock).mockResolvedValue([])
     }
 }
@@ -506,7 +503,7 @@ test('a saved date applied reloads the history it moved; another field does not'
 
 const UNSURE = 'No answer from the server, so the change may not have been saved. Check the page, then try again.'
 const STAYS = { duration: Infinity, closeButton: true }
-const charts = () => [analyticsActions.getKPIs, analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData] as jest.Mock[]
+const charts = () => [analyticsActions.getKPIs, analyticsActions.getStatusFlow, analyticsActions.getTimelineData] as jest.Mock[]
 // Each: what a write that got no answer looks like to the page.
 const losses: Array<[string, () => Promise<any>]> = [
     ['a dropped call', () => new Promise(() => {})],

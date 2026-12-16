@@ -673,8 +673,10 @@ through Prisma and writes only through Server Actions.
   fetched in the last 24 hours) and, while setup is incomplete, the `Onboarding`
   checklist. Each page loads only its own data.
   - **Applications** (`ApplicationsView`): the tracker. Add, edit, status changes with
-    history, delete, CSV import and export, link to postings and unlink, the KPI grid and the charts
-    (heatmap and Sankey hand-rolled in SVG, the donut in Recharts). What a failed call says is in
+    history, delete, CSV import and export, link to postings and unlink, the KPI grid and two
+    charts (the timeline heatmap and the status flow Sankey, hand-rolled in SVG). The status flow
+    shows an application still at `Applied` as "No reply recorded": the product knows only that
+    none is recorded. What a failed call says is in
     §9 "A failed write says what is known".
   - **Jobs** (`JobsView`): the stored postings in one state at a time, the kept list by
     default, newest posted first ("The kept list", §9). Its writes are Mark Applied (with
@@ -1653,9 +1655,9 @@ changes it.
   `think:false` so reasoning models still return JSON). It only extracts JOB facts; CODE
   applies the candidate's constraints, since a 4B model is unreliable at the pass/fail
   judgment itself — and keeping the judgment code-side makes every backend behave alike.
-- **Charts are mostly hand-rolled SVG.** Heatmap and Sankey are written
+- **Charts are hand-rolled SVG.** Heatmap and Sankey are written
   directly so they render exactly right on dark backgrounds without per-library
-  theming; only the donut uses Recharts. The Sankey palette is deliberately
+  theming, and there is no chart library. The Sankey palette is deliberately
   desaturated so flow geometry leads, not color.
 - **Fully dependency-injected worker.** Every external (board APIs, requirements-stage providers) is
   injected, so the pytest suite runs anywhere with no network and no keys; real

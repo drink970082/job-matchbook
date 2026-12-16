@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 
-import type { ChartStatus } from '@/lib/constants'
+import { NO_REPLY, type ChartStatus } from '@/lib/constants'
 
 interface SankeyChartProps {
     data: { from: string; to: string; value: number }[]
@@ -17,7 +17,7 @@ const TONE = {
     amber:    'rgb(184, 165, 130)', // interviewing
     emerald:  'rgb(140, 178, 152)', // offer / accepted
     rose:     'rgb(184, 145, 145)', // rejected
-    stone:    'rgb(168, 160, 150)', // withdrew / no-response
+    stone:    'rgb(168, 160, 150)', // withdrew / no reply recorded
 }
 
 // `satisfies` keeps the runtime object exactly as written while making the key set
@@ -31,14 +31,14 @@ const STATUS_TONE: Record<string, keyof typeof TONE> = {
     'Accepted': 'emerald',
     'Rejected': 'rose',
     'Withdrew': 'stone',
-    'No Response': 'stone',
+    [NO_REPLY]: 'stone',
 } satisfies Record<ChartStatus, keyof typeof TONE>
 
 // Order determines column position — earlier stages first
 const STAGE_ORDER: string[] = [
     'Applied',
     'Screening',
-    'No Response',
+    NO_REPLY,
     'Interviewing',
     'Rejected',
     'Withdrew',

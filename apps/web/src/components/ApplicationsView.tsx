@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { getApplication, getApplications, addApplication, updateApplicationStatus, deleteApplication, getApplicationHistory, deleteHistoryItem, updateApplicationDetails } from '@/lib/application-actions'
 import { getLinkSuggestions, unlinkApplication } from '@/lib/link-actions'
-import { getKPIs, getStatusFlow, getTimelineData, getCategoryData } from '@/lib/analytics-actions'
+import { getKPIs, getStatusFlow, getTimelineData } from '@/lib/analytics-actions'
 import { exportApplicationsCSV, importApplicationsCSV } from '@/lib/csv-actions'
 import { answer, tellWriteFailed } from '@/lib/answer'
 import { todayISO } from '@/lib/utils'
@@ -23,7 +23,6 @@ interface ApplicationsViewProps {
     // Null: the page could not read that chart.
     initialStatusFlow: any[] | null
     initialTimeline: any[] | null
-    initialCategories: any[] | null
     categoryOptions: string[]
 }
 
@@ -37,7 +36,6 @@ export function ApplicationsView({
     totalApps,
     initialStatusFlow,
     initialTimeline,
-    initialCategories,
     categoryOptions,
 }: ApplicationsViewProps) {
     const [apps, setApps] = useState(initialApps)
@@ -46,7 +44,6 @@ export function ApplicationsView({
     const [page, setPage] = useState(0)
     const [statusFlow, setStatusFlow] = useState(initialStatusFlow)
     const [timeline, setTimeline] = useState(initialTimeline)
-    const [categories, setCategories] = useState(initialCategories)
     const [selectedApp, setSelectedApp] = useState<any>(null)
     const [historyData, setHistoryData] = useState<any[]>([])
     const openId = useRef<number | null>(null)
@@ -80,9 +77,9 @@ export function ApplicationsView({
     // After every write, also one whose answer was lost: the server runs a page's actions in
     // order, so this shows what the write stored.
     const refreshData = () => Promise.all([loadList(), load('charts', async () => {
-        const [newKpis, flow, time, cats] = await Promise.all([
-            answer(getKPIs()), answer(getStatusFlow()), answer(getTimelineData()), answer(getCategoryData())])
-        return () => { setKpis(newKpis); setStatusFlow(flow); setTimeline(time); setCategories(cats) }
+        const [newKpis, flow, time] = await Promise.all([
+            answer(getKPIs()), answer(getStatusFlow()), answer(getTimelineData())])
+        return () => { setKpis(newKpis); setStatusFlow(flow); setTimeline(time) }
     })])
 
     const handleFilterChange = useCallback(async (filters: any) => {
@@ -301,7 +298,6 @@ export function ApplicationsView({
                 total={total}
                 page={page}
                 timeline={timeline}
-                categories={categories}
                 statusFlow={statusFlow}
                 onAddApplication={handleAddApplication}
                 onPageChange={handlePageChange}

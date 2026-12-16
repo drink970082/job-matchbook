@@ -7,7 +7,7 @@ import { DEFAULT_CATEGORIES } from '@/lib/constants'
 // The application-category list lives in one app_settings row (key='categories',
 // value = a JSON string array) so a user can pick their own field's labels instead
 // of the built-in DEFAULT_CATEGORIES. Categories are free-form: they drive only the
-// dropdowns and the donut, never any pipeline logic.
+// dropdowns and the table's filter, never any pipeline logic.
 
 export async function getCategories(): Promise<{ categories: string[]; configured: boolean }> {
     const row = await prisma.app_settings.findUnique({ where: { key: 'categories' } })

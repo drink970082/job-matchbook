@@ -7,6 +7,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The category donut is gone (#466)**, and with it the `recharts` dependency: the table filters by category. The timeline takes the whole row. The status flow calls an application still at Applied "No reply recorded" instead of "No Response": a reply may have come and not been recorded.
 - **The Applications page says what it knows when something fails (#464)**:
   - A database failure's text no longer reaches the page from a delete, a category save, the
     export or a chart. A chart that cannot be read says so; it showed as empty.

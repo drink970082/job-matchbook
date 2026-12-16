@@ -22,17 +22,19 @@ export const WORK_AUTHORIZATIONS = ['citizen', 'permanent resident', 'authorized
 // Pinned on both sides by worker/tests/fixtures/candidate-profile-cases.json.
 export const DEGREES = ['none', 'high school', 'associate', "bachelor's", "master's", 'phd'] as const
 
-// The vocabulary the CHARTS key on: every real status plus 'No Response', the
-// pseudo-status getStatusFlow synthesizes for an application that never left
-// 'Applied' (see analytics-actions.ts). It is deliberately not a real status — nothing is ever
-// stored as 'No Response' — which is why it lives here and not in STATUSES.
+// The vocabulary the CHARTS key on: every real status plus NO_REPLY, the pseudo-status
+// getStatusFlow synthesizes for an application that never left 'Applied' (see
+// analytics-actions.ts). It says only what is known: a reply may have come and not been
+// recorded. It is deliberately not a real status — nothing is ever stored as it — which is
+// why it lives here and not in STATUSES.
 //
 // SankeyChart holds a hand-authored color per member. A color
 // cannot be derived from a name, so the map stays written out; what this type buys
 // is that it must stay COMPLETE. It `satisfies Record<ChartStatus, ...>`, so a
 // status added to STATUSES fails the build until it is given a color — the
 // alternative being a node that silently renders grey.
-export const CHART_STATUSES = [...STATUSES, 'No Response'] as const
+export const NO_REPLY = 'No reply recorded'
+export const CHART_STATUSES = [...STATUSES, NO_REPLY] as const
 export type ChartStatus = (typeof CHART_STATUSES)[number]
 
 // Default application-category vocabulary — the SEED / fallback for a fresh install.

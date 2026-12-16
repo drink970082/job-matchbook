@@ -1,7 +1,7 @@
 'use server'
 
 import { prisma } from '@/lib/db'
-import { CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { NO_REPLY } from '@/lib/constants'
 
 // Active = not Offer/Accepted/Rejected/Withdrew and something happened in the last 60
 // days (latest status-history date, else date_applied): with Ghosted gone (#205), an
@@ -42,7 +42,7 @@ export async function getStatusFlow() {
         for (const h of app.status_history) {
             if (chain[chain.length - 1] !== h.status) chain.push(h.status)
         }
-        if (chain.length === 1) chain.push('No Response')
+        if (chain.length === 1) chain.push(NO_REPLY)
         for (let i = 0; i < chain.length - 1; i++) {
             transitions.push({ from: chain[i], to: chain[i + 1] })
         }
@@ -74,20 +74,4 @@ export async function getTimelineData() {
     return Array.from(counts.entries())
         .map(([date, count]) => ({ date, count }))
         .sort((a, b) => a.date.localeCompare(b.date))
-}
-
-export async function getCategoryData() {
-    const apps = await prisma.applications.findMany({
-        select: { category: true },
-    })
-
-    const counts = new Map<string, number>()
-    for (const app of apps) {
-        const cat = app.category || CATEGORY_FALLBACK
-        counts.set(cat, (counts.get(cat) || 0) + 1)
-    }
-
-    return Array.from(counts.entries())
-        .map(([name, value]) => ({ name, value }))
-        .sort((a, b) => b.value - a.value)
 }

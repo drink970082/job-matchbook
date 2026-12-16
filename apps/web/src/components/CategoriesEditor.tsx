@@ -9,8 +9,7 @@ import { toast } from 'sonner'
 import { X, Plus } from 'lucide-react'
 
 // Edit the application-category vocabulary - the labels shown in the Add form, the
-// Mark-Applied dialog, the table filter, and the category donut. Free-form: add or
-// remove anything; a removed category doesn't relabel applications already filed
+// Mark-Applied dialog and the table filter. Free-form: add or remove anything; a removed category doesn't relabel applications already filed
 // under it.
 export function CategoriesEditor({ initial }: { initial: string[] }) {
     const [list, setList] = useState<string[]>(initial)
@@ -41,7 +40,7 @@ export function CategoriesEditor({ initial }: { initial: string[] }) {
         <section className="space-y-3">
             <h3 className="text-lg font-semibold">Application categories</h3>
             <p className="text-sm text-muted-foreground">
-                Labels for your applications and the category chart. Just labels - edit them anytime.
+                Labels for your applications. Just labels - edit them anytime.
             </p>
             {/* Locked while a save runs: its answer replaces the list. */}
             <fieldset disabled={saving} className="min-w-0 space-y-3">
