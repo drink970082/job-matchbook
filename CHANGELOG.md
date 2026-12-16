@@ -136,46 +136,48 @@ checkout of commit `95e0ab5` (later versions do not carry the script, #385):
    dry run's. A second run prints `Nothing to do`.
 5. Rebuild and start the web, then start the worker.
 
-**Upgrading past the never-evaluated postings (#384)**: a database that stored postings
-before triage ran on every pass may hold rows whose verdict is `not_evaluated`. One script
-deletes them, with their verdict rows, and keeps the ones linked to an application as
-`in_progress`. No schema change, no `make db-push`. Run it before the web is rebuilt: with
-the new web and such rows still stored, one that is closed or overridden is listed as any
-other posting is. A deleted posting that is still listed and inside the maximum posting age is
-collected again and evaluated like a new one, within the per-pass caps; lower the maximum
-posting age first if you do not want that. With Node 24, from a checkout of this version (no
-`npm install` needed):
+**Upgrading past the never-evaluated postings, the content hash and `feed_unresolved` (#384,
+#407, #412)**: one list, in this order, for a database of v2.0.0 or later. A script deletes
+the postings stored before triage ran on every pass (verdict `not_evaluated`), with their
+verdict rows, and keeps the ones linked to an application as `in_progress`. Then one column
+and one table go that nothing reads: `job_postings.source_content_hash` and
+`feed_unresolved`, the links the feed and the boards could not give a posting for (the pass
+record keeps their number by reason). Nothing else changes. A deleted posting that is still
+listed and inside the maximum posting age is collected again and evaluated like a new one,
+within the per-pass caps; lower the maximum posting age first if you do not want that. With
+Node 24, from a checkout of this version (steps 2 to 4 need no `npm install`):
 
-1. Stop the worker and back up `db/` (the directory, so the `-wal` and `-shm` sidecars come along).
+1. Stop the worker and the web, and back up `db/` (the directory, so the `-wal` and `-shm`
+   sidecars come along).
 2. Dry run: `node --no-warnings apps/web/prisma/delete-never-evaluated-384.mjs <absolute db
    path>`. It opens the database read-only, prints how many rows it keeps and deletes, and
    exits 1 with the reason if `--apply` would refuse: an application with no posting
    matches one of the rows by URL (link them first), or a row has an override.
 3. Apply: the same command with `--apply`. One transaction, checked before it commits. A
-   second run prints `Nothing to do`.
-4. Go on with the next note: its schema push comes after this script, which refuses the
-   schema that push makes (`REFUSED: unknown schema`).
+   second run prints `Nothing to do`. After step 4 it refuses (`unknown schema`).
+4. Drop the column and the table, in one transaction:
 
-**Upgrading past the posting content hash (#407)**: the schema push drops one column,
-`job_postings.source_content_hash`, which nothing reads. Prisma rebuilds the table: every
-posting keeps its id and its other values, and its application link, verdicts and override
-stay. Run the #384 script above first.
+   ```bash
+   node --no-warnings -e '
+   const db = new (require("node:sqlite").DatabaseSync)(process.argv[1])
+   db.exec("BEGIN IMMEDIATE; ALTER TABLE job_postings DROP COLUMN source_content_hash; DROP TABLE feed_unresolved; COMMIT")
+   ' <absolute db path>
+   ```
 
-1. Stop the worker and the web. A write during the push can make it fail half way.
-2. Back up `db/` (the directory, so the `-wal` and `-shm` sidecars come along).
-3. Build this version and push the schema. Compose: `docker compose build`, then `docker
-   compose run --rm schema`. Native worker: `make db-push`. It must warn about that column
-   and nothing else; then accept it: `docker compose run --rm schema --accept-data-loss`,
-   or answer yes to `make db-push`. Where no posting has a hash it asks nothing.
-4. Start the web, then the worker.
+   An error changes nothing. `no such column` or `no such table` means that one is gone
+   already: leave its statement out.
+5. Build this version and push the schema: `docker compose build`, then `docker compose run
+   --rm schema`; for a native worker, `make db-push`. It must say that the database is already
+   in sync. If it warns of data loss, accept nothing: step 4 did not run on this database.
+   An accepted push also drops both, but it rebuilds `job_postings` outside one transaction:
+   if it stops half way or names a table `new_job_postings`, restore the backup and do not
+   push again. That table may hold the only copy of the postings.
+6. Start the web, then the worker.
 
-If the push stops half way or names a table `new_job_postings`, do not push again: restore
-the backup. That table may hold the only copy of the postings, and an accepted push drops
-it. A worker from before this version stores no new posting on the new schema (each board
-with one shows a failed fetch; the next pass of the new worker collects it), and such a web
-fails on the Jobs list, MCP `list_jobs` and `get_job`; neither loses a row. This version
-also runs on the old schema. SQLite numbers the next posting after the highest one
-left, so if the script above deleted the newest posting its number is used again.
+This version also runs on the old schema. A worker from before it stores no new posting on
+the new one: each board shows a failed fetch and the feed can fail the pass. Such a web fails
+on the Jobs list, MCP `list_jobs` and `get_job`. Neither loses a row; the next pass of the
+new worker collects what is still listed.
 
 ### Added
 
@@ -217,6 +219,13 @@ left, so if the script above deleted the newest posting its number is used again
 
 ### Removed
 
+- **The table `feed_unresolved` (#412)** and the code that filled it: no page or MCP tool read
+  it. The pass record still counts unresolved feed listings by reason, and postings without a
+  description per board; every pass tries them again, as before. The links themselves are no
+  longer stored. `make check-schema` now also fails on a table that only the worker's test
+  schema has. See the upgrade note above.
+- **The worker's copy of the board health rule (#411)**: `db.board_health` ran only in tests.
+  The web's `lib/board-health.ts` is the one rule. No behavior change.
 - **The posting content hash (#407)**: the column `job_postings.source_content_hash` and the
   code that filled it. The worker's module `source_lifecycle` is now `source_check`: it
   holds the board check and the closed error categories. See the upgrade note above.
@@ -247,6 +256,13 @@ left, so if the script above deleted the newest posting its number is used again
 
 ### Fixed
 
+- **A feed date is a date or nothing, as a board's is (#410).** A listing with `date_posted: 0`,
+  a negative number or any date before 2000-01-01 was dropped as too old; it is now kept, and
+  so is one whose date is a number sent as text. A date in milliseconds or written as text
+  ("2026-01-01", "July 17, 2026") was not understood and now counts for `max_age_days`. Epoch
+  seconds from 2000-01-01 on, which the feed sends, read as before. An unparseable Workday
+  link counts as `unsupported_host` in the pass record, no longer as `workday_deferred`; the
+  intake funnel adds up both, in old records too.
 - **The D. E. Shaw recipe example reads the whole description (#405)**: it joins the
   summary, responsibilities and requirements fields instead of the summary alone. A board
   already on a watchlist keeps its stored recipe until that row is replaced.

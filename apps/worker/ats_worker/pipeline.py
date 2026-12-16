@@ -24,9 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
 from decimal import Decimal
-from urllib.parse import urlparse
 
 from . import db, requirements
 from .triage import TriageError
@@ -37,6 +35,7 @@ from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SO
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
 from .source_check import observation_error_category
+from .util import to_iso_date
 
 
 # --- fetch ----------------------------------------------------------------
@@ -172,31 +171,17 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             # be checked and triaged blind. Drop it instead: a board whose
             # list endpoint carries no JD simply yields nothing this cycle. Dropping
             # (not storing it as a cut) keeps the id re-fetchable, so the board
-            # self-heals if a later cycle returns the body. Each drop is recorded in
-            # feed_unresolved (feed='watchlist', reason='empty_description') so a
-            # silently-broken scraper surfaces there (MCP list_sources) instead of
-            # vanishing into a log line — the same visibility the feed path already
-            # gives detail-fetch failures. Gate discards are exempt: the stub gate
-            # returns them deliberately un-hydrated and they never reach the requirements stage.
-            # A URL the board returns with a body again leaves the list, kept or not.
-            db.clear_empty_descriptions(conn, [p["job_url"] for p in postings
-                                               if p.get("job_url") and _valid_posting(p)])
+            # self-heals if a later cycle returns the body. The count goes on the pass
+            # record and on the board's health record, so a silently-broken scraper shows
+            # on the Sources tab and in MCP list_sources. Gate discards are exempt: the
+            # stub gate returns them deliberately un-hydrated and they never reach the
+            # requirements stage.
             bodyless = [p for p in kept
                         if not p.get("requirements") and not _valid_posting(p)]
             tally["bodyless"] += len(bodyless)
             if bodyless:
                 print(f"[fetch] {c['source']}/{c['slug']}: dropped {len(bodyless)} "
                       f"posting(s) with no description")
-                for p in bodyless:
-                    url = p.get("job_url") or ""
-                    if not url:
-                        continue  # no url = nothing to key feed_unresolved on
-                    db.record_unresolved(
-                        conn, feed="watchlist", url=url,
-                        company_name=p.get("company_name") or "",
-                        job_title=p.get("job_title") or "",
-                        host=(urlparse(url).hostname or ""),
-                        reason="empty_description", now=now)
                 drop_ids = {id(p) for p in bodyless}
                 kept = [p for p in kept if id(p) not in drop_ids]
             # For health a gate discard is not "kept": it is stored, but as a
@@ -253,8 +238,8 @@ def _count_failed_checks(by_reason: dict, verdict: dict) -> None:
 # A scraped posting is only usable if it carries an id, a title, AND a body. An
 # empty description means the scrape silently lost the JD (a moved selector) —
 # the #1 way a detail/scraping adapter breaks without raising. Applied on EVERY
-# insert path: the feed's detail fetch and its per-board fetch (each records the id as
-# failed) and run_fetch's board path (logs, drops and records the URL).
+# insert path: the feed's detail fetch and its per-board fetch (each counts the id under
+# `empty_description`) and run_fetch's board path (logs, drops and counts it).
 _REQUIRED_FIELDS = ("external_id", "job_title", "description")
 
 
@@ -310,17 +295,15 @@ def _detail_fetch(detail_fetch_fn, source: str, slug: str, ids,
     Returns (kept, failures) where each failure is `(external_id, reason)`. One bad
     listing is isolated, mirroring the list adapters' per-item resilience.
 
-    The two failures are DIFFERENT diagnoses and are recorded as different reasons —
-    both used to be filed under `detail_fetch_failed`, which made the collapse warning
-    unable to say which had happened:
+    The two failures are DIFFERENT diagnoses and are counted under different reasons,
+    so the collapse warning can say which happened:
 
       `detail_fetch_failed` — a raise or a None. The endpoint did not serve the id,
         which for a feed-surfaced `externalPath` is usually a dead req: normal and
         harmless.
       `empty_description` — a posting came back but is missing a required field. That
         is a scraper parsing a shape it does not understand, and it is the one worth
-        acting on. Same reason string the watchlist path uses for the same condition,
-        so one query over `feed_unresolved` covers both paths.
+        acting on.
     """
     kept: list[dict] = []
     failed: list[tuple[str, str]] = []
@@ -360,13 +343,13 @@ def _fetch_group(source, slug, name, missing, *, detail_fetch_fn, fetch_fn,
         return _detail_fetch(detail_fetch_fn, source, slug, missing, name)
     # Board source: list the whole board, keep only the feed-surfaced ids. A raise
     # (None) is a real failure — return the surfaced ids as failed so run_feed
-    # records them, rather than silently dropping the feed-surfaced postings.
+    # counts them, rather than silently dropping the feed-surfaced postings.
     postings = _safe_call(fetch_fn, source, slug, name)
     if postings is None:
         return [], [(m, "list_fetch_failed") for m in missing]
     surfaced = [p for p in postings if p.get("external_id") in missing]
     # The same validator as run_fetch's board path and the detail path: a surfaced
-    # posting the board returned without a body is not stored, and is recorded.
+    # posting the board returned without a body is not stored, and is counted.
     return ([p for p in surfaced if _valid_posting(p)],
             [(p["external_id"], "empty_description") for p in surfaced
              if not _valid_posting(p)])
@@ -382,22 +365,17 @@ def _feed_posting_view(listing: dict) -> dict:
     `_too_old` parses an ISO date (so max_age_days would quietly never fire — and
     stale listings are the larger half of what the filters catch here).
 
-    An absent or unreadable date yields None, which `_too_old` keeps — the same
-    err-toward-keep policy the board path already applies to a dateless posting.
+    `to_iso_date` alone decides what is a date, as for the boards. Anything else is None,
+    which `_too_old` keeps.
     """
-    try:
-        posted_at = datetime.fromtimestamp(
-            int(listing.get("date_posted")), tz=timezone.utc).date().isoformat()
-    except (TypeError, ValueError, OSError, OverflowError):
-        posted_at = None
-    return {"job_title": listing.get("title") or "", "posted_at": posted_at}
+    return {"job_title": listing.get("title") or "",
+            "posted_at": to_iso_date(listing.get("date_posted"))}
 
 
 def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
              prefilter_fn=_prefilter.prefilter, resolve_fn=_resolve.resolve_url,
              classify_fn=_resolve.classify_reason, fetch_fn=None,
              detail_fetch_fn=None, detail_sources=DETAIL_SOURCES,
-             record_unresolved_fn=db.record_unresolved,
              resolve_embedded_fn=None, max_workers: int = 12,
              title_filter=None, title_exclude=None, max_age_days: int = 0,
              candidate=None, profile_version: int | None = None,
@@ -408,8 +386,9 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
 
     A feed is a transport, not a source: resolved postings carry the underlying
     board's (source, external_id), so they dedup against the watchlist and across
-    feeds. Listings we can't resolve are recorded (feed_unresolved) as a
-    next-step backlog, never silently dropped. Mirrors run_fetch's resilience:
+    feeds. A listing we can't resolve or fetch is counted by reason
+    (`unresolved_by_reason`), never silently dropped, and tried again on every pass that
+    lists it: nothing else remembers it. Mirrors run_fetch's resilience:
     one bad board never aborts the batch. A feed download that raises ingests nothing
     and records its category (`observation_error_category`, the closed set a failed
     board records) as `download_failed`
@@ -454,25 +433,17 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
 
     # 1. cheap metadata gate + resolve. resolve_url is pure; embedded greenhouse
     #    needs an I/O page-fetch, so those are collected and resolved concurrently.
-    wanted: dict[tuple[str, str], dict[str, dict]] = {}
-    pending_embedded: list[tuple[str, dict, str]] = []  # (url, listing, host)
+    wanted: dict[tuple[str, str], dict[str, str]] = {}  # board -> id -> company name
+    pending_embedded: list[tuple[str, dict]] = []  # (url, listing)
 
-    def _stash(r, url, listing):
+    def _stash(r, listing):
         source, slug, external_id = r
         group = wanted.setdefault((source, slug), {})
         tally["duplicate"] += external_id in group
-        group.setdefault(external_id, {
-            "url": url,
-            "company_name": listing.get("company_name") or "",
-            "job_title": listing.get("title") or "",
-        })
+        group.setdefault(external_id, listing.get("company_name") or "")
 
-    def _record(url, listing, host, reason):
+    def _count(reason):
         unresolved[reason] = unresolved.get(reason, 0) + 1
-        record_unresolved_fn(
-            conn, feed=feed_name, url=url,
-            company_name=listing.get("company_name") or "",
-            job_title=listing.get("title") or "", host=host, reason=reason, now=now)
 
     try:
         listings = list(feed_fn())
@@ -493,8 +464,8 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
         # those once (`existing_external_ids` prunes it afterwards and the requirements pass only
         # reads 'new'), so the win there is one-time and large. What recurs every pass
         # is the resolve for anything that never lands: an unresolvable URL, a board
-        # that stops serving the id. A drop here is not recorded in `feed_unresolved` —
-        # the operator's own config refused it, so it is not an unresolved backlog item.
+        # that stops serving the id. A drop here is not counted as unresolved: the
+        # operator's own config refused it.
         view = [_feed_posting_view(x)]
         if not prefilter_postings(view, title_filter=title_filter,
                                   title_exclude=title_exclude, now=now):
@@ -509,33 +480,33 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
             continue
         r = resolve_fn(url)
         if r is not None:
-            _stash(r, url, x)
+            _stash(r, x)
             continue
-        host, reason = classify_fn(url)
+        reason = classify_fn(url)
         # Embedded greenhouse: the board token isn't in the URL but may be in the
         # company page's HTML — an injected I/O resolver (real only in run.py) can
-        # recover it. Defer to the concurrent pass below; else record as today.
+        # recover it. Defer to the concurrent pass below; else count it.
         if reason == "embedded_greenhouse" and resolve_embedded_fn is not None:
-            pending_embedded.append((url, x, host))
+            pending_embedded.append((url, x))
         else:
-            _record(url, x, host, reason)
+            _count(reason)
 
     # 1b. resolve embedded-greenhouse pages concurrently (each is one slow fetch).
     if pending_embedded:
         with ThreadPoolExecutor(max_workers=max_workers) as ex:
             resolved = list(ex.map(
                 lambda t: _safe_call(resolve_embedded_fn, t[0]), pending_embedded))
-        for (url, x, host), r in zip(pending_embedded, resolved):
+        for (_url, x), r in zip(pending_embedded, resolved):
             if r is not None:
-                _stash(r, url, x)
+                _stash(r, x)
             else:
-                _record(url, x, host, "embedded_greenhouse")
+                _count("embedded_greenhouse")
 
     # 2. per group: prune already-ingested ids (DB, serial), fetch the boards
     #    (network, CONCURRENT — the bulk of the runtime), then write (DB, serial).
-    work: list[tuple] = []  # (source, slug, name, missing, meta)
-    for (source, slug), meta in wanted.items():
-        ids = set(meta)
+    work: list[tuple] = []  # (source, slug, name, missing)
+    for (source, slug), names in wanted.items():
+        ids = set(names)
         # existing_external_ids prunes groups already fully ingested. It is a no-op
         # for workday (the feed surfaces the job's externalPath, the DB stores the
         # GUID — different id spaces — so it never matches and re-fetches each run;
@@ -544,8 +515,8 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
         missing = ids - db.existing_external_ids(conn, source, ids)
         tally["already_stored"] += len(ids) - len(missing)
         if missing:
-            name = next(iter(meta.values()))["company_name"] or slug
-            work.append((source, slug, name, missing, meta))
+            name = next(iter(names.values())) or slug
+            work.append((source, slug, name, missing))
 
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
         fetched = list(ex.map(
@@ -554,18 +525,12 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
                                    detail_sources=detail_sources),
             work))
 
-    for (source, slug, name, missing, meta), (keep, failed) in zip(work, fetched):
+    for (source, slug, name, missing), (keep, failed) in zip(work, fetched):
         tally["resolved"] += len(keep)
-        # A board list that answered but no longer carries a surfaced id records nothing.
+        # A board list that answered but no longer carries a surfaced id is its own count.
         tally["not_on_board"] += max(0, len(missing) - len(keep) - len(failed))
-        for fid, reason in failed:
-            m = meta[fid]
-            unresolved[reason] = unresolved.get(reason, 0) + 1
-            record_unresolved_fn(
-                conn, feed=feed_name, url=m["url"],
-                company_name=m["company_name"], job_title=m["job_title"],
-                host=(urlparse(m["url"]).hostname or ""),
-                reason=reason, now=now)
+        for _ext, reason in failed:
+            _count(reason)
         # A detail source that resolved ids but kept NONE = the scraper likely broke
         # (a genuinely-empty board never reaches here — missing is non-empty).
         # The warning names WHICH failure, because the two have opposite meanings and
@@ -589,10 +554,6 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
         tally["dropped_age_board"] += len(keep) - len(fresh)
         tally["cut"] += sum(_gate_discard(p, candidate, profile_version) for p in fresh)
         tally["inserted"] += db.upsert_postings(conn, fresh, now=now)
-        for p in keep:  # a URL that once failed now resolves — clear its stale row.
-            m = meta.get(p["external_id"])
-            if m:
-                db.delete_unresolved(conn, m["url"])
     return tally["inserted"]
 
 

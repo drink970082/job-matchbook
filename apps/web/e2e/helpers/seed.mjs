@@ -95,7 +95,6 @@ async function clear(prisma) {
     await prisma.job_postings.deleteMany()
     await prisma.applications.deleteMany()
     await prisma.watched_companies.deleteMany()
-    await prisma.feed_unresolved.deleteMany()
     await prisma.app_settings.deleteMany()
     await prisma.app_settings.create({ data: CATEGORIES })
     await prisma.overrides.deleteMany()

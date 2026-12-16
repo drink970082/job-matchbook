@@ -213,7 +213,7 @@ def run_once(*, db_path, env, fetch_only: bool = False,
             if feed.name == "simplify":
                 pipeline.run_feed(
                     conn, now=now, counts=feed_counts.setdefault(feed.name, {}),
-                    feed_fn=lambda f=feed: simplify.fetch(url=f.url or simplify.DEFAULT_URL),
+                    feed_fn=simplify.fetch,
                     keep_categories=feed.categories, feed_name=feed.name,
                     # Bind a per-thread Session + shorter timeout into the network fns
                     # so the concurrent fetches reuse connections and don't stall long.

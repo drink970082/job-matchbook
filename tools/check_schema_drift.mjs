@@ -52,6 +52,7 @@ for (const [model, fields] of Object.entries(prismaFields)) {
     for (const f of fields) if (!cols.has(f)) fail(`"${model}" is missing column "${f}"`)
     for (const c of cols) if (!fields.has(c)) fail(`"${model}" has column "${c}" not in Prisma`)
 }
+for (const t of Object.keys(sqlCols)) if (!(t in prismaFields)) fail(`schema.sql has table "${t}" not in Prisma`)
 
 if (drift) {
     console.error('\nschema.sql is OUT OF SYNC with apps/web/prisma/schema.prisma')
