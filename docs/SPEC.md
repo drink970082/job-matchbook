@@ -833,10 +833,10 @@ counts, the Jobs badge, the funnel and MCP all read that one expression. First m
 
 | Stored facts | State |
 |---|---|
-| `application_id` set (the human applied), or verdict `not_evaluated` | none |
+| `application_id` set (the human applied) | none |
 | `source_state='closed'` | `closed` |
 | an override row | its decision, `kept` or `cut` |
-| otherwise | the verdict: `in_progress`, `kept` or `cut` |
+| otherwise | the verdict: `in_progress`, `kept` or `cut`; none for any other value, which no code writes |
 
 The worker writes the verdict once (`in_progress` until a stage settles it, then `kept`
 or `cut`); the human writes the override and the application link; the source checks
@@ -893,8 +893,6 @@ to other adapters.
   record's triage tally names the skip or stop reason and `waiting`, the postings still
   in progress for triage after the stage (one owed a requirements recheck included, an
   overridden one not); the Activity strip shows "Waiting for triage".
-  The `not_evaluated` rows stored before triage ran on every pass stay stored, are in no
-  state, are never listed and are never queued.
 
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
   requirements stage (nothing the posting states failed a requirement) and triage did not cut
@@ -1353,19 +1351,17 @@ No reader knows the keys from before #320 or #360.
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
 `worker/tests/fixtures/intake-funnel-cases.json`): for the latest pass and the passes
 started in the last 7 days, stages `dropped` (scope: `title`, `age`, `feed_gate` = the
-feed's own inactive/category gate), `new` (`already_stored`, `duplicate` in the feed, `unreadable`, `closed`, `unaccounted`), `in_progress` (`in_progress`,
-`not_evaluated`), `cut` (`requirements`, `triage`, `human`, with `checks`: the
+feed's own inactive/category gate), `new` (`already_stored`, `duplicate` in the feed, `unreadable`, `closed`, `unaccounted`), `in_progress` (`in_progress`), `cut` (`requirements`, `triage`, `human`, with `checks`: the
 requirements cuts' failed checks, a posting can fail several), `closed` (`closed`,
 `applied`), then `open`. Each stage has `input`, `reasons` and `output`; it takes the sum
 of its reasons, and its input is the previous stage's output. The first two come from the
 pass record; the rest are the current states (§9 "The posting state") of the postings
-those passes inserted (`created_at` = the pass's `started_at`): `not_evaluated` is no
-state without an application, a `cut` is counted under its reason's `by`
+those passes inserted (`created_at` = the pass's `started_at`): a `cut` is counted under its reason's `by`
 (`lib/posting-reason.ts`, as MCP reports it), `applied` is no state with an application,
 and `open` is the `kept` ones: for a single pass, the remaining set it stored. A pass counts once it
 recorded both `fetch` and `feed`; `passes_without_intake` counts the other finished ones.
 A stored listing is counted again by every pass that lists it. `unaccounted` is what a
-record leaves unexplained; records without the `already_stored` tally have one.
+record leaves unexplained, and a posting whose verdict no code writes; records without the `already_stored` tally have one.
 
 ### Invariant → test traceability
 
@@ -1405,7 +1401,7 @@ changes it.
 | An oversized triage request keeps the posting at once with the reason | `apps/worker/tests/test_triage.py::test_an_oversized_request_is_kept_at_once_with_the_reason` |
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
 | The removed `--triage` flag refuses the start and says to drop it | `apps/worker/tests/test_triage.py::test_the_removed_triage_flag_refuses_the_start_and_says_to_drop_it` |
-| The Activity strip counts the postings waiting for triage | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the postings waiting for triage and the old never-evaluated rows (#317)` |
+| The Activity strip counts the postings waiting for triage | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the postings waiting for triage (#317)` |
 | Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A profile edit re-queues no posting with a verdict | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
 | A requirement edit checks a waiting posting again before triage, whatever it waits for; an edit to other fields costs no call | `apps/worker/tests/test_recheck_waiting.py::test_a_requirement_edit_rechecks_the_waiting_posting_before_triage` |
@@ -1439,7 +1435,8 @@ changes it.
 | Sources whose list can be short without raising never close by absence | `apps/worker/tests/test_closure.py::test_sources_without_a_complete_id_list_never_close_by_absence` |
 | A closed posting leaves the requirements stage and triage queues | `apps/worker/tests/test_closure.py::test_closed_rows_leave_the_requirements_and_triage_queues` |
 | An explicitly inactive SmartRecruiters detail does not reopen a closed posting | `apps/worker/tests/test_feed_pipeline.py::test_run_fetch_does_not_reopen_closed_smartrecruiters_row_from_inactive_detail` |
-| One derivation gives each posting its state: no state with an application or never evaluated, then closed, then the override, then the verdict | `apps/web/src/__tests__/posting-state.int.test.ts::every row reports its state` |
+| One derivation gives each posting its state: no state with an application, then closed, then the override, then the verdict (a value no code writes is no state) | `apps/web/src/__tests__/posting-state.int.test.ts::every row reports its state` |
+| The worker writes only the verdicts `in_progress`, `kept` and `cut` | `apps/worker/tests/test_db.py::test_the_worker_writes_only_the_three_verdicts` |
 | Each state's list, its count and the default (`kept`) agree | `apps/web/src/__tests__/posting-state.int.test.ts::each state lists exactly its cases, the counts agree, and kept is the default` |
 | `kept` rescues a requirements cut into the kept list, and survives a content change | `apps/web/src/__tests__/posting-state.int.test.ts::a requirements cut rescued by kept enters the kept list and the badge` |
 | A posting marked applied leaves every state | `apps/web/src/__tests__/posting-state.int.test.ts::mark applied is limited to the view that offered it, and the posting leaves every state` |

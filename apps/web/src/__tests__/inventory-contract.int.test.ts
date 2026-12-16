@@ -34,7 +34,7 @@ test('All: includes every stored posting, in a state or none, and uses id as a s
     const app = await prisma.applications.create({ data: makeApplication() })
     const rows: Record<string, unknown>[] = [
         { verdict: 'in_progress' }, { verdict: 'kept' }, { verdict: 'cut' }, { verdict: 'kept', source_state: 'closed' },
-        { verdict: 'not_evaluated' }, { verdict: 'kept', application_id: app.id },
+        { verdict: 'no_such_verdict' }, { verdict: 'kept', application_id: app.id },
     ]
     const ids: number[] = []
     for (const [index, over] of rows.entries()) {

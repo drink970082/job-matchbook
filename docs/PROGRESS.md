@@ -14,8 +14,6 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- `chore/385-403-384-delete-old-rows-and-scripts`: #385, #403 and #384 in one PR.
-
 ## Do next — the pick order
 
 1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's
@@ -27,6 +25,11 @@ before changing them. No older research authorization schedules new provider cal
    700 postings it checked over 14 passes (to 2026-12-04).
 
 Still owed from finished epics: #273's week of passes after a deploy (#229).
+
+Still owed for [#384](https://github.com/drink970082/job-matchbook/issues/384): the run of
+`apps/web/prisma/delete-never-evaluated-384.mjs` on the live install (CHANGELOG,
+"Upgrading past the never-evaluated postings"). After it, delete the script, its test
+`delete-never-evaluated.int.test.ts` and this entry, and close the issue.
 
 **Pick rule.** Take the next unblocked item; a ticket whose dependency is unmet waits. An
 extension candidate needs the operator's selection before any code; agent-invoked

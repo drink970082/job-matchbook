@@ -210,7 +210,7 @@ export async function getJobPostings(params: JobPostingsFilter = {}) {
     return { data: rows.map((row) => inventoryRow(row, open)), total: Number(countRows[0]?.total ?? 0) }
 }
 
-// One posting by id, in a state or in none (an application, never evaluated), or null.
+// One posting by id, in a state or in none (an application), or null.
 export async function getJobPosting(id: number): Promise<InventoryPosting | null> {
     const [row] = await prisma.$queryRaw<RawInventoryPosting[]>(Prisma.sql`
         SELECT ${Prisma.raw(INVENTORY_SELECT_SQL)} ${Prisma.raw(FROM_SQL)} WHERE p.id = ${id}
@@ -219,8 +219,8 @@ export async function getJobPosting(id: number): Promise<InventoryPosting | null
     return inventoryRow(row, row.application_id == null ? await unlinkedApplications(prisma) : [])
 }
 
-// How many postings are in each state; `none` counts those in no state (an
-// application, or never evaluated).
+// How many postings are in each state; `none` counts those in no state: the
+// ones with an application, and any row whose verdict is not one the worker writes.
 export async function getStateCounts(): Promise<Record<PostingState | 'none', number>> {
     const rows = await prisma.$queryRaw<Array<{ state: PostingState | null; n: number | bigint }>>(Prisma.sql`
         SELECT (${Prisma.raw(STATE_SQL)}) AS state, COUNT(*) AS n ${Prisma.raw(FROM_SQL)} GROUP BY 1

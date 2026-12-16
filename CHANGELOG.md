@@ -67,6 +67,25 @@ checkout of commit `95e0ab5` (later versions do not carry the script, #385):
    dry run's. A second run prints `Nothing to do`.
 5. Rebuild and start the web, then start the worker.
 
+**Upgrading past the never-evaluated postings (#384)**: a database that stored postings
+before triage ran on every pass may hold rows whose verdict is `not_evaluated`. One script
+deletes them, with their verdict rows, and keeps the ones linked to an application as
+`in_progress`. No schema change, no `make db-push`. Run it before the web is rebuilt: with
+the new web and such rows still stored, one that is closed or overridden is listed as any
+other posting is. A deleted posting that is still listed and inside the maximum posting age is
+collected again and evaluated like a new one, within the per-pass caps; lower the maximum
+posting age first if you do not want that. With Node 24, from a checkout of this version (no
+`npm install` needed):
+
+1. Stop the worker and back up `db/` (the directory, so the `-wal` and `-shm` sidecars come along).
+2. Dry run: `node --no-warnings apps/web/prisma/delete-never-evaluated-384.mjs <absolute db
+   path>`. It opens the database read-only, prints how many rows it keeps and deletes, and
+   exits 1 with the reason if `--apply` would refuse: an application with no posting
+   matches one of the rows by URL (link them first), or a row has an override.
+3. Apply: the same command with `--apply`. One transaction, checked before it commits. A
+   second run prints `Nothing to do`.
+4. Rebuild and start the web, then start the worker.
+
 ### Added
 
 - **`make check` runs what CI runs on a pull request, except E2E (#487)**: the four check scripts,
@@ -96,6 +115,12 @@ checkout of commit `95e0ab5` (later versions do not carry the script, #385):
 
 ### Removed
 
+- **The verdict `not_evaluated` (#384)**: the posting state, the intake funnel's "never
+  evaluated" reason (web and MCP `get_ats_overview`), the Activity page's count of such
+  postings and the documents no longer know it. A verdict is `in_progress`, `kept` or
+  `cut`, which a test of the worker's writes pins; a stored row with any other value is
+  still in no state, and the funnel counts it as unaccounted. The upgrade note above
+  removes the old rows.
 - **`apps/worker/tools/backfill_descriptions.py` (#403)**, with its test: nothing rewrites
   a stored posting's content now.
 - **The three one-shot migration scripts (#385)**: `migrate-one-state-318.mjs`,

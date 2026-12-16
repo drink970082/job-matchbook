@@ -118,7 +118,7 @@ async function seedStates() {
     await posting('closed', { verdict: 'kept', source_state: 'closed' })
     const app = await prisma.applications.create({ data: makeApplication({ company_name: 'Applied Co' }) })
     await posting('applied', { verdict: 'kept', application_id: app.id })
-    await posting('never_evaluated', { verdict: 'not_evaluated' })
+    await posting('unknown_verdict', { verdict: 'no_such_verdict' })
 }
 
 const titles = (items: Array<{ job_title: string }>) => items.map((j) => j.job_title)
@@ -161,10 +161,10 @@ test('list_jobs lists the other states, pages, searches literally and refuses an
     expect([titles(inProgress.items), inProgress.items[0].reason]).toEqual([['in_progress'], null])
     const closed = (await call('list_jobs', { state: 'closed' })).data
     expect([titles(closed.items), closed.items[0].reason]).toEqual([['closed'], null])
-    // An applied or never-evaluated posting is in no state: no list returns it.
+    // An applied posting, or one whose verdict nothing writes, is in no state: no list returns it.
     for (const state of ['in_progress', 'kept', 'cut', 'closed']) {
         expect(titles((await call('list_jobs', { state, limit: 100 })).data.items))
-            .not.toEqual(expect.arrayContaining(['applied']))
+            .not.toEqual(expect.arrayContaining([expect.stringMatching(/^(applied|unknown_verdict)$/)]))
     }
 
     const paged = (await call('list_jobs', { limit: 2, page: 1 })).data
