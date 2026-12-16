@@ -169,7 +169,9 @@ Node 24, from a checkout of this version (steps 2 to 4 need no `npm install`):
 5. Build this version and push the schema: `docker compose build`, then `docker compose run
    --rm schema`; for a native worker, `make db-push`. It must say that the database is already
    in sync. If it warns of data loss, accept nothing: step 4 did not run on this database.
-   (An accepted push also drops both, but it rebuilds `job_postings` outside one transaction.)
+   An accepted push also drops both, but it rebuilds `job_postings` outside one transaction:
+   if it stops half way or names a table `new_job_postings`, restore the backup and do not
+   push again. That table may hold the only copy of the postings.
 6. Start the web, then the worker.
 
 This version also runs on the old schema. A worker from before it stores no new posting on
