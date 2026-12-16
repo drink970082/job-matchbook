@@ -14,7 +14,7 @@ describes the deployment topology.
 | Node 24+ | Web development/tests or running web without Docker |
 | Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
-| A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with none fails `settings_invalid` (a `--fetch-only` pass needs none) |
+| A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with no provider for a stage fails `settings_invalid` (a `--fetch-only` pass needs none) |
 | Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep/skip); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
 | `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs the read-write key (both off without a key) |
@@ -161,8 +161,8 @@ slots; `TZ=America/New_York` in the environment is the override.
 
 ## The AI provider
 
-Every pass but `--fetch-only` needs a default provider; a pass with none fails
-`settings_invalid`. Set it in the web under Settings, AI provider: the default provider
+Every pass but `--fetch-only` needs a provider for both stages, else it fails
+`settings_invalid`. Set the default one in the web under Settings, AI provider: the default provider
 serves both stages, either stage may use its own, and the caps live there too (empty is
 no cap). The worker reads them from the database only: no flag and no `.env` value sets one,
 and it refuses to start on a flag it does not know. Keys are entered there too, one per

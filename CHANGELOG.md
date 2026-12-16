@@ -53,18 +53,31 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   now `docs/specs/`; the `session-boot` skill and the two landed design notes (MCP read
   path, runtime settings) are gone.
 
-**Upgrading past the settings flags (#417)**: for a native worker whose service unit or
-script passes settings. The Docker install passes none and needs nothing. No schema change.
+**Upgrading past the settings flags (#417)**: for a native worker whose service unit, a
+drop-in of it (`ats-worker.service.d/*.conf`) or a script passes settings; `systemctl --user
+cat ats-worker` prints the unit with its drop-ins. The Docker install passes none and needs
+nothing. No schema change.
 
-1. In the web, under Settings, AI provider, enter what the flags say and save: the default
-   provider with its model, effort and base URL, the triage stage provider, every cap and the
-   number of concurrent calls. A cap left empty is no cap, so copy each one. Enter the keys
-   that `apps/worker/.env` holds (`PROVIDER_API_KEY`, `OPENROUTER_API_KEY`) under Keys, after
-   saving the provider; then delete them from `.env`, with `PROVIDER_API_BASE_URL` and
-   `OLLAMA_HOST`, which the worker no longer reads. `--provider-backend none` has no
-   replacement: a pass needs a provider.
-2. Stop the worker, update the checkout, and remove these flags from the unit's `ExecStart`:
-   `--provider-backend`, `--provider-model`, `--model`, `--provider-effort`,
+1. In the web, under Settings, AI provider, **copy a flag only where the field is empty**, and
+   save. A field that is filled already wins over the flag, so leave it: the flag may be old.
+   - The default provider counts as one field with its model, effort and base URL: copy
+     `--provider-backend`, `--provider-model` or `--model`, `--provider-effort` and the base
+     URL in `.env` only when no default provider is stored. Beside a stored provider an empty
+     model is that provider's default, not the flag's.
+   - Copy `--triage-backend openrouter-native` only when the triage stage has no provider of
+     its own; `extract` means the default provider and needs no copy.
+   - Copy each cap and the number of concurrent calls where the field is empty. **An empty cap
+     is no cap once the flag is gone.**
+   - Enter a key from `apps/worker/.env` (`PROVIDER_API_KEY`, `OPENROUTER_API_KEY`) under Keys,
+     after saving the provider, only when that provider has no key stored. Then delete both
+     from `.env`, with `PROVIDER_API_BASE_URL` and `OLLAMA_HOST`: the worker reads none of them.
+   - The exception is a command line with `--ignore-db-settings`: there the flags were in
+     effect and the stored settings were not. Enter what the flags say over what is stored,
+     and check the feed, the browser sources and the pass interval in Settings, which apply
+     again once the flag is gone.
+   - `--provider-backend none` has no replacement: a pass needs a provider.
+2. Stop the worker, update the checkout, and remove these flags from every `ExecStart`, in the
+   unit and in its drop-ins: `--provider-backend`, `--provider-model`, `--model`, `--provider-effort`,
    `--requirements-call-cap`, `--requirements-workers`, `--triage-backend`, `--triage-limit`,
    `--triage-spend-cap-usd`, `--ignore-db-settings`. The worker does not start while one is
    there: it exits with status 2 and names it in the log. `--db`, `--env`, `--once`,

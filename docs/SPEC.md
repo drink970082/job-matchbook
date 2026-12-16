@@ -314,15 +314,17 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     NULL with the default; with no row, every setting is its default. There is no other
     layer: no flag, environment variable or file sets a provider, model, effort, cap, key,
     feed, browser source or pass interval. `run.main` refuses an unknown flag and any
-    abbreviation (exit 2, naming the flag but never its value), so a command line that still
-    names a provider or a cap starts neither a pass nor the daemon. A retired environment
+    abbreviation (exit 2; the message names the `--flag` words and prints no other part of the
+    command line, which could hold a key), so a command line that still names a provider or a
+    cap starts neither a pass nor the daemon. A retired environment
     name (`providers.RETIRED_ENV`) set in `.env` or the process environment stops it too,
     and `doctor` fails on it.
     A provider slot (the default provider, which serves both stages, or a stage's own)
     resolves as one unit: a stored backend brings its own stored model, effort and base URL,
     and a NULL one is that backend's default. There is no default provider and no default
-    cap: a NULL cap is no cap (the workers default to 1). With no default provider stored, or
-    an invalid combination (an `api` provider without a model, a cap
+    cap: a NULL cap is no cap (the workers default to 1). When a stage that runs has neither a provider
+    of its own nor a default provider (the web saves no row without a default one), or on an
+    invalid combination (an `api` provider without a model, a cap
     below 1, a triage spend cap on a provider other than `openrouter-native`, the provider
     `none`, an interval that is not a whole divisor of 24), the pass fails `settings_invalid` naming
     the setting; a hand `--once` exits non-zero, the daemon logs it and waits for the

@@ -5,8 +5,9 @@ Pure: `run.py` reads the row and the `runtime_secrets` rows and calls `resolve` 
 start of every pass, so a change in the web needs no restart. A stage provider resolves as
 one unit: a slot whose backend is stored comes whole from its own columns (an unset model is
 that backend's default, never another slot's), so a model never pairs with another slot's
-backend. There is no default provider and no default cap: no provider stored fails the pass
-(`SettingsInvalid` -> `settings_invalid`), and an unset cap is no cap.
+backend. Nothing is assumed for a missing provider or cap: a stage that runs with neither its
+own provider nor the default one stored fails the pass (`SettingsInvalid` ->
+`settings_invalid`), and an unset cap is no cap.
 """
 from __future__ import annotations
 

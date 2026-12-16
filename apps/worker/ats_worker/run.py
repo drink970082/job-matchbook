@@ -17,6 +17,7 @@ import fcntl
 import importlib.util
 import logging
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -973,9 +974,11 @@ def main(argv=None) -> None:
             os.environ.setdefault(key, value)
 
     # allow_abbrev=False: an abbreviation is an unknown flag too, never read as another one.
+    # exit_on_error=False: argparse's own message quotes the value in `--once=<value>`.
     parser = argparse.ArgumentParser(
         description="Job-hunt pipeline worker. The AI provider, models, keys, caps and "
-                    "sources are set in the web (Settings), not here.", allow_abbrev=False)
+                    "sources are set in the web (Settings), not here.",
+        allow_abbrev=False, exit_on_error=False)
     parser.add_argument("--once", action="store_true", help="run a single pass and exit")
     parser.add_argument("--run-now", action="store_true",
                         help="daemon mode only: run one pass at launch even when one "
@@ -994,12 +997,18 @@ def main(argv=None) -> None:
     # shared db/applications.db (SETUP Path A).
     parser.add_argument("--db",
                         default=os.environ.get("DB_PATH", "../web/prisma/applications.db"))
-    args, unknown = parser.parse_known_args(argv)
+    try:
+        args, unknown = parser.parse_known_args(argv)
+    except argparse.ArgumentError as e:
+        parser.error(f"{e.argument_name}: wrong use of this flag: it has a value it does not "
+                     "take, or lacks the one it needs")
     if unknown:
         # A command line from before #417 still names a provider or a cap: refuse it, so no
-        # pass runs on settings other than the ones it asks for. Values are not echoed.
-        flags = [a.split("=", 1)[0] for a in unknown if a.startswith("-")]
-        parser.error(f"unrecognized arguments: {' '.join(flags) or 'a value with no flag'}. "
+        # pass runs on settings other than the ones it asks for. Only `--flag` words are
+        # named: anything else may be a value, and a value may be a key.
+        flags = [name for a in unknown
+                 if re.fullmatch(r"--[A-Za-z][\w-]*", name := a.split("=", 1)[0])]
+        parser.error(f"unrecognized arguments: {' '.join(flags) or 'a word that is no --flag'}. "
                      "The AI provider, models, effort, keys and caps are set in the web "
                      "(Settings, AI provider): remove these from the command line or the "
                      "service unit")

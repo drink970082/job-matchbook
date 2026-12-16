@@ -248,9 +248,12 @@ def test_a_stage_on_another_provider_reads_that_providers_key(tmp_path, offline,
 def test_a_triage_provider_of_its_own_gets_its_own_extractor(tmp_path, offline, extractor):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
-    _store(dbfile, provider_backend="ollama", triage_backend="codex")
+    # One backend for both, so only the model and the effort tell the stages apart.
+    _store(dbfile, provider_backend="codex", provider_model="m-default", provider_effort="low",
+           triage_backend="codex", triage_model="m-triage", triage_effort="high")
     run.run_once(db_path=dbfile, env={})
-    assert [b for b, _ in extractor] == ["ollama", "codex"]
+    assert [(b, kw["model"], kw["effort"]) for b, kw in extractor] == [
+        ("codex", "m-default", "low"), ("codex", "m-triage", "high")]
 
 
 # --- a secret appears in no read path ------------------------------------------

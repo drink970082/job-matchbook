@@ -226,8 +226,8 @@ default model, whether it is paid, what it needs, whether it has a quota fetcher
 it takes a reasoning effort. Adding a provider is one row there plus its adapter in
 `requirements/backends.py`.
 
-Auto-detection never selects a paid backend: there is no default backend (a pass with
-none fails `settings_invalid`), so spending is always an explicit choice. A provider, model, key or base URL comes from the
+Auto-detection never selects a paid backend: there is no default backend (a pass
+fails `settings_invalid` when a stage it runs has no provider stored), so spending is always an explicit choice. A provider, model, key or base URL comes from the
 stored settings only, never from a flag, `.env` or the environment.
 
 - **`ollama`** (free, local). `requirements.make_ollama_extract` posts to Ollama's

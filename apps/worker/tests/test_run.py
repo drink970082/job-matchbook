@@ -473,12 +473,23 @@ def test_an_abbreviation_of_a_kept_flag_is_refused_too(tmp_path, flag):
     assert exc.value.code == 2
 
 
-@pytest.mark.parametrize("argv", [["--api-key", "sk-SECRET"], ["--api-key=sk-SECRET"], ["sk-SECRET"]])
-def test_a_refused_command_line_never_echoes_a_value(tmp_path, capsys, argv):
-    with pytest.raises(SystemExit):
+@pytest.mark.parametrize("argv,named", [
+    (["--api-key", "sk-SECRET"], "--api-key"), (["--api-key=sk-SECRET"], "--api-key"),
+    (["--api-key", "-sk-SECRET"], "--api-key"), (["sk-SECRET"], "no --flag"),
+    (["-sk-SECRET"], "no --flag"), (["--=sk-SECRET"], "no --flag"),
+    (["--once=sk-SECRET"], "--once")])
+def test_a_refused_command_line_never_echoes_a_value(tmp_path, capsys, argv, named):
+    with pytest.raises(SystemExit) as exc:
         run.main(["--once", *argv, "--db", str(tmp_path / "db.sqlite")])
-    err = capsys.readouterr().err
-    assert "unrecognized arguments" in err and "SECRET" not in err
+    out, err = capsys.readouterr()
+    assert exc.value.code == 2 and named in err.split("error: ")[1]
+    assert "SECRET" not in out + err
+
+
+def test_a_kept_flag_without_its_value_is_refused_by_name(capsys):
+    with pytest.raises(SystemExit) as exc:
+        run.main(["--once", "--db"])
+    assert exc.value.code == 2 and "--db: wrong use" in capsys.readouterr().err
 
 
 def test_make_extractor_claude_code_wires_model(monkeypatch):
