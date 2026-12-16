@@ -396,6 +396,39 @@ test('deleteHistoryItem atomically deletes and recomputes status', async () => {
 })
 
 
+test('two deletes of one history item: one is made, the other says it is gone', async () => {
+    const app = await prisma.applications.create({ data: makeApplication({ status: 'Offer' }) })
+    const h = await prisma.status_history.create({ data: makeStatusHistory({ application_id: app.id, status: 'Offer', timestamp: '2026-02-01' }) })
+    const results = await Promise.all([deleteHistoryItem(h.id), deleteHistoryItem(h.id)])
+    expect(results).toEqual(expect.arrayContaining([{ success: true }, { success: false, error: 'History item not found' }]))
+    expect(await prisma.audit_log.count()).toBe(1)
+})
+
+// A database failure is thrown, so its text (it can name the database path) is never an
+// answer. Every write and read that returned it is here.
+test('a database failure is thrown by a delete, a category save and an export, and stores nothing', async () => {
+    const app = await prisma.applications.create({ data: makeApplication({ status: 'Offer' }) })
+    const h = await prisma.status_history.create({ data: makeStatusHistory({ application_id: app.id, status: 'Offer' }) })
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const fail = (name: string, on: string) => prisma.$executeRawUnsafe(
+        `CREATE TRIGGER ${name} BEFORE ${on} BEGIN SELECT RAISE(ABORT, 'raw driver text'); END`)
+    await fail('no_app', 'DELETE ON applications')
+    await fail('no_history', 'DELETE ON status_history')
+    await fail('no_setting', 'INSERT ON app_settings')
+    try {
+        await expect(deleteApplication(app.id)).rejects.toThrow()
+        await expect(deleteHistoryItem(h.id)).rejects.toThrow()
+        await expect(setCategories(['Product'])).rejects.toThrow()
+        await prisma.$executeRawUnsafe('ALTER TABLE applications RENAME TO applications_gone')
+        await expect(exportApplicationsCSV()).rejects.toThrow()
+        await prisma.$executeRawUnsafe('ALTER TABLE applications_gone RENAME TO applications')
+    } finally {
+        for (const name of ['no_app', 'no_history', 'no_setting']) await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${name}`)
+        log.mockRestore()
+    }
+    expect([await prisma.applications.count(), await prisma.status_history.count(), await prisma.audit_log.count()]).toEqual([1, 1, 0])
+})
+
 // --- CSV round-trip: escaping + dedup + invalid-status + missing-field -----
 
 test('importApplicationsCSV handles escaping/dedup/invalid rows; export round-trips', async () => {
@@ -421,7 +454,6 @@ test('importApplicationsCSV handles escaping/dedup/invalid rows; export round-tr
         'Row 4: status "Nonsense" is unknown, imported as Applied'])
 
     const exp = await exportApplicationsCSV()
-    expect(exp.success).toBe(true)
     expect(exp.csv).toContain('"Engineer, Senior"')   // comma-bearing field re-quoted
     expect(exp.csv).toContain('"line1\nline2"')        // embedded newline preserved
 })
@@ -453,9 +485,9 @@ test('our own CSV export re-imports: skipped beside its rows, and added to an em
     const before = await read()
     const { csv } = await exportApplicationsCSV()
     const clean = { success: true, linked: 0, errors: [], warnings: [] }
-    expect(await importApplicationsCSV(csv!)).toEqual({ ...clean, added: 0, skipped: 2 })
+    expect(await importApplicationsCSV(csv)).toEqual({ ...clean, added: 0, skipped: 2 })
     await prisma.applications.deleteMany()
-    expect(await importApplicationsCSV(csv!)).toEqual({ ...clean, added: 2, skipped: 0 })
+    expect(await importApplicationsCSV(csv)).toEqual({ ...clean, added: 2, skipped: 0 })
     expect(await read()).toEqual(before)
 })
 
@@ -476,10 +508,9 @@ test('importApplicationsCSV reverses the export formula-guard and dedupes', asyn
     }) })
 
     const exp = await exportApplicationsCSV()
-    expect(exp.success).toBe(true)
     expect(exp.csv).toContain(`'+Simple`)   // export applied the formula-guard
 
-    const imp = await importApplicationsCSV(exp.csv!)
+    const imp = await importApplicationsCSV(exp.csv)
     expect(imp.success).toBe(true)
     expect(imp.added).toBe(0)
     expect(imp.skipped).toBe(1)   // dedupe matched the original row -> skipped, not duplicated
@@ -496,10 +527,9 @@ test('importApplicationsCSV round-trips a value that itself starts with an apost
     }) })
 
     const exp = await exportApplicationsCSV()
-    expect(exp.success).toBe(true)
     expect(exp.csv).toContain(`''+1 Talent`)   // export doubled the guard: raw "'+1 Talent" -> "''+1 Talent"
 
-    const imp = await importApplicationsCSV(exp.csv!)
+    const imp = await importApplicationsCSV(exp.csv)
     expect(imp.success).toBe(true)
     expect(imp.added).toBe(0)
     expect(imp.skipped).toBe(1)   // dedupe matched the original row -> not duplicated, apostrophe not dropped
@@ -542,7 +572,7 @@ test('a CSV round trip trims each cell, and a stored date that is not a plain da
     await prisma.applications.create({ data: makeApplication({ company_name: 'Beta', date_applied: '2026-01-04T00:00:00Z' }) })
     const { csv } = await exportApplicationsCSV()
     await prisma.applications.deleteMany()
-    expect(await importApplicationsCSV(csv!)).toMatchObject({ added: 1, warnings: [],
+    expect(await importApplicationsCSV(csv)).toMatchObject({ added: 1, warnings: [],
         errors: ['Row 3: date_applied "2026-01-04T00:00:00Z" is not a YYYY-MM-DD date'] })
     expect((await prisma.applications.findFirstOrThrow()).notes).toBe('padded')
 })

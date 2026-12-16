@@ -93,3 +93,14 @@ test('no candidate, and a failed load, say so', async () => {
     show(1)
     expect(await screen.findByText('Application not found')).toBeInTheDocument()
 })
+
+test('a link whose answer is lost says so, has the page read again and can be tried again', async () => {
+    ;(getLinkSuggestions as jest.Mock).mockResolvedValue({ success: true, data: [item(1, [suggestion(10, 'title')])] })
+    ;(linkApplication as jest.Mock).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: /job 10/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('may not have been saved'), expect.anything()))
+    expect(onLinked).toHaveBeenCalledTimes(1)
+    expect(onClose).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByRole('button', { name: /job 10/ })).toBeEnabled())
+})

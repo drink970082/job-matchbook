@@ -3,12 +3,13 @@
 import { useCallback, useRef, useState } from 'react'
 import { getApplication, getApplications, addApplication, updateApplicationStatus, deleteApplication, getApplicationHistory, deleteHistoryItem, updateApplicationDetails } from '@/lib/application-actions'
 import { getLinkSuggestions, unlinkApplication } from '@/lib/link-actions'
-import { getKPIs, getStatusFlow, getTimelineData, getCategoryData } from '@/lib/analytics-actions'
+import { getKPIs, getStatusFlow, getTimelineData } from '@/lib/analytics-actions'
 import { exportApplicationsCSV, importApplicationsCSV } from '@/lib/csv-actions'
+import { answer, tellWriteFailed } from '@/lib/answer'
 import { todayISO } from '@/lib/utils'
 import { ApplicationsTab } from './ApplicationsTab'
 import { KPIGrid } from './KPIGrid'
-import { StatusHistoryModal, type ApplicationEdit } from './StatusHistoryModal'
+import { StatusHistoryModal, type ApplicationEdit, type EditResult } from './StatusHistoryModal'
 import { ImportCSVDialog } from './ImportCSVDialog'
 import { LinkPostingsDialog } from './LinkPostingsDialog'
 import { Button } from '@/components/ui/button'
@@ -19,17 +20,14 @@ interface ApplicationsViewProps {
     initialApps: any[]
     initialKpis: any
     totalApps: number
-    initialStatusFlow: any[]
-    initialTimeline: any[]
-    initialCategories: any[]
+    // Null: the page could not read that chart.
+    initialStatusFlow: any[] | null
+    initialTimeline: any[] | null
     categoryOptions: string[]
 }
 
-// The history read throws on a database failure (its text is not shown); say so instead.
-const loadHistory = (id: number) => getApplicationHistory(id)
-    .catch(() => ({ success: false as const, data: undefined, error: 'Could not load the status history' }))
-// A write action throws only when it fails unexpectedly (a refusal is {success:false}).
-const writeFailed = () => ({ success: false as const, data: undefined, error: 'The change could not be saved' })
+// Importing the largest file the server takes (1 MB, 20,000 short rows) runs for 40 seconds.
+const IMPORT_ANSWER_MS = 180_000
 
 // The /applications page: KPIs, CSV import/export, the table, form and charts.
 export function ApplicationsView({
@@ -38,17 +36,17 @@ export function ApplicationsView({
     totalApps,
     initialStatusFlow,
     initialTimeline,
-    initialCategories,
     categoryOptions,
 }: ApplicationsViewProps) {
     const [apps, setApps] = useState(initialApps)
     const [kpis, setKpis] = useState(initialKpis)
     const [total, setTotal] = useState(totalApps)
+    // The page of the rows shown, and the one asked for: that moves at the click, so that the
+    // next click goes on from it.
     const [page, setPage] = useState(0)
-    const [filters, setFilters] = useState({})
+    const [targetPage, setTargetPage] = useState(0)
     const [statusFlow, setStatusFlow] = useState(initialStatusFlow)
     const [timeline, setTimeline] = useState(initialTimeline)
-    const [categories, setCategories] = useState(initialCategories)
     const [selectedApp, setSelectedApp] = useState<any>(null)
     const [historyData, setHistoryData] = useState<any[]>([])
     const openId = useRef<number | null>(null)
@@ -58,62 +56,92 @@ export function ApplicationsView({
     // Link to postings (#241): one application, or 'all' unlinked ones.
     const [linking, setLinking] = useState<number | 'all' | null>(null)
 
-    // Light refresh: apps + KPIs + status flow only. A status edit can't move
-    // date_applied or category, so re-fetching the timeline/category charts on
-    // a status-only mutation would be pure waste — use this from handlers that
-    // only touch status/history.
-    const refreshStatusData = async () => {
-        const { data, total } = await getApplications({ page, size: 10, ...filters })
-        setApps(data)
-        setTotal(total)
+    // What the last load of the table, or of the figures and charts, could not read. The page
+    // then keeps what it had and says so: old rows are not passed off as the answer.
+    const [failed, setFailed] = useState({ list: false, charts: false })
+    const loads = useRef({ list: 0, charts: 0 })
+    // What the table asked for last, and what the rows shown were read with.
+    const query = useRef({ page: 0, filters: {} })
+    const shown = useRef(query.current)
 
-        const newKpis = await getKPIs()
-        setKpis(newKpis)
-
-        const flowRes = await getStatusFlow()
-        if (flowRes.data) setStatusFlow(flowRes.data)
-    }
-
-    // Full refresh: the light core plus the timeline/category charts. Use this
-    // from handlers that can change date_applied, category, or row count.
-    const refreshData = async () => {
-        await refreshStatusData()
-
-        const [timeRes, catRes] = await Promise.all([
-            getTimelineData(),
-            getCategoryData(),
-        ])
-        if (timeRes.data) setTimeline(timeRes.data)
-        if (catRes.data) setCategories(catRes.data)
-    }
-
-    const handleFilterChange = useCallback(async (newFilters: any) => {
-        setFilters(newFilters)
-        setPage(0)
-        const { data, total } = await getApplications({ page: 0, size: 10, ...newFilters })
-        setApps(data)
-        setTotal(total)
+    // One load of one part of the page. The last one started decides what is shown.
+    const load = useCallback(async (part: 'list' | 'charts', read: () => Promise<() => void>, undo?: () => void) => {
+        const mine = ++loads.current[part]
+        const show = await read().catch(() => null)
+        if (mine !== loads.current[part]) return
+        if (show) show()
+        else undo?.()
+        setFailed((f) => ({ ...f, [part]: !show }))
     }, [])
 
+    const loadList = useCallback(() => {
+        const asked = query.current
+        return load('list', async () => {
+            const { data, total } = await answer(getApplications({ page: asked.page, size: 10, ...asked.filters }))
+            return () => { shown.current = asked; setApps(data); setTotal(total); setPage(asked.page) }
+        }, () => {
+            // The paging goes back to the rows shown. Not under another filter, whose pages
+            // they are not: "Load again" then asks for the new filter's.
+            if (shown.current.filters !== asked.filters) return
+            query.current = shown.current
+            setTargetPage(shown.current.page)
+        })
+    }, [load])
+
+    // After every write, also one whose answer was lost: the server runs a page's actions in
+    // order, so this shows what the write stored.
+    const refreshData = () => Promise.all([loadList(), load('charts', async () => {
+        const [newKpis, flow, time] = await Promise.all([
+            answer(getKPIs()), answer(getStatusFlow()), answer(getTimelineData())])
+        return () => { setKpis(newKpis); setStatusFlow(flow); setTimeline(time) }
+    })])
+
+    const handleFilterChange = useCallback(async (filters: any) => {
+        query.current = { page: 0, filters }
+        setTargetPage(0)
+        await loadList()
+    }, [loadList])
+
     const handlePageChange = async (newPage: number) => {
-        setPage(newPage)
-        const { data, total } = await getApplications({ page: newPage, size: 10, ...filters })
-        setApps(data)
-        setTotal(total)
+        query.current = { ...query.current, page: newPage }
+        setTargetPage(newPage)
+        await loadList()
+    }
+
+    // A write's result, or null after saying why it was not made. When its answer was lost it
+    // may have been made, so the page is read again.
+    const write = async <T extends { success: boolean; error?: string }>(call: Promise<T>, onLost?: () => void) => {
+        try {
+            const result = await answer(call)
+            if (result.success) return result as T & { success: true }
+            toast.error(result.error)
+        } catch (error) {
+            if (tellWriteFailed(error)) {
+                refreshData()
+                onLost?.()
+            }
+        }
+        return null
+    }
+
+    // The status history of the open application. A failed load keeps the rows shown.
+    const reloadHistory = async (id: number) => {
+        const history = await answer(getApplicationHistory(id)).catch(() => null)
+        if (openId.current !== id) return false
+        if (history) setHistoryData(history.data)
+        else toast.error('Could not load the status history')
+        return !!history
     }
 
     // Answers whether it was added, so the form is cleared only then.
     const handleAddApplication = async (data: any) => {
-        const result = await addApplication(data).catch(writeFailed)
-        if (result.success) {
-            const linkedTo = result.data!.linked_job_id
-            toast.success(`Added ${data.company_name} — ${data.job_title}${linkedTo == null ? '' : `, linked to posting ${linkedTo} (same URL)`}`)
-            refreshData()
-            if (linkedTo == null) offerLinks(result.data!.id)
-        } else {
-            toast.error(result.error)
-        }
-        return result.success
+        const result = await write(addApplication(data))
+        if (!result) return false
+        const linkedTo = result.data!.linked_job_id
+        toast.success(`Added ${data.company_name} — ${data.job_title}${linkedTo == null ? '' : `, linked to posting ${linkedTo} (same URL)`}`)
+        refreshData()
+        if (linkedTo == null) offerLinks(result.data!.id)
+        return true
     }
 
     // A failed lookup is not a failed add: the row keeps its Link button.
@@ -123,13 +151,10 @@ export function ApplicationsView({
     }
 
     const handleUnlink = async (id: number) => {
-        const result = await unlinkApplication(id).catch(writeFailed)
-        if (result.success) {
-            toast.success(`Unlinked from posting ${result.data!.job_id}`)
-            refreshData()
-        } else {
-            toast.error(result.error)
-        }
+        const result = await write(unlinkApplication(id))
+        if (!result) return
+        toast.success(`Unlinked from posting ${result.data!.job_id}`)
+        refreshData()
     }
 
     // A backdated change is recorded but stays behind a later history row (#243).
@@ -142,103 +167,80 @@ export function ApplicationsView({
     }
 
     const handleStatusChange = async (id: number, newStatus: string) => {
-        const result = await updateApplicationStatus(id, newStatus).catch(writeFailed)
-        if (result.success) {
-            statusToast(result.data)
-            refreshStatusData()
-        } else {
-            toast.error(result.error)
-        }
+        const result = await write(updateApplicationStatus(id, newStatus))
+        if (!result) return
+        statusToast(result.data)
+        refreshData()
     }
 
     const handleDeleteApplication = async (id: number) => {
-        if (confirm('Are you sure you want to delete this application?')) {
-            const result = await deleteApplication(id)
-            if (result.success) {
-                toast.success('Application deleted')
-                refreshData()
-            } else {
-                toast.error(result.error)
-            }
-        }
+        if (!confirm('Are you sure you want to delete this application?')) return
+        if (!(await write(deleteApplication(id)))) return
+        toast.success('Application deleted')
+        refreshData()
     }
 
     const handleViewHistory = async (id: number) => {
         const app = apps.find((a: any) => a.id === id)
         if (app) {
             setSelectedApp(app)
-            const result = await loadHistory(id)
-            if (result.success) {
-                setHistoryData(result.data ?? [])
-                setIsHistoryOpen(true)
-            } else {
-                toast.error(result.error)
-            }
+            openId.current = id
+            if (await reloadHistory(id)) setIsHistoryOpen(true)
         }
     }
 
     const handleAddStatus = async (data: { status: string; date: string }) => {
-        if (selectedApp) {
-            // Today's date (the modal default) is sent as no date, so it is stamped now and
-            // orders against other same-day changes; the server's "today" may be another zone's.
-            const date = data.date === todayISO() ? undefined : data.date
-            const result = await updateApplicationStatus(selectedApp.id, data.status, date).catch(writeFailed)
-            if (result.success) {
-                statusToast(result.data)
-                const historyResult = await loadHistory(selectedApp.id)
-                if (historyResult.success) setHistoryData(historyResult.data ?? [])
-                refreshStatusData()
-            } else {
-                toast.error(result.error)
-            }
-        }
+        if (!selectedApp) return
+        const { id } = selectedApp
+        // Today's date (the modal default) is sent as no date, so it is stamped now and
+        // orders against other same-day changes; the server's "today" may be another zone's.
+        const date = data.date === todayISO() ? undefined : data.date
+        const result = await write(updateApplicationStatus(id, data.status, date), () => reloadHistory(id))
+        if (!result) return
+        statusToast(result.data)
+        reloadHistory(id)
+        refreshData()
     }
 
     const handleDeleteHistory = async (historyId: number) => {
-        const result = await deleteHistoryItem(historyId)
-        if (result.success) {
-            toast.success('History entry deleted')
-            const historyResult = await loadHistory(selectedApp.id)
-            if (historyResult.success) setHistoryData(historyResult.data ?? [])
-            refreshStatusData()
-        } else {
-            toast.error(result.error)
-        }
+        const { id } = selectedApp
+        if (!(await write(deleteHistoryItem(historyId), () => reloadHistory(id)))) return
+        toast.success('History entry deleted')
+        reloadHistory(id)
+        refreshData()
     }
 
-    // Answers whether it was saved, so the dialog leaves edit mode only then.
-    const handleEditApplication = async (id: number, data: ApplicationEdit) => {
-        const result = await updateApplicationDetails(id, data).catch(writeFailed)
+    // Answers what is known, so the dialog leaves edit mode only when it was saved.
+    const handleEditApplication = async (id: number, data: ApplicationEdit): Promise<EditResult> => {
+        // The day of a status stamped now is the one this page shows, in its own time zone.
+        const edit = data.date_applied === undefined ? data : { ...data, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+        let lost = false
+        const result = await write(updateApplicationDetails(id, edit), () => { lost = true })
         // The dialog may show another application by the time this answers.
         const show = (row: object) => setSelectedApp((app: any) => (app?.id === id ? { ...app, ...row } : app))
-        if (result.success) {
+        if (result) {
             toast.success('Application updated')
             const { notes_from: _, ...changes } = data
             show(changes)
             refreshData()
             // A new date applied moves the first history row.
-            if (changes.date_applied !== undefined) {
-                const history = await loadHistory(id)
-                if (history.success && openId.current === id) setHistoryData(history.data ?? [])
-            }
-        } else {
-            toast.error(result.error)
-            // What is stored may be newer than this page: the next edit starts from it.
-            const row = await getApplication(id).catch(() => null)
-            if (row) {
-                show(row)
-                refreshStatusData().catch(() => {})
-            }
+            if (changes.date_applied !== undefined) reloadHistory(id)
+            return 'saved'
         }
-        return result.success
+        // What is stored may be newer than this page: the next edit starts from it.
+        const reload = answer(getApplication(id)).then((row) => { if (row) show(row) }).catch(() => {})
+        if (lost) {
+            reloadHistory(id)    // and the form opens now: it was locked long enough
+        } else {
+            await reload
+            refreshData()
+        }
+        return lost ? 'unknown' : 'not saved'
     }
 
     const handleExportCSV = async () => {
-        const result = await exportApplicationsCSV()
-        if (!result.success || !result.csv) {
-            toast.error(result.error || 'Export failed')
-            return
-        }
+        const result = await answer(exportApplicationsCSV()).catch(() => null)
+        if (!result) return toast.error('The applications could not be exported')
         const blob = new Blob([result.csv], { type: 'text/csv;charset=utf-8;' })
         const url = URL.createObjectURL(blob)
         const a = document.createElement('a')
@@ -253,7 +255,12 @@ export function ApplicationsView({
 
     // Null when nothing was imported (a refused file); else what ImportCSVDialog lists.
     const handleImportCSV = async (text: string) => {
-        const result = await importApplicationsCSV(text)
+        const result = await answer(importApplicationsCSV(text), IMPORT_ANSWER_MS).catch(() => null)
+        if (!result) {
+            refreshData()
+            return { errors: [], warnings: [], stopped: 'No answer from the server: some rows, or all of them, may have been stored. ' +
+                'Import the same file again to add the rest. Rows stored already are skipped, and a warning about one of them is not repeated.' }
+        }
         if (result.added === undefined) {
             toast.error(result.error || 'Import failed')
             return null
@@ -271,7 +278,7 @@ export function ApplicationsView({
         // Stopped by a database error: earlier rows are stored, so report and refresh as well.
         if (result.success) toast.success(`Import complete: ${parts.join(', ')}`)
         else toast.error(`Import stopped: ${parts.join(', ')}`)
-        refreshData().catch(() => toast.error('Could not refresh the applications'))
+        refreshData()
         return { errors, warnings, stopped: result.success ? undefined : result.error }
     }
 
@@ -291,13 +298,23 @@ export function ApplicationsView({
                     </Button>
                 </div>
             </div>
+            {(failed.list || failed.charts) && (
+                <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+                    <p>
+                        {failed.list && 'The applications could not be loaded: the table may be out of date, or not match its filters. '}
+                        {failed.charts && 'The figures and charts could not be loaded: they may be out of date.'}
+                    </p>
+                    <Button variant="outline" size="sm" onClick={refreshData}>Load again</Button>
+                </div>
+            )}
             <ApplicationsTab
                 apps={apps}
+                appsFailed={failed.list}
                 categoryOptions={categoryOptions}
                 total={total}
                 page={page}
+                targetPage={targetPage}
                 timeline={timeline}
-                categories={categories}
                 statusFlow={statusFlow}
                 onAddApplication={handleAddApplication}
                 onPageChange={handlePageChange}
@@ -329,7 +346,7 @@ export function ApplicationsView({
                 open={linking !== null}
                 applicationId={typeof linking === 'number' ? linking : null}
                 onClose={() => setLinking(null)}
-                onLinked={refreshStatusData}
+                onLinked={refreshData}
             />
 
             <ImportCSVDialog
