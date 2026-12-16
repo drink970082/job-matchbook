@@ -93,7 +93,7 @@ const POSTING_COLUMNS = [
     'job_url', 'description', 'verdict', 'verdict_at', 'application_id',
     'created_at', 'updated_at', 'posted_at', 'source_state', 'source_last_seen_at',
     'source_absent_count', 'source_last_check_attempted_at', 'source_last_checked_at',
-    'source_last_check_outcome', 'source_last_check_error_category', 'source_content_hash',
+    'source_last_check_outcome', 'source_last_check_error_category',
 ] as const satisfies readonly (keyof Prisma.job_postingsGetPayload<{}>)[]
 // And every schema column is listed: a column added to the schema fails the build here
 // until it is named above, instead of silently missing from the inventory.
