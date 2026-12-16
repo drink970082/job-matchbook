@@ -16,7 +16,9 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
 		| awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-install: ## Install web dependencies
+install: ## Install web dependencies and turn on the git pre-commit hook
+	@# Relative on purpose (see .githooks/pre-commit). No .git: a source archive.
+	@if [ -e .git ]; then git config core.hooksPath .githooks; fi
 	cd $(WEB) && npm install
 
 setup: install ## Full local setup: web + worker deps, DB, and non-clobbering template copies

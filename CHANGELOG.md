@@ -39,6 +39,9 @@ checkout of this release:
 
 ### Changed
 
+- **The privacy check runs as a git pre-commit hook (#483)**, for every committer and in
+  every worktree, and replaces the Claude Code hook. An existing clone turns it on with
+  `make install`.
 - **The requirements stage's stored words are the glossary's (#360).** The `screen` key of
   `requirements_verdicts.result_json`, `worker_runs.counts_json` and
   `worker_runs.config_json` is `requirements`; the evaluator version `screen-v1` is

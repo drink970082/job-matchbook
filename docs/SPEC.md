@@ -1513,7 +1513,8 @@ changes it.
   `.env`), the database (`db/`, its backups and sidecars), and local
   `job_search_profile_*_with_evidence/` source archives are gitignored. The repo ships
   only `*.example` templates; real resume files are untracked, so no extra git
-  steps are needed for *new* work (see `CONTRIBUTING.md`).
+  steps are needed for *new* work (see `CONTRIBUTING.md`). A git pre-commit hook refuses
+  a commit that holds a private file (§13).
 - **Reliability / error recovery:** one bad posting or flaky external never aborts a
   batch — the failure is recorded and processing continues. A *systemic* provider
   outage circuit-breaks the pass, leaving rows retryable, rather than convicting every
@@ -1645,7 +1646,11 @@ native worker, the providers and MCP. The deployment topology is §6.
   `.gitignore` only guards the default path; this catches `git add -f`,
   a loosened ignore rule, or a pre-existing commit. Path deny-list only (no content
   scan); `--self-test` asserts the allow/deny regexes still discriminate, and the make
-  target and CI run both.
+  target and CI run both. `.githooks/pre-commit` runs the check on the index of the
+  worktree being committed, for every committer; `make install` (so `make setup` too)
+  turns it on with `core.hooksPath=.githooks`, which all worktrees of the clone share. It
+  does not run before `make install`, under `git commit --no-verify`, or in a checkout of
+  a commit that has no `.githooks/`; there CI is the only check.
 - **Vocabulary guard:** `tools/check_vocabulary.mjs` (`make check-vocabulary`, CI) fails
   when a term of `docs/GLOSSARY.md` "Retired words" appears in a tracked file, matched
   case-insensitive on word boundaries. It skips the files and sections that must name
