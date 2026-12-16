@@ -118,15 +118,15 @@ export type CheckResult = { stage: string; backend: string | null; model: string
 export async function getConnectionTest(id: number) {
     const row = Number.isInteger(id) ? await prisma.connection_tests.findUnique({ where: { id },
         select: { requested_at: true, finished_at: true, result_json: true } }) : null
-    if (!row?.finished_at) return { finished: false, results: null }
-    // Claimed by the worker but never answered: the result write failed (no retry).
-    if (row.result_json === null) return { finished: true, results: null }
+    // The worker sets finished_at when it claims the row, before its provider calls: only a
+    // result finishes the test. The caller decides when a claimed row has waited too long.
+    if (typeof row?.result_json !== 'string') return { finished: false, claimed: !!row?.finished_at, results: null }
     let parsed: unknown
-    try { parsed = JSON.parse(row.result_json ?? '[]') } catch { parsed = [] }
+    try { parsed = JSON.parse(row.result_json) } catch { parsed = [] }
     const str = (v: unknown) => (typeof v === 'string' ? v : null)
     const results: CheckResult[] = (Array.isArray(parsed) ? parsed : []).map((r: any) => ({
         stage: String(r?.stage ?? ''), backend: str(r?.backend), model: str(r?.model), ok: r?.ok === true,
         category: str(r?.category), setting: str(r?.setting),
     }))
-    return { finished: true, results }
+    return { finished: true, claimed: true, results }
 }

@@ -162,12 +162,14 @@ export function ProviderSettings() {
         setCheck({ running: true, results: null, timedOut: false })
         try {
             const { id } = await requestConnectionTest()
+            let claimed = false
             for (let i = 0; i < POLL_TRIES; i++) {
                 await new Promise((r) => setTimeout(r, POLL_MS))
                 const r = await getConnectionTest(id)
-                if (r.finished) return setCheck({ running: false, results: r.results, timedOut: false, lost: r.results === null })
+                if (r.finished) return setCheck({ running: false, results: r.results, timedOut: false })
+                claimed = r.claimed
             }
-            setCheck({ running: false, results: null, timedOut: true })
+            setCheck({ running: false, results: null, timedOut: !claimed, lost: claimed })
         } catch (e: any) {
             setCheck(null)
             toast.error(e.message)
@@ -250,7 +252,7 @@ export function ProviderSettings() {
                     the worker runs.
                 </p>}
                 {check?.lost && <p className="text-sm text-destructive">
-                    The worker took the request but could not record its result; its log names the error.
+                    The worker took the request but recorded no result within two minutes; its log names any error.
                 </p>}
             </div>
         </section>

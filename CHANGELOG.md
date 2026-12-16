@@ -52,6 +52,9 @@ checkout of this release:
 
 ### Fixed
 
+- **Test connection no longer reports a lost result while the check is running (#490).** The
+  form keeps waiting on a request the worker has claimed, and reports the result as lost
+  only when the two-minute wait ends without one.
 - **The first-fetch rule and the pass record (#324 residuals)**: a pass killed before
   reaching a board no longer makes every hourly tick re-run the first fetch on an install
   with no posting: only a board added since the newest counted pass started is owed one.
