@@ -74,7 +74,7 @@ type HealthCase = { name: string; health: string; row: Record<string, string | n
 const HEALTH_CASES: HealthCase[] = JSON.parse(readFileSync(
     path.join(__dirname, '../../../worker/tests/fixtures/board-health-cases.json'), 'utf8')).cases
 
-test('getWatchedCompanies returns each board\'s last-pass health, as MCP does', async () => {
+test('getWatchedCompanies returns the last-pass health of each board, as MCP does', async () => {
     for (const [i, c] of HEALTH_CASES.entries()) {
         await prisma.watched_companies.create({ data: makeWatchedCompany({ slug: `b${i}`, name: `${String(i).padStart(2, "0")} ${c.name}`, ...c.row }) })
     }

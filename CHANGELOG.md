@@ -205,6 +205,8 @@ left, so if the script above deleted the newest posting its number is used again
 
 ### Removed
 
+- **The worker's copy of the board health rule (#411)**: `db.board_health` ran only in tests.
+  The web's `lib/board-health.ts` is the one rule. No behavior change.
 - **The posting content hash (#407)**: the column `job_postings.source_content_hash` and the
   code that filled it. The worker's module `source_lifecycle` is now `source_check`: it
   holds the board check and the closed error categories. See the upgrade note above.

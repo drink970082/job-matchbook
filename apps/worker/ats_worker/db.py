@@ -182,45 +182,12 @@ def get_watchlist(conn: sqlite3.Connection) -> list[dict]:
 BOARD_HEALTH_FIGURES = ("fetched", "kept", "new", "bodyless", "detail_failed", "desc_median")
 
 # A kept median description SHORTER than this is a teaser, not a job description. Not a
-# gate (nothing is dropped on it), only the threshold the health line and the `teaser`
-# state use. Healthy boards measure 1,900-2,200 median chars; the boards that turned out
-# to be serving a summary measured 250-850, and the gap between them is empty. The web
-# Sources page holds the same number (lib/board-health.ts), pinned by
-# tests/fixtures/board-health-cases.json.
+# gate (nothing is dropped on it), only the threshold of the health line and of
+# onboard-board's recipe check. Healthy boards measure 1,900-2,200 median chars; the boards that turned out
+# to be serving a summary measured 250-850, and the gap between them is empty. The web's
+# `teaser` state holds the same number (lib/board-health.ts), pinned by
+# tests/test_source_enums_sync.py.
 TEASER_MEDIAN_CHARS = 1500
-
-
-def board_health(row) -> str:
-    """The state a watchlist row's last-pass record reads as (#231), first match wins:
-    never_fetched; disabled (a browser row skipped while browser sources are off);
-    fetch_failed; empty (listed nothing); with nothing kept, details_failed (detail
-    calls failed), bodyless (postings came back with no description) or kept_zero (the
-    filters kept none); with some kept, details_failed or bodyless when that cause is a
-    majority of the postings that reached hydration (kept + bodyless + detail_failed);
-    teaser (a measured median under the threshold; NULL = nothing measured); else ok.
-    `row` is a mapping of the watched_companies last_* columns."""
-    status = row["last_fetch_status"]
-    if not status:
-        return "never_fetched"
-    if status == "disabled":
-        return "disabled"
-    if status != "ok":
-        return "fetch_failed"
-    if not row["last_fetched"]:
-        return "empty"
-    kept, bodyless = row["last_kept"] or 0, row["last_bodyless"] or 0
-    failed = row["last_detail_failed"] or 0
-    if not kept:
-        return "details_failed" if failed else "bodyless" if bodyless else "kept_zero"
-    reached = kept + bodyless + failed
-    if failed * 2 > reached:
-        return "details_failed"
-    if bodyless * 2 > reached:
-        return "bodyless"
-    median = row["last_desc_median"]
-    if median is not None and median < TEASER_MEDIAN_CHARS:
-        return "teaser"
-    return "ok"
 
 
 def record_board_health(conn: sqlite3.Connection, source: str, slug: str, *, now: str,

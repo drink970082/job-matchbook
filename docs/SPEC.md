@@ -1085,9 +1085,9 @@ to other adapters.
   `bodyless` if any came back bodyless, else `kept_zero` (the filters kept none); with
   some kept, `details_failed` or `bodyless` when that cause is over half of what reached
   hydration (kept + bodyless + detail_failed); `teaser` (median under 1500 chars); `ok`
-  — in the web (`lib/board-health.ts`, for the Sources tab and MCP `list_sources`) and
-  the worker (`db.board_health`, read by its tests), pinned by
-  `worker/tests/fixtures/board-health-cases.json` in both suites.
+  — in the web (`lib/board-health.ts`, for the Sources tab and MCP `list_sources`),
+  pinned by `worker/tests/fixtures/board-health-cases.json`. The worker stores the figures
+  and reads no state from them; its health line flags a teaser by the same threshold.
 - **Adds are verified where a fetch can run.** MCP `add_source` and onboard-board's
   `add_watched.py` read a known-ATS board's list once and add it only if it lists a
   posting, never making a per-posting detail call. `add_watched.py` runs on the host,
@@ -1504,7 +1504,8 @@ changes it.
 | Secret URL query values are redacted in a URL that parses and in one that does not, percent-encoded keys included | `apps/web/src/lib/__tests__/sanitize-url.test.ts::sanitizeUrl redacts secret query values in a URL that parses and in one that does not, percent-encoded keys included` |
 | A failing board records its category and the pass goes on | `apps/worker/tests/test_pipeline.py::test_a_failing_board_records_its_error_category_and_the_pass_goes_on` |
 | A board stopped early keeps what it walked and records the stopping error's category | `apps/worker/tests/test_phenom.py::test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error` |
-| Board health is one rule in worker and web (shared fixture) | `apps/worker/tests/test_pipeline.py::test_board_health_follows_the_cases_the_web_reads` |
+| Each board's last-pass record reads as one health state | `apps/web/src/__tests__/watchlist.int.test.ts::getWatchedCompanies returns the last-pass health of each board, as MCP does` |
+| The worker's and the web's teaser thresholds are the same | `apps/worker/tests/test_source_enums_sync.py::test_teaser_threshold_matches_web` |
 | The web's MCP `add_source` refuses a board the worker's check cannot verify, or that no worker answers | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source refuses, adding nothing, when no worker answers the board check` |
 | The daemon answers a board check with `verify_board`'s reason, once | `apps/worker/tests/test_board_check.py::test_a_recent_request_is_answered_with_the_verify_board_reason` |
 | The recipe check refuses a median description under the worker's threshold | `apps/worker/tests/test_check_recipe.py::test_a_short_median_is_refused_at_the_workers_threshold` |
