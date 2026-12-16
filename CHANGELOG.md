@@ -53,6 +53,11 @@ checkout of this release:
   `screen-v1` and `screen_error` are retired words (`make check-vocabulary`). The
   provider's response still wraps its facts in `screen`: renaming it changes the prompt.
 
+### Removed
+
+- **`make seed-dev` (#484)** and `apps/web/prisma/seed-dev.mjs`: it mixed invented, unmarked
+  applications into the database the running app uses.
+
 ### Fixed
 
 - **Database backups no longer reach git (#482)**: `.gitignore` and the privacy check cover

@@ -5,11 +5,9 @@
 WEB    := apps/web
 WORKER := apps/worker
 PY     := python3   # the host ships python3, not a bare `python`
-DB     := file:$(CURDIR)/db/applications.db  # local shared SQLite (override: make seed-dev DB=...)
-COUNT  := 40                                 # rows for seed-dev
 
 .PHONY: help install setup doctor dev build lint test test-web test-worker \
-        test-integration test-e2e test-coverage check-schema check-privacy check-vocabulary check-traceability up down health db-push seed-dev \
+        test-integration test-e2e test-coverage check-schema check-privacy check-vocabulary check-traceability up down health db-push \
         eval-requirements
 
 help: ## Show this help
@@ -82,9 +80,6 @@ check-traceability: ## Fail if SPEC's invariant -> test table names a test that 
 
 db-push: ## Sync the Prisma schema into the SQLite db
 	cd $(WEB) && npx prisma db push
-
-seed-dev: ## Append realistic sample applications to the local db (vars: DB, COUNT)
-	node apps/web/prisma/seed-dev.mjs "$(DB)" $(COUNT)
 
 up: ## Build + start the compose stack: web + autoheal, plus schema + worker when the root .env sets COMPOSE_PROFILES=worker (docs/SETUP.md)
 	mkdir -p db
