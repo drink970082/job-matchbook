@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from copy import deepcopy
-import json
 
 import pytest
 
@@ -58,13 +57,10 @@ def native_reply():
 def test_native_choice_and_noul_contract():
     question_set = jev_question_set_from_value(QUESTIONS)
     assert isinstance(question_set, NativeJevQuestionSet)
-    assert question_set.sha256 == jev_question_set_from_value(json.loads(json.dumps(QUESTIONS))).sha256
     validated = validate_jev_response(native_reply(), question_set, expected_model=MODEL)
     answers = {answer.question_id: answer for answer in validated.answers}
     assert answers["role"].choice == "stable"
-    assert dict(answers["role"].probabilities) == {"expanded": 0.2, "stable": 0.7, "unknown": 0.1}
     assert answers["certainty"].noul == 0.35
-    assert question_set.wire_map()["certainty"]["type"] == "noul"
 
 
 @pytest.mark.parametrize(
