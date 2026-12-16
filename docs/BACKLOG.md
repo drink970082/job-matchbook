@@ -47,9 +47,10 @@ data before selecting it.
   `onboard-board` skill checks the recipe against a captured response, and MCP does not
   add recipe boards.
 - **A JSON detail description is stored with its HTML:** `_detail._extract_description`
-  returns the joined paths without `html_to_text`, although its docstring and the recipe
-  schema say HTML is flattened. Markup also adds to the length, so it can hide a teaser from
-  board health and from onboard-board's check.
+  returns the joined paths without `html_to_text`, although its docstring says both readers
+  flatten HTML. The recipe schema promises that for the list's `description` only and says
+  nothing for `detail.fields.description`. Markup also adds to the length, so it can hide a
+  teaser from board health and from onboard-board's check.
 - **`custom` has no `html` list mode** (its list `mode` is `json` or `next-data`). Citi
   (~3.5k postings) and Barclays (~1k), held off the watchlist for browser render cost (a
   `browser` `detail:` block is one Chromium render per posting, with no stub gate), would

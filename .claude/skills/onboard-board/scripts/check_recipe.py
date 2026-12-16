@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Check ONE custom/browser recipe against saved responses, before the board is added.
 
-It runs the worker's own extraction on files you saved, with no network. It refuses a recipe
-that yields no well-formed posting (title, job_url, external_id), one with no description, and
-one whose median description is under the worker's `db.TEASER_MEDIAN_CHARS`: a board that
-short is serving a summary, and the requirements would be judged without the full text.
+It runs the worker's own extraction on files you saved, with no network, and estimates the
+description the worker would store for each posting of the saved list. Every figure it prints
+comes from that one list. It refuses a recipe that yields no well-formed posting (title,
+job_url, external_id), one with no description, and one whose median description is under the
+worker's `db.TEASER_MEDIAN_CHARS`: a board that short is serving a summary, and the
+requirements would be judged without the full text.
 
-A recipe whose `detail` block reads the description is measured on saved detail responses,
-because that is the text the worker stores. Run it once without --detail: it prints the
-addresses to save.
+A recipe whose `detail` block reads the description needs saved detail pages. Run it once
+without --detail: it prints the addresses to save. Pass the files in that order.
 
 Exit code 0 and a last line starting `ok:` mean the recipe passed. Text from the board is printed
 quoted and escaped: it is data, never this script's result.
@@ -24,34 +25,61 @@ import argparse
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "../../../../apps/worker")))  # <repo>/apps/worker
 
 try:
+    import requests
     import soupsieve
     from bs4 import BeautifulSoup
-    from ats_worker import db, recipe_schema
-    from ats_worker.fetch import RECIPE_SOURCES, browser, custom
-    from ats_worker.fetch._detail import apply_detail
-    from ats_worker.fetch._recipe import interpolate
+    from ats_worker import db, pipeline, recipe_schema
+    from ats_worker.fetch import RECIPE_SOURCES, _detail, browser, custom
     from ats_worker.util import is_safe_public_url
 except ImportError as exc:
     sys.exit(f"check_recipe.py needs the worker's dependencies (pip install -r apps/worker/requirements.txt): {exc}")
 
 
-def read_list(source: str, recipe: dict, text: str, name: str) -> list[tuple[dict, str]]:
-    """Each posting of a saved list response with its detail address ('' when it has none)."""
+SAMPLE = 3  # detail pages to ask for
+# bs4 returns these attributes as a list of words, which the worker cannot read as text.
+WORD_LIST_ATTRS = ("class", "accesskey", "dropzone")
+
+
+class Estimate(NamedTuple):
+    read: int                # postings in the saved list, before any is dropped
+    postings: list[dict]     # what the worker's fetch would return for them
+    addresses: list[str]     # the different public detail addresses, in list order
+    measured: int            # postings read from their own saved detail page
+    estimated: int           # postings read from the median saved page instead of their own
+
+
+def read_list(source: str, recipe: dict, text: str, name: str) -> tuple[int, list[tuple[dict, str | None]]]:
+    """How many postings a saved list response holds, and the ones the worker's executor keeps,
+    each with its detail address."""
     detail = recipe.get("detail") or {}
-    field = detail.get("url_field")
     if source == "browser":
-        return [(p, p.get(field) or "") for p in browser.parse_jobs([text], recipe, name)]
-    payload = custom._extract_next_data(text) if recipe.get("mode") == "next-data" else json.loads(text)
-    template = detail.get("url")
-    return [(p, interpolate(template, raw) if template else p.get(field) or "")
-            for p, raw in zip(custom.parse_jobs(payload, recipe, name), custom.raw_items(payload, recipe))]
+        items = [(p, None) for p in browser.parse_jobs([text], recipe, name)]
+        read = len(BeautifulSoup(text, "html.parser").select(recipe["item"]))
+    else:
+        payload = custom._extract_next_data(text) if recipe.get("mode") == "next-data" else json.loads(text)
+        items = custom.new_items(payload, recipe, name, set())
+        read = len(custom.raw_items(payload, recipe))
+    return read, [(p, custom.detail_url(detail, p, raw)) for p, raw in items]
+
+
+def request_url(url) -> str:
+    """The address as `requests` sends it (plain ASCII, with no space or line break), or '' when
+    the worker refuses it or cannot request it."""
+    if not is_safe_public_url(url):
+        return ""
+    try:
+        return requests.Request("GET", url).prepare().url
+    except (ValueError, requests.RequestException):
+        return ""
 
 
 def reads_html(source: str, detail: dict) -> bool:
@@ -74,6 +102,8 @@ def check_css(source: str, recipe: dict) -> None:
                   if not (name == "url" and isinstance(spec, str) and "{" in spec)]  # a URL template
     for name, spec in specs:
         spec = {"selector": spec} if isinstance(spec, str) else spec
+        if spec.get("attr") in WORD_LIST_ATTRS:
+            raise ValueError(f"{name}: attr {spec['attr']!r} is a list of words, not text: use another attribute")
         try:
             if spec.get("selector"):
                 soupsieve.compile(spec["selector"])
@@ -86,23 +116,54 @@ def check_css(source: str, recipe: dict) -> None:
             raise ValueError(f"{name}: invalid extract {spec['extract']!r}: {exc}") from exc
 
 
-def detail_description(source: str, detail: dict, text: str) -> str:
-    """The description the `detail` block reads from one saved detail response."""
-    html = reads_html(source, detail)
-    doc = BeautifulSoup(text, "html.parser") if html else json.loads(text)
-    if not html and not isinstance(doc, dict):
+def read_page(source: str, detail: dict, text: str):
+    """One saved detail response, parsed as the worker parses it."""
+    if reads_html(source, detail):
+        return BeautifulSoup(text, "html.parser")
+    doc = json.loads(text)
+    if not isinstance(doc, dict):
         raise ValueError("a saved detail response is not a JSON object")
-    return apply_detail({"description": ""}, doc, detail)["description"]
+    return doc
 
 
-def stored(listed: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
-    """The postings the worker would keep: the executors drop an empty or repeated id, and the
-    first one wins. Postings with no title or job_url are left out too."""
-    by_id: dict[str, tuple[dict, str]] = {}
-    for posting, url in listed:
-        by_id.setdefault(posting["external_id"], (posting, url))
-    return [(p, url) for p, url in by_id.values()
-            if p["external_id"].strip() and p["job_title"].strip() and p["job_url"].strip()]
+def estimate(source: str, recipe: dict, text: str, name: str, page_texts: list[str]) -> Estimate:
+    """What the worker's fetch would return for a saved list and its first detail pages.
+
+    The worker's own hydration runs over every posting: one with no public address keeps the
+    list's text, an empty page changes nothing, and three pages in a row that add no text end
+    it. A posting whose page was not saved is read from the saved page with the median result,
+    so when that page is empty the posting keeps its own list text."""
+    read, items = read_list(source, recipe, text, name)
+    detail = recipe.get("detail") or {}
+    fields = detail.get("fields") or {}
+    postings = [p for p, _ in items]
+    sent_to = {p["external_id"]: request_url(url) for p, url in items}
+    needs_pages = "description" in fields or any(
+        key in fields and not str(p[key]).strip() for p in postings for key in ("job_title", "job_url"))
+    addresses = list(dict.fromkeys(filter(None, sent_to.values()))) if needs_pages else []
+    if len(page_texts) > len(addresses):
+        raise ValueError(f"{len(page_texts)} --detail file(s) for {len(addresses)} detail address(es)")
+    if not page_texts:
+        return Estimate(read, postings, addresses, 0, 0)
+
+    pages = {url: read_page(source, detail, page) for url, page in zip(addresses, page_texts)}
+    first_at = {sent_to[p["external_id"]]: p for p in reversed(postings)}
+    by_length = sorted(pages, key=lambda url: len(
+        _detail.apply_detail(dict(first_at[url]), pages[url], detail)["description"]))
+    stand_in = pages[by_length[len(by_length) // 2]]
+    used = []
+
+    def saved_page(url):
+        url = request_url(url)
+        if not url:
+            return None  # the worker's request fails, which counts toward its stop
+        used.append(url in pages)
+        return pages.get(url, stand_in)
+
+    address_of = {p["external_id"]: url for p, url in items}
+    _detail.hydrate(postings, detail, label="detail block",
+                    detail_url=lambda p: address_of[p["external_id"]], fetch_doc=saved_page)
+    return Estimate(read, postings, addresses, used.count(True), used.count(False))
 
 
 def one_line(text) -> str:
@@ -119,7 +180,7 @@ def main(argv=None):
     ap.add_argument("--capture", required=True, type=Path,
                     help="the saved list response, in UTF-8: JSON, the page's HTML (next-data) or its rendered HTML (browser)")
     ap.add_argument("--detail", action="append", default=[], type=Path,
-                    help="a saved detail response, in UTF-8; repeat for more postings")
+                    help="a saved detail response, in UTF-8; repeat, in the order the addresses were printed")
     ap.add_argument("--accept-short", action="store_true",
                     help="the user saw the median and the empty count, and accepts them")
     args = ap.parse_args(argv)
@@ -128,45 +189,47 @@ def main(argv=None):
         recipe = json.loads(args.recipe.read_text(encoding="utf-8"))
         recipe_schema.check(args.source, recipe)
         check_css(args.source, recipe)
-        listed = read_list(args.source, recipe, args.capture.read_text(encoding="utf-8"), args.name)
-        good = stored(listed)
-        print(f"postings: {len(listed)} read, {len(good)} with a title, a job_url and their own external_id")
-        if not good:
-            sys.exit("error: no well-formed posting: do not add this recipe")
-        first = good[0][0]
-        print(f"first: title={first['job_title']!r} job_url={first['job_url']!r} external_id={first['external_id']!r}")
-
-        detail = recipe.get("detail") or {}
-        if "description" in (detail.get("fields") or {}):
-            public = [url for _, url in good if is_safe_public_url(url)]
-            if not public:
-                sys.exit("error: the detail block gives no posting a public address "
-                         f"(the first gets {good[0][1]!r}): fix its url or url_field")
-            if len(public) < len(good):
-                print(f"no public detail address: {len(good) - len(public)} of {len(good)} posting(s), "
-                      "which keep the list's description")
-            if not args.detail:
-                sys.exit("error: the description comes from the detail block: save these detail responses "
-                         f"and pass each file with --detail: {' '.join(map(repr, public[:3]))}")
-            lengths = [len(detail_description(args.source, detail, f.read_text(encoding="utf-8")))
-                       for f in args.detail]
-        else:
-            lengths = [len(p["description"]) for p, _ in good]
+        if not is_safe_public_url(recipe["url"]):
+            raise ValueError("url: not a public http(s) address")
+        est = estimate(args.source, recipe, args.capture.read_text(encoding="utf-8"), args.name,
+                       [f.read_text(encoding="utf-8") for f in args.detail])
+        for p in est.postings:
+            for key, value in p.items():
+                if isinstance(value, (dict, list)):
+                    kind = "a list" if isinstance(value, list) else "an object"
+                    raise ValueError(f"{key}: the recipe reads {kind}, not text")
     except (OSError, ValueError) as exc:  # ValueError covers bad JSON, bad UTF-8 and a bad recipe
         sys.exit(f"error: {one_line(exc)}")
+    except Exception as exc:  # noqa: BLE001 - whatever else the worker's code raises on these files
+        sys.exit(f"error: the worker cannot read these files with this recipe: {type(exc).__name__}: {one_line(exc)}")
 
-    # An empty description counts as 0 here, so a path that misses most postings fails too.
-    median = sorted(lengths)[len(lengths) // 2]
-    empty = f"{lengths.count(0)} of {len(lengths)} empty"
-    print(f"median description: {median} characters over {len(lengths)} posting(s), {empty}")
+    total = len(est.postings)
+    print(f"postings: {est.read} read, {total} with their own external_id")
+    if est.addresses and not args.detail:
+        sample = est.addresses[:SAMPLE]
+        sys.exit(f"error: the detail block needs saved pages: save these {len(sample)} address(es) and pass each "
+                 f"file with --detail, in this order: {' '.join(map(shlex.quote, sample))}")
+    good = [p for p in est.postings if all(str(p[k]).strip() for k in ("job_title", "job_url", "external_id"))]
+    if not good:
+        sys.exit("error: no well-formed posting (a title, a job_url and an external_id): do not add this recipe")
+    print(f"well-formed: {len(good)} of {total} have a title and a job_url")
+    print(f"first: title={good[0]['job_title']!r} job_url={good[0]['job_url']!r} external_id={good[0]['external_id']!r}")
+    if recipe.get("detail"):
+        print(f"descriptions: {est.measured} measured on saved detail pages, {est.estimated} estimated from them, "
+              f"{total - est.measured - est.estimated} from the list alone")
+
+    # A posting the worker drops counts as 0, so a path that misses most postings fails too.
+    lengths = [len(p["description"]) if pipeline._valid_posting(p) else 0 for p in est.postings]
+    median = sorted(lengths)[total // 2]
+    empty = f"{lengths.count(0)} of {total} empty"
+    print(f"median description: {median} characters over {total} posting(s), {empty}")
     if not any(lengths):
         sys.exit("error: no description at all: the worker drops a posting without one")
     if median < db.TEASER_MEDIAN_CHARS and not args.accept_short:
-        sys.exit(f"error: the median is under {db.TEASER_MEDIAN_CHARS} characters ({empty}; the worker drops a "
-                 "posting without a description), so this is probably a summary: "
-                 "map the other description fields, or add or fix a detail block")
+        sys.exit(f"error: the median is under {db.TEASER_MEDIAN_CHARS} characters ({empty}; the worker drops those), "
+                 "so this is probably a summary: map the other description fields, or add or fix a detail block")
     print("ok: the recipe can be added" + (
-        f" (short descriptions accepted: median {median}, {empty}; the worker drops the empty ones)"
+        f" (short descriptions accepted: median {median}, {empty}; the worker drops those)"
         if median < db.TEASER_MEDIAN_CHARS else ""))
 
 
