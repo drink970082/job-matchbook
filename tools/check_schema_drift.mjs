@@ -57,6 +57,11 @@ function drift(prismaText, sqlText) {
     const prisma = readPrisma(prismaText)
     const sql = readSql(sqlText)
     const found = []
+    // Nothing read is a broken reader or file, never a match.
+    for (const [file, { tables, indexes }] of [['schema.prisma', prisma], ['schema.sql', sql]]) {
+        if (!Object.keys(tables).length) found.push(`no table read from ${file}`)
+        if (!indexes.size) found.push(`no index read from ${file}`)
+    }
     for (const [table, fields] of Object.entries(prisma.tables)) {
         const cols = sql.tables[table]
         if (!cols) { found.push(`schema.sql is missing table "${table}"`); continue }
@@ -79,18 +84,20 @@ if (process.argv.includes('--self-test')) {
         ['one line, no quotes', `CREATE TABLE a (id INTEGER PRIMARY KEY, x TEXT, y INTEGER); ${both}`, 0],
         ['a column on one line only in SQL', `CREATE TABLE a (id INTEGER PRIMARY KEY, x TEXT, y INTEGER, z TEXT); ${both}`, 1],
         ['a table on one line only in SQL', `${table + both} CREATE TABLE b (id INTEGER PRIMARY KEY);`, 1],
-        ['a missing table', '', 3],
+        ['nothing read from the SQL', '', 5],
+        ['a missing table', 'CREATE TABLE b (id INTEGER PRIMARY KEY); CREATE INDEX j ON b(id);', 5],
         ['a missing index', table + unique, 1],
         ['an index only in SQL', `${table + both} CREATE INDEX j ON a(y);`, 1],
         ['another column order', `${table + unique} CREATE INDEX i ON a(y, x);`, 2],
         ['not unique', `${table} CREATE INDEX u ON a(x); CREATE INDEX i ON a(x, y);`, 2],
     ]
     const wrong = cases.filter(([, sql, want]) => drift(prisma, sql).length !== want)
+    if (drift('', '').length !== 4) wrong.push(['nothing read from either side'])
     if (wrong.length) {
         console.error('check_schema_drift self-test FAILED:', wrong.map(([name]) => name).join('; '))
         process.exit(1)
     }
-    console.log(`check_schema_drift self-test: ${cases.length} cases pass`)
+    console.log(`check_schema_drift self-test: ${cases.length + 1} cases pass`)
 }
 
 const found = drift(readFileSync(join(root, 'apps/web/prisma/schema.prisma'), 'utf8'),

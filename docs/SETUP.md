@@ -86,7 +86,7 @@ hour when the clocks change.
 - **Test connection** is answered by the worker container.
 - **Upgrading**: `git pull`, then `docker compose up -d --build`. The `schema` service
   brings the schema up to date, and refuses a change that would lose data (a dropped or
-  renamed column): then neither the web nor the worker starts, and
+  renamed column): then the worker does not start, the web runs on the old schema, and
   `docker compose logs schema` names the change. To accept it, back up
   `db/applications.db` (stop the stack first, or copy it with SQLite's `.backup`, so the
   WAL sidecars are included), then run `docker compose run --rm schema --accept-data-loss`

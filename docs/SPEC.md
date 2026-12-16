@@ -170,8 +170,8 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
 as the host UID/GID. It starts only under the compose profile `worker`, which the root
 `.env.example` sets (`COMPOSE_PROFILES=worker`): a root `.env` without it (a native-worker
 host) starts web and autoheal only, so `docker compose up` never adds a second worker
-beside a native one. It and `web` wait for the `schema` service to exit 0 (web's
-dependency is `required: false`, so without the profile web starts alone). It stops on
+beside a native one. It waits for the `schema` service to exit 0. `web` waits for it to end
+and starts whatever its exit (`required: false`), or at once without the profile. The worker stops on
 `SIGINT` (`stop_signal`): the worker is PID 1 with no SIGTERM handler, and
 `KeyboardInterrupt` lets a main-thread pass record itself failed; a pass in a scheduler
 thread is killed at the stop timeout and recorded abandoned by the next pass. In the container the
@@ -811,8 +811,9 @@ a convention held by review and by the schema-drift guard, not by the database.
 
 **Schema changes.** The schema is applied with `prisma db push` (`make db-push`, or the
 compose `schema` service under the `worker` profile), so there is **no migration
-history**. The push refuses a change that would lose data, and web and the worker stay
-down until `docker compose run --rm schema --accept-data-loss` after a backup (SETUP). A
+history**. The push refuses a change that would lose data; under compose the worker then stays
+down until `docker compose run --rm schema --accept-data-loss` after a backup (SETUP), while the
+web runs on the old schema (its dependency on `schema` is optional, `required: false`). A
 destructive change (dropping or renaming a column) can lose `applications` /
 `status_history` data with no rollback: back up `db/applications.db` first. A lost `./db` source gets a new empty schema from the push,
 not the health probe's 503 (§6).
@@ -1280,7 +1281,7 @@ code, not the connection: both scopes use the web's read-write Prisma client.
 **Cross-service data invariant:** the schema is owned solely by Prisma; the worker
 reads/writes rows but issues **no DDL**. The worker's test fixture
 (`apps/worker/tests/fixtures/schema.sql`) is kept in sync with `schema.prisma` by a
-CI guard (`tools/check_schema_drift.mjs`, `make check-schema`): tables, columns and indexes.
+CI guard (`tools/check_schema_drift.mjs`, `make check-schema`; what it compares is in §13).
 
 **One worker per database under compose:** the `worker` and `schema` services start only
 under the compose profile `worker`; `web` and `autoheal` carry no profile. A root `.env`
@@ -1559,6 +1560,7 @@ changes it.
 | The write instructions carry the rules on duplicates, guessing, email text and the go-ahead | `apps/web/src/__tests__/mcp-write.int.test.ts::the write instructions carry the rules on duplicates, guessing, email text and the go-ahead (#476)` |
 | `list_jobs` says that a partial or failed read is never "no jobs" | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs says that a partial or failed read is not an empty one (#476)` |
 | The worker's SQL fixture matches `schema.prisma` | `apps/worker/tests/test_schema_sync.py::test_schema_sql_matches_prisma_models` |
+| The fixture guard fails when it reads nothing from a side | `apps/worker/tests/test_schema_sync.py::test_the_guard_fails_when_it_reads_nothing` |
 | The fixture guard sees a one-line or unquoted table, and an index on one side only | `apps/worker/tests/test_schema_sync.py::test_the_guard_sees_a_one_line_unquoted_table_and_an_index_on_one_side` |
 | The worker issues no DDL | (no test) |
 | A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
@@ -1809,9 +1811,11 @@ native worker, the providers and MCP. The deployment topology is §6.
   e2e job on every PR, on pushes to `main` and nightly, with
   coverage gates, `prisma generate`, web lint and type check, and the four guards below.
 - **Schema-drift guard:** `tools/check_schema_drift.mjs` fails if
-  `apps/worker/tests/fixtures/schema.sql` and `apps/web/prisma/schema.prisma` fall
-  out of sync in a table, a column or an index; its pytest twin, `test_schema_sync.py`,
-  compares nullability too.
+  `apps/worker/tests/fixtures/schema.sql` and `apps/web/prisma/schema.prisma` differ in the
+  names of their tables and columns or in their indexes (table, columns in order, unique or
+  not), or when it reads no table or no index from one of them. Its pytest twin,
+  `test_schema_sync.py`, compares nullability too. Neither compares types, defaults, primary
+  keys or foreign keys.
 - **Privacy guard:** `tools/check_privacy.mjs` (`make check-privacy`) fails if git
   *tracks* any private file — `.env` **and every `.env.<suffix>` variant** (`.bak`,
   `.local`, `.production`; `.gitignore` matches `.env*` for the same reason, since a

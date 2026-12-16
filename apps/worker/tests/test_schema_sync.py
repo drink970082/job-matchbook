@@ -61,11 +61,31 @@ def _sql_facts(text: str) -> set[tuple]:
     return out
 
 
-@pytest.mark.skipif(not PRISMA.exists(), reason="prisma schema not present")
-def test_schema_sql_matches_prisma_models():
-    prisma, sql = _prisma_facts(PRISMA.read_text()), _sql_facts(SCHEMA_SQL.read_text())
+def _compare(prisma_text: str, sql_text: str) -> None:
+    prisma, sql = _prisma_facts(prisma_text), _sql_facts(sql_text)
+    # Nothing read is a broken reader or file, never a match.
+    for side, facts in (("schema.prisma", prisma), ("schema.sql", sql)):
+        assert {f[0] for f in facts} == {"column", "index"}, f"no column or no index read from {side}"
     assert not prisma - sql, f"schema.sql lacks (Prisma drift): {sorted(prisma - sql, key=str)}"
     assert not sql - prisma, f"schema.sql has, and Prisma has not: {sorted(sql - prisma, key=str)}"
+
+
+@pytest.mark.skipif(not PRISMA.exists(), reason="prisma schema not present")
+def test_schema_sql_matches_prisma_models():
+    _compare(PRISMA.read_text(), SCHEMA_SQL.read_text())
+
+
+_MODEL = "model a {\n  x String @unique\n}\n"
+_TABLE = "CREATE TABLE a (x TEXT NOT NULL);"
+
+
+@pytest.mark.parametrize("prisma,sql", [
+    ("", ""), (_MODEL, ""), ("", _TABLE + "CREATE UNIQUE INDEX u ON a(x);"),
+    ("model a {\n  x String\n}\n", _TABLE)])
+def test_the_guard_fails_when_it_reads_nothing(prisma, sql):
+    _compare(_MODEL, _TABLE + "CREATE UNIQUE INDEX u ON a(x);")
+    with pytest.raises(AssertionError, match="no column or no index read"):
+        _compare(prisma, sql)
 
 
 @pytest.mark.skipif(not PRISMA.exists(), reason="prisma schema not present")

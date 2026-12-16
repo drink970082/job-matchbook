@@ -67,9 +67,9 @@ services:
       COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"
     volumes:
       - ./db:/data            # shared SQLite directory (db + WAL sidecars)
-    # Under the profile `worker`, web starts only after `schema` has pushed the schema it was
-    # built for. `required: false`: without the profile there is no `schema` service, and
-    # web starts as before.
+    # Under the profile `worker`, web starts after `schema` has run. `required: false`: without
+    # the profile there is no `schema` service, and web starts all the same. It also starts
+    # when `schema` refused a push, then on the old schema.
     depends_on:
       schema:
         condition: service_completed_successfully
@@ -153,7 +153,7 @@ services:
 
   # Creates the schema in ./db on a new install and brings it up to date after an upgrade
   # (`prisma db push`, Prisma owns the schema), then exits. It refuses a change that would
-  # lose data, and then neither web nor the worker starts: read `docker compose logs schema`
+  # lose data, and then web starts and the worker does not: read `docker compose logs schema`
   # (SETUP: back up, then `docker compose run --rm schema --accept-data-loss`). Never on a
   # database from before v2.0.0: that drops every stored verdict. Bring it to v2.0.0 first
   # (SETUP, "Upgrading").

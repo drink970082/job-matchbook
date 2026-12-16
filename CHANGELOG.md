@@ -179,8 +179,11 @@ within the per-pass caps; lower the maximum posting age first if you do not want
 1. Stop the worker and the web, and keep them stopped until step 6: `docker compose stop web
    worker`, or for a native worker `systemctl --user stop ats-worker` and `docker compose stop
    web`. Back up the directory that holds `applications.db`, so the `-wal` and `-shm` sidecars
-   come along: `cp -a db db.backup`, with a name that does not exist yet. Update the checkout to
-   this version. Then, in its root and in one shell for steps 2 to 4:
+   come along: `cp -aL db db.backup`, with a name that does not exist yet (`-L` copies the files
+   when `db` is a symlink). Update the checkout to this version. An install with its own compose
+   project name (`-p`), compose files (`-f`) or database mount uses those in every `docker
+   compose` command here, and its own directory in the backup and in `DB`. Then, in the root of
+   the checkout and in one shell for steps 2 to 4:
 
    ```bash
    DB="$PWD/db"     # the directory that holds applications.db, as an absolute path
@@ -276,8 +279,9 @@ node24 -e 'new (require("node:sqlite").DatabaseSync)(process.argv[1]).exec("ALTE
 **Versions.** This version also runs on the old schema. An older worker does not start on the
 new one (`it has no worker_runs.triage_enabled: run make db-push`). Update it and do not push
 from its checkout: that adds the columns and the table again, empty, and step 4 is due again.
-An older web fails on the new schema: the Jobs list, the Activity page, MCP `list_jobs` and
-`get_job`. Neither loses a row.
+An older web fails on the new schema wherever it reads a whole posting or pass record: for
+example the Jobs list, the Activity page, Mark Applied, unlinking an application, MCP
+`list_jobs` and `get_job`. Neither loses a row.
 
 ### Added
 
