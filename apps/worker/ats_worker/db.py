@@ -442,11 +442,34 @@ def count_in_progress(conn: sqlite3.Connection) -> int:
 _PENDING = "p.application_id IS NULL AND p.verdict='in_progress' AND p.source_state<>'closed'"
 
 
-def get_requirements_candidates(conn: sqlite3.Connection) -> list[dict]:
-    """Return eligible standalone-requirements work: pending rows with no result,
-    newest-first, then provider errors oldest-attempt-first. A completed result is never
-    re-queued, and a posting closed at the source is never checked.
+# Waiting for triage: the requirements stage passed the posting and triage has not judged it.
+_WAITING = (
+    f"{_PENDING} AND s.state='complete' AND json_valid(s.result_json) "
+    "AND COALESCE(json_extract(s.result_json,'$.disqualified'),0)=0"
+)
+# The candidate that result was checked against (requirements.candidate_hash); NULL on a
+# result stored before #470.
+_CHECKED_HASH = "json_extract(s.result_json,'$.candidate_hash')"
+# The human decided it: its state is kept or cut, whatever the stored verdict.
+_OVERRIDDEN = "EXISTS (SELECT 1 FROM overrides o WHERE o.job_posting_id=p.id)"
+
+
+def get_requirements_candidates(conn: sqlite3.Connection, candidate_hash: str) -> list[dict]:
+    """Return eligible requirements work under the candidate `candidate_hash` identifies:
+    postings waiting for triage whose result was checked against another one (#470),
+    oldest check first; then pending rows with no result, newest-first; then provider
+    errors, oldest attempt first. Any other completed result is never re-queued, an
+    overridden posting is not re-checked, and a posting closed at the source is never
+    checked.
     """
+    # First, so that a call cap spent on new postings every pass cannot hold them back for
+    # good. Each is here once per edit: checked, it is current, or an error in the last group.
+    outdated = conn.execute(
+        "SELECT p.* FROM job_postings p "
+        "JOIN requirements_verdicts s ON s.job_posting_id=p.id "
+        f"WHERE {_WAITING} AND {_CHECKED_HASH} IS NOT ? AND NOT {_OVERRIDDEN} "
+        "ORDER BY s.last_attempted_at ASC, p.id ASC", (candidate_hash,)
+    ).fetchall()
     fresh = conn.execute(
         "SELECT p.* FROM job_postings p "
         "LEFT JOIN requirements_verdicts s ON s.job_posting_id=p.id "
@@ -459,7 +482,7 @@ def get_requirements_candidates(conn: sqlite3.Connection) -> list[dict]:
         f"WHERE {_PENDING} AND s.state='provider_error' "
         "ORDER BY s.last_attempted_at ASC, p.id ASC"
     ).fetchall()
-    return [dict(row) for row in (*fresh, *errors)]
+    return [dict(row) for row in (*outdated, *fresh, *errors)]
 
 
 def _settle(conn: sqlite3.Connection, posting_id: int, verdict: str, *, now: str) -> None:
@@ -529,14 +552,21 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
         raise
 
 
-_TRIAGE_ELIGIBLE = (
-    f"{_PENDING} AND s.state='complete' AND json_valid(s.result_json) "
-    "AND COALESCE(json_extract(s.result_json,'$.disqualified'),0)=0"
-)
+_TRIAGE_ELIGIBLE = f"{_WAITING} AND {_CHECKED_HASH} IS ?"
 
 
-def get_triage_candidates(conn: sqlite3.Connection) -> list[dict]:
-    """Pending, checked, not-disqualified postings with no final triage result.
+def count_waiting(conn: sqlite3.Connection) -> int:
+    """Postings waiting for triage, the ones owed another requirements check included. An
+    overridden posting is kept or cut, not waiting."""
+    return conn.execute(
+        "SELECT COUNT(*) FROM job_postings p JOIN requirements_verdicts s "
+        f"ON s.job_posting_id=p.id WHERE {_WAITING} AND NOT {_OVERRIDDEN}").fetchone()[0]
+
+
+def get_triage_candidates(conn: sqlite3.Connection, candidate_hash: str) -> list[dict]:
+    """Pending postings with no final triage result that passed the requirements stage under
+    the candidate `candidate_hash` identifies; one that passed under another waits for its
+    recheck (get_requirements_candidates).
 
     Unassessed postings first, newest-first; then provider errors, oldest attempt first.
     A completed verdict or a `given_up` is never re-queued, whatever changes afterwards.
@@ -545,12 +575,12 @@ def get_triage_candidates(conn: sqlite3.Connection) -> list[dict]:
         "SELECT p.* FROM job_postings p JOIN requirements_verdicts s ON s.job_posting_id=p.id "
         "LEFT JOIN triage_verdicts j ON j.job_posting_id=p.id "
         f"WHERE {_TRIAGE_ELIGIBLE} AND j.id IS NULL "
-        "ORDER BY COALESCE(p.updated_at,'') DESC, p.id DESC").fetchall()
+        "ORDER BY COALESCE(p.updated_at,'') DESC, p.id DESC", (candidate_hash,)).fetchall()
     errors = conn.execute(
         "SELECT p.* FROM job_postings p JOIN requirements_verdicts s ON s.job_posting_id=p.id "
         "JOIN triage_verdicts j ON j.job_posting_id=p.id "
         f"WHERE {_TRIAGE_ELIGIBLE} AND j.state='provider_error' "
-        "ORDER BY j.last_attempted_at ASC, p.id ASC").fetchall()
+        "ORDER BY j.last_attempted_at ASC, p.id ASC", (candidate_hash,)).fetchall()
     return [dict(row) for row in (*fresh, *errors)]
 
 

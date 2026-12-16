@@ -14,9 +14,6 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- `fix/470-recheck-waiting-postings` (#470): a posting in progress is checked under the
-  current requirements before triage. In work.
-
 ## Do next — the pick order
 
 1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's

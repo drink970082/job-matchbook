@@ -25,9 +25,10 @@ export async function getActivityStatus() {
         prisma.triage_verdicts.findMany({ where: { last_attempted_at: { gte: iso(7 * DAY) }, cost_usd: { not: null } },
             select: { cost_usd: true } }),
         // Passed the requirements stage, still in progress: triage has not judged them yet
-        // (#317). The pass record's triage line says why.
+        // (#317). The pass record's triage line says why. One the human overrode is kept or
+        // cut, not waiting (the worker's db.count_waiting counts the same).
         prisma.job_postings.count({ where: { application_id: null, verdict: 'in_progress', source_state: { not: 'closed' },
-            requirements_verdict: { is: { state: 'complete' } } } }),
+            requirements_verdict: { is: { state: 'complete' } }, override: { is: null } } }),
         // Stored before triage ran on every pass and never evaluated: never listed, never queued.
         prisma.job_postings.count({ where: { verdict: 'not_evaluated' } }),
     ])

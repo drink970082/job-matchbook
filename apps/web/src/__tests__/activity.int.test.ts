@@ -62,7 +62,10 @@ test('the status strip counts the postings waiting for triage and the old never-
         const p = await posting(external_id, over)
         await prisma.requirements_verdicts.create({ data: { job_posting_id: p.id, state: 'complete', result_json: '{"requirements":{}}',
             backend: 'codex', evaluator_version: 'requirements-v1', last_attempted_at: now, created_at: now } })
+        return p
     }
+    const rescued = await passed('rescued')                   // the human decided it: not waiting
+    await prisma.overrides.create({ data: { job_posting_id: rescued.id, decision: 'kept', actor: 'web', created_at: now } })
     await passed('waits')                                     // passed, triage has not judged it
     await passed('closed', { source_state: 'closed' })       // closed at the source: not waiting
     await passed('kept', { verdict: 'kept', verdict_at: now })

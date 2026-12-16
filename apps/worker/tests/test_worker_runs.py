@@ -10,7 +10,7 @@ import pytest
 
 from ats_worker import db, pipeline, run
 from ats_worker.triage import TriageError
-from ats_worker.requirements import backends
+from ats_worker.requirements import backends, candidate_hash
 from ats_worker.requirements.errors import ModelResponseError, provider_failure_category
 from tests._helpers import NOW, bootstrap_db, insert_boards, make_posting, write_profile
 
@@ -965,14 +965,15 @@ def test_run_triage_counts_errors_by_category(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     db.upsert_postings(conn, [make_posting("a", posted_at=NOW[:10])], now=NOW)
     pid = conn.execute("SELECT id FROM job_postings").fetchone()[0]
-    db.save_requirements(conn, pid, state="complete", result={"requirements": {}}, error_category=None,
-                      backend="none", model=None, effort=None, evaluator_version="v", now=NOW)
+    db.save_requirements(conn, pid, state="complete", result={"requirements": {}, "candidate_hash": candidate_hash(None)},
+                      error_category=None, backend="none", model=None, effort=None,
+                      evaluator_version="v", now=NOW)
 
     def triage_fn(posting):
         raise TriageError("invalid_response")
 
     tally = pipeline.run_triage(conn, now=NOW, triage_fn=triage_fn, model="m",
-                             limit=5, max_usd=Decimal("1"))
+                             limit=5, max_usd=Decimal("1"), candidate=None)
     assert tally["errors_by_category"] == {"invalid_response": 1}
 
 

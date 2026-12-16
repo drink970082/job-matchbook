@@ -7,6 +7,16 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A posting waiting for triage is checked under the current requirements (#470)**: a posting
+  that had passed the requirements stage and waited for triage (a cap, a provider outage, no
+  target role) was triaged and kept on that result even after a requirement was tightened.
+  It is now checked again before triage when a requirement changed; an edit to other fields
+  costs no call, and postings already kept or cut are not judged again. Rechecks run before
+  new postings. The waiting count leaves out postings you overrode. **On the first pass after
+  the upgrade every waiting posting is checked once more**, because its stored result does
+  not say what it was checked against: at most one requirements call each ("Waiting for
+  triage" on the Activity page is the number), within the call cap when one is set. No
+  schema change.
 - **Nothing is cut before the profile is confirmed (#446)**: a newly fetched posting that
   failed a requirement was cut for good even while the profile was still being set up. Until
   confirmation it is now stored in progress and counted in the dry run, and the first
