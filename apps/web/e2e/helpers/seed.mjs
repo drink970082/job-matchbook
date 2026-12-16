@@ -100,6 +100,7 @@ async function clear(prisma) {
     await prisma.app_settings.create({ data: CATEGORIES })
     await prisma.overrides.deleteMany()
     await prisma.candidate_profile.deleteMany()
+    await prisma.runtime_settings.deleteMany()
 }
 
 export async function seed(url = DATABASE_URL) {
@@ -156,6 +157,25 @@ export async function addOverride(companyName, decision, url = DATABASE_URL) {
         const p = await prisma.job_postings.findFirstOrThrow({ where: { company_name: companyName } })
         await prisma.overrides.create({ data: { job_posting_id: p.id, decision, actor: 'mcp',
             created_at: '2026-01-04T00:00:00.000Z' } })
+    } finally {
+        await prisma.$disconnect()
+    }
+}
+
+// Change the seeded profile's columns, as another client would behind an open page.
+export async function editProfile(data, url = DATABASE_URL) {
+    const prisma = client(url)
+    try {
+        await prisma.candidate_profile.update({ where: { id: 1 }, data })
+    } finally {
+        await prisma.$disconnect()
+    }
+}
+
+export async function readProfile(url = DATABASE_URL) {
+    const prisma = client(url)
+    try {
+        return await prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })
     } finally {
         await prisma.$disconnect()
     }

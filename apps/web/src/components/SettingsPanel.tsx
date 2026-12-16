@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,6 +13,7 @@ import {
     highestDegree, totalYears, validateProfilePatch,
 } from '@/lib/candidate-profile'
 import { CustomContextEditor, Help, ListEditor } from './ProfileEditors'
+import { answer, useShownProfile } from './ShownProfile'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -74,16 +75,37 @@ export function SettingsPanel() {
     const [loaded, setLoaded] = useState<Loaded | null>(null)
     const [d, setD] = useState<Draft>(draftFrom(null))
     const [editorKey, setEditorKey] = useState(0)
-    const [saving, setSaving] = useState(false)
+    const [failed, setFailed] = useState(false)  // the last load failed: there is nothing to show
+    // A save threw or got no answer, so it may or may not be stored: until a reload, the form
+    // keeps the edits and claims no version, so nothing can be confirmed.
+    const [unsure, setUnsure] = useState(false)
     const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
 
-    const load = (s: Loaded) => { setLoaded(s); setD(draftFrom(s.profile)); setEditorKey((k) => k + 1) }
-    useEffect(() => {
-        getCandidateProfile().catch((e) => { toast.error(`Could not load the profile: ${e.message}`); return null })
-            .then((s) => { if (s) load(s) })
-    }, [])
-
     const stored = loaded?.profile ?? null
+    const dirty = !!loaded && JSON.stringify(d) !== JSON.stringify(draftFrom(stored))
+
+    // Shared with the checklist's Confirm button, which confirms only what this form shows
+    // (#469). While a load, a save or a confirmation runs (`busy`) the form is read-only, so a
+    // reload never meets an edit typed meanwhile.
+    const { setForm, busy, run } = useShownProfile()
+    const reload = useCallback(async () => {
+        try {
+            const s = await answer(getCandidateProfile())
+            setLoaded(s); setD(draftFrom(s.profile)); setEditorKey((k) => k + 1); setFailed(false); setUnsure(false)
+        } catch (e: any) {
+            toast.error(`Could not load the profile: ${e.message}`)
+            setLoaded(null); setFailed(true); setUnsure(false)
+        }
+    }, [])
+    useEffect(() => { run(reload) }, [run, reload])
+    const version = unsure ? null : stored?.version ?? null
+    // A layout effect: a click on Confirm takes the focus, which can turn typed text into an
+    // edit, and the button has to be off before that same click lands.
+    useLayoutEffect(() => {
+        setForm({ version, dirty, reload })
+        return () => setForm(null)
+    }, [setForm, version, dirty, reload])
+
     const placeList = lines(d.places)
     // Unedited locations go back as stored (order and case), so a no-edit save is a no-op.
     const storedLocs = stored?.locations ?? []
@@ -97,33 +119,40 @@ export function SettingsPanel() {
         exclude_internships: d.noInterns, exclude_contract: d.noContract,
         education: d.education, experience: d.experience,
         target_roles: d.target_roles, open_to: d.open_to, not_interested: d.not_interested,
-        ...(JSON.stringify(d.context) !== JSON.stringify(stored?.custom_triage_context ?? null)
+        ...(unsure || JSON.stringify(d.context) !== JSON.stringify(stored?.custom_triage_context ?? null)
             ? { custom_triage_context: d.context } : {}),
         ...(d.dropPacks ? { custom_packs: null } : {}),
     })
 
-    const save = async () => {
+    const save = () => {
         let clean: ReturnType<typeof validateProfilePatch>
-        try { clean = validateProfilePatch(patch(), stored?.custom_triage_context?.profile_text) } catch (e: any) { return toast.error(e.message) }
-        setSaving(true)
-        try {
-            const result = await setCandidateProfile(clean)
-            if (!result.success) return toast.error(result.error)
-            toast.success(result.data?.unchanged ? 'Candidate profile: nothing changed' : 'Candidate profile saved')
-            load(await getCandidateProfile())
-            router.refresh() // the onboarding checklist re-reads setup status
-        } catch (e: any) {
-            toast.error(e.message)
-        } finally {
-            setSaving(false)
-        }
+        try { clean = validateProfilePatch(patch(), stored?.custom_triage_context?.profile_text) } catch (e: any) { toast.error(e.message); return }
+        return run(async () => {
+            try {
+                const result = await answer(setCandidateProfile(clean))
+                if (!result.success) { toast.error(result.error); return }
+                toast.success(result.data?.unchanged ? 'Candidate profile: nothing changed' : 'Candidate profile saved')
+                await reload()
+                router.refresh() // the onboarding checklist re-reads setup status
+            } catch (e: any) {
+                toast.error(`Could not save the profile: ${e.message}`)
+                setUnsure(true)
+            }
+        })
     }
 
-    if (!loaded) return <p className="text-sm text-muted-foreground">Loading...</p>
+    if (!loaded) {
+        return failed && !busy ? (
+            <div className="flex items-center gap-3 text-sm">
+                <p>The candidate profile could not be loaded.</p>
+                <Button variant="outline" size="sm" onClick={() => run(reload)}>Try again</Button>
+            </div>
+        ) : <p className="text-sm text-muted-foreground">Loading...</p>
+    }
     const degree = highestDegree(d.education)
     const row = 'grid grid-cols-[1fr_1fr_auto] gap-2'
     return (
-        <div className="space-y-8">
+        <fieldset disabled={busy} className="min-w-0 space-y-8">
             <div className="space-y-1">
                 <h2 className="text-xl font-semibold">Candidate profile</h2>
                 <p className="text-sm text-muted-foreground">
@@ -310,9 +339,16 @@ export function SettingsPanel() {
             </section>
 
             <div className="flex items-center gap-3 border-t pt-6">
-                <Button onClick={save} disabled={saving}>Save profile</Button>
+                <Button onClick={save}>Save profile</Button>
+                {(dirty || unsure) && <Button variant="outline" onClick={() => run(reload)}>Discard changes</Button>}
                 <span className="text-sm text-muted-foreground">Saving re-assesses nothing already evaluated, so it costs nothing.</span>
             </div>
-        </div>
+            {unsure && (
+                <p role="alert" className="text-sm text-red-600">
+                    The last save got no answer and may not have happened. Your edits are still in the form: save
+                    them again, or discard them to see what is stored.
+                </p>
+            )}
+        </fieldset>
     )
 }

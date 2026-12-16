@@ -7,6 +7,20 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Nothing is cut before the profile is confirmed (#446)**: a newly fetched posting that
+  failed a requirement was cut for good even while the profile was still being set up. Until
+  confirmation it is now stored in progress and counted in the dry run, and the first
+  confirmed pass cuts it before any model call. Title and age drops still apply, and the
+  setup checklist says so. Boards whose stub gate skipped a detail request for such a
+  posting make it during setup. Cuts already stored are unchanged.
+- **A pass reads the confirmation with the profile (#469)**: a profile edited and confirmed
+  while a pass was fetching had that pass's postings judged, for good, under the profile
+  from before the edit. A pass that started unconfirmed now runs no model stage; the
+  catch-up pass judges them. The Confirm button sends one profile version (on Settings,
+  the one the form shows; elsewhere, the one the page was rendered with), and another stored
+  version is refused with a message to review it again. It is disabled while the form holds
+  unsaved edits, which the new "Discard changes" button drops, and the form is read-only
+  while a save or a confirmation runs, with a limit of 10 seconds for each server call.
 - **The old status names are gone (#468)**: CSV import no longer maps the names from before #205 (`Phone Screen`, `Ghosted`...) onto the current ones. Such a name is an unknown status: it imports as Applied with a warning.
 - **CSV import says what it could not read (#461)**: a row whose `date_applied` is not a real `YYYY-MM-DD` day is an error and is not imported (it was stored as typed and shown as "Invalid Date"); an unknown status still imports as Applied, now with a warning. The import dialog stays open and lists every error and warning by row and value (they were a count, with the rows in the browser console), and says that a CSV carries no status history and no posting link. Row numbers count blank lines, as a spreadsheet does. An import that a database error stops part-way now reports how many applications it added and their warnings, and refreshes the page; it showed only the raw database message.
 - **E2E on every pull request (#485)**: the `E2E (Playwright)` CI job no longer needs the `e2e` label, so a UI break shows before the merge; adding a label no longer starts a CI run. Pushes to `main` and the nightly run are unchanged.

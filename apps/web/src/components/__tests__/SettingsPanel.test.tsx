@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel } from '@/components/SettingsPanel'
+import { ShownProfileProvider } from '@/components/ShownProfile'
 import { getCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }))
@@ -40,7 +41,7 @@ afterEach(() => jest.restoreAllMocks())  // the window.confirm spies
 describe('SettingsPanel (the one candidate profile form)', () => {
     it('loads every section and saves them in one write; a requirements change costs nothing', async () => {
         const confirm = jest.spyOn(window, 'confirm')
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByLabelText('Title must contain one of (one per line)')).toHaveValue('engineer')
         expect(screen.getByLabelText('Locations (one per line)')).toHaveValue('Boston')
         expect(screen.getByLabelText('Include remote-eligible postings')).toBeChecked()
@@ -61,14 +62,14 @@ describe('SettingsPanel (the one candidate profile form)', () => {
 
     it('a no-edit save restates the stored locations as stored (order and case)', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue({ ...LOADED, profile: { ...PROFILE, locations: ['Remote', 'USA'] } } as any)
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByLabelText('Locations (one per line)')).toHaveValue('USA')
         save()
         await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, locations: ['Remote', 'USA'] }))
     })
 
     it('text typed into a list but not added is added when the box is left for Save', async () => {
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         const box = await screen.findByLabelText('Open to')
         fireEvent.change(box, { target: { value: 'Data' } })
         fireEvent.blur(box)
@@ -77,14 +78,14 @@ describe('SettingsPanel (the one candidate profile form)', () => {
     })
 
     it('education and experience are labelled groups', async () => {
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByRole('group', { name: 'Education' })).toBeInTheDocument()
         expect(screen.getByRole('group', { name: 'Experience' })).toBeInTheDocument()
     })
 
     it('a non-JSON stored context still saves a yoe_context-only edit', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue(withContext('free text, not JSON') as any)
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         fireEvent.change(await screen.findByLabelText('Education and experience (sent as written)'), { target: { value: 'MS, 2 years.' } })
         save()
         await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS,
@@ -93,14 +94,14 @@ describe('SettingsPanel (the one candidate profile form)', () => {
 
     it('blank locations read as open to anywhere and the remote box is off', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue({ ...LOADED, profile: { ...PROFILE, locations: [] } } as any)
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByText('Open to anywhere (no location check).')).toBeInTheDocument()
         expect(screen.getByLabelText('Include remote-eligible postings')).toBeDisabled()
     })
 
     it('a fresh install is configured from the empty form; background is entered once', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue({ profile: null } as any)
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByText(/Nothing is set yet/)).toBeInTheDocument()
         expect(screen.getByText(/degree is not checked/)).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'Add education' }))
@@ -121,7 +122,7 @@ describe('SettingsPanel (the one candidate profile form)', () => {
 
     it('a change to what triage reads saves without a cost prompt: nothing is re-assessed', async () => {
         const confirm = jest.spyOn(window, 'confirm')
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         fireEvent.change(await screen.findByLabelText('Open to'), { target: { value: 'Data' } })
         fireEvent.click(screen.getByRole('button', { name: 'Add to Open to' }))
         save()
@@ -132,7 +133,7 @@ describe('SettingsPanel (the one candidate profile form)', () => {
 
     it('custom packs can be swapped for the committed defaults', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue({ ...LOADED, profile: { ...PROFILE, packs: 'custom' } } as any)
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByText('Question packs: your custom packs.')).toBeInTheDocument()
         fireEvent.click(screen.getByLabelText('Use the committed default packs instead'))
         save()
@@ -144,7 +145,7 @@ describe('SettingsPanel custom triage context (a migrated free-text profile)', (
     it('unedited it is not resent; an entry edit saves compact in, compact out', async () => {
         const profile_text = '{"profile":{"background":[{"id":"edu","text":"MS"}],"as_of":"2026-11"}}'
         jest.mocked(getCandidateProfile).mockResolvedValue(withContext(profile_text) as any)
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByLabelText('Profile (JSON)')).toHaveValue(JSON.stringify(JSON.parse(profile_text), null, 2))
         save()
         await waitFor(() => expect(setCandidateProfile).toHaveBeenLastCalledWith(FIELDS))  // indenting alone is not a change
@@ -159,7 +160,7 @@ describe('SettingsPanel custom triage context (a migrated free-text profile)', (
 
     it('a CRLF-only difference keeps the stored bytes', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue(withContext('{\r\n"profile":{}}') as any)
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         fireEvent.change(await screen.findByLabelText('Profile (JSON)'), { target: { value: '{\n"profile":{}}' } })
         save()
         await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith(FIELDS))
@@ -167,7 +168,7 @@ describe('SettingsPanel custom triage context (a migrated free-text profile)', (
 
     it('the structured view and Advanced edit one profile, and a list keeps its last entry', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue(withContext('{"profile":{"background":[{"id":"edu","text":"MS"}]}}') as any)
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         fireEvent.change(await screen.findByLabelText('edu text'), { target: { value: 'MEng' } })
         expect(JSON.parse((screen.getByLabelText('Profile (JSON)') as HTMLTextAreaElement).value).profile.background[0].text).toBe('MEng')
         fireEvent.change(screen.getByLabelText('Profile (JSON)'), { target: { value: '{"profile":{"background":[{"id":"edu","text":"PhD"}]}}' } })
@@ -177,14 +178,14 @@ describe('SettingsPanel custom triage context (a migrated free-text profile)', (
 
     it('a context that is not a JSON object is edited only as raw text', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue(withContext('plain text') as any)
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByText(/not a JSON object/)).toBeInTheDocument()
         expect(screen.getByLabelText('Profile (JSON)')).toHaveValue('plain text')
     })
 
     it('stopping the custom context sends the fields instead', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue(withContext('{"a":1}') as any)
-        render(<SettingsPanel />)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         fireEvent.click(await screen.findByLabelText('Stop using the custom context; send the fields above instead'))
         expect(screen.queryByLabelText('Profile (JSON)')).toBeNull()
         save()

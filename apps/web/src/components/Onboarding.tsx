@@ -29,8 +29,8 @@ function Step({ done, title, children }: { done: boolean; title: React.ReactNode
 
 // Setup checklist (#211), shown until the required steps are done. Every step but the
 // first can be done on the web alone; the first is recommended, not required.
-export function Onboarding({ steps, intake, wouldDiscard = null, templates }:
-    { steps: Steps; intake: Setup['intake']; wouldDiscard?: number | null; templates: Templates }) {
+export function Onboarding({ steps, intake, wouldDiscard = null, profileVersion, templates }:
+    { steps: Steps; intake: Setup['intake']; wouldDiscard?: number | null; profileVersion: Setup['profileVersion']; templates: Templates }) {
     return (
         <Card>
             <CardHeader className="pb-2"><CardTitle className="text-lg">Get set up</CardTitle></CardHeader>
@@ -84,18 +84,17 @@ export function Onboarding({ steps, intake, wouldDiscard = null, templates }:
                     </Step>
                     <Step done={steps.confirmed} title="Review what your profile lets through, then confirm it">
                         <p>
-                            Until you confirm, the worker only fetches and applies your title filters and hard
-                            requirements, which cost nothing; no model reads a posting. Check what was dropped and
-                            why below, then adjust the profile in{' '}
-                            <Link className="underline" href="/settings">Settings</Link>. A requirement you change now cuts
-                            nothing until you confirm; a posting already cut at fetch stays cut until you rescue it
-                            (Jobs, Cut filter, or an AI client). After you confirm, the postings still waiting
-                            are evaluated once, under the profile you confirmed.
+                            Until you confirm, the worker only fetches, which costs nothing: no model reads a
+                            posting and no requirement cuts one. Your title filters and maximum posting age do
+                            apply: a posting outside them is dropped, not stored. Check what was dropped and why
+                            below, then adjust the profile in{' '}
+                            <Link className="underline" href="/settings">Settings</Link>. After you confirm, the waiting
+                            postings are evaluated once, under the profile you confirmed.
                         </p>
                         {intake?.last_7_days.passes ? (
                             <div className="my-3 max-w-md text-foreground">
                                 <p className="mb-2 font-medium">
-                                    Your filters and requirements let {waiting(intake.last_7_days).toLocaleString('en-US')} posting(s)
+                                    Your filters let {waiting(intake.last_7_days).toLocaleString('en-US')} posting(s)
                                     through so far; they are evaluated after you confirm, a capped number per pass.
                                     {wouldDiscard ? ` Your current requirements would cut ${wouldDiscard.toLocaleString('en-US')} of them for free first.` : ''}
                                 </p>
@@ -103,7 +102,7 @@ export function Onboarding({ steps, intake, wouldDiscard = null, templates }:
                             </div>
                         ) : null}
                         {steps.first_fetch && !steps.requirements && <p>Set at least one hard requirement before you confirm.</p>}
-                        {steps.first_fetch && steps.requirements && <ConfirmProfileButton />}
+                        {steps.first_fetch && steps.requirements && profileVersion !== null && <ConfirmProfileButton version={profileVersion} />}
                     </Step>
                 </ol>
             </CardContent>
