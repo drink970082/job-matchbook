@@ -1,7 +1,8 @@
 *.db
 __pycache__
 db/
-# Database backups, sidecars and SQLite files outside db/.
+# Database backups, sidecars and SQLite files outside db/, and archives of the folder.
+/db.*
 db.bak*/
 *.db-*
 *.db.*

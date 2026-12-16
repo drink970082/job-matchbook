@@ -1643,8 +1643,8 @@ native worker, the providers and MCP. The deployment topology is §6.
   *tracks* any private file — `.env` **and every `.env.<suffix>` variant** (`.bak`,
   `.local`, `.production`; `.gitignore` matches `.env*` for the same reason, since a
   literal rule left a backup both unignored and unchecked), `config.yaml`, anything under a
-  root `db/` or `db.*/` folder, any `.db` or `.sqlite` file whatever its suffix,
-  `apps/worker/resume/` (bar `README.md` / `*.example`), `apps/worker/eval/`,
+  root `db/`, any root name starting with `db.` (a copy or archive of it), any `.db` or
+  `.sqlite` file whatever its suffix, `apps/worker/resume/` (bar `README.md` / `*.example`), `apps/worker/eval/`,
   `resumes/`, and root-level `job_search_profile_*_with_evidence/` source archives.
   `.gitignore` only guards the default path; this catches `git add -f`,
   a loosened ignore rule, or a pre-existing commit. Path deny-list only (no content
@@ -1652,8 +1652,9 @@ native worker, the providers and MCP. The deployment topology is §6.
   target and CI run both. `.githooks/pre-commit` runs the check on the index of the
   worktree being committed, for every committer; `make install` (so `make setup` too)
   turns it on with `core.hooksPath=.githooks`, which all worktrees of the clone share. It
-  does not run before `make install`, under `git commit --no-verify`, or in a checkout of
-  a commit that has no `.githooks/`; there CI is the only check.
+  does not run before `make install`, under `git commit --no-verify`, on a clean `git
+  merge`, `git cherry-pick` or `git rebase`, or in a checkout of a commit that has no
+  `.githooks/`; there CI is the only check.
 - **Vocabulary guard:** `tools/check_vocabulary.mjs` (`make check-vocabulary`, CI) fails
   when a term of `docs/GLOSSARY.md` "Retired words" appears in a tracked file, matched
   case-insensitive on word boundaries. It skips the files and sections that must name
