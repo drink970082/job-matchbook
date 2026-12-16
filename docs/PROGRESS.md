@@ -14,9 +14,6 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- [#417](https://github.com/drink970082/job-matchbook/issues/417), branch
-  `refactor/417-settings-web-only`: runtime settings come from the web only.
-
 ## Do next — the pick order
 
 1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's
