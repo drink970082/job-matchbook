@@ -1510,7 +1510,7 @@ changes it.
 ## 11. Non-functional requirements
 
 - **Privacy:** resume (`apps/worker/resume/`), secrets (`apps/worker/.env` and the root
-  `.env`), the database (`db/`), and local
+  `.env`), the database (`db/`, its backups and sidecars), and local
   `job_search_profile_*_with_evidence/` source archives are gitignored. The repo ships
   only `*.example` templates; real resume files are untracked, so no extra git
   steps are needed for *new* work (see `CONTRIBUTING.md`).
@@ -1638,13 +1638,14 @@ native worker, the providers and MCP. The deployment topology is §6.
 - **Privacy guard:** `tools/check_privacy.mjs` (`make check-privacy`) fails if git
   *tracks* any private file — `.env` **and every `.env.<suffix>` variant** (`.bak`,
   `.local`, `.production`; `.gitignore` matches `.env*` for the same reason, since a
-  literal rule left a backup both unignored and unchecked), `config.yaml`, `db/` or any `*.db`,
+  literal rule left a backup both unignored and unchecked), `config.yaml`, anything under a
+  root `db/` or `db.*/` folder, any `.db` or `.sqlite` file whatever its suffix,
   `apps/worker/resume/` (bar `README.md` / `*.example`), `apps/worker/eval/`,
   `resumes/`, and root-level `job_search_profile_*_with_evidence/` source archives.
   `.gitignore` only guards the default path; this catches `git add -f`,
   a loosened ignore rule, or a pre-existing commit. Path deny-list only (no content
-  scan); `--self-test` asserts the allow/deny regexes still discriminate, and CI runs
-  both.
+  scan); `--self-test` asserts the allow/deny regexes still discriminate, and the make
+  target and CI run both.
 - **Vocabulary guard:** `tools/check_vocabulary.mjs` (`make check-vocabulary`, CI) fails
   when a term of `docs/GLOSSARY.md` "Retired words" appears in a tracked file, matched
   case-insensitive on word boundaries. It skips the files and sections that must name
