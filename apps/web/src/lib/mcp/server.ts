@@ -16,7 +16,7 @@ import { ToolInputError, data, run } from '@/lib/mcp/result'
 import { addWritePrompts, addWriteTools } from '@/lib/mcp/write-tools'
 
 // The MCP server inside the web app (#257, SPEC §7.2): streamable HTTP on its own loopback
-// port (lib/mcp/listen.ts), bearer keys read exactly as /api/v1 reads them. Every tool calls
+// port (lib/mcp/listen.ts), bearer keys read exactly as /api/v1/watchlist reads them. Every tool calls
 // the lib/*-actions.ts read the web uses, so each read rule has one implementation; this
 // file only bounds and shapes the output. Each request builds a server for its key's
 // scope, so a tool outside that scope does not exist for the caller.

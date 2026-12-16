@@ -24,7 +24,7 @@ and a gap is not intended behavior because it is specified here. Words are defin
 Job Matchbook collects job postings from the user's own sources into a shared SQLite
 database, cuts them in two stages (requirements, then triage), and tracks applications.
 The web app holds tracking, setup and the kept postings, the loopback write API
-(`/api/v1`) and the MCP server. A worker pass and its confirmation gate are §7.1
+(`/api/v1/watchlist`) and the MCP server. A worker pass and its confirmation gate are §7.1
 `run.py` and §9 "Stage gating". There is no fit scorer and no notification stage.
 
 ---
@@ -88,7 +88,7 @@ flowchart LR
     DB --> UI[Local web tracker]
     DB --> MCP[Web MCP server]
     MCP --> Chat[AI client: analysis of the remaining set]
-    API[Loopback /api/v1 write API] --> DB
+    API[Loopback /api/v1/watchlist] --> DB
     Chat --> Human[Human reviews and applies]
     Human --> UI
 ```
@@ -113,7 +113,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
   posting is never deleted: it stays stored with its reason, listable and rescuable.
   The scope filter runs before any model sees a posting, so changing the requirements
   stage does not bring back a posting dropped at intake.
-- The MCP tools and `/api/v1` call the server actions the UI uses, so each rule has one
+- The MCP tools and `/api/v1/watchlist` call the server actions the UI uses, so each rule has one
   implementation, and every write records its `actor` (`web` / `mcp`). The web is
   read-only except Applications, Settings, Sources add/remove, and the Discovered Jobs
   Mark Applied, "Not interested" and Rescue.
@@ -148,7 +148,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
                   │ reads postings / writes applications
                   ▼
    ┌───────────────────────────────────────────────────────────────────┐
-   │  apps/web  (Next.js 14, Server Actions + /api/v1 write API)       │
+   │  apps/web  (Next.js 14, Server Actions + /api/v1/watchlist)       │
    │   Discovered Jobs tab  ──"Mark Applied"──►  Applications + charts  │
    └───────────────────────────────────────────────────────────────────┘
                   ▲
@@ -159,7 +159,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
 
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
-| Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
+| Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1/watchlist` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with that key or the read-only `ATS_API_KEY_READ` (§7.2 `lib/mcp/`) |
 | fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python3 -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--triage-backend openrouter-native` |
 | schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | Ollama | **host** (GPU) — not containerized | — |
@@ -572,7 +572,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - **`run_requirements`** and **`run_triage`**: the evaluation lifecycle in
     [STAGES](STAGES.md) section 2.
 
-- **`write_client.py` — the `/api/v1` client of onboard-board's `add_watched.py`.** It
+- **`write_client.py` — the `/api/v1/watchlist` client of onboard-board's `add_watched.py`.** It
   sends `ATS_API_KEY` as the bearer key to `ATS_API_URL` (default
   `http://127.0.0.1:3000`) and maps a refusal to its text (bounded to 300 characters), a
   `401`/`403`/`503` to a fixed message, never a driver's. The worker serves no MCP; the
@@ -594,24 +594,24 @@ through Prisma and writes only through Server Actions.
   it returns itself: not found, a duplicate, a malformed field); anything else it throws
   propagates, so a database failure's text never becomes an answer. The UI shows "The
   change could not be saved" for a thrown write.
-- **`app/api/v1/*` — the key-scoped write API for scripts** (onboard-board's
-  `add_watched.py`). Each route is a thin
-  wrapper over one Server Action, so write validation exists once; every write stamps
-  `actor='mcp'`. Auth (`lib/api-v1.ts`): `Authorization: Bearer <key>` against
+- **`app/api/v1/watchlist/route.ts` — the key-scoped write API: `POST` adds a board, and
+  there is no other route.** Its caller is onboard-board's `add_watched.py`, which can send
+  the recipe MCP `add_source` does not take. It is a thin wrapper over `addWatchedCompany`,
+  so write validation exists once, and stamps `actor='mcp'`. Auth (`lib/api-v1.ts`):
+  `Authorization: Bearer <key>` against
   `ATS_API_KEY_READ_WRITE` (scope `read_write`) or `ATS_API_KEY_READ` (scope `read`),
   compared in constant time; neither set is `503` (disabled, never open), a missing or
-  wrong key `401`, a read key on a write `403`, and an action's `{success: false}` or a
-  malformed field or id (`ApiInputError`) a `400` with its own text. Anything else thrown
+  wrong key `401`, a read key `403`, and an action's `{success: false}` or a
+  malformed body or field (`ApiInputError`) a `400` with its own text. Anything else thrown
   (a database failure) is logged by the web and answered `500` with a fixed message, never
-  its text, which can name the database path. No route deletes an application or a
-  history row.
+  its text, which can name the database path.
 - **`lib/mcp/` — the MCP server inside the web (#257).** Streamable HTTP,
   stateless, `POST /mcp` only (any other path `404`, another method `405`), on its own
   listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
   default `127.0.0.1`; it logs `MCP listening on host:port`, and a bind failure exits the
   process so the container restarts). The image sets `MCP_PORT=3001` and `MCP_HOST=0.0.0.0`; compose
   publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
-  other web route. Keys are read as `/api/v1` reads them (`keyScope`): none set `503`, a
+  other web route. Keys are read as `/api/v1/watchlist` reads them (`keyScope`): none set `503`, a
   missing or wrong key `401`. Each request builds a server for its key's scope (§9 "MCP
   key scope"). Both scopes list twelve read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
@@ -1015,7 +1015,7 @@ to other adapters.
 - **MCP never returns a recipe.** `list_sources`, `add_source` and `remove_source`
   (`lib/mcp/`, §7.2) carry `has_recipe` only. The stored row, the `audit_log` payload,
   the web's `getWatchedCompanies` and the loopback, key-scoped `/api/v1/watchlist`
-  responses (`POST`, `DELETE`; there is no `GET`) carry it as stored.
+  response carry it as stored.
 - **Each board's last pass is on its row (#231).** `run_fetch` overwrites the eight
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= kept= new= bodyless= detail_failed= desc_median=` line
@@ -1055,7 +1055,7 @@ to other adapters.
   the flag from the latest pass record (`worker_runs.config_json.browser_sources`) and
   returns a `warning` unless that pass recorded it on. Neither the URL form nor
   MCP `add_source` can add a recipe board today, so the caller that sees it is an
-  `/api/v1` add with a recipe.
+  `/api/v1/watchlist` add with a recipe.
 
 **Web ↔ pipeline seam** (`lib/job-actions.ts`):
 
@@ -1088,7 +1088,7 @@ to other adapters.
   elsewhere (`application_id` is unique, so the database refuses it too); the same pair
   again changes nothing.
   **A new application links itself on an exact URL** (`postingsByUrl`, #321). When an
-  application is created without a `job_id` (`addApplication`: the web form, `/api/v1`
+  application is created without a `job_id` (`addApplication`: the web form
   and MCP `record_application`; CSV import), and exactly one stored posting has the same
   `urlIdentity` and no application, the two are linked in the creating transaction
   (audited `link`). Two postings with that URL (a feed and a board: dedup is
@@ -1102,7 +1102,7 @@ to other adapters.
   the import goes on. Only creation links: an edit never does.
   `unlinkApplication` (the web Applications table's Unlink) clears the posting's
   `application_id`, audited `unlink`; the posting returns to its state, and nothing links
-  the pair again by itself. MCP and `/api/v1` have no unlink.
+  the pair again by itself. MCP has no unlink.
 
 **Application invariants:**
 
@@ -1124,7 +1124,7 @@ to other adapters.
   the history dialog sends its today default as no date), is now, so same-day changes
   order by when they were made.
   It returns `{ status, recorded }`: the current status after the write and the one
-  requested. The UI says when they differ; `/api/v1` and MCP return both.
+  requested. The UI says when they differ; MCP returns both.
 - **Duplicate = same normalized company and title** (`duplicateKey`, the #241 normalizers,
   equality, no containment), unless both applications have a posting: then the posting is
   the identity, and a posting links once. `addApplication` and an `updateApplicationDetails`
@@ -1187,8 +1187,7 @@ worker natively never gets a second one from `docker compose up`. Every service 
 
 - **A cut is rescued by an override, not by re-evaluation:** `kept` over a `cut` verdict makes the posting's
   state `kept` ("The posting state" above). It is set
-  through MCP `override_job`, `POST /api/v1/jobs/{id}/override`, or the web's Rescue on a
-  cut row. The Activity intake funnel counts cuts by reason.
+  through MCP `override_job` or the web's Rescue on a cut row. The Activity intake funnel counts cuts by reason.
 - **A provider failure is not a verdict, and a dead provider circuit-breaks the
   requirements stage.** A failed call is stored as a retryable `provider_error` with a closed
   category, and the posting stays pending: it is retried oldest-attempt-first on a later
@@ -1483,9 +1482,8 @@ changes it.
 - **Prisma owns the schema.** One source of truth; the worker aligns its columns
   and issues no DDL. A CI schema-drift guard keeps the worker's SQL fixture honest.
 - **Server Actions, not REST.** The UI mutates through Server Actions. The
-  `/api/v1` routes exist for scripts (onboard-board's add) and wrap the same actions, as
-  the MCP tools call them, so there
-  is one write path; `GET /api/health` is an HTTP-status probe for the Docker
+  one `/api/v1` route exists for a script (onboard-board's add) and wraps the action the
+  Sources tab and MCP call, so there is one write path; `GET /api/health` is an HTTP-status probe for the Docker
   healthcheck.
 - **The requirements stage extracts, code decides.** The requirements stage defaults to local
   Ollama on the GPU, free and rate-limit-free, `qwen3.5:4b` (fits an 8 GB card,
@@ -1558,13 +1556,13 @@ changes it.
     server-side web-request attack surfaces that presume a reachable, adversarial
     network client — not a concern for a server that only accepts connections from
     `127.0.0.1`. Revisit at the next Next.js major upgrade.
-  - **`/api/v1` keys are static bearer secrets** read from the env, compared in
+  - **The `/api/v1/watchlist` and MCP keys are static bearer secrets** read from the env, compared in
     constant time, with no rotation or expiry. The API is reachable only on the
     loopback bind (or the operator's `WEB_BIND` mesh) and is off unless a key is set.
     The same keys open the MCP listener on `127.0.0.1:3001`, which `WEB_BIND` never
     moves; there a read key's guarantee is its session's tool set (read tools only),
     enforced in code on the read-write Prisma connection, not a read-only connection.
-    An unexpected failure reaches neither caller as text (`/api/v1` answers `500`, MCP a
+    An unexpected failure reaches neither caller as text (`/api/v1/watchlist` answers `500`, MCP a
     fixed tool error): a write action returns `{success: false}` only for a refusal
     (§7.2 `lib/*-actions.ts`);
     the Server Actions beside it remain unauthenticated by design, so `actor` is an

@@ -54,6 +54,16 @@ checkout of this release:
   `screen-v1` and `screen_error` are retired words (`make check-vocabulary`). The
   provider's response still wraps its facts in `screen`: renaming it changes the prompt.
 
+### Removed
+
+- **Every `/api/v1` route but `POST /api/v1/watchlist` (#475).** Gone: `POST
+  /api/v1/applications`, `PATCH /api/v1/applications/{id}` and its `status` and `link`,
+  `PUT /api/v1/candidate-profile`, `POST /api/v1/jobs/{id}/applied`, `POST` and `DELETE
+  /api/v1/jobs/{id}/override`, `GET /api/v1/link-suggestions` and `DELETE
+  /api/v1/watchlist/{id}`. A script that called one uses the MCP tool instead; only editing
+  an application's company, title, category, URL or date has no tool, and stays in the web.
+  Keys and scopes are unchanged; a read key now opens MCP only.
+
 ### Fixed
 
 - **Test connection no longer reports a lost result while the check is running (#490).** The

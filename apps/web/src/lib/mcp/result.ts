@@ -20,7 +20,7 @@ export async function run(work: () => Promise<Record<string, unknown>>, kind: 'r
     }
 }
 
-// An action's {success:false} is an answer for the caller, as /api/v1 returns it.
+// An action's {success:false} is an answer for the caller.
 export function data<T>(res: { success: true; data: T } | { success: false; error: string } | { success: boolean; data?: T; error?: string }): T {
     if (!res.success) throw new ToolInputError(res.error ?? 'request failed')
     return res.data as T

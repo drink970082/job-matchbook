@@ -1,4 +1,4 @@
-"""HTTP client for the web app's key-scoped write API (/api/v1, SPEC §7.2), used by the
+"""HTTP client for the web app's key-scoped write API (/api/v1/watchlist, SPEC §7.2), used by the
 onboard-board skill's add script. Every write goes through the web, so the validation in
 the apps/web/src/lib/*-actions.ts Server Actions exists once.
 """
