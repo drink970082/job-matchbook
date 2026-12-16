@@ -14,13 +14,16 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   `get_candidate_profile` no longer returns `packs` or `custom_triage_context`. Triage judges
   against target roles, open to, not interested, education and experience.
   - **If you stored packs or a context, save their text first and fill in the three lists**:
-    the upgrade deletes the text. Steps 4, 5 and 8 of "Upgrading past the never-evaluated
+    the upgrade deletes the two columns. Steps 4, 5 and 8 of "Upgrading past the never-evaluated
     postings" do it in that order.
   - **Without a target role triage does not run**: postings that pass the requirements wait in
     progress, nothing is cut or kept for it and no attempt is counted. The Activity page says
     to add a target role (it showed only the code `no_profile`), and so do the setup
     checklist, which comes back, and the Jobs page. A profile that had only a custom context
     is in that state after the upgrade.
+  - MCP `set_candidate_profile` refuses a parameter it does not have, these four included, with
+    an error that names it, and changes nothing. It dropped one silently when another field came
+    with it. The other tools still ignore an unknown parameter.
   - Verdicts, pass records and audit rows stay as they are. The audit log can hold an old copy
     of the context, and of packs from before they were masked; no page or tool shows it.
   - The preference question is not measured as it is asked now: Settings says so.
@@ -208,14 +211,14 @@ checkout of commit `95e0ab5` (later versions do not carry the script, #385):
 
 **Upgrading past the never-evaluated postings, the content hash, `feed_unresolved`,
 `--fetch-only` and custom packs (#384, #407, #412, #432, #433, #440)**: one list, in this order,
-for a database of v2.0.0 or later. A script deletes the postings stored before triage ran on every pass (verdict
-`not_evaluated`), with their verdict rows, and keeps the ones linked to an application as
-`in_progress`. Then three columns and one table go that nothing reads:
+for a database of v2.0.0 or later. A script deletes the postings stored before triage ran on
+every pass (verdict `not_evaluated`), with their verdict rows, and keeps the ones linked to an
+application as `in_progress`. Then three columns and one table go that nothing reads:
 `job_postings.source_content_hash`, `worker_runs.fetch_only`, `worker_runs.triage_enabled` and
 `feed_unresolved`, the links the feed and the boards could not give a posting for (the pass
 record keeps their number by reason). **Two columns go that can hold text you wrote**,
 `candidate_profile.custom_packs` and `candidate_profile.custom_triage_context` (#433): step 4
-saves it to a file, step 5 deletes it from the database, and nothing puts it back. One empty
+saves it to a file, step 5 deletes it from the profile, and nothing puts it back. One empty
 column is added, `candidate_profile.max_required_years` (#432). Nothing else changes. A deleted
 posting that is still listed and inside the maximum posting age is collected again and evaluated
 like a new one, within the per-pass caps; lower the maximum posting age first if you do not want
@@ -263,53 +266,58 @@ that.
 
 4. Save the custom packs and the custom triage context, if any are stored. They describe you, so
    the command prints none of their text: it writes them to `custom-triage-texts.txt` beside the
-   database, a file that only your user can read.
+   database, a file that only your user can read. `SHARED` is also the first part of step 5.
 
    ```bash
-   node24 -e '
-   const fs = require("node:fs"), [path, file] = process.argv.slice(1)
-   fs.accessSync(path)   // a wrong path stops here
-   const db = new (require("node:sqlite").DatabaseSync)(path, { readOnly: true, timeout: 5000 })
+   SHARED='
+   const fs = require("node:fs"), { DatabaseSync } = require("node:sqlite"), [path, file] = process.argv.slice(1)
+   fs.accessSync(path)   // a wrong path stops here: SQLite would create the file
    const parts = (text) => {
        let value
        try { value = JSON.parse(text) } catch {}
        return value && typeof value === "object" && Object.keys(value).length ? Object.entries(value) : [["text", text]]
    }
-   const texts = ["custom_packs", "custom_triage_context"]
+   const texts = (db) => ["custom_packs", "custom_triage_context"]
        .filter((column) => db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get("candidate_profile", column))
        .flatMap((column) => db.prepare(`SELECT ${column} AS text FROM candidate_profile WHERE ${column} IS NOT NULL`).all()
            .flatMap((row) => parts(row.text).map(([name, part]) =>
-               `===== ${column}: ${name} =====\n${typeof part === "string" ? part : JSON.stringify(part)}\n`)))
-   const all = texts.join("\n"), there = fs.existsSync(file)
+               `===== ${column}: ${name} =====\n${typeof part === "string" ? part : JSON.stringify(part)}\n`))).join("\n")
+   const saved = (all) => fs.existsSync(file) && fs.readFileSync(file).equals(Buffer.from(all))
+   '
+   node24 -e "$SHARED"'
+   const all = texts(new DatabaseSync(path, { readOnly: true, timeout: 5000 })), part = `${file}.part`
    if (!all) console.log("Nothing to save")
-   else if (!there) { fs.writeFileSync(file, all, { flag: "wx", mode: 0o600 }); console.log(`Saved ${texts.length} texts in ${file}`) }
-   else if (fs.readFileSync(file, "utf8") === all) console.log(`Already saved in ${file}`)
-   else throw new Error(`${file} holds something else: move it away and run this again`)
+   else if (saved(all)) console.log(`Already saved in ${file}`)
+   else if (fs.existsSync(file)) throw new Error(`${file} holds something else: move it away and run this again`)
+   else {
+       fs.rmSync(part, { force: true })
+       try { fs.writeFileSync(part, all, { flag: "wx", mode: 0o600, flush: true }); fs.renameSync(part, file) }
+       finally { fs.rmSync(part, { force: true }) }
+       console.log(`Saved in ${file}`)
+   }
    ' "$DB/applications.db" "$DB/custom-triage-texts.txt"
    ```
 
    **Go on only when it prints `Saved`, `Already saved` or `Nothing to save`.** Open the file and
-   check that it holds your texts. Leave it there until step 5 is done; you need it in step 8.
+   check that it holds your texts. Leave it there, unchanged, until step 5 is done; you need it in
+   step 8.
 5. Drop the five columns and the table and add the new column, in one transaction. **This deletes
-   the custom packs and the custom triage context from the database**; after it they are only in
-   the file of step 4 and in the backup of step 1:
+   the custom packs and the custom triage context from the profile.** It stops unless the file of
+   step 4 holds exactly what is stored. After it they are in that file and in the backup of step 1;
+   old profile changes in the audit log can also hold a copy, which this list does not delete:
 
    ```bash
-   node24 -e '
-   const fs = require("node:fs"), [path, file] = process.argv.slice(1)
-   fs.accessSync(path)   // a wrong path stops here: SQLite would create the file
-   const db = new (require("node:sqlite").DatabaseSync)(path, { timeout: 5000 })
+   node24 -e "$SHARED"'
+   const db = new DatabaseSync(path, { timeout: 5000 })
    const has = (sql, ...args) => db.prepare(sql).get(...args) !== undefined
    db.exec("BEGIN IMMEDIATE")
    if (has("SELECT 1 FROM job_postings WHERE verdict = ?", "not_evaluated")) throw new Error("step 3 is not done")
+   const all = texts(db)
+   if (all && !saved(all)) throw new Error("step 4 is not done")
    const changes = [["job_postings", "source_content_hash"], ["worker_runs", "fetch_only"], ["worker_runs", "triage_enabled"],
        ["candidate_profile", "custom_packs"], ["candidate_profile", "custom_triage_context"]]
        .filter(([table, column]) => has("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", table, column))
-       .map(([table, column]) => {
-           if (table === "candidate_profile" && has(`SELECT 1 FROM ${table} WHERE ${column} IS NOT NULL`) && !fs.existsSync(file))
-               throw new Error("step 4 is not done")
-           return `ALTER TABLE ${table} DROP COLUMN ${column}`
-       })
+       .map(([table, column]) => `ALTER TABLE ${table} DROP COLUMN ${column}`)
    if (has("SELECT 1 FROM sqlite_master WHERE name = ?", "feed_unresolved")) changes.push("DROP TABLE feed_unresolved")
    if (!has("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", "candidate_profile", "max_required_years"))
        changes.push("ALTER TABLE candidate_profile ADD COLUMN max_required_years INTEGER")
@@ -321,8 +329,10 @@ that.
 
    It prints each statement it ran: seven, or fewer when a part was done already. A second run
    prints `Nothing to do`. An error changes nothing: `step 3 is not done` and `step 4 is not done`
-   mean go back to that step; `ENOENT` or `no such table: job_postings` means that `DB` is not the
-   directory of your database; `database is locked` means that something still writes to it (step 1).
+   mean go back to that step (4 also when its file is not what is stored); `DatabaseSync is not
+   defined` means a new shell: run the two lines of step 1 and then step 4 again; `ENOENT` or
+   `no such table: job_postings` means that `DB` is not the directory of your database; `database
+   is locked` means that something still writes to it (step 1).
 6. Build this version and push the schema, which must find nothing to change. Docker install:
 
    ```bash
@@ -365,8 +375,9 @@ file, and after step 5 it says `Nothing to save`. After step 5, steps 2 and 3 sa
 `REFUSED` (`unknown schema`) and change nothing. A `docker compose up --build` or a push before
 step 5 warns of data loss and changes nothing, and the Docker install then does not start the
 worker: go on at step 1. (After an earlier version of this list, with no packs or context
-stored, there is nothing to lose: it makes the change and starts the worker, before step 8.) Do not accept the data loss. An accepted push drops the same columns
-and the table, the custom packs and context included, which are then only in the backup. And it
+stored, there is nothing to lose: it makes the change and starts the worker, before step 8.) Do
+not accept the data loss. An accepted push drops the same columns and the table without the check
+for the file of step 4: take packs and a context you did not save from the backup. And it
 builds `job_postings`, `worker_runs` and `candidate_profile` anew outside one transaction: if it
 stops half way or names a table `new_job_postings`, restore the backup and do not push again,
 because that table may hold the only copy of the postings. It also restarts the posting ids

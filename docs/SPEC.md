@@ -627,7 +627,8 @@ through Prisma and writes only through Server Actions.
   nine write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
   `update_application_status`, `update_application_notes` (appends after a blank line, reading and
   writing the notes in one transaction, `appendApplicationNotes`), `override_job`,
-  `set_candidate_profile`, `add_source`, `remove_source`. No prompt is served:
+  `set_candidate_profile` (refuses an unknown parameter by name; the other tools ignore one),
+  `add_source`, `remove_source`. No prompt is served:
   whether a user sees one depends on the client, so every rule is in the server instructions or
   in the tool it concerns. Each write calls the action the web writes
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to

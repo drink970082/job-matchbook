@@ -21,7 +21,7 @@ from .providers import DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS
 EFFORT_VALUES = ("none", "low", "medium", "high", "xhigh", "max")
 DEFAULT_EFFORT = "medium"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-# The triage stage's own hosted provider (the measured packs); every other triage
+# The triage stage's own hosted provider (JEV's native API); every other triage
 # provider is a requirements-stage provider answering the packs (`extract`).
 OPENROUTER_NATIVE = "openrouter-native"
 # The name each provider's adapter reads its key under in `stage_env`'s dict.

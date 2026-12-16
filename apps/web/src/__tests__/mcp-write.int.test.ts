@@ -280,10 +280,15 @@ test('set_candidate_profile writes only the given fields', async () => {
         expect((await write('set_candidate_profile', { max_required_years })).isError).toBe(true)
     }
 
-    // A client that still sends a parameter that is gone (#433) changes nothing with it.
+    // A parameter that is gone (#433) or unknown is refused by name, alone or beside a field, and nothing is written.
     const before = await prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })
-    expect((await write('set_candidate_profile', { custom_profile_text: '{}', custom_yoe_context: 'MS.', clear_custom_packs: true })).text)
-        .toContain('Give at least one profile field')
+    for (const gone of ['custom_profile_text', 'custom_yoe_context', 'clear_custom_triage_context', 'clear_custom_packs', 'taget_roles']) {
+        for (const beside of [{}, { open_to: ['changed'] }]) {
+            const refused = await write('set_candidate_profile', { ...beside, [gone]: 'x' })
+            expect(refused.isError).toBe(true)
+            expect(refused.text).toMatch(new RegExp(`Unrecognized key.*${gone}`))
+        }
+    }
     expect(await prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })).toEqual(before)
 })
 

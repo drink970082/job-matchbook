@@ -126,7 +126,8 @@ export function addWriteTools(server: McpServer) {
             'applies from the next worker pass on. Every posting already kept or cut keeps its verdict; a ' +
             'changed requirement (max_required_years aside) has each posting still waiting for triage checked ' +
             'again, up to one requirements call each. A restatement is a no-op.',
-        inputSchema: {
+        // Strict: a field that is gone or misspelled is refused by name, not dropped beside the others.
+        inputSchema: z.strictObject({
             title_include: words(100, 100).optional().describe('Keep a posting only if its title contains ' +
                 'one of these (case-insensitive); [] keeps every title. Applies to postings fetched from now on.'),
             title_exclude: words(100, 100).optional().describe('Drop a posting whose title has one of these words.'),
@@ -152,7 +153,7 @@ export function addWriteTools(server: McpServer) {
                 'least one: with none it does not run, and postings wait in progress.'),
             open_to: words(30, 200).optional(),
             not_interested: words(30, 200).optional(),
-        },
+        }),
         annotations: WRITE,
     }, (a) => write(async () => {
         const body = Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined))

@@ -16,3 +16,5 @@ pnpm-debug.log*
 # We'll rely on Prisma schema for build, and mount db at runtime.
 db/*.db
 prisma/*.db
+# The custom triage texts the upgrade saves beside the database (CHANGELOG, #433).
+**/custom-triage-texts.txt*
