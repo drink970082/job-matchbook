@@ -1160,6 +1160,11 @@ to other adapters.
   URL, above; each error and warning names the row as a spreadsheet numbers it, and the value
   it could not read.
   The import dialog stays open to list them, and closes by itself when there are none.
+  A database error stops the import: the result is `success: false` with the same fields,
+  counting and listing only what the finished chunks hold, and an `error` saying how many
+  applications were added and from which row on nothing was (the driver's text goes to the
+  server log). The dialog stays open and shows it with the list and the file still loaded,
+  and the page refreshes.
   The per-row loop runs in **chunked** `$transaction`s (100 rows each), so a large
   import doesn't hold SQLite's single write lock long enough to starve a concurrent
   worker pass; a mid-import DB error rolls back only the current chunk, and re-import is
@@ -1167,9 +1172,11 @@ to other adapters.
   with the same company and title, each linked to its own posting, only one is imported
   into an empty table (the CSV carries no posting). Import also
   **reverses the export formula-injection guard** — it strips a leading `'` that precedes
-  a formula-lead char (`= + - @`, tab, CR) — so an export→import round-trip keeps every
-  cell's text. Only the text: status history and posting links are not exported, so an
-  imported row starts a new history.
+  a formula-lead char (`= + - @`, tab, CR) — so an export→import round-trip keeps the
+  text of an imported cell that has no whitespace at its ends (every cell is trimmed;
+  `last_updated` is stamped anew). Status history and posting links are not exported, so an
+  imported row starts a new history. An export writes a stored date as it is, so one that is
+  not a plain `YYYY-MM-DD` day is an error on re-import.
 
 **MCP key scope** (§7.2 `lib/mcp/`): a read key reaches no write path. Its session
 registers no write tool and no write prompt (its one prompt, `daily_brief`, calls read
@@ -1403,7 +1410,8 @@ changes it.
 | A rejected write leaves no audit row | `apps/web/src/__tests__/application-audit.int.test.ts::a rejected write is not audited` |
 | KPI buckets and the 60-day active window | `apps/web/src/__tests__/actions.int.test.ts::getKPIs aggregates all status buckets and the 60-day active window` |
 | A CSV row with an unreadable date is an error, an unknown status a warning, and the good rows import | `apps/web/src/__tests__/actions.int.test.ts::a CSV import adds the good rows, and names each bad date and unknown status by its row` |
-| Our own CSV export re-imports with no error or warning | `apps/web/src/__tests__/actions.int.test.ts::our own CSV export re-imports: skipped beside its rows, and added to an empty table with no error or warning` |
+| Our own CSV export re-imports with no error or warning when its required cells are filled, its dates are `YYYY-MM-DD` days and its statuses are in `STATUSES` | `apps/web/src/__tests__/actions.int.test.ts::our own CSV export re-imports: skipped beside its rows, and added to an empty table with no error or warning` |
+| A CSV import stopped by a database error reports what is stored, and nothing of the failed chunk | `apps/web/src/__tests__/actions.int.test.ts::a CSV import a database error stops reports what is stored and nothing of the failed chunk` |
 | The import dialog stays open to list errors and warnings | `apps/web/src/components/__tests__/ImportCSVDialog.test.tsx::stays open and lists every error and warning; the next file clears the list` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |

@@ -99,6 +99,32 @@ describe('ImportCSVDialog', () => {
         expect(onOpenChange).not.toHaveBeenCalled()
     })
 
+    it('an import that stopped says so with its list, and keeps the file for another try', async () => {
+        const onImport = jest.fn().mockResolvedValueOnce({ stopped: 'Stopped. Added: 100.', errors: [], warnings: ['Row 7: odd status'] })
+            .mockResolvedValueOnce({ errors: [], warnings: [] })
+        const onOpenChange = jest.fn()
+        render(<ImportCSVDialog open onOpenChange={onOpenChange} onImport={onImport} />)
+        await pick()
+        expect(await screen.findByText('Stopped. Added: 100.')).toBeInTheDocument()
+        expect(screen.getByText('Row 7: odd status')).toBeInTheDocument()
+        expect(screen.getByText('apps.csv')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Import' })).toBeEnabled()
+        expect(onOpenChange).not.toHaveBeenCalled()
+
+        fireEvent.click(screen.getByRole('button', { name: 'Import' }))    // the rest goes in cleanly
+        await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+        expect(screen.queryByText('Stopped. Added: 100.')).not.toBeInTheDocument()
+    })
+
+    it('an import that stopped with nothing to list still stays open', async () => {
+        const onOpenChange = jest.fn()
+        render(<ImportCSVDialog open onOpenChange={onOpenChange}
+            onImport={jest.fn().mockResolvedValue({ stopped: 'Stopped. Added: 0.', errors: [], warnings: [] })} />)
+        await pick()
+        expect(await screen.findByText('Stopped. Added: 0.')).toBeInTheDocument()
+        expect(onOpenChange).not.toHaveBeenCalled()
+    })
+
     it('does not close while an import runs, so its errors are not lost', async () => {
         let finish!: (r: { errors: string[]; warnings: string[] }) => void
         const onImport = jest.fn().mockReturnValue(new Promise((resolve) => { finish = resolve }))

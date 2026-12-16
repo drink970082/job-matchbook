@@ -111,6 +111,14 @@ export async function exportApplicationsCSV() {
 }
 
 export async function importApplicationsCSV(csvText: string) {
+    // What the finished chunks stored. A database error returns it too: on a second try
+    // those rows are skipped duplicates, so their warnings could not be told again.
+    let added = 0
+    let skipped = 0
+    let linked = 0
+    const errors: string[] = []
+    const warnings: string[] = []
+    let chunkRow = 2    // the file's row number where the current chunk starts
     try {
         const rows = parseCSV(csvText).map((cells, i) => ({ cells, num: i + 1 }))
             .filter(({ cells }) => !(cells.length === 1 && cells[0] === ''))
@@ -138,14 +146,10 @@ export async function importApplicationsCSV(csvText: string) {
         const byUrl = await postingsByUrl(prisma, urlCol === -1 ? [] : dataRows.map(({ cells }) => cells[urlCol]?.trim()))
 
         const CHUNK = 100
-        let added = 0
-        let skipped = 0
-        let linked = 0
-        const errors: string[] = []
-        const warnings: string[] = []
 
         for (let start = 0; start < dataRows.length; start += CHUNK) {
             const batch = dataRows.slice(start, start + CHUNK)
+            chunkRow = batch[0].num
 
             const r = await prisma.$transaction(async (tx) => {
                 let a = 0
@@ -241,7 +245,13 @@ export async function importApplicationsCSV(csvText: string) {
         }
 
         return { success: true, added, linked, skipped, errors, warnings }
-    } catch (error: any) {
-        return { success: false, error: error.message }
+    } catch (error) {
+        // The driver's text can name the database path: the server log only.
+        console.error('CSV import stopped:', error)
+        return {
+            success: false, added, linked, skipped, errors, warnings,
+            error: `The import stopped on a database error. Applications added before it: ${added}. ` +
+                `Nothing from row ${chunkRow} on was imported; import the same file again to add the rest.`,
+        }
     }
 }

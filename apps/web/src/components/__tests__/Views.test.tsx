@@ -87,6 +87,23 @@ test('a CSV import with row errors counts them in the toast and lists them in th
     expect(toast.success).toHaveBeenCalledWith('Import complete: 2 added, 1 error, 1 warning')
 })
 
+test('a CSV import that stopped part-way shows what was stored and refreshes the table', async () => {
+    ;(csvActions.importApplicationsCSV as jest.Mock).mockResolvedValue({ success: false, error: 'The import stopped.', added: 100, linked: 0, skipped: 0,
+        errors: [], warnings: ['Row 7: odd status'] })
+    render(<ApplicationsView {...appProps} />)
+    fireEvent.click(screen.getByRole('button', { name: /Import CSV/i }))
+    const file = new File(['x'], 'apps.csv')
+    file.text = async () => 'x'
+    fireEvent.drop(screen.getByText(/Drop a CSV here/i).parentElement!, { dataTransfer: { files: [file] } })
+    const importButton = await screen.findByRole('button', { name: 'Import' })
+    ;(analyticsActions.getKPIs as jest.Mock).mockClear()
+    fireEvent.click(importButton)
+    expect(await screen.findByText('The import stopped.')).toBeInTheDocument()
+    expect(screen.getByText('Row 7: odd status')).toBeInTheDocument()
+    expect(toast.error).toHaveBeenCalledWith('Import stopped: 100 added, 1 warning')
+    await waitFor(() => expect(analyticsActions.getKPIs).toHaveBeenCalled())
+})
+
 test('the Jobs view states its mode and what waits, and has no stage tabs', () => {
     const { unmount } = render(<JobsView {...jobProps} />)
     expect(screen.getByText(/A posting still waiting for triage is in progress/)).toBeInTheDocument()

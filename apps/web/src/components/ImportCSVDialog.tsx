@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 interface ImportReport {
     errors: string[]
     warnings: string[]
+    stopped?: string    // why the import ended part-way, and what was stored
 }
 
 interface ImportCSVDialogProps {
@@ -25,7 +26,8 @@ interface ImportCSVDialogProps {
     onOpenChange: (open: boolean) => void
     // Receives the file's text; the caller owns the server action, the result toast
     // and the refresh. Null: the file was refused, and stays loaded. A report with any
-    // line keeps the dialog open to list it; an empty one closes it.
+    // line keeps the dialog open to list it; an empty one closes it. A stopped import
+    // keeps its file loaded too, to import the rest.
     onImport: (text: string) => Promise<ImportReport | null>
 }
 
@@ -65,9 +67,10 @@ export function ImportCSVDialog({ open, onOpenChange, onImport }: ImportCSVDialo
         try {
             const result = await onImport(await file.text())
             if (!result) return
-            setFile(null)
-            if (result.errors.length + result.warnings.length > 0) setReport(result)
-            else onOpenChange(false)
+            if (!result.stopped) setFile(null)
+            const tell = !!result.stopped || result.errors.length + result.warnings.length > 0
+            setReport(tell ? result : null)
+            if (!tell) onOpenChange(false)
         } catch {
             toast.error('The import did not finish')
         } finally {
@@ -154,6 +157,7 @@ export function ImportCSVDialog({ open, onOpenChange, onImport }: ImportCSVDialo
                         role="status"
                         className="max-h-48 min-w-0 space-y-2 overflow-y-auto break-words rounded-md border px-3 py-2 text-xs"
                     >
+                        {report.stopped && <p className="font-medium text-destructive">{report.stopped}</p>}
                         {[
                             { title: 'Not imported', rows: report.errors },
                             { title: 'Imported with a change', rows: report.warnings },

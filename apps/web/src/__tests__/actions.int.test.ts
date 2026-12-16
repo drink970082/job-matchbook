@@ -546,6 +546,40 @@ test('importApplicationsCSV handles a >100-row import spanning two chunk transac
     expect(dups).toHaveLength(1)   // proves chunk 2's findFirst sees chunk 1's committed row, not a duplicate
 })
 
+test('a CSV round trip trims each cell, and a stored date that is not a plain day is an error', async () => {
+    await prisma.applications.create({ data: makeApplication({ company_name: 'Acme', date_applied: '2026-01-05', notes: ' padded ' }) })
+    await prisma.applications.create({ data: makeApplication({ company_name: 'Beta', date_applied: '2026-01-04T00:00:00Z' }) })
+    const { csv } = await exportApplicationsCSV()
+    await prisma.applications.deleteMany()
+    expect(await importApplicationsCSV(csv!)).toMatchObject({ added: 1, warnings: [],
+        errors: ['Row 3: date_applied "2026-01-04T00:00:00Z" is not a YYYY-MM-DD date'] })
+    expect((await prisma.applications.findFirstOrThrow()).notes).toBe('padded')
+})
+
+test('a CSV import a database error stops reports what is stored and nothing of the failed chunk', async () => {
+    // Row 7 is in the chunk that is stored; rows 102 (bad date) and 103 (unknown status) are
+    // in the one that fails at row 122.
+    const rows = Array.from({ length: 150 }, (_, i) =>
+        `Co${i + 2},Dev,${i + 2 === 102 ? '8/1/2026' : '2026-01-01'},${[7, 103].includes(i + 2) ? 'Nonsense' : 'Applied'}`)
+    const csv = ['company_name,job_title,date_applied,status', ...rows].join('\n')
+    const warning = (row: number) => `Row ${row}: status "Nonsense" is unknown, imported as Applied`
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    await prisma.$executeRawUnsafe(`CREATE TRIGGER stop_import BEFORE INSERT ON applications
+        WHEN NEW.company_name = 'Co122' BEGIN SELECT RAISE(ABORT, 'raw driver text'); END`)
+    try {
+        expect(await importApplicationsCSV(csv)).toEqual({ success: false, added: 100, linked: 0, skipped: 0,
+            error: 'The import stopped on a database error. Applications added before it: 100. Nothing from row 102 on was imported; import the same file again to add the rest.',
+            errors: [], warnings: [warning(7)] })
+        expect(log).toHaveBeenCalledTimes(1)    // the driver's text goes to the server log only
+        expect(await prisma.applications.count()).toBe(100)
+    } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER stop_import')
+        log.mockRestore()
+    }
+    expect(await importApplicationsCSV(csv)).toEqual({ success: true, added: 49, linked: 0, skipped: 100,
+        errors: ['Row 102: date_applied "8/1/2026" is not a YYYY-MM-DD date'], warnings: [warning(103)] })
+})
+
 test('exportApplicationsCSV neutralizes formula-injection cells', async () => {
     await prisma.applications.create({ data: makeApplication({
         company_name: '=1+2',
