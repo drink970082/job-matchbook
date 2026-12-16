@@ -56,7 +56,6 @@ model job_postings {
   source_last_checked_at          String? // latest conclusive exact-ID detail check
   source_last_check_outcome        String  @default("not_checked") // not_checked | found | confirmed_closed | inconclusive
   source_last_check_error_category String? // safe fixed category; never raw provider output
-  source_content_hash              String? // SHA-256 over company/title/location/description
 
   @@unique([source, external_id]) // dedup key
   @@index([verdict])
@@ -149,7 +148,7 @@ model watched_companies {
 
   // Last worker pass's result for this board (#231), written by pipeline.run_fetch. All
   // NULL until the first pass fetches it ("never fetched"). On a failed fetch the status
-  // is the closed error category (source_lifecycle.observation_error_category) and the
+  // is the closed error category (source_check.observation_error_category) and the
   // counts are NULL.
   last_fetched_at   String?
   last_fetch_status String? // ok | disabled (browser row skipped: browser sources off) | http_403 | http_404 | http_410 | http_429 | http_5xx | http_error | timeout | connection_error | malformed_response | refresh_error
@@ -311,7 +310,7 @@ model connection_tests {
 }
 
 // MCP add_source's board check (#231, #257): the web inserts a row, the worker daemon reads
-// the board's list once through its adapter (source_lifecycle.verify_board, no detail
+// the board's list once through its adapter (source_check.verify_board, no detail
 // call) and answers. `reason` NULL on a finished row = the board lists a posting; a
 // claimed row never finished = the answer could not be written.
 model board_checks {

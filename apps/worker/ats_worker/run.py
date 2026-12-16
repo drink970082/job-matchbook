@@ -36,7 +36,7 @@ from .feed import embedded_gh, simplify
 from .providers import PROVIDERS, RETIRED, RETIRED_ENV  # noqa: F401 (RETIRED_ENV: tests)
 from .requirements import evaluate_requirements
 from .requirements.errors import ModelResponseError, provider_failure_category
-from .source_lifecycle import verify_board
+from .source_check import verify_board
 
 # qwen3.5:4b runs fully on an 8GB GPU (~3GB resident) and returns clean JSON in
 # ~2s/posting with thinking disabled. The 9b (6.6GB) spills to
@@ -668,7 +668,7 @@ BOARD_CHECK_WINDOW_S = 40
 
 def answer_board_checks(db_path, *, has_listings=None, now=None) -> int:
     """Answer the web MCP add_source's pending board checks (#231, #257): read each
-    board's list once through its adapter (`source_lifecycle.verify_board`, no detail
+    board's list once through its adapter (`source_check.verify_board`, no detail
     call) and store why it must not be added, None when it lists a posting. Returns how
     many were answered. Each is claimed before its fetch, so an answer that cannot be
     written is not fetched again; checks older than a day are deleted."""

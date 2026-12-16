@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from ats_worker import db
-from ats_worker.source_lifecycle import assessment_input_hash
 from tests._helpers import NOW, make_posting
 
 LATER = "2026-06-04T09:00:00.000Z"
@@ -12,21 +11,18 @@ def _insert(conn, external_id, *, source="smartrecruiters"):
     return conn.execute("SELECT * FROM job_postings WHERE external_id=?", (external_id,)).fetchone()
 
 
-def test_ingest_hashes_complete_content_and_duplicate_only_refreshes_seen(db_path):
+def test_a_repeated_posting_keeps_its_content_and_only_refreshes_seen(db_path):
     conn = db.connect(db_path)
     first = make_posting("sr-1", source="smartrecruiters")
     assert db.upsert_postings(conn, [first], now=NOW) == 1
     row = conn.execute("SELECT * FROM job_postings").fetchone()
-    original_hash = assessment_input_hash(first)
     assert row["source_state"] == "available"
     assert row["source_last_seen_at"] == NOW
-    assert row["source_content_hash"] == original_hash
 
     duplicate = {**first, "job_title": "Changed from listing path"}
     assert db.upsert_postings(conn, [duplicate], now=LATER) == 0
     row = conn.execute("SELECT * FROM job_postings").fetchone()
     assert row["job_title"] == first["job_title"]
-    assert row["source_content_hash"] == original_hash
     assert row["source_last_seen_at"] == LATER
 
 
@@ -70,7 +66,7 @@ def test_error_categories_match_the_web_allow_list():
     import re
     from pathlib import Path
 
-    from ats_worker.source_lifecycle import SOURCE_ERROR_CATEGORIES
+    from ats_worker.source_check import SOURCE_ERROR_CATEGORIES
     ts = (Path(__file__).resolve().parents[2] / "web/src/lib/source-lifecycle.ts").read_text()
     block = re.search(r"const ERROR_CATEGORIES = new Set\(\[(.*?)\]\)", ts, re.S).group(1)
     assert set(re.findall(r"'([a-z0-9_]+)'", block)) == SOURCE_ERROR_CATEGORIES
@@ -78,7 +74,7 @@ def test_error_categories_match_the_web_allow_list():
 
 
 def test_verify_board_points_a_recipe_board_at_onboard_board_without_fetching():
-    from ats_worker.source_lifecycle import verify_board
+    from ats_worker.source_check import verify_board
 
     def never(*_a):
         raise AssertionError("a recipe board is not fetched")

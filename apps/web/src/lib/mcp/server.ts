@@ -32,7 +32,7 @@ const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const
 // The job_postings fields shown only through their bounded `source_lifecycle` summary.
 const SOURCE_LIFECYCLE_FIELDS = [
     'source_state', 'source_last_seen_at', 'source_last_check_attempted_at', 'source_last_checked_at',
-    'source_last_check_outcome', 'source_last_check_error_category', 'source_content_hash',
+    'source_last_check_outcome', 'source_last_check_error_category',
 ] as const
 
 const INSTRUCTIONS =

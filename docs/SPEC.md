@@ -354,7 +354,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     requests older than a day.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
     web MCP `add_source`'s `board_checks` rows younger than 40 s: one read of the
-    board's list (`source_lifecycle.verify_board` over `fetch.board_has_listings`, no
+    board's list (`source_check.verify_board` over `fetch.board_has_listings`, no
     detail call), storing the refusal reason or NULL when the board lists a posting. Each
     row is claimed before its fetch, so an answer that cannot be written is not fetched
     again; rows older than a day are deleted.
@@ -787,8 +787,7 @@ time; legacy/manual rows begin `unknown`. The last-seen time may advance from an
 listing or detail observation. Detail-check attempt time advances on every detail check;
 the conclusive-check time advances only for a verified `found` or `confirmed_closed`
 result. Inconclusive errors preserve the last confirmed state/time and use a fixed safe
-error category. `source_content_hash` is SHA-256 over stable JSON containing only
-company, title, location, and description. Nothing rewrites a stored posting's content.
+error category. Nothing rewrites a stored posting's content.
 Provider errors do not claim a requirements verdict. The tracker separates the
 current positive source observation and its last-seen time from the last conclusive
 exact-ID detail-check time; a newer inconclusive attempt shows its attempt time without

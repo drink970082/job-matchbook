@@ -132,7 +132,7 @@ The worker hosts no MCP server: the web app serves MCP over HTTP
 - **Candidate profile:** `profile.py` (the one row every stage reads, derived fields,
   the one-time seed; default packs in `triage_packs/`).
 - **Shared infrastructure:** `config.py`, `db.py`, `util.py`, `usage.py` (quota
-  telemetry), `source_lifecycle.py`, `prompts/`, `write_client.py` (the `/api/v1/watchlist` client
+  telemetry), `source_check.py`, `prompts/`, `write_client.py` (the `/api/v1/watchlist` client
   the onboard-board add script uses).
 
 ## Tests

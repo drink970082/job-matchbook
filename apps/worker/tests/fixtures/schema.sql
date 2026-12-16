@@ -39,7 +39,6 @@ CREATE TABLE "job_postings" (
     "source_last_checked_at" TEXT,
     "source_last_check_outcome" TEXT NOT NULL DEFAULT 'not_checked',
     "source_last_check_error_category" TEXT,
-    "source_content_hash" TEXT,
     CONSTRAINT "job_postings_application_id_fkey" FOREIGN KEY ("application_id") REFERENCES "applications" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 
