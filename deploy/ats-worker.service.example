@@ -70,7 +70,7 @@ WorkingDirectory=/home/YOU/ats/apps/worker
 # No flag here sets a provider, a model, a cap or a key: they are stored in the web (Settings,
 # AI provider), and so are the sources and the pass interval. The worker refuses to start on a
 # flag it does not know, so a unit or a drop-in that still carries one (`--provider-backend`,
-# `--requirements-call-cap`, `--triage-backend`, ...) ends in `failed`. `--db` and `--env`
+# `--requirements-call-cap`, `--triage-backend`, `--fetch-only`, ...) ends in `failed`. `--db` and `--env`
 # name other files than the defaults; `--run-now` runs a pass at every start.
 ExecStart=/usr/bin/python3 -m ats_worker.run
 

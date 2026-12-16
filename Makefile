@@ -77,7 +77,7 @@ eval-requirements: ## Optional live requirements eval; backend-dependent allowan
 	cd $(WORKER) && PYTHONPATH=. $(PY) tools/requirements_eval.py
 
 check-schema: ## Fail if worker schema.sql drifts from prisma/schema.prisma
-	node tools/check_schema_drift.mjs
+	node --no-warnings tools/check_schema_drift.mjs --self-test
 
 check-privacy: ## Fail if a private file (.env, resume, db, config.yaml) is tracked by git
 	node tools/check_privacy.mjs --self-test

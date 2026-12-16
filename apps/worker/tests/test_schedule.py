@@ -90,24 +90,14 @@ def test_a_launch_just_before_the_hour_runs_one_pass_not_two():
     assert run.pass_due(NOW + 3600, 1, last_started=launch)[0]
 
 
-@pytest.mark.parametrize("fetch_only_counts,expected", [(True, False), (False, True)])
-def test_a_fetch_only_pass_counts_for_a_fetch_only_daemon_alone(
-        tmp_path, fetch_only_counts, expected):
-    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
-    db.start_pass(conn, now=_ago(1), fetch_only=True, triage_enabled=False, config={})
-    last = db.last_pass_started(conn, count_fetch_only=fetch_only_counts)
-    conn.close()
-    assert run.pass_due(NOW, 24, last_started=last)[0] is expected
-
-
 @pytest.mark.parametrize("status,category", [
     ("ok", None), ("running", None), ("failed", "crashed"), ("failed", "abandoned")])
 def test_a_pass_that_may_have_done_work_waits_out_the_interval_whatever_became_of_it(
         tmp_path, status, category):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
-    db.start_pass(conn, now=_ago(1), fetch_only=False, triage_enabled=True, config={})
+    db.start_pass(conn, now=_ago(1), config={})
     conn.execute("UPDATE worker_runs SET status=?, error_category=?", (status, category))
-    last = db.last_pass_started(conn, count_fetch_only=False)
+    last = db.last_pass_started(conn)
     conn.close()
     assert not run.pass_due(NOW, 24, last_started=last)[0]
     assert run.pass_due(NOW + 23 * 3600, 24, last_started=last)[0]
@@ -272,7 +262,7 @@ def test_the_daemon_itself_runs_one_pass_per_interval(monkeypatch, tmp_path):
 
     def fake_run_once(*, db_path, **_):
         c = db.connect(db_path)
-        db.finish_pass(c, db.start_pass(c, now=run._now(), fetch_only=False, triage_enabled=True,
+        db.finish_pass(c, db.start_pass(c, now=run._now(),
                                         config={}), now=run._now(), counts={})
         c.close()
     monkeypatch.setattr(run, "run_once", fake_run_once)

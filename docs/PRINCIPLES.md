@@ -60,7 +60,7 @@ a downstream AI client. Subscription inclusion is not unlimited allowance.
   noise); a stated, rescuable cut is checkable.
 - *In this repo:* a worker pass collects, then runs the requirements stage, on the provider
   the user named (no default), then the triage stage (capped per pass only when a cap
-  is set); fetch-only stops before both stages. There is no fit scorer. MCP exposes facts and each stage's verdict
+  is set). There is no fit scorer. MCP exposes facts and each stage's verdict
   separately.
 - *Smell:* deleting useful assistance just to claim zero cost; hiding a posting because
   a model call did not happen; a ranked "best match" list; treating a requirements result

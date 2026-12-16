@@ -3,7 +3,7 @@
 // but it only guards the happy path: `git add -f`, a loosened ignore rule, or a
 // file committed before its rule existed all slip through. This asserts the real
 // invariant instead — the repo ships ONLY *.example templates (see .gitignore,
-// SPEC §11). Mirrors check_schema_drift.mjs: parse-only, Node-only, no deps.
+// SPEC §11). Like check_schema_drift.mjs: Node-only, no deps.
 // Run: node tools/check_privacy.mjs [--self-test]
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'

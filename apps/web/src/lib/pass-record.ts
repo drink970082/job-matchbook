@@ -9,8 +9,6 @@ export interface PassRecord {
     finishedAt: string | null
     status: string // running | ok | failed
     errorCategory: string | null
-    fetchOnly: boolean
-    triageEnabled: boolean
     config: Record<string, any>
     counts: Record<string, any>
 }
@@ -111,12 +109,11 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     }
 
     const ran: string[] = []
-    if (pass.fetchOnly) ran.push('fetch only')
     if (cfg.requirements) ran.push(`requirements ${cfg.requirements.backend} ${cfg.requirements.model}${cfg.requirements.effort ? ` (${cfg.requirements.effort})` : ''}`)
     if (cfg.triage) ran.push(`triage ${cfg.triage.backend}${cfg.triage.max_usd ? `, USD ${cfg.triage.max_usd} cap` : ''}`)
     ran.push(`every ${hours}h`)
 
-    // A stage with no tally: not configured, not run by mode, or the pass stopped first.
+    // A stage with no tally: the pass has not reached it, or stopped first.
     const absent = pass.status === 'running' ? 'not yet' : 'not reached'
     const lines: StageLine[] = []
     if (c.fetch) {
@@ -142,7 +139,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
             + (s.would_discard ? `; the current profile would cut ${n(s.would_discard)} waiting posting(s)` : '') }
         : s ? { stage: 'requirements', warn: n(s.errors) > 0,
             text: `Requirements: ${n(s.attempted)} checked, ${errors(s)}, ${n(s.uncalled)} deferred by the call cap` }
-        : { stage: 'requirements', warn: false, text: `Requirements: ${pass.fetchOnly ? 'not run (fetch only)' : absent}` })
+        : { stage: 'requirements', warn: false, text: `Requirements: ${absent}` })
 
     // Triage runs on every confirmed pass; a posting it could not judge waits in progress,
     // so the line names how many wait and why.
@@ -156,8 +153,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
                 + `${n(t.given_up)} given up (kept), ${n(t.deferred)} deferred, USD ${t.spent_usd ?? 0}`
                 + `${t.stopped ? `, stopped: ${t.stopped}` : ''}${waiting}` })
     } else {
-        lines.push({ stage: 'triage', warn: false,
-            text: `Triage: ${pass.fetchOnly ? 'not run (fetch only)' : absent}` })
+        lines.push({ stage: 'triage', warn: false, text: `Triage: ${absent}` })
     }
     return { problem, state, ranWith: ran.join('; '), lines }
 }

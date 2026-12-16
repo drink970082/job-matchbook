@@ -162,8 +162,6 @@ CREATE TABLE "worker_runs" (
     "finished_at" TEXT,
     "status" TEXT NOT NULL,
     "error_category" TEXT,
-    "fetch_only" BOOLEAN NOT NULL DEFAULT false,
-    "triage_enabled" BOOLEAN NOT NULL DEFAULT false,
     "config_json" TEXT NOT NULL,
     "counts_json" TEXT NOT NULL
 );
