@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 
 import requests
+from bs4 import BeautifulSoup
 
-from ats_worker.fetch import ashby, greenhouse, lever, phenom, pinpoint
+from ats_worker.fetch import (_recipe, ashby, greenhouse, jobvite, lever, phenom, pinpoint,
+                              workday)
 from ats_worker.fetch import (STUB_GATE_SOURCES, board_has_listings, fetch_company, filter_postings,
                               prefilter_postings)
 from ats_worker.util import POSTING_FIELDS
@@ -240,6 +242,38 @@ def test_ashby_captures_posted_at():
     payload = {"jobs": [{"id": "1", "title": "X", "jobUrl": "http://x",
                          "descriptionPlain": "y", "publishedAt": "2024-03-04T14:29:08.532+00:00"}]}
     assert ashby.parse_jobs(payload, company_name="Acme")[0]["posted_at"] == "2024-03-04"
+
+
+def _posted_at(source, value):
+    """`posted_at` from each reader of a board date, given the raw field value."""
+    if source == "greenhouse":
+        out = greenhouse.parse_jobs({"jobs": [{"id": 1, "first_published": value}]}, "X")[0]
+    elif source == "ashby":
+        out = ashby.parse_jobs({"jobs": [{"id": 1, "publishedAt": value}]}, "X")[0]
+    elif source == "lever":
+        out = lever.parse_jobs([{"id": 1, "createdAt": value}], "X")[0]
+    elif source == "workday":
+        out = workday.parse_job({"jobPostingInfo": {"id": 1, "startDate": value}}, "X")
+    elif source == "phenom":
+        out = phenom.parse_position({"id": 1, "postedTs": value}, "X")
+    elif source == "jobvite":
+        ld = json.dumps({"@type": "JobPosting", "datePosted": value})
+        out = jobvite.parse_page(f'<script type="application/ld+json">{ld}</script>', "s", "1", "X")
+    elif source == "custom":
+        out = _recipe.apply_fields({"d": value}, {"posted_at": "d"}, "X", "custom")
+    else:
+        node = BeautifulSoup(f"<p><i>{value}</i></p>", "html.parser")
+        out = _recipe.apply_css_fields(node, {"posted_at": "i"}, "X", "browser")
+    return out["posted_at"]
+
+
+@pytest.mark.parametrize("source", ["greenhouse", "ashby", "lever", "workday", "phenom",
+                                    "jobvite", "custom", "browser"])
+def test_every_reader_stores_a_real_date_or_none(source):
+    assert _posted_at(source, "2026-04-17T05:58:03-04:00") == "2026-04-17"
+    assert _posted_at(source, "July 17, 2026") == "2026-07-17"
+    for value in ("Open until filled", "2026-02-30", True):
+        assert _posted_at(source, value) is None
 
 
 def test_pinpoint_has_no_posted_at():

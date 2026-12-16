@@ -82,7 +82,6 @@ def parse_position(pos: dict, company_name: str, description: str = "",
     callers that don't pass it keep today's (possibly relative) behavior.
     """
     locs = pos.get("locations") or []
-    ts = pos.get("postedTs")
     raw_url = pos.get("publicUrl") or pos.get("positionUrl") or ""
     return {
         "source": SOURCE,
@@ -92,8 +91,7 @@ def parse_position(pos: dict, company_name: str, description: str = "",
         "location": ", ".join(locs) if locs else None,
         "job_url": urljoin(base_url, raw_url) if raw_url else "",
         "description": html_to_text(description),
-        # postedTs is epoch SECONDS; to_iso_date expects epoch ms, so scale up.
-        "posted_at": to_iso_date(ts * 1000) if isinstance(ts, (int, float)) else None,
+        "posted_at": to_iso_date(pos.get("postedTs")),  # epoch seconds
     }
 
 

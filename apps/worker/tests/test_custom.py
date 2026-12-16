@@ -182,23 +182,6 @@ def test_interpolate_url_template():
     assert _recipe.interpolate("a{b.c}", {"b": {"c": "z"}}) == "az"
 
 
-@pytest.mark.parametrize("value,expected", [
-    ("July 17, 2026", "2026-07-17"),
-    ("Jul 17, 2026", "2026-07-17"),
-    ("2026-04-15", "2026-04-15"),
-    ("2026-04-15T09:00:00Z", "2026-04-15"),
-    (1784386514, "2026"),            # epoch seconds
-    (1700000000000, "2023"),         # epoch ms
-    (None, None), ("", None), ("garbage", None), (True, None),
-])
-def test_normalize_date(value, expected):
-    got = _recipe.normalize_date(value)
-    if expected is None:
-        assert got is None
-    else:
-        assert got.startswith(expected)
-
-
 # --- json mode (Amazon GET) ---------------------------------------------
 
 def test_parse_jobs_amazon_maps_fields():

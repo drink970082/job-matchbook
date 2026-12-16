@@ -8,7 +8,7 @@ Field spec (all optional except title/external_id in practice):
   location     dotted path (str, or list -> joined; missing -> None)
   url          dotted path OR a "template with {dotted.field}" placeholders
   description  dotted path OR [path, path, ...]  (list -> concatenated)
-  posted_at    dotted path (tolerant-normalized; missing -> None)
+  posted_at    dotted path (util.to_iso_date; missing or not a date -> None)
   external_id  dotted path
 
 Dotted paths index dicts by key and lists by integer index, e.g. "office.0.name".
@@ -16,10 +16,9 @@ Dotted paths index dicts by key and lists by integer index, e.g. "office.0.name"
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
 from urllib.parse import urljoin
 
-from ats_worker.util import html_to_text
+from ats_worker.util import html_to_text, to_iso_date
 
 _PLACEHOLDER = re.compile(r"\{([^}]+)\}")
 
@@ -48,27 +47,6 @@ def _s(v) -> str:
 def interpolate(template: str, item) -> str:
     """Fill `{dotted.field}` placeholders in a URL template from the raw item."""
     return _PLACEHOLDER.sub(lambda m: _s(dotted_get(item, m.group(1))), template)
-
-
-def normalize_date(value):
-    """Tolerant date -> 'YYYY-MM-DD' or None. Handles ISO-ish strings, the human
-    'Month D, YYYY' form (Amazon), and epoch seconds/ms. Kept separate from
-    util.to_iso_date so that adapter's epoch-ms-only contract stays untouched."""
-    if value is None or value == "" or isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        secs = value / 1000 if value >= 1e12 else value  # epoch ms vs seconds
-        try:
-            return datetime.fromtimestamp(secs, tz=timezone.utc).strftime("%Y-%m-%d")
-        except (OSError, ValueError, OverflowError):
-            return None
-    s = str(value).strip()
-    for fmt in ("%B %d, %Y", "%b %d, %Y"):
-        try:
-            return datetime.strptime(s, fmt).strftime("%Y-%m-%d")
-        except ValueError:
-            pass
-    return s[:10] if re.match(r"\d{4}-\d{2}-\d{2}", s) else None
 
 
 def _location(item, spec):
@@ -110,7 +88,7 @@ def apply_fields(item, fields: dict, company_name: str, source: str) -> dict:
         "location": _location(item, fields.get("location")),
         "job_url": _url(item, fields.get("url")),
         "description": html_to_text(_description(item, fields.get("description"))),
-        "posted_at": normalize_date(dotted_get(item, fields.get("posted_at"))),
+        "posted_at": to_iso_date(dotted_get(item, fields.get("posted_at"))),
     }
 
 
@@ -177,5 +155,5 @@ def apply_css_fields(node, fields: dict, company_name: str, source: str,
         "location": (values.get("location") or None),
         "job_url": urljoin(base_url, raw_url) if raw_url else "",
         "description": _css_description(node, fields.get("description")),
-        "posted_at": normalize_date(values.get("posted_at")),
+        "posted_at": to_iso_date(values.get("posted_at")),
     }

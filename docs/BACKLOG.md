@@ -72,9 +72,6 @@ data before selecting it.
   posting would get.
 - **Feed coverage tail:** iCIMS and ByteDance feed listings need a `resolve_url` host
   router plus a per-listing `fetch_one`.
-- **`util.to_iso_date`** returns a 10-char slice of an unparseable string (and
-  `1970-01-01` for `True`) where its docstring promises `None`. Fixing it drops postings
-  now kept by `max_age_days`, so it needs the PRINCIPLES 3 justification.
 - **SSRF residual shapes** (SPEC §11): browser-path redirect GET, DNS rebinding and
   statically-internal hostnames. The DNS shapes need resolve-then-check with a
   TOCTOU-safe connect; the browser GET needs an intercept-before-connect mechanism

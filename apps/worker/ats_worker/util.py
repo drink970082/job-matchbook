@@ -54,21 +54,36 @@ def join_present(obj: dict, keys: tuple[str, ...]) -> str | None:
     return ", ".join(parts) or None
 
 
-def to_iso_date(value) -> str | None:
-    """Normalize a board posting date to 'YYYY-MM-DD', or None.
+_ISO_PREFIX_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?![0-9])")
 
-    Accepts ISO-8601 strings (greenhouse first_published, ashby publishedAt,
-    workday startDate — we keep the date prefix) and epoch-millisecond ints
-    (lever createdAt). Anything unparseable returns None.
-    """
-    if value is None or value == "":
+
+def to_iso_date(value) -> str | None:
+    """A board's posting date as 'YYYY-MM-DD', or None when it does not state one.
+
+    Reads a string that starts with a real ISO date (the rest, a time, is ignored),
+    "July 17, 2026" / "Jul 17, 2026", and an epoch number: milliseconds from 1e12 up
+    (2001 on), seconds below. Everything else is None, a bool and a date that does not
+    exist (2026-02-30) included, so board text is never stored as a date."""
+    if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        # ponytail: every numeric date that reaches here is epoch-ms — lever sends it
-        # that way natively, and phenom scales its epoch-SECONDS before calling.
-        return datetime.fromtimestamp(value / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
-    s = str(value)
-    return s[:10] if len(s) >= 10 else None
+        try:
+            return datetime.fromtimestamp(value / 1000 if value >= 1e12 else value,
+                                          tz=timezone.utc).date().isoformat()
+        except (OSError, ValueError, OverflowError):
+            return None
+    s = str(value).strip()
+    if _ISO_PREFIX_RE.match(s):
+        s, formats = s[:10], ("%Y-%m-%d",)
+    else:
+        formats = ("%B %d, %Y", "%b %d, %Y")
+    for fmt in formats:
+        try:
+            return datetime.strptime(s, fmt).date().isoformat()
+        except ValueError:
+            pass
+    return None
+
 
 _TAG_RE = re.compile(r"<[^>]+>")
 # Include U+00A0 (the unescaped &nbsp;) so non-breaking spaces collapse to a
