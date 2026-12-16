@@ -21,7 +21,9 @@ argued with.
 
 The gate is meaningful only when eval-model == production-model, so the backend is
 `REQUIREMENTS_EVAL_BACKEND` (and `REQUIREMENTS_EVAL_MODEL` /
-`REQUIREMENTS_EVAL_OLLAMA_MODEL`), set to what production runs. There is no default
+`REQUIREMENTS_EVAL_OLLAMA_MODEL`), set to what production runs; an `api` backend also reads
+`PROVIDER_API_BASE_URL` and `PROVIDER_API_KEY`, and `ollama` reads `OLLAMA_HOST`, from this
+tool's environment (the worker reads none of them). There is no default
 backend (#252): unset, the tool exits 2. `REQUIREMENTS_EVAL_BACKEND=ollama` is free.
 
 Corpus: apps/worker/eval/screen_golden.jsonl — real postings, EXCERPTS only (the repo is
@@ -253,23 +255,20 @@ def run_live() -> int:
               file=sys.stderr)
         return 2
     import requests
-    # Mirror run.main's model resolution EXACTLY (run.provider_model_for): `make_extractor`
-    # takes the model as a KEYWORD, never from `env`. Passing neither ran every eval on
-    # the built-in defaults while the report header printed whatever the env said —
-    # which silently voids this tool's one premise, that eval-model == production-model.
-    ollama_model = os.environ.get("REQUIREMENTS_EVAL_OLLAMA_MODEL") or run.DEFAULT_OLLAMA_MODEL
-    provider_model = os.environ.get("REQUIREMENTS_EVAL_MODEL") or None
+    # This tool takes its provider, model and key from its own environment, never from the
+    # stored settings: the model default is the one a pass uses (PROVIDERS), so
+    # eval-model == production-model holds when the two names agree.
+    model = os.environ.get("REQUIREMENTS_EVAL_OLLAMA_MODEL" if backend == "ollama"
+                           else "REQUIREMENTS_EVAL_MODEL") or None
     # Same reason, same premise: run.main threads OLLAMA_NUM_CTX into BOTH the extractor
     # and evaluate_requirements (the JD truncation cap is num_ctx*2), so an eval that ignored it
     # would run a different context window than production wherever it is set.
     num_ctx = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
     extract = run.make_extractor(backend, env=dict(os.environ), http=requests,
-                                model=ollama_model, provider_model=provider_model,
-                                num_ctx=num_ctx)
+                                model=model, num_ctx=num_ctx)
     # Name the model the run will ACTUALLY use. "{backend} default" is what a reader
     # diffs across A/B runs, and it names nothing.
-    model = run.provider_model_for(backend, provider_model=provider_model,
-                                 ollama_model=ollama_model) or f"{backend} default"
+    model = model or run.PROVIDERS[backend].default_model or f"{backend} default"
 
     rows = load_golden()
     results = []

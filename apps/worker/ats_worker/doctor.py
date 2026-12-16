@@ -2,8 +2,8 @@
 
 Prints one ASCII status line per check and exits non-zero ONLY when a universal
 prerequisite is missing (worker python deps + a set-up database). Every other row
-— provider backend, settings, ollama, codex CLI, claude CLI, provider api, node, docker,
-daemon dep, worker daemon — prints ok/no but never fails the exit code:
+— provider backend, settings, ollama, codex CLI, claude CLI, node, docker, daemon dep,
+worker daemon — prints ok/no but never fails the exit code:
 which provider is "right" depends on the path the user picks.
 
 Imports only the standard library at load time so it runs even on a checkout whose
@@ -20,7 +20,7 @@ import sys
 from collections import namedtuple
 
 from .providers import (  # stdlib-only
-    DEFAULT_API_BASE_URL, PROVIDERS, retired_env)
+    DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS, retired_env)
 
 Check = namedtuple("Check", "label ok detail core")
 
@@ -30,7 +30,6 @@ Check = namedtuple("Check", "label ok detail core")
 # false-fail a `--once` user on the default ollama provider.
 _WORKER_DEPS = ("requests", "bs4", "pycountry", "geonamescache")
 _DEFAULT_DB = "../web/prisma/applications.db"   # matches run.py --db default
-_DEFAULT_OLLAMA = "http://localhost:11434"
 
 
 def _env_file(path: str) -> dict:
@@ -125,75 +124,81 @@ def _daemon_row(run_cmd) -> Check:
 def _backend_row(env) -> Check:
     """Lists the backend registry so the operator sees every choice and which one is
     metered, and fails on a retired environment name: the worker refuses to start on one."""
-    choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items())
+    choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items()
+                        if n != "none")
     stale = retired_env(env, os.environ)
     if stale:
         return Check("provider backend", False,
                      f"in .env or the environment: {'; '.join(stale)}. The worker does not start until it is "
                      f"removed. Choices: {choices}", core=True)
     return Check("provider backend", True,
-                 f"chosen in the web or with --provider-backend (no default; a pass with none "
-                 f"fails settings_invalid). Choices: {choices}", core=False)
+                 f"chosen in the web (Settings, AI provider); no default, a pass with none "
+                 f"fails settings_invalid. Choices: {choices}", core=False)
 
 
-def _settings_row(db_path: str, connect) -> Check:
-    """The providers a pass would use, by the pass's own `settings.resolve` over the
-    stored row. A flag typed on the worker's command line is not seen here."""
+def _settings_row(db_path: str, connect) -> tuple[Check, tuple]:
+    """The providers a pass would use, by the pass's own `settings.resolve` over the stored
+    row, and whether each has the key it needs; and those providers (none on a failure).
+    Reads which keys are stored and for which base URL, never a key's value."""
+    def no(detail):
+        return Check("settings", False, detail, core=False), ()
     try:
         from . import settings  # lazy: it imports providers, which may be missing a dep
     except ImportError as exc:
-        return Check("settings", False, f"cannot resolve: {exc} — run: make setup",
-                     core=False)
+        return no(f"cannot resolve: {exc} — run: make setup")
     if not os.path.exists(db_path):
-        return Check("settings", False, "no database", core=False)
+        return no("no database")
     try:
         conn = connect(db_path)
         try:
             conn.row_factory = sqlite3.Row
-            found = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
-                                 "AND name='runtime_settings'").fetchone() and \
-                conn.execute("SELECT * FROM runtime_settings WHERE id=1").fetchone()
+
+            def rows(table, columns):
+                if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                    "AND name=?", (table,)).fetchone():
+                    return []
+                return [dict(r) for r in conn.execute(f"SELECT {columns} FROM {table}")]
+            found = [r for r in rows("runtime_settings", "*") if r["id"] == 1]
+            keys = {r["name"]: r for r in rows("runtime_secrets", "name, base_url")}
         finally:
             conn.close()
-        st = settings.resolve(dict(found) if found else None, settings.Flags(),
-                              requirements=True, triage=True)
+        st = settings.resolve(found[0] if found else None, requirements=True, triage=True)
     except settings.SettingsInvalid as exc:
-        return Check("settings", False, f"{exc} — set it in the web (Settings, AI "
-                     "provider), or type it on the worker's command line", core=False)
+        return no(f"{exc} — set it in the web")
     except Exception as exc:  # noqa: BLE001
-        return Check("settings", False, f"cannot read: {exc}", core=False)
+        return no(f"cannot read: {exc}")
 
-    def provider(p):
-        return f"{p.backend} {p.model or '(default model)'}"
-    return Check("settings", True, f"stored in the web: requirements {provider(st.requirements)}, "
-                 f"triage {provider(st.triage)}. Test the connection from the web or "
-                 "with `python -m ats_worker.run --test-connection`", core=False)
-
-
-def _api_row(env) -> Check:
-    base = env.get("PROVIDER_API_BASE_URL") or DEFAULT_API_BASE_URL
-    key = "key set" if env.get("PROVIDER_API_KEY") else "no key"
-    return Check("provider api", True,
-                 f"{base}, {key} (.env; used only for a typed --provider-backend api)",
-                 core=False)
+    stages = (("requirements", st.requirements), ("triage", st.triage))
+    named = ", ".join(f"{stage} {p.backend} {p.model or '(default model)'}" for stage, p in stages)
+    detail, missing = f"stored in the web: {named}", False
+    for stage, p in stages:
+        if settings.secret_name(p.backend, p.base_url) and not settings.stored_key(p, keys):
+            # An `api` server of the user's own may need no key; these two always do.
+            needed = p.base_url in (settings.OPENROUTER_BASE_URL, DEFAULT_API_BASE_URL)
+            missing = missing or needed
+            detail += (f"; NO KEY is stored for the {stage} provider ({p.backend})"
+                       + (": set it in the web (Settings, AI provider, Keys)" if needed
+                          else ", which only a keyless server accepts"))
+    return Check("settings", not missing, f"{detail}. Test the connection from the web or with "
+                 "`python -m ats_worker.run --test-connection`", core=False), \
+        (st.requirements, st.triage)
 
 
 def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd) -> list[Check]:
     """Pure check core — all I/O is injected, so tests pass fakes and the real
     main() wires importlib / shutil / requests / sqlite3 / subprocess."""
-    openrouter_ok = bool(env.get("OPENROUTER_API_KEY"))
+    settings_row, stages = _settings_row(db_path, connect)
+    # The Ollama a pass would call: the stored base URL, else the default one.
+    ollama_hosts = sorted({s.base_url for s in stages if s.backend == "ollama"}) \
+        or [DEFAULT_OLLAMA_HOST]
     return [
         _dep_row(find_spec),
         _db_row(db_path, connect),
         _backend_row(env),
-        _settings_row(db_path, connect),
-        _ollama_row(env.get("OLLAMA_HOST", _DEFAULT_OLLAMA), http_get),
+        settings_row,
+        *(_ollama_row(host, http_get) for host in ollama_hosts),
         _which_row("codex CLI", "codex", which),
         _which_row("claude CLI", "claude", which),
-        _api_row(env),
-        Check("openrouter api key", openrouter_ok,
-              "set" if openrouter_ok
-              else "unset (needed only for --triage-backend openrouter-native)", core=False),
         _which_row("node", "node", which),
         _which_row("docker", "docker", which),
         _daemon_dep_row(find_spec),
@@ -208,7 +213,8 @@ def format_report(checks) -> str:
 
 
 def main(argv=None) -> int:
-    env = {**os.environ, **_env_file(".env")}
+    # The process environment wins, as in run.main: both must open the same database.
+    env = {**_env_file(".env"), **os.environ}
     db_path = env.get("DB_PATH", _DEFAULT_DB)
 
     def http_get(url):

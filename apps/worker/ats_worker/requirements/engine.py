@@ -123,7 +123,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
          degree, sponsorship, clearance) for whatever the candidate configured; CODE
          (`_requirements_verdict`) applies the candidate's constraint. Skipped entirely when
          no candidate constraints are configured OR when `extract` is None
-         (--provider-backend none). A failure errs toward KEEP, never toward discard.
+         (the provider `none`). A failure errs toward KEEP, never toward discard.
       2. A deterministic intern/co-op title check, gated by `exclude_internships`.
       3. A deterministic pycountry LOCATION gate (`resolve_location`), gated by
          `candidate["locations"]`, matched against the board's location string.
@@ -164,7 +164,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
             data = extract(REQUIREMENTS_HEADER + checklist + "\n" + job, REQUIREMENTS_SCHEMA)
             # A BLIND response is a provider failure, not a verdict. `_post` only checks
             # that a dict came back and the hosted backends validate no shape either, so
-            # a wrong `--model` tag or a non-instruct model returns valid JSON carrying
+            # a wrong model tag or a non-instruct model returns valid JSON carrying
             # nothing. Degree and clearance then self-suppress on absent data and the
             # sponsorship phrase floor becomes the ONLY live check — a blunt substring
             # scan discarding JDs the model never condemned, while the breaker records a
@@ -549,7 +549,7 @@ def _check_authorization(cand_auth, description: str = "",
     check is dropped.
 
     Floor: `NO_SPONSOR_PHRASES` runs only when the model returned NO labels at all —
-    `--provider-backend none`, a provider error, or the legacy single-value shape. Silence
+    the provider `none`, a provider error, or the legacy single-value shape. Silence
     and a miscounted answer are deliberately NOT the same thing: a model that returned
     labels answered the question, and letting a bad *count* fall through to a blunt
     substring scan of the whole description is where BOTH long-standing IMC false

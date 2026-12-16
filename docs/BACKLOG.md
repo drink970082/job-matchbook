@@ -18,7 +18,7 @@ data before selecting it.
   the MCP reader alike.
 - **Usage telemetry:** after a `codex` requirements call the pass takes one best-effort HTTP usage
   snapshot (`quota.json`), which has failed intermittently with 403. It is a
-  display, not a spend limit; triage's limit is `--triage-spend-cap-usd`.
+  display, not a spend limit; triage's limit is the spend cap in Settings.
 ## Fetch
 
 - **Three watchlist boards answer 404 on their list** (slug changed or board gone); board

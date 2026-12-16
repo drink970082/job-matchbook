@@ -38,8 +38,10 @@ Ordering the kept postings is not a product goal.
 Tool paths are relative to `apps/worker/tools`. The eval corpora are gitignored, so a
 fresh clone can run neither `eval-requirements` nor `--selftest`, and CI runs neither. The tool
 builds the requirements stage with the production `make_extractor` and `evaluate_requirements`, but passes no
-reasoning effort: a `codex` run uses the CLI's default effort, not the deployed `medium`. It mirrors production's model
-resolution otherwise: `REQUIREMENTS_EVAL_OLLAMA_MODEL` / `REQUIREMENTS_EVAL_MODEL` and
+reasoning effort: a `codex` run uses the CLI's default effort, not the deployed `medium`. It takes its
+provider from its own environment, never from the stored settings:
+`REQUIREMENTS_EVAL_OLLAMA_MODEL` / `REQUIREMENTS_EVAL_MODEL` (unset is the backend's default, as
+in a pass), `PROVIDER_API_BASE_URL` / `PROVIDER_API_KEY` for `api`, `OLLAMA_HOST` and
 `OLLAMA_NUM_CTX` (which also sets the `num_ctx*2` JD cap), and the report header names
 the model actually used.
 

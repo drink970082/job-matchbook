@@ -89,10 +89,11 @@ def test_requirements_only_pass_avoids_legacy_imports_prompts_and_resume_reads()
             connection.execute(
                 "INSERT INTO candidate_profile (id, education, actor, updated_at, confirmed_at) VALUES "
                 "(1, '[{\"degree\":\"bachelor''s\",\"field\":\"\"}]', 'web', 'x', 'x')")
+            connection.execute("INSERT INTO runtime_settings (id, provider_backend, "
+                               "requirements_call_cap) VALUES (1, 'codex', 2)")
             connection.commit()
             connection.close()
-            run.main(["--once", "--provider-backend", "codex",
-                      "--requirements-call-cap", "2", "--db", str(db)])
+            run.main(["--once", "--db", str(db)])
 
             connection = sqlite3.connect(db)
             posting = connection.execute(

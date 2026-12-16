@@ -160,7 +160,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
 | Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1/watchlist` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with that key or the read-only `ATS_API_KEY_READ` (§7.2 `lib/mcp/`) |
-| fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python3 -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--triage-backend openrouter-native` |
+| fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python3 -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter when triage runs on `openrouter-native` |
 | schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | Ollama | **host** (GPU) — not containerized | — |
 | SQLite db | `./db` directory, bind-mounted into the `web`, `schema` and `worker` containers | — |
@@ -247,9 +247,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
 
 - **`run.py` — entry point and wiring.** Runs one pass (`--once`) or the daemon, and is
   the one module that binds the real network callables, the provider backend and the clock.
-  The pass is the sequence in `run_once`. Inputs: the typed flags, `.env` (`DB_PATH`, and
-  keys and base URLs for a typed provider), and the database (the runtime settings, the
-  candidate profile, the watchlist). There is no config file. Outputs: stored postings, stage results,
+  The pass is the sequence in `run_once`. Inputs: the flags that choose what runs (`--once`,
+  `--run-now`, `--fetch-only`, `--test-connection`) and on which files (`--db`, `--env`),
+  `.env` (`DB_PATH` and `OLLAMA_NUM_CTX`), and the database (the runtime settings and keys,
+  the candidate profile, the watchlist). There is no config file. Outputs: stored postings, stage results,
   verdicts, and the pass record (§9 "Pass record"). Rules:
   - The daemon's trigger fires every hour on the hour; the tick re-reads the stored pass
     interval (else 24) and runs a pass only when `hour % interval == 0` (`slot_due`), so
@@ -309,39 +310,38 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     fetch either (§9 "Stage gating"). `--fetch-only` stops at the same
     point and records no dry run.
   - **Runtime settings (#252).** At the start of every pass, before anything is fetched,
-    `run_once` reads the `runtime_settings` row (§8) and `settings.resolve` merges it with
-    the flag layer, which is the typed command line only: a stored value beats a flag, a
-    flag beats the default, and the pass prints one `[settings]` line per flag a stored
-    value overrides. No runtime setting is read from `.env` (only `DB_PATH` is): the
-    feeds, browser sources and pass interval have no flag, so they are stored (Settings,
-    Sources) or default (no feed, off, 24h). A retired environment name
-    (`providers.RETIRED_ENV`: the runtime settings that left `.env`, and `SCREEN_API_KEY`
-    / `SCREEN_API_BASE_URL`, now `PROVIDER_API_KEY` / `PROVIDER_API_BASE_URL`) set in
-    `.env` or the process environment stops `run.main` before any pass, naming its
-    replacement, and `doctor` fails on it; nothing reads an old name. A renamed flag
-    (`run.RETIRED_FLAGS`, e.g. `--screen-backend`) is refused the same way, and a removed one
-(`run.REMOVED_FLAGS`: `--triage`, `--jev`) is refused with the reason to drop it.
-    `--ignore-db-settings` runs on the flags alone. A
-    provider slot (the default provider, which serves both stages, or a stage's own)
-    resolves as one unit: a stored backend brings its stored model, effort and base URL,
-    never a flag's. There is no default provider and no default cap: with no provider
-    stored or given, or an invalid combination (an `api` provider without a model, a cap
-    below 1, a triage spend cap on a provider other than `openrouter-native`, triage on
+    `run_once` reads the `runtime_settings` row (§8) and `settings.resolve` fills what is
+    NULL with the default; with no row, every setting is its default. There is no other
+    layer: no flag, environment variable or file sets a provider, model, effort, cap, key,
+    feed, browser source or pass interval. `run.main` refuses an unknown flag and any
+    abbreviation (exit 2; the message names the `--flag` words and prints no other part of the
+    command line, which could hold a key), so a command line that still names a provider or a
+    cap starts neither a pass nor the daemon. A retired environment
+    name (`providers.RETIRED_ENV`) set in `.env` or the process environment stops it too,
+    and `doctor` fails on it.
+    A provider slot (the default provider, which serves both stages, or a stage's own)
+    resolves as one unit: a stored backend brings its own stored model, effort and base URL,
+    and a NULL one is that backend's default. There is no default provider and no default
+    cap: a NULL cap is no cap (the workers default to 1). When a stage that runs has neither a provider
+    of its own nor a default provider (the web saves no row without a default one), or on an
+    invalid combination (an `api` provider without a model, a cap
+    below 1, a triage spend cap on a provider other than `openrouter-native`, the provider
     `none`, an interval that is not a whole divisor of 24), the pass fails `settings_invalid` naming
     the setting; a hand `--once` exits non-zero, the daemon logs it and waits for the
     next slot. A `--fetch-only` pass needs no provider. The triage stage without a
     provider of its own uses the default provider (`extract`). A stage on a metered provider (`api`, `openrouter-native`)
-    with its cap unset prints `[settings] WARNING <cap> is unset` every pass.
+    with its cap unset prints `[settings] WARNING <cap> is unset` every pass. `run_once`
+    takes resolved settings in place of the row for tests only: the provider `none` (no model
+    call) runs that way.
   - **Provider keys.** `runtime_secrets` holds one key per provider; a provider is its
     key row (`settings.secret_name`: `openrouter-native` and an `api` provider at
-    OpenRouter's base URL share the `openrouter` key). `run._read_secrets` is the table's
-    only reader; a key goes into that pass's per-stage env dict
-    (`settings.stage_env`), never `os.environ`, and only to the base URL it was stored
-    with. A `.env` key goes only to a provider the flags chose, so a base URL set in the
-    web never receives one. With `OLLAMA_HOST` and `PROVIDER_API_BASE_URL`, these keys are
-    the one remaining `.env` read for a provider.
+    OpenRouter's base URL share the `openrouter` key). `run._read_secrets` is the only
+    reader of a key's value (`doctor` reads the names and base URLs); a key goes into that
+    pass's per-stage dict (`settings.stage_env`, built from the stored settings alone), never
+    `os.environ`, and only to the base URL it was stored with. No provider key or base URL is
+    read from `.env` or the environment.
   - **Test connection (#253).** `check_providers` resolves the settings a pass would use
-    (stored, else typed) and makes one minimal call per stage through the adapter a pass
+    and makes one minimal call per stage through the adapter a pass
     builds (`make_extractor`; for `openrouter-native`, OpenRouter's free key endpoint and
     the model lookup), with the key a pass would send; two stages on one provider make one
     call. Each stage reports ok or one closed category (`provider_check.CATEGORIES`:
@@ -352,18 +352,18 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     before the calls so a result that cannot be written is never retried (a claimed row has
     `finished_at` set and `result_json` NULL until the result is written); it deletes
     requests older than a day.
+    `--test-connection` runs the same check from the command line and exits non-zero on
+    a failure. `make doctor`'s `settings` row resolves the stored row with
+    `settings.resolve` and names the providers, or the invalid setting, and reads `no` when
+    a provider that needs a key has none stored; its `ollama` row asks the stored base URL.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
     web MCP `add_source`'s `board_checks` rows younger than 40 s: one read of the
     board's list (`source_lifecycle.verify_board` over `fetch.board_has_listings`, no
     detail call), storing the refusal reason or NULL when the board lists a posting. Each
     row is claimed before its fetch, so an answer that cannot be written is not fetched
     again; rows older than a day are deleted.
-    `--test-connection` runs the same check from the command line and exits non-zero on
-    a failure. `make doctor`'s `settings` row resolves the stored row with
-    `settings.resolve` and names the providers, or the invalid setting.
   - The effective config is recorded in `worker_runs.config_json` from an allowlist, so no
-    env value, key or base URL is recorded; `sources` names where each setting came from
-    (`db`, `flag`, `default`), `uncapped` the caps a metered stage ran without,
+    env value, key or base URL is recorded; `uncapped` names the caps a metered stage ran without,
     `container` whether the worker runs in a container (`/.dockerenv`), and `playwright`
     whether the Playwright extra is installed (checked only while browser sources are on,
     else null). Browser sources on without Playwright, with a browser board on the
@@ -483,7 +483,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `deterministic_requirements`), the prompt and schema (`prompts/requirements_stage.txt`,
   `requirements/prompts.py`), the location resolver, the closed provider-error categories,
   and the backend adapters behind one `extract(prompt, schema) -> dict` seam;
-  `providers.py` is the registry of the five `--provider-backend` values. Inputs: a
+  `providers.py` is the registry of the five providers. Inputs: a
   posting and the profile's `requirements_candidate()`. Output: one `requirements_verdicts` row per
   posting, and the verdict on a cut or a final pass. The contract, every check's rule and
   the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3. Each result
@@ -717,7 +717,7 @@ through Prisma and writes only through Server Actions.
     triage. Caps are optional (empty stores NULL, no cap); a new install's form starts at
     40 (call cap), 300 and $0.10 (triage limit and spend cap), and the spend cap applies to
     `openrouter-native` only. A save is validated by the worker's own rules (the shared
-    cases in `runtime-settings-cases.json`) plus four only a writer can refuse: `none`, a base URL
+    cases in `runtime-settings-cases.json`) plus three only a writer can refuse: a base URL
     with a query string or credentials, two `api` providers at two base URLs (they share
     one key), a fractional cap. A save that moves a provider's base URL deletes that
     provider's key in the same transaction. Keys are write-only: set, replace and clear;
@@ -919,8 +919,8 @@ to other adapters.
 - **Stage gating is strict:** `run_requirements` processes postings in progress with no
   application; `run_expire` only open, unapplied rows from detail sources. A failure in one posting never aborts the batch. An empty
   `candidate` block skips the model call; deterministic location/internship gates still
-  run. Provider calls are capped only when a call cap is set (stored or
-  `--requirements-call-cap`); with none, success caching and the provider breaker still apply. An
+  run. Provider calls are capped only when a call cap is set (Settings, AI
+  provider); with none, success caching and the provider breaker still apply. An
   ingest-gate cut stores its requirements result (including
   `disqualification_reason`) in `requirements_verdicts`, so the cut has its reason.
 - **Nothing is cut before the profile is confirmed.** Until then `run_fetch` and `run_feed`
@@ -1353,7 +1353,8 @@ guarantee:
   "Manchester" → GB, still discards; an unresolvable string still keeps).
 
 **Runtime settings** (§7.1 `run.py`): read at the start of every pass, so a change
-needs no restart. A stored value beats a flag and a flag beats the default; a stored key
+needs no restart. The stored row and the defaults are the only source of a provider, model,
+cap or key, and an unknown or abbreviated flag stops the worker at start; a stored key
 reaches only the base URL it was stored for. A metered stage that runs with no cap is
 named every pass. The web refuses to save a combination a pass would fail on, and
 changing a provider's base URL clears its key in the same write. A key is write-only: no
@@ -1422,7 +1423,7 @@ changes it.
 | Triage outcomes: a, b and c, a requirements cut and a closed posting, as one transition table | `apps/worker/tests/test_evaluation_model.py::test_transition_table` |
 | A requirements pass alone is never a verdict | `apps/worker/tests/test_evaluation_model.py::test_a_requirements_pass_alone_is_never_a_verdict` |
 | Triage that cannot run on a pass leaves its postings in progress, counted in the pass record | `apps/worker/tests/test_evaluate_once.py::test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait` |
-| A default provider of `none` still collects; triage is skipped and its postings wait | `apps/worker/tests/test_evaluate_once.py::test_a_default_provider_of_none_still_collects_and_leaves_triage_waiting` |
+| A pass on the provider `none` (tests only) still collects; triage is skipped and its postings wait | `apps/worker/tests/test_evaluate_once.py::test_a_pass_on_the_provider_none_still_collects_and_leaves_triage_waiting` |
 | A posting the caps never reach counts no triage attempt | `apps/worker/tests/test_evaluation_model.py::test_a_deferred_posting_counts_no_attempt` |
 | A failure at the tail of the triage queue counts no attempt and waits | `apps/worker/tests/test_evaluation_model.py::test_a_lone_failure_at_the_tail_counts_nothing_and_waits` |
 | A provider outage, before or after a verdict, counts no triage attempt; a breaker-long run of failures stops the stage and counts none | `apps/worker/tests/test_evaluation_model.py::test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict` |
@@ -1433,7 +1434,6 @@ changes it.
 | A pass on a schema the worker does not write fails before its first write | `apps/worker/tests/test_worker_runs.py::test_a_pass_on_a_schema_it_does_not_write_writes_nothing` |
 | An oversized triage request keeps the posting at once with the reason | `apps/worker/tests/test_triage.py::test_an_oversized_request_is_kept_at_once_with_the_reason` |
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
-| The removed `--triage` flag refuses the start and says to drop it | `apps/worker/tests/test_triage.py::test_the_removed_triage_flag_refuses_the_start_and_says_to_drop_it` |
 | The Activity strip counts the postings waiting for triage | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the postings waiting for triage (#317)` |
 | Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A profile edit re-queues no posting with a verdict | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
@@ -1570,8 +1570,8 @@ changes it.
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
 | The pass lock is keyed on the resolved database path | `apps/worker/tests/test_run.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |
-| A retired environment name stops the worker before any pass and names its replacement | `apps/worker/tests/test_run.py::test_a_retired_environment_name_refuses_startup_and_names_the_new_one` |
-| A renamed flag is refused and names its new name | `apps/worker/tests/test_run.py::test_a_renamed_flag_is_refused_and_names_its_new_name` |
+| A retired environment name stops the worker before any pass and says where the setting lives | `apps/worker/tests/test_run.py::test_a_retired_environment_name_refuses_startup_and_says_where_the_setting_lives` |
+| A removed flag, or an abbreviation of one, stops `--once` and the daemon before any pass | `apps/worker/tests/test_run.py::test_a_removed_flag_or_its_abbreviation_refuses_the_start` |
 | A refused scheduled pass skips its slot and stays scheduled | `apps/worker/tests/test_run.py::test_a_scheduled_pass_skips_the_slot_instead_of_dying` |
 | Wall-clock slots are evenly spaced and tile the day | `apps/worker/tests/test_run.py::test_the_schedule_is_evenly_spaced_wall_clock_slots` |
 | A daemon start with no pass record runs a pass at launch | `apps/worker/tests/test_run.py::test_a_daemon_start_with_no_pass_record_runs_a_pass_at_launch` |
@@ -1600,7 +1600,10 @@ changes it.
 | A malformed profile fails the pass as `profile_invalid` | `apps/worker/tests/test_worker_runs.py::test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons` |
 | A failed daemon startup check leaves a `failed` row | `apps/worker/tests/test_worker_runs.py::test_a_daemon_whose_startup_check_fails_leaves_a_failed_row` |
 | The recorded config holds no secret | `apps/worker/tests/test_worker_runs.py::test_the_recorded_config_is_the_effective_one_and_never_a_secret` |
-| A stored setting beats a flag, read at every pass start | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_provider_beats_the_typed_flag_and_clearing_it_falls_back` |
+| A pass runs on the settings row stored when it starts | `apps/worker/tests/test_runtime_settings_pass.py::test_a_pass_runs_on_the_row_stored_when_it_starts` |
+| A NULL setting is its default, and no cap for a cap | `apps/worker/tests/test_settings.py::test_a_field_is_its_stored_value_or_its_default` |
+| A provider, base URL or key in `.env` or the environment is never used | `apps/worker/tests/test_runtime_settings_pass.py::test_a_key_or_provider_in_the_environment_is_never_used` |
+| `make doctor` says when a stored provider has no key | `apps/worker/tests/test_doctor.py::test_the_settings_row_says_when_a_needed_key_is_missing` |
 | A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
 | No provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
 | A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |

@@ -2,9 +2,9 @@
 
 WHY the env/adapter wiring lives only here: every other module is pure and
 injected, so this is the single place that knows about secrets and external
-services. `run_once` takes the typed flags and the env, reads the stored settings,
-profile and watchlist, and builds the worker callables from them, calling the pipeline stages in order (fetch,
-feed, expire, requirements, triage).
+services. `run_once` reads the stored settings, profile and watchlist, and builds the
+worker callables from them, calling the pipeline stages in order (fetch, feed, expire,
+requirements, triage).
 
 APScheduler is imported lazily inside the cron path so the test environment —
 which lacks apscheduler — can still import and exercise this module.
@@ -17,6 +17,7 @@ import fcntl
 import importlib.util
 import logging
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -33,23 +34,14 @@ from . import db, triage, pipeline, profile, provider_check
 from . import settings as settings_mod
 from .fetch import board_has_listings, fetch_company, fetch_one_company
 from .feed import embedded_gh, simplify
-from .providers import PROVIDERS, RETIRED, RETIRED_ENV  # noqa: F401 (RETIRED_ENV: tests)
+from .providers import PROVIDERS, RETIRED_ENV  # noqa: F401 (RETIRED_ENV: tests)
 from .requirements import evaluate_requirements
 from .requirements.errors import ModelResponseError, provider_failure_category
 from .source_lifecycle import verify_board
 
-# qwen3.5:4b runs fully on an 8GB GPU (~3GB resident) and returns clean JSON in
-# ~2s/posting with thinking disabled. The 9b (6.6GB) spills to
-# CPU on an 8GB card (~100s/call), so it's a poor fit here. Override per-deploy
-# with --model or the stored model.
-DEFAULT_OLLAMA_MODEL = PROVIDERS["ollama"].default_model
-
 # The ONLY .env key an argparse default reads from os.environ (see run.main below). No
-# runtime setting is read from .env (#252: stored in the web, else a typed flag, else the
-# default). Secrets (PROVIDER_API_KEY, OPENROUTER_API_KEY) and the base URLs stay in the
-# in-process `env` dict, used only for a provider the typed flags chose
-# (settings.stage_env), never os.environ, so they never leak to a subprocess that
-# inherits the full environment (the codex CLI).
+# runtime setting and no provider key is read from .env or the environment: they are
+# stored in the web (settings.resolve, settings.stage_env).
 _ENV_ARGPARSE_KEYS = frozenset({"DB_PATH"})
 
 
@@ -60,50 +52,20 @@ def capture_usage(*args, **kwargs):
 
 # The subscription quota snapshot, next to the shared DB; the web's /api/quota reads it.
 QUOTA_FILE = "quota.json"
-EFFORT_VALUES = settings_mod.EFFORT_VALUES
-PROVIDER_BACKENDS = tuple(PROVIDERS)
-# `extract` runs the triage packs through the requirements stage's provider (UNVALIDATED).
-TRIAGE_BACKENDS = ("openrouter-native", "extract")
-# Flags renamed by #316 -> their names now. Startup refuses an old one and names the new
-# one; nothing reads it.
-RETIRED_FLAGS = {
-    "--screen-backend": "--provider-backend", "--screen-model": "--provider-model",
-    "--screen-effort": "--provider-effort", "--screen-limit": "--requirements-call-cap",
-    "--screen-workers": "--requirements-workers",
-    "--jev-backend": "--triage-backend", "--jev-limit": "--triage-limit",
-    "--jev-max-usd": "--triage-spend-cap-usd",
-}
-# Flags removed outright -> why. Startup refuses one: the command line must drop it.
-REMOVED_FLAGS = {
-    flag: "triage runs on every confirmed pass (#317); drop the flag"
-    for flag in ("--triage", "--jev")
-}
-
-
-def provider_model_for(backend: str, *, provider_model=None, ollama_model=None):
-    """The model a pass actually uses (and records as provenance). Ollama takes
-    --model (or the stored model) only, so a --provider-model meant for a hosted backend never
-    reaches it; every other backend takes --provider-model, else its default (None lets
-    the claude CLI pick)."""
-    if backend == "ollama":
-        return ollama_model or PROVIDERS["ollama"].default_model
-    return provider_model or PROVIDERS[backend].default_model
-
-
-def make_extractor(backend: str, *, env, http=None, model=None, provider_model=None,
-                  provider_effort=None, num_ctx: int = 8192):
+def make_extractor(backend: str, *, env, http=None, model=None, effort=None,
+                   num_ctx: int = 8192):
     """The `extract(prompt, schema) -> dict` callable for `backend`, or None for
-    `none` (deterministic gates only, LOW RECALL on sponsorship). `model` is the Ollama
-    tag (--model); `provider_model` the --provider-model override."""
+    `none` (deterministic gates only, LOW RECALL on sponsorship). `env` holds the base URL
+    and key the adapter reads (settings.stage_env). An unset `model` is the backend's
+    default (None lets the claude CLI pick)."""
     provider = PROVIDERS.get(backend)
     if provider is None:
         raise ValueError(
-            f"unknown provider backend: {backend!r} (want one of {', '.join(PROVIDER_BACKENDS)})")
-    resolved = provider_model_for(backend, provider_model=provider_model, ollama_model=model)
-    if provider.model_required and not resolved:
-        raise ValueError(f"provider backend {backend} needs a model (--provider-model)")
-    return provider.build(env, http, resolved,
-                          provider_effort if provider.effort else None, num_ctx)
+            f"unknown provider backend: {backend!r} (want one of {', '.join(PROVIDERS)})")
+    model = model or provider.default_model
+    if provider.model_required and not model:
+        raise ValueError(f"provider backend {backend} needs a model")
+    return provider.build(env, http, model, effort if provider.effort else None, num_ctx)
 
 # The feed fetches concurrently (pipeline.run_feed uses a thread pool). requests'
 # Session isn't safe to share across threads, so hand each worker thread its own
@@ -144,26 +106,17 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
 
 
-def run_once(*, db_path, env,
-             ollama_model=None,
-             provider_backend=None,
-             provider_model=None,
-             provider_effort=None,
-             requirements_call_cap: int | None = None,
-             fetch_only: bool = False, requirements_workers: int = 0,
-             triage_limit: int | None = None,
-             triage_spend_cap_usd: Decimal | None = None,
-             triage_backend: str | None = None,
-             ignore_db_settings: bool = False) -> None:
+def run_once(*, db_path, env, fetch_only: bool = False,
+             settings: settings_mod.Settings | None = None) -> None:
     """Run fetch -> feed -> expire -> requirements -> triage exactly once (`fetch_only` stops
     before the requirements stage; every other pass runs both stages once the profile is
     confirmed). The requirements stage never sees the résumé or profile; triage through
     `extract` sends the triage profile and experience context to its provider.
 
-    The keyword arguments are the flag layer of the runtime settings: the stored
-    `runtime_settings` row beats them, read at the start of this pass (settings.resolve;
-    `ignore_db_settings` skips the row). No provider anywhere, or an invalid combination,
-    fails the pass as `settings_invalid` before anything is fetched.
+    The runtime settings are the stored `runtime_settings` row, read at the start of this
+    pass, else the defaults (settings.resolve). No stored provider, or an invalid
+    combination, fails the pass as `settings_invalid` before anything is fetched.
+    `settings` replaces the row: only tests pass it, for the provider `none`.
 
     Each posting is evaluated once (#225), whatever its age: the stages take only pending
     postings, each result records the profile version, and a profile edit re-queues
@@ -184,20 +137,11 @@ def run_once(*, db_path, env,
         # settings and profile are resolved.
         run_id = db.start_pass(conn, now=now, fetch_only=fetch_only, triage_enabled=not fetch_only,
                                config=_pass_config(None, requirements=None, triage=None))
-        flags = _typed_flags(
-            env, provider_backend=provider_backend, provider_model=provider_model,
-            ollama_model=ollama_model, provider_effort=provider_effort, triage_backend=triage_backend,
-            requirements_call_cap=requirements_call_cap, requirements_workers=requirements_workers, triage_limit=triage_limit,
-            triage_spend_cap_usd=triage_spend_cap_usd)
-        st = settings_mod.resolve(db.get_runtime_settings(conn), flags,
-                                  requirements=not fetch_only, triage=not fetch_only,
-                                  ignore_db=ignore_db_settings)
-        for name in st.overridden:
-            print(f"[settings] {name}: the stored value overrides the flag "
-                  "(--ignore-db-settings runs on the flags)")
+        st = settings or settings_mod.resolve(
+            db.get_runtime_settings(conn), requirements=not fetch_only, triage=not fetch_only)
         for name in st.uncapped:
             print(f"[settings] WARNING {name} is unset: a metered provider runs with no "
-                  "cap this pass (set the cap in the web or on the command line)")
+                  "cap this pass (set the cap in the web)")
         req = st.requirements
         requirements_cfg = None if fetch_only else {
             "backend": req.backend, "model": req.model, "effort": req.effort,
@@ -333,9 +277,8 @@ def run_once(*, db_path, env,
         secrets = _read_secrets(conn)
         num_ctx = int(env.get("OLLAMA_NUM_CTX", "8192"))
         requirements_extract = make_extractor(
-            req.backend, env=settings_mod.stage_env(env, req, secrets), http=requests,
-            model=req.model, provider_model=req.model, provider_effort=req.effort,
-            num_ctx=num_ctx)
+            req.backend, env=settings_mod.stage_env(req, secrets), http=requests,
+            model=req.model, effort=req.effort, num_ctx=num_ctx)
 
         def requirements_only_fn(posting):
             return evaluate_requirements(posting, extract=requirements_extract,
@@ -358,20 +301,16 @@ def run_once(*, db_path, env,
         max_usd = (Decimal("Infinity") if st.triage_spend_cap_usd is None
                    else st.triage_spend_cap_usd)
         if tri is None:
-            print("[triage] no provider: the default provider is none; skipping triage "
-                  "this pass")
+            print("[triage] no provider; skipping triage this pass")
             triaged = {"skipped": "no_provider"}
         elif native:
-            key = settings_mod.stage_env(
-                {"OPENROUTER_API_KEY": os.environ.get("OPENROUTER_API_KEY", ""), **env},
-                tri, secrets).get("OPENROUTER_API_KEY", "")
+            key = settings_mod.stage_env(tri, secrets).get("OPENROUTER_API_KEY", "")
             triaged = _run_triage(conn, prof, key=key, limit=st.triage_limit,
                                max_usd=max_usd, now=now)
         else:
             extract = requirements_extract if tri == req else make_extractor(
-                tri.backend, env=settings_mod.stage_env(env, tri, secrets),
-                http=requests, model=tri.model, provider_model=tri.model,
-                provider_effort=tri.effort, num_ctx=num_ctx)
+                tri.backend, env=settings_mod.stage_env(tri, secrets), http=requests,
+                model=tri.model, effort=tri.effort, num_ctx=num_ctx)
             triaged = _run_triage_extract(
                 conn, prof, extract=extract, limit=st.triage_limit, now=now,
                 max_description_chars=num_ctx * 2,
@@ -417,8 +356,8 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
     Returns the stage tally for the pass record, or {"skipped": <closed reason>}."""
     key = (key or "").strip()
     if not key:
-        print("[triage] no OpenRouter key is stored or set (OPENROUTER_API_KEY); skipping "
-              "the triage stage this pass")
+        print("[triage] no OpenRouter key is stored (set it in the web: Settings, AI "
+              "provider, Keys); skipping the triage stage this pass")
         return {"skipped": "no_api_key"}
     inputs = _triage_inputs(prof)
     if inputs is None:
@@ -442,7 +381,7 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
 
 def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, now: str,
                      max_description_chars: int | None = None) -> dict:
-    """--triage-backend extract: the packs through the requirements-stage provider. `model` names the
+    """`extract`: the packs through a requirements-stage provider. `model` names the
     backend, model and effort and is recorded on each verdict (provenance, never compared).
     The seam reports no cost: the triage limit is the only cap (unset = none)."""
     inputs = _triage_inputs(prof)
@@ -519,8 +458,7 @@ def _record_startup_failure(conn, args, exc: BaseException) -> None:
         print(f"[startup] the failure was not recorded in the pass record: {rec}", flush=True)
 
 
-def _no_work_failure_recorded(conn, flags, *, fetch_only: bool = False,
-                              ignore_db: bool = False) -> str | None:
+def _no_work_failure_recorded(conn, *, fetch_only: bool = False) -> str | None:
     """The category a pass would fail with before any work (`settings_invalid`,
     `profile_invalid`), when the newest pass row already records that failure; else
     None. Checks the settings and the profile as `run_once` reads them."""
@@ -528,8 +466,8 @@ def _no_work_failure_recorded(conn, flags, *, fetch_only: bool = False,
     if latest not in db.NO_WORK_FAILURES:
         return None
     try:
-        settings_mod.resolve(db.get_runtime_settings(conn), flags, requirements=not fetch_only,
-                             triage=not fetch_only, ignore_db=ignore_db)
+        settings_mod.resolve(db.get_runtime_settings(conn), requirements=not fetch_only,
+                             triage=not fetch_only)
         profile.load(conn)
     except (settings_mod.SettingsInvalid, profile.ProfileError) as exc:
         category = _pass_failure_category(exc)
@@ -560,7 +498,8 @@ def _pass_config(scope, *, requirements: dict | None, triage: dict | None,
             # The pass interval: the web judges an overlong `running` row against it.
             "schedule_hours": settings.pass_interval_hours,
             "container": in_container(),
-            **settings.record()}
+            # The caps a metered stage ran without.
+            "uncapped": list(settings.uncapped)}
 
 
 def _read_secrets(conn) -> dict:
@@ -585,27 +524,13 @@ def in_container() -> bool:
     return os.path.exists("/.dockerenv")
 
 
-def _typed_flags(env, *, provider_backend=None, provider_model=None, ollama_model=None,
-                 provider_effort=None, triage_backend=None, requirements_call_cap=None, requirements_workers=0,
-                 triage_limit=None, triage_spend_cap_usd=None) -> settings_mod.Flags:
-    """The flag layer: the typed command line, plus the `.env` base URLs a typed
-    provider reads (settings.stage_env)."""
-    return settings_mod.Flags(
-        backend=provider_backend, model=provider_model, ollama_model=ollama_model,
-        effort=provider_effort, api_base_url=env.get("PROVIDER_API_BASE_URL"),
-        ollama_host=env.get("OLLAMA_HOST"), triage_backend=triage_backend,
-        requirements_call_cap=requirements_call_cap, requirements_workers=requirements_workers or None,
-        triage_limit=triage_limit, triage_spend_cap_usd=triage_spend_cap_usd)
-
-
-def check_providers(db_path, *, env, flags, ignore_db=False, http=requests,
-                    build=None) -> list[dict]:
+def check_providers(db_path, *, env, http=requests, build=None) -> list[dict]:
     """Test connection (#253): one minimal call per stage under the settings a pass
     would resolve, through the adapter a pass builds (`make_extractor`, or the
     OpenRouter transport for `openrouter-native`) and with the key a pass would send."""
     conn = db.connect(db_path)
     try:
-        row = None if ignore_db else db.get_runtime_settings(conn)
+        row = db.get_runtime_settings(conn)
         secrets = _read_secrets(conn)
     finally:
         conn.close()
@@ -614,22 +539,19 @@ def check_providers(db_path, *, env, flags, ignore_db=False, http=requests,
 
     def call(_stage, provider):
         if provider.backend == settings_mod.OPENROUTER_NATIVE:
-            key = settings_mod.stage_env(
-                {"OPENROUTER_API_KEY": os.environ.get("OPENROUTER_API_KEY", ""), **env},
-                provider, secrets).get("OPENROUTER_API_KEY", "")
+            key = settings_mod.stage_env(provider, secrets).get("OPENROUTER_API_KEY", "")
             if not key:
                 raise ModelResponseError("no OpenRouter key", category="provider_auth")
             client = triage.OpenRouterClient(http, key)
             client.check_key()
             client.resolve_model()
             return
-        extract = build(provider.backend, env=settings_mod.stage_env(env, provider, secrets),
-                        http=http, model=provider.model, provider_model=provider.model,
-                        provider_effort=provider.effort, num_ctx=num_ctx)
-        if extract is not None:
-            extract(provider_check.PROMPT, provider_check.SCHEMA)
+        extract = build(provider.backend, env=settings_mod.stage_env(provider, secrets),
+                        http=http, model=provider.model, effort=provider.effort,
+                        num_ctx=num_ctx)
+        extract(provider_check.PROMPT, provider_check.SCHEMA)
 
-    return provider_check.check(row, flags, call=call)
+    return provider_check.check(row, call=call)
 
 
 # A request older than this is left unanswered: the web stops waiting after two minutes.
@@ -639,8 +561,7 @@ CHECK_POLL_S = 5
 CHECK_KEEP_S = 86400
 
 
-def answer_connection_tests(db_path, *, env, flags, ignore_db=False, http=requests,
-                            build=None, now=None) -> int:
+def answer_connection_tests(db_path, *, env, http=requests, build=None, now=None) -> int:
     """Answer the web's pending "Test connection" requests with one check; returns how
     many were answered. Nothing pending reads no settings and calls nothing. The requests
     are claimed before the provider calls, so a result that cannot be written is not
@@ -654,8 +575,7 @@ def answer_connection_tests(db_path, *, env, flags, ignore_db=False, http=reques
         if not ids:
             return 0
         db.claim_connection_tests(conn, ids, now=_now())
-        result = check_providers(db_path, env=env, flags=flags, ignore_db=ignore_db,
-                                 http=http, build=build)
+        result = check_providers(db_path, env=env, http=http, build=build)
         db.finish_connection_tests(conn, ids, result, now=_now())
         return len(ids)
     finally:
@@ -959,7 +879,7 @@ def _local_hour() -> int:
 _last_schedule_problem: list = [None]
 
 
-def pass_interval(conn, *, ignore_db: bool) -> int:
+def pass_interval(conn) -> int:
     """The pass interval the daemon schedules on, read at every tick: the stored value,
     else the default. A stored row the pass would refuse, on any setting (the interval
     or another, such as a provider), leaves the default; that slot's pass then fails
@@ -967,9 +887,7 @@ def pass_interval(conn, *, ignore_db: bool) -> int:
     not at every hourly tick."""
     try:
         hours = settings_mod.resolve(
-            db.get_runtime_settings(conn),
-            settings_mod.Flags(),
-            requirements=False, triage=False, ignore_db=ignore_db).pass_interval_hours
+            db.get_runtime_settings(conn), requirements=False, triage=False).pass_interval_hours
         _last_schedule_problem[0] = None
         return hours
     except settings_mod.SettingsInvalid as exc:
@@ -1048,14 +966,19 @@ def main(argv=None) -> None:
     # has to be in os.environ by the time add_argument runs. setdefault = a real process
     # env var (e.g. a shell-exported DB_PATH) still wins and an explicit CLI flag
     # still overrides; --env is peeked first so a custom path is honored.
-    pre = argparse.ArgumentParser(add_help=False)
+    pre = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     pre.add_argument("--env", default=".env")
     env = load_env(pre.parse_known_args(argv)[0].env)
     for key, value in env.items():
         if key in _ENV_ARGPARSE_KEYS:
             os.environ.setdefault(key, value)
 
-    parser = argparse.ArgumentParser(description="Job-hunt pipeline worker")
+    # allow_abbrev=False: an abbreviation is an unknown flag too, never read as another one.
+    # exit_on_error=False: argparse's own message quotes the value in `--once=<value>`.
+    parser = argparse.ArgumentParser(
+        description="Job-hunt pipeline worker. The AI provider, models, keys, caps and "
+                    "sources are set in the web (Settings), not here.",
+        allow_abbrev=False, exit_on_error=False)
     parser.add_argument("--once", action="store_true", help="run a single pass and exit")
     parser.add_argument("--run-now", action="store_true",
                         help="daemon mode only: run one pass at launch even when one "
@@ -1065,7 +988,7 @@ def main(argv=None) -> None:
                         help="run fetch/feed/expire then stop, before any requirements call "
                              "(quota-free board refresh)")
     parser.add_argument("--test-connection", action="store_true",
-                        help="check the providers a pass would use (stored, else typed) "
+                        help="check the providers a pass would use (stored in the web) "
                              "with one minimal call per stage, print ok or a closed "
                              "category per stage, and exit (non-zero on a failure). "
                              "Makes real provider calls")
@@ -1074,64 +997,26 @@ def main(argv=None) -> None:
     # shared db/applications.db (SETUP Path A).
     parser.add_argument("--db",
                         default=os.environ.get("DB_PATH", "../web/prisma/applications.db"))
-    # The runtime settings flags below are the fallback layer: a value stored in the web
-    # (the runtime_settings row) beats them at the start of every pass, and the pass
-    # prints one line naming each one it overrides. --ignore-db-settings runs on them.
-    parser.add_argument("--ignore-db-settings", action="store_true",
-                        help="ignore the runtime settings stored in the web and run on "
-                             "the command-line values (a measured run)")
-    parser.add_argument("--model",
-                        help=f"Ollama model tag used for the requirements stage (default "
-                             f"{DEFAULT_OLLAMA_MODEL})")
-    parser.add_argument("--provider-backend",
-                        help="the default provider's backend, for both stages. No "
-                             "default: with none stored and none given, the pass fails "
-                             "settings_invalid. 'none' runs the deterministic gates "
-                             "only and is LOW RECALL on sponsorship")
-    parser.add_argument("--provider-model",
-                        help="model for the provider backend (Codex defaults to "
-                             "gpt-5.6-luna)")
-    parser.add_argument("--provider-effort", choices=EFFORT_VALUES,
-                        help="Codex reasoning effort (default medium)")
-    parser.add_argument("--requirements-call-cap", type=int,
-                        help="maximum provider calls per requirements pass (unset = no cap; "
-                             "must be positive)")
-    parser.add_argument("--triage-backend",
-                        help="the provider of triage, which runs on every confirmed pass: "
-                             "openrouter-native (the JEV provider, measured, paid, needs an "
-                             "OpenRouter key) or extract (the default provider answers the "
-                             "same packs; UNVALIDATED, no USD cap). Unset: extract")
-    parser.add_argument("--triage-limit", type=int,
-                        help="max postings the triage stage assesses per pass (unset = no "
-                             "cap)")
-    parser.add_argument("--triage-spend-cap-usd",
-                        help="stop the triage stage once a pass has spent this much (USD; "
-                             "unset = no cap; refused with --triage-backend extract)")
-    parser.add_argument("--requirements-workers", type=int, default=0,
-                        help="concurrent requirements-stage calls (0 = 1)")
-    for arg in (sys.argv[1:] if argv is None else argv):
-        old = arg.split("=", 1)[0]
-        if old in RETIRED_FLAGS:
-            parser.error(f"{old} was renamed: use {RETIRED_FLAGS[old]}")
-        if old in REMOVED_FLAGS:
-            parser.error(f"{old} was removed: {REMOVED_FLAGS[old]}")
-    args = parser.parse_args(argv)
+    try:
+        args, unknown = parser.parse_known_args(argv)
+    except argparse.ArgumentError as e:
+        parser.error(f"{e.argument_name}: wrong use of this flag: it has a value it does not "
+                     "take, or lacks the one it needs")
+    if unknown:
+        # A command line from before #417 still names a provider or a cap: refuse it, so no
+        # pass runs on settings other than the ones it asks for. Only `--flag` words are
+        # named: anything else may be a value, and a value may be a key.
+        flags = [name for a in unknown
+                 if re.fullmatch(r"--[A-Za-z][\w-]*", name := a.split("=", 1)[0])]
+        parser.error(f"unrecognized arguments: {' '.join(flags) or 'a word that is no --flag'}. "
+                     "The AI provider, models, effort, keys and caps are set in the web "
+                     "(Settings, AI provider): remove these from the command line or the "
+                     "service unit")
     # A retired environment name (#252, #316) refuses the start: ignored, it would let a
     # stage run on another provider, and a verdict is stored once.
     stale = settings_mod.retired_env(env, os.environ)
     if stale:
         raise SystemExit("[settings] the worker did not start: " + "; ".join(stale))
-    # Checked here rather than by argparse `choices`, so a retired value names its
-    # replacement.
-    if args.provider_backend is not None and args.provider_backend not in PROVIDERS:
-        hint = (f"; use --provider-backend {RETIRED[args.provider_backend]}"
-                if args.provider_backend in RETIRED else "")
-        parser.error(f"unknown provider backend {args.provider_backend!r} "
-                     f"(want one of {', '.join(PROVIDER_BACKENDS)}){hint}")
-    if (args.provider_backend is not None and PROVIDERS[args.provider_backend].model_required
-            and not args.provider_model):
-        parser.error(f"--provider-backend {args.provider_backend} needs --provider-model")
-
     # `--run-now` forces the daemon's launch pass; `--once` runs a pass and exits. Asking
     # for both is asking for two different programs, and the likely intent (just run one
     # pass) is exactly `--once`. Fail rather than silently picking one.
@@ -1139,40 +1024,9 @@ def main(argv=None) -> None:
         parser.error("--run-now is for daemon mode: it runs one pass and then STAYS on "
                      "the schedule. For a single pass that exits, use --once alone.")
 
-    if not args.fetch_only and args.requirements_call_cap is not None and args.requirements_call_cap <= 0:
-        parser.error("--requirements-call-cap must be a positive provider-call cap")
-    if args.requirements_workers < 0:
-        parser.error("--requirements-workers must be >= 0 (0 selects the default)")
-    if args.provider_effort and args.provider_effort not in EFFORT_VALUES:
-        parser.error("--provider-effort must be one of " + ", ".join(EFFORT_VALUES))
-
-    if args.triage_backend is not None and args.triage_backend not in TRIAGE_BACKENDS:
-        parser.error(f"--triage-backend must be one of {', '.join(TRIAGE_BACKENDS)}")
-    if args.triage_backend == "extract" and args.provider_backend == "none":
-        parser.error("--triage-backend extract needs a provider backend other than none")
-    if args.triage_backend == "extract" and args.triage_spend_cap_usd is not None:
-        parser.error("--triage-spend-cap-usd does not apply to --triage-backend extract (no cost "
-                     "is reported); cap it with --triage-limit")
-    if args.triage_limit is not None and args.triage_limit <= 0:
-        parser.error("--triage-limit must be positive")
-    if args.triage_spend_cap_usd is not None:
-        try:
-            args.triage_spend_cap_usd = Decimal(args.triage_spend_cap_usd)
-        except ArithmeticError:
-            parser.error("--triage-spend-cap-usd must be a number")
-        if not (args.triage_spend_cap_usd.is_finite() and args.triage_spend_cap_usd > 0):
-            parser.error("--triage-spend-cap-usd must be a positive finite number")
-
-    flags = _typed_flags(
-        env, provider_backend=args.provider_backend, provider_model=args.provider_model,
-        ollama_model=args.model, provider_effort=args.provider_effort,
-        triage_backend=args.triage_backend, requirements_call_cap=args.requirements_call_cap,
-        requirements_workers=args.requirements_workers, triage_limit=args.triage_limit,
-        triage_spend_cap_usd=args.triage_spend_cap_usd)
     if args.test_connection:
         print("test connection: one minimal call per stage")
-        if not _print_check(check_providers(args.db, env=env, flags=flags,
-                                            ignore_db=args.ignore_db_settings)):
+        if not _print_check(check_providers(args.db, env=env)):
             raise SystemExit(1)
         return
 
@@ -1190,17 +1044,7 @@ def main(argv=None) -> None:
         # re-spends provider quota.
         try:
             with pass_lock(db_path=args.db):
-                run_once(db_path=args.db, env=env, ollama_model=args.model,
-                         provider_backend=args.provider_backend,
-                         provider_model=args.provider_model,
-                         provider_effort=args.provider_effort,
-                         requirements_call_cap=args.requirements_call_cap,
-                         fetch_only=args.fetch_only,
-                         requirements_workers=args.requirements_workers,
-                         triage_limit=args.triage_limit,
-                         triage_spend_cap_usd=args.triage_spend_cap_usd,
-                         triage_backend=args.triage_backend,
-                         ignore_db_settings=args.ignore_db_settings)
+                run_once(db_path=args.db, env=env, fetch_only=args.fetch_only)
         except settings_mod.SettingsInvalid as exc:
             # The pass record already says `failed / settings_invalid`. A hand run exits
             # non-zero with the setting named; the daemon logs it and waits for the next
@@ -1236,7 +1080,7 @@ def main(argv=None) -> None:
             raise SystemExit(f"{args.db}: the schema is not this worker's: {problem}. "
                              "Then restart.")
         try:
-            interval = pass_interval(conn, ignore_db=args.ignore_db_settings)
+            interval = pass_interval(conn)
         except Exception as exc:
             # An unattended daemon that dies here would otherwise leave only "no pass
             # started": record it as a failed pass with its category first.
@@ -1255,8 +1099,7 @@ def main(argv=None) -> None:
     # The web's "Test connection" requests and MCP add_source's board checks are answered
     # within seconds, beside the pass schedule (a pass need not be running), each on its
     # own thread so a slow board never holds a connection test.
-    _start_check_loop(lambda: answer_connection_tests(
-        args.db, env=env, flags=flags, ignore_db=args.ignore_db_settings))
+    _start_check_loop(lambda: answer_connection_tests(args.db, env=env))
     _start_check_loop(lambda: answer_board_checks(args.db))
     try:
         launch = (args.run_now or launch_due(last_started, _clock(), interval)
@@ -1288,7 +1131,7 @@ def main(argv=None) -> None:
         # runs no pass and is logged each hour (data integrity: fail loud).
         conn = db.connect(args.db)
         try:
-            hours = pass_interval(conn, ignore_db=args.ignore_db_settings)
+            hours = pass_interval(conn)
             last = db.last_pass_started(conn, count_fetch_only=args.fetch_only)
             confirmed = db.profile_confirmed_at(conn)
             try:
@@ -1301,7 +1144,7 @@ def main(argv=None) -> None:
                 conn, count_fetch_only=args.fetch_only)
             slot = slot_due(_local_hour(), hours)
             recorded = (catch_up or first_fetch) and not slot and _no_work_failure_recorded(
-                conn, flags, fetch_only=args.fetch_only, ignore_db=args.ignore_db_settings)
+                conn, fetch_only=args.fetch_only)
         finally:
             conn.close()
         if recorded:

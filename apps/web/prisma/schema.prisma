@@ -260,9 +260,8 @@ model worker_runs {
 }
 
 // The runtime settings (#252): one row, id=1, every column nullable, NULL = not set. A
-// pass reads it at its start (apps/worker/ats_worker/settings.py) and a stored value beats
-// the worker's flag, which beats the default. Set in the web only; no config file holds a
-// second copy. A provider slot (`provider_*` = the default provider of both stages,
+// pass reads it at its start (apps/worker/ats_worker/settings.py); a NULL is the default.
+// Set in the web only; no flag, environment variable or file holds a second copy. A provider slot (`provider_*` = the default provider of both stages,
 // `requirements_*`, `triage_*`) counts as set when its backend is. An empty cap is no cap.
 model runtime_settings {
   id                    Int      @id
