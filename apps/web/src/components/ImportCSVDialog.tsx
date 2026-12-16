@@ -14,12 +14,19 @@ import { STATUSES } from '@/lib/constants'
 import { Upload, FileText, X } from 'lucide-react'
 import { toast } from 'sonner'
 
+// The rows to tell the user about, one line each: not imported, and imported with a change.
+interface ImportReport {
+    errors: string[]
+    warnings: string[]
+}
+
 interface ImportCSVDialogProps {
     open: boolean
     onOpenChange: (open: boolean) => void
     // Receives the file's text; the caller owns the server action, the result toast
-    // and the refresh. Resolve false to keep the dialog open (import failed).
-    onImport: (text: string) => Promise<boolean>
+    // and the refresh. Null: the file was refused, and stays loaded. A report with any
+    // line keeps the dialog open to list it; an empty one closes it.
+    onImport: (text: string) => Promise<ImportReport | null>
 }
 
 // The import file picker: drag-and-drop or click-to-browse, plus the column contract
@@ -29,6 +36,7 @@ export function ImportCSVDialog({ open, onOpenChange, onImport }: ImportCSVDialo
     const [file, setFile] = useState<File | null>(null)
     const [dragging, setDragging] = useState(false)
     const [busy, setBusy] = useState(false)
+    const [report, setReport] = useState<ImportReport | null>(null)
     const inputRef = useRef<HTMLInputElement>(null)
 
     const accept = (f: File | undefined) => {
@@ -40,33 +48,46 @@ export function ImportCSVDialog({ open, onOpenChange, onImport }: ImportCSVDialo
             return
         }
         setFile(f)
+        setReport(null)
+    }
+
+    // Not while an import runs: its report would have nowhere to show.
+    const close = () => {
+        if (busy) return
+        setFile(null)
+        setReport(null)
+        onOpenChange(false)
     }
 
     const run = async () => {
         if (!file) return
         setBusy(true)
-        const ok = await onImport(await file.text())
-        setBusy(false)
-        if (ok) {
+        try {
+            const result = await onImport(await file.text())
+            if (!result) return
             setFile(null)
-            onOpenChange(false)
+            if (result.errors.length + result.warnings.length > 0) setReport(result)
+            else onOpenChange(false)
+        } catch {
+            toast.error('The import did not finish')
+        } finally {
+            setBusy(false)
         }
     }
 
     return (
         <Dialog
             open={open}
-            onOpenChange={(o) => {
-                if (!o) setFile(null)
-                onOpenChange(o)
-            }}
+            onOpenChange={(o) => (o ? onOpenChange(o) : close())}
         >
             <DialogContent className="sm:max-w-lg">
                 <DialogHeader>
                     <DialogTitle>Import applications</DialogTitle>
                     <DialogDescription>
                         Adds new rows only — an application whose company and job title already
-                        exist is skipped, never overwritten.
+                        exist is skipped, never overwritten. A CSV carries no status history and no
+                        posting link: each added row starts a new history, and is linked only to the
+                        one stored posting with the same URL.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -128,6 +149,25 @@ export function ImportCSVDialog({ open, onOpenChange, onImport }: ImportCSVDialo
                     />
                 </div>
 
+                {report && (
+                    <div
+                        role="status"
+                        className="max-h-48 min-w-0 space-y-2 overflow-y-auto break-words rounded-md border px-3 py-2 text-xs"
+                    >
+                        {[
+                            { title: 'Not imported', rows: report.errors },
+                            { title: 'Imported with a change', rows: report.warnings },
+                        ].map(({ title, rows }) => rows.length > 0 && (
+                            <div key={title}>
+                                <p className="font-medium">{title} ({rows.length})</p>
+                                <ul className="list-disc pl-4 text-muted-foreground">
+                                    {rows.map((row) => <li key={row}>{row}</li>)}
+                                </ul>
+                            </div>
+                        ))}
+                    </div>
+                )}
+
                 <details className="min-w-0 rounded-md border bg-muted/30 px-3 py-2 text-xs">
                     <summary className="cursor-pointer font-medium">Expected format</summary>
                     <div className="mt-2 space-y-2 text-muted-foreground">
@@ -144,11 +184,12 @@ Acme,Backend Engineer,https://acme.com/jobs/1,2026-08-01,Software Engineering,Ap
                                 <code>date_applied</code>. Other columns may be left out entirely.
                             </li>
                             <li>
-                                <code>date_applied</code> is <code>YYYY-MM-DD</code>.
+                                <code>date_applied</code> is <code>YYYY-MM-DD</code>; a row with any other
+                                date is not imported.
                             </li>
                             <li>
                                 <code>status</code> is one of {STATUSES.join(', ')}; an older export&apos;s
-                                names (Phone Screen, Final Round, Ghosted...) are mapped, anything else imports as Applied.
+                                names (Phone Screen, Final Round, Ghosted...) are mapped, anything else imports as Applied, with a warning.
                             </li>
                             <li>
                                 <code>category</code> is free-form (your own labels); blank becomes
@@ -163,8 +204,8 @@ Acme,Backend Engineer,https://acme.com/jobs/1,2026-08-01,Software Engineering,Ap
                 </details>
 
                 <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
-                        Cancel
+                    <Button variant="outline" onClick={close} disabled={busy}>
+                        {report ? 'Close' : 'Cancel'}
                     </Button>
                     <Button onClick={run} disabled={!file || busy}>
                         {busy ? 'Importing...' : 'Import'}

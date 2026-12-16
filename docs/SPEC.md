@@ -1153,10 +1153,15 @@ to other adapters.
   60 days, so a silent application drops out (not `last_updated`, the write stamp); `screening`, `interviewing`, `rejected`; `offer`
   counts Offer + Accepted.
 - **CSV import** requires columns `company_name, job_title, date_applied`; a pre-#205
-  status name is mapped through `LEGACY_STATUS_MAP`; other unknown
-  `status`/`category` values fall back to `Applied`/`Others`; duplicates of stored or
-  earlier rows are skipped (reported in `{added, linked, skipped, errors}`; `linked` counts
-  the rows linked by URL, above).
+  status name is mapped through `LEGACY_STATUS_MAP`. A row with a required field empty, or
+  a `date_applied` that is not a real `YYYY-MM-DD` day, is an error and is not imported (the
+  order of day and month is never guessed); the other rows still are. Any other unknown
+  `status` imports as `Applied` with a warning; a blank `status` is `Applied` and a blank
+  `category` is `Others`, with none. Duplicates of stored or earlier rows are skipped. The
+  result is `{added, linked, skipped, errors, warnings}`: `linked` counts the rows linked by
+  URL, above; each error and warning names the row as a spreadsheet numbers it, and the value
+  it could not read.
+  The import dialog stays open to list them, and closes by itself when there are none.
   The per-row loop runs in **chunked** `$transaction`s (100 rows each), so a large
   import doesn't hold SQLite's single write lock long enough to starve a concurrent
   worker pass; a mid-import DB error rolls back only the current chunk, and re-import is
@@ -1164,8 +1169,9 @@ to other adapters.
   with the same company and title, each linked to its own posting, only one is imported
   into an empty table (the CSV carries no posting). Import also
   **reverses the export formula-injection guard** — it strips a leading `'` that precedes
-  a formula-lead char (`= + - @`, tab, CR) — so an export→import round-trip is lossless.
-  Per-row validation `continue`s (missing field, duplicate) are unaffected.
+  a formula-lead char (`= + - @`, tab, CR) — so an export→import round-trip keeps every
+  cell's text. Only the text: status history and posting links are not exported, so an
+  imported row starts a new history.
 
 **MCP key scope** (§7.2 `lib/mcp/`): a read key reaches no write path. Its session
 registers no write tool and no write prompt (its one prompt, `daily_brief`, calls read
@@ -1398,6 +1404,9 @@ changes it.
 | Every application write leaves one audit row | `apps/web/src/__tests__/application-audit.int.test.ts::UI writes: each of the five leaves one audit row, actor=web, with before/after` |
 | A rejected write leaves no audit row | `apps/web/src/__tests__/application-audit.int.test.ts::a rejected write is not audited` |
 | KPI buckets and the 60-day active window | `apps/web/src/__tests__/actions.int.test.ts::getKPIs aggregates all status buckets and the 60-day active window` |
+| A CSV row with an unreadable date is an error, an unknown status a warning, and the good rows import | `apps/web/src/__tests__/actions.int.test.ts::a CSV import adds the good rows, and names each bad date and unknown status by its row` |
+| Our own CSV export re-imports with no error or warning | `apps/web/src/__tests__/actions.int.test.ts::our own CSV export re-imports: skipped beside its rows, and added to an empty table with no error or warning` |
+| The import dialog stays open to list errors and warnings | `apps/web/src/components/__tests__/ImportCSVDialog.test.tsx::stays open and lists every error and warning; the next file clears the list` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
 | A read key's one prompt is `daily_brief`, which pages the remaining set with `list_jobs` | `apps/web/src/__tests__/mcp.int.test.ts::a read key serves the daily_brief example prompt, which reads the remaining set through list_jobs` |

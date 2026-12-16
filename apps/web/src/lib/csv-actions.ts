@@ -3,7 +3,7 @@
 import { prisma } from '@/lib/db'
 import { LEGACY_STATUS_MAP, STATUSES } from '@/lib/constants'
 import { duplicateKey, urlIdentity } from '@/lib/application-match'
-import { applicationAudit, linkPosting, postingsByUrl, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { applicationAudit, isDay, linkPosting, postingsByUrl, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 import { Refusal } from '@/lib/refusal'
 
 const CSV_COLUMNS = [
@@ -34,6 +34,8 @@ function csvEscape(value: string | null | undefined): string {
     return s
 }
 
+// Every row of the file, blank ones included, so that a row's index gives the number a
+// spreadsheet shows for it.
 function parseCSV(text: string): string[][] {
     const rows: string[][] = []
     let row: string[] = []
@@ -87,7 +89,7 @@ function parseCSV(text: string): string[][] {
         row.push(field)
         rows.push(row)
     }
-    return rows.filter((r) => r.length > 0 && !(r.length === 1 && r[0] === ''))
+    return rows
 }
 
 export async function exportApplicationsCSV() {
@@ -110,12 +112,13 @@ export async function exportApplicationsCSV() {
 
 export async function importApplicationsCSV(csvText: string) {
     try {
-        const rows = parseCSV(csvText)
+        const rows = parseCSV(csvText).map((cells, i) => ({ cells, num: i + 1 }))
+            .filter(({ cells }) => !(cells.length === 1 && cells[0] === ''))
         if (rows.length === 0) {
             return { success: false, error: 'CSV is empty' }
         }
 
-        const header = rows[0].map((h) => h.trim())
+        const header = rows[0].cells.map((h) => h.trim())
         const dataRows = rows.slice(1)
 
         const required = ['company_name', 'job_title', 'date_applied']
@@ -132,13 +135,14 @@ export async function importApplicationsCSV(csvText: string) {
         // (#321): one lookup for the whole import. A posting links once, so a second row with
         // the same URL stays unlinked.
         const urlCol = colIndex('application_url')
-        const byUrl = await postingsByUrl(prisma, urlCol === -1 ? [] : dataRows.map((row) => row[urlCol]?.trim()))
+        const byUrl = await postingsByUrl(prisma, urlCol === -1 ? [] : dataRows.map(({ cells }) => cells[urlCol]?.trim()))
 
         const CHUNK = 100
         let added = 0
         let skipped = 0
         let linked = 0
         const errors: string[] = []
+        const warnings: string[] = []
 
         for (let start = 0; start < dataRows.length; start += CHUNK) {
             const batch = dataRows.slice(start, start + CHUNK)
@@ -148,12 +152,10 @@ export async function importApplicationsCSV(csvText: string) {
                 let s = 0
                 let l = 0
                 const e: string[] = []
+                const w: string[] = []
                 const keys = new Set((await tx.applications.findMany({ select: { company_name: true, job_title: true } })).map(duplicateKey))
 
-                for (let j = 0; j < batch.length; j++) {
-                    const row = batch[j]
-                    const rowNum = start + j + 2
-
+                for (const { cells: row, num: rowNum } of batch) {
                     const get = (col: string) => {
                         const idx = colIndex(col)
                         if (idx === -1) return ''
@@ -176,6 +178,11 @@ export async function importApplicationsCSV(csvText: string) {
                         e.push(`Row ${rowNum}: missing required field`)
                         continue
                     }
+                    // Refused, not converted: 8/1/2026 does not say which number is the day.
+                    if (!isDay(date_applied)) {
+                        e.push(`Row ${rowNum}: date_applied "${date_applied}" is not a YYYY-MM-DD date`)
+                        continue
+                    }
 
                     const key = duplicateKey({ company_name, job_title })
                     if (keys.has(key)) {
@@ -186,7 +193,9 @@ export async function importApplicationsCSV(csvText: string) {
 
                     const rawStatus = get('status') || 'Applied'
                     // An export from before #205 carries the old 14 names; map them.
-                    const status = statusSet.has(rawStatus) ? rawStatus : LEGACY_STATUS_MAP[rawStatus] ?? 'Applied'
+                    const known = statusSet.has(rawStatus) ? rawStatus : LEGACY_STATUS_MAP[rawStatus]
+                    if (!known) w.push(`Row ${rowNum}: status "${rawStatus}" is unknown, imported as Applied`)
+                    const status = known ?? 'Applied'
                     // Category is free-form (the user's own vocabulary) — keep whatever
                     // the CSV supplies, defaulting only when blank.
                     const category = (get('category') || '').trim() || CATEGORY_FALLBACK
@@ -222,16 +231,17 @@ export async function importApplicationsCSV(csvText: string) {
                     }
                 }
 
-                return { a, s, l, e }
+                return { a, s, l, e, w }
             }, { timeout: 15_000 })
 
             added += r.a
             skipped += r.s
             linked += r.l
             errors.push(...r.e)
+            warnings.push(...r.w)
         }
 
-        return { success: true, added, linked, skipped, errors }
+        return { success: true, added, linked, skipped, errors, warnings }
     } catch (error: any) {
         return { success: false, error: error.message }
     }

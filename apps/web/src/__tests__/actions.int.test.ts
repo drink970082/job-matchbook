@@ -186,9 +186,20 @@ test('an initial Applied row for a non-ISO date_applied is stamped now', async (
     expect(row.status).toBe('Applied')
     expect(row.timestamp >= before && row.timestamp <= new Date().toISOString()).toBe(true)
 
-    await importApplicationsCSV('company_name,job_title,date_applied\nBeta,DS,Jan 5 2026\n')
-    const beta = await prisma.applications.findFirstOrThrow({ where: { company_name: 'Beta' } })
-    expect((await historyOf(beta.id))[0].timestamp >= before).toBe(true)
+})
+
+test('a CSV row whose date is not YYYY-MM-DD is an error and writes nothing', async () => {
+    const rows = ['8/1/2026', 'Jan 5 2026', '2026-02-30', '2026-01-05T00:00:00Z'].map((d, i) => `Co${i},DS,${d}`)
+    const res = await importApplicationsCSV(['company_name,job_title,date_applied', ...rows].join('\n'))
+    expect(res).toEqual({ success: true, added: 0, linked: 0, skipped: 0, warnings: [], errors: [
+        'Row 2: date_applied "8/1/2026" is not a YYYY-MM-DD date',
+        'Row 3: date_applied "Jan 5 2026" is not a YYYY-MM-DD date',
+        'Row 4: date_applied "2026-02-30" is not a YYYY-MM-DD date',
+        'Row 5: date_applied "2026-01-05T00:00:00Z" is not a YYYY-MM-DD date',
+    ] })
+    expect(await prisma.applications.count()).toBe(0)
+    expect(await prisma.status_history.count()).toBe(0)
+    expect(await prisma.audit_log.count()).toBe(0)
 })
 
 test('the status audit row snapshots the recomputed status, not the requested one', async () => {
@@ -420,6 +431,39 @@ test('importApplicationsCSV handles escaping/dedup/invalid rows; export round-tr
     expect(exp.success).toBe(true)
     expect(exp.csv).toContain('"Engineer, Senior"')   // comma-bearing field re-quoted
     expect(exp.csv).toContain('"line1\nline2"')        // embedded newline preserved
+})
+
+test('a CSV import adds the good rows, and names each bad date and unknown status by its row', async () => {
+    const res = await importApplicationsCSV([
+        'company_name,job_title,date_applied,status',
+        'Acme,Eng,2026-01-01,Rejected',
+        'Beta,Dev,8/1/2026,Applied',       // bad date -> error, and Beta/Dev stays free
+        'Gamma,Dev,2026-01-02,Nonsense',   // unknown status -> added as Applied, warning
+        '',                                // a blank line still counts as a row of the file
+        'Delta,Dev,,Applied',              // empty date -> error
+        'Beta,Dev,2026-08-01,',            // the same application, readable; no status is no warning
+        'Acme,Eng,2026-01-01,Nonsense',    // a skipped duplicate stores nothing, so no warning
+    ].join('\n'))
+    expect(res).toEqual({ success: true, added: 3, linked: 0, skipped: 1,
+        errors: ['Row 3: date_applied "8/1/2026" is not a YYYY-MM-DD date', 'Row 6: missing required field'],
+        warnings: ['Row 4: status "Nonsense" is unknown, imported as Applied'] })
+    const apps = await prisma.applications.findMany({ orderBy: { id: 'asc' } })
+    expect(apps.map((a) => [a.company_name, a.date_applied, a.status])).toEqual([
+        ['Acme', '2026-01-01', 'Rejected'], ['Gamma', '2026-01-02', 'Applied'], ['Beta', '2026-08-01', 'Applied']])
+})
+
+test('our own CSV export re-imports: skipped beside its rows, and added to an empty table with no error or warning', async () => {
+    await addApplication({ company_name: 'Acme', job_title: 'Eng', date_applied: '2026-01-01', status: 'Offer', category: 'SWE', notes: '-a, "b"\nc' })
+    await addApplication({ company_name: 'Beta', job_title: 'Dev', date_applied: '2026-01-02' })
+    const read = () => prisma.applications.findMany({ orderBy: { company_name: 'asc' },
+        select: { company_name: true, job_title: true, application_url: true, date_applied: true, category: true, status: true, notes: true } })
+    const before = await read()
+    const { csv } = await exportApplicationsCSV()
+    const clean = { success: true, linked: 0, errors: [], warnings: [] }
+    expect(await importApplicationsCSV(csv!)).toEqual({ ...clean, added: 0, skipped: 2 })
+    await prisma.applications.deleteMany()
+    expect(await importApplicationsCSV(csv!)).toEqual({ ...clean, added: 2, skipped: 0 })
+    expect(await read()).toEqual(before)
 })
 
 test('importApplicationsCSV is atomic and dedupes on (company,title)', async () => {
