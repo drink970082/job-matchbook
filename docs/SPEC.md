@@ -1646,7 +1646,8 @@ native worker, the providers and MCP. The deployment topology is §6.
   `.local`, `.production`; `.gitignore` matches `.env*` for the same reason, since a
   literal rule left a backup both unignored and unchecked), `config.yaml`, anything under a
   root `db/`, any root name starting with `db.` (a copy or archive of it), any `.db` or
-  `.sqlite` file whatever its suffix, `apps/worker/resume/` (bar `README.md` / `*.example`), `apps/worker/eval/`,
+  `.sqlite` file whatever its suffix, `apps/worker/resume/` (bar `README.md` /
+  `*.example`), `apps/worker/eval/`,
   `resumes/`, and root-level `job_search_profile_*_with_evidence/` source archives.
   `.gitignore` only guards the default path; this catches `git add -f`,
   a loosened ignore rule, or a pre-existing commit. Path deny-list only (no content
