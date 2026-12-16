@@ -39,7 +39,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks())  // the window.confirm spies
 
 describe('SettingsPanel (the one candidate profile form)', () => {
-    it('loads every section and saves them in one write; a requirements change costs nothing', async () => {
+    it('loads every section and saves them in one write, without a cost prompt', async () => {
         const confirm = jest.spyOn(window, 'confirm')
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByLabelText('Title must contain one of (one per line)')).toHaveValue('engineer')
@@ -120,7 +120,7 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         }))
     })
 
-    it('a change to what triage reads saves without a cost prompt: nothing is re-assessed', async () => {
+    it('a change to what triage reads saves without a cost prompt, and the form says what a change costs', async () => {
         const confirm = jest.spyOn(window, 'confirm')
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         fireEvent.change(await screen.findByLabelText('Open to'), { target: { value: 'Data' } })
@@ -128,7 +128,7 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         save()
         await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, open_to: ['Data'] }))
         expect(confirm).not.toHaveBeenCalled()
-        expect(screen.getByText(/re-assesses nothing already evaluated/)).toBeInTheDocument()
+        expect(screen.getByText(/checks each posting still waiting for triage again: up to one model call each/)).toBeInTheDocument()
     })
 
     it('custom packs can be swapped for the committed defaults', async () => {

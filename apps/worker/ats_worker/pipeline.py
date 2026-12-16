@@ -12,7 +12,8 @@ Stage gating:
                 store a requirements discard at ingest (run_feed applies the same gate)
   run_expire -> re-checks a capped batch of live rows from per-listing sources and
                 marks the 404/410 ones source_state='closed'
-  run_requirements -> requirements stage of pending 'new' rows, once each
+  run_requirements -> requirements stage of pending 'new' rows, once each, and again for one
+                that still waits for triage when the requirements changed
   run_triage    -> triage (keep/skip) of pending rows that passed, once each
 
 Each posting is evaluated once, whatever its age; the stage that finishes it writes
@@ -699,10 +700,13 @@ REQUIREMENTS_EVALUATOR_VERSION = "requirements-v1"
 
 
 def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_usd,
+            candidate: dict | None,
             clock: Callable[[], str] | None = None,
             profile_version: int | None = None) -> dict:
     """Triage each pending, checked, not-disqualified posting once; a completed keep/skip
-    is its final verdict and records `profile_version`.
+    is its final verdict and records `profile_version`. `candidate` is the one this pass's
+    requirements stage checked against: a posting whose result is for another is not taken
+    (its recheck was deferred or failed) and waits.
 
     Sequential, no retries within a pass. Stops at `limit` postings (None = no cap) or once
     settled spend reaches `max_usd` (a Decimal). An unknown charge stops the stage outright:
@@ -720,7 +724,7 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
     """
     if limit is not None and limit <= 0:
         raise ValueError("triage limit must be positive")
-    rows = db.get_triage_candidates(conn)
+    rows = db.get_triage_candidates(conn, requirements.candidate_hash(candidate))
     tally = {"attempted": 0, "kept": 0, "cut": 0, "errors": 0, "given_up": 0, "deferred": 0,
              "spent_usd": Decimal(0), "stopped": None, "errors_by_category": {}}
     failed: list[int] = []      # counted failures, final
@@ -771,7 +775,7 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
     if failed:
         tally["given_up"] += db.count_triage_failures(
             conn, failed, now=clock() if clock is not None else now)
-    tally["waiting"] = len(db.get_triage_candidates(conn))
+    tally["waiting"] = db.count_waiting(conn)
     print(f"[triage] {tally['attempted']} assessed: {tally['kept']} kept, {tally['cut']} cut, "
           f"{tally['errors']} error(s), {tally['given_up']} given up (kept), "
           f"{tally['deferred']} deferred, {tally['waiting']} waiting, USD {tally['spent_usd']}"
@@ -789,14 +793,14 @@ def _requirements_error_category(exc: Exception | None) -> str:
 
 def preview_gate(conn, *, now: str, candidate) -> dict:
     """For a pass before the profile is confirmed (#227): what the free deterministic gate
-    would cut among the postings in progress under the current profile. A dry run: nothing
+    would cut among the postings in progress not yet checked under it. A dry run: nothing
     is written. It is the gate's only use before confirmation (#446): run_fetch and run_feed
     get no candidate until then, so newly fetched misses are among these postings. The
     first confirmed pass applies the gate for real (run_requirements)."""
     tally = {"checked": 0, "would_discard": 0, "would_discard_by_reason": {}}
     if not candidate:
         return tally
-    for row in db.get_requirements_candidates(conn):
+    for row in db.get_requirements_candidates(conn, requirements.candidate_hash(candidate)):
         tally["checked"] += 1
         verdict = requirements.deterministic_requirements(
             {"requirements": {}, "disqualified": False, "disqualification_reason": ""}, row, candidate)
@@ -810,12 +814,13 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                model: str | None, effort: str | None, limit: int | None = 40,
                requirements_workers: int = 1, clock: Callable[[], str] | None = None,
                profile_version: int | None = None) -> dict:
-    """Check each posting in progress once.
+    """Check each posting in progress once, and again while it waits for triage if
+    `candidate` changed since (#470).
 
-    Fresh eligible postings run newest-first. Provider errors are retried oldest-first
-    after the fresh queue; a completed requirements stage is never re-run. Each result records
-    `profile_version`; a disqualification is the final verdict `cut`, and a pass
-    leaves the posting in progress for triage. ``limit`` reserves
+    Those rechecks run first. Fresh eligible postings follow newest-first, then provider
+    errors are retried oldest-first; no other completed result is re-run. Each completed
+    result stores the hash of `candidate` and records `profile_version`; a disqualification
+    is the final verdict `cut`, and a pass leaves the posting in progress for triage. ``limit`` reserves
     only actual extraction-provider calls; deterministic-only checks continue after the
     cap. ``None`` explicitly removes that cap while retaining the provider breaker.
     DB reads/writes stay on this thread while provider work may overlap.
@@ -824,7 +829,8 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
         raise ValueError("requirements-stage provider-call limit must be positive")
     if requirements_fn is None:
         raise ValueError("run_requirements requires an injected requirements_fn")
-    rows = db.get_requirements_candidates(conn)
+    candidate_hash = requirements.candidate_hash(candidate)
+    rows = db.get_requirements_candidates(conn, candidate_hash)
     cached = conn.execute(
         "SELECT COUNT(*) FROM requirements_verdicts s JOIN job_postings p "
         "ON p.id=s.job_posting_id WHERE p.application_id IS NULL AND s.state='complete'"
@@ -860,6 +866,7 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                 state = "complete"
                 stored = {key: value for key, value in result.items()
                           if key not in {"provider_error", "provider_error_category"}}
+                stored["candidate_hash"] = candidate_hash
                 category = None
                 if provider_attempted:
                     breaker.record_success()
@@ -912,7 +919,7 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                 result, category = future.result()
                 persist(row, result, category, provider_attempted=provider_attempted)
 
-    remaining = len(db.get_requirements_candidates(conn))
+    remaining = len(db.get_requirements_candidates(conn, candidate_hash))
     print(f"[requirements] {tally['attempted']} provider call(s), {cached} cached, "
           f"{tally['passed']} pass, {tally['disqualified']} disqualified, "
           f"{tally['unknown']} unknown, {tally['errors']} error(s), "

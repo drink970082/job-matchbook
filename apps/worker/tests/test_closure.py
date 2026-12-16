@@ -10,6 +10,7 @@ import pytest
 
 from ats_worker import db, pipeline
 from ats_worker.fetch import ABSENCE_CLOSURE_SOURCES
+from ats_worker.requirements import candidate_hash
 from tests._helpers import NOW, make_posting
 
 PASS_TIMES = [f"2026-06-0{d}T08:00:00.000Z" for d in range(5, 10)]
@@ -191,12 +192,13 @@ def test_closed_rows_leave_the_requirements_and_triage_queues(db_path):
     _seed(conn, ["open", "shut"])
     conn.execute("UPDATE job_postings SET source_state='closed' WHERE external_id='shut'")
     conn.commit()
-    assert [r["external_id"] for r in db.get_requirements_candidates(conn)] == ["open"]
+    assert [r["external_id"] for r in db.get_requirements_candidates(conn, candidate_hash(None))] == ["open"]
     for r in conn.execute("SELECT id FROM job_postings").fetchall():
         db.save_requirements(conn, r["id"], state="complete",
                           result={"requirements": {}, "disqualified": False,
-                                  "disqualification_reason": ""},
+                                  "disqualification_reason": "",
+                                  "candidate_hash": candidate_hash(None)},
                           error_category=None, backend="ollama", model="m",
                           effort=None, evaluator_version="v", now=NOW)
-    ids = [r["external_id"] for r in db.get_triage_candidates(conn)]
+    ids = [r["external_id"] for r in db.get_triage_candidates(conn, candidate_hash(None))]
     assert ids == ["open"]

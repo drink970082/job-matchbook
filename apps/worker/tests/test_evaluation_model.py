@@ -67,7 +67,7 @@ def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None,
         verdict = "cut" if ext == "p" and triage == "skip" else "kept"
         return {"verdict": verdict, "reasons": [], "result": {}, "cost_usd": "0"}
     return pipeline.run_triage(conn, now=now, triage_fn=assess, model="m", limit=limit,
-                               max_usd=Decimal("Infinity"))
+                               max_usd=Decimal("Infinity"), candidate=None)
 
 
 def _target(conn) -> tuple:

@@ -64,7 +64,7 @@ def _stub_pass_record(monkeypatch):
     monkeypatch.setattr(run.db, "update_pass_config", lambda *_a, **_k: None)
     monkeypatch.setattr(run.db, "update_pass_counts", lambda *_a, **_k: None)
     monkeypatch.setattr(run.db, "finish_pass", lambda *_a, **_k: None)
-    monkeypatch.setattr(run.db, "get_triage_candidates", lambda conn: [])
+    monkeypatch.setattr(run.db, "count_waiting", lambda conn: 0)
     monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: None)
     monkeypatch.setattr(run, "_read_secrets", lambda conn: {})
 

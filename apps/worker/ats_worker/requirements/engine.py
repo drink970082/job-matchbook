@@ -1,6 +1,7 @@
 """Provider-neutral active requirements stage engine."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 
@@ -49,6 +50,16 @@ _QUALIFIER_TRAILING = re.compile(
 _QUALIFIER_AFTER_COMMA = re.compile(
     r",\s*(?:part[\s-]?time|temporary|fixed[\s-]?term|per[\s-]?diem)\s*$", re.IGNORECASE)
 _QUALIFIER_LEADING = re.compile(r"^(?:part[\s-]?time|contract[\s-]to[\s-]hire)\b", re.IGNORECASE)
+
+def candidate_hash(candidate: dict | None) -> str:
+    """Identifies the candidate a requirements result was checked against (#470), stored in
+    it as `candidate_hash`. Covers every key `requirements_candidate()` returns; neither key
+    order nor list order counts, since a list (`locations`) is matched as a set. A change of
+    this function, or of the keys, re-checks every posting waiting for triage once."""
+    canonical = {k: sorted(set(v)) if isinstance(v, (list, tuple)) else v
+                 for k, v in candidate.items()} if candidate else None
+    return hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest()
+
 
 def deterministic_requirements(result: dict, posting: dict, candidate: dict | None) -> dict:
     """Apply the three CODE-only requirements gates — intern/co-op title, contract/part-time

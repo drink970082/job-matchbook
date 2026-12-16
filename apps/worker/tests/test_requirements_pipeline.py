@@ -66,7 +66,9 @@ def test_requirements_results_cache_and_leave_the_posting_row_unchanged(tmp_path
             "WHERE external_id='new'"
         ).fetchone()
         assert saved["state"] == "complete"
-        assert json.loads(saved["result_json"]) == _requirements_result()
+        assert json.loads(saved["result_json"]) == {
+            **_requirements_result(),
+            "candidate_hash": requirements_engine.candidate_hash({"highest_degree": "bachelor"})}
         assert tuple(saved)[2:] == (
             "codex", "gpt-5.6-luna", "medium", pipeline.REQUIREMENTS_EVALUATOR_VERSION)
         original_updated_at = conn.execute(

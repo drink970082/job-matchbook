@@ -100,7 +100,7 @@ web stack, so a native worker never runs beside a containerized one. See `docs/S
 Every pass fetches. Once the candidate profile is confirmed, it then runs the
 requirements stage (`requirements_verdicts`) and triage (`triage_verdicts`). Neither needs a résumé. A
 verdict is stored once and nothing re-runs it: a profile change applies to postings
-evaluated from then on. A provider error is not a verdict, so the posting is retried on a
+that have none yet, and a changed requirement has those waiting for triage checked again. A provider error is not a verdict, so the posting is retried on a
 later pass. The provider, model, effort and caps are stored in the web (Settings, AI
 provider), or typed for a hand run:
 

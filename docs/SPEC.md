@@ -486,7 +486,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `providers.py` is the registry of the five `--provider-backend` values. Inputs: a
   posting and the profile's `requirements_candidate()`. Output: one `requirements_verdicts` row per
   posting, and the verdict on a cut or a final pass. The contract, every check's rule and
-  the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3.
+  the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3. Each result
+  `run_requirements` completes stores `candidate_hash`, the hash of the
+  `requirements_candidate()` it checked, in its `result_json` (§9 "Each posting is
+  evaluated once"); the web and MCP never return it.
 - **`profile.py` — the candidate profile** (#224). One `candidate_profile` row (§8), the only
   candidate input; `run_once` reads it once per pass (`profile.load`). Fetch reads the search
   scope (`title_include`, `title_exclude`, `max_age_days`; the rules are §7.1 `fetch/`).
@@ -684,7 +687,8 @@ through Prisma and writes only through Server Actions.
   - **Settings**: the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
     form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
-    re-evaluates nothing, so it asks no cost confirmation. The profile form holds the
+    makes no model call and asks no cost confirmation; a line beside it says what a changed
+    requirement costs (§9 "A posting waiting for triage"). The profile form holds the
     search scope, the hard requirements, the background (education rows with a degree
     select, experience rows; the derived highest degree and total years shown), the
     preferences (target roles / open to / not interested) and triage (default or custom
@@ -892,7 +896,8 @@ to other adapters.
   retried on every pass with no bound: at most one call
   per pass (and, on `unknown_charge`, an uncounted charge), shown as waiting. The pass
   record's triage tally names the skip or stop reason and `waiting`, the postings still
-  in progress for triage after the stage; the Activity strip shows "Waiting for triage".
+  in progress for triage after the stage (one owed a requirements recheck included, an
+  overridden one not); the Activity strip shows "Waiting for triage".
   The `not_evaluated` rows stored before triage ran on every pass stay stored, are in no
   state, are never listed and are never queued.
 
@@ -905,7 +910,7 @@ to other adapters.
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
   sort is newest posted.
 
-- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count, or `all` (every stored posting, the MCP routes' scope); any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker never reads `overrides`: a posting the human cut is still screened and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested (web)", "Kept by you: Rescued (web)"; a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps use a strict calendar/offset-aware validation and invalid values are null (`offset_timestamp_contract.json`). The view is read-only except Mark Applied, Not interested and Rescue; Mark Applied revalidates the exact current view/filter scope (the state included) at the server boundary and keeps duplicate protection and transaction behavior; no display component imports a server action, and `JobsView` wires exactly these (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
+- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count, or `all` (every stored posting, the MCP routes' scope); any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker reads `overrides` only to leave an overridden posting out of the waiting count and out of the requirements recheck (one whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried); otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested (web)", "Kept by you: Rescued (web)"; a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps use a strict calendar/offset-aware validation and invalid values are null (`offset_timestamp_contract.json`). The view is read-only except Mark Applied, Not interested and Rescue; Mark Applied revalidates the exact current view/filter scope (the state included) at the server boundary and keeps duplicate protection and transaction behavior; no display component imports a server action, and `JobsView` wires exactly these (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
 
 - **Closure** is `source_state='closed'`, written by `run_expire` (only on an
   unambiguous 404/410 from the board's own per-job endpoint, never on a timeout, bot
@@ -952,7 +957,15 @@ to other adapters.
   date and a date before 2000-01-01 are no date (§7.1 `fetch/`).
   `max_age_days` is the one age setting: a stored posting is evaluated whatever its age.
 - **Each posting is evaluated once.** A stored verdict never leaves its value; a profile
-  edit, a content change or a model change re-queues nothing.
+  edit, a content change or a model change re-queues no posting that has one.
+- **A posting waiting for triage is checked under the current requirements first.** It has no
+  verdict yet. When the `candidate_hash` of its requirements result is not the current
+  candidate's, or is missing, the requirements stage checks it again, and triage does not
+  take it until that check passes. An edit only to fields no requirement reads leaves the
+  hash, and so the result, as it is. A recheck that fails is stored and retried as any
+  provider error; one the call cap or the breaker defers waits for the next pass. A closed
+  or applied posting is not checked again, nor is an overridden one whose result completed;
+  an overridden one whose last result is a provider error is still retried.
 - **Concurrent requirements calls never reorder or mis-associate a write.** Every `db.*`
   write stays on the calling thread.
 - **`now` is injected** per run (ISO-8601 UTC ms), making the pipeline
@@ -1393,7 +1406,14 @@ changes it.
 | The removed `--triage` flag refuses the start and says to drop it | `apps/worker/tests/test_triage.py::test_the_removed_triage_flag_refuses_the_start_and_says_to_drop_it` |
 | The Activity strip counts the postings waiting for triage | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the postings waiting for triage and the old never-evaluated rows (#317)` |
 | Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
-| A profile edit re-queues nothing | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
+| A profile edit re-queues no posting with a verdict | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
+| A requirement edit checks a waiting posting again before triage, whatever it waits for; an edit to other fields costs no call | `apps/worker/tests/test_recheck_waiting.py::test_a_requirement_edit_rechecks_the_waiting_posting_before_triage` |
+| The candidate hash covers the requirements and nothing else, and ignores order | `apps/worker/tests/test_recheck_waiting.py::test_the_hash_changes_with_the_requirements_and_nothing_else` |
+| A failed recheck never reaches triage and is retried | `apps/worker/tests/test_recheck_waiting.py::test_a_failed_recheck_never_reaches_triage_and_is_retried` |
+| Rechecks take the call cap before new postings; a free cut takes none | `apps/worker/tests/test_recheck_waiting.py::test_rechecks_take_the_call_cap_before_new_postings_and_a_free_cut_takes_none` |
+| A waiting posting whose result has no hash is checked once | `apps/worker/tests/test_recheck_waiting.py::test_a_waiting_posting_without_a_hash_is_checked_once` |
+| A completed result is not checked again while its posting is closed, applied or overridden | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
+| The candidate hash reaches neither MCP nor the web | `apps/web/src/__tests__/mcp.int.test.ts::the hash a requirements result stores of its candidate reaches neither MCP nor the web (#470)` |
 | A completed triage `kept` or `cut` is the verdict and touches nothing else | `apps/worker/tests/test_triage.py::test_run_triage_persists_verdicts_and_leaves_lifecycle_alone` |
 | Triage skips only on a weak preference or a YOE skip key | `apps/worker/tests/test_triage.py::test_decide_skips_only_weak_preference_or_three_plus_years` |
 | A result is saved only while its posting is still in progress with no application | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
@@ -1422,7 +1442,7 @@ changes it.
 | Each state's list, its count and the default (`kept`) agree | `apps/web/src/__tests__/posting-state.int.test.ts::each state lists exactly its cases, the counts agree, and kept is the default` |
 | `kept` rescues a requirements cut into the kept list, and survives a content change | `apps/web/src/__tests__/posting-state.int.test.ts::a requirements cut rescued by kept enters the kept list and the badge` |
 | A posting marked applied leaves every state | `apps/web/src/__tests__/posting-state.int.test.ts::mark applied is limited to the view that offered it, and the posting leaves every state` |
-| The worker never reads `overrides` | (no test) |
+| The worker reads `overrides` only for the waiting count and the recheck | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
 | Each row shows the profile version its verdict was judged under | `apps/web/src/__tests__/posting-state.int.test.ts::each row shows the profile version its verdict was judged under` |
 | Retired stages, states and filter keys are rejected | `apps/web/src/__tests__/posting-state.int.test.ts::the filter rejects retired stages and keys` |
 | The #318 migration dry run reports every transition and writes nothing | `apps/web/src/__tests__/migrate-one-state.int.test.ts::dry run reports every transition and writes nothing` |

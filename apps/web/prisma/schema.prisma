@@ -112,8 +112,9 @@ model triage_verdicts {
 
 // The human's decision over the product's verdict (#155, #226): `kept` (a rescue) or `cut`.
 // The derived state reads this decision if a row exists, else job_postings.verdict
-// (lib/posting-state.mjs). The worker never reads or writes it. Set/clear are audited in
-// audit_log (entity overrides).
+// (lib/posting-state.mjs). The worker never writes it, and reads it only to leave an
+// overridden posting out of the waiting count and the requirements recheck (#470).
+// Set/clear are audited in audit_log (entity overrides).
 model overrides {
   id                      Int          @id @default(autoincrement())
   job_posting_id          Int          @unique

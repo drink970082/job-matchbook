@@ -5,6 +5,8 @@
 import type { AddressInfo } from 'node:net'
 import { handleMcpRequest } from '@/lib/mcp/server'
 import { startMcpListener } from '@/lib/mcp/listen'
+import { getActivityStatus } from '@/lib/activity-actions'
+import { getJobPostings } from '@/lib/job-actions'
 import { prisma, resetDb } from '@/test-utils/db'
 import { READ, RW, call, getPrompt, listPrompts, listTools, post, rpc } from '@/test-utils/mcp'
 import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchedCompany } from '@/test-utils/factories'
@@ -177,6 +179,28 @@ test('list_jobs lists the other states, pages, searches literally and refuses an
     for (const args of [{ state: 'all' }, { state: 'keep' }, { posted_since: '11/02/2026' }, { limit: 101 }]) {
         expect((await call('list_jobs', args)).isError).toBe(true)
     }
+})
+
+test('the hash a requirements result stores of its candidate reaches neither MCP nor the web (#470)', async () => {
+    const started_at = new Date().toISOString()
+    await prisma.worker_runs.create({ data: { started_at, status: 'ok', config_json: '{}',
+        counts_json: '{"fetch":{"listed":3},"feed":{},"requirements":{},"triage":{}}' } })
+    const ids: number[] = []
+    for (const verdict of ['in_progress', 'kept', 'cut']) {
+        const job = await prisma.job_postings.create({ data: makeJobPosting({ external_id: verdict, verdict, created_at: started_at }) })
+        await prisma.requirements_verdicts.create({ data: { job_posting_id: job.id, state: 'complete', result_json: JSON.stringify({
+            requirements: { location: { pass: verdict !== 'cut', note: '' } }, disqualified: verdict === 'cut',
+            disqualification_reason: '', candidate_hash: 'feedfacecafe' }),
+            backend: 'ollama', evaluator_version: 'v', last_attempted_at: 'x', created_at: 'x', profile_version: 2 } })
+        ids.push(job.id)
+    }
+    const jobs = await getJobPostings({ state: 'all' })
+    expect(jobs.total).toBe(3)
+    const read: unknown[] = [jobs, await getActivityStatus(), await call('get_ats_overview')]
+    for (const state of ['in_progress', 'kept', 'cut']) read.push(await call('list_jobs', { state }))
+    for (const job_id of ids) read.push(await call('get_job', { job_id }), await call('get_job_description', { job_id }))
+    expect(read.slice(2).map((r) => (r as { isError: boolean }).isError)).not.toContain(true)
+    expect(JSON.stringify(read)).not.toMatch(/candidate_hash|feedfacecafe/)
 })
 
 test('a read key serves the daily_brief example prompt, which reads the remaining set through list_jobs', async () => {

@@ -7,6 +7,7 @@ import json
 import pytest
 
 from ats_worker import db, triage, pipeline, profile, run
+from ats_worker.requirements import candidate_hash
 from tests._helpers import NOW, bootstrap_db, link_application, make_posting
 
 MODEL = "fake-jev-resolved-v1"
@@ -200,12 +201,13 @@ def test_client_rejects_bad_key_and_wrong_model_metadata():
 
 # --- pipeline.run_triage + db ------------------------------------------------
 
-def _passed_requirements_db(tmp_path, ids, *, disqualified=()):
+def _passed_requirements_db(tmp_path, ids, *, disqualified=(), candidate=None):
     conn = db.connect(bootstrap_db(tmp_path / "triage.db"))
     db.upsert_postings(conn, [make_posting(i) for i in ids], now=NOW)
     for row in conn.execute("SELECT id, external_id FROM job_postings").fetchall():
         db.save_requirements(conn, row["id"], state="complete",
-                          result={"requirements": {}, "disqualified": row["external_id"] in disqualified},
+                          result={"requirements": {}, "disqualified": row["external_id"] in disqualified,
+                                  "candidate_hash": candidate_hash(candidate)},
                           error_category=None, backend="codex", model="m", effort="medium",
                           evaluator_version="requirements-v1", now=NOW)
     return conn
@@ -213,7 +215,7 @@ def _passed_requirements_db(tmp_path, ids, *, disqualified=()):
 
 def _run(conn, triage_fn, *, limit=10, max_usd="1", profile_version=None):
     return pipeline.run_triage(conn, now=NOW, triage_fn=triage_fn, model=MODEL, limit=limit,
-                            max_usd=Decimal(max_usd), profile_version=profile_version)
+                            max_usd=Decimal(max_usd), profile_version=profile_version, candidate=None)
 
 
 def _assess_with(preference="plausible", yoe="not_stated"):
@@ -269,7 +271,7 @@ def test_run_triage_errors_are_stored_and_retried_after_fresh_work(tmp_path):
     row = _rows(conn)["a"]
     assert row["state"] == "provider_error" and row["verdict"] is None
     assert row["error_category"] == "provider_error"
-    order = [r["external_id"] for r in db.get_triage_candidates(conn)]
+    order = [r["external_id"] for r in db.get_triage_candidates(conn, candidate_hash(None))]
     assert order == ["a"]
     # "a" failed last: no later verdict proves it was its own failure, so nothing counts.
     assert row["failed_attempts"] == 0 and tally["waiting"] == 1
@@ -404,7 +406,7 @@ def test_an_oversized_request_is_kept_at_once_with_the_reason(tmp_path):
     row = _rows(conn)["a"]
     assert (row["state"], row["error_category"], row["reasons_json"]) == (
         "given_up", "request_too_large", '["triage_given_up"]')
-    assert _verdicts(conn) == {"a": "kept"} and db.get_triage_candidates(conn) == []
+    assert _verdicts(conn) == {"a": "kept"} and db.get_triage_candidates(conn, candidate_hash(None)) == []
 
 
 def test_a_stored_oversized_error_is_retried_and_kept(tmp_path):
@@ -414,7 +416,7 @@ def test_a_stored_oversized_error_is_retried_and_kept(tmp_path):
     pid = conn.execute("SELECT id FROM job_postings").fetchone()[0]
     db.save_triage(conn, pid, state="provider_error", verdict=None, reasons=None, result=None,
                    error_category="request_too_large", model=MODEL, cost_usd="0", now=NOW)
-    assert [r["external_id"] for r in db.get_triage_candidates(conn)] == ["a"]
+    assert [r["external_id"] for r in db.get_triage_candidates(conn, candidate_hash(None))] == ["a"]
     _run(conn, lambda posting: (_ for _ in ()).throw(triage.TriageError("request_too_large")))
     assert _rows(conn)["a"]["state"] == "given_up" and _verdicts(conn) == {"a": "kept"}
 
@@ -609,7 +611,8 @@ def test_cli_triage_limit_has_no_default_cap(backend, limit, monkeypatch, tmp_pa
 # --- the committed default packs run on a fresh install --------------------------
 
 def test_default_packs_run_through_extract_from_a_fresh_profile(tmp_path):
-    conn = _passed_requirements_db(tmp_path, ["a", "b"])
+    conn = _passed_requirements_db(
+        tmp_path, ["a", "b"], candidate=profile.from_row(dict(STRUCTURED)).requirements_candidate())
     _insert_profile(conn, **STRUCTURED)
     picks = {"preference": "strong", "required_yoe_for_candidate": "above_candidate"}
     run._run_triage_extract(conn, profile.load(conn),

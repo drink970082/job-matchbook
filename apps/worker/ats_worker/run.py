@@ -167,7 +167,7 @@ def run_once(*, db_path, env,
 
     Each posting is evaluated once (#225), whatever its age: the stages take only pending
     postings, each result records the profile version, and a profile edit re-queues
-    nothing. A posting stays in progress until triage judges it or fails for good on it
+    only a posting still waiting for triage, when it changed a requirement (#470). A posting stays in progress until triage judges it or fails for good on it
     (#317); a pass on which triage cannot run leaves it waiting, counted in the pass record."""
     conn = db.connect(db_path)
     run_id = None
@@ -408,7 +408,7 @@ def _waiting(conn, tally: dict) -> dict:
     the stage, so a stage skipped or stopped pass after pass is visible."""
     if "waiting" in tally:
         return tally
-    return {**tally, "waiting": len(db.get_triage_candidates(conn))}
+    return {**tally, "waiting": db.count_waiting(conn)}
 
 
 def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, now: str) -> dict:
@@ -434,6 +434,7 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
     tally = pipeline.run_triage(
         conn, now=now, model=resolved, limit=limit, max_usd=max_usd, clock=_now,
         profile_version=prof.version if prof else None,
+        candidate=prof.requirements_candidate() if prof else None,
         triage_fn=lambda posting: triage.assess(posting, inputs=inputs, post=client.post,
                                           resolved_model=resolved))
     return {**tally, "model": resolved}
@@ -454,6 +455,7 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
     tally = pipeline.run_triage(
         conn, now=now, model=model, limit=limit, max_usd=Decimal("Infinity"), clock=_now,
         profile_version=prof.version if prof else None,
+        candidate=prof.requirements_candidate() if prof else None,
         triage_fn=lambda posting: triage.assess_extract(posting, inputs=inputs, extract=extract,
                                                   max_description_chars=max_description_chars))
     return {**tally, "model": model}
