@@ -134,7 +134,9 @@ export async function updateApplicationDetails(
         application_url?: string
         date_applied?: string
         notes?: string
-        notes_from?: string // the notes this edit started from; they must still be the stored ones
+        // The notes this edit started from; they must still be the stored ones. A list when an
+        // earlier save of the same edit got no answer: what it sent may be stored by now.
+        notes_from?: string | string[]
         time_zone?: string // the editor's, for a new date_applied: the day of a status stamped now depends on it
     },
     actor: Actor = 'web',
@@ -157,7 +159,7 @@ export async function updateApplicationDetails(
             // An edit that does not say what it started from is refused as well.
             const stored = before.notes ?? ''
             const notesChanged = data.notes !== undefined && data.notes !== stored
-            if (notesChanged && data.notes_from !== stored) {
+            if (notesChanged && ![data.notes_from].flat().includes(stored)) {
                 throw new Refusal('The notes changed since you started this edit, so nothing was saved. Copy your text, then press Cancel and Edit to see the stored notes.')
             }
             // Checked only when the edit makes it a different application: a pair stored

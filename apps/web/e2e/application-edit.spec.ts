@@ -126,8 +126,10 @@ test('an edit whose answer is lost keeps the form and can be saved again; one th
     await expect(page.getByText(UNSURE)).toBeVisible()
     await expect(notes).toHaveValue('mine')
     expect(await stored()).toMatchObject({ notes: 'mine' })
+    await notes.fill('first\nsecond') // put back: still sent, because the first save may be stored, as it is
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog.getByRole('button', { name: 'Edit' })).toBeVisible()
+    expect(await stored()).toMatchObject({ notes: 'first\nsecond' })
 
     await dialog.getByRole('button', { name: 'Edit' }).click()
     await dialog.getByPlaceholder('Job Title').fill('Engineer II')
@@ -140,7 +142,7 @@ test('an edit whose answer is lost keeps the form and can be saved again; one th
     } finally {
         await prisma.$executeRawUnsafe('DROP TRIGGER no_update')
     }
-    expect(await stored()).toMatchObject({ job_title: 'Engineer', notes: 'mine' })
+    expect(await stored()).toMatchObject({ job_title: 'Engineer', notes: 'first\nsecond' })
 })
 
 test('the largest CSV the dialog sends is one the server takes; one character more is refused by its size', async ({ page }) => {
@@ -158,4 +160,19 @@ test('the largest CSV the dialog sends is one the server takes; one character mo
     await run(csv(1024 * 1024))
     await expect(dialog).toBeHidden()
     expect(await prisma.applications.count({ where: { company_name: 'Stratus Works' } })).toBe(1)
+})
+
+test('a double click on Next goes two pages on', async ({ page }) => {
+    await prisma.applications.createMany({ data: Array.from({ length: 33 }, (_, i) => ({ company_name: `Fleet ${i}`, job_title: 'Engineer',
+        date_applied: '2026-01-01', category: 'SWE', status: 'Applied', last_updated: '2026-01-01T00:00:00.000Z' })) })
+    await page.goto('/applications')
+    await page.waitForResponse((r) => r.request().method() === 'POST') // the table's own first load
+    await page.route('**/applications', async (route) => { // slow server actions
+        if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 300))
+        await route.continue()
+    })
+    await page.getByRole('button', { name: 'Next page' }).dblclick()
+    await expect(page.getByRole('button', { name: 'Page 3', exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByText('Showing 1\u201310 of 35')).toBeVisible()
+    await expect(page.getByText('Showing 21\u201330 of 35')).toBeVisible()
 })

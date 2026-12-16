@@ -1185,11 +1185,14 @@ to other adapters.
   transaction rolled back) reads "The change could not be saved". One with no answer (none
   within 10 seconds, as Next never settles a call that a navigation dropped, a lost
   connection, or a reply that is no action's result) may have been stored: the message says
-  so and stays until it is closed, the form opens again with what was typed, and the page is
-  read again. Trying again is safe: an add finds its duplicate, an edit that is stored changes
-  nothing, and a status already recorded is refused. When the list or the figures and charts
+  so and stays until it is closed, the form opens again with what was typed, and the
+  Applications page is read again (the category editor only keeps its list). Trying again is safe: an add finds its duplicate, an edit that is stored changes
+  nothing, and a status already recorded is refused. A field of an unanswered edit is sent
+  again also when it was put back, because its change may be stored. When the list or the figures and charts
   cannot be read again, the page keeps what it showed, says it may be out of date and offers
-  "Load again"; a list with no rows then does not read "No results".
+  "Load again"; a list with no rows then does not read "No results". A page button moves the
+  paging at the click and the label ("Showing 11-20") with the rows; a page that cannot be read
+  gives the paging back to the rows shown.
 - **Correcting `date_applied` moves the first history row.** In the same transaction the
   `Applied` row written at creation is restamped from the new date by the creation rule, and
   the status is recomputed, so a status recorded between the two dates becomes current. The
@@ -1209,7 +1212,8 @@ to other adapters.
   just before an older row. A second row written at creation (a non-`Applied` status) stays.
 - **Notes written elsewhere are never overwritten.** The edit form sends only the fields
   the user changed, so an edit leaves what another writer stored in the others. A notes
-  edit also sends the text it started from (`notes_from`); when that is not the stored text
+  edit also sends the text it started from (`notes_from`; after a save with no answer, what that
+  save sent as well, since either may be stored); when none is the stored text
   (no notes and empty notes are the same), or is not given, the whole save is refused. The
   form then keeps what was typed and the next edit starts from the stored row. The MCP
   append reads and writes in one transaction, so it keeps a web edit and another append.
@@ -1536,6 +1540,8 @@ changes it.
 | A retry after a lost answer stores nothing twice | `apps/web/src/__tests__/application-edit.int.test.ts::a retry of an add or an edit that was stored adds nothing and loses nothing` |
 | A repeated backdated status is refused | `apps/web/src/__tests__/application-edit.int.test.ts::a backdated status sent twice, as after a lost answer, is recorded once` |
 | An add that a navigation drops opens the form again with its text | `apps/web/e2e/application-edit.spec.ts::an add that a navigation drops gives the form back with its text; the retry adds it once` |
+| An edit undone after its answer was lost is sent | `apps/web/src/components/__tests__/Views.test.tsx::another field changed as well: the undone ones are sent with it, and a field never touched is not` |
+| Quick page clicks add up, and the label keeps to the rows shown | `apps/web/src/components/__tests__/Views.test.tsx::two quick clicks on Next go two pages on; the label keeps to the rows shown until theirs arrive` |
 | The edit dialog does not close during a save | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::Escape during a save does not close it, so a refused save keeps what was typed` |
 | `deleteHistoryItem` recomputes the status in one transaction | `apps/web/src/__tests__/actions.int.test.ts::deleteHistoryItem atomically deletes and recomputes status` |
 | An add refuses a blank name, a bad date and an unknown status | `apps/web/src/__tests__/application-edit.int.test.ts::addApplication refuses a blank company or title, a bad date and an unknown status, and writes nothing` |

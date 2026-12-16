@@ -1,6 +1,6 @@
 
 import { act, render, screen, waitFor } from '@testing-library/react'
-import { StatusHistoryModal } from '../StatusHistoryModal'
+import { StatusHistoryModal, type EditResult } from '../StatusHistoryModal'
 import userEvent from '@testing-library/user-event'
 
 describe('StatusHistoryModal', () => {
@@ -24,7 +24,7 @@ describe('StatusHistoryModal', () => {
         history: mockHistory,
         onAddStatus: jest.fn(),
         onDeleteHistory: jest.fn(),
-        onEditApplication: jest.fn().mockResolvedValue(true),
+        onEditApplication: jest.fn().mockResolvedValue('saved'),
     })
 
     // The history list renders an icon-only Trash button per row (no accessible
@@ -152,10 +152,10 @@ describe('StatusHistoryModal', () => {
         expect(screen.getByPlaceholderText('Company Name')).toHaveValue('Google')
     })
 
-    it('stays in edit mode with what was typed when the save was refused or threw', async () => {
+    it('stays in edit mode with what was typed when the save was refused or got no answer', async () => {
         const user = userEvent.setup()
-        const props = { ...makeProps(), onEditApplication: jest.fn().mockResolvedValueOnce(false)
-            .mockRejectedValueOnce(new Error('down')).mockResolvedValue(true) }
+        const props = { ...makeProps(), onEditApplication: jest.fn().mockResolvedValueOnce('not saved')
+            .mockResolvedValueOnce('unknown').mockResolvedValue('saved') }
         render(<StatusHistoryModal {...props} />)
         await user.click(screen.getByRole('button', { name: /^edit$/i }))
         await user.type(screen.getByPlaceholderText('Company Name'), ' LLC')
@@ -172,22 +172,22 @@ describe('StatusHistoryModal', () => {
 
     it('is locked while a save is in flight, so no typing is lost when it succeeds', async () => {
         const user = userEvent.setup()
-        let done!: (saved: boolean) => void
-        const props = { ...makeProps(), onEditApplication: jest.fn(() => new Promise<boolean>((resolve) => { done = resolve })) }
+        let done!: (saved: EditResult) => void
+        const props = { ...makeProps(), onEditApplication: jest.fn(() => new Promise<EditResult>((resolve) => { done = resolve })) }
         render(<StatusHistoryModal {...props} />)
         await user.click(screen.getByRole('button', { name: /^edit$/i }))
         await user.type(screen.getByPlaceholderText('Company Name'), '!')
         await user.click(screen.getByRole('button', { name: /^save$/i }))
         expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled()
         expect(screen.getByPlaceholderText('Notes...')).toBeDisabled()
-        await act(async () => { done(true) })
+        await act(async () => { done('saved') })
         expect(screen.getByRole('button', { name: /^edit$/i })).toBeInTheDocument()
     })
 
     it('Escape during a save does not close it, so a refused save keeps what was typed', async () => {
         const user = userEvent.setup()
-        let done!: (saved: boolean) => void
-        const props = { ...makeProps(), onEditApplication: jest.fn(() => new Promise<boolean>((resolve) => { done = resolve })) }
+        let done!: (saved: EditResult) => void
+        const props = { ...makeProps(), onEditApplication: jest.fn(() => new Promise<EditResult>((resolve) => { done = resolve })) }
         render(<StatusHistoryModal {...props} />)
         await user.click(screen.getByRole('button', { name: /^edit$/i }))
         await user.type(screen.getByPlaceholderText('Notes...'), 'typed')
@@ -195,7 +195,7 @@ describe('StatusHistoryModal', () => {
         await user.keyboard('{Escape}')
         await user.click(screen.getByRole('button', { name: /close/i }))
         expect(props.onClose).not.toHaveBeenCalled()
-        await act(async () => { done(false) })
+        await act(async () => { done('not saved') })
         expect(screen.getByPlaceholderText('Notes...')).toHaveValue('typed')
         await user.keyboard('{Escape}')
         expect(props.onClose).toHaveBeenCalledTimes(1)
@@ -212,7 +212,7 @@ describe('StatusHistoryModal', () => {
 
     it('sends a notes edit with the text it started from, also after the application changed under it', async () => {
         const user = userEvent.setup()
-        const props = { ...makeProps(), onEditApplication: jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true) }
+        const props = { ...makeProps(), onEditApplication: jest.fn().mockResolvedValueOnce('not saved').mockResolvedValue('saved') }
         const { rerender } = render(<StatusHistoryModal {...props} application={{ ...mockApplication, notes: 'old' }} />)
         await user.click(screen.getByRole('button', { name: /^edit$/i }))
         await user.type(screen.getByPlaceholderText('Notes...'), '!')

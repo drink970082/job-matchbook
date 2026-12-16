@@ -12,6 +12,7 @@ interface ApplicationsTabProps {
     categoryOptions: string[]
     total: number
     page: number
+    targetPage: number
     // Null: the chart could not be read, which is not the same as no data.
     timeline: any[] | null
     statusFlow: any[] | null
@@ -35,6 +36,7 @@ export function ApplicationsTab({
     categoryOptions,
     total,
     page,
+    targetPage,
     timeline,
     statusFlow,
     onAddApplication,
@@ -70,6 +72,7 @@ export function ApplicationsTab({
                         categories={categoryOptions}
                         total={total}
                         page={page}
+                        targetPage={targetPage}
                         size={10}
                         onPageChange={onPageChange}
                         onFilterChange={onFilterChange}

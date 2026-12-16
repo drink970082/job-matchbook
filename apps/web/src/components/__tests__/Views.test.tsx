@@ -560,6 +560,63 @@ describe('a write whose answer is lost', () => {
         expect(applicationActions.getApplicationHistory).toHaveBeenCalledTimes(1)
     })
 
+    // The first save is stored and its answer lost; `reload` is what the page then reads.
+    const loseFirstSave = async (reload: () => Promise<any>) => {
+        jest.useRealTimers()
+        ;(applicationActions.getApplication as jest.Mock).mockReset().mockImplementation(reload)
+        ;(applicationActions.updateApplicationDetails as jest.Mock).mockReset()
+            .mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ success: true })
+        const dialog = await openEdit()
+        const set = (field: 'date' | 'notes' | 'title', value: string) => fireEvent.change(field === 'date' ? dialog.getByLabelText('Date applied')
+            : dialog.getByPlaceholderText(field === 'notes' ? 'Notes...' : 'Job Title'), { target: { value } })
+        const save = () => fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+        set('date', '2026-01-02')
+        set('notes', 'mine')
+        save()
+        await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith(UNSURE, STAYS))
+        await waitFor(() => expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled())
+        return { dialog, set, save }
+    }
+    const reloads: Array<[string, () => Promise<any>]> = [
+        ['read again', () => Promise.resolve({ ...openedApp, date_applied: '2026-01-02', notes: 'mine' })],
+        ['not read', () => Promise.reject(new Error('down'))],
+    ]
+    const lastEdit = () => (applicationActions.updateApplicationDetails as jest.Mock).mock.calls.at(-1)
+    const zone = { time_zone: 'America/New_York' }
+
+    test.each(reloads)('a save undone after its answer was lost is sent, not taken for no change (application %s)', async (_how, reload) => {
+        const { dialog, set, save } = await loseFirstSave(reload)
+        set('date', '2026-01-05')
+        set('notes', 'old')
+        save()
+        expect(await dialog.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+        expect(applicationActions.updateApplicationDetails).toHaveBeenCalledTimes(2)
+        expect(lastEdit()).toEqual([3, { date_applied: '2026-01-05', notes: 'old', notes_from: ['old', 'mine'], ...zone }])
+    })
+
+    test('another field changed as well: the undone ones are sent with it, and a field never touched is not', async () => {
+        const { dialog, set, save } = await loseFirstSave(() => Promise.resolve({ ...openedApp, category: 'Others' }))
+        set('date', '2026-01-05')
+        set('notes', 'mine, and more')
+        set('title', 'Engineer II')
+        save()
+        expect(await dialog.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+        expect(lastEdit()).toEqual([3, { job_title: 'Engineer II', date_applied: '2026-01-05', notes: 'mine, and more', notes_from: ['old', 'mine'], ...zone }])
+    })
+
+    test('Cancel and Edit before the application was read again: Save still sends what is unknown', async () => {
+        const { dialog, save } = await loseFirstSave(reloads[1][1])
+        fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+        fireEvent.click(dialog.getByRole('button', { name: 'Edit' }))
+        expect(dialog.getByPlaceholderText('Notes...')).toHaveValue('old')
+        save()
+        expect(await dialog.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+        expect(lastEdit()).toEqual([3, { date_applied: '2026-01-05', notes: 'old', notes_from: ['old', 'mine'], ...zone }])
+        fireEvent.click(dialog.getByRole('button', { name: 'Edit' }))    // answered: nothing is unknown any more
+        save()
+        expect(applicationActions.updateApplicationDetails).toHaveBeenCalledTimes(2)
+    })
+
     test('an import: the dialog says rows may have been stored, keeps the file, and the page is read again', async () => {
         ;(csvActions.importApplicationsCSV as jest.Mock).mockReset().mockReturnValue(new Promise(() => {}))
         render(<ApplicationsView {...appProps} />)
@@ -640,4 +697,100 @@ test('a page that could not be loaded keeps its rows and its number, and an olde
     await act(async () => { slow.resolve({ data: [row(2, 'Two')], total: 30 }) })
     expect(screen.getByText('Three')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
+})
+
+describe('paging', () => {
+    const row = (id: number) => ({ ...openedApp, id, company_name: `Company ${id}` })
+    const reads = applicationActions.getApplications as jest.Mock
+    const pageRead = () => reads.mock.calls.at(-1)![0].page
+    const current = () => document.querySelector('[aria-current="page"]')!.textContent
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    // Every read from here on is answered by hand, in any order.
+    const open = async () => {
+        stubAnalytics()
+        reads.mockReset().mockResolvedValue({ data: [row(1)], total: 35 })
+        render(<ApplicationsView {...appProps} initialApps={[row(1)]} totalApps={35} />)
+        await waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
+        await act(async () => {})
+        const asked: Array<ReturnType<typeof deferred<any>>> = []
+        reads.mockClear().mockImplementation(() => { asked.push(deferred<any>()); return asked.at(-1)!.promise })
+        const give = (i: number, id: number, total = 35) => act(async () => { asked[i].resolve({ data: [row(id)], total }) })
+        const fail = (i: number) => act(async () => { asked[i].reject(new Error('down')) })
+        return { give, fail }
+    }
+
+    test('two quick clicks on Next go two pages on; the label keeps to the rows shown until theirs arrive', async () => {
+        const { give } = await open()
+        click('Next page')
+        click('Next page')
+        expect([pageRead(), current()]).toEqual([2, '3'])
+        expect(screen.getByText('Company 1')).toBeInTheDocument()
+        expect(screen.getByText(/Showing 1.10 of 35/)).toBeInTheDocument()
+        await give(0, 2)    // the page passed on the way is not shown
+        expect(screen.queryByText('Company 2')).toBeNull()
+        await give(1, 3)
+        expect(screen.getByText('Company 3')).toBeInTheDocument()
+        expect(screen.getByText(/Showing 21.30 of 35/)).toBeInTheDocument()
+        click('Next page')
+        expect([pageRead(), current()]).toEqual([3, '4'])
+        expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()    // the last page, at once
+        click('Previous page')
+        click('Previous page')
+        expect([pageRead(), current()]).toEqual([1, '2'])
+        await give(4, 2)
+        expect(screen.getByText(/Showing 11.20 of 35/)).toBeInTheDocument()
+    })
+
+    test('a page that cannot be read gives the paging back to the rows shown', async () => {
+        const { give, fail } = await open()
+        click('Next page')
+        click('Next page')
+        await fail(0)
+        expect(screen.queryByRole('alert')).toBeNull()    // only the last one counts
+        await fail(1)
+        expect(screen.getByRole('alert')).toHaveTextContent('the table may be out of date')
+        expect(current()).toBe('1')
+        expect(screen.getByText(/Showing 1.10 of 35/)).toBeInTheDocument()
+        click('Next page')
+        expect(pageRead()).toBe(1)
+        await give(2, 2)
+        expect(screen.getByText('Company 2')).toBeInTheDocument()
+        expect(current()).toBe('2')
+        expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    test('a filter change during a page read goes to the first page of the new filter; Load again asks for it', async () => {
+        const { give, fail } = await open()
+        click('Next page')
+        fireEvent.change(screen.getByPlaceholderText(/Search companies/), { target: { value: 'co' } })
+        await waitFor(() => expect(reads).toHaveBeenCalledTimes(2))
+        expect(reads).toHaveBeenLastCalledWith(expect.objectContaining({ page: 0, search: 'co' }))
+        expect(current()).toBe('1')
+        await give(0, 2)
+        expect(screen.getByText('Company 1')).toBeInTheDocument()
+        await fail(1)
+        click('Load again')
+        expect(reads).toHaveBeenLastCalledWith(expect.objectContaining({ page: 0, search: 'co' }))
+        await give(2, 7, 12)
+        expect(screen.getByText('Company 7')).toBeInTheDocument()
+        expect(screen.getByText(/Showing 1.10 of 12/)).toBeInTheDocument()
+    })
+})
+
+test("a history that answers late is not shown under another application", async () => {
+    stubAnalytics()
+    const late = deferred<any>()
+    const other = { ...openedApp, id: 4, company_name: 'Beta' }
+    ;(applicationActions.getApplications as jest.Mock).mockReset().mockResolvedValue({ data: [openedApp, other], total: 2 })
+    ;(applicationActions.getApplicationHistory as jest.Mock).mockReset().mockReturnValueOnce(late.promise)
+        .mockResolvedValue({ success: true, data: [{ id: 1, status: 'Withdrew', timestamp: '2026-01-02T12:00:00.000Z' }] })
+    render(<ApplicationsView {...appProps} initialApps={[openedApp, other]} totalApps={2} />)
+    const [first, second] = screen.getAllByRole('button', { name: 'Details' })
+    fireEvent.click(first)
+    fireEvent.click(second)
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText(/History for Beta/)).toBeInTheDocument()
+    await act(async () => { late.resolve({ success: true, data: [{ id: 2, status: 'Offer', timestamp: '2026-01-03T12:00:00.000Z' }] }) })
+    expect(dialog.getByText('Withdrew', { selector: 'div' })).toBeInTheDocument()
+    expect(dialog.queryByText('Offer', { selector: 'div' })).toBeNull()
 })

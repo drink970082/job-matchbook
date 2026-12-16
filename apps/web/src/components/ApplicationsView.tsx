@@ -9,7 +9,7 @@ import { answer, tellWriteFailed } from '@/lib/answer'
 import { todayISO } from '@/lib/utils'
 import { ApplicationsTab } from './ApplicationsTab'
 import { KPIGrid } from './KPIGrid'
-import { StatusHistoryModal, type ApplicationEdit } from './StatusHistoryModal'
+import { StatusHistoryModal, type ApplicationEdit, type EditResult } from './StatusHistoryModal'
 import { ImportCSVDialog } from './ImportCSVDialog'
 import { LinkPostingsDialog } from './LinkPostingsDialog'
 import { Button } from '@/components/ui/button'
@@ -41,7 +41,10 @@ export function ApplicationsView({
     const [apps, setApps] = useState(initialApps)
     const [kpis, setKpis] = useState(initialKpis)
     const [total, setTotal] = useState(totalApps)
+    // The page of the rows shown, and the one asked for: that moves at the click, so that the
+    // next click goes on from it.
     const [page, setPage] = useState(0)
+    const [targetPage, setTargetPage] = useState(0)
     const [statusFlow, setStatusFlow] = useState(initialStatusFlow)
     const [timeline, setTimeline] = useState(initialTimeline)
     const [selectedApp, setSelectedApp] = useState<any>(null)
@@ -57,22 +60,33 @@ export function ApplicationsView({
     // then keeps what it had and says so: old rows are not passed off as the answer.
     const [failed, setFailed] = useState({ list: false, charts: false })
     const loads = useRef({ list: 0, charts: 0 })
-    const query = useRef<Parameters<typeof getApplications>[0]>({ page: 0, size: 10 })
+    // What the table asked for last, and what the rows shown were read with.
+    const query = useRef({ page: 0, filters: {} })
+    const shown = useRef(query.current)
 
     // One load of one part of the page. The last one started decides what is shown.
-    const load = useCallback(async (part: 'list' | 'charts', read: () => Promise<() => void>) => {
+    const load = useCallback(async (part: 'list' | 'charts', read: () => Promise<() => void>, undo?: () => void) => {
         const mine = ++loads.current[part]
         const show = await read().catch(() => null)
         if (mine !== loads.current[part]) return
-        show?.()
+        if (show) show()
+        else undo?.()
         setFailed((f) => ({ ...f, [part]: !show }))
     }, [])
 
-    const loadList = useCallback(() => load('list', async () => {
-        const { data, total } = await answer(getApplications(query.current))
-        const { page = 0 } = query.current
-        return () => { setApps(data); setTotal(total); setPage(page) }
-    }), [load])
+    const loadList = useCallback(() => {
+        const asked = query.current
+        return load('list', async () => {
+            const { data, total } = await answer(getApplications({ page: asked.page, size: 10, ...asked.filters }))
+            return () => { shown.current = asked; setApps(data); setTotal(total); setPage(asked.page) }
+        }, () => {
+            // The paging goes back to the rows shown. Not under another filter, whose pages
+            // they are not: "Load again" then asks for the new filter's.
+            if (shown.current.filters !== asked.filters) return
+            query.current = shown.current
+            setTargetPage(shown.current.page)
+        })
+    }, [load])
 
     // After every write, also one whose answer was lost: the server runs a page's actions in
     // order, so this shows what the write stored.
@@ -83,12 +97,14 @@ export function ApplicationsView({
     })])
 
     const handleFilterChange = useCallback(async (filters: any) => {
-        query.current = { page: 0, size: 10, ...filters }
+        query.current = { page: 0, filters }
+        setTargetPage(0)
         await loadList()
     }, [loadList])
 
     const handlePageChange = async (newPage: number) => {
         query.current = { ...query.current, page: newPage }
+        setTargetPage(newPage)
         await loadList()
     }
 
@@ -194,8 +210,8 @@ export function ApplicationsView({
         refreshData()
     }
 
-    // Answers whether it was saved, so the dialog leaves edit mode only then.
-    const handleEditApplication = async (id: number, data: ApplicationEdit) => {
+    // Answers what is known, so the dialog leaves edit mode only when it was saved.
+    const handleEditApplication = async (id: number, data: ApplicationEdit): Promise<EditResult> => {
         // The day of a status stamped now is the one this page shows, in its own time zone.
         const edit = data.date_applied === undefined ? data : { ...data, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }
         let lost = false
@@ -209,7 +225,7 @@ export function ApplicationsView({
             refreshData()
             // A new date applied moves the first history row.
             if (changes.date_applied !== undefined) reloadHistory(id)
-            return true
+            return 'saved'
         }
         // What is stored may be newer than this page: the next edit starts from it.
         const reload = answer(getApplication(id)).then((row) => { if (row) show(row) }).catch(() => {})
@@ -219,7 +235,7 @@ export function ApplicationsView({
             await reload
             refreshData()
         }
-        return false
+        return lost ? 'unknown' : 'not saved'
     }
 
     const handleExportCSV = async () => {
@@ -297,6 +313,7 @@ export function ApplicationsView({
                 categoryOptions={categoryOptions}
                 total={total}
                 page={page}
+                targetPage={targetPage}
                 timeline={timeline}
                 statusFlow={statusFlow}
                 onAddApplication={handleAddApplication}

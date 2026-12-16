@@ -355,6 +355,19 @@ test('a retry of an add or an edit that was stored adds nothing and loses nothin
     expect(await historyOf(id)).toEqual([['Applied', '2026-11-02T00:00:00.000Z']])
 })
 
+test('notes typed on after a save whose answer was lost: saved over that save, refused over anybody else', async () => {
+    const id = await create('old')
+    const retry = { notes: 'mine, and more', notes_from: ['old', 'mine'] }
+    expect((await updateApplicationDetails(id, { notes: 'mine', notes_from: 'old' })).success).toBe(true)
+    expect(await updateApplicationDetails(id, retry)).toEqual({ success: true })
+    expect(await notesOf(id)).toBe('mine, and more')
+    const other = (await prisma.applications.create({ data: makeApplication({ company_name: 'Beta', notes: 'old' }) })).id
+    expect((await updateApplicationDetails(other, retry)).success).toBe(true)       // the first save was never made
+    await append(id, 'from the client')
+    expect((await updateApplicationDetails(id, retry)).error).toMatch(STALE)
+    expect((await updateApplicationDetails(id, { notes: 'x', notes_from: [] })).error).toMatch(STALE)
+})
+
 test('every creator: Mark Applied, CSV import and MCP write a first row that an edit can move', async () => {
     const job = await prisma.job_postings.create({ data: makeJobPosting({ company_name: 'Gamma' }) })
     await markJobApplied(job.id, undefined, { state: 'all' }, 'web', { date: '2026-12-10' })

@@ -54,6 +54,7 @@ interface ApplicationTableProps {
     categories: string[]
     total: number
     page: number
+    targetPage?: number // asked for, while `page` is the one shown
     size: number
     onPageChange: (page: number) => void
     onFilterChange: (filters: { status?: string; historicalStatus?: string; category?: string; search?: string } & Partial<ApplicationSort>) => void
@@ -70,6 +71,7 @@ export function ApplicationTable({
     categories,
     total,
     page,
+    targetPage,
     size,
     onPageChange,
     onFilterChange,
@@ -253,7 +255,7 @@ export function ApplicationTable({
                 </Table>
             </div>
 
-            <Pagination page={page} size={size} total={total} onPageChange={onPageChange} />
+            <Pagination page={page} target={targetPage} size={size} total={total} onPageChange={onPageChange} />
         </div>
     )
 }
