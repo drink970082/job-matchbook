@@ -191,7 +191,7 @@ model app_settings {
 
 // The candidate profile (#224): one row, id=1, the only candidate input the worker
 // reads. Fetch reads the search scope, the requirements stage the hard requirements and background,
-// triage the background, maximum required years, preferences and packs. The highest degree is
+// triage the background, maximum required years and preferences. The highest degree is
 // derived from the education rows, never stored. Written by the web and MCP only; the
 // worker reads it. `version` bumps on every actual change; `changed_at` is the last
 // change after the row was first written (null = never changed). `confirmed_at` is the confirmation gate (#227): until the web
@@ -212,8 +212,6 @@ model candidate_profile {
   target_roles          String  @default("[]") // JSON string array
   open_to               String  @default("[]") // JSON string array
   not_interested        String  @default("[]") // JSON string array
-  custom_packs          String? // JSON {preference_pack, yoe_pack} (pack JSON texts); null = committed defaults
-  custom_triage_context String? // JSON {profile_text, yoe_context} sent verbatim; null = rendered from the fields
   version               Int     @default(1) // +1 per actual change
   actor                 String  // config | web | mcp (migration on rows the retired profile migration wrote)
   changed_at            String?

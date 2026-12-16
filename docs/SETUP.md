@@ -178,12 +178,13 @@ make one minimal call per stage (a metered provider charges for it); without a d
 run `python3 -m ats_worker.run --test-connection` in `apps/worker`.
 
 Triage reads the candidate profile (education, experience, at least one target role)
-and the committed default question packs (`apps/worker/ats_worker/triage_packs/`).
+and asks the committed questions (`apps/worker/ats_worker/triage_packs/`), the same for every
+install. Without a target role it does not run, and the postings wait in progress.
 `openrouter-native` needs an OpenRouter key and is capped by the triage spend cap; any other
 provider (`extract`) answers the same packs (it receives your profile), unvalidated, with the
 triage limit as its only cap: on a metered `api` provider that is up to two uncapped calls per
-posting per pass unless you set it. The measurements in SPEC are for the operator's private
-packs; the default packs are unmeasured on either.
+posting per pass unless you set it. The measurements in [STAGES](STAGES.md)
+section 5.6 are for earlier question texts; the questions asked now are unmeasured on either.
 
 Triage cuts on required years only when you set "Most years of experience a posting may
 require" in the profile. Blank means no experience cut (and one call per posting instead of

@@ -175,8 +175,6 @@ BASE = profile.CandidateProfile(locations=("Canada", "USA"),
     ("experience", ({"title": "x", "company": "", "years": 9},), False),
     ("max_required_years", 0, False), ("max_required_years", 5, False),
     ("target_roles", ("x",), False), ("open_to", ("x",), False), ("not_interested", ("x",), False),
-    ("custom_packs", {"preference_pack": "", "yoe_pack": ""}, False),
-    ("custom_triage_context", {"profile_text": "", "yoe_context": ""}, False),
     ("version", 9, False), ("confirmed_at", NOW, False),
 ])
 def test_the_hash_changes_with_the_requirements_and_nothing_else(field, value, changes):

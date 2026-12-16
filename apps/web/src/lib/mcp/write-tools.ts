@@ -125,7 +125,7 @@ export function addWriteTools(server: McpServer) {
             'keep their stored value; a list replaces the whole list. A change bumps the version and ' +
             'applies from the next worker pass on. Every posting already kept or cut keeps its verdict; a ' +
             'changed requirement (max_required_years aside) has each posting still waiting for triage checked ' +
-            'again, up to one requirements call each. A restatement is a no-op. Custom packs cannot be set here.',
+            'again, up to one requirements call each. A restatement is a no-op.',
         inputSchema: {
             title_include: words(100, 100).optional().describe('Keep a posting only if its title contains ' +
                 'one of these (case-insensitive); [] keeps every title. Applies to postings fetched from now on.'),
@@ -147,31 +147,15 @@ export function addWriteTools(server: McpServer) {
             max_required_years: z.number().int().min(0).max(60).nullable().optional().describe('The most years of ' +
                 'experience a posting may require; triage cuts one that requires more. Ask the operator for the ' +
                 'number, never derive it from experience. null = no experience cut; 0 cuts every posting that ' +
-                'requires any years. Custom packs, while stored, ask their own question and ignore it.'),
-            target_roles: words(30, 200).optional(),
+                'requires any years.'),
+            target_roles: words(30, 200).optional().describe('The roles the operator wants most. Triage needs at ' +
+                'least one: with none it does not run, and postings wait in progress.'),
             open_to: words(30, 200).optional(),
             not_interested: words(30, 200).optional(),
-            custom_profile_text: z.string().max(16_000).default('').describe('Advanced: a verbatim triage ' +
-                'profile JSON document sent instead of the fields (give with custom_yoe_context). Only when the operator asks.'),
-            custom_yoe_context: z.string().max(2000).default('')
-                .describe('Advanced: the verbatim education/experience text sent with it.'),
-            clear_custom_triage_context: z.boolean().default(false)
-                .describe('Stop sending the custom context; triage then reads the fields.'),
-            clear_custom_packs: z.boolean().default(false)
-                .describe('Drop the custom question packs; triage then uses the committed defaults.'),
         },
         annotations: WRITE,
     }, (a) => write(async () => {
-        const { custom_profile_text: profileText, custom_yoe_context: yoe, clear_custom_triage_context: clearContext,
-            clear_custom_packs: clearPacks, ...fields } = a
-        const body: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined))
-        if ((profileText || yoe) && clearContext) throw new ToolInputError('Give a custom context or clear it, not both')
-        if (profileText || yoe) {
-            if (!(profileText && yoe)) throw new ToolInputError('Give custom_profile_text and custom_yoe_context together')
-            body.custom_triage_context = { profile_text: profileText, yoe_context: yoe }
-        }
-        if (clearContext) body.custom_triage_context = null
-        if (clearPacks) body.custom_packs = null
+        const body = Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined))
         if (!Object.keys(body).length) throw new ToolInputError('Give at least one profile field')
         return { candidate_profile: data(await setCandidateProfile(body, 'mcp')) }
     }))

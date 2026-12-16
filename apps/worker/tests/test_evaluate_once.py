@@ -126,6 +126,7 @@ def test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait(
     assert "triage" not in provider
     assert _last_counts(dbfile)["triage"] == {"skipped": "no_profile", "waiting": 2}
     conn = db.connect(dbfile)
+    assert conn.execute("SELECT count(*) FROM triage_verdicts").fetchone()[0] == 0  # no attempt, nothing given up
     conn.execute("UPDATE candidate_profile SET target_roles='[\"Backend engineer\"]'")
     conn.commit()
     conn.close()
@@ -134,25 +135,24 @@ def test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait(
     assert _last_counts(dbfile)["triage"]["waiting"] == 0
 
 
-def test_a_stored_pack_with_an_extra_question_leaves_the_pass_ok_and_its_postings_waiting(
-        tmp_path, board, provider):
-    # #430: refused before any triage call. The pass record names it, and clearing the
-    # packs (the web's checkbox, MCP `clear_custom_packs`) lets the next pass judge them.
-    packs = profile.default_packs(2)
-    extra = json.loads(packs["preference_pack"])
-    extra["questions"].append({"id": "odds", "type": "noul", "instructions": "Synthetic odds."})
+def test_a_broken_committed_pack_fails_the_pass_and_decides_nothing(tmp_path, board, provider, monkeypatch):
+    # It can only be a defect of the installed version, so the pass record says `crashed`
+    # instead of a skip nobody can repair in Settings. The fixed version judges the postings.
+    packs = tmp_path / "packs"
+    packs.mkdir()
+    (packs / "preference-pack.json").write_text('{"version": "x", "questions": []}')
+    (packs / "yoe-pack.json").write_text("{}")
     dbfile = _boot(tmp_path / "a.db")
-    _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z",
-             custom_packs=json.dumps({**packs, "preference_pack": json.dumps(extra)}))
-    _pass(dbfile)
+    _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z")
+    with monkeypatch.context() as broken:
+        broken.setattr(profile, "PACKS_DIR", packs)
+        with pytest.raises(ValueError):
+            _pass(dbfile)
     assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
     assert "triage" not in provider
-    assert _last_counts(dbfile)["triage"] == {"skipped": "invalid_packs", "waiting": 2}
     conn = db.connect(dbfile)
     assert conn.execute("SELECT count(*) FROM triage_verdicts").fetchone()[0] == 0
-    assert conn.execute("SELECT status FROM worker_runs").fetchone()[0] == "ok"
-    conn.execute("UPDATE candidate_profile SET custom_packs=NULL, version=version+1")
-    conn.commit()
+    assert tuple(conn.execute("SELECT status, error_category FROM worker_runs").fetchone()) == ("failed", "crashed")
     conn.close()
     _pass(dbfile)
     assert {v[0] for v in _state(dbfile).values()} == {"kept"}

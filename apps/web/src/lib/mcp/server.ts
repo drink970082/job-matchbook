@@ -317,8 +317,8 @@ function addReadTools(server: McpServer) {
         description: 'The one candidate profile every stage reads: scope (title_include, ' +
             'title_exclude, max_age_days), requirements (locations, work_authorization, ' +
             'security_clearance, exclude_internships, exclude_contract, education, experience, ' +
-            'max_required_years; highest_degree derived), preferences (target_roles, open_to, ' +
-            'not_interested) and triage (packs, custom_triage_context). Null until set. An edit ' +
+            'max_required_years; highest_degree derived) and preferences (target_roles, open_to, ' +
+            'not_interested). Null until set. An edit ' +
             'applies to postings that have no verdict yet.',
         annotations: READ_ONLY,
     }, () => run(async () => ({ candidate_profile: (await getCandidateProfile()).profile })))

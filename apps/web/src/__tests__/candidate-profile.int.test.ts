@@ -48,9 +48,7 @@ test('candidate profile rejects off-vocabulary, wrong types, unknown fields and 
     expect(await bad({ education: [{ degree: 'BS' }] })).toEqual([false, expect.stringContaining('degree must be one of')])
     expect(await bad({ experience: [{ years: '2' }] })).toEqual([false, 'years must be a number from 0 to 60'])
     expect(await bad({ max_age_days: 1.5 })).toEqual([false, expect.stringContaining('max_age_days')])
-    expect(await bad({ custom_packs: '{}' })).toEqual([false, expect.stringContaining('custom_packs can only be cleared')])
-    expect(await bad({ custom_triage_context: { profile_text: '[1]', yoe_context: 'x' } })).toEqual([false, 'profile_text must be a JSON object'])
-    expect(await bad({ custom_triage_context: { profile_text: '{}', yoe_context: '  ' } })).toEqual([false, 'yoe_context must not be empty'])
+    expect(await bad({ custom_packs: null })).toEqual([false, 'Unknown profile field(s): custom_packs'])
     expect(await bad({ highest_degree: 'PhD' })).toEqual([false, 'Unknown profile field(s): highest_degree'])
     expect(await bad({})).toEqual([false, 'No profile fields given'])
     expect(await prisma.candidate_profile.count()).toBe(0)
@@ -83,34 +81,6 @@ test('restating the stored values is a no-op (the same compact JSON bytes)', asy
         experience: [{ title: 'SWE', company: 'A', years: 2 }] })
     expect([data.unchanged, data.version, data.changed_at]).toEqual([true, 1, null])
     expect(await prisma.audit_log.count()).toBe(0)
-})
-
-const MIGRATED = { id: 1, custom_triage_context: JSON.stringify({ profile_text: '{"profile": {"a": 1}}', yoe_context: 'MS.' }),
-    custom_packs: JSON.stringify({ preference_pack: '{"questions":[]}', yoe_pack: '{"questions":[]}' }),
-    actor: 'migration', updated_at: '2026-11-19T00:00:00Z' }
-
-test('a custom triage context is kept verbatim, restated as a no-op, and can be cleared with the packs', async () => {
-    await prisma.candidate_profile.create({ data: MIGRATED })
-    const text = '{\n  "profile": {"b": 2}  }\n'
-    const v2 = (await put({ custom_triage_context: { profile_text: text, yoe_context: '  MS, 1 year.  ' } })).data
-    expect([v2.version, v2.unchanged, v2.packs, v2.triage_configured]).toEqual([2, false, 'custom', true])
-    const row = await prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })
-    expect(JSON.parse(row.custom_triage_context!)).toEqual({ profile_text: text, yoe_context: 'MS, 1 year.' })
-    expect((await put({ custom_triage_context: { profile_text: text, yoe_context: 'MS, 1 year.' } })).data.unchanged).toBe(true)
-    const v3 = (await put({ custom_triage_context: null, custom_packs: null })).data
-    expect([v3.version, v3.custom_triage_context, v3.packs, v3.triage_configured]).toEqual([3, null, 'default', false])
-    const log = await prisma.audit_log.findMany({ orderBy: { id: 'asc' } })
-    expect(log.map((l) => [l.actor, l.action, l.entity])).toEqual([['mcp', 'update', 'candidate_profile'], ['mcp', 'update', 'candidate_profile']])
-    // The private pack texts never reach the audit payload.
-    expect(log[1].payload).not.toContain('questions')
-})
-
-test('a non-JSON stored profile text can be restated with a new yoe_context, not replaced by other non-JSON', async () => {
-    await prisma.candidate_profile.create({ data: { ...MIGRATED,
-        custom_triage_context: JSON.stringify({ profile_text: 'free text', yoe_context: 'MS.' }) } })
-    const ok = await put({ custom_triage_context: { profile_text: 'free text', yoe_context: 'MS, 2 years.' } })
-    expect([ok.data.version, ok.data.custom_triage_context]).toEqual([2, { profile_text: 'free text', yoe_context: 'MS, 2 years.' }])
-    expect((await put({ custom_triage_context: { profile_text: 'other text', yoe_context: 'x' } })).error).toBe('profile_text must be a JSON object')
 })
 
 test('an unknown key inside an education or experience entry is refused', async () => {

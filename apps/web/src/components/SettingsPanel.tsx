@@ -9,10 +9,10 @@ import { Textarea } from '@/components/ui/textarea'
 import { getCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import { DEGREES, WORK_AUTHORIZATIONS } from '@/lib/constants'
 import {
-    type Education, type Experience, type ProfileView, type TriageContext,
+    type Education, type Experience, type ProfileView,
     highestDegree, validateProfilePatch,
 } from '@/lib/candidate-profile'
-import { CustomContextEditor, Help, ListEditor } from './ProfileEditors'
+import { Help, ListEditor } from './ProfileEditors'
 import { answer } from '@/lib/answer'
 import { useShownProfile } from './ShownProfile'
 import { X } from 'lucide-react'
@@ -61,8 +61,6 @@ interface Draft {
     auth: string; clearance: string; places: string; remote: boolean; noInterns: boolean; noContract: boolean
     education: Education[]; experience: Experience[]; maxYears: string
     target_roles: string[]; open_to: string[]; not_interested: string[]
-    context: TriageContext | null   // the custom context to save (null = none / cleared)
-    dropPacks: boolean
 }
 
 function draftFrom(p: ProfileView | null): Draft {
@@ -76,7 +74,6 @@ function draftFrom(p: ProfileView | null): Draft {
         education: p?.education ?? [], experience: p?.experience ?? [],
         maxYears: String(p?.max_required_years ?? ''),
         target_roles: p?.target_roles ?? [], open_to: p?.open_to ?? [], not_interested: p?.not_interested ?? [],
-        context: p?.custom_triage_context ?? null, dropPacks: false,
     }
 }
 
@@ -86,7 +83,6 @@ export function SettingsPanel() {
     const router = useRouter()
     const [loaded, setLoaded] = useState<Loaded | null>(null)
     const [d, setD] = useState<Draft>(draftFrom(null))
-    const [editorKey, setEditorKey] = useState(0)
     const [failed, setFailed] = useState(false)  // the last load failed: there is nothing to show
     // A save threw or got no answer, so it may or may not be stored: until a reload, the form
     // keeps the edits and claims no version, so nothing can be confirmed.
@@ -103,7 +99,7 @@ export function SettingsPanel() {
     const reload = useCallback(async () => {
         try {
             const s = await answer(getCandidateProfile())
-            setLoaded(s); setD(draftFrom(s.profile)); setEditorKey((k) => k + 1); setFailed(false); setUnsure(false)
+            setLoaded(s); setD(draftFrom(s.profile)); setFailed(false); setUnsure(false)
         } catch (e: any) {
             toast.error(`Could not load the profile: ${e.message}`)
             setLoaded(null); setFailed(true); setUnsure(false)
@@ -131,14 +127,11 @@ export function SettingsPanel() {
         exclude_internships: d.noInterns, exclude_contract: d.noContract,
         education: d.education, experience: d.experience, max_required_years: wholeNumber(d.maxYears),
         target_roles: d.target_roles, open_to: d.open_to, not_interested: d.not_interested,
-        ...(unsure || JSON.stringify(d.context) !== JSON.stringify(stored?.custom_triage_context ?? null)
-            ? { custom_triage_context: d.context } : {}),
-        ...(d.dropPacks ? { custom_packs: null } : {}),
     })
 
     const save = () => {
         let clean: ReturnType<typeof validateProfilePatch>
-        try { clean = validateProfilePatch(patch(), stored?.custom_triage_context?.profile_text) } catch (e: any) { toast.error(named(e.message)); return }
+        try { clean = validateProfilePatch(patch()) } catch (e: any) { toast.error(named(e.message)); return }
         return run(async () => {
             try {
                 const result = await answer(setCandidateProfile(clean))
@@ -295,9 +288,10 @@ export function SettingsPanel() {
                 <p className="text-sm text-muted-foreground">
                     Triage is the keep-or-cut stage: a paid model (JEV) reads each new posting that passed the hard
                     requirements and cuts it only when its core work is something you exclude, or it requires more
-                    years of experience than the maximum you set. It runs once you name a target role.
+                    years of experience than the maximum you set. It runs once you name a target role; until then
+                    those postings wait, in progress.
                 </p>
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid gap-4 sm:grid-cols-3">
                     <ListEditor id="j-target" label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}
                         placeholder="e.g. Backend engineer" help="The roles you want most." />
                     <ListEditor id="j-open" label="Open to" items={d.open_to} onChange={(v) => set('open_to', v)}
@@ -305,6 +299,8 @@ export function SettingsPanel() {
                     <ListEditor id="j-not" label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
                         placeholder="e.g. Sales engineering" help="Postings mainly about these are cut." />
                 </div>
+                <Help>The question that compares a posting with these three lists is not yet
+                    measured on real postings as it is asked now.</Help>
                 <div className="max-w-xl space-y-1">
                     <Label htmlFor="j-max-years">{FIELD_LABELS.max_required_years}</Label>
                     <Input id="j-max-years" inputMode="numeric" className="w-24" value={d.maxYears} aria-describedby="j-max-years-help"
@@ -312,65 +308,16 @@ export function SettingsPanel() {
                     <div id="j-max-years-help" className="space-y-1">
                         <Help>
                             A posting that requires more is cut. Blank = no experience cut; 0 = cut every posting that
-                            requires any years.
-                            {d.context === null && ' When a posting asks for different years per degree, your highest degree decides.'}
+                            requires any years. When a posting asks for different years per degree, your highest
+                            degree decides.
                         </Help>
                         <Help>
                             Not yet measured on real postings as it is asked now. An earlier version was, only for
                             cutting at three or more required years (2 here).
                             A change applies to postings evaluated from the next worker pass on.
                         </Help>
-                        {stored?.packs === 'custom' && !d.dropPacks && (
-                            <Help>Not used while your custom packs are stored: they ask their own question about years.</Help>
-                        )}
                     </div>
                 </div>
-                <p className="text-sm">
-                    Question packs: {stored?.packs === 'custom'
-                        ? 'your custom packs.'
-                        : 'the committed defaults (not yet measured on real postings).'}
-                </p>
-                {stored?.packs === 'custom' && (
-                    <div className="space-y-1">
-                        <label className="flex items-center gap-2 text-sm">
-                            <input type="checkbox" checked={d.dropPacks} onChange={(e) => set('dropPacks', e.target.checked)} />
-                            Use the committed default packs instead
-                        </label>
-                        <Help>Saving this deletes the stored packs; no copy of their text is kept.</Help>
-                    </div>
-                )}
-                {stored?.custom_triage_context ? (
-                    <div className="space-y-3 rounded-md border p-3">
-                        <p className="text-sm">
-                            Triage sends this custom context instead of the background and preferences above.
-                        </p>
-                        <label className="flex items-center gap-2 text-sm">
-                            <input type="checkbox" checked={d.context === null}
-                                onChange={(e) => set('context', e.target.checked ? null : stored.custom_triage_context)} />
-                            Stop using the custom context; send the fields above instead
-                        </label>
-                        {d.context !== null && (
-                            <CustomContextEditor key={editorKey} stored={stored.custom_triage_context}
-                                onChange={(next) => set('context', next)} />
-                        )}
-                    </div>
-                ) : (
-                    <details>
-                        <summary className="cursor-pointer text-sm font-medium">Advanced: send a custom context instead of the fields</summary>
-                        <div className="mt-2 grid grid-cols-2 gap-3">
-                            <div className="space-y-1">
-                                <Label htmlFor="c-new-profile">Profile (a JSON object, sent as written)</Label>
-                                <Textarea id="c-new-profile" rows={6} className="font-mono text-xs" value={d.context?.profile_text ?? ''}
-                                    onChange={(e) => set('context', e.target.value || d.context?.yoe_context ? { profile_text: e.target.value, yoe_context: d.context?.yoe_context ?? '' } : null)} />
-                            </div>
-                            <div className="space-y-1">
-                                <Label htmlFor="c-new-yoe">Education and experience</Label>
-                                <Textarea id="c-new-yoe" rows={6} value={d.context?.yoe_context ?? ''}
-                                    onChange={(e) => set('context', e.target.value || d.context?.profile_text ? { profile_text: d.context?.profile_text ?? '', yoe_context: e.target.value } : null)} />
-                            </div>
-                        </div>
-                    </details>
-                )}
             </section>
 
             <div className="flex items-center gap-3 border-t pt-6">

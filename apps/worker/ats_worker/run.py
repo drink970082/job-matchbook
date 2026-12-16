@@ -285,7 +285,7 @@ def run_once(*, db_path, env, settings: settings_mod.Settings | None = None) -> 
             capture_usage(os.path.join(
                 os.path.dirname(os.path.realpath(db_path)), QUOTA_FILE), req.backend)
         # Triage runs on every confirmed pass (#317). When it cannot (nothing in the profile
-        # to judge against, invalid packs, no key, a dead endpoint), the stage is skipped
+        # to judge against, no key, a dead endpoint), the stage is skipped
         # with its reason, and the postings it would judge wait, counted.
         max_usd = (Decimal("Infinity") if st.triage_spend_cap_usd is None
                    else st.triage_spend_cap_usd)
@@ -350,7 +350,7 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
         return {"skipped": "no_api_key"}
     inputs = _triage_inputs(prof)
     if inputs is None:
-        return {"skipped": _triage_skip_reason(prof)}
+        return {"skipped": "no_profile"}
     if _context_too_large(inputs, extract=False):
         return {"skipped": "context_too_large"}
     client = triage.OpenRouterClient(requests.Session(), key)
@@ -375,7 +375,7 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
     The seam reports no cost: the triage limit is the only cap (unset = none)."""
     inputs = _triage_inputs(prof)
     if inputs is None:
-        return {"skipped": _triage_skip_reason(prof)}
+        return {"skipped": "no_profile"}
     if _context_too_large(inputs, extract=True):
         return {"skipped": "context_too_large"}
     print(f"[triage] backend {model} (UNVALIDATED; no cost reported, the triage limit caps "
@@ -400,29 +400,15 @@ def _context_too_large(inputs, *, extract: bool) -> bool:
     return True
 
 
-def _triage_skip_reason(prof) -> str:
-    """The pass record's closed skip reason when _triage_inputs returned None."""
-    return "no_profile" if prof is None or prof.triage_texts() is None else "invalid_packs"
-
-
 def _triage_inputs(prof):
-    """The triage inputs from the candidate profile, or None (logged) when triage
-    has nothing to judge against or the stored custom packs are invalid."""
+    """The triage inputs from the candidate profile, or None (logged, skipped `no_profile`)
+    when triage has nothing to judge against."""
     texts = prof.triage_texts() if prof else None
     if texts is None:
-        print("[triage] the candidate profile has no target role and no custom triage "
-              "context; skipping triage this pass (set them in Settings or with "
-              "set_candidate_profile)")
+        print("[triage] the candidate profile has no target role; skipping triage this pass, "
+              "its postings wait (set one in Settings or with set_candidate_profile)")
         return None
-    try:
-        return triage.inputs_from_texts(texts)
-    except ValueError as exc:
-        print(f"[triage] the stored custom question packs are invalid ({exc}); skipping "
-              "triage; its postings wait. Clear them to use the committed default packs: "
-              "'Use the committed default packs instead' in Settings, or the MCP tool "
-              "set_candidate_profile with clear_custom_packs=true. That deletes their stored "
-              "text, so save a copy first")
-        return None
+    return triage.inputs_from_texts(texts)
 
 
 def _record_startup_failure(conn, db_path, exc: BaseException) -> None:

@@ -25,9 +25,12 @@ before spending subscription allowance or money. Hermetic checks need no provide
 The native triage backend rests on a model-proxy measurement, not human truth
 ([STAGES](STAGES.md) section 5.6): 0 of 7 real applications skipped is a small recall
 sample. There is no committed corpus and no `make` target for it; a re-measurement uses
-the operator's private data. The `extract` backend, the default packs and a request
-that asks the preference question alone are unmeasured. So is the experience question
-as it is sent now, at any `max_required_years`: the measured one cut at three or more
+the operator's private data. The `extract` backend and both committed
+questions are unmeasured. The measured preference question read a context written for one
+candidate, not the one rendered from the profile's fields, it also cut work outside the acceptable
+targets, and it was asked beside other questions: a change to its text, to the rendered fields or
+to the number of questions owes the measurement in the table above. The experience question is
+unmeasured as it is sent now, at any `max_required_years`: the measured one cut at three or more
 required years (a maximum of 2) and carried the education and experience facts, where this
 one carries only the highest degree. A re-measurement includes postings with a floor per degree ("BS + 5
 years or MS + 3 years"), read for a bachelor's and for a master's: hermetic tests check only

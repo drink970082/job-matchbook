@@ -42,8 +42,7 @@ const FAILURE_HINT: Record<string, string> = {
 
 // What to do about a triage skip whose code alone does not say it.
 const TRIAGE_SKIP_HINT: Record<string, string> = {
-    invalid_packs: 'the stored custom question packs cannot be used; tick "Use the committed default packs instead" '
-        + 'in Settings, or have the AI client call set_candidate_profile with clear_custom_packs',
+    no_profile: 'the profile has no target role to judge against; add one in Settings',
 }
 
 // The worker writes both JSON columns (`config_json`, `counts_json`); a value it could not have written reads as empty.

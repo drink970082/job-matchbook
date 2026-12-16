@@ -2,7 +2,7 @@
 questions per posting that passed the requirements stage.
 
 A posting is `cut` when the preference question (policy C) answers `weak` OR the
-required-YOE side question answers `above_max` (YOE_CUT); everything else is `kept`,
+required-YOE side question answers `above_max`; everything else is `kept`,
 including `unknown`. Without a maximum in the profile the second question is not asked, and
 the preference answer alone is the verdict. A completed verdict is the posting's stored verdict (`job_postings.verdict`);
 the human's override sits above it in the derived state. Contract and measured basis: docs/STAGES.md sections 4 and 5.6.
@@ -36,6 +36,9 @@ KEY_URL = "https://openrouter.ai/api/v1/key"
 MAX_REQUEST_BYTES = 32768
 PREFERENCE_Q = "preference"
 YOE_Q = "required_yoe_for_candidate"
+# The one answer to each question that cuts.
+PREFERENCE_CUT = "weak"
+YOE_CUT = "above_max"
 ERROR_CATEGORIES = frozenset({"provider_error", "provider_unavailable", "request_too_large",
                               "invalid_response", "unknown_charge"})
 # HTTP statuses that point at the request itself: a counted attempt on that posting.
@@ -78,18 +81,17 @@ class TriageInputs:
 
 
 def _pack(text: str, name: str, required_question: str,
-          skip_keys: set[str]) -> tuple[dict, NativeJevQuestionSet]:
+          cut_key: str) -> tuple[dict, NativeJevQuestionSet]:
     """The pack holds the one question `decide` reads and no other, so no answer is stored
-    that decides nothing (#430). `decide` skips on `skip_keys`; a pack without one would
+    that decides nothing (#430). `decide` cuts on `cut_key`; a pack without it would
     silently keep everything."""
     value = json.loads(text)
     question_set = jev_question_set_from_value(value)
     q = question_set.questions[0]
     if (len(question_set.questions) != 1 or q.id != required_question
-            or not skip_keys & set(dict(q.choice_criteria))):
+            or cut_key not in dict(q.choice_criteria)):
         raise ValueError(f"{name} must hold exactly one question, the choice question "
-                         f"{required_question!r} with a "
-                         f"{' or '.join(repr(k) for k in sorted(skip_keys))} criterion")
+                         f"{required_question!r} with a {cut_key!r} criterion")
     return value, question_set
 
 
@@ -98,9 +100,11 @@ INPUT_TEXTS = ("profile_text", "c_pack", "yoe_pack", "degree_text")
 
 
 def inputs_from_texts(texts: dict[str, str | None]) -> TriageInputs:
-    c_pack, c_questions = _pack(texts["c_pack"], "question-pack.json", PREFERENCE_Q, {"weak"})
+    """Raises ValueError on a pack `decide` cannot use. The packs are the product's own files, so
+    that is a defect of this version: no caller catches it and the pass fails."""
+    c_pack, c_questions = _pack(texts["c_pack"], "preference-pack.json", PREFERENCE_Q, PREFERENCE_CUT)
     yoe_pack, yoe_questions = (None, None) if texts["yoe_pack"] is None else _pack(
-        texts["yoe_pack"], "yoe-pack.json", YOE_Q, set(YOE_CUT))
+        texts["yoe_pack"], "yoe-pack.json", YOE_Q, YOE_CUT)
     return TriageInputs(
         profile_text=texts["profile_text"], c_pack=c_pack, c_questions=c_questions,
         yoe_pack=yoe_pack, yoe_questions=yoe_questions, degree_text=texts["degree_text"].strip())
@@ -119,20 +123,13 @@ def request_body(posting: dict, pack: dict, candidate_context: str) -> bytes:
     return enc({"model": REQUESTED_MODEL, "questions": _wire(pack), "state": state})
 
 
-# The experience answers that cut, with the reason each stores. The committed pack has
-# `above_max` alone. The other two are criteria a stored custom pack may hold: they cut, and
-# are stored, as before, until #433 deletes custom packs and these entries.
-YOE_CUT = {"above_max": "required_yoe_above_max",
-           "three_plus": "required_yoe_3_plus", "above_candidate": "required_yoe_above_candidate"}
-
-
 def decide(preference: str, required_yoe: str | None) -> tuple[str, list[str]]:
     """`required_yoe` is None when the question was not asked."""
     reasons = []
-    if preference == "weak":
+    if preference == PREFERENCE_CUT:
         reasons.append("preference_weak")
-    if required_yoe in YOE_CUT:
-        reasons.append(YOE_CUT[required_yoe])
+    if required_yoe == YOE_CUT:
+        reasons.append("required_yoe_above_max")
     return ("cut" if reasons else "kept"), reasons
 
 

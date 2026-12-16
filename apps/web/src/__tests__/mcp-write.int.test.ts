@@ -280,18 +280,11 @@ test('set_candidate_profile writes only the given fields', async () => {
         expect((await write('set_candidate_profile', { max_required_years })).isError).toBe(true)
     }
 
-    const text = '{\n  "profile": {"wants": "infra"}\n}  '
-    expect((await write('set_candidate_profile', { custom_profile_text: text })).text).toContain('together')
-    expect((await write('set_candidate_profile', {
-        custom_profile_text: text, custom_yoe_context: 'MS.', clear_custom_triage_context: true })).isError).toBe(true)
-    const raw = await write('set_candidate_profile', { custom_profile_text: text, custom_yoe_context: 'MS.' })
-    expect(raw.isError).toBe(false)
-    // The text is stored verbatim: triage sends its exact bytes.
-    const row = await prisma.candidate_profile.findUnique({ where: { id: 1 } })
-    expect(JSON.parse(row!.custom_triage_context!)).toEqual({ profile_text: text, yoe_context: 'MS.' })
-    const cleared = await write('set_candidate_profile', { clear_custom_triage_context: true, clear_custom_packs: true })
-    expect(cleared.isError).toBe(false)
-    expect((await prisma.candidate_profile.findUnique({ where: { id: 1 } }))!.custom_triage_context).toBeNull()
+    // A client that still sends a parameter that is gone (#433) changes nothing with it.
+    const before = await prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })
+    expect((await write('set_candidate_profile', { custom_profile_text: '{}', custom_yoe_context: 'MS.', clear_custom_packs: true })).text)
+        .toContain('Give at least one profile field')
+    expect(await prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })).toEqual(before)
 })
 
 // --- sources --------------------------------------------------------------------------------

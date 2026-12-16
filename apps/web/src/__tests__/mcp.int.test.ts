@@ -5,7 +5,7 @@
 import type { AddressInfo } from 'node:net'
 import { handleMcpRequest } from '@/lib/mcp/server'
 import { startMcpListener } from '@/lib/mcp/listen'
-import { getActivityStatus } from '@/lib/activity-actions'
+import { getActivityStatus, getActivityTimeline } from '@/lib/activity-actions'
 import { getJobPostings } from '@/lib/job-actions'
 import { prisma, resetDb } from '@/test-utils/db'
 import { READ, RW, call, listTools, post, rpc } from '@/test-utils/mcp'
@@ -235,6 +235,23 @@ test.each(['required_yoe_above_max', 'required_yoe_3_plus', 'required_yoe_above_
         expect((await getJobPostings({ state: 'cut' })).data[0].reason).toEqual(reason)
         expect((await call('get_job', { job_id: job.id })).data).toMatchObject({ state: 'cut', reason })
     })
+
+test('an audited profile that held packs or a context shows as one line, never their text, on the web and MCP (#433)', async () => {
+    // Snapshots as earlier versions wrote them: a context in full, the packs masked or not.
+    const old = (version: number, packs: string) => ({ id: 1, version, custom_packs: packs, target_roles: '[]',
+        custom_triage_context: JSON.stringify({ profile_text: '{"goal":"private goal"}', yoe_context: 'private years' }) })
+    const audit = (action: string, payload: unknown) => prisma.audit_log.create({ data: { at: `2026-11-19T0${action.length}:00:00Z`,
+        actor: 'web', action, entity: 'candidate_profile', entity_id: 1, payload: JSON.stringify(payload) } })
+    await audit('add', old(1, '{"preference_pack":"private pack"}'))
+    await audit('update', { before: old(1, '{"preference_pack":"private pack"}'), after: old(2, '(custom)') })
+    await prisma.candidate_profile.create({ data: { id: 1, version: 2, actor: 'web', updated_at: 'x' } })
+
+    const { items } = await getActivityTimeline()
+    expect(items.map((i) => i.text)).toEqual(['Updated the candidate profile', 'Updated the candidate profile'])
+    const reads: unknown[] = [items]
+    for (const tool of ['get_candidate_profile', 'get_setup_status', 'get_ats_overview']) reads.push((await call(tool)).data)
+    expect(JSON.stringify(reads)).not.toMatch(/private|\(custom\)/)
+})
 
 test('no prompt is served to either key (#476)', async () => {
     const send = async (method: string, params: unknown, key: string) => (await handleMcpRequest(post(rpc(method, params), key))).json()

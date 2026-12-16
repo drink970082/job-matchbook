@@ -53,19 +53,21 @@ def test_requirements_candidate_is_none_until_a_requirement_is_set():
                     "locations": [], "exclude_internships": False, "exclude_contract": False}
 
 
-def test_triage_needs_a_target_role_or_a_custom_context():
-    assert profile.CandidateProfile(locations=("USA",)).triage_texts() is None
-    custom = profile.CandidateProfile(custom_triage_context={"profile_text": "{}", "yoe_context": "c"})
-    assert custom.triage_texts()["profile_text"] == "{}"
+def test_triage_needs_a_target_role():
+    everything_else = profile.CandidateProfile(
+        locations=("USA",), open_to=("x",), not_interested=("y",), max_required_years=2,
+        education=({"degree": "phd", "field": ""},))
+    assert everything_else.triage_texts() is None
 
 
-@pytest.mark.parametrize("packs", [None, {"preference_pack": "p", "yoe_pack": "y"}])
-def test_a_stored_custom_context_sends_its_own_text_with_the_experience_question(packs):
-    """Until #433: verbatim, not the degree or the rows of the profile."""
-    p = profile.CandidateProfile(
-        target_roles=("x",), education=({"degree": "phd", "field": "CS"},), max_required_years=2,
-        custom_packs=packs, custom_triage_context={"profile_text": "{}", "yoe_context": "MS, as written."})
-    assert p.triage_texts()["degree_text"] == "MS, as written."
+def test_the_preference_question_reads_the_three_preference_lists_by_name_empty_or_not():
+    """The question's text names these fields, so each is sent, an empty one too."""
+    for open_to, not_interested in (((), ()), (("Data",), ("Sales",))):
+        texts = profile.CandidateProfile(target_roles=("Backend",), open_to=open_to,
+                                         not_interested=not_interested).triage_texts()
+        sent = json.loads(texts["profile_text"])
+        assert (sent["target_roles"], sent["open_to"], sent["not_interested"]) == (
+            ["Backend"], list(open_to), list(not_interested))
 
 
 @pytest.mark.parametrize("stored", [None, 0, 2, 60])
@@ -79,8 +81,8 @@ def test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero(tmp_pa
 
 def test_no_committed_pack_sends_an_unfilled_slot():
     """A mistyped slot is not replaced, and the model would read the braces."""
-    packs = profile.default_packs(2)
-    assert len(packs) == len(list(profile.DEFAULT_PACKS_DIR.glob("*.json")))
+    packs = profile.committed_packs(2)
+    assert len(packs) == len(list(profile.PACKS_DIR.glob("*.json")))
     for text in packs.values():
         for question in json.loads(text)["questions"]:
             for sent in (question["instructions"], *question["criteria"].values()):
@@ -88,13 +90,13 @@ def test_no_committed_pack_sends_an_unfilled_slot():
 
 
 def test_the_committed_experience_pack_is_rendered_with_the_maximum():
-    committed = (profile.DEFAULT_PACKS_DIR / "yoe-pack.json").read_text(encoding="utf-8")
+    committed = (profile.PACKS_DIR / "yoe-pack.json").read_text(encoding="utf-8")
     assert committed.count(profile.MAX_YEARS_SLOT) > 1   # the question and its criteria name it
-    rendered = profile.default_packs(47)["yoe_pack"]
+    rendered = profile.committed_packs(47)["yoe_pack"]
     assert profile.MAX_YEARS_SLOT not in rendered
     assert rendered.count("47") == committed.count(profile.MAX_YEARS_SLOT)
-    assert "0" in profile.default_packs(0)["yoe_pack"]
-    assert profile.default_packs(None)["yoe_pack"] is None
+    assert "0" in profile.committed_packs(0)["yoe_pack"]
+    assert profile.committed_packs(None)["yoe_pack"] is None
 
 
 @pytest.mark.parametrize("education,degree", [
@@ -107,21 +109,7 @@ def test_the_experience_question_reads_the_highest_degree_and_no_years(education
     assert p.triage_texts()["degree_text"] == f"Highest degree: {degree}."
 
 
-def test_a_stored_custom_pack_is_sent_as_stored_whatever_the_maximum():
-    """Until #433 deletes custom packs: the field is ignored, and the background a pack may
-    compare with is still sent."""
-    packs = {"preference_pack": "p", "yoe_pack": "asks about {max_years} as written"}
-    for maximum in (None, 0, 2):
-        p = profile.CandidateProfile(target_roles=("x",), custom_packs=packs, max_required_years=maximum,
-                                     education=({"degree": "master's", "field": "CS"},),
-                                     experience=({"title": "SWE", "company": "Acme", "years": 2.0},))
-        texts = p.triage_texts()
-        assert (texts["c_pack"], texts["yoe_pack"]) == ("p", packs["yoe_pack"])
-        assert texts["degree_text"] == "Education: master's in CS.\nExperience: SWE at Acme, 2 years."
-
-
-def test_render_matches_the_206_form_bytes():
-    # The exact bytes apps/web renderTriageProfile wrote (#206) for the same form.
+def test_the_preference_context_is_the_fields_as_json():
     p = profile.CandidateProfile(target_roles=("Backend",), open_to=(), not_interested=("Sales",),
                                  education=({"degree": "master's", "field": "CS"},),
                                  experience=({"title": "SWE", "company": "Acme", "years": 2.0},))
@@ -136,8 +124,6 @@ def test_render_matches_the_206_form_bytes():
     ("education", "not json", "not valid JSON"),
     ("education", '{"degree": "phd"}', "list of objects"),
     ("experience", '[{"years": "2"}]', "years"),
-    ("custom_packs", '{"preference_pack": 1}', "custom_packs"),
-    ("custom_triage_context", '{"profile_text": "x"}', "custom_triage_context"),
 ])
 def test_from_row_refuses_malformed_json_columns(column, value, message):
     with pytest.raises(profile.ProfileError, match=message):

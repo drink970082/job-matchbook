@@ -4,9 +4,8 @@ Every stage reads its slice through `CandidateProfile`:
 
 - fetch:   `title_include`, `title_exclude`, `max_age_days` (the search scope)
 - requirements: `requirements_candidate()` (hard requirements + the derived highest degree)
-- triage:  `triage_texts()` (background + preferences, or a verbatim custom context,
-           and the committed default packs unless custom packs are stored; the experience
-           question is rendered with `max_required_years` and not asked without it)
+- triage:  `triage_texts()` (background + preferences, and the committed question packs; the
+           experience question is rendered with `max_required_years` and not asked without it)
 
 The highest degree is DERIVED from the education rows (`highest_degree`); the web derives
 it with the same rule (apps/web/src/lib/candidate-profile.ts), and both sides run
@@ -30,7 +29,7 @@ from .requirements.engine import DEGREE_RANK
 # Ranked lowest first; the vocabulary the web form offers (constants.ts DEGREES).
 DEGREES = tuple(DEGREE_RANK[i] for i in sorted(DEGREE_RANK))
 
-DEFAULT_PACKS_DIR = Path(__file__).resolve().parent / "triage_packs"
+PACKS_DIR = Path(__file__).resolve().parent / "triage_packs"
 # Where yoe-pack.json takes the user's maximum; the text may use it any number of times.
 MAX_YEARS_SLOT = "{max_years}"
 MAX_REQUIRED_YEARS = 60  # the field's upper bound (web: candidate-profile.ts MAX_YEARS)
@@ -77,8 +76,6 @@ class CandidateProfile:
     target_roles: tuple[str, ...] = ()
     open_to: tuple[str, ...] = ()
     not_interested: tuple[str, ...] = ()
-    custom_packs: dict | None = None
-    custom_triage_context: dict | None = None
     version: int = 1
     # The confirmation, from the same row read as the fields (#469): an edit confirmed
     # later does not confirm the profile a pass already loaded.
@@ -105,58 +102,36 @@ class CandidateProfile:
 
     def triage_texts(self) -> dict | None:
         """The triage.INPUT_TEXTS (validated by triage.inputs_from_texts), or None when
-        triage has nothing to judge against (no target role and no custom context).
+        triage has nothing to judge against (no target role).
         `yoe_pack` is None when the experience question is not asked."""
-        custom = self.custom_triage_context
-        if custom is None and not self.target_roles:
+        if not self.target_roles:
             return None
-        packs = self.custom_packs or default_packs(self.max_required_years)
-        if custom is not None:
-            profile_text, degree_text = custom["profile_text"], custom["yoe_context"]
-        else:
-            profile_text = render_profile_text(self)
-            degree_text = (_custom_pack_background(self) if self.custom_packs
-                           else f"Highest degree: {self.highest_degree or 'not stated'}.")
-        return {"profile_text": profile_text, "c_pack": packs["preference_pack"],
-                "yoe_pack": packs["yoe_pack"], "degree_text": degree_text}
+        packs = committed_packs(self.max_required_years)
+        return {"profile_text": render_profile_text(self), "c_pack": packs["preference_pack"],
+                "yoe_pack": packs["yoe_pack"],
+                "degree_text": f"Highest degree: {self.highest_degree or 'not stated'}."}
 
 
-def default_packs(max_required_years: int | None) -> dict:
-    """The committed, system-owned question packs (unvalidated until #182 measures them).
+def committed_packs(max_required_years: int | None) -> dict:
+    """The question packs, the same for every install (unmeasured as they are sent now: #182).
     The experience pack holds the user's maximum, and is None without one."""
     def text(name):
-        return (DEFAULT_PACKS_DIR / name).read_text(encoding="utf-8")
+        return (PACKS_DIR / name).read_text(encoding="utf-8")
     return {"preference_pack": text("preference-pack.json"),
             "yoe_pack": None if max_required_years is None else
             text("yoe-pack.json").replace(MAX_YEARS_SLOT, str(max_required_years))}
 
 
-def _background(p: CandidateProfile) -> tuple[list[dict], list[dict]]:
-    return ([{"degree": e["degree"], "field": e.get("field", "")} for e in p.education],
-            [{"title": e.get("title", ""), "company": e.get("company", ""),
-              "years": _js_number(e.get("years") or 0)} for e in p.experience])
-
-
 def render_profile_text(p: CandidateProfile) -> str:
-    """The preference context from the structured fields. Byte-for-byte the rendering of the
-    #206 triage form (JSON.stringify(_, null, 2)), so a profile that form wrote yields the
-    same bytes."""
-    education, experience = _background(p)
+    """The context the preference question reads: the profile's fields as JSON. The question
+    names target_roles, open_to and not_interested, so each is there when it is empty too."""
+    education = [{"degree": e["degree"], "field": e.get("field", "")} for e in p.education]
+    experience = [{"title": e.get("title", ""), "company": e.get("company", ""),
+                   "years": _js_number(e.get("years") or 0)} for e in p.experience]
     return json.dumps({"target_roles": list(p.target_roles), "open_to": list(p.open_to),
                        "not_interested": list(p.not_interested),
                        "education": education, "experience": experience},
                       indent=2, ensure_ascii=False)
-
-
-def _custom_pack_background(p: CandidateProfile) -> str:
-    """What a stored custom experience pack reads when no custom context is stored: it may
-    compare with the candidate's own years. #433 deletes it with the custom packs."""
-    education, experience = _background(p)
-    edu = [" in ".join(x for x in (e["degree"], e["field"]) if x) for e in education]
-    exp = [f"{' at '.join(x for x in (e['title'], e['company']) if x)}, {e['years']} years"
-           for e in experience]
-    return (f"Education: {'; '.join(edu) if edu else 'none listed'}.\n"
-            f"Experience: {'; '.join(exp) if exp else 'none listed'}.")
 
 
 def _str_list(value, name: str) -> tuple[str, ...]:
@@ -214,21 +189,13 @@ def from_row(row: dict) -> CandidateProfile:
     if auth and auth not in config_mod.VALID_WORK_AUTHORIZATION:
         raise ProfileError(f"candidate_profile.work_authorization {auth!r} is not one of "
                            f"{config_mod.VALID_WORK_AUTHORIZATION}")
-    packs = _json(row.get("custom_packs"), "custom_packs")
-    if packs is not None and (not isinstance(packs, dict)
-                              or not all(isinstance(packs.get(k), str) for k in ("preference_pack", "yoe_pack"))):
-        raise ProfileError("candidate_profile.custom_packs must hold preference_pack and yoe_pack texts")
-    context = _json(row.get("custom_triage_context"), "custom_triage_context")
-    if context is not None and (not isinstance(context, dict)
-                                or not all(isinstance(context.get(k), str) for k in ("profile_text", "yoe_context"))):
-        raise ProfileError("candidate_profile.custom_triage_context must hold profile_text and yoe_context texts")
     return CandidateProfile(
         **lists, max_age_days=int(row.get("max_age_days") or 0),
         work_authorization=auth, security_clearance=str(row.get("security_clearance") or "").strip(),
         exclude_internships=bool(row.get("exclude_internships")),
         exclude_contract=bool(row.get("exclude_contract")),
         education=tuple(education), experience=tuple(experience),
-        max_required_years=max_years, custom_packs=packs, custom_triage_context=context, version=int(row.get("version") or 1),
+        max_required_years=max_years, version=int(row.get("version") or 1),
         confirmed_at=row.get("confirmed_at") or None)
 
 
