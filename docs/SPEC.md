@@ -784,8 +784,7 @@ vocabulary, and the code that writes a value owns it. That the worker issues no 
 a convention held by review and by the schema-drift guard, not by the database.
 
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
-  `Accepted`; terminals `Rejected`, `Withdrew`. CSV import maps the 9 older names through
-  `LEGACY_STATUS_MAP` (`legacy-statuses.json`).
+  `Accepted`; terminals `Rejected`, `Withdrew`.
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
   in `app_settings` (key `categories`) and is edited in-app (the **Application categories**
   section of `/settings`). `DEFAULT_CATEGORIES` in `constants.ts` (Software
@@ -1158,11 +1157,20 @@ to other adapters.
   Rejected / Withdrew and the latest status-history date (else `date_applied`) within
   60 days, so a silent application drops out (not `last_updated`, the write stamp); `screening`, `interviewing`, `rejected`; `offer`
   counts Offer + Accepted.
-- **CSV import** requires columns `company_name, job_title, date_applied`; a pre-#205
-  status name is mapped through `LEGACY_STATUS_MAP`; other unknown
-  `status`/`category` values fall back to `Applied`/`Others`; duplicates of stored or
-  earlier rows are skipped (reported in `{added, linked, skipped, errors}`; `linked` counts
-  the rows linked by URL, above).
+- **CSV import** requires columns `company_name, job_title, date_applied`. A row with a required field empty, or
+  a `date_applied` that is not a real `YYYY-MM-DD` day, is an error and is not imported (the
+  order of day and month is never guessed); the other rows still are. An unknown
+  `status` imports as `Applied` with a warning; a blank `status` is `Applied` and a blank
+  `category` is `Others`, with none. Duplicates of stored or earlier rows are skipped. The
+  result is `{added, linked, skipped, errors, warnings}`: `linked` counts the rows linked by
+  URL, above; each error and warning names the row as a spreadsheet numbers it, and the value
+  it could not read.
+  The import dialog stays open to list them, and closes by itself when there are none.
+  A database error stops the import: the result is `success: false` with the same fields,
+  counting and listing only what the finished chunks hold, and an `error` saying how many
+  applications were added and from which row on nothing was (the driver's text goes to the
+  server log). The dialog stays open and shows it with the list and the file still loaded,
+  and the page refreshes.
   The per-row loop runs in **chunked** `$transaction`s (100 rows each), so a large
   import doesn't hold SQLite's single write lock long enough to starve a concurrent
   worker pass; a mid-import DB error rolls back only the current chunk, and re-import is
@@ -1170,8 +1178,11 @@ to other adapters.
   with the same company and title, each linked to its own posting, only one is imported
   into an empty table (the CSV carries no posting). Import also
   **reverses the export formula-injection guard** — it strips a leading `'` that precedes
-  a formula-lead char (`= + - @`, tab, CR) — so an export→import round-trip is lossless.
-  Per-row validation `continue`s (missing field, duplicate) are unaffected.
+  a formula-lead char (`= + - @`, tab, CR) — so an export→import round-trip keeps the
+  text of an imported cell that has no whitespace at its ends (every cell is trimmed;
+  `last_updated` is stamped anew). Status history and posting links are not exported, so an
+  imported row starts a new history. An export writes a stored date as it is, so one that is
+  not a plain `YYYY-MM-DD` day is an error on re-import.
 
 **MCP key scope** (§7.2 `lib/mcp/`): a read key reaches no write path. Its session
 registers no write tool and no write prompt (its one prompt, `daily_brief`, calls read
@@ -1405,6 +1416,10 @@ changes it.
 | Every application write leaves one audit row | `apps/web/src/__tests__/application-audit.int.test.ts::UI writes: each of the five leaves one audit row, actor=web, with before/after` |
 | A rejected write leaves no audit row | `apps/web/src/__tests__/application-audit.int.test.ts::a rejected write is not audited` |
 | KPI buckets and the 60-day active window | `apps/web/src/__tests__/actions.int.test.ts::getKPIs aggregates all status buckets and the 60-day active window` |
+| A CSV row with an unreadable date is an error, an unknown status a warning, and the good rows import | `apps/web/src/__tests__/actions.int.test.ts::a CSV import adds the good rows, and names each bad date and unknown status by its row` |
+| Our own CSV export re-imports with no error or warning when its required cells are filled, its dates are `YYYY-MM-DD` days and its statuses are in `STATUSES` | `apps/web/src/__tests__/actions.int.test.ts::our own CSV export re-imports: skipped beside its rows, and added to an empty table with no error or warning` |
+| A CSV import stopped by a database error reports what is stored, and nothing of the failed chunk | `apps/web/src/__tests__/actions.int.test.ts::a CSV import a database error stops reports what is stored and nothing of the failed chunk` |
+| The import dialog stays open to list errors and warnings | `apps/web/src/components/__tests__/ImportCSVDialog.test.tsx::stays open and lists every error and warning; the next file clears the list` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
 | A read key's one prompt is `daily_brief`, which pages the remaining set with `list_jobs` | `apps/web/src/__tests__/mcp.int.test.ts::a read key serves the daily_brief example prompt, which reads the remaining set through list_jobs` |

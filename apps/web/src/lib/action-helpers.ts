@@ -46,7 +46,7 @@ export async function syncStatusFromHistory(tx: Prisma.TransactionClient, applic
 
 // An application's first history: an Applied row at the start of date_applied (UTC),
 // never later than now, so a same-day change (dated noon, or now) sorts after it; a
-// date_applied that does not start YYYY-MM-DD (CSV takes any string) is
+// date_applied that does not start YYYY-MM-DD (addApplication takes any string) is
 // stamped now.
 // A non-Applied creation status gets a second row on the same timestamp; its later id
 // makes it current.
@@ -115,9 +115,14 @@ export async function postingsByUrl(tx: Pick<Prisma.TransactionClient, 'job_post
     return new Map([...hits].flatMap(([key, [one, ...more]]) => (more.length || one.application_id != null ? [] : [[key, one.id]])))
 }
 
-export function checkedDate(date: string): string {
+// A real calendar day written YYYY-MM-DD.
+export function isDay(date: string): boolean {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null
-    if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date) throw new Refusal('date must be a YYYY-MM-DD date')
+    return !!day && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === date
+}
+
+export function checkedDate(date: string): string {
+    if (!isDay(date)) throw new Refusal('date must be a YYYY-MM-DD date')
     return date
 }
 
