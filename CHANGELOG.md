@@ -40,6 +40,10 @@ checkout of this release:
 
 ### Changed
 
+- **onboard-board checks the description length before it adds a recipe board (#416).** The
+  new `check_recipe.py` runs the worker's extraction on saved responses and refuses a
+  recipe whose median description is under the worker's teaser threshold, unless the user
+  accepts it. The skill no longer promises a test fixture: that is optional.
 - **The privacy check runs as a git pre-commit hook (#483)**, for every committer and in
   every worktree, and replaces the Claude Code hook. An existing clone turns it on with
   `make install`.

@@ -6,7 +6,8 @@ description: >-
   list, scrape a new job board, work out how to fetch jobs from a careers URL, or
   asks "how do I add <company> to the watchlist" / "can we track <company>'s jobs".
   Walks the platform → plain-HTTP recipe → browser recipe cascade and emits a
-  reviewed watchlist data row (+ a test fixture) — never a new adapter file.
+  reviewed watchlist data row — never a new adapter file. A committed test fixture is
+  optional, only if the user asks for one.
 ---
 
 # Onboard a board
@@ -147,18 +148,32 @@ since it's off by default.
 A row that isn't verified is a guess, and Step 4 adds it to the **live** board list — so
 prove it first. Confirm the recipe yields **≥1 well-formed posting** (a real title, a
 `job_url`, a non-empty `external_id`); a platform row just needs the probe's HIT.
-For a recipe, run its `parse_jobs` against a captured response:
+For a recipe, save the list response to a file (the JSON, or the page's HTML for `next-data`
+and `browser`), save the recipe as JSON, and run the bundled check. It uses the worker's own
+extraction and makes no request:
 
 ```bash
-cd apps/worker && python -c "
-import json; from ats_worker.fetch import custom    # or: browser
-recipe = {...}
-jobs = custom.parse_jobs(json.load(open('/tmp/capture.json')), recipe, '<Name>')
-print(len(jobs), jobs[0])"
+python .claude/skills/onboard-board/scripts/check_recipe.py \
+  --source <custom|browser> --name "<name>" --recipe /tmp/recipe.json --capture /tmp/capture.txt \
+  [--detail /tmp/detail1.txt --detail /tmp/detail2.txt]
 ```
 
-If it validates, add it (Step 4). If it yields 0 postings — or no rung fit at all — do NOT
-add a broken row; write the failure report instead (see below).
+It prints the first posting and the **median description length**, and refuses the recipe
+(`error:` and the reason) when that median is under the worker's own limit for a full job
+description. A short median means the board would store a summary, and postings would be
+judged without their requirements text. When it refuses for that:
+
+1. Look at the raw posting again. A board often splits the text over several fields
+   (summary, responsibilities, qualifications): map all of them, as a list of paths.
+2. If the list has only a summary, add a `detail` block (shape in the recipe schema) that
+   reads the full text of each posting. The check then asks for `--detail` files and prints
+   the first address to save; save two or three postings.
+3. If the board really publishes only short descriptions, tell the user the median and ask.
+   Pass `--accept-short` **only after the user says yes**; never decide that yourself.
+
+If the check prints `ok:`, add the board (Step 4). If it yields 0 postings, stays short and the
+user does not accept that, or no rung fit at all, do NOT add the row; write the failure report
+instead (see below).
 
 ## Step 4 — add it (the watchlist is a DB, not a file)
 
