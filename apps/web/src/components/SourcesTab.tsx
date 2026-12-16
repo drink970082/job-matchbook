@@ -69,7 +69,7 @@ function LastFetch({ s }: { s: WatchedSource }) {
 }
 
 // Add a board by pasting its careers or job URL (#208). Resolution is pure (lib/board-url.ts,
-// the same resolver /api/v1/watchlist runs for MCP), so it updates as the user types.
+// the same resolver addWatchedCompany runs), so it updates as the user types.
 function AddBoard({ onAdded }: { onAdded: () => void }) {
     const [url, setUrl] = useState('')
     const [name, setName] = useState('')

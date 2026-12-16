@@ -4,7 +4,7 @@
 > divide the load: [`SPEC.md`](./SPEC.md) says what the system *is*,
 > [`PROGRESS.md`](./PROGRESS.md) what's *open*, [`PRINCIPLES.md`](./PRINCIPLES.md)
 > how to *decide*, and this file how to *work*. `make help` lists every command the
-> gates below use; CI runs the same gates, so local green ≈ CI green.
+> gates below use; `make check` runs what CI runs on a PR, except the E2E job.
 
 Boot is the read order in `AGENTS.md`. Steps 5 and 6 apply to **every** change; 2–4
 scale with the task. [§7](#7-working-as-a-team-of-sessions) is not a step — it is how sessions
@@ -57,19 +57,19 @@ early as context insurance produces exactly such drafts).
 
 ## 5. Verify gate — evidence, not assertion
 
-Run everything the change touches. This table **is** the verification step — no extra
-self-review pass, no subagent sent to double-check work you just did. (§7's pre-merge
+Run `make check` first: the check scripts, lint, the type check (on a freshly generated
+Prisma client), and both suites with coverage, integration tests included. Then run what
+it does not cover. `make help` lists the single targets to use while iterating. This
+table **is** the verification step — no extra self-review pass, no subagent sent to double-check work you just did. (§7's pre-merge
 review is a separate gate on *merging*, not a second verification of the change.)
 
 | Change touches | Must run | Pass bar |
 |---|---|---|
-| Worker code | `make test-worker` | Suite green; logic changes also run `make test-coverage` (worker floor `fail_under` in `apps/worker/pyproject.toml`) |
-| Web code | `make test-web` + `make lint` | Suite green, lint clean |
-| Cross-service / pipeline-stage behavior | `make test-integration` | Green |
-| `schema.prisma` | `make check-schema`; **back up `db/applications.db` before destructive changes** (no migration history) | Guard green |
+| Anything but docs | `make check` | Exit 0 |
+| `schema.prisma` | `make check`; **back up `db/applications.db` before destructive changes** (no migration history) | Exit 0 |
 | UI flow | `make test-e2e`, or a manual drive with steps + observed result written down | Observed behavior matches the spec |
 | Any SPEC §9 behavior/invariant | Update the §9 clause + its invariant→test traceability row | Row points at a real test, same commit |
-| Docs only | No test run | Links resolve; SPEC/PROGRESS/CHANGELOG stay mutually consistent |
+| Docs only | `make check-scripts` | Exit 0; links resolve; SPEC/PROGRESS/CHANGELOG stay mutually consistent |
 
 **Iron rules:**
 

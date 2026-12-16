@@ -10,9 +10,8 @@
 
 <!-- How did you verify this? -->
 
-- [ ] `make test-web` passes
-- [ ] `make test-worker` passes
-- [ ] Verified the change manually (if user-facing)
+- [ ] `make check` passes (docs only: `make check-scripts`)
+- [ ] UI flow changed: `make test-e2e` passes, or a manual drive is described above
 
 ## Notes
 

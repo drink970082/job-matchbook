@@ -11,8 +11,8 @@ import { parseObject } from '@/lib/pass-record'
 
 // --- Watchlist (DB-backed; the worker fetches these companies in full) ------
 // The watchlist is DB-owned. The Sources tab and
-// the MCP write API (/api/v1/watchlist) both add (by careers URL or source+slug) and
-// remove through these actions (#208).
+// the MCP tools add (by careers URL or source+slug) and remove through these actions
+// (#208); /api/v1/watchlist, onboard-board's route, adds through the same one.
 
 type WatchedRow = { id: number; source: string; slug: string; name: string; recipe: string | null; created_at: string }
 
@@ -54,8 +54,8 @@ async function browserWarning(source: string): Promise<string | null> {
         + ': the worker skips this board unless browser sources are on (Settings, Sources).'
 }
 
-// A watchlist add by careers/job URL (resolved by lib/board-url.ts, shared with MCP via
-// /api/v1/watchlist) or by explicit source + slug. The web cannot fetch a board, so a
+// A watchlist add by careers/job URL (resolved by lib/board-url.ts, for the web, MCP
+// and /api/v1/watchlist alike) or by explicit source + slug. The web cannot fetch a board, so a
 // web add is unverified: the row reads `never_fetched` until the next worker pass
 // records its health. `dryRun` runs every check and returns the resolved board without
 // adding it: MCP add_source calls it, has the worker read that board's list through its
@@ -86,7 +86,8 @@ export async function addWatchedCompany(input: {
         }
         // Slug is interpolated into a fetch URL host/path in the worker
         // (e.g. https://{slug}.icims.com). Allow alnum . _ - and single '/'-joined
-        // segments (workday "tenant/dc/site", phenom "host/domain"); block host-injection
+        // segments (workday "tenant/dc/site", phenom "host/domain"), one host label for a
+        // subdomain source (icims, pinpoint); block host-injection
         // metacharacters (@ : ? # % \ whitespace) and path traversal.
         if (!SLUG_OK(slug, source)) {
             return { success: false, error: 'slug contains invalid characters' }

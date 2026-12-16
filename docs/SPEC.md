@@ -24,7 +24,7 @@ and a gap is not intended behavior because it is specified here. Words are defin
 Job Matchbook collects job postings from the user's own sources into a shared SQLite
 database, cuts them in two stages (requirements, then triage), and tracks applications.
 The web app holds tracking, setup and the kept postings, the loopback write API
-(`/api/v1`) and the MCP server. A worker pass and its confirmation gate are §7.1
+(`/api/v1/watchlist`) and the MCP server. A worker pass and its confirmation gate are §7.1
 `run.py` and §9 "Stage gating". There is no fit scorer and no notification stage.
 
 ---
@@ -88,7 +88,7 @@ flowchart LR
     DB --> UI[Local web tracker]
     DB --> MCP[Web MCP server]
     MCP --> Chat[AI client: analysis of the remaining set]
-    API[Loopback /api/v1 write API] --> DB
+    API[Loopback /api/v1/watchlist] --> DB
     Chat --> Human[Human reviews and applies]
     Human --> UI
 ```
@@ -113,7 +113,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
   posting is never deleted: it stays stored with its reason, listable and rescuable.
   The scope filter runs before any model sees a posting, so changing the requirements
   stage does not bring back a posting dropped at intake.
-- The MCP tools and `/api/v1` call the server actions the UI uses, so each rule has one
+- The MCP tools and `/api/v1/watchlist` call the server actions the UI uses, so each rule has one
   implementation, and every write records its `actor` (`web` / `mcp`). The web is
   read-only except Applications, Settings, Sources add/remove, and the Discovered Jobs
   Mark Applied, "Not interested" and Rescue.
@@ -148,7 +148,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
                   │ reads postings / writes applications
                   ▼
    ┌───────────────────────────────────────────────────────────────────┐
-   │  apps/web  (Next.js 14, Server Actions + /api/v1 write API)       │
+   │  apps/web  (Next.js 14, Server Actions + /api/v1/watchlist)       │
    │   Discovered Jobs tab  ──"Mark Applied"──►  Applications + charts  │
    └───────────────────────────────────────────────────────────────────┘
                   ▲
@@ -159,7 +159,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
 
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
-| Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
+| Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1/watchlist` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with that key or the read-only `ATS_API_KEY_READ` (§7.2 `lib/mcp/`) |
 | fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python3 -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter with `--triage-backend openrouter-native` |
 | schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | Ollama | **host** (GPU) — not containerized | — |
@@ -388,8 +388,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     are both needed.
   - **Postings without a date.** icims, smartrecruiters, pinpoint, workable and oracle
     return no posting date, and `custom` and `browser` return one only when the recipe
-    maps `posted_at`. `max_age_days` keeps a posting with no date, and `upsert_postings`
-    stores the scrape day as its `posted_at`. A
+    maps `posted_at`. Every other board date, a recipe's included, is read by
+    `util.to_iso_date`: a real ISO date at the start of the text, "July 17, 2026",
+    "Jul 17, 2026", or an epoch number in seconds or milliseconds. Anything else is no
+    date, and so is any date before 2000-01-01: a placeholder (`0`, `0001-01-01`) or a
+    misread number, which would make the age rule drop a fresh posting. A recipe `detail`
+    that gives no date leaves the list call's. `max_age_days` keeps a posting with no
+    date, and `upsert_postings` stores the scrape day as its `posted_at`. A
     workday list stub is dated from its relative prose ("Posted 30+ Days Ago"); a form
     that does not parse leaves it undated.
   - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, icims,
@@ -572,7 +577,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - **`run_requirements`** and **`run_triage`**: the evaluation lifecycle in
     [STAGES](STAGES.md) section 2.
 
-- **`write_client.py` — the `/api/v1` client of onboard-board's `add_watched.py`.** It
+- **`write_client.py` — the `/api/v1/watchlist` client of onboard-board's `add_watched.py`.** It
   sends `ATS_API_KEY` as the bearer key to `ATS_API_URL` (default
   `http://127.0.0.1:3000`) and maps a refusal to its text (bounded to 300 characters), a
   `401`/`403`/`503` to a fixed message, never a driver's. The worker serves no MCP; the
@@ -594,24 +599,24 @@ through Prisma and writes only through Server Actions.
   it returns itself: not found, a duplicate, a malformed field); anything else it throws
   propagates, so a database failure's text never becomes an answer. The UI shows "The
   change could not be saved" for a thrown write.
-- **`app/api/v1/*` — the key-scoped write API for scripts** (onboard-board's
-  `add_watched.py`). Each route is a thin
-  wrapper over one Server Action, so write validation exists once; every write stamps
-  `actor='mcp'`. Auth (`lib/api-v1.ts`): `Authorization: Bearer <key>` against
+- **`app/api/v1/watchlist/route.ts` — the key-scoped write API: `POST` adds a board, and
+  there is no other route.** Its caller is onboard-board's `add_watched.py`, which can send
+  the recipe MCP `add_source` does not take. It is a thin wrapper over `addWatchedCompany`,
+  so write validation exists once, and stamps `actor='mcp'`. Auth (`lib/api-v1.ts`):
+  `Authorization: Bearer <key>` against
   `ATS_API_KEY_READ_WRITE` (scope `read_write`) or `ATS_API_KEY_READ` (scope `read`),
   compared in constant time; neither set is `503` (disabled, never open), a missing or
-  wrong key `401`, a read key on a write `403`, and an action's `{success: false}` or a
-  malformed field or id (`ApiInputError`) a `400` with its own text. Anything else thrown
+  wrong key `401`, a read key `403`, and an action's `{success: false}` or a
+  malformed body or field (`ApiInputError`) a `400` with its own text. Anything else thrown
   (a database failure) is logged by the web and answered `500` with a fixed message, never
-  its text, which can name the database path. No route deletes an application or a
-  history row.
+  its text, which can name the database path.
 - **`lib/mcp/` — the MCP server inside the web (#257).** Streamable HTTP,
   stateless, `POST /mcp` only (any other path `404`, another method `405`), on its own
   listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
   default `127.0.0.1`; it logs `MCP listening on host:port`, and a bind failure exits the
   process so the container restarts). The image sets `MCP_PORT=3001` and `MCP_HOST=0.0.0.0`; compose
   publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
-  other web route. Keys are read as `/api/v1` reads them (`keyScope`): none set `503`, a
+  other web route. Keys are read as `/api/v1/watchlist` reads them (`keyScope`): none set `503`, a
   missing or wrong key `401`. Each request builds a server for its key's scope (§9 "MCP
   key scope"). Both scopes list twelve read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
@@ -779,8 +784,7 @@ vocabulary, and the code that writes a value owns it. That the worker issues no 
 a convention held by review and by the schema-drift guard, not by the database.
 
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
-  `Accepted`; terminals `Rejected`, `Withdrew`. CSV import maps the 9 older names through
-  `LEGACY_STATUS_MAP` (`legacy-statuses.json`).
+  `Accepted`; terminals `Rejected`, `Withdrew`.
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
   in `app_settings` (key `categories`) and is edited in-app (the **Application categories**
   section of `/settings`). `DEFAULT_CATEGORIES` in `constants.ts` (Software
@@ -916,7 +920,8 @@ to other adapters.
   `posted_at` is judged on the list value. workday and smartrecruiters honor only
   `drop`. A verdict outside the three hydrates.
 - **A posting with no date passes `max_age_days`** and is stored with the scrape day as
-  its `posted_at` (§7.1 `fetch/`), so its age counts from the first pass that saw it.
+  its `posted_at`, so its age counts from the first pass that saw it. Text that is not a
+  date and a date before 2000-01-01 are no date (§7.1 `fetch/`).
   `max_age_days` is the one age setting: a stored posting is evaluated whatever its age.
 - **Each posting is evaluated once.** A stored verdict never leaves its value; a profile
   edit, a content change or a model change re-queues nothing.
@@ -1015,7 +1020,7 @@ to other adapters.
 - **MCP never returns a recipe.** `list_sources`, `add_source` and `remove_source`
   (`lib/mcp/`, §7.2) carry `has_recipe` only. The stored row, the `audit_log` payload,
   the web's `getWatchedCompanies` and the loopback, key-scoped `/api/v1/watchlist`
-  responses (`POST`, `DELETE`; there is no `GET`) carry it as stored.
+  response carry it as stored.
 - **Each board's last pass is on its row (#231).** `run_fetch` overwrites the eight
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= kept= new= bodyless= detail_failed= desc_median=` line
@@ -1058,7 +1063,7 @@ to other adapters.
   the flag from the latest pass record (`worker_runs.config_json.browser_sources`) and
   returns a `warning` unless that pass recorded it on. Neither the URL form nor
   MCP `add_source` can add a recipe board today, so the caller that sees it is an
-  `/api/v1` add with a recipe.
+  `/api/v1/watchlist` add with a recipe.
 
 **Web ↔ pipeline seam** (`lib/job-actions.ts`):
 
@@ -1091,7 +1096,7 @@ to other adapters.
   elsewhere (`application_id` is unique, so the database refuses it too); the same pair
   again changes nothing.
   **A new application links itself on an exact URL** (`postingsByUrl`, #321). When an
-  application is created without a `job_id` (`addApplication`: the web form, `/api/v1`
+  application is created without a `job_id` (`addApplication`: the web form
   and MCP `record_application`; CSV import), and exactly one stored posting has the same
   `urlIdentity` and no application, the two are linked in the creating transaction
   (audited `link`). Two postings with that URL (a feed and a board: dedup is
@@ -1105,7 +1110,7 @@ to other adapters.
   the import goes on. Only creation links: an edit never does.
   `unlinkApplication` (the web Applications table's Unlink) clears the posting's
   `application_id`, audited `unlink`; the posting returns to its state, and nothing links
-  the pair again by itself. MCP and `/api/v1` have no unlink.
+  the pair again by itself. MCP has no unlink.
 
 **Application invariants:**
 
@@ -1127,7 +1132,7 @@ to other adapters.
   the history dialog sends its today default as no date), is now, so same-day changes
   order by when they were made.
   It returns `{ status, recorded }`: the current status after the write and the one
-  requested. The UI says when they differ; `/api/v1` and MCP return both.
+  requested. The UI says when they differ; MCP returns both.
 - **Duplicate = same normalized company and title** (`duplicateKey`, the #241 normalizers,
   equality, no containment), unless both applications have a posting: then the posting is
   the identity, and a posting links once. `addApplication` and an `updateApplicationDetails`
@@ -1155,11 +1160,20 @@ to other adapters.
   Rejected / Withdrew and the latest status-history date (else `date_applied`) within
   60 days, so a silent application drops out (not `last_updated`, the write stamp); `screening`, `interviewing`, `rejected`; `offer`
   counts Offer + Accepted.
-- **CSV import** requires columns `company_name, job_title, date_applied`; a pre-#205
-  status name is mapped through `LEGACY_STATUS_MAP`; other unknown
-  `status`/`category` values fall back to `Applied`/`Others`; duplicates of stored or
-  earlier rows are skipped (reported in `{added, linked, skipped, errors}`; `linked` counts
-  the rows linked by URL, above).
+- **CSV import** requires columns `company_name, job_title, date_applied`. A row with a required field empty, or
+  a `date_applied` that is not a real `YYYY-MM-DD` day, is an error and is not imported (the
+  order of day and month is never guessed); the other rows still are. An unknown
+  `status` imports as `Applied` with a warning; a blank `status` is `Applied` and a blank
+  `category` is `Others`, with none. Duplicates of stored or earlier rows are skipped. The
+  result is `{added, linked, skipped, errors, warnings}`: `linked` counts the rows linked by
+  URL, above; each error and warning names the row as a spreadsheet numbers it, and the value
+  it could not read.
+  The import dialog stays open to list them, and closes by itself when there are none.
+  A database error stops the import: the result is `success: false` with the same fields,
+  counting and listing only what the finished chunks hold, and an `error` saying how many
+  applications were added and from which row on nothing was (the driver's text goes to the
+  server log). The dialog stays open and shows it with the list and the file still loaded,
+  and the page refreshes.
   The per-row loop runs in **chunked** `$transaction`s (100 rows each), so a large
   import doesn't hold SQLite's single write lock long enough to starve a concurrent
   worker pass; a mid-import DB error rolls back only the current chunk, and re-import is
@@ -1167,8 +1181,11 @@ to other adapters.
   with the same company and title, each linked to its own posting, only one is imported
   into an empty table (the CSV carries no posting). Import also
   **reverses the export formula-injection guard** — it strips a leading `'` that precedes
-  a formula-lead char (`= + - @`, tab, CR) — so an export→import round-trip is lossless.
-  Per-row validation `continue`s (missing field, duplicate) are unaffected.
+  a formula-lead char (`= + - @`, tab, CR) — so an export→import round-trip keeps the
+  text of an imported cell that has no whitespace at its ends (every cell is trimmed;
+  `last_updated` is stamped anew). Status history and posting links are not exported, so an
+  imported row starts a new history. An export writes a stored date as it is, so one that is
+  not a plain `YYYY-MM-DD` day is an error on re-import.
 
 **MCP key scope** (§7.2 `lib/mcp/`): a read key reaches no write path. Its session
 registers no write tool and no write prompt (its one prompt, `daily_brief`, calls read
@@ -1190,8 +1207,7 @@ worker natively never gets a second one from `docker compose up`. Every service 
 
 - **A cut is rescued by an override, not by re-evaluation:** `kept` over a `cut` verdict makes the posting's
   state `kept` ("The posting state" above). It is set
-  through MCP `override_job`, `POST /api/v1/jobs/{id}/override`, or the web's Rescue on a
-  cut row. The Activity intake funnel counts cuts by reason.
+  through MCP `override_job` or the web's Rescue on a cut row. The Activity intake funnel counts cuts by reason.
 - **A provider failure is not a verdict, and a dead provider circuit-breaks the
   requirements stage.** A failed call is stored as a retryable `provider_error` with a closed
   category, and the posting stays pending: it is retried oldest-attempt-first on a later
@@ -1334,6 +1350,8 @@ changes it.
 | workday honors only `drop`: a `discard` hydrates rather than storing a stub | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_hydrates_a_discard_instead_of_storing_it` |
 | A stub-gate verdict outside the three hydrates | `apps/worker/tests/test_phenom.py::test_stub_gate_fails_open_on_an_unknown_verdict` |
 | A posting with no date is stored with the scrape day as `posted_at` | `apps/worker/tests/test_db.py::test_upsert_falls_back_to_scrape_date_when_no_posted_at` |
+| A placeholder date in a recipe's detail does not age out a fresh posting | `apps/worker/tests/test_custom.py::test_a_placeholder_detail_date_does_not_drop_a_fresh_posting` |
+| Board text that is not a date is read as no date | `apps/worker/tests/test_fetch.py::test_every_reader_stores_a_real_date_or_none` |
 | With no hard requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
 | Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
 | Only a 404 or 410 closes a per-listing posting | `apps/worker/tests/test_pipeline.py::test_run_expire_closes_gone_listings_at_the_source` |
@@ -1403,6 +1421,10 @@ changes it.
 | Every application write leaves one audit row | `apps/web/src/__tests__/application-audit.int.test.ts::UI writes: each of the five leaves one audit row, actor=web, with before/after` |
 | A rejected write leaves no audit row | `apps/web/src/__tests__/application-audit.int.test.ts::a rejected write is not audited` |
 | KPI buckets and the 60-day active window | `apps/web/src/__tests__/actions.int.test.ts::getKPIs aggregates all status buckets and the 60-day active window` |
+| A CSV row with an unreadable date is an error, an unknown status a warning, and the good rows import | `apps/web/src/__tests__/actions.int.test.ts::a CSV import adds the good rows, and names each bad date and unknown status by its row` |
+| Our own CSV export re-imports with no error or warning when its required cells are filled, its dates are `YYYY-MM-DD` days and its statuses are in `STATUSES` | `apps/web/src/__tests__/actions.int.test.ts::our own CSV export re-imports: skipped beside its rows, and added to an empty table with no error or warning` |
+| A CSV import stopped by a database error reports what is stored, and nothing of the failed chunk | `apps/web/src/__tests__/actions.int.test.ts::a CSV import a database error stops reports what is stored and nothing of the failed chunk` |
+| The import dialog stays open to list errors and warnings | `apps/web/src/components/__tests__/ImportCSVDialog.test.tsx::stays open and lists every error and warning; the next file clears the list` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
 | A read key's one prompt is `daily_brief`, which pages the remaining set with `list_jobs` | `apps/web/src/__tests__/mcp.int.test.ts::a read key serves the daily_brief example prompt, which reads the remaining set through list_jobs` |
@@ -1488,9 +1510,8 @@ changes it.
 - **Prisma owns the schema.** One source of truth; the worker aligns its columns
   and issues no DDL. A CI schema-drift guard keeps the worker's SQL fixture honest.
 - **Server Actions, not REST.** The UI mutates through Server Actions. The
-  `/api/v1` routes exist for scripts (onboard-board's add) and wrap the same actions, as
-  the MCP tools call them, so there
-  is one write path; `GET /api/health` is an HTTP-status probe for the Docker
+  one `/api/v1` route exists for a script (onboard-board's add) and wraps the action the
+  Sources tab and MCP call, so there is one write path; `GET /api/health` is an HTTP-status probe for the Docker
   healthcheck.
 - **The requirements stage extracts, code decides.** The requirements stage defaults to local
   Ollama on the GPU, free and rate-limit-free, `qwen3.5:4b` (fits an 8 GB card,
@@ -1541,12 +1562,14 @@ changes it.
 - **Security:** the JOB text is marked as *data, not instructions* in the requirements stage
   prompt (a posting can't inject directives); a provider key stored in the web
   lives in `runtime_secrets` (below), every other secret in the gitignored `.env`.
-  Watchlist **slugs** are structurally validated at both write boundaries
-  (`watchlist-actions.ts`, `config.py`; onboard-board's `add_watched.py` writes through the first); the two sources that pack a hostname
-  in the slug additionally run the built host through `is_safe_public_url` in their
-  `_parts` (`phenom` — the segment *is* the host; `workday` — belt-and-braces, its
-  `.myworkdayjobs.com` suffix is hardcoded), so an internal-IP slug raises instead
-  of being fetched.
+  Watchlist **slugs** are structurally validated at the one write boundary
+  (`watchlist-actions.ts`; `/api/v1`, MCP and onboard-board's `add_watched.py` write
+  through it), which refuses a `.` or `/` in the slug of a source addressed by a
+  subdomain (`icims`, `pinpoint`). Every adapter whose slug reaches the request host
+  (`icims`, `pinpoint`, `workday`, `phenom`, `oracle`) builds its URL with
+  `util.slug_url`, which raises before any request unless the filled-in host is plain
+  dot-joined labels, so a slug cannot drop a suffix the adapter fixes, and the URL passes
+  `is_safe_public_url`.
 - **Accepted security residuals** (deliberate, documented — single-user,
   loopback-bound, curated-input deployment; `SECURITY.md` points here):
   - **`next@14.2.35` dependency advisories.** `npm audit --omit=dev` reports the
@@ -1563,13 +1586,13 @@ changes it.
     server-side web-request attack surfaces that presume a reachable, adversarial
     network client — not a concern for a server that only accepts connections from
     `127.0.0.1`. Revisit at the next Next.js major upgrade.
-  - **`/api/v1` keys are static bearer secrets** read from the env, compared in
+  - **The `/api/v1/watchlist` and MCP keys are static bearer secrets** read from the env, compared in
     constant time, with no rotation or expiry. The API is reachable only on the
     loopback bind (or the operator's `WEB_BIND` mesh) and is off unless a key is set.
     The same keys open the MCP listener on `127.0.0.1:3001`, which `WEB_BIND` never
     moves; there a read key's guarantee is its session's tool set (read tools only),
     enforced in code on the read-write Prisma connection, not a read-only connection.
-    An unexpected failure reaches neither caller as text (`/api/v1` answers `500`, MCP a
+    An unexpected failure reaches neither caller as text (`/api/v1/watchlist` answers `500`, MCP a
     fixed tool error): a write action returns `{success: false}` only for a refusal
     (§7.2 `lib/*-actions.ts`);
     the Server Actions beside it remain unauthenticated by design, so `actor` is an
@@ -1629,6 +1652,9 @@ native worker, the providers and MCP. The deployment topology is §6.
 
 `make help` lists every target; [EVALUATION](EVALUATION.md) covers `make eval-requirements`.
 
+- **`make check`** runs what CI runs on a pull request, except the Playwright e2e
+  (`make test-e2e`): the four guards below (`make check-scripts`, the target CI's Web job
+  runs), web lint, `prisma generate`, the type check, and both suites with coverage.
 - **Web:** Jest unit (`jest.config.ts`, Prisma mocked via `jest-mock-extended`) +
   integration (`jest.integration.config.ts`, real Prisma over a throwaway SQLite) +
   merged coverage (`jest.all.config.ts`). Playwright e2e (`e2e/`) runs against a
@@ -1639,7 +1665,7 @@ native worker, the providers and MCP. The deployment topology is §6.
   `pyproject.toml`, read by both `make test-coverage` and CI).
 - **CI** (`.github/workflows/ci.yml`): runs both suites and the Playwright
   e2e job on every PR, on pushes to `main` and nightly, with
-  coverage gates, web lint + `prisma generate`, and the schema-drift and privacy guards.
+  coverage gates, `prisma generate`, web lint and type check, and the four guards below.
 - **Schema-drift guard:** `tools/check_schema_drift.mjs` fails if
   `apps/worker/tests/fixtures/schema.sql` and `apps/web/prisma/schema.prisma` fall
   out of sync.
@@ -1647,8 +1673,9 @@ native worker, the providers and MCP. The deployment topology is §6.
   *tracks* any private file — `.env` **and every `.env.<suffix>` variant** (`.bak`,
   `.local`, `.production`; `.gitignore` matches `.env*` for the same reason, since a
   literal rule left a backup both unignored and unchecked), `config.yaml`, anything under a
-  root `db/` or `db.*/` folder, any `.db` or `.sqlite` file whatever its suffix,
-  `apps/worker/resume/` (bar `README.md` / `*.example`), `apps/worker/eval/`,
+  root `db/`, any root name starting with `db.` (a copy or archive of it), any `.db` or
+  `.sqlite` file whatever its suffix, `apps/worker/resume/` (bar `README.md` /
+  `*.example`), `apps/worker/eval/`,
   `resumes/`, and root-level `job_search_profile_*_with_evidence/` source archives.
   `.gitignore` only guards the default path; this catches `git add -f`,
   a loosened ignore rule, or a pre-existing commit. Path deny-list only (no content
@@ -1656,8 +1683,10 @@ native worker, the providers and MCP. The deployment topology is §6.
   target and CI run both. `.githooks/pre-commit` runs the check on the index of the
   worktree being committed, for every committer; `make install` (so `make setup` too)
   turns it on with `core.hooksPath=.githooks`, which all worktrees of the clone share. It
-  does not run before `make install`, under `git commit --no-verify`, or in a checkout of
-  a commit that has no `.githooks/`; there CI is the only check.
+  does not run before `make install`, under `git commit --no-verify`, on a `git merge`,
+  `git cherry-pick` or `git revert` without conflicts (`--continue` after a conflict runs
+  it), on any `git rebase` (its `--continue` included) or `git am`, or in a checkout of a
+  commit that has no `.githooks/`; there CI is the only check.
 - **Vocabulary guard:** `tools/check_vocabulary.mjs` (`make check-vocabulary`, CI) fails
   when a term of `docs/GLOSSARY.md` "Retired words" appears in a tracked file, matched
   case-insensitive on word boundaries. It skips the files and sections that must name

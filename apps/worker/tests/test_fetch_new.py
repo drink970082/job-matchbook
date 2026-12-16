@@ -100,11 +100,9 @@ def test_workday_slug_must_have_three_parts():
 
 
 def test_workday_slug_building_an_unsafe_host_is_rejected():
-    # Today the `.myworkdayjobs.com` suffix is hardcoded so no slug can reach an
-    # internal host; the guard is on the BUILT url so that stays true if the slug
-    # charset ever loosens.
+    # '#' would truncate the hardcoded suffix. test_slug_host.py has the other shapes.
     with pytest.raises(ValueError):
-        workday._parts("127.0.0.1#/dc/site")  # '#' truncates the hardcoded suffix
+        workday.fetch("127.0.0.1#/dc/site", "X", session=object())
 
 
 def test_workday_fetch_pages_and_enriches_via_detail():

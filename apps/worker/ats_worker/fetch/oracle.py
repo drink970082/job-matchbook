@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import requests
 
-from ats_worker.util import html_to_text
+from ats_worker.util import html_to_text, slug_url
 
 SOURCE = "oracle"
 API = ("https://{host}/hcmRestApi/resources/latest/"
@@ -72,6 +72,6 @@ def fetch_one(slug: str, external_id: str, company_name: str,
     host, _ = _split_slug(slug)
     if not host or not external_id:
         return None
-    resp = http.get(API.format(host=host, req_id=external_id), timeout=timeout)
+    resp = http.get(slug_url(API, host=host, req_id=external_id), timeout=timeout)
     resp.raise_for_status()
     return parse_job(resp.json(), slug, external_id, company_name)

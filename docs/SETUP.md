@@ -17,7 +17,7 @@ describes the deployment topology.
 | A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with none fails `settings_invalid` (a `--fetch-only` pass needs none) |
 | Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep/skip); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
-| `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP and the loopback write API `/api/v1` (both off without a key) |
+| `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs the read-write key (both off without a key) |
 
 A local GPU/Ollama and a résumé are not prerequisites for the tracker or fetch-only
 discovery. Subscription inference consumes allowance; metered APIs can incur separate
@@ -235,7 +235,7 @@ mkdir -p ~/.config/ats-mcp && grep '^ATS_API_KEY_READ_WRITE=' /abs/path/to/.env 
 
 Use `ATS_API_KEY_READ` instead for a read-only client. The onboarding checklist's
 "Connect an AI client" step ticks after the first write through MCP. The onboard-board
-skill's add script reads the same file (or `ATS_API_KEY`) for the web's `/api/v1`;
+skill's add script reads the same file (or `ATS_API_KEY`) for the web's `/api/v1/watchlist`;
 `ATS_API_URL` overrides its address (default `http://127.0.0.1:3000`).
 
 **2. Connect a client.** The same commands, a Claude Desktop config and starter prompts

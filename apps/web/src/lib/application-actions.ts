@@ -124,8 +124,8 @@ export async function addApplication(data: {
 
 export async function updateApplicationDetails(
     id: number,
-    // A field left undefined is left unchanged (the API sends partial updates; the UI
-    // sends every field). A blank category still falls back to CATEGORY_FALLBACK.
+    // A field left undefined is left unchanged (MCP update_application_notes sends
+    // only the notes; the UI sends every field). A blank category still falls back to CATEGORY_FALLBACK.
     data: {
         company_name?: string
         job_title?: string

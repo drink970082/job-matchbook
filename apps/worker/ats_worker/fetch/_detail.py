@@ -26,7 +26,7 @@ from __future__ import annotations
 from bs4 import BeautifulSoup
 
 from ats_worker.fetch._recipe import _css_description, _css_one, _description, dotted_get
-from ats_worker.util import get_redirect_safe, is_safe_public_url
+from ats_worker.util import get_redirect_safe, is_safe_public_url, to_iso_date
 
 # Consecutive detail failures that stop a board. 3 is what browser.py used per-posting
 # before this module took the job over; kept, now that it means what it says.
@@ -70,12 +70,15 @@ def apply_detail(posting: dict, doc, spec: dict) -> dict:
     """Merge a parsed detail document's fields into `posting` (pure; no I/O).
 
     Only non-empty values overwrite, so a detail page that renders a blank section
-    cannot erase what the list call already gave us.
+    cannot erase what the list call already gave us. A `posted_at` that
+    `to_iso_date` reads as no date counts as empty.
     """
     fields = (spec or {}).get("fields") or {}
     for name, field_spec in fields.items():
         value = (_extract_description(doc, field_spec) if name == "description"
                  else _extract(doc, field_spec))
+        if name == "posted_at":
+            value = to_iso_date(value)
         if value:
             posting[name] = value
     return posting

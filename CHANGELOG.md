@@ -7,6 +7,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The old status names are gone (#468)**: CSV import no longer maps the names from before #205 (`Phone Screen`, `Ghosted`...) onto the current ones. Such a name is an unknown status: it imports as Applied with a warning.
+- **CSV import says what it could not read (#461)**: a row whose `date_applied` is not a real `YYYY-MM-DD` day is an error and is not imported (it was stored as typed and shown as "Invalid Date"); an unknown status still imports as Applied, now with a warning. The import dialog stays open and lists every error and warning by row and value (they were a count, with the rows in the browser console), and says that a CSV carries no status history and no posting link. Row numbers count blank lines, as a spreadsheet does. An import that a database error stops part-way now reports how many applications it added and their warnings, and refreshes the page; it showed only the raw database message.
 - **E2E on every pull request (#485)**: the `E2E (Playwright)` CI job no longer needs the `e2e` label, so a UI break shows before the merge; adding a label no longer starts a CI run. Pushes to `main` and the nightly run are unchanged.
 - **Docs audit 3/3 (#380)**: `docs/ARCHITECTURE.md` is gone (its ownership table, diagram and boundaries are SPEC section 5) and `docs/ROADMAP.md` is merged into `docs/PROGRESS.md`, the one open-work file; the v2.0.0 summary and the shipped-feature table are dropped. No behavior change.
 - **Docs audit 2/3 (#379)**: duplicated and historical text deleted (SPEC 2,258 -> 1,639 lines: the schema copy, sections 2-3, the operator runtime, the autoheal history, the setup commands now in SETUP); STAGES, CONTRIBUTING, PRINCIPLES, REJECTED, BACKLOG, EVALUATION, SETUP and the direction spec trimmed. No behavior change.
@@ -38,6 +40,13 @@ checkout of this release:
    dry run's. A second run prints `Nothing to do`.
 5. Rebuild and start the web, then start the worker.
 
+### Added
+
+- **`make check` runs what CI runs on a pull request, except E2E (#487)**: the four check scripts,
+  lint, the type check on a freshly generated Prisma client, and both suites with
+  coverage. CI's Web job runs its check scripts through the same target (`make
+  check-scripts`). `make help` now lists `test-e2e`.
+
 ### Changed
 
 - **onboard-board checks the description length before it adds a recipe board (#416).** The
@@ -58,17 +67,46 @@ checkout of this release:
   `screen-v1` and `screen_error` are retired words (`make check-vocabulary`). The
   provider's response still wraps its facts in `screen`: renaming it changes the prompt.
 
+### Removed
+
+- **Every `/api/v1` route but `POST /api/v1/watchlist` (#475).** Gone: `POST
+  /api/v1/applications`, `PATCH /api/v1/applications/{id}` and its `status` and `link`,
+  `PUT /api/v1/candidate-profile`, `POST /api/v1/jobs/{id}/applied`, `POST` and `DELETE
+  /api/v1/jobs/{id}/override`, `GET /api/v1/link-suggestions` and `DELETE
+  /api/v1/watchlist/{id}`. A script that called one uses the MCP tool instead. Two things
+  the application `PATCH` did have no tool and stay in the web: editing the company, title,
+  category, URL or date, and replacing or clearing the notes (MCP only appends to them).
+  Keys and scopes are unchanged; a read key now opens MCP only.
+- **`make seed-dev` (#484)** and `apps/web/prisma/seed-dev.mjs`: it mixed invented, unmarked
+  applications into the database the running app uses.
+
 ### Fixed
 
 - **The D. E. Shaw recipe example reads the whole description (#405)**: it joins the
   summary, responsibilities and requirements fields instead of the summary alone. A board
   already on a watchlist keeps its stored recipe until that row is replaced.
+- **A board date is a date or nothing (#399).** One function reads every board's and
+  recipe's posting date. Text a board puts in its date field was cut to ten characters and
+  stored as `posted_at`; it is now no date, so the posting is kept and stored with the
+  scrape day. A date such as "July 17, 2026" on a board read as ISO, or in a recipe's
+  `detail` fields, is now understood, so `max_age_days` applies to it. A value
+  that reads as a date before 2000-01-01 (a `0` or `0001-01-01` placeholder, `20260717`
+  read as epoch seconds) is no date either, so `max_age_days` no longer drops a fresh
+  posting for it. ISO and epoch dates from 2001-09-09 (the first epoch value read as
+  milliseconds) on read as before, and no stored row is rewritten.
+- **A board slug cannot choose the host the worker requests (#394).** `icims` and
+  `pinpoint` put the slug in the request host unchecked, so a slug such as `10.0.0.5/x`
+  sent the request to that address; `oracle` (feed-only) had the same gap. Every adapter
+  whose slug reaches the host now refuses one that is not a plain public host name. The
+  web, `/api/v1` and MCP no longer add an iCIMS or Pinpoint slug holding a `.` or `/`; a
+  stored row is not touched.
 - **Test connection no longer reports a lost result while the check is running (#490).** The
   form keeps waiting on a request the worker has claimed, and reports the result as lost
   only when the two-minute wait ends without one.
 - **Database backups no longer reach git (#482)**: `.gitignore` and the privacy check cover
-  `db.bak*/` folders and every `.db` or `.sqlite` file whatever its suffix. The check also
-  sees private paths with non-ASCII names, and `make check-privacy` runs its self-test.
+  root names starting with `db.` (copies and archives of the folder) and every `.db` or
+  `.sqlite` file whatever its suffix. The check also sees private paths with non-ASCII
+  names, and `make check-privacy` runs its self-test.
 - **The first-fetch rule and the pass record (#324 residuals)**: a pass killed before
   reaching a board no longer makes every hourly tick re-run the first fetch on an install
   with no posting: only a board added since the newest counted pass started is owed one.

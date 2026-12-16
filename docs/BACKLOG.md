@@ -72,9 +72,6 @@ data before selecting it.
   posting would get.
 - **Feed coverage tail:** iCIMS and ByteDance feed listings need a `resolve_url` host
   router plus a per-listing `fetch_one`.
-- **`util.to_iso_date`** returns a 10-char slice of an unparseable string (and
-  `1970-01-01` for `True`) where its docstring promises `None`. Fixing it drops postings
-  now kept by `max_age_days`, so it needs the PRINCIPLES 3 justification.
 - **SSRF residual shapes** (SPEC §11): browser-path redirect GET, DNS rebinding and
   statically-internal hostnames. The DNS shapes need resolve-then-check with a
   TOCTOU-safe connect; the browser GET needs an intercept-before-connect mechanism
@@ -103,6 +100,9 @@ data before selecting it.
 - `deleteApplication`, `deleteHistoryItem`, `exportApplicationsCSV`,
   `importApplicationsCSV`, `getCategories` and `setCategories` are covered only by the
   excluded integration suite (`*.int.test.ts`); `getApplicationHistory` has no test.
+- **An unclosed quote in an imported CSV swallows the rows after it:** `parseCSV`
+  (`csv-actions.ts`) reads to the end of the file as one cell, so those rows are not
+  imported and no error or warning says so.
 - `onboard-board` eval iteration 1 hit 100% on both configs, so a second iteration needs
   harder boards. Any run must set `ATS_API_URL` to a throwaway web (and its key in `ATS_API_KEY`): `add_watched.py`
   otherwise adds to the live watchlist whatever checkout it runs from.
