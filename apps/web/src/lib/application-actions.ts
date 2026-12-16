@@ -6,7 +6,7 @@ import { type Actor, STATUSES } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
 import { Refusal, refused } from '@/lib/refusal'
 import { duplicateKey } from '@/lib/application-match'
-import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, isBlank, linkPosting, postingsByUrl, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, isBlank, linkPosting, moveFirstApplied, postingsByUrl, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 
 // Header sort on the Applications table (#205): one column, server-side (paginated).
 export type ApplicationSort = { sort: 'company' | 'date' | 'status'; dir: 'asc' | 'desc' }
@@ -166,7 +166,8 @@ export async function updateApplicationDetails(
                 const dup = await findDuplicate(tx, names, job_posting != null)
                 if (dup) throw duplicateError(dup)
             }
-            const after = await tx.applications.update({
+            const moved = changed('date_applied') ? await moveFirstApplied(tx, before, data.date_applied!) : null
+            const updated = await tx.applications.update({
                 where: { id },
                 data: {
                     company_name: data.company_name,
@@ -178,7 +179,8 @@ export async function updateApplicationDetails(
                     last_updated: new Date().toISOString(),
                 },
             })
-            await tx.audit_log.create({ data: applicationAudit(actor, 'update', id, { before, after }) })
+            const after = moved ? await syncStatusFromHistory(tx, id) : updated
+            await tx.audit_log.create({ data: applicationAudit(actor, 'update', id, { before, after, ...(moved && { moved }) }) })
             return true
         })
         if (!found) return { success: false, error: 'Application not found' }

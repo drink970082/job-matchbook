@@ -438,3 +438,19 @@ test('after a stale notes edit the form keeps the text, and Cancel then Edit sho
     fireEvent.click(dialog.getByRole('button', { name: 'Edit' }))
     expect(dialog.getByPlaceholderText('Notes...')).toHaveValue('newer')
 })
+
+test('a saved date applied reloads the history it moved; another field does not', async () => {
+    stubAnalytics()
+    ;(applicationActions.updateApplicationDetails as jest.Mock).mockReset().mockResolvedValue({ success: true })
+    const dialog = await openEdit()
+    const reads = applicationActions.getApplicationHistory as jest.Mock
+    reads.mockClear().mockResolvedValue({ success: true, data: [{ id: 1, status: 'Withdrew', timestamp: '2026-01-02T12:00:00.000Z' }] })
+    fireEvent.change(dialog.getByPlaceholderText('Job Title'), { target: { value: 'Engineer II' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    fireEvent.click(await dialog.findByRole('button', { name: 'Edit' }))
+    expect(reads).not.toHaveBeenCalled()
+    fireEvent.change(dialog.getByLabelText('Date applied'), { target: { value: '2026-01-02' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(await dialog.findByText('Withdrew', { selector: 'div' })).toBeInTheDocument()
+    expect(applicationActions.updateApplicationDetails).toHaveBeenLastCalledWith(3, { date_applied: '2026-01-02' })
+})

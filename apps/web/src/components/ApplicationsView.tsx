@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { getApplication, getApplications, addApplication, updateApplicationStatus, deleteApplication, getApplicationHistory, deleteHistoryItem, updateApplicationDetails } from '@/lib/application-actions'
 import { getLinkSuggestions, unlinkApplication } from '@/lib/link-actions'
 import { getKPIs, getStatusFlow, getTimelineData, getCategoryData } from '@/lib/analytics-actions'
@@ -51,6 +51,8 @@ export function ApplicationsView({
     const [categories, setCategories] = useState(initialCategories)
     const [selectedApp, setSelectedApp] = useState<any>(null)
     const [historyData, setHistoryData] = useState<any[]>([])
+    const openId = useRef<number | null>(null)
+    openId.current = selectedApp?.id ?? null
     const [isHistoryOpen, setIsHistoryOpen] = useState(false)
     const [importDialogOpen, setImportDialogOpen] = useState(false)
     // Link to postings (#241): one application, or 'all' unlinked ones.
@@ -214,6 +216,11 @@ export function ApplicationsView({
             const { notes_from: _, ...changes } = data
             show(changes)
             refreshData()
+            // A new date applied moves the first history row.
+            if (changes.date_applied !== undefined) {
+                const history = await loadHistory(id)
+                if (history.success && openId.current === id) setHistoryData(history.data ?? [])
+            }
         } else {
             toast.error(result.error)
             // What is stored may be newer than this page: the next edit starts from it.

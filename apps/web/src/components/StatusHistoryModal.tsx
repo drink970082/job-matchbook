@@ -132,6 +132,7 @@ export function StatusHistoryModal({
                 </select>
                 <Input
                     type="date"
+                    aria-label="Date applied"
                     value={editForm.date_applied}
                     onChange={(e) => setEditForm(prev => ({ ...prev, date_applied: e.target.value }))}
                     className="h-8"
