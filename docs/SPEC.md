@@ -285,13 +285,15 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     passed as well: after a launch pass at 09:55 the next one is at 11:00. The hours are the local clock's
     (`TZ`): a daily pass keeps its hour and runs once on every date across a daylight saving
     change, and one at an hour the change removes (02:00) moves to 03:00 from then on. At the
-    other intervals the day with 23 or 25 hours has one gap an hour shorter or longer.
+    other intervals one gap that day can be an hour shorter or longer, and a pass whose hour is
+    removed, or comes less than half the interval after the last one, moves to the next hour.
   - The stored interval (else 24) is re-read at every tick, so a change applies from the next
     hour with no restart. A tick that runs no pass writes no pass record. Ticks missed while
     the computer sleeps or the worker is down are not made up one by one: the launch, or the
     first tick after, runs one pass if one is due.
   - At start the daemon prints why a pass runs or not, then when the next one is expected
-    (`next_pass_at`, the same rule asked for the ticks to come).
+    (`next_pass_at`, the same rule asked for the ticks to come; with a last pass in the
+    future, the ticks after it).
   - The worker reads the candidate profile and the watchlist and never writes either:
     the web and MCP do. With no profile row a pass fetches unfiltered and stops at the
     confirmation gate below (`[gate] no candidate profile is stored`); an empty watchlist
@@ -1579,6 +1581,7 @@ changes it.
 | No gap between passes is longer than the web's overdue limit across a daylight saving change | `apps/worker/tests/test_schedule.py::test_every_interval_keeps_its_count_and_the_webs_limit_across_a_clock_change` |
 | A worker back after several due times runs one pass | `apps/worker/tests/test_schedule.py::test_a_worker_down_over_several_due_times_runs_one_pass_when_it_is_back` |
 | Restarts add no pass | `apps/worker/tests/test_schedule.py::test_restarts_at_any_minute_add_no_pass` |
+| `--run-now` forces the launch pass only, never a tick | `apps/worker/tests/test_run.py::test_run_now_forces_the_launch_pass_only_never_an_hourly_tick` |
 | The startup line names the tick that runs the next pass | `apps/worker/tests/test_run.py::test_the_startup_line_names_the_tick_that_runs_the_next_pass` |
 | A daemon start with no pass record runs a pass at launch | `apps/worker/tests/test_run.py::test_a_daemon_start_with_no_pass_record_runs_a_pass_at_launch` |
 | A daemon start within an interval of the last pass waits and says until when | `apps/worker/tests/test_run.py::test_a_daemon_start_soon_after_a_pass_waits_and_says_until_when` |

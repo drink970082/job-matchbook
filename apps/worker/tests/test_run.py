@@ -996,6 +996,32 @@ def test_run_now_runs_exactly_one_pass_before_the_scheduler_takes_over(monkeypat
     assert started == [1]
 
 
+def test_run_now_forces_the_launch_pass_only_never_an_hourly_tick(monkeypatch, tmp_path):
+    # Forced at every tick, it would run a pass, and spend provider quota, every hour.
+    started, passes, order, ticks, _ = _daemon_harness(monkeypatch, 24, with_ticks=True)
+    launch = _stamp(NOW)
+    run.main(["--run-now", "--env", str(tmp_path / "none.env")])
+    monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: launch)
+    for hour in range(1, 24):
+        monkeypatch.setattr(run, "_clock", lambda: NOW + hour * 3600)
+        ticks[0]()
+    assert len(passes) == 1
+    monkeypatch.setattr(run, "_clock", lambda: NOW + 24 * 3600)
+    ticks[0]()
+    assert len(passes) == 2
+
+
+def test_the_startup_line_says_when_a_last_pass_in_the_future_stops_holding_passes_back(
+        monkeypatch, tmp_path, capsys, caplog):
+    started, passes, order = _daemon_harness(monkeypatch, 6, last_started=_stamp(NOW + 30 * 3600))
+    run.main(["--env", str(tmp_path / "none.env")])
+    assert passes == [] and "started in the future (2026-12-05T11:00:00.000Z)" in caplog.text
+    assert "next pass expected at 2026-12-05 17:00 UTC (every 6h;" in capsys.readouterr().out
+    _daemon_harness(monkeypatch, 6, last_started="not a time")
+    run.main(["--env", str(tmp_path / "none.env")])
+    assert "no pass is expected until the problem above is fixed" in capsys.readouterr().out
+
+
 def test_run_now_and_once_together_are_a_parser_error(monkeypatch, tmp_path):
     # They are two different programs: --once runs a pass and EXITS, --run-now runs a pass
     # and then stays on the schedule forever. Silently picking one would either strand an

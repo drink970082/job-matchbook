@@ -14,12 +14,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   pass when it is back and goes on from that hour. `--once` at another hour moves it. One
   function decides at launch and every hour.
   - The startup line says when the next pass is expected, and why one ran or did not.
-  - A daily pass keeps its hour when the clocks change, and runs once on every date. At an interval of
-    1 or 2 hours no pass is lost when the clocks go forward.
+  - A daily pass keeps its hour when the clocks change, and runs once on every date.
   - A pass held up by a pass run by hand, or one still running, comes at the next hourly check
     when it is still due; it was lost until the next fixed hour.
-  - A pass that fails because no provider is set, or on an unreadable profile, is recorded once
-    and runs again within an hour of the fix. It was recorded again at every fixed hour and restart.
+  - A pass that fails because no provider is set, or on an unreadable profile, is recorded once;
+    after the fix the next hourly check runs a pass if one is due. The failure was recorded again at every fixed hour and restart.
   - A confirmation time in the future no longer starts a pass every hour. A last pass in the future
     (a wrong clock) is logged and shown on the Activity page; the worker stayed silent.
   - The Activity page no longer says the worker may be stopped after the interval is made longer.

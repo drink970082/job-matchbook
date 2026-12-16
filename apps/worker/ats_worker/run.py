@@ -820,9 +820,9 @@ def _interval_passed(last: float, now: float, hours: int, tz: tzinfo | None) -> 
     in. Whole clock hours, because the ticks are hourly: a pass that started seconds (or,
     after a suspend, minutes) past its tick is due again at that same hour, so no delay adds
     up. Hours of the local clock, so a daily pass keeps its hour and each date gets one
-    across a daylight saving change. A pass started late in its hour is a special case at an
-    interval of 1h: the next tick may be minutes away, so half the interval must have passed
-    as well."""
+    across a daylight saving change. A next tick that is in a later clock hour can still be
+    too near (an interval of 1h after a launch at 09:55, or 2h in the night the clock goes
+    forward), so half the interval must have passed as well."""
     def hour(t: float) -> datetime:
         return datetime.fromtimestamp(t, tz).replace(minute=0, second=0, microsecond=0,
                                                      tzinfo=None)
@@ -849,8 +849,8 @@ def pass_due(now: float, hours: int, *, last_started: str | None,
         # start: every later tick would run one more.
         raise UnusableStoredTime(
             f"the last pass started in the future ({last_started}): the clock was wrong then "
-            "or is wrong now. No pass is due until an interval after that time; correct the "
-            "clock, or correct or delete that worker_runs row")
+            "or is wrong now. No pass runs before that time, and the interval counts from it; "
+            "to run one sooner, correct the clock, or correct or delete that worker_runs row")
     if recorded_failure:
         return False, f"the last pass failed {recorded_failure} and the next one would too"
     if last is None:
@@ -868,8 +868,9 @@ def pass_due(now: float, hours: int, *, last_started: str | None,
 
 def next_pass_at(now: float, hours: int, *, tz: tzinfo | None = None, **state) -> float | None:
     """When the first hourly tick after `now` that runs a pass is, if nothing changes; None
-    when no tick will (a recorded failure). `state` is `pass_due`'s."""
-    t = int(now)
+    when no tick will (a recorded failure). `state` is `pass_due`'s. No pass runs before a
+    last start in the future, so the ticks are asked from there."""
+    t = int(max(now, _epoch(state["last_started"]) or now))
     for _ in range(48):         # past the longest wait: a day, and an hour for a clock change
         local = datetime.fromtimestamp(t, tz)
         t += 3600 - local.minute * 60 - local.second

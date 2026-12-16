@@ -101,6 +101,11 @@ test('overdue follows the interval stored in Settings once it is the longer one'
 test('a last pass recorded in the future is a problem: the worker runs none until then', () => {
     expect(describePass(pass(), at(-0.5), null, 6).problem).toBeNull()      // a browser clock a little behind
     expect(describePass(pass(), at(-5), null, 6).problem).toMatch(/recorded in the future \(2026-11-22T00:00:00.000Z\)/)
+    const failed = (errorCategory: string) => describePass(pass({ status: 'failed', errorCategory }), at(-5), null, 6).problem
+    expect(failed('crashed')).toMatch(/recorded in the future/)
+    // The worker does not count these two, so it carries on.
+    expect(failed('settings_invalid')).toMatch(/^Last pass failed: settings_invalid/)
+    expect(failed('profile_invalid')).toMatch(/^Last pass failed: profile_invalid/)
 })
 
 test('a fetch-only pass, a skipped triage and what waits, a triage stopped early', () => {
