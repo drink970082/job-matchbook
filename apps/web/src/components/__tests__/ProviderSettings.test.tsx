@@ -123,17 +123,45 @@ it('test connection asks the worker and shows each stage, a wrong key as provide
     try {
         jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED }) as any)
         jest.mocked(requestConnectionTest).mockResolvedValue({ id: 3 })
-        jest.mocked(getConnectionTest).mockResolvedValueOnce({ finished: false, results: null })
-            .mockResolvedValueOnce({ finished: true, results: [
+        jest.mocked(getConnectionTest).mockResolvedValueOnce({ finished: false, claimed: false, results: null })
+            // Claimed, the provider calls still running: not a lost result.
+            .mockResolvedValueOnce({ finished: false, claimed: true, results: null })
+            .mockResolvedValueOnce({ finished: true, claimed: true, results: [
                 { stage: 'requirements', backend: 'api', model: 'm-1', ok: false, category: 'provider_auth', setting: null },
                 { stage: 'triage', backend: 'openrouter-native', model: null, ok: true, category: null, setting: null }] })
         render(<ProviderSettings />)
         fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
-        await act(async () => { await jest.advanceTimersByTimeAsync(2000) })
+        await act(async () => { await jest.advanceTimersByTimeAsync(4000) })
+        expect(getConnectionTest).toHaveBeenCalledTimes(2)
+        expect(screen.getByRole('button', { name: 'Testing...' })).toBeDisabled()
+        expect(screen.queryByText(/recorded no result/)).toBeNull()
         await act(async () => { await jest.advanceTimersByTimeAsync(2000) })
         expect(await screen.findByText(/requirements: api m-1: provider_auth/)).toBeInTheDocument()
         expect(screen.getByText(/triage: openrouter-native: ok/)).toBeInTheDocument()
         expect(getConnectionTest).toHaveBeenCalledWith(3)
+    } finally {
+        jest.useRealTimers()
+    }
+})
+
+it.each([
+    ['claimed but never answered reads as lost', true, /recorded no result within two minutes/, /No answer from the worker/],
+    ['never claimed reads as no answer', false, /No answer from the worker within two minutes/, /recorded no result/],
+])('a test %s, after the two-minute wait and not before', async (_name, claimed, shown, absent) => {
+    jest.useFakeTimers()
+    try {
+        jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED }) as any)
+        jest.mocked(requestConnectionTest).mockResolvedValue({ id: 3 })
+        jest.mocked(getConnectionTest).mockResolvedValue({ finished: false, claimed, results: null })
+        render(<ProviderSettings />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
+        await act(async () => { await jest.advanceTimersByTimeAsync(118_000) })
+        expect(screen.getByRole('button', { name: 'Testing...' })).toBeDisabled()
+        expect(screen.queryByText(shown)).toBeNull()
+        await act(async () => { await jest.advanceTimersByTimeAsync(2000) })
+        expect(screen.getByText(shown)).toBeInTheDocument()
+        expect(screen.queryByText(absent)).toBeNull()
+        expect(screen.getByRole('button', { name: 'Test connection' })).toBeEnabled()
     } finally {
         jest.useRealTimers()
     }

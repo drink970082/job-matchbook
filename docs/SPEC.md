@@ -347,8 +347,9 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     `quota_exhausted`, else `provider_error`), or `settings_invalid` naming the setting;
     never a key, URL or provider text. The daemon polls `connection_tests` every 5 s
     beside its schedule and answers each request younger than 2 minutes, claiming it
-    before the calls so a result that cannot be written is never retried (the row then
-    reads finished with no result); it deletes requests older than a day.
+    before the calls so a result that cannot be written is never retried (a claimed row has
+    `finished_at` set and `result_json` NULL until the result is written); it deletes
+    requests older than a day.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
     web MCP `add_source`'s `board_checks` rows younger than 40 s: one read of the
     board's list (`source_lifecycle.verify_board` over `fetch.board_has_listings`, no
@@ -703,7 +704,8 @@ through Prisma and writes only through Server Actions.
     unvalidated, linking EVALUATION; `codex` and `claude-code` are not offered for a container
     worker (§6), and a saved one reads "native deploy only". "Test connection" inserts a
     `connection_tests` row and polls it for two minutes; the worker answers it (§7.1
-    `run.py`), so the web never holds a key.
+    `run.py`), so the web never holds a key. A claimed row with no result is still running
+    until that wait ends; only then does the form report the result as lost.
   - **Sources** (`SourceSettings`, `lib/source-settings-actions.ts`, the rules in
     `lib/source-settings.ts`): the web is the only writer of `runtime_settings`' source
     columns: the Simplify feed on or off with its category keep-list (a JSON array; the

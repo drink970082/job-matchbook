@@ -55,6 +55,9 @@ checkout of this release:
 
 ### Fixed
 
+- **Test connection no longer reports a lost result while the check is running (#490).** The
+  form keeps waiting on a request the worker has claimed, and reports the result as lost
+  only when the two-minute wait ends without one.
 - **Database backups no longer reach git (#482)**: `.gitignore` and the privacy check cover
   `db.bak*/` folders and every `.db` or `.sqlite` file whatever its suffix. The check also
   sees private paths with non-ASCII names, and `make check-privacy` runs its self-test.
