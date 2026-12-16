@@ -1397,6 +1397,7 @@ changes it.
 | Only a status that points at the request counts as the posting's attempt | `apps/worker/tests/test_triage.py::test_client_failures_map_to_closed_categories` |
 | A profile too large for any request skips triage before any call | `apps/worker/tests/test_triage.py::test_a_profile_too_large_for_any_request_skips_triage_and_counts_nothing` |
 | The daemon refuses to start on a schema it does not write: for example without `failed_attempts` | `apps/worker/tests/test_worker_runs.py::test_the_daemon_refuses_to_start_on_a_schema_it_does_not_write` |
+| On a database from before v2.0.0 the worker says to go to v2.0.0 first, before it names the schema push | `apps/worker/tests/test_worker_runs.py::test_a_database_from_before_v2_is_sent_to_v2_not_to_the_schema_push` |
 | A pass on a schema the worker does not write fails before its first write | `apps/worker/tests/test_worker_runs.py::test_a_pass_on_a_schema_it_does_not_write_writes_nothing` |
 | An oversized triage request keeps the posting at once with the reason | `apps/worker/tests/test_triage.py::test_an_oversized_request_is_kept_at_once_with_the_reason` |
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |

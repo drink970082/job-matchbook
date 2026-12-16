@@ -29,7 +29,8 @@ Still owed from finished epics: #273's week of passes after a deploy (#229).
 Still owed for [#384](https://github.com/drink970082/job-matchbook/issues/384): the run of
 `apps/web/prisma/delete-never-evaluated-384.mjs` on the live install (CHANGELOG,
 "Upgrading past the never-evaluated postings"). After it, delete the script, its test
-`delete-never-evaluated.int.test.ts` and this entry, and close the issue.
+`delete-never-evaluated.int.test.ts`, the sentence about it in SETUP "Upgrading" and this
+entry, and close the issue.
 
 **Pick rule.** Take the next unblocked item; a ticket whose dependency is unmet waits. An
 extension candidate needs the operator's selection before any code; agent-invoked

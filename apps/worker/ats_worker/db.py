@@ -417,10 +417,13 @@ REQUIRED_SCHEMA = {
 
 def schema_problem(conn: sqlite3.Connection) -> str | None:
     """What makes this database unusable by this worker, or None. The worker issues no
-    DDL: the fix is the operator's (`prisma db push`)."""
+    DDL: the fix is the operator's. For a database from before v2.0.0 that is not
+    `prisma db push`, which would drop its verdict tables: they have other names there."""
     for table, cols in REQUIRED_SCHEMA.items():
         if not has_table(conn, table):
-            return f"it has no {table} table: run `make db-push`"
+            return (f"it has no {table} table. A database from before v2.0.0 must go to v2.0.0 "
+                    'first (docs/SETUP.md, "Upgrading"): a schema push here would drop its '
+                    "verdicts. For any other database, a new one included, run `make db-push`")
         for col in cols:
             if not has_column(conn, table, col):
                 return f"it has no {table}.{col}: run `make db-push`"

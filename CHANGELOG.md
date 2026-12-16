@@ -126,8 +126,9 @@ posting age first if you do not want that. With Node 24, from a checkout of this
 - **The three one-shot migration scripts (#385)**: `migrate-one-state-318.mjs`,
   `migrate-pass-record-320.mjs` and `migrate-requirements-key-360.mjs`, with their tests.
   The worker no longer recognizes a database from before #318 by name; it still refuses
-  any database without the tables and columns it writes. An older database goes to v2.0.0
-  first (the first two scripts are in that tag), then follows the #360 note above.
+  any database without the tables and columns it writes, and says that a database from
+  before v2.0.0 must go to v2.0.0 first (the first two scripts are in that tag), because
+  `make db-push` would drop its verdicts. After v2.0.0, follow the #360 note above.
 - **Every `/api/v1` route but `POST /api/v1/watchlist` (#475).** Gone: `POST
   /api/v1/applications`, `PATCH /api/v1/applications/{id}` and its `status` and `link`,
   `PUT /api/v1/candidate-profile`, `POST /api/v1/jobs/{id}/applied`, `POST` and `DELETE
