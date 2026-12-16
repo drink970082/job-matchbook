@@ -12,7 +12,7 @@ export interface Education { degree: Degree; field: string }
 export interface Experience { title: string; company: string; years: number }
 export interface TriageContext { profile_text: string; yoe_context: string }
 
-// The editable fields, as the API takes them and getCandidateProfile returns them.
+// The editable fields, as setCandidateProfile takes them and getCandidateProfile returns them.
 export interface ProfileFields {
     title_include: string[]
     title_exclude: string[]
