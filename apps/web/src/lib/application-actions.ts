@@ -135,6 +135,7 @@ export async function updateApplicationDetails(
         date_applied?: string
         notes?: string
         notes_from?: string // the notes this edit started from; they must still be the stored ones
+        time_zone?: string // the editor's, for a new date_applied: the day of a status stamped now depends on it
     },
     actor: Actor = 'web',
 ) {
@@ -166,7 +167,7 @@ export async function updateApplicationDetails(
                 const dup = await findDuplicate(tx, names, job_posting != null)
                 if (dup) throw duplicateError(dup)
             }
-            const moved = changed('date_applied') ? await moveFirstApplied(tx, before, data.date_applied!) : null
+            const moved = changed('date_applied') ? await moveFirstApplied(tx, before, data.date_applied!, data.time_zone) : null
             const updated = await tx.applications.update({
                 where: { id },
                 data: {
@@ -234,6 +235,11 @@ export async function updateApplicationStatus(id: number, status: string, date?:
             const app = await tx.applications.findUnique({ where: { id } })
             if (!app) return { refused: 'Application not found' }
             if (app.status === status) return { refused: `Application is already in '${status}' status` }
+            // The row this one would follow says the same: a backdated change sent again,
+            // because the answer to the first was lost.
+            const previous = await tx.status_history.findFirst({ where: { application_id: id, timestamp: { lte: timestamp } },
+                orderBy: [{ timestamp: 'desc' }, { id: 'desc' }] })
+            if (previous?.status === status && previous.timestamp === timestamp) return { refused: `${status} on ${date} is already recorded` }
 
             const history = await tx.status_history.create({
                 data: {
@@ -275,8 +281,8 @@ export async function deleteApplication(id: number, actor: Actor = 'web') {
         })
         if (!found) return { success: false, error: 'Application not found' }
         return { success: true }
-    } catch (error: any) {
-        return { success: false, error: error.message }
+    } catch (error) {
+        return refused(error)
     }
 }
 
@@ -293,13 +299,9 @@ export async function getApplicationHistory(id: number) {
 export async function deleteHistoryItem(id: number, actor: Actor = 'web') {
     try {
         checkedActor(actor)
-        const item = await prisma.status_history.findUnique({ where: { id } })
-
-        if (!item) {
-            return { success: false, error: 'History item not found' }
-        }
-
         await prisma.$transaction(async (tx) => {
+            const item = await tx.status_history.findUnique({ where: { id } })
+            if (!item) throw new Refusal('History item not found')
             const before = await tx.applications.findUniqueOrThrow({ where: { id: item.application_id } })
             await tx.status_history.delete({
                 where: { id },
@@ -310,7 +312,7 @@ export async function deleteHistoryItem(id: number, actor: Actor = 'web') {
         })
 
         return { success: true }
-    } catch (error: any) {
-        return { success: false, error: error.message }
+    } catch (error) {
+        return refused(error)
     }
 }

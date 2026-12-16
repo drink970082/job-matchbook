@@ -76,3 +76,86 @@ test('a refused add keeps the form; the add that is made clears it', async ({ pa
     await expect(company).toHaveValue('')
     expect(await prisma.applications.findFirstOrThrow({ where: { company_name: 'Nimbus Works' } })).toMatchObject({ notes: 'typed' })
 })
+
+// --- a write that fails or is never answered (#464), against the real Next build -------------
+
+const UNSURE = /No answer from the server, so the change may not have been saved/
+
+test('an add that a navigation drops gives the form back with its text; the retry adds it once', async ({ page }) => {
+    await page.route('**/applications', async (route) => { // slow server actions
+        if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 400))
+        await route.continue()
+    })
+    await page.goto('/applications')
+    const company = page.getByPlaceholder('Company Name')
+    const add = page.getByRole('button', { name: 'Add Application' })
+    const fill = async (name: string) => {
+        await company.fill(name)
+        await page.getByPlaceholder('Job Title', { exact: true }).fill('Engineer')
+        await page.getByPlaceholder('Optional notes...').fill('typed')
+        await add.click()
+    }
+    await fill('Nimbus Works')
+    await expect(company).toHaveValue('')
+    await fill('Cirrus Works') // queued behind the page's reads after the first add
+    await page.getByRole('link', { name: 'Applications', exact: true }).click()
+    await expect(add).toBeDisabled()
+    await expect(page.getByText(UNSURE)).toBeVisible({ timeout: 15_000 })
+    await expect(company).toHaveValue('Cirrus Works')
+    await expect(page.getByPlaceholder('Optional notes...')).toHaveValue('typed')
+    await expect(add).toBeEnabled()
+    await add.click()
+    await expect(company).toHaveValue('')
+    expect(await prisma.applications.count({ where: { company_name: 'Cirrus Works' } })).toBe(1)
+})
+
+test('an edit whose answer is lost keeps the form and can be saved again; one the server fails is not saved', async ({ page }) => {
+    await page.goto('/applications')
+    await page.locator('tr', { hasText: 'Umbra Labs' }).getByRole('button', { name: 'Details' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Edit' }).click()
+    const notes = dialog.getByPlaceholder('Notes...')
+    await notes.fill('mine')
+    let lost = 0
+    await page.route('**/applications', async (route) => { // the first write reaches the server; its answer does not come back
+        if (route.request().method() !== 'POST' || lost++) return route.continue()
+        await route.fetch()
+        await route.abort()
+    })
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText(UNSURE)).toBeVisible()
+    await expect(notes).toHaveValue('mine')
+    expect(await stored()).toMatchObject({ notes: 'mine' })
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog.getByRole('button', { name: 'Edit' })).toBeVisible()
+
+    await dialog.getByRole('button', { name: 'Edit' }).click()
+    await dialog.getByPlaceholder('Job Title').fill('Engineer II')
+    await prisma.$executeRawUnsafe(`CREATE TRIGGER no_update BEFORE UPDATE ON applications BEGIN SELECT RAISE(ABORT, 'raw driver text'); END`)
+    try {
+        await dialog.getByRole('button', { name: 'Save' }).click()
+        await expect(page.getByText('The change could not be saved')).toBeVisible()
+        await expect(dialog.getByPlaceholder('Job Title')).toHaveValue('Engineer II')
+        await expect(page.getByText(/raw driver text|\.db|Invalid .prisma/)).toHaveCount(0)
+    } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER no_update')
+    }
+    expect(await stored()).toMatchObject({ job_title: 'Engineer', notes: 'mine' })
+})
+
+test('the largest CSV the dialog sends is one the server takes; one character more is refused by its size', async ({ page }) => {
+    await page.goto('/applications')
+    await page.getByRole('button', { name: 'Import CSV' }).click()
+    const dialog = page.getByRole('dialog')
+    const head = 'company_name,job_title,date_applied,notes\nStratus Works,Engineer,2026-01-05,'
+    const csv = (chars: number) => head + 'x'.repeat(chars - JSON.stringify([head]).length)
+    const run = async (text: string) => {
+        await dialog.locator('input[type=file]').setInputFiles({ name: 'apps.csv', mimeType: 'text/csv', buffer: Buffer.from(text) })
+        await dialog.getByRole('button', { name: 'Import' }).click()
+    }
+    await run(csv(1024 * 1024 + 1))
+    await expect(dialog.getByText(/The file is too large: one import takes up to 1 MB/)).toBeVisible()
+    await run(csv(1024 * 1024))
+    await expect(dialog).toBeHidden()
+    expect(await prisma.applications.count({ where: { company_name: 'Stratus Works' } })).toBe(1)
+})

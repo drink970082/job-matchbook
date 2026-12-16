@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { setCategories } from '@/lib/category-actions'
+import { answer, tellWriteFailed } from '@/lib/answer'
 import { toast } from 'sonner'
 import { X, Plus } from 'lucide-react'
 
@@ -25,11 +26,12 @@ export function CategoriesEditor({ initial }: { initial: string[] }) {
 
     const save = async () => {
         setSaving(true)
-        const result = await setCategories(list)
+        const result = await answer(setCategories(list)).catch(tellWriteFailed)
         setSaving(false)
+        if (typeof result === 'boolean') return
         if (result.success) {
             toast.success('Categories saved')
-            setList(result.data ?? list)
+            setList(result.data)
         } else {
             toast.error(result.error)
         }
@@ -41,6 +43,8 @@ export function CategoriesEditor({ initial }: { initial: string[] }) {
             <p className="text-sm text-muted-foreground">
                 Labels for your applications and the category chart. Just labels - edit them anytime.
             </p>
+            {/* Locked while a save runs: its answer replaces the list. */}
+            <fieldset disabled={saving} className="min-w-0 space-y-3">
             <div className="flex flex-wrap gap-1.5">
                 {list.map((c, i) => (
                     <span key={c} className="inline-flex items-center gap-1 rounded-full border bg-muted/50 px-2.5 py-1 text-sm">
@@ -62,7 +66,8 @@ export function CategoriesEditor({ initial }: { initial: string[] }) {
                     <Plus className="h-4 w-4" />
                 </Button>
             </div>
-            <Button onClick={save} disabled={saving || list.length === 0}>{saving ? 'Saving...' : 'Save categories'}</Button>
+            <Button onClick={save} disabled={list.length === 0}>{saving ? 'Saving...' : 'Save categories'}</Button>
+            </fieldset>
         </section>
     )
 }

@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
-import { todayISO } from '@/lib/utils'
+import { historyDay, todayISO } from '@/lib/utils'
 import { STATUSES, getStatusColor } from '@/lib/constants'
 import { Trash2 } from 'lucide-react'
 
@@ -168,7 +168,8 @@ export function StatusHistoryModal({
     )
 
     return (
-        <Dialog open={isOpen} onOpenChange={onClose}>
+        // Not while a save runs: refused, it needs the form to come back to.
+        <Dialog open={isOpen} onOpenChange={() => { if (!isSaving) onClose() }}>
             <DialogContent className="max-w-[600px]">
                 <DialogHeader>
                     <DialogTitle asChild>
@@ -191,7 +192,7 @@ export function StatusHistoryModal({
                                             <div>
                                                 <div className="font-semibold text-sm">{item.status}</div>
                                                 <div className="text-xs text-muted-foreground">
-                                                    {new Date(item.timestamp).toLocaleDateString()}
+                                                    {new Date(`${historyDay(item.timestamp)}T00:00:00`).toLocaleDateString()}
                                                     {item.actor === 'mcp' && ' · via MCP'}
                                                 </div>
                                             </div>

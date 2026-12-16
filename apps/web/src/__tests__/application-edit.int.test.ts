@@ -188,7 +188,8 @@ test('a date applied later than another status is refused, with nothing of the s
     const before = await snapshot()
     for (const day of ['2026-11-21', '2026-12-01', ahead(30)]) {
         expect(await updateApplicationDetails(id, { date_applied: day, job_title: 'Engineer II' })).toEqual({ success: false,
-            error: 'The date applied cannot be later than the next status: Rejected on 2026-11-20' })
+            error: 'The date applied cannot be later than the next status: Rejected on 2026-11-20. ' +
+                'If that status has the wrong day, delete it, save this date, then add it again.' })
     }
     expect(await snapshot()).toBe(before)
     for (const day of ['2026-11-10', '2026-11-20', '2026-11-02']) {     // later, the day of the next row, earlier
@@ -289,6 +290,69 @@ test('an application created with another status keeps that row in place', async
     expect((await move(id, '2026-11-10')).success).toBe(true)           // back onto the same timestamp
     expect(await historyOf(id)).toEqual([['Applied', '2026-11-10T00:00:00.000Z'], ['Rejected', '2026-11-10T00:00:00.000Z']])
     expect((await appOf(id)).status).toBe('Rejected')
+})
+
+test('an imported status is deleted and added again, as the refusal says, to give the application a later date', async () => {
+    await importApplicationsCSV('company_name,job_title,date_applied,status\nBeta,DS,2026-11-10,Rejected\n')
+    const { id } = await prisma.applications.findFirstOrThrow()
+    expect((await move(id, '2026-11-12')).error).toMatch(/Rejected on 2026-11-10\. .*delete it, save this date, then add it again/)
+    const rejected = await prisma.status_history.findFirstOrThrow({ where: { status: 'Rejected' } })
+    await deleteHistoryItem(rejected.id)
+    expect((await move(id, '2026-11-12')).success).toBe(true)
+    expect((await updateApplicationStatus(id, 'Rejected', '2026-11-15')).success).toBe(true)
+    expect(await historyOf(id)).toEqual([['Applied', '2026-11-12T00:00:00.000Z'], ['Rejected', '2026-11-15T12:00:00.000Z']])
+})
+
+// A status stamped now is an instant: its day depends on the reader's time zone.
+const EARLY = '2026-11-19T23:00:00.000Z'                                // Nov 20, 07:00 in Taipei
+const moveIn = (id: number, date_applied: string, time_zone?: string) => updateApplicationDetails(id, { date_applied, time_zone })
+
+test('east of UTC in the morning, the day of a status stamped now is a correct date applied', async () => {
+    const id = await add('2026-11-10')
+    await addHistory(id, 'Screening', EARLY)
+    expect(await moveIn(id, '2026-11-20', 'Asia/Taipei')).toEqual({ success: true })
+    expect(await historyOf(id)).toEqual([['Applied', EARLY], ['Screening', EARLY]])     // never after the status
+    expect(await appOf(id)).toMatchObject({ date_applied: '2026-11-20', status: 'Screening' })
+    expect((await moveIn(id, '2026-11-18', 'Asia/Taipei')).success).toBe(true)          // and still the first row
+    expect(await historyOf(id)).toEqual([['Applied', '2026-11-18T00:00:00.000Z'], ['Screening', EARLY]])
+})
+
+test("the refusal names the day the reader's dialog shows", async () => {
+    const id = await add('2026-11-10')
+    await addHistory(id, 'Screening', EARLY)
+    expect((await moveIn(id, '2026-11-21', 'Asia/Taipei')).error).toContain('Screening on 2026-11-20')
+    expect((await moveIn(id, '2026-11-20', 'America/New_York')).error).toContain('Screening on 2026-11-19')
+    expect((await moveIn(id, '2026-11-20', 'UTC')).error).toContain('Screening on 2026-11-19')
+    expect((await moveIn(id, '2026-11-30', 'No/Such_Zone')).error).toMatch(/Screening on 2026-11-(19|20)/)  // the server's own
+    // A day the user chose is that day in every zone.
+    await updateApplicationStatus(id, 'Rejected', '2026-11-15')
+    for (const zone of ['Pacific/Kiritimati', 'UTC', 'Pacific/Pago_Pago']) {
+        expect((await moveIn(id, '2026-11-16', zone)).error).toContain('Rejected on 2026-11-15')
+    }
+})
+
+test('a backdated status sent twice, as after a lost answer, is recorded once', async () => {
+    const id = await add('2026-11-01')
+    await updateApplicationStatus(id, 'Rejected', '2026-11-20')
+    expect((await updateApplicationStatus(id, 'Screening', '2026-11-10')).success).toBe(true)
+    const before = await snapshot()
+    expect(await updateApplicationStatus(id, 'Screening', '2026-11-10')).toEqual({ success: false, error: 'Screening on 2026-11-10 is already recorded' })
+    expect(await snapshot()).toBe(before)
+    // Back to a status on the same day is another change.
+    expect((await updateApplicationStatus(id, 'Interviewing', '2026-11-10')).success).toBe(true)
+    expect((await updateApplicationStatus(id, 'Screening', '2026-11-10')).success).toBe(true)
+})
+
+test('a retry of an add or an edit that was stored adds nothing and loses nothing', async () => {
+    const job = await prisma.job_postings.create({ data: makeJobPosting({ company_name: 'Acme', job_url: 'https://x.test/1' }) })
+    const app = { company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-11-10', application_url: 'https://x.test/1' }
+    expect((await addApplication(app)).data).toMatchObject({ linked_job_id: job.id })
+    expect((await addApplication(app)).error).toMatch(/already exists/)      // also when the first was linked by its URL
+    const { id } = await prisma.applications.findFirstOrThrow()
+    const edit = { company_name: 'Acme Labs', date_applied: '2026-11-02', notes: 'mine', notes_from: '' }
+    expect([await updateApplicationDetails(id, edit), await updateApplicationDetails(id, edit)]).toEqual([{ success: true }, { success: true }])
+    expect(await appOf(id)).toMatchObject({ company_name: 'Acme Labs', date_applied: '2026-11-02', notes: 'mine' })
+    expect(await historyOf(id)).toEqual([['Applied', '2026-11-02T00:00:00.000Z']])
 })
 
 test('every creator: Mark Applied, CSV import and MCP write a first row that an edit can move', async () => {

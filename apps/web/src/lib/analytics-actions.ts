@@ -26,84 +26,68 @@ export async function getKPIs() {
     return stats
 }
 
+// The chart reads return their rows; a database failure throws, so that the page can say the
+// chart could not be loaded rather than show it empty.
 export async function getStatusFlow() {
-    try {
-        const apps = await prisma.applications.findMany({
-            select: { status_history: { select: { status: true }, orderBy: [{ timestamp: 'asc' }, { id: 'asc' }] } },
-        })
+    const apps = await prisma.applications.findMany({
+        select: { status_history: { select: { status: true }, orderBy: [{ timestamp: 'asc' }, { id: 'asc' }] } },
+    })
 
-        const transitions: { from: string; to: string }[] = []
+    const transitions: { from: string; to: string }[] = []
 
-        // History starts with the initial Applied row and its tail is the current status
-        // (#243). The seed only covers an application whose every row was deleted.
-        for (const app of apps) {
-            const chain: string[] = ['Applied']
-            for (const h of app.status_history) {
-                if (chain[chain.length - 1] !== h.status) chain.push(h.status)
-            }
-            if (chain.length === 1) chain.push('No Response')
-            for (let i = 0; i < chain.length - 1; i++) {
-                transitions.push({ from: chain[i], to: chain[i + 1] })
-            }
+    // History starts with the initial Applied row and its tail is the current status
+    // (#243). The seed only covers an application whose every row was deleted.
+    for (const app of apps) {
+        const chain: string[] = ['Applied']
+        for (const h of app.status_history) {
+            if (chain[chain.length - 1] !== h.status) chain.push(h.status)
         }
-
-        const flowMap = new Map<string, number>()
-        for (const t of transitions) {
-            const key = `${t.from}|||${t.to}`
-            flowMap.set(key, (flowMap.get(key) || 0) + 1)
+        if (chain.length === 1) chain.push('No Response')
+        for (let i = 0; i < chain.length - 1; i++) {
+            transitions.push({ from: chain[i], to: chain[i + 1] })
         }
-
-        const flows = Array.from(flowMap.entries()).map(([key, value]) => {
-            const [from, to] = key.split('|||')
-            return { from, to, value }
-        })
-
-        return { success: true, data: flows }
-    } catch (error: any) {
-        return { success: false, error: error.message, data: [] }
     }
+
+    const flowMap = new Map<string, number>()
+    for (const t of transitions) {
+        const key = `${t.from}|||${t.to}`
+        flowMap.set(key, (flowMap.get(key) || 0) + 1)
+    }
+
+    return Array.from(flowMap.entries()).map(([key, value]) => {
+        const [from, to] = key.split('|||')
+        return { from, to, value }
+    })
 }
 
 export async function getTimelineData() {
-    try {
-        const apps = await prisma.applications.findMany({
-            select: { date_applied: true },
-        })
+    const apps = await prisma.applications.findMany({
+        select: { date_applied: true },
+    })
 
-        const counts = new Map<string, number>()
-        for (const app of apps) {
-            const date = app.date_applied.split('T')[0]
-            counts.set(date, (counts.get(date) || 0) + 1)
-        }
-
-        const data = Array.from(counts.entries())
-            .map(([date, count]) => ({ date, count }))
-            .sort((a, b) => a.date.localeCompare(b.date))
-
-        return { success: true, data }
-    } catch (error: any) {
-        return { success: false, error: error.message, data: [] }
+    const counts = new Map<string, number>()
+    for (const app of apps) {
+        const date = app.date_applied.split('T')[0]
+        counts.set(date, (counts.get(date) || 0) + 1)
     }
+
+    return Array.from(counts.entries())
+        .map(([date, count]) => ({ date, count }))
+        .sort((a, b) => a.date.localeCompare(b.date))
 }
 
 export async function getCategoryData() {
-    try {
-        const apps = await prisma.applications.findMany({
-            select: { category: true },
-        })
+    const apps = await prisma.applications.findMany({
+        select: { category: true },
+    })
 
-        const counts = new Map<string, number>()
-        for (const app of apps) {
-            const cat = app.category || CATEGORY_FALLBACK
-            counts.set(cat, (counts.get(cat) || 0) + 1)
-        }
-
-        const data = Array.from(counts.entries())
-            .map(([name, value]) => ({ name, value }))
-            .sort((a, b) => b.value - a.value)
-
-        return { success: true, data }
-    } catch (error: any) {
-        return { success: false, error: error.message, data: [] }
+    const counts = new Map<string, number>()
+    for (const app of apps) {
+        const cat = app.category || CATEGORY_FALLBACK
+        counts.set(cat, (counts.get(cat) || 0) + 1)
     }
+
+    return Array.from(counts.entries())
+        .map(([name, value]) => ({ name, value }))
+        .sort((a, b) => b.value - a.value)
 }

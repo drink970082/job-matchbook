@@ -27,32 +27,42 @@ async function appWithHistory(status: string, historyStatuses: string[]) {
     return app.id
 }
 
+test('a failed read throws: it is not an empty chart', async () => {
+    await prisma.$executeRawUnsafe('ALTER TABLE applications RENAME TO applications_gone')
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+        for (const read of [getStatusFlow, getTimelineData, getCategoryData]) await expect(read()).rejects.toThrow()
+    } finally {
+        log.mockRestore()
+        await prisma.$executeRawUnsafe('ALTER TABLE applications_gone RENAME TO applications')
+    }
+})
+
 // --- getStatusFlow --------------------------------------------------------
 
 test('getStatusFlow returns no flows for an empty DB', async () => {
     const res = await getStatusFlow()
-    expect(res.success).toBe(true)
-    expect(res.data).toEqual([])
+    expect(res).toEqual([])
 })
 
 test('getStatusFlow: no history + Applied collapses to Applied -> No Response', async () => {
     await prisma.applications.create({ data: makeApplication({ status: 'Applied' }) })
     const res = await getStatusFlow()
-    expect(res.data).toEqual([{ from: 'Applied', to: 'No Response', value: 1 }])
+    expect(res).toEqual([{ from: 'Applied', to: 'No Response', value: 1 }])
 })
 
 test('getStatusFlow reads the history chain only; a status outside history adds no edge', async () => {
     // Every application starts with an Applied row (#243), so status is the history tail.
     await appWithHistory('Interview', ['Applied'])
     const res = await getStatusFlow()
-    expect(res.data).toEqual([{ from: 'Applied', to: 'No Response', value: 1 }])
+    expect(res).toEqual([{ from: 'Applied', to: 'No Response', value: 1 }])
 })
 
 test('getStatusFlow: a history chain becomes consecutive transitions (dedup)', async () => {
     // history starts with a redundant 'Applied' — must be de-duped against the seed.
     await appWithHistory('Offer', ['Applied', 'Interview', 'Offer'])
     const res = await getStatusFlow()
-    expect(res.data).toEqual([
+    expect(res).toEqual([
         { from: 'Applied', to: 'Interview', value: 1 },
         { from: 'Interview', to: 'Offer', value: 1 },
     ])
@@ -61,14 +71,14 @@ test('getStatusFlow: a history chain becomes consecutive transitions (dedup)', a
 test('getStatusFlow: a chain that collapses to just Applied -> No Response', async () => {
     await appWithHistory('Applied', ['Applied'])
     const res = await getStatusFlow()
-    expect(res.data).toEqual([{ from: 'Applied', to: 'No Response', value: 1 }])
+    expect(res).toEqual([{ from: 'Applied', to: 'No Response', value: 1 }])
 })
 
 test('getStatusFlow: identical transitions across apps are counted', async () => {
     await prisma.applications.create({ data: makeApplication({ status: 'Applied' }) })
     await prisma.applications.create({ data: makeApplication({ status: 'Applied' }) })
     const res = await getStatusFlow()
-    expect(res.data).toEqual([{ from: 'Applied', to: 'No Response', value: 2 }])
+    expect(res).toEqual([{ from: 'Applied', to: 'No Response', value: 2 }])
 })
 
 test('getStatusFlow: a multi-hop chain (>=3 distinct statuses) emits every consecutive edge once', async () => {
@@ -76,7 +86,7 @@ test('getStatusFlow: a multi-hop chain (>=3 distinct statuses) emits every conse
     // duplicated (no phantom Applied->Interviewing or Applied->Rejected edges).
     await appWithHistory('Rejected', ['Applied', 'OA', 'Interviewing', 'Rejected'])
     const res = await getStatusFlow()
-    expect(res.data).toEqual([
+    expect(res).toEqual([
         { from: 'Applied', to: 'OA', value: 1 },
         { from: 'OA', to: 'Interviewing', value: 1 },
         { from: 'Interviewing', to: 'Rejected', value: 1 },
@@ -87,8 +97,7 @@ test('getStatusFlow: a multi-hop chain (>=3 distinct statuses) emits every conse
 
 test('getTimelineData returns no buckets for an empty DB', async () => {
     const res = await getTimelineData()
-    expect(res.success).toBe(true)
-    expect(res.data).toEqual([])
+    expect(res).toEqual([])
 })
 
 test('getTimelineData counts per day (T-split) sorted ascending', async () => {
@@ -97,8 +106,7 @@ test('getTimelineData counts per day (T-split) sorted ascending', async () => {
     // A timestamped value must bucket to the same day as the bare date.
     await prisma.applications.create({ data: makeApplication({ date_applied: '2026-01-01T09:00:00.000Z' }) })
     const res = await getTimelineData()
-    expect(res.success).toBe(true)
-    expect(res.data).toEqual([
+    expect(res).toEqual([
         { date: '2026-01-01', count: 2 },
         { date: '2026-01-02', count: 1 },
     ])
@@ -112,8 +120,7 @@ test('getCategoryData counts per category (null -> Others) sorted desc', async (
     }
     await prisma.applications.create({ data: makeApplication({ category: null }) })
     const res = await getCategoryData()
-    expect(res.success).toBe(true)
-    expect(res.data).toEqual([
+    expect(res).toEqual([
         { name: 'SWE', value: 3 },
         { name: 'MLE', value: 2 },
         { name: 'Others', value: 1 },
@@ -125,13 +132,12 @@ test('getCategoryData: a tie on count still returns both categories with correct
         await prisma.applications.create({ data: makeApplication({ category }) })
     }
     const res = await getCategoryData()
-    expect(res.success).toBe(true)
     // Both tied entries must be present with the right counts. The sort
     // (`b.value - a.value`) is stable, but which of the two ties first depends on
     // Map-insertion order, which in turn depends on findMany's row order — not
     // guaranteed absent an orderBy. So assert membership, not the tie order.
-    expect(res.data).toHaveLength(2)
-    expect(res.data).toEqual(expect.arrayContaining([
+    expect(res).toHaveLength(2)
+    expect(res).toEqual(expect.arrayContaining([
         { name: 'SWE', value: 2 },
         { name: 'MLE', value: 2 },
     ]))

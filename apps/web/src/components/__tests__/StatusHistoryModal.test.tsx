@@ -184,6 +184,32 @@ describe('StatusHistoryModal', () => {
         expect(screen.getByRole('button', { name: /^edit$/i })).toBeInTheDocument()
     })
 
+    it('Escape during a save does not close it, so a refused save keeps what was typed', async () => {
+        const user = userEvent.setup()
+        let done!: (saved: boolean) => void
+        const props = { ...makeProps(), onEditApplication: jest.fn(() => new Promise<boolean>((resolve) => { done = resolve })) }
+        render(<StatusHistoryModal {...props} />)
+        await user.click(screen.getByRole('button', { name: /^edit$/i }))
+        await user.type(screen.getByPlaceholderText('Notes...'), 'typed')
+        await user.click(screen.getByRole('button', { name: /^save$/i }))
+        await user.keyboard('{Escape}')
+        await user.click(screen.getByRole('button', { name: /close/i }))
+        expect(props.onClose).not.toHaveBeenCalled()
+        await act(async () => { done(false) })
+        expect(screen.getByPlaceholderText('Notes...')).toHaveValue('typed')
+        await user.keyboard('{Escape}')
+        expect(props.onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows the day the user chose, and the local day of a change stamped when it was made', () => {
+        // The tests run in New York, where both days of a UTC stamp are the day before.
+        render(<StatusHistoryModal {...makeProps()} history={[
+            { id: 1, status: 'Applied', timestamp: '2026-11-10T00:00:00.000Z' },
+            { id: 2, status: 'Screening', timestamp: '2026-11-12T12:00:00.000Z' },
+            { id: 3, status: 'Offer', timestamp: '2026-11-21T02:30:00.000Z' }]} />)
+        for (const day of ['11/10/2026', '11/12/2026', '11/20/2026']) expect(screen.getByText(day)).toBeInTheDocument()
+    })
+
     it('sends a notes edit with the text it started from, also after the application changed under it', async () => {
         const user = userEvent.setup()
         const props = { ...makeProps(), onEditApplication: jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true) }

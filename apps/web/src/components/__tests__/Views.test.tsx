@@ -12,6 +12,7 @@ import * as csvActions from '@/lib/csv-actions'
 import * as linkActions from '@/lib/link-actions'
 import * as watchlistActions from '@/lib/watchlist-actions'
 import * as activityActions from '@/lib/activity-actions'
+import { ANSWER_MS } from '@/lib/answer'
 import { toast } from 'sonner'
 
 // Smoke tests of the per-route views (#211): each page renders its own view.
@@ -73,7 +74,7 @@ test('the Applications view shows the KPI grid and the CSV actions', () => {
 test('a CSV import with row errors counts them in the toast and lists them in the open dialog', async () => {
     ;(analyticsActions.getKPIs as jest.Mock).mockResolvedValue(appProps.initialKpis)
     for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData]) {
-        ;(read as jest.Mock).mockResolvedValue({ success: true, data: [] })
+        ;(read as jest.Mock).mockResolvedValue([])
     }
     ;(csvActions.importApplicationsCSV as jest.Mock).mockResolvedValue({ success: true, added: 2, linked: 0, skipped: 0,
         errors: ['Row 3: bad date'], warnings: ['Row 4: odd status'] })
@@ -261,7 +262,7 @@ test('adding an application opens its candidates when it has any, and only then'
     }
     ;(analyticsActions.getKPIs as jest.Mock).mockResolvedValue(appProps.initialKpis)
     for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData]) {
-        ;(read as jest.Mock).mockResolvedValue({ success: true, data: [] })
+        ;(read as jest.Mock).mockResolvedValue([])
     }
     ;(applicationActions.addApplication as jest.Mock).mockResolvedValue({ success: true, data: { id: 5 } })
     const application = { id: 5, company_name: 'Acme', job_title: 'Eng', application_url: '', date_applied: '2026-11-02', status: 'Applied' }
@@ -281,7 +282,7 @@ test('adding an application opens its candidates when it has any, and only then'
 test('an application linked by its URL on creation says so and looks up no candidates', async () => {
     ;(analyticsActions.getKPIs as jest.Mock).mockResolvedValue(appProps.initialKpis)
     for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData]) {
-        ;(read as jest.Mock).mockResolvedValue({ success: true, data: [] })
+        ;(read as jest.Mock).mockResolvedValue([])
     }
     ;(applicationActions.addApplication as jest.Mock).mockResolvedValue({ success: true, data: { id: 5, linked_job_id: 7 } })
     ;(linkActions.getLinkSuggestions as jest.Mock).mockReset()
@@ -420,12 +421,13 @@ test('after the first fetch the checklist shows the intake summary and confirms 
 const stubAnalytics = () => {
     ;(analyticsActions.getKPIs as jest.Mock).mockResolvedValue(appProps.initialKpis)
     for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData]) {
-        ;(read as jest.Mock).mockResolvedValue({ success: true, data: [] })
+        ;(read as jest.Mock).mockResolvedValue([])
     }
 }
 const refusals: Array<[string, () => Promise<any>, string]> = [
     ['a refusal', () => Promise.resolve({ success: false, error: 'already exists (#3)' }), 'already exists (#3)'],
-    ['a thrown call', () => Promise.reject(new Error('driver text')), 'The change could not be saved'],
+    // Next marks what the server threw with a digest.
+    ['a thrown call', () => Promise.reject(Object.assign(new Error('driver text'), { digest: '1' })), 'The change could not be saved'],
 ]
 
 test.each(refusals)('the add form keeps what was typed after %s, and is cleared by the add', async (_why, answer, message) => {
@@ -497,5 +499,148 @@ test('a saved date applied reloads the history it moved; another field does not'
     fireEvent.change(dialog.getByLabelText('Date applied'), { target: { value: '2026-01-02' } })
     fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
     expect(await dialog.findByText('Withdrew', { selector: 'div' })).toBeInTheDocument()
-    expect(applicationActions.updateApplicationDetails).toHaveBeenLastCalledWith(3, { date_applied: '2026-01-02' })
+    expect(applicationActions.updateApplicationDetails).toHaveBeenLastCalledWith(3, { date_applied: '2026-01-02', time_zone: 'America/New_York' })
+})
+
+// --- a lost answer, and a read that fails (#464) ------------------------------------------
+
+const UNSURE = 'No answer from the server, so the change may not have been saved. Check the page, then try again.'
+const STAYS = { duration: Infinity, closeButton: true }
+const charts = () => [analyticsActions.getKPIs, analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData] as jest.Mock[]
+// Each: what a write that got no answer looks like to the page.
+const losses: Array<[string, () => Promise<any>]> = [
+    ['a dropped call', () => new Promise(() => {})],
+    ['a lost connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a page that is not an answer', () => Promise.resolve(undefined)],
+]
+
+describe('a write whose answer is lost', () => {
+    beforeEach(() => {
+        jest.useFakeTimers()
+        stubAnalytics()
+        ;(toast.error as jest.Mock).mockClear()
+        ;(toast.success as jest.Mock).mockClear()
+    })
+    afterEach(() => { jest.useRealTimers() })
+    const pass = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms) })
+
+    test.each(losses)('%s: the add form opens again with what was typed, says it is unsure, and reads the page again', async (_why, lose) => {
+        ;(applicationActions.addApplication as jest.Mock).mockReset().mockImplementationOnce(lose)
+            .mockResolvedValue({ success: false, error: 'Application for Acme - Eng already exists (#5)' })
+        render(<ApplicationsView {...appProps} />)
+        await pass(500)    // the table's own load on mount
+        const company = screen.getByPlaceholderText('Company Name')
+        const button = screen.getByRole('button', { name: /Add Application/ })
+        fireEvent.change(company, { target: { value: 'Acme' } })
+        fireEvent.change(screen.getByPlaceholderText('Job Title'), { target: { value: 'Eng' } })
+        charts().forEach((read) => read.mockClear())
+        fireEvent.click(button)
+        await pass(ANSWER_MS)
+        expect(toast.error).toHaveBeenLastCalledWith(UNSURE, STAYS)
+        expect(toast.success).not.toHaveBeenCalled()
+        expect(company).toHaveValue('Acme')
+        expect(button).toBeEnabled()
+        charts().forEach((read) => expect(read).toHaveBeenCalledTimes(1))
+        fireEvent.click(button)    // it was stored after all: the server refuses the second
+        await pass(0)
+        expect(toast.error).toHaveBeenLastCalledWith('Application for Acme - Eng already exists (#5)')
+        expect(company).toHaveValue('Acme')
+    })
+
+    test.each(losses)('%s: the edit dialog opens again with what was typed, and its history is read again', async (_why, lose) => {
+        jest.useRealTimers()
+        ;(applicationActions.getApplication as jest.Mock).mockReset().mockReturnValue(new Promise(() => {}))
+        ;(applicationActions.updateApplicationDetails as jest.Mock).mockReset().mockImplementationOnce(lose)
+        const dialog = await openEdit()
+        jest.useFakeTimers()
+        ;(applicationActions.getApplicationHistory as jest.Mock).mockClear()
+        fireEvent.change(dialog.getByPlaceholderText('Notes...'), { target: { value: 'typed' } })
+        fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+        await pass(ANSWER_MS)
+        expect(toast.error).toHaveBeenLastCalledWith(UNSURE, STAYS)
+        expect(dialog.getByPlaceholderText('Notes...')).toHaveValue('typed')
+        expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled()
+        expect(applicationActions.getApplicationHistory).toHaveBeenCalledTimes(1)
+    })
+
+    test('an import: the dialog says rows may have been stored, keeps the file, and the page is read again', async () => {
+        ;(csvActions.importApplicationsCSV as jest.Mock).mockReset().mockReturnValue(new Promise(() => {}))
+        render(<ApplicationsView {...appProps} />)
+        fireEvent.click(screen.getByRole('button', { name: /Import CSV/i }))
+        const file = new File(['x'], 'apps.csv')
+        file.text = async () => 'x'
+        fireEvent.drop(screen.getByText(/Drop a CSV here/i).parentElement!, { dataTransfer: { files: [file] } })
+        fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+        await pass(60_000)    // a large file takes this long
+        expect(screen.getByRole('button', { name: 'Importing...' })).toBeDisabled()
+        charts().forEach((read) => read.mockClear())
+        await pass(120_000)
+        expect(screen.getByText(/some rows, or all of them, may have been stored/)).toBeInTheDocument()
+        expect(screen.getByText('apps.csv')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Import' })).toBeEnabled()
+        charts().forEach((read) => expect(read).toHaveBeenCalledTimes(1))
+    })
+})
+
+test('a delete and an export the server failed say so, with no driver text', async () => {
+    stubAnalytics()
+    const failed = Object.assign(new Error('driver text'), { digest: '1' })
+    ;(applicationActions.deleteApplication as jest.Mock).mockReset().mockRejectedValue(failed)
+    ;(csvActions.exportApplicationsCSV as jest.Mock).mockReset().mockRejectedValue(failed)
+    ;(applicationActions.getApplications as jest.Mock).mockResolvedValue({ data: [openedApp], total: 1 })
+    const ask = jest.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<ApplicationsView {...appProps} initialApps={[openedApp]} totalApps={1} />)
+    fireEvent.click(screen.getByTitle('Delete'))
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith('The change could not be saved'))
+    fireEvent.click(screen.getByRole('button', { name: /Export CSV/i }))
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith('The applications could not be exported'))
+    ask.mockRestore()
+})
+
+test('a chart the page could not read says so; the others are shown', () => {
+    const { unmount } = render(<ApplicationsView {...appProps} initialTimeline={null} initialStatusFlow={null} />)
+    expect(screen.getAllByText('This chart could not be loaded.')).toHaveLength(2)
+    expect(screen.queryByTestId('heatmap')).toBeNull()
+    expect(screen.queryByTestId('sankey')).toBeNull()
+    unmount()
+    render(<ApplicationsView {...appProps} />)
+    expect(screen.queryByText('This chart could not be loaded.')).toBeNull()
+})
+
+test('a failed load of the list is not "No results", and Load again recovers', async () => {
+    stubAnalytics()
+    ;(applicationActions.getApplications as jest.Mock).mockReset().mockRejectedValueOnce(new Error('down')).mockResolvedValue({ data: [openedApp], total: 1 })
+    render(<ApplicationsView {...appProps} />)
+    expect(await screen.findByText('The applications could not be loaded.')).toBeInTheDocument()
+    expect(screen.queryByText('No results.')).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('the table may be out of date')
+    ;(analyticsActions.getTimelineData as jest.Mock).mockRejectedValueOnce(new Error('down'))
+    fireEvent.click(screen.getByRole('button', { name: 'Load again' }))
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The figures and charts could not be loaded'))
+    expect(screen.getByRole('alert')).not.toHaveTextContent('the table')
+    fireEvent.click(screen.getByRole('button', { name: 'Load again' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+})
+
+test('a page that could not be loaded keeps its rows and its number, and an older answer never replaces a newer one', async () => {
+    stubAnalytics()
+    const slow = deferred<any>()
+    const row = (id: number, company_name: string) => ({ ...openedApp, id, company_name })
+    const reads = applicationActions.getApplications as jest.Mock
+    reads.mockReset().mockResolvedValue({ data: [row(1, 'One')], total: 30 })
+    render(<ApplicationsView {...appProps} initialApps={[row(1, 'One')]} totalApps={30} />)
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
+    reads.mockRejectedValueOnce(new Error('down'))
+    fireEvent.click(screen.getByRole('button', { name: 'Page 2' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('the table may be out of date')
+    expect(screen.getByText('One')).toBeInTheDocument()
+    expect(screen.getByText(/Showing 1.10 of 30/)).toBeInTheDocument()
+    reads.mockReturnValueOnce(slow.promise).mockResolvedValueOnce({ data: [row(3, 'Three')], total: 30 })
+    fireEvent.click(screen.getByRole('button', { name: 'Page 2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Page 3' }))
+    expect(await screen.findByText('Three')).toBeInTheDocument()
+    await act(async () => { slow.resolve({ data: [row(2, 'Two')], total: 30 }) })
+    expect(screen.getByText('Three')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
 })
