@@ -16,8 +16,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from .config import DEFAULT_SCHEDULE_HOURS, Feed
-from .providers import (  # noqa: F401 (retired_env re-exported)
-    DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS, retired_env)
+from .providers import DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS
 
 EFFORT_VALUES = ("none", "low", "medium", "high", "xhigh", "max")
 DEFAULT_EFFORT = "medium"

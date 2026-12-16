@@ -20,7 +20,7 @@ import sys
 from collections import namedtuple
 
 from .providers import (  # stdlib-only
-    DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS, retired_env)
+    DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS)
 
 Check = namedtuple("Check", "label ok detail core")
 
@@ -121,16 +121,11 @@ def _daemon_row(run_cmd) -> Check:
                  core=False)
 
 
-def _backend_row(env) -> Check:
+def _backend_row() -> Check:
     """Lists the backend registry so the operator sees every choice and which one is
-    metered, and fails on a retired environment name: the worker refuses to start on one."""
+    metered."""
     choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items()
                         if n != "none")
-    stale = retired_env(env, os.environ)
-    if stale:
-        return Check("provider backend", False,
-                     f"in .env or the environment: {'; '.join(stale)}. The worker does not start until it is "
-                     f"removed. Choices: {choices}", core=True)
     return Check("provider backend", True,
                  f"chosen in the web (Settings, AI provider); no default, a pass with none "
                  f"fails settings_invalid. Choices: {choices}", core=False)
@@ -194,7 +189,7 @@ def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd) ->
     return [
         _dep_row(find_spec),
         _db_row(db_path, connect),
-        _backend_row(env),
+        _backend_row(),
         settings_row,
         *(_ollama_row(host, http_get) for host in ollama_hosts),
         _which_row("codex CLI", "codex", which),

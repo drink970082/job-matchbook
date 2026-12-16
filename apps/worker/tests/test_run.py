@@ -269,42 +269,6 @@ def test_run_once_runs_enabled_feed_and_skips_disabled(monkeypatch, tmp_path):
     assert calls == []
 
 
-@pytest.mark.parametrize("name", run.RETIRED_ENV)
-@pytest.mark.parametrize("where", ["env_file", "process"])
-def test_a_retired_environment_name_refuses_startup_and_says_where_the_setting_lives(
-        monkeypatch, tmp_path, name, where):
-    # #316: SCREEN_BACKEND (or any retired name) still set after the upgrade must not be
-    # ignored: the stage would run on another provider and store its verdict once. No
-    # pass starts, and nothing reads the old name as a fallback.
-    import os as _os
-    monkeypatch.setattr(_os, "environ", {k: v for k, v in _os.environ.items()
-                                         if k not in run.RETIRED_ENV})
-    env_file = tmp_path / ".env"
-    env_file.write_text(f"{name}=x\n" if where == "env_file" else "")
-    if where == "process":
-        _os.environ[name] = "x"
-    monkeypatch.setattr(run, "run_once", lambda **kw: pytest.fail("a pass started"))
-    with pytest.raises(SystemExit) as exc:
-        run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
-    assert f"{name} is no longer read: set it in the web (Settings)" in str(exc.value.code)
-
-
-def test_a_current_name_that_shares_a_prefix_with_a_retired_one_starts_the_worker(
-        monkeypatch, tmp_path):
-    # Whole names only: OLLAMA_HOST, which the host's Ollama reads, is not OLLAMA_MODEL.
-    import os as _os
-    monkeypatch.setattr(_os, "environ", {k: v for k, v in _os.environ.items()
-                                         if k not in run.RETIRED_ENV})
-    _os.environ["OLLAMA_HOST"] = "http://localhost:11434"
-    env_file = tmp_path / ".env"
-    env_file.write_text("PROVIDER_API_KEY=k\nPROVIDER_API_BASE_URL=http://x\n"
-                        "REQUIREMENTS_EVAL_BACKEND=ollama\n")
-    started = []
-    monkeypatch.setattr(run, "run_once", lambda **kw: started.append(kw))
-    run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
-    assert len(started) == 1
-
-
 def test_run_once_uses_the_stored_model(monkeypatch, tmp_path):
     _stub_stages(monkeypatch)
     seen = {}

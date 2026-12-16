@@ -316,9 +316,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     feed, browser source or pass interval. `run.main` refuses an unknown flag and any
     abbreviation (exit 2; the message names the `--flag` words and prints no other part of the
     command line, which could hold a key), so a command line that still names a provider or a
-    cap starts neither a pass nor the daemon. A retired environment
-    name (`providers.RETIRED_ENV`) set in `.env` or the process environment stops it too,
-    and `doctor` fails on it.
+    cap starts neither a pass nor the daemon. An unknown name in `.env` or the process
+    environment is ignored and changes no setting.
     A provider slot (the default provider, which serves both stages, or a stage's own)
     resolves as one unit: a stored backend brings its own stored model, effort and base URL,
     and a NULL one is that backend's default. There is no default provider and no default
@@ -1581,7 +1580,7 @@ changes it.
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
 | The pass lock is keyed on the resolved database path | `apps/worker/tests/test_run.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |
-| A retired environment name stops the worker before any pass and says where the setting lives | `apps/worker/tests/test_run.py::test_a_retired_environment_name_refuses_startup_and_says_where_the_setting_lives` |
+| An old environment name starts the worker and changes no setting | `apps/worker/tests/test_runtime_settings_pass.py::test_an_old_environment_name_starts_the_worker_and_changes_no_setting` |
 | A removed flag, or an abbreviation of one, stops `--once` and the daemon before any pass | `apps/worker/tests/test_run.py::test_a_removed_flag_or_its_abbreviation_refuses_the_start` |
 | A refused scheduled pass skips its slot and stays scheduled | `apps/worker/tests/test_run.py::test_a_scheduled_pass_skips_the_slot_instead_of_dying` |
 | Wall-clock slots are evenly spaced and tile the day | `apps/worker/tests/test_run.py::test_the_schedule_is_evenly_spaced_wall_clock_slots` |

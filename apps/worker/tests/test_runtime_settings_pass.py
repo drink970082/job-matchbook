@@ -90,9 +90,13 @@ def test_a_pass_runs_on_the_row_stored_when_it_starts(tmp_path, offline, extract
     assert [b for b, _ in extractor] == ["codex", "ollama"]
 
 
-# Every name the worker read a provider, a base URL or a key from before #417.
+# Every name an earlier version read a provider, a model, a cap, a base URL or a key from.
 OLD_ENV = {"PROVIDER_API_KEY": "sk-ENV", "PROVIDER_API_BASE_URL": "https://env.example/v1",
-           "OPENROUTER_API_KEY": "sk-ENV", "OLLAMA_HOST": "http://env.example:1"}
+           "OPENROUTER_API_KEY": "sk-ENV", "OLLAMA_HOST": "http://env.example:1",
+           "SCREEN_BACKEND": "api", "SCREEN_MODEL": "env-model", "SCREEN_EFFORT": "max",
+           "SCREEN_LIMIT": "1", "SCREEN_WORKERS": "9", "OLLAMA_MODEL": "env-model",
+           "JEV_BACKEND": "extract", "SCREEN_API_KEY": "sk-ENV",
+           "SCREEN_API_BASE_URL": "https://env.example/v1"}
 
 
 def _main_once(tmp_path, monkeypatch, dbfile):
@@ -126,6 +130,20 @@ def test_a_key_or_provider_in_the_environment_is_never_used(
     _main_once(tmp_path, monkeypatch, dbfile)
     assert extractor[-1][1]["env"] == {"OLLAMA_HOST": "http://localhost:11434"}
     assert "sk-ENV" not in capsys.readouterr().out + json.dumps(_runs(dbfile))
+
+
+def test_an_old_environment_name_starts_the_worker_and_changes_no_setting(
+        tmp_path, offline, extractor, monkeypatch):
+    # #418: an old name is ignored like any unknown one, in .env and in the process.
+    dbfile = _boot(tmp_path / "a.db")
+    _confirm_profile(dbfile)
+    _store(dbfile, provider_backend="ollama", requirements_call_cap=3)
+    run.main(["--once", "--env", str(tmp_path / "none.env"), "--db", dbfile])
+    _main_once(tmp_path, monkeypatch, dbfile)
+    clean, old = _runs(dbfile)
+    assert clean["status"] == old["status"] == "ok"
+    assert clean["config_json"] == old["config_json"] and "env-model" not in old["config_json"]
+    assert extractor[0] == extractor[1]
 
 
 def test_the_connection_test_uses_no_key_from_the_environment(tmp_path, monkeypatch):

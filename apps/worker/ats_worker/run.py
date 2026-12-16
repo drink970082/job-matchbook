@@ -34,7 +34,7 @@ from . import db, triage, pipeline, profile, provider_check
 from . import settings as settings_mod
 from .fetch import board_has_listings, fetch_company, fetch_one_company
 from .feed import embedded_gh, simplify
-from .providers import PROVIDERS, RETIRED_ENV  # noqa: F401 (RETIRED_ENV: tests)
+from .providers import PROVIDERS
 from .requirements import evaluate_requirements
 from .requirements.errors import ModelResponseError, provider_failure_category
 from .source_check import verify_board
@@ -1012,11 +1012,6 @@ def main(argv=None) -> None:
                      "The AI provider, models, effort, keys and caps are set in the web "
                      "(Settings, AI provider): remove these from the command line or the "
                      "service unit")
-    # A retired environment name (#252, #316) refuses the start: ignored, it would let a
-    # stage run on another provider, and a verdict is stored once.
-    stale = settings_mod.retired_env(env, os.environ)
-    if stale:
-        raise SystemExit("[settings] the worker did not start: " + "; ".join(stale))
     # `--run-now` forces the daemon's launch pass; `--once` runs a pass and exits. Asking
     # for both is asking for two different programs, and the likely intent (just run one
     # pass) is exactly `--once`. Fail rather than silently picking one.

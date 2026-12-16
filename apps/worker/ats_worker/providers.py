@@ -20,21 +20,6 @@ from typing import Callable
 DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 DEFAULT_API_BASE_URL = "https://api.openai.com/v1"
 
-# Environment names the worker no longer reads. The runtime settings left .env in #252 and
-# the provider keys and base URLs in #417: all are stored in the web. `run.main` refuses to
-# start while one of these is set, and `doctor` names it: ignoring it would run a stage on
-# another provider, and a verdict is stored once. Here rather than in settings.py so
-# stdlib-only `doctor` can import it.
-RETIRED_ENV = ("SCREEN_BACKEND", "SCREEN_MODEL", "SCREEN_EFFORT", "SCREEN_LIMIT",
-               "SCREEN_WORKERS", "OLLAMA_MODEL", "JEV_BACKEND", "SCREEN_API_KEY",
-               "SCREEN_API_BASE_URL")
-
-
-def retired_env(*envs: dict) -> list[str]:
-    """One line per retired name set (non-empty) in any of `envs`."""
-    names = sorted({k for env in envs for k in RETIRED_ENV if env.get(k)})
-    return [f"{k} is no longer read: set it in the web (Settings)" for k in names]
-
 
 @dataclass(frozen=True)
 class Provider:

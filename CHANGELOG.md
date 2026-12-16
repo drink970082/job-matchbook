@@ -7,6 +7,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **An old environment name no longer stops the worker (#418)**: the worker refused to start, and
+  `make doctor` failed, on nine names from before v2.0.0 (`SCREEN_BACKEND`, `OLLAMA_MODEL`,
+  `JEV_BACKEND` and the like). They are ignored now, like any other unknown name: the provider,
+  models, caps and keys come from Settings only. An unknown flag still stops it.
 - **MCP serves no prompt; its rules are in the server instructions (#476)**: `daily_brief`,
   `log_application` and `update_from_email` are gone, because whether a user sees a prompt depends on
   the client. The server instructions, sent to a client when it connects, now hold their rules: check for a
