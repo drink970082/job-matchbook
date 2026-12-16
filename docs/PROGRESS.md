@@ -16,7 +16,11 @@ before changing them. No older research authorization schedules new provider cal
 
 ## Do next — the pick order
 
-1. [#329](https://github.com/drink970082/job-matchbook/issues/329): closure for the board
+1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's
+   issues, in the epic's "Order of work". An issue's text is its approved spec, and its
+   line numbers are for commit `3e79792`. An issue labelled `needs-operator` waits for an
+   answer.
+2. [#329](https://github.com/drink970082/job-matchbook/issues/329): closure for the board
    types that nothing closes, and a per-id recheck that was inconclusive on 674 of the
    700 postings it checked over 14 passes (to 2026-12-04).
 
