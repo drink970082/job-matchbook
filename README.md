@@ -66,8 +66,9 @@ evaluates on every pass. [SETUP](docs/SETUP.md#docker-install-default) walks the
 steps and the providers, and the native worker for the `codex` and `claude-code`
 subscription providers.
 
-**Upgrading from v1.0.0:** the database needs one-time migrations first; follow the
-[v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) before you check out v2.0.0.
+**Upgrading from before v2.0.0:** the database must go to v2.0.0 first, through one-time
+migrations; follow the [v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) before you check out v2.0.0.
+**Every other upgrade:** [SETUP](docs/SETUP.md#docker-install-default), "Upgrading".
 
 **Tracker only** (applications, no worker or model; needs Node 24): [SETUP Path A](docs/SETUP.md#path-a--tracker-only).
 

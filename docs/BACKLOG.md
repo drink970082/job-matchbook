@@ -15,7 +15,7 @@ data before selecting it.
 
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
   date fallbacks need per-source observation. Full-JD quality feeds the requirements stage, triage and
-  the MCP reader alike. Large legacy backfill counts require fresh dry-runs.
+  the MCP reader alike.
 - **Usage telemetry:** after a `codex` requirements call the pass takes one best-effort HTTP usage
   snapshot (`quota.json`), which has failed intermittently with 403. It is a
   display, not a spend limit; triage's limit is `--triage-spend-cap-usd`.

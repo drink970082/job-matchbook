@@ -90,12 +90,12 @@ After that the daemon runs a pass every interval (Settings, Sources; the slots a
   `db/applications.db` (stop the stack first, or copy it with SQLite's `.backup`, so the
   WAL sidecars are included), then run `docker compose run --rm schema --accept-data-loss`
   and `docker compose up -d` again. **Never accept data loss on a database from before
-  #318** (it still has the tables `job_screenings`, `job_jev_assessments` and
+  v2.0.0** (it still has the tables `job_screenings`, `job_jev_assessments` and
   `job_triage_overrides`): the push would drop them and every stored verdict with them.
-  Run the #318 migration first, as the [v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) say; without Node 24 on the
-  host, run it in a container from the repository root, with the stack down:
-  `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo node:24 node apps/web/prisma/migrate-one-state-318.mjs /repo/db/applications.db`
-  (a dry run; add `--apply` to migrate). The schema push after it changes nothing.
+  Bring it to v2.0.0 first, as the [v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) say: the migration
+  scripts are in the `v2.0.0` tag, not in this version.
+  A database that holds never-evaluated postings first needs the step in the
+  [CHANGELOG](../CHANGELOG.md), "Upgrading past the never-evaluated postings".
 
 ## Path A — tracker only
 

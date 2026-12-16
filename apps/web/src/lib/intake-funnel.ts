@@ -10,7 +10,7 @@ import { failedChecks, postingReason, type ReasonEvidence } from '@/lib/posting-
 export const FUNNEL_WINDOW_MS = 7 * 86_400_000
 
 export interface FunnelRun { started_at: string; status: string; counts: Record<string, any> }
-// `state` null: in no state (`applied`: an application; else never evaluated).
+// `state` null: in no state (`applied`: an application).
 export type FunnelPosting = Pick<ReasonEvidence, 'state' | 'requirements_result_json' | 'override_decision'>
     & { created_at: string; applied: boolean }
 // A stage takes `input - output` listings or postings, split by `reasons`; the `cut`
@@ -87,7 +87,8 @@ function funnelWindow(passes: FunnelRun[], all: FunnelPosting[], missed: number)
     }
 
     const starts = passes.map((p) => p.started_at).sort()
-    const postings = all.filter((p) => starts.includes(p.created_at))
+    // A posting in no state without an application holds a verdict no code writes: unaccounted.
+    const postings = all.filter((p) => starts.includes(p.created_at) && (p.state !== null || p.applied))
     const inState = (v: string) => postings.filter((p) => p.state === v)
     const cut = { requirements: 0, triage: 0, human: 0 }
     const checks: Record<string, number> = {}
@@ -110,10 +111,9 @@ function funnelWindow(passes: FunnelRun[], all: FunnelPosting[], missed: number)
     }
     stage('dropped', filters)
     stage('new', notNew)
-    const none = postings.filter((p) => p.state === null)
-    stage('in_progress', { in_progress: inState('in_progress').length, not_evaluated: none.filter((p) => !p.applied).length })
+    stage('in_progress', { in_progress: inState('in_progress').length })
     stage('cut', cut, { checks })
-    stage('closed', { closed: inState('closed').length, applied: none.filter((p) => p.applied).length })
+    stage('closed', { closed: inState('closed').length, applied: postings.filter((p) => p.state === null).length })
     // What is left is the kept postings: the remaining set of these passes.
     return { passes: passes.length, passes_without_intake: missed, since: starts[0] ?? null, stages,
         open: inState('kept').length }
@@ -128,13 +128,13 @@ function total(reasons: Record<string, number>): number {
 export const STAGE_LABEL: Record<string, string> = {
     dropped: 'Dropped by title, age or the feed gate',
     new: 'Not a new posting',
-    in_progress: 'In progress or never evaluated',
+    in_progress: 'In progress',
     cut: 'Cut',
     closed: 'Closed or applied since',
 }
 const REASON_LABEL: Record<string, string> = {
     feed_gate: 'feed gate (inactive, category)', already_stored: 'already stored', duplicate: 'listed twice in the feed', unreadable: 'could not be read',
-    closed: 'closed', applied: 'applied', unaccounted: 'unaccounted', in_progress: 'in progress', not_evaluated: 'never evaluated',
+    closed: 'closed', applied: 'applied', unaccounted: 'unaccounted', in_progress: 'in progress',
     requirements: 'by a requirement', triage: 'by triage', human: 'by you',
 }
 
