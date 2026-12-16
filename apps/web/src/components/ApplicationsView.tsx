@@ -251,28 +251,28 @@ export function ApplicationsView({
         toast.success(`Exported ${result.count} application${result.count === 1 ? '' : 's'}`)
     }
 
-    // Returns false so ImportCSVDialog stays open on failure (the file is still loaded,
-    // so a re-try after fixing the header is one click).
+    // Null when nothing was imported (a refused file); else what ImportCSVDialog lists.
     const handleImportCSV = async (text: string) => {
         const result = await importApplicationsCSV(text)
-        if (!result.success) {
+        if (result.added === undefined) {
             toast.error(result.error || 'Import failed')
-            return false
+            return null
         }
 
-        const added = result.added ?? 0
+        const added = result.added
         const skipped = result.skipped ?? 0
         const errors = result.errors ?? []
+        const warnings = result.warnings ?? []
         const parts = [`${added} added`]
         if (result.linked) parts.push(`${result.linked} linked to a posting by URL`)
         if (skipped > 0) parts.push(`${skipped} skipped`)
         if (errors.length > 0) parts.push(`${errors.length} error${errors.length === 1 ? '' : 's'}`)
-        toast.success(`Import complete: ${parts.join(', ')}`)
-        if (errors.length > 0) {
-            console.warn('CSV import errors:', errors)
-        }
-        refreshData()
-        return true
+        if (warnings.length > 0) parts.push(`${warnings.length} warning${warnings.length === 1 ? '' : 's'}`)
+        // Stopped by a database error: earlier rows are stored, so report and refresh as well.
+        if (result.success) toast.success(`Import complete: ${parts.join(', ')}`)
+        else toast.error(`Import stopped: ${parts.join(', ')}`)
+        refreshData().catch(() => toast.error('Could not refresh the applications'))
+        return { errors, warnings, stopped: result.success ? undefined : result.error }
     }
 
     return (

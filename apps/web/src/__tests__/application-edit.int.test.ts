@@ -328,3 +328,28 @@ test('an edit that leaves the date alone moves nothing', async () => {
     expect(await historyOf(id)).toEqual(history)
     expect(await lastAudit()).not.toHaveProperty('moved')
 })
+
+test('a row stored with a date that is not a day: another field edits, and a corrected date moves its first row', async () => {
+    const stored = async (company_name: string, audited: boolean) => {
+        const at = '2026-12-01T09:30:00.000Z'                           // stamped when it was written
+        const app = await prisma.applications.create({ data: makeApplication({ company_name, date_applied: '1/5/2026', last_updated: at }) })
+        await addHistory(app.id, 'Applied', at)
+        if (audited) await prisma.audit_log.create({ data: { at, actor: 'web', action: 'add', entity: 'applications', entity_id: app.id, payload: JSON.stringify(app) } })
+        await updateApplicationStatus(app.id, 'Rejected', '2026-02-01')
+        return app.id
+    }
+    const [audited, bare] = [await stored('Acme', true), await stored('Beta', false)]
+    for (const id of [audited, bare]) {
+        const history = await historyOf(id)
+        expect(await updateApplicationDetails(id, { category: 'MLE', notes: 'n', notes_from: '' })).toEqual({ success: true })
+        expect(await appOf(id)).toMatchObject({ date_applied: '1/5/2026', category: 'MLE', notes: 'n' })
+        expect(await historyOf(id)).toEqual(history)
+        expect((await move(id, '1/6/2026')).error).toBe(DATE_ERROR)
+        expect(await move(id, '2026-01-05')).toEqual({ success: true })
+    }
+    expect(await historyOf(audited)).toEqual([['Applied', '2026-01-05T00:00:00.000Z'], ['Rejected', '2026-02-01T12:00:00.000Z']])
+    expect((await appOf(audited)).status).toBe('Rejected')
+    // No audit row says that its first row is the creation's: only the column changes.
+    expect(await historyOf(bare)).toEqual([['Rejected', '2026-02-01T12:00:00.000Z'], ['Applied', '2026-12-01T09:30:00.000Z']])
+    expect(await appOf(bare)).toMatchObject({ date_applied: '2026-01-05', status: 'Applied' })
+})

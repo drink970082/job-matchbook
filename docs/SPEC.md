@@ -388,8 +388,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     are both needed.
   - **Postings without a date.** icims, smartrecruiters, pinpoint, workable and oracle
     return no posting date, and `custom` and `browser` return one only when the recipe
-    maps `posted_at`. `max_age_days` keeps a posting with no date, and `upsert_postings`
-    stores the scrape day as its `posted_at`. A
+    maps `posted_at`. Every other board date, a recipe's included, is read by
+    `util.to_iso_date`: a real ISO date at the start of the text, "July 17, 2026",
+    "Jul 17, 2026", or an epoch number in seconds or milliseconds. Anything else is no
+    date, and so is any date before 2000-01-01: a placeholder (`0`, `0001-01-01`) or a
+    misread number, which would make the age rule drop a fresh posting. A recipe `detail`
+    that gives no date leaves the list call's. `max_age_days` keeps a posting with no
+    date, and `upsert_postings` stores the scrape day as its `posted_at`. A
     workday list stub is dated from its relative prose ("Posted 30+ Days Ago"); a form
     that does not parse leaves it undated.
   - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, icims,
@@ -779,8 +784,7 @@ vocabulary, and the code that writes a value owns it. That the worker issues no 
 a convention held by review and by the schema-drift guard, not by the database.
 
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
-  `Accepted`; terminals `Rejected`, `Withdrew`. CSV import maps the 9 older names through
-  `LEGACY_STATUS_MAP` (`legacy-statuses.json`).
+  `Accepted`; terminals `Rejected`, `Withdrew`.
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
   in `app_settings` (key `categories`) and is edited in-app (the **Application categories**
   section of `/settings`). `DEFAULT_CATEGORIES` in `constants.ts` (Software
@@ -916,7 +920,8 @@ to other adapters.
   `posted_at` is judged on the list value. workday and smartrecruiters honor only
   `drop`. A verdict outside the three hydrates.
 - **A posting with no date passes `max_age_days`** and is stored with the scrape day as
-  its `posted_at` (§7.1 `fetch/`), so its age counts from the first pass that saw it.
+  its `posted_at`, so its age counts from the first pass that saw it. Text that is not a
+  date and a date before 2000-01-01 are no date (§7.1 `fetch/`).
   `max_age_days` is the one age setting: a stored posting is evaluated whatever its age.
 - **Each posting is evaluated once.** A stored verdict never leaves its value; a profile
   edit, a content change or a model change re-queues nothing.
@@ -1112,8 +1117,7 @@ to other adapters.
   backdated change is recorded but does not become current unless it is the latest.
 - **Creation writes the initial `Applied` row.** `addApplication`, `markJobApplied` and
   CSV import insert an `Applied` row at the start of `date_applied` (`T00:00:00.000Z`,
-  clamped to now so a same-day change sorts after it; now when `date_applied` does not
-  start `YYYY-MM-DD`); a non-`Applied` creation status
+  clamped to now so a same-day change sorts after it); a non-`Applied` creation status
   adds a second row on the same timestamp. An edit of `date_applied` moves the first row (below).
 - **A blank name and a bad date are refused.** `addApplication` refuses a blank (empty or
   whitespace) company, title or date, a `date_applied` that is not a real `YYYY-MM-DD` day
@@ -1176,11 +1180,20 @@ to other adapters.
   Rejected / Withdrew and the latest status-history date (else `date_applied`) within
   60 days, so a silent application drops out (not `last_updated`, the write stamp); `screening`, `interviewing`, `rejected`; `offer`
   counts Offer + Accepted.
-- **CSV import** requires columns `company_name, job_title, date_applied`; a pre-#205
-  status name is mapped through `LEGACY_STATUS_MAP`; other unknown
-  `status`/`category` values fall back to `Applied`/`Others`; duplicates of stored or
-  earlier rows are skipped (reported in `{added, linked, skipped, errors}`; `linked` counts
-  the rows linked by URL, above).
+- **CSV import** requires columns `company_name, job_title, date_applied`. A row with a required field empty, or
+  a `date_applied` that is not a real `YYYY-MM-DD` day, is an error and is not imported (the
+  order of day and month is never guessed); the other rows still are. An unknown
+  `status` imports as `Applied` with a warning; a blank `status` is `Applied` and a blank
+  `category` is `Others`, with none. Duplicates of stored or earlier rows are skipped. The
+  result is `{added, linked, skipped, errors, warnings}`: `linked` counts the rows linked by
+  URL, above; each error and warning names the row as a spreadsheet numbers it, and the value
+  it could not read.
+  The import dialog stays open to list them, and closes by itself when there are none.
+  A database error stops the import: the result is `success: false` with the same fields,
+  counting and listing only what the finished chunks hold, and an `error` saying how many
+  applications were added and from which row on nothing was (the driver's text goes to the
+  server log). The dialog stays open and shows it with the list and the file still loaded,
+  and the page refreshes.
   The per-row loop runs in **chunked** `$transaction`s (100 rows each), so a large
   import doesn't hold SQLite's single write lock long enough to starve a concurrent
   worker pass; a mid-import DB error rolls back only the current chunk, and re-import is
@@ -1188,8 +1201,11 @@ to other adapters.
   with the same company and title, each linked to its own posting, only one is imported
   into an empty table (the CSV carries no posting). Import also
   **reverses the export formula-injection guard** — it strips a leading `'` that precedes
-  a formula-lead char (`= + - @`, tab, CR) — so an export→import round-trip is lossless.
-  Per-row validation `continue`s (missing field, duplicate) are unaffected.
+  a formula-lead char (`= + - @`, tab, CR) — so an export→import round-trip keeps the
+  text of an imported cell that has no whitespace at its ends (every cell is trimmed;
+  `last_updated` is stamped anew). Status history and posting links are not exported, so an
+  imported row starts a new history. An export writes a stored date as it is, so one that is
+  not a plain `YYYY-MM-DD` day is an error on re-import.
 
 **MCP key scope** (§7.2 `lib/mcp/`): a read key reaches no write path. Its session
 registers no write tool and no write prompt (its one prompt, `daily_brief`, calls read
@@ -1354,6 +1370,8 @@ changes it.
 | workday honors only `drop`: a `discard` hydrates rather than storing a stub | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_hydrates_a_discard_instead_of_storing_it` |
 | A stub-gate verdict outside the three hydrates | `apps/worker/tests/test_phenom.py::test_stub_gate_fails_open_on_an_unknown_verdict` |
 | A posting with no date is stored with the scrape day as `posted_at` | `apps/worker/tests/test_db.py::test_upsert_falls_back_to_scrape_date_when_no_posted_at` |
+| A placeholder date in a recipe's detail does not age out a fresh posting | `apps/worker/tests/test_custom.py::test_a_placeholder_detail_date_does_not_drop_a_fresh_posting` |
+| Board text that is not a date is read as no date | `apps/worker/tests/test_fetch.py::test_every_reader_stores_a_real_date_or_none` |
 | With no hard requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
 | Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
 | Only a 404 or 410 closes a per-listing posting | `apps/worker/tests/test_pipeline.py::test_run_expire_closes_gone_listings_at_the_source` |
@@ -1433,6 +1451,10 @@ changes it.
 | Every application write leaves one audit row | `apps/web/src/__tests__/application-audit.int.test.ts::UI writes: each of the five leaves one audit row, actor=web, with before/after` |
 | A rejected write leaves no audit row | `apps/web/src/__tests__/application-audit.int.test.ts::a rejected write is not audited` |
 | KPI buckets and the 60-day active window | `apps/web/src/__tests__/actions.int.test.ts::getKPIs aggregates all status buckets and the 60-day active window` |
+| A CSV row with an unreadable date is an error, an unknown status a warning, and the good rows import | `apps/web/src/__tests__/actions.int.test.ts::a CSV import adds the good rows, and names each bad date and unknown status by its row` |
+| Our own CSV export re-imports with no error or warning when its required cells are filled, its dates are `YYYY-MM-DD` days and its statuses are in `STATUSES` | `apps/web/src/__tests__/actions.int.test.ts::our own CSV export re-imports: skipped beside its rows, and added to an empty table with no error or warning` |
+| A CSV import stopped by a database error reports what is stored, and nothing of the failed chunk | `apps/web/src/__tests__/actions.int.test.ts::a CSV import a database error stops reports what is stored and nothing of the failed chunk` |
+| The import dialog stays open to list errors and warnings | `apps/web/src/components/__tests__/ImportCSVDialog.test.tsx::stays open and lists every error and warning; the next file clears the list` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
 | A read key's one prompt is `daily_brief`, which pages the remaining set with `list_jobs` | `apps/web/src/__tests__/mcp.int.test.ts::a read key serves the daily_brief example prompt, which reads the remaining set through list_jobs` |
@@ -1570,12 +1592,14 @@ changes it.
 - **Security:** the JOB text is marked as *data, not instructions* in the requirements stage
   prompt (a posting can't inject directives); a provider key stored in the web
   lives in `runtime_secrets` (below), every other secret in the gitignored `.env`.
-  Watchlist **slugs** are structurally validated at both write boundaries
-  (`watchlist-actions.ts`, `config.py`; onboard-board's `add_watched.py` writes through the first); the two sources that pack a hostname
-  in the slug additionally run the built host through `is_safe_public_url` in their
-  `_parts` (`phenom` — the segment *is* the host; `workday` — belt-and-braces, its
-  `.myworkdayjobs.com` suffix is hardcoded), so an internal-IP slug raises instead
-  of being fetched.
+  Watchlist **slugs** are structurally validated at the one write boundary
+  (`watchlist-actions.ts`; `/api/v1`, MCP and onboard-board's `add_watched.py` write
+  through it), which refuses a `.` or `/` in the slug of a source addressed by a
+  subdomain (`icims`, `pinpoint`). Every adapter whose slug reaches the request host
+  (`icims`, `pinpoint`, `workday`, `phenom`, `oracle`) builds its URL with
+  `util.slug_url`, which raises before any request unless the filled-in host is plain
+  dot-joined labels, so a slug cannot drop a suffix the adapter fixes, and the URL passes
+  `is_safe_public_url`.
 - **Accepted security residuals** (deliberate, documented — single-user,
   loopback-bound, curated-input deployment; `SECURITY.md` points here):
   - **`next@14.2.35` dependency advisories.** `npm audit --omit=dev` reports the

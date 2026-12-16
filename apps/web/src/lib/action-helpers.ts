@@ -45,12 +45,11 @@ export async function syncStatusFromHistory(tx: Prisma.TransactionClient, applic
 }
 
 // The stamp of an application's first Applied row: the start of date_applied (UTC), never
-// later than now, so a same-day change (dated noon, or now) sorts after it. A date_applied
-// that does not start YYYY-MM-DD (only CSV takes any string) is stamped now.
+// later than now, so a same-day change (dated noon, or now) sorts after it. Every writer
+// checks the date first (checkedDate, isDay).
 function firstStamp(dateApplied: string): string {
     const now = new Date().toISOString()
-    const day = /^\d{4}-\d{2}-\d{2}(T|$)/.test(dateApplied) ? dateApplied.slice(0, 10) : null
-    const start = day ? `${day}${START_OF_DAY}` : now
+    const start = `${dateApplied}${START_OF_DAY}`
     return start < now ? start : now
 }
 const START_OF_DAY = 'T00:00:00.000Z'
@@ -169,9 +168,14 @@ export function isBlank(value: unknown): boolean {
     return typeof value !== 'string' || !value.trim()
 }
 
-export function checkedDate(date: string): string {
+// A real calendar day written YYYY-MM-DD.
+export function isDay(date: string): boolean {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null
-    if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date) throw new Refusal('date must be a YYYY-MM-DD date')
+    return !!day && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === date
+}
+
+export function checkedDate(date: string): string {
+    if (!isDay(date)) throw new Refusal('date must be a YYYY-MM-DD date')
     return date
 }
 
