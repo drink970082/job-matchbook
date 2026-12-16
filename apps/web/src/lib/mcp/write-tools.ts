@@ -124,8 +124,8 @@ export function addWriteTools(server: McpServer) {
         description: 'Update the candidate profile, only as the operator states it. Omitted fields ' +
             'keep their stored value; a list replaces the whole list. A change bumps the version and ' +
             'applies from the next worker pass on. Every posting already kept or cut keeps its verdict; a ' +
-            'changed requirement has each posting still waiting for triage checked again, up to one ' +
-            'requirements call each. A restatement is a no-op. Custom packs cannot be set here.',
+            'changed requirement (max_required_years aside) has each posting still waiting for triage checked ' +
+            'again, up to one requirements call each. A restatement is a no-op. Custom packs cannot be set here.',
         inputSchema: {
             title_include: words(100, 100).optional().describe('Keep a posting only if its title contains ' +
                 'one of these (case-insensitive); [] keeps every title. Applies to postings fetched from now on.'),
@@ -143,8 +143,11 @@ export function addWriteTools(server: McpServer) {
                 "degree is one of none, high school, associate, bachelor's, master's, phd. The highest one is " +
                 "what the requirements stage compares against a posting's required degree; [] stops checking degree."),
             experience: z.array(z.record(z.string(), z.unknown())).optional().describe('Rows of {title, company, ' +
-                'years}; years is a number the operator states. Their sum is the total years triage compares ' +
-                'against required experience.'),
+                'years}; years is a number the operator states. Background only: no cut compares them with a posting.'),
+            max_required_years: z.number().int().min(0).max(60).nullable().optional().describe('The most years of ' +
+                'experience a posting may require; triage cuts one that requires more. Ask the operator for the ' +
+                'number, never derive it from experience. null = no experience cut; 0 cuts every posting that ' +
+                'requires any years. Custom packs, while stored, ask their own question and ignore it.'),
             target_roles: words(30, 200).optional(),
             open_to: words(30, 200).optional(),
             not_interested: words(30, 200).optional(),

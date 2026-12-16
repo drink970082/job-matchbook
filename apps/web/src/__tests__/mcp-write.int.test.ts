@@ -271,6 +271,15 @@ test('set_candidate_profile writes only the given fields', async () => {
     expect((await write('set_candidate_profile', { work_authorization: 'F-1 OPT' })).isError).toBe(true)
     expect((await write('set_candidate_profile', {})).text).toContain('Give at least one profile field')
 
+    // The maximum required years: 0 is a value, null clears it, omitted keeps it.
+    for (const [given, stored] of [[{ max_required_years: 0 }, 0], [{ open_to: ['x'] }, 0], [{ max_required_years: null }, null]] as const) {
+        const set = await write('set_candidate_profile', given)
+        expect([set.isError, set.data.candidate_profile.max_required_years]).toEqual([false, stored])
+    }
+    for (const max_required_years of [-1, 61, 1.5, '2']) {
+        expect((await write('set_candidate_profile', { max_required_years })).isError).toBe(true)
+    }
+
     const text = '{\n  "profile": {"wants": "infra"}\n}  '
     expect((await write('set_candidate_profile', { custom_profile_text: text })).text).toContain('together')
     expect((await write('set_candidate_profile', {

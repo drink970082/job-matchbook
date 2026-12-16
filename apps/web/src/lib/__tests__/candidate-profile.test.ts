@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { DEGREES } from '@/lib/constants'
-import { highestDegree, profileView, requirementsConfigured, setupSteps, toColumn, totalYears, validateProfilePatch } from '@/lib/candidate-profile'
+import { highestDegree, profileView, requirementsConfigured, setupSteps, toColumn, validateProfilePatch } from '@/lib/candidate-profile'
 
-// Shared with the worker (tests/test_profile.py): the derived fields and what both refuse.
+// Shared with the worker (tests/test_profile.py): the derived degree and what both refuse.
 const CASES = JSON.parse(readFileSync(
     path.join(__dirname, '../../../../worker/tests/fixtures/candidate-profile-cases.json'), 'utf8'))
 
@@ -13,7 +13,6 @@ test('the degree vocabulary is the worker one', () => {
 
 test.each<[string, any]>(CASES.derived.map((c: any) => [c.name, c]))('derived fields: %s', (_name, c: any) => {
     expect(highestDegree(c.education)).toBe(c.highest_degree)
-    expect(totalYears(c.experience)).toBe(c.total_years)
 })
 
 test.each<[string, any]>(CASES.setup.map((c: any) => [c.name, c]))('setup steps: %s', (_name, c: any) => {
@@ -34,6 +33,17 @@ test('a patch is normalized: trimmed, blank entries dropped, degree case folded'
         experience: [{ title: 'SWE', company: '', years: 1 }], work_authorization: 'citizen',
         custom_packs: null, custom_triage_context: null,
     })
+})
+
+test('the maximum required years: unset and 0 are two values', () => {
+    for (const n of [null, 0, 2, 60]) {
+        expect(validateProfilePatch({ max_required_years: n })).toEqual({ max_required_years: n })
+        expect(toColumn('max_required_years', n)).toBe(n)
+    }
+    expect(validateProfilePatch({ locations: [] })).not.toHaveProperty('max_required_years')
+    for (const n of [NaN, '', '0', false]) {
+        expect(() => validateProfilePatch({ max_required_years: n })).toThrow('max_required_years must be empty or a whole number from 0 to 60')
+    }
 })
 
 test('a custom context keeps its profile bytes and takes nothing else', () => {
@@ -64,10 +74,10 @@ test('columns hold the bytes the worker seed writes, and read back as the view',
     expect(toColumn('max_age_days', 3)).toBe(3)
     const view = profileView({ title_include: '[]', title_exclude: '[]', locations: '[]', education: '[{"degree":"phd","field":""}]',
         experience: '[{"title":"a","company":"b","years":1.5}]', target_roles: '[]', open_to: '[]', not_interested: '[]',
-        max_age_days: 0, work_authorization: '', security_clearance: '', exclude_internships: false, exclude_contract: false,
+        max_age_days: 0, work_authorization: '', security_clearance: '', exclude_internships: false, exclude_contract: false, max_required_years: 0,
         custom_packs: '{"preference_pack":"p","yoe_pack":"y"}', custom_triage_context: null, version: 1, actor: 'web',
         changed_at: null, confirmed_at: null })
-    expect([view.highest_degree, view.total_years, view.packs, view.triage_configured]).toEqual(['phd', 1.5, 'custom', false])
+    expect([view.highest_degree, view.max_required_years, view.packs, view.triage_configured]).toEqual(['phd', 0, 'custom', false])
     // The private pack text never leaves the row: the view (and MCP get_candidate_profile) names only `packs`.
     expect(view).not.toHaveProperty('custom_packs')
     expect(JSON.stringify(view)).not.toContain('preference_pack')

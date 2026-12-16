@@ -18,7 +18,7 @@ C_PACK = {"version": "synthetic-c-v1", "questions": [
 ]}
 YOE_PACK = {"version": "synthetic-yoe-v1", "questions": [
     {"id": "required_yoe_for_candidate", "type": "choice", "instructions": "Synthetic years.",
-     "criteria": {"under_3": "a", "three_plus": "b", "not_stated": "c", "unclear": "d"}},
+     "criteria": {"within_max": "a", "above_max": "b", "not_stated": "c", "unclear": "d"}},
 ]}
 EXTRA_CHOICE = {"id": "domain", "type": "choice", "instructions": "Synthetic domain.",
                 "criteria": {"swe": "s", "unknown": "u"}}
@@ -30,10 +30,10 @@ def _with(pack, *extra):
     return {**pack, "questions": [*pack["questions"], *extra]}
 
 
-def _inputs():
+def _inputs(yoe_pack=YOE_PACK):
     return triage.inputs_from_texts({
         "profile_text": '{"profile":"synthetic"}', "c_pack": json.dumps(C_PACK),
-        "yoe_pack": json.dumps(YOE_PACK), "yoe_context": "Synthetic MS, no full-time years."})
+        "yoe_pack": yoe_pack and json.dumps(yoe_pack), "degree_text": "Synthetic MS."})
 
 
 def _choice(criteria, pick):
@@ -63,14 +63,18 @@ def fake_post(preference="plausible", yoe="not_stated", calls=None):
 @pytest.mark.parametrize("preference,yoe,verdict,reasons", [
     ("plausible", "not_stated", "kept", []),
     ("unknown", "unclear", "kept", []),
-    ("strong", "under_3", "kept", []),
-    ("weak", "under_3", "cut", ["preference_weak"]),
+    ("strong", "within_max", "kept", []),
+    ("weak", "within_max", "cut", ["preference_weak"]),
+    ("plausible", "above_max", "cut", ["required_yoe_above_max"]),
+    ("weak", "above_max", "cut", ["preference_weak", "required_yoe_above_max"]),
+    # No maximum in the profile: the question was not asked.
+    ("strong", None, "kept", []),
+    ("weak", None, "cut", ["preference_weak"]),
+    # A stored custom pack, until #433.
     ("plausible", "three_plus", "cut", ["required_yoe_3_plus"]),
-    ("weak", "three_plus", "cut", ["preference_weak", "required_yoe_3_plus"]),
     ("plausible", "above_candidate", "cut", ["required_yoe_above_candidate"]),
-    ("plausible", "within_candidate", "kept", []),
 ])
-def test_decide_skips_only_weak_preference_or_three_plus_years(preference, yoe, verdict, reasons):
+def test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum(preference, yoe, verdict, reasons):
     assert triage.decide(preference, yoe) == (verdict, reasons)
 
 
@@ -83,8 +87,33 @@ def test_assess_sends_both_questions_with_their_own_context():
                              "yoe": {"required_yoe_for_candidate": "not_stated"}}
     c_body, yoe_body = calls
     assert c_body["state"]["candidate_context"] == '{"profile":"synthetic"}'
-    assert yoe_body["state"]["candidate_context"].startswith("Synthetic MS")
+    assert yoe_body["state"]["candidate_context"]== "Synthetic MS."
     assert c_body["model"] == triage.REQUESTED_MODEL and "id" not in c_body["questions"]["preference"]
+
+
+@pytest.mark.parametrize("backend", ["native", "extract"])
+@pytest.mark.parametrize("preference,verdict,reasons", [
+    ("strong", "kept", []), ("weak", "cut", ["preference_weak"])])
+def test_without_a_maximum_one_question_is_asked_and_settles_the_posting(
+        tmp_path, backend, preference, verdict, reasons):
+    """#432: no experience cut, no call for it, and a complete verdict: nothing waits, fails
+    or is asked again."""
+    conn, calls, inputs = _passed_requirements_db(tmp_path, ["a"]), [], _inputs(yoe_pack=None)
+
+    def judge(posting):
+        if backend == "extract":
+            return triage.assess_extract(posting, inputs=inputs, extract=fake_extract(preference, calls=calls))
+        return triage.assess(posting, inputs=inputs, resolved_model=MODEL,
+                             post=fake_post(preference, calls=calls))
+    tally = _run(conn, judge)
+    assert len(calls) == 1 and "required_yoe_for_candidate" not in str(calls)
+    assert (tally["attempted"], tally[verdict], tally["errors"], tally["waiting"]) == (1, 1, 0, 0)
+    row = _rows(conn)["a"]
+    assert (row["state"], row["verdict"], json.loads(row["reasons_json"])) == ("complete", verdict, reasons)
+    assert json.loads(row["result_json"]) == {"policy_c": {"preference": preference}}
+    assert _verdicts(conn) == {"a": verdict}
+    assert _run(conn, judge)["attempted"] == 0 and len(calls) == 1
+    assert not triage.context_too_large(inputs, extract=backend == "extract")
 
 
 def test_request_body_is_the_measured_canonical_shape():
@@ -135,9 +164,9 @@ def test_assess_uses_the_questions_validated_at_load(monkeypatch):
 
 def test_inputs_require_both_questions():
     texts = {"profile_text": "{}", "c_pack": json.dumps(C_PACK),
-             "yoe_pack": json.dumps(YOE_PACK), "yoe_context": " ctx \n"}
+             "yoe_pack": json.dumps(YOE_PACK), "degree_text": " ctx \n"}
     loaded = triage.inputs_from_texts(texts)
-    assert loaded.yoe_context == "ctx" and loaded.c_pack == C_PACK
+    assert loaded.degree_text == "ctx" and loaded.c_pack == C_PACK
     with pytest.raises(ValueError, match="required_yoe_for_candidate"):
         triage.inputs_from_texts({**texts, "yoe_pack": json.dumps(C_PACK)})
     renamed = json.loads(json.dumps(C_PACK))
@@ -145,8 +174,8 @@ def test_inputs_require_both_questions():
     with pytest.raises(ValueError, match="'weak'"):    # would silently keep everything
         triage.inputs_from_texts({**texts, "c_pack": json.dumps(renamed)})
     no_skip = json.loads(json.dumps(YOE_PACK))
-    no_skip["questions"][0]["criteria"].pop("three_plus")
-    with pytest.raises(ValueError, match="'above_candidate' or 'three_plus'"):
+    no_skip["questions"][0]["criteria"].pop("above_max")
+    with pytest.raises(ValueError, match="'above_candidate' or 'above_max' or 'three_plus'"):
         triage.inputs_from_texts({**texts, "yoe_pack": json.dumps(no_skip)})
 
 
@@ -162,7 +191,7 @@ def test_inputs_require_both_questions():
 def test_a_pack_holds_only_the_choice_question_that_decides(name, pack, damage):
     """#430: an answer that decides nothing, or a number, is never asked for or stored."""
     texts = {"profile_text": "{}", "c_pack": json.dumps(C_PACK),
-             "yoe_pack": json.dumps(YOE_PACK), "yoe_context": "ctx"}
+             "yoe_pack": json.dumps(YOE_PACK), "degree_text": "ctx"}
     triage.inputs_from_texts(texts)
     with pytest.raises(ValueError, match="exactly one question|must be 'choice'"):
         triage.inputs_from_texts({**texts, name: json.dumps(damage(pack))})
@@ -193,7 +222,7 @@ class _Session:
 
 
 def test_client_parses_cost_and_resolves_model():
-    reply = _reply(YOE_PACK["questions"], {"required_yoe_for_candidate": "under_3"}, cost=0.0003)
+    reply = _reply(YOE_PACK["questions"], {"required_yoe_for_candidate": "within_max"}, cost=0.0003)
     session = _Session(_Resp(value=reply),
                        meta={"data": {"id": triage.REQUESTED_MODEL, "canonical_slug": MODEL}})
     client = triage.OpenRouterClient(session, "sk-test")
@@ -380,7 +409,7 @@ def test_run_triage_wires_the_client_into_the_pipeline(monkeypatch, tmp_path):
         def resolve_model(self):
             return MODEL
 
-        post = staticmethod(fake_post("plausible", "three_plus"))
+        post = staticmethod(fake_post("plausible", "above_max"))
     monkeypatch.setattr(triage, "OpenRouterClient", Client)
     tally = run._run_triage(conn, None, key="sk-x", limit=5,
                          max_usd=Decimal("1"), now=NOW)
@@ -445,7 +474,7 @@ def _insert_profile(conn, **cols):
 
 
 STRUCTURED = dict(
-    target_roles='["Backend engineer"]', not_interested='["Sales engineering"]',
+    max_required_years=2, target_roles='["Backend engineer"]', not_interested='["Sales engineering"]',
     education='[{"degree":"master\'s","field":"CS"}]',
     experience='[{"title":"SWE","company":"Acme","years":1.5},{"title":"Intern","company":"B","years":0.5}]')
 
@@ -454,14 +483,12 @@ def test_triage_reads_the_structured_profile_with_the_default_packs(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "p.db"))
     _insert_profile(conn, **STRUCTURED)
     inputs = run._triage_inputs(profile.load(conn))
-    defaults = profile.default_packs()
+    defaults = profile.default_packs(2)
     assert inputs.c_pack == json.loads(defaults["preference_pack"])
     assert inputs.yoe_pack == json.loads(defaults["yoe_pack"])
     assert json.loads(inputs.profile_text)["target_roles"] == ["Backend engineer"]
-    # Background facts are entered once: the YOE context carries the derived total.
-    assert inputs.yoe_context == ("Education: master's in CS.\n"
-                                  "Experience: SWE at Acme, 1.5 years; Intern at B, 0.5 years.\n"
-                                  "Total years of experience: 2.")
+    # The YOE question sees the degree; the years in the experience rows are not compared.
+    assert inputs.degree_text == "Highest degree: master's."
 
 
 def test_a_profile_without_a_target_role_skips_triage(tmp_path, capsys):
@@ -489,10 +516,10 @@ def fake_extract(preference="plausible", yoe="not_stated", calls=None):
 def test_assess_extract_asks_each_pack_in_its_own_call():
     calls = []
     out = triage.assess_extract(make_posting("a"), inputs=_inputs(),
-                             extract=fake_extract("weak", "under_3", calls))
+                             extract=fake_extract("weak", "within_max", calls))
     assert out == {"verdict": "cut", "reasons": ["preference_weak"], "cost_usd": "0",
                    "result": {"policy_c": {"preference": "weak"},
-                              "yoe": {"required_yoe_for_candidate": "under_3"}}}
+                              "yoe": {"required_yoe_for_candidate": "within_max"}}}
     (c_prompt, c_schema), (y_prompt, y_schema) = calls
     assert c_schema == {"type": "object", "additionalProperties": False, "required": ["preference"],
                         "properties": {"preference": {
@@ -539,7 +566,7 @@ def test_assess_extract_maps_provider_failure_and_oversize():
 def test_run_triage_extract_records_the_backend_as_the_model(monkeypatch, tmp_path):
     conn = _passed_requirements_db(tmp_path, ["a", "b"])
     monkeypatch.setattr(run, "_triage_inputs", lambda prof: _inputs())
-    run._run_triage_extract(conn, None, extract=fake_extract("plausible", "three_plus"),
+    run._run_triage_extract(conn, None, extract=fake_extract("plausible", "above_max"),
                          limit=1, model="extract:ollama:m:None", now=NOW)
     rows = _rows(conn)
     done = [r for r in rows.values() if r["verdict"]]
@@ -581,23 +608,57 @@ def test_extract_prompt_neutralises_tags_and_truncates_the_jd():
 # --- the committed default packs run on a fresh install --------------------------
 
 def test_each_committed_pack_holds_only_the_question_that_decides():
-    packs = profile.default_packs()
+    packs = profile.default_packs(2)
     assert [[(q["id"], q["type"]) for q in json.loads(packs[k])["questions"]]
             for k in ("preference_pack", "yoe_pack")] == [
         [(triage.PREFERENCE_Q, "choice")], [(triage.YOE_Q, "choice")]]
+    # One criterion cuts: required years above the maximum.
+    assert set(json.loads(packs["yoe_pack"])["questions"][0]["criteria"]) == {
+        "above_max", "within_max", "not_stated", "unclear"}
+
+
+TWO_ROUTES = "Requirements: BS and 5+ years of experience, or MS and 3+ years of experience."
+
+
+@pytest.mark.parametrize("degree", ["bachelor's", "master's"])
+@pytest.mark.parametrize("backend", ["native", "extract"])
+def test_a_posting_with_a_floor_per_degree_is_asked_with_the_degree_the_rule_and_the_maximum(
+        backend, degree):
+    """What the model needs to pick the route. Which one it picks is for the paid measurement."""
+    inputs = run._triage_inputs(profile.from_row(
+        {**STRUCTURED, "max_required_years": 47, "education": json.dumps([{"degree": degree, "field": ""}])}))
+    posting, calls = make_posting("a", description=TWO_ROUTES), []
+    if backend == "native":
+        def post(raw):
+            calls.append(json.loads(raw))
+            pack = inputs.c_pack if len(calls) == 1 else inputs.yoe_pack
+            return _reply(pack["questions"], {"preference": "strong",
+                                              "required_yoe_for_candidate": "within_max"}), Decimal(0)
+        triage.assess(posting, inputs=inputs, post=post, resolved_model=MODEL)
+        asked, state = calls[1]["questions"]["required_yoe_for_candidate"], calls[1]["state"]
+        assert state["candidate_context"] == f"Highest degree: {degree}."
+        assert state["job_description"] == TWO_ROUTES
+        instructions, above = asked["instructions"], asked["criteria"]["above_max"]
+    else:
+        triage.assess_extract(posting, inputs=inputs, extract=fake_extract("strong", "within_max", calls))
+        prompt = calls[1][0]
+        assert f"<candidate>\nHighest degree: {degree}.\n</candidate>" in prompt and TWO_ROUTES in prompt
+        instructions, above = prompt.split("Questions:")[1].split("    within_max:")
+    assert "per degree" in instructions and "lower bound" in instructions and "47" in instructions
+    assert "47" in above
 
 
 def test_default_packs_run_through_extract_from_a_fresh_profile(tmp_path):
     conn = _passed_requirements_db(
         tmp_path, ["a", "b"], candidate=profile.from_row(dict(STRUCTURED)).requirements_candidate())
     _insert_profile(conn, **STRUCTURED)
-    picks = {"preference": "strong", "required_yoe_for_candidate": "above_candidate"}
+    picks = {"preference": "strong", "required_yoe_for_candidate": "above_max"}
     run._run_triage_extract(conn, profile.load(conn),
                          extract=lambda p, s: {k: picks[k] for k in s["properties"]},
                          limit=5, model="extract:test", now=NOW)
     rows = _rows(conn)
     assert len(rows) == 2 and all(r["verdict"] == "cut" for r in rows.values())
-    assert json.loads(rows["a"]["reasons_json"]) == ["required_yoe_above_candidate"]
+    assert json.loads(rows["a"]["reasons_json"]) == ["required_yoe_above_max"]
 
 
 def test_default_packs_validate_on_the_native_path():
@@ -606,7 +667,7 @@ def test_default_packs_validate_on_the_native_path():
     def post(raw):
         body = json.loads(raw)
         pack = inputs.c_pack if "preference" in body["questions"] else inputs.yoe_pack
-        pick = {"preference": "strong", "required_yoe_for_candidate": "within_candidate"}
+        pick = {"preference": "strong", "required_yoe_for_candidate": "within_max"}
         return _reply(pack["questions"], pick), Decimal("0.0001")
     out = triage.assess(make_posting("a"), inputs=inputs, post=post, resolved_model=MODEL)
     assert out["verdict"] == "kept"
@@ -615,12 +676,31 @@ def test_default_packs_validate_on_the_native_path():
 def test_invalid_custom_packs_skip_triage_with_a_repair_hint(tmp_path, capsys):
     conn = _passed_requirements_db(tmp_path, ["a"])
     no_skip = json.loads(json.dumps(YOE_PACK))
-    no_skip["questions"][0]["criteria"].pop("three_plus")
+    no_skip["questions"][0]["criteria"].pop("above_max")
     _insert_profile(conn, target_roles='["x"]', custom_packs=json.dumps(
         {"preference_pack": json.dumps(C_PACK), "yoe_pack": json.dumps(no_skip)}))
     assert run._triage_inputs(profile.load(conn)) is None
     hint = capsys.readouterr().out
     assert "clear_custom_packs=true" in hint and "Use the committed default packs instead" in hint
+
+
+@pytest.mark.parametrize("maximum", [None, 0])
+@pytest.mark.parametrize("cuts,reason", [("three_plus", "required_yoe_3_plus"),
+                                         ("above_candidate", "required_yoe_above_candidate")])
+def test_a_stored_custom_pack_still_cuts_with_its_own_criterion(tmp_path, maximum, cuts, reason):
+    """Until #433: the stored question is asked as before, whatever the profile's maximum."""
+    stored = {"version": "synthetic-custom", "questions": [{**YOE_PACK["questions"][0],
+              "criteria": {cuts: "x", "not_stated": "y"}}]}
+    cols = dict(STRUCTURED, max_required_years=maximum, custom_packs=json.dumps(
+        {"preference_pack": json.dumps(C_PACK), "yoe_pack": json.dumps(stored)}))
+    conn = _passed_requirements_db(
+        tmp_path, ["a"], candidate=profile.from_row(dict(cols)).requirements_candidate())
+    _insert_profile(conn, **cols)
+    calls = []
+    run._run_triage_extract(conn, profile.load(conn), limit=5, model="m", now=NOW,
+                            extract=fake_extract("strong", cuts, calls))
+    assert len(calls) == 2 and "SWE at Acme, 1.5 years" in calls[1][0]
+    assert json.loads(_rows(conn)["a"]["reasons_json"]) == [reason]
 
 
 @pytest.mark.parametrize("extra", [EXTRA_CHOICE, NOUL])
@@ -651,7 +731,7 @@ def test_a_stored_pack_with_an_extra_question_is_refused_before_any_call(
     # Clearing the packs, as the hint says, is all it takes.
     conn.execute("UPDATE candidate_profile SET custom_packs=NULL")
     conn.commit()
-    picks = {"preference": "strong", "required_yoe_for_candidate": "within_candidate"}
+    picks = {"preference": "strong", "required_yoe_for_candidate": "within_max"}
     run._run_triage_extract(conn, profile.load(conn), limit=5, model="m", now=NOW,
                             extract=lambda p, s: {k: picks[k] for k in s["properties"]})
     assert _verdicts(conn) == {"a": "kept"}

@@ -26,8 +26,8 @@ test('candidate profile: first set creates v1, a change bumps the version, a no-
         experience: [{ title: 'SWE', company: 'Acme', years: 1.1 }, { title: 'TA', company: 'U', years: 2.2 }],
         exclude_internships: true, max_age_days: 30,
     })).data
-    expect([v2.version, v2.highest_degree, v2.total_years, v2.education.length, v2.max_age_days, v2.locations])
-        .toEqual([2, "master's", 3.3, 2, 30, ['remote']])
+    expect([v2.version, v2.highest_degree, v2.max_required_years, v2.education.length, v2.max_age_days, v2.locations])
+        .toEqual([2, "master's", null, 2, 30, ['remote']])
 
     const log = await prisma.audit_log.findMany({ orderBy: { id: 'asc' } })
     expect(log.map((l) => [l.actor, l.action, l.entity, l.entity_id])).toEqual([
@@ -55,6 +55,22 @@ test('candidate profile rejects off-vocabulary, wrong types, unknown fields and 
     expect(await bad({})).toEqual([false, 'No profile fields given'])
     expect(await prisma.candidate_profile.count()).toBe(0)
     expect(await prisma.audit_log.count()).toBe(0)
+})
+
+test('the maximum required years is set, kept by other edits, 0 and unset apart, and cleared with null', async () => {
+    const stored = async () => (await prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })).max_required_years
+    expect((await put({ locations: ['USA'] })).data.max_required_years).toBeNull()
+    expect((await put({ max_required_years: 0 })).data).toMatchObject({ max_required_years: 0, version: 2, unchanged: false })
+    expect((await put({ max_required_years: 0 })).data).toMatchObject({ version: 2, unchanged: true })
+    expect((await put({ locations: ['Canada'] })).data).toMatchObject({ max_required_years: 0, version: 3 })
+    expect(await stored()).toBe(0)
+    expect((await put({ max_required_years: null })).data).toMatchObject({ max_required_years: null, version: 4, unchanged: false })
+    expect(await stored()).toBeNull()
+    for (const value of [-1, 61, 1.5, '2', true]) {
+        expect((await put({ max_required_years: value })).error).toContain('max_required_years must be empty or a whole number')
+    }
+    const log = await prisma.audit_log.findMany({ orderBy: { id: 'desc' }, take: 1 })
+    expect(JSON.parse(log[0].payload)).toMatchObject({ before: { max_required_years: 0 }, after: { max_required_years: null } })
 })
 
 test('restating the stored values is a no-op (the same compact JSON bytes)', async () => {

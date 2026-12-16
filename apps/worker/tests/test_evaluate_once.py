@@ -22,7 +22,7 @@ def _boot(path) -> str:
 
 PROFILE = dict(target_roles='["Backend engineer"]',
                education='[{"degree":"master\'s","field":"CS"}]',
-               locations='["remote","USA"]')
+               locations='["remote","USA"]', max_required_years=2)
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ def board(monkeypatch):
 def provider(monkeypatch):
     """One fake extract serving both the requirements stage and the triage packs; records calls."""
     calls = []
-    picks = {"preference": "strong", "required_yoe_for_candidate": "within_candidate"}
+    picks = {"preference": "strong", "required_yoe_for_candidate": "within_max"}
 
     def extract(prompt, schema):
         stage = "screen" if "screen" in schema["properties"] else "triage"
@@ -92,7 +92,7 @@ def test_editing_the_profile_requeues_nothing(tmp_path, board, provider):
     conn = db.connect(dbfile)
     conn.execute("UPDATE candidate_profile SET version=2, target_roles='[\"Data engineer\"]', "
                  "education='[{\"degree\":\"phd\",\"field\":\"Math\"}]', "
-                 "work_authorization='needs visa sponsorship', changed_at='2026-11-21T00:00:00.000Z'")
+                 "work_authorization='needs visa sponsorship', max_required_years=0, changed_at='2026-11-21T00:00:00.000Z'")
     conn.commit()
     conn.close()
     board.append(make_posting("3"))
@@ -138,7 +138,7 @@ def test_a_stored_pack_with_an_extra_question_leaves_the_pass_ok_and_its_posting
         tmp_path, board, provider):
     # #430: refused before any triage call. The pass record names it, and clearing the
     # packs (the web's checkbox, MCP `clear_custom_packs`) lets the next pass judge them.
-    packs = profile.default_packs()
+    packs = profile.default_packs(2)
     extra = json.loads(packs["preference_pack"])
     extra["questions"].append({"id": "odds", "type": "noul", "instructions": "Synthetic odds."})
     dbfile = _boot(tmp_path / "a.db")

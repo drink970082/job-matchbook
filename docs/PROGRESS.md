@@ -14,6 +14,12 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- [#432](https://github.com/drink970082/job-matchbook/issues/432), branch
+  `feat/432-max-years`, stacked on #430's branch
+  (`refactor/430-triage-deciding-answers-only`): the maximum required years. Waits for the
+  operator's approved question text; the one in `triage_packs/yoe-pack.json` is an unmeasured
+  placeholder and must not be merged. Deploys only together with #430 and #433.
+
 ## Do next — the pick order
 
 1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's

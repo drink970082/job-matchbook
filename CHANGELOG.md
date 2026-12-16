@@ -7,6 +7,22 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **You set the years of experience a posting may require (#432)**: a new profile field, "Most
+  years of experience a posting may require" (`max_required_years`, a whole number from 0 to
+  60), in Settings and MCP `set_candidate_profile`. Triage cuts a posting that requires more,
+  with the reason `required_yoe_above_max`. Blank is no experience cut, and triage then asks
+  one question per posting; 0 cuts every posting that requires any years. Where a posting
+  gives a floor per degree, your highest degree decides.
+  - **Until you set it, there is no experience cut.** The default question compared a posting
+    with the sum of your experience entries. Nothing sums them now, and no value is derived
+    from them: the form's total line and `total_years` in `get_candidate_profile` are gone.
+  - The number applies to postings evaluated from the next pass on. Cuts stored with
+    `required_yoe_above_candidate` or `required_yoe_3_plus` stay, and show that code.
+  - A stored custom pack keeps asking its own question and ignores the field.
+  - The database gets one column, `candidate_profile.max_required_years`. The worker does not
+    start without it, and the web cannot read the profile without it. Step 4 of "Upgrading
+    past the never-evaluated postings" adds it; on a database that is past those steps,
+    `make db-push` (or the compose `schema` service) does, with no data-loss warning.
 - **Triage asks and stores only the two answers that decide (#430)**: a question pack holds
   one `choice` question, `preference` or `required_yoe_for_candidate`. A pack with another
   question, or a `noul` question (a number from 0 to 1), is refused. The default packs
@@ -176,13 +192,14 @@ checkout of commit `95e0ab5` (later versions do not carry the script, #385):
 5. Rebuild and start the web, then start the worker.
 
 **Upgrading past the never-evaluated postings, the content hash, `feed_unresolved` and
-`--fetch-only` (#384, #407, #412, #440)**: one list, in this order, for a database of v2.0.0 or
+`--fetch-only` (#384, #407, #412, #432, #440)**: one list, in this order, for a database of v2.0.0 or
 later. A script deletes the postings stored before triage ran on every pass (verdict
 `not_evaluated`), with their verdict rows, and keeps the ones linked to an application as
 `in_progress`. Then three columns and one table go that nothing reads:
 `job_postings.source_content_hash`, `worker_runs.fetch_only`, `worker_runs.triage_enabled` and
 `feed_unresolved`, the links the feed and the boards could not give a posting for (the pass
-record keeps their number by reason). Nothing else changes. A deleted posting that is still
+record keeps their number by reason). One empty column is added,
+`candidate_profile.max_required_years` (#432). Nothing else changes. A deleted posting that is still
 listed and inside the maximum posting age is collected again and evaluated like a new one,
 within the per-pass caps; lower the maximum posting age first if you do not want that.
 
@@ -223,7 +240,7 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    node24 apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db" --apply
    ```
 
-4. Drop the three columns and the table, in one transaction:
+4. Drop the three columns and the table and add the new column, in one transaction:
 
    ```bash
    node24 -e '
@@ -233,17 +250,19 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    const has = (sql, ...args) => db.prepare(sql).get(...args) !== undefined
    db.exec("BEGIN IMMEDIATE")
    if (has("SELECT 1 FROM job_postings WHERE verdict = ?", "not_evaluated")) throw new Error("step 3 is not done")
-   const drops = [["job_postings", "source_content_hash"], ["worker_runs", "fetch_only"], ["worker_runs", "triage_enabled"]]
+   const changes = [["job_postings", "source_content_hash"], ["worker_runs", "fetch_only"], ["worker_runs", "triage_enabled"]]
        .filter(([table, column]) => has("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", table, column))
        .map(([table, column]) => `ALTER TABLE ${table} DROP COLUMN ${column}`)
-   if (has("SELECT 1 FROM sqlite_master WHERE name = ?", "feed_unresolved")) drops.push("DROP TABLE feed_unresolved")
-   for (const sql of drops) db.exec(sql)
+   if (has("SELECT 1 FROM sqlite_master WHERE name = ?", "feed_unresolved")) changes.push("DROP TABLE feed_unresolved")
+   if (!has("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", "candidate_profile", "max_required_years"))
+       changes.push("ALTER TABLE candidate_profile ADD COLUMN max_required_years INTEGER")
+   for (const sql of changes) db.exec(sql)
    db.exec("COMMIT")
-   console.log(drops.join("\n") || "Nothing to do")
+   console.log(changes.join("\n") || "Nothing to do")
    ' "$DB/applications.db"
    ```
 
-   It prints each statement it ran: four, or fewer when a part was gone already. A second run
+   It prints each statement it ran: five, or fewer when a part was done already. A second run
    prints `Nothing to do`. An error changes nothing: `step 3 is not done` means go back to step
    3; `ENOENT` or `no such table: job_postings` means that `DB` is not the directory of your
    database; `database is locked` means that something still writes to it (step 1).
@@ -286,7 +305,9 @@ refuses. Restore the backup, or add the column again, go back to step 3 and repe
 node24 -e 'new (require("node:sqlite").DatabaseSync)(process.argv[1]).exec("ALTER TABLE job_postings ADD COLUMN source_content_hash TEXT")' "$DB/applications.db"
 ```
 
-**Versions.** This version also runs on the old schema. An older worker does not start on the
+**Versions.** This version does not run on the old schema: the worker stops with `it has no
+candidate_profile.max_required_years: run make db-push` (go on at step 1 instead), and the web
+fails wherever it reads the profile. An older worker does not start on the
 new one (`it has no worker_runs.triage_enabled: run make db-push`). Update it and do not push
 from its checkout: that adds the columns and the table again, empty, and step 4 is due again.
 An older web fails on the new schema wherever it reads a whole posting or pass record: for

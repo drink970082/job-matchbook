@@ -10,7 +10,7 @@ import { getCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import { DEGREES, WORK_AUTHORIZATIONS } from '@/lib/constants'
 import {
     type Education, type Experience, type ProfileView, type TriageContext,
-    highestDegree, totalYears, validateProfilePatch,
+    highestDegree, validateProfilePatch,
 } from '@/lib/candidate-profile'
 import { CustomContextEditor, Help, ListEditor } from './ProfileEditors'
 import { answer } from '@/lib/answer'
@@ -22,6 +22,9 @@ type Loaded = Awaited<ReturnType<typeof getCandidateProfile>>
 
 const isRemote = (l: string) => l.trim().toLowerCase() === 'remote'
 const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean)
+
+// A blank is "not set", never 0; text that is no whole number goes on as NaN, which the validation refuses.
+const wholeNumber = (t: string) => (t.trim() === '' ? null : /^\d+$/.test(t.trim()) ? Number(t) : NaN)
 
 const DEGREE_LABELS: Record<(typeof DEGREES)[number], string> = {
     none: 'No degree', 'high school': 'High school', associate: 'Associate',
@@ -49,7 +52,7 @@ function Choice({ id, value, onChange, options }: {
 interface Draft {
     titleInclude: string; titleExclude: string; maxAge: string
     auth: string; clearance: string; places: string; remote: boolean; noInterns: boolean; noContract: boolean
-    education: Education[]; experience: Experience[]
+    education: Education[]; experience: Experience[]; maxYears: string
     target_roles: string[]; open_to: string[]; not_interested: string[]
     context: TriageContext | null   // the custom context to save (null = none / cleared)
     dropPacks: boolean
@@ -64,6 +67,7 @@ function draftFrom(p: ProfileView | null): Draft {
         places: locs.filter((l) => !isRemote(l)).join('\n'), remote: locs.some(isRemote),
         noInterns: p?.exclude_internships ?? false, noContract: p?.exclude_contract ?? false,
         education: p?.education ?? [], experience: p?.experience ?? [],
+        maxYears: String(p?.max_required_years ?? ''),
         target_roles: p?.target_roles ?? [], open_to: p?.open_to ?? [], not_interested: p?.not_interested ?? [],
         context: p?.custom_triage_context ?? null, dropPacks: false,
     }
@@ -118,7 +122,7 @@ export function SettingsPanel() {
         locations: locsUnchanged ? storedLocs : [...placeList, ...(d.remote ? ['remote'] : [])],
         work_authorization: d.auth, security_clearance: d.clearance,
         exclude_internships: d.noInterns, exclude_contract: d.noContract,
-        education: d.education, experience: d.experience,
+        education: d.education, experience: d.experience, max_required_years: wholeNumber(d.maxYears),
         target_roles: d.target_roles, open_to: d.open_to, not_interested: d.not_interested,
         ...(unsure || JSON.stringify(d.context) !== JSON.stringify(stored?.custom_triage_context ?? null)
             ? { custom_triage_context: d.context } : {}),
@@ -275,16 +279,16 @@ export function SettingsPanel() {
                     ))}
                     <Button type="button" variant="outline" size="sm"
                         onClick={() => set('experience', [...d.experience, { title: '', company: '', years: 0 }])}>Add experience</Button>
-                    <Help>Total years of experience: {totalYears(d.experience)} (the sum of the rows). Triage compares it with a posting&apos;s required years.</Help>
+                    <Help>Background only. The years a posting may require are set under Triage below.</Help>
                 </fieldset>
             </section>
 
             <section className="space-y-3 border-t pt-8">
-                <h3 className="text-lg font-semibold">Preferences (triage)</h3>
+                <h3 className="text-lg font-semibold">Triage: preferences and years of experience</h3>
                 <p className="text-sm text-muted-foreground">
                     Triage is the keep-or-cut stage: a paid model (JEV) reads each new posting that passed the hard
                     requirements and cuts it only when its core work is something you exclude, or it requires more
-                    years than you have. It runs once you name a target role.
+                    years of experience than the maximum you set. It runs once you name a target role.
                 </p>
                 <div className="grid grid-cols-3 gap-4">
                     <ListEditor id="j-target" label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}
@@ -293,6 +297,24 @@ export function SettingsPanel() {
                         placeholder="e.g. Data platform" help="Also fine, if the posting fits otherwise." />
                     <ListEditor id="j-not" label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
                         placeholder="e.g. Sales engineering" help="Postings mainly about these are cut." />
+                </div>
+                <div className="max-w-xl space-y-1">
+                    <Label htmlFor="j-max-years">Most years of experience a posting may require</Label>
+                    <Input id="j-max-years" inputMode="numeric" className="w-24" value={d.maxYears} aria-describedby="j-max-years-help"
+                        onChange={(e) => set('maxYears', e.target.value)} />
+                    <div id="j-max-years-help" className="space-y-1">
+                        <Help>
+                            A posting that requires more is cut. Blank = no experience cut; 0 = cut every posting that
+                            requires any years. When a posting asks for different years per degree, your highest degree decides.
+                        </Help>
+                        <Help>
+                            Measured only for 2 (cutting at three or more required years); any other number is unmeasured.
+                            A change applies to postings evaluated from the next worker pass on.
+                        </Help>
+                        {stored?.packs === 'custom' && !d.dropPacks && (
+                            <Help>Not used while your custom packs are stored: they ask their own question about years.</Help>
+                        )}
+                    </div>
                 </div>
                 <p className="text-sm">
                     Question packs: {stored?.packs === 'custom'
@@ -345,7 +367,7 @@ export function SettingsPanel() {
             <div className="flex items-center gap-3 border-t pt-6">
                 <Button onClick={save}>Save profile</Button>
                 {(dirty || unsure) && <Button variant="outline" onClick={() => run(reload)}>Discard changes</Button>}
-                <span className="text-sm text-muted-foreground">Postings already kept or cut stay as they are. If you changed a requirement, the worker checks each posting still waiting for triage again: up to one model call each.</span>
+                <span className="text-sm text-muted-foreground">Postings already kept or cut stay as they are. If you changed a hard requirement, the worker checks each posting still waiting for triage again: up to one model call each.</span>
             </div>
             {unsure && (
                 <p role="alert" className="text-sm text-red-600">

@@ -524,8 +524,14 @@ The four inputs (`triage.INPUT_TEXTS`) come from the candidate profile's `triage
 - `c_pack`: the preference pack. It holds one `choice` question, `preference`, with a
   `weak` criterion.
 - `yoe_pack`: the required-experience pack. It holds one `choice` question,
-  `required_yoe_for_candidate`, with a `three_plus` or `above_candidate` criterion.
-- `yoe_context`: education and experience facts only, sent with the experience question.
+  `required_yoe_for_candidate`, rendered with the profile's `max_required_years`: each
+  `{max_years}` in `yoe-pack.json` becomes the number. Its answers are `above_max`,
+  `within_max`, `not_stated` and `unclear`. Without a maximum it is None and the question is
+  not asked.
+- `degree_text`: the highest degree, sent with the experience question. A posting often gives
+  a floor per degree ("BS + 5 years or MS + 3 years"), and the route that matches decides.
+  The years in the experience rows are not sent with this question. A stored custom
+  context's `yoe_context` text goes instead, verbatim.
 
 The packs are the committed defaults (`ats_worker/triage_packs/preference-pack.json`,
 `yoe-pack.json`) unless `custom_packs` is set. `triage._pack` refuses a pack without its
@@ -533,8 +539,11 @@ required question and skip key, since such a pack would keep everything, and a p
 any other question. Invalid stored custom packs skip triage before any call; the log and
 the Activity strip say to clear them (Settings, or MCP `clear_custom_packs`), which falls
 back to the defaults, and the postings wait until then (section 2). The
-default experience pack uses `above_candidate`, so it fits any experience level; the
 defaults are unmeasured (#182).
+
+A stored custom experience pack is asked as stored and ignores `max_required_years`. It may
+cut on `three_plus` or `above_candidate`, and without a custom context it reads the education
+and experience rows instead of `degree_text`.
 
 ### 4.2 Pack format
 
@@ -547,16 +556,19 @@ answers; rows written under packs with more questions may hold more of them.
 
 ### 4.3 The decision
 
-`triage.decide`: `cut` when the preference answer is `weak`, or the experience answer is a
-`triage.YOE_SKIP` key (`three_plus`, a fixed 3-year floor, the operator's measured pack;
-`above_candidate`, above the years in the experience context). Everything else is `kept`,
-including `unknown`, `not_stated` and `unclear`. The reasons are stored
-(`preference_weak`, `required_yoe_3_plus`, `required_yoe_above_candidate`).
+`triage.decide`: `cut` when the preference answer is `weak`, or the experience answer is
+`above_max` (`triage.YOE_CUT`). Everything else is `kept`,
+including `unknown`, `not_stated` and `unclear`, and a question that was not asked cuts
+nothing. The reasons are stored (`preference_weak`, `required_yoe_above_max`). No reason
+carries the number: the verdict's `profile_version` names the profile it ran under. Stored
+cuts may hold two other codes, `required_yoe_3_plus` and `required_yoe_above_candidate`,
+from custom packs and earlier question texts; the web and MCP show a code as stored.
 
 ### 4.4 `openrouter-native`
 
 Two native OpenRouter calls per posting to `typesafe/jev-1.13`: the preference pack with
-`profile_text`, and the experience pack with `yoe_context`, in separate contexts. The
+`profile_text`, and the experience pack with `degree_text`, in separate contexts. Without a
+maximum, the first one only. The
 request carries the company, title, location, full description and the context.
 
 - Before the stage, `OpenRouterClient.resolve_model` reads the model metadata; each reply
@@ -570,7 +582,7 @@ request carries the company, title, location, full description and the context.
 - **Caps.** Sequential, no in-pass retries. The triage limit (Settings;
   unset = no cap) caps postings; the spend cap (Settings;
   unset = no cap) caps settled charges, partial failures included,
-  checked before each posting, so a pass can exceed it by one posting's two calls.
+  checked before each posting, so a pass can exceed it by one posting's calls.
 - **An unknown charge stops the pass.** A missing, negative or non-finite cost, a BYOK
   reply, or any transport failure other than a connect timeout (which proves the request
   never left) is `unknown_charge`: spend that cannot be counted must not keep spending.
@@ -584,7 +596,7 @@ request carries the company, title, location, full description and the context.
 
 Each pack becomes one prompt plus an enum JSON schema, sent through the requirements
 stage's `extract` seam (`triage.assess_extract`), one call per pack, so the requirements-stage provider
-receives the triage context and experience context. The data comes first and the
+receives the triage context and the highest degree. The data comes first and the
 questions last (Ollama drops overflow from the front); the description is truncated to
 `num_ctx * 2` with the requirements stage's marker; untrusted text cannot close its data tags. Ollama
 ignores the schema, so there the enum holds only through the code-side answer check. The
@@ -597,7 +609,7 @@ native-only, and there is no shadow mode, so every verdict it writes is final.
 ### 4.6 Storage
 
 One row per posting in `triage_verdicts`: state, verdict (`kept` or `cut`), reasons, the
-two answers, the cost, the model and the `profile_version`. A completed verdict is the
+two answers (one when the experience question was not asked), the cost, the model and the `profile_version`. A completed verdict is the
 posting's verdict; the requirements result is never touched. An override
 (`overrides`, set through MCP `override_job` or the web's "Not
 interested") is never written by the stage and changes none of its judgments: the stage reads it only to
@@ -770,8 +782,9 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   count check.
 - **The triage stage's basis is a model proxy, not human truth** (2026-11, native
   backend): the preference question skips 57-69% of checked postings per day with 0 of 7
-  real applications skipped; the experience question agreed with a blind review on 50 of
-  52; together they leave about a quarter of checked postings. Seven applications is a
+  real applications skipped; the experience question, as a cut at three or more required years
+  (a maximum of 2), agreed with a blind review on 50 of 52, and no other maximum is
+  measured; together they leave about a quarter of checked postings. Seven applications is a
   small recall sample. The measured preference request held other questions beside that
   one; the request that asks it alone (section 4.2) is not measured. Ordering within `keep` was measured and tied publication-time
   order.

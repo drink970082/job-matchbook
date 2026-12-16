@@ -109,7 +109,7 @@ def _now() -> str:
 def run_once(*, db_path, env, settings: settings_mod.Settings | None = None) -> None:
     """Run fetch -> feed -> expire -> requirements -> triage exactly once (both stages run
     once the profile is confirmed). The requirements stage never sees the résumé or profile;
-    triage through `extract` sends the triage profile and experience context to its provider.
+    triage through `extract` sends the triage profile and the highest degree to its provider.
 
     The runtime settings are the stored `runtime_settings` row, read at the start of this
     pass, else the defaults (settings.resolve). No stored provider, or an invalid

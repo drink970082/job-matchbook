@@ -72,7 +72,7 @@ def world(monkeypatch, tmp_path):
             return json.loads(raw)
 
     w = World()
-    picks = {"preference": "strong", "required_yoe_for_candidate": "within_candidate"}
+    picks = {"preference": "strong", "required_yoe_for_candidate": "within_max"}
 
     def extract(prompt, schema):
         stage = "requirements" if "screen" in schema["properties"] else "triage"
@@ -113,7 +113,7 @@ def _first_pass(world, reason):
     (dict(locations=[], education=[]), 0, "kept"),                 # all removed: no call
     # Only fields no requirement reads (the degree's subject is one): the result stands.
     (dict(target_roles=["Data engineer"], open_to=["Remote"], not_interested=["Sales"],
-          education=[{"degree": "master's", "field": "Maths"}], title_exclude=["sales"],
+          education=[{"degree": "master's", "field": "Maths"}], title_exclude=["sales"], max_required_years=0,
           experience=[{"title": "SWE", "company": "A", "years": 3}], max_age_days=9000), None, "kept"),
 ])
 def test_a_requirement_edit_rechecks_the_waiting_posting_before_triage(
@@ -173,6 +173,7 @@ BASE = profile.CandidateProfile(locations=("Canada", "USA"),
     ("education", ({"degree": "master's", "field": "Art"}, {"degree": "none", "field": ""}), False),
     ("title_include", ("x",), False), ("title_exclude", ("x",), False), ("max_age_days", 3, False),
     ("experience", ({"title": "x", "company": "", "years": 9},), False),
+    ("max_required_years", 0, False), ("max_required_years", 5, False),
     ("target_roles", ("x",), False), ("open_to", ("x",), False), ("not_interested", ("x",), False),
     ("custom_packs", {"preference_pack": "", "yoe_pack": ""}, False),
     ("custom_triage_context", {"profile_text": "", "yoe_context": ""}, False),
