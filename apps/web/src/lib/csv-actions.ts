@@ -1,7 +1,7 @@
 'use server'
 
 import { prisma } from '@/lib/db'
-import { LEGACY_STATUS_MAP, STATUSES } from '@/lib/constants'
+import { STATUSES } from '@/lib/constants'
 import { duplicateKey, urlIdentity } from '@/lib/application-match'
 import { applicationAudit, isDay, linkPosting, postingsByUrl, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 import { Refusal } from '@/lib/refusal'
@@ -192,10 +192,9 @@ export async function importApplicationsCSV(csvText: string) {
                     keys.add(key)
 
                     const rawStatus = get('status') || 'Applied'
-                    // An export from before #205 carries the old 14 names; map them.
-                    const known = statusSet.has(rawStatus) ? rawStatus : LEGACY_STATUS_MAP[rawStatus]
+                    const known = statusSet.has(rawStatus)
                     if (!known) w.push(`Row ${rowNum}: status "${rawStatus}" is unknown, imported as Applied`)
-                    const status = known ?? 'Applied'
+                    const status = known ? rawStatus : 'Applied'
                     // Category is free-form (the user's own vocabulary) — keep whatever
                     // the CSV supplies, defaulting only when blank.
                     const category = (get('category') || '').trim() || CATEGORY_FALLBACK

@@ -7,6 +7,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The old status names are gone (#468)**: CSV import no longer maps the names from before #205 (`Phone Screen`, `Ghosted`...) onto the current ones. Such a name is an unknown status: it imports as Applied with a warning.
 - **CSV import says what it could not read (#461)**: a row whose `date_applied` is not a real `YYYY-MM-DD` day is an error and is not imported (it was stored as typed and shown as "Invalid Date"); an unknown status still imports as Applied, now with a warning. The import dialog stays open and lists every error and warning by row and value (they were a count, with the rows in the browser console), and says that a CSV carries no status history and no posting link. Row numbers count blank lines, as a spreadsheet does.
 - **E2E on every pull request (#485)**: the `E2E (Playwright)` CI job no longer needs the `e2e` label, so a UI break shows before the merge; adding a label no longer starts a CI run. Pushes to `main` and the nightly run are unchanged.
 - **Docs audit 3/3 (#380)**: `docs/ARCHITECTURE.md` is gone (its ownership table, diagram and boundaries are SPEC section 5) and `docs/ROADMAP.md` is merged into `docs/PROGRESS.md`, the one open-work file; the v2.0.0 summary and the shipped-feature table are dropped. No behavior change.

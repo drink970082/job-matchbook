@@ -779,8 +779,7 @@ vocabulary, and the code that writes a value owns it. That the worker issues no 
 a convention held by review and by the schema-drift guard, not by the database.
 
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
-  `Accepted`; terminals `Rejected`, `Withdrew`. CSV import maps the 9 older names through
-  `LEGACY_STATUS_MAP` (`legacy-statuses.json`).
+  `Accepted`; terminals `Rejected`, `Withdrew`.
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
   in `app_settings` (key `categories`) and is edited in-app (the **Application categories**
   section of `/settings`). `DEFAULT_CATEGORIES` in `constants.ts` (Software
@@ -1152,10 +1151,9 @@ to other adapters.
   Rejected / Withdrew and the latest status-history date (else `date_applied`) within
   60 days, so a silent application drops out (not `last_updated`, the write stamp); `screening`, `interviewing`, `rejected`; `offer`
   counts Offer + Accepted.
-- **CSV import** requires columns `company_name, job_title, date_applied`; a pre-#205
-  status name is mapped through `LEGACY_STATUS_MAP`. A row with a required field empty, or
+- **CSV import** requires columns `company_name, job_title, date_applied`. A row with a required field empty, or
   a `date_applied` that is not a real `YYYY-MM-DD` day, is an error and is not imported (the
-  order of day and month is never guessed); the other rows still are. Any other unknown
+  order of day and month is never guessed); the other rows still are. An unknown
   `status` imports as `Applied` with a warning; a blank `status` is `Applied` and a blank
   `category` is `Others`, with none. Duplicates of stored or earlier rows are skipped. The
   result is `{added, linked, skipped, errors, warnings}`: `linked` counts the rows linked by

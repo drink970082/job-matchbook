@@ -1,5 +1,3 @@
-import legacyStatuses from './legacy-statuses.json'
-
 export const STATUSES = [
   'Applied',
   'Screening',
@@ -9,10 +7,6 @@ export const STATUSES = [
   'Rejected',
   'Withdrew',
 ] as const
-
-// The 14 statuses before #205, mapped onto the 7 above: an old CSV export re-imports
-// correctly.
-export const LEGACY_STATUS_MAP: Record<string, (typeof STATUSES)[number]> = legacyStatuses as any
 
 // Who made a write: the web UI or the MCP server (through /api/v1). Stamped on
 // applications (creation) and status_history (each change); schema default is 'web'.

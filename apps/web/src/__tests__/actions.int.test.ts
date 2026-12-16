@@ -425,7 +425,9 @@ test('importApplicationsCSV handles escaping/dedup/invalid rows; export round-tr
     const beta = await prisma.applications.findFirst({ where: { company_name: 'Beta' } })
     expect(beta!.status).toBe('Applied')   // invalid status coerced
     const acme = await prisma.applications.findFirst({ where: { company_name: 'Acme' } })
-    expect(acme!.status).toBe('Screening') // pre-#205 'Phone Screen' mapped
+    expect(acme!.status).toBe('Applied')   // a retired name is an unknown status too
+    expect(imp.warnings).toEqual(['Row 2: status "Phone Screen" is unknown, imported as Applied',
+        'Row 4: status "Nonsense" is unknown, imported as Applied'])
 
     const exp = await exportApplicationsCSV()
     expect(exp.success).toBe(true)

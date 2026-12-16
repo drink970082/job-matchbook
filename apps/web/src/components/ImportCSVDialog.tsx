@@ -188,8 +188,8 @@ Acme,Backend Engineer,https://acme.com/jobs/1,2026-08-01,Software Engineering,Ap
                                 date is not imported.
                             </li>
                             <li>
-                                <code>status</code> is one of {STATUSES.join(', ')}; an older export&apos;s
-                                names (Phone Screen, Final Round, Ghosted...) are mapped, anything else imports as Applied, with a warning.
+                                <code>status</code> is one of {STATUSES.join(', ')}; blank
+                                or anything else imports as Applied, the latter with a warning.
                             </li>
                             <li>
                                 <code>category</code> is free-form (your own labels); blank becomes
