@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Pagination } from './Pagination'
 import { safeHref } from '@/lib/utils'
 import { useNow } from '@/lib/use-now'
-import type { JobViewScope, PostingState } from '@/lib/job-actions'
+import type { JobPostingsFilter, PostingState } from '@/lib/job-actions'
 import type { PostingReason } from '@/lib/posting-reason'
 import type { SourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { ExternalLink, FileText, CheckCircle2, EyeOff, LifeBuoy } from 'lucide-react'
@@ -37,7 +37,7 @@ export interface JobPosting {
     source_lifecycle?: SourceLifecycleSummary
 }
 
-export type JobTableFilters = JobViewScope
+export type JobTableFilters = Omit<JobPostingsFilter, 'page' | 'size'>
 
 interface DiscoveredJobsTableProps {
     data: JobPosting[]
@@ -49,8 +49,8 @@ interface DiscoveredJobsTableProps {
     loadError: boolean
     onPageChange: (page: number) => void
     onFilterChange: (filters: JobTableFilters) => void
-    onMarkApplied: (id: number, scope: JobViewScope) => void
-    onViewJD: (id: number, scope: JobViewScope) => void
+    onMarkApplied: (id: number) => void
+    onViewJD: (id: number) => void
     onNotInterested: (id: number) => void
     onRescue: (id: number) => void
 }
@@ -187,7 +187,7 @@ export function DiscoveredJobsTable({
                                             </Button>
                                         )}
                                         <Button variant="ghost" size="icon" className="h-7 w-7 text-emerald-600 hover:text-emerald-600"
-                                            title="Mark applied" aria-label={`Mark applied: ${job.job_title}`} onClick={() => onMarkApplied(job.id, filters)}>
+                                            title="Mark applied" aria-label={`Mark applied: ${job.job_title}`} onClick={() => onMarkApplied(job.id)}>
                                             <CheckCircle2 className="h-3.5 w-3.5" />
                                         </Button>
                                         {job.state === 'cut' ? (
@@ -202,7 +202,7 @@ export function DiscoveredJobsTable({
                                             </Button>
                                         )}
                                         <Button variant="ghost" size="icon" className="h-7 w-7" title="View JD"
-                                            aria-label={`View JD: ${job.job_title}`} onClick={() => onViewJD(job.id, filters)}>
+                                            aria-label={`View JD: ${job.job_title}`} onClick={() => onViewJD(job.id)}>
                                             <FileText className="h-3.5 w-3.5" />
                                         </Button>
                                     </div>

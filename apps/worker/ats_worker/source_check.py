@@ -1,7 +1,7 @@
-"""Pure helpers for source-state and assessment-freshness reporting."""
+"""Checking a source: the one-off board check before an add, and the closed category an
+error is stored under."""
 from __future__ import annotations
 
-import hashlib
 import json
 
 from .config import RECIPE_SOURCES
@@ -12,22 +12,6 @@ SOURCE_ERROR_CATEGORIES = frozenset({
     "http_403", "http_404", "http_410", "http_429", "http_5xx", "http_error",
     "refresh_error", "no_recheck_key",
 })
-
-
-def complete_assessment_inputs(posting: dict) -> bool:
-    """Whether a posting has enough stable content to version an assessment."""
-    return all(isinstance(posting.get(key), str) and posting[key].strip()
-               for key in ("company_name", "job_title", "description"))
-
-
-def assessment_input_hash(posting: dict) -> str | None:
-    """Hash only the canonical content that can change an assessment."""
-    if not complete_assessment_inputs(posting):
-        return None
-    canonical = [posting.get("company_name"), posting.get("job_title"),
-                 posting.get("location"), posting.get("description")]
-    encoded = json.dumps(canonical, ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def observation_error_category(exc: Exception) -> str:

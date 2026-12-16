@@ -37,7 +37,7 @@ from .feed import embedded_gh, simplify
 from .providers import PROVIDERS, RETIRED_ENV  # noqa: F401 (RETIRED_ENV: tests)
 from .requirements import evaluate_requirements
 from .requirements.errors import ModelResponseError, provider_failure_category
-from .source_lifecycle import verify_board
+from .source_check import verify_board
 
 # The ONLY .env key an argparse default reads from os.environ (see run.main below). No
 # runtime setting and no provider key is read from .env or the environment: they are
@@ -589,7 +589,7 @@ BOARD_CHECK_WINDOW_S = 40
 
 def answer_board_checks(db_path, *, has_listings=None, now=None) -> int:
     """Answer the web MCP add_source's pending board checks (#231, #257): read each
-    board's list once through its adapter (`source_lifecycle.verify_board`, no detail
+    board's list once through its adapter (`source_check.verify_board`, no detail
     call) and store why it must not be added, None when it lists a posting. Returns how
     many were answered. Each is claimed before its fetch, so an answer that cannot be
     written is not fetched again; checks older than a day are deleted."""

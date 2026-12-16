@@ -24,7 +24,7 @@ afterAll(() => prisma.$disconnect())
 
 test('deleting an application unlinks its posting, so markJobApplied succeeds again', async () => {
     const jp = await prisma.job_postings.create({ data: makeJobPosting() })
-    const marked = await markJobApplied(jp.id, 'SWE', { state: 'all' })
+    const marked = await markJobApplied(jp.id, 'SWE')
     expect(marked.success).toBe(true)
     const appId = (marked as any).data.id
 
@@ -33,7 +33,7 @@ test('deleting an application unlinks its posting, so markJobApplied succeeds ag
     const after = await prisma.job_postings.findUniqueOrThrow({ where: { id: jp.id } })
     expect(after.application_id).toBeNull()
 
-    expect((await markJobApplied(jp.id, 'SWE', { state: 'all' })).success).toBe(true)
+    expect((await markJobApplied(jp.id, 'SWE')).success).toBe(true)
 })
 
 test('a delete that fails leaves the posting linked', async () => {

@@ -1,7 +1,8 @@
 /**
  * The one-shot removal of the never-evaluated postings (prisma/delete-never-evaluated-384.mjs,
- * #384), run as the real script on temporary databases built from schema.prisma. Deleted
- * with the script.
+ * #384), run as the real script on temporary databases. It runs on an install before the
+ * schema push that drops job_postings.source_content_hash (#407), so they are built from
+ * schema.prisma with that column put back. Deleted with the script.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs'
@@ -19,6 +20,9 @@ beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'never-evaluated-'))
     execFileSync('npx', ['prisma', 'db', 'push', '--skip-generate'], {
         cwd: WEB, env: { ...process.env, DATABASE_URL: `file:${join(root, 'empty.db')}` }, stdio: 'ignore' })
+    const db = new DatabaseSync(join(root, 'empty.db'))
+    db.exec('ALTER TABLE job_postings ADD COLUMN source_content_hash TEXT')
+    db.close()
     path = join(root, 'applications.db')
 })
 beforeEach(() => {
@@ -50,7 +54,7 @@ function insert(db: any, table: string, row: Record<string, unknown>) {
 }
 const addPosting = (db: any, id: number, verdict: string, over: object = {}) => insert(db, 'job_postings', {
     id, source: 'greenhouse', external_id: `e${id}`, company_name: 'Acme', job_title: `Role ${id}`,
-    job_url: `https://jobs.test/${id}`, description: `text ${id}`, verdict, created_at: 'c', updated_at: 'u',
+    job_url: `https://jobs.test/${id}`, description: `text ${id}`, source_content_hash: id % 2 ? `hash ${id}` : null, verdict, created_at: 'c', updated_at: 'u',
     verdict_at: verdict === 'in_progress' ? null : 'v', ...over })
 const addApplication = (db: any, id: number, url: string | null = null) => {
     insert(db, 'applications', { id, company_name: 'Acme', job_title: `App ${id}`, date_applied: '2026-01-01',
@@ -249,6 +253,7 @@ test('says the database is busy while another process holds the write lock', () 
 
 test.each([
     ['a missing table', 'DROP TABLE overrides', 'no table overrides'],
+    ['the schema after the #407 push', 'ALTER TABLE job_postings DROP COLUMN source_content_hash', 'the columns of job_postings are'],
     ['another column', 'ALTER TABLE job_postings ADD COLUMN extra TEXT', 'the columns of job_postings are'],
     ['another reference to a posting', 'CREATE TABLE more (p INTEGER REFERENCES job_postings (id) ON DELETE CASCADE)', 'more.p -> job_postings CASCADE'],
     ['a trigger', 'CREATE TRIGGER t AFTER DELETE ON job_postings BEGIN DELETE FROM applications; END', 'it has triggers (t)'],

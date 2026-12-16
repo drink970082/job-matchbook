@@ -62,9 +62,9 @@ test('row actions call back with the posting id', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Not interested: Backend Engineer' }))
   expect(props.onNotInterested).toHaveBeenCalledWith(1)
   fireEvent.click(screen.getByRole('button', { name: 'Mark applied: ML Engineer' }))
-  expect(props.onMarkApplied).toHaveBeenCalledWith(2, BASE)
+  expect(props.onMarkApplied).toHaveBeenCalledWith(2)
   fireEvent.click(screen.getByRole('button', { name: 'View JD: Backend Engineer' }))
-  expect(props.onViewJD).toHaveBeenCalledWith(1, BASE)
+  expect(props.onViewJD).toHaveBeenCalledWith(1)
 })
 
 test('a cut row shows who cut it and why, and offers Rescue instead of Not interested', () => {

@@ -1,17 +1,4 @@
 import { sourceLifecycleSummary } from '../source-lifecycle'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-
-const timestampContract: {
-    assessment_time_cases: Array<{
-        name: string
-        stored_updated_at: string
-        expected_summary_time: string | null
-    }>
-} = JSON.parse(readFileSync(
-    resolve(__dirname, '../../../../worker/tests/fixtures/offset_timestamp_contract.json'),
-    'utf8',
-))
 
 describe('source lifecycle summary', () => {
     const posting = {
@@ -44,19 +31,17 @@ describe('source lifecycle summary', () => {
         }).last_check_error_category).toBe('no_recheck_key')
     })
 
-    it.each(timestampContract.assessment_time_cases)(
-        'validates source timestamp with the shared calendar/offset contract: $name',
-        (timeCase) => {
-            expect(sourceLifecycleSummary({
-                ...posting,
-                source_last_seen_at: timeCase.stored_updated_at,
-                source_last_check_attempted_at: timeCase.stored_updated_at,
-                source_last_checked_at: timeCase.stored_updated_at,
-            })).toMatchObject({
-                last_seen_at: timeCase.expected_summary_time,
-                last_check_attempted_at: timeCase.expected_summary_time,
-                last_checked_at: timeCase.expected_summary_time,
+    // The worker writes the first format; a row from elsewhere may hold another.
+    it('returns a stored timestamp as it is, or null when none is stored', () => {
+        const times = (stored: string | null | undefined) => {
+            const { last_seen_at, last_check_attempted_at, last_checked_at } = sourceLifecycleSummary({
+                ...posting, source_last_seen_at: stored, source_last_check_attempted_at: stored, source_last_checked_at: stored,
             })
-        },
-    )
+            return [last_seen_at, last_check_attempted_at, last_checked_at]
+        }
+        for (const stored of ['2026-06-03T09:00:00.000Z', '2026-06-03T09:00:00.123456+00:00', '2026-06-03 09:00:00', '2026-06-03']) {
+            expect(times(stored)).toEqual([stored, stored, stored])
+        }
+        for (const none of [null, undefined, '']) expect(times(none)).toEqual([null, null, null])
+    })
 })

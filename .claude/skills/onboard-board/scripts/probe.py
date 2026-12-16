@@ -36,7 +36,7 @@ try:
     import requests
     from ats_worker.feed.resolve import FIXED_HOSTS, SUBDOMAIN_HOSTS, resolve_board
     from ats_worker.fetch import board_has_listings
-    from ats_worker.source_lifecycle import verify_board
+    from ats_worker.source_check import verify_board
 except ImportError as exc:
     sys.exit(f"probe.py needs the worker's dependencies (pip install -r apps/worker/requirements.txt): {exc}")
 

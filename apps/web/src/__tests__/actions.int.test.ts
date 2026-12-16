@@ -50,7 +50,7 @@ test('markJobApplied creates the application and links the posting', async () =>
     const jp = await prisma.job_postings.create({
         data: makeJobPosting({ external_id: 'm1', company_name: 'Acme', job_title: 'Eng' }),
     })
-    const res = await markJobApplied(jp.id, 'MLE', { state: 'all' })
+    const res = await markJobApplied(jp.id, 'MLE')
     expect(res.success).toBe(true)
 
     const apps = await prisma.applications.findMany()
@@ -67,7 +67,7 @@ test('markJobApplied rolls back when a matching application already exists', asy
     await prisma.applications.create({ data: makeApplication({ company_name: 'Dup', job_title: 'Eng' }) })
     const before = await prisma.applications.count()
 
-    const res = await markJobApplied(jp.id, undefined, { state: 'all' })
+    const res = await markJobApplied(jp.id, undefined)
     expect(res.success).toBe(false)
     expect(await prisma.applications.count()).toBe(before)        // no new app (rolled back)
     const after = await prisma.job_postings.findUnique({ where: { id: jp.id } })
@@ -75,7 +75,7 @@ test('markJobApplied rolls back when a matching application already exists', asy
 })
 
 test('markJobApplied returns not-found for a missing id', async () => {
-    expect(await markJobApplied(99999, undefined, { state: 'all' })).toEqual({ success: false, error: 'Job posting not found' })
+    expect(await markJobApplied(99999, undefined)).toEqual({ success: false, error: 'Job posting not found' })
 })
 
 
@@ -119,7 +119,7 @@ test('the initial Applied row is never dated after now, so a same-day change sta
 
 test('markJobApplied and CSV import write the initial Applied row', async () => {
     const jp = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'h1' }) })
-    expect((await markJobApplied(jp.id, undefined, { state: 'all' })).success).toBe(true)
+    expect((await markJobApplied(jp.id, undefined)).success).toBe(true)
     const marked = await prisma.applications.findFirstOrThrow()
     expect((await historyOf(marked.id)).map((h) => h.status)).toEqual(['Applied'])
 
@@ -321,7 +321,7 @@ test('getApplications sorts by company or status on request, and ignores an unkn
 
 test('getJobPostings returns created_at and posted_at for each row', async () => {
     await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'dt', created_at: '2026-06-03T00:00:00.000Z', posted_at: '2026-06-01' }) })
-    const { data } = await getJobPostings({ state: 'all' })
+    const { data } = await getJobPostings({ state: 'in_progress' })
     expect(data[0].created_at).toBe('2026-06-03T00:00:00.000Z')
     expect(data[0].posted_at).toBe('2026-06-01')
 })
@@ -330,18 +330,18 @@ test('getJobPostings paginates', async () => {
     for (let i = 0; i < 7; i++) {
         await prisma.job_postings.create({ data: makeJobPosting({ external_id: `p${i}` }) })
     }
-    const p0 = await getJobPostings({ state: 'all', page: 0, size: 5 })
+    const p0 = await getJobPostings({ state: 'in_progress', page: 0, size: 5 })
     expect(p0.data).toHaveLength(5)
     expect(p0.total).toBe(7)
-    const p1 = await getJobPostings({ state: 'all', page: 1, size: 5 })
+    const p1 = await getJobPostings({ state: 'in_progress', page: 1, size: 5 })
     expect(p1.data).toHaveLength(2)                       // skip 5 -> 2 remain
 })
 
 test('getJobPostings sorts newest posted only', async () => {
     await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'old', posted_at: '2026-01-01', created_at: '2026-06-02T00:00:00.000Z' }) })
     await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'new', posted_at: '2026-06-01', created_at: '2026-06-01T00:00:00.000Z' }) })
-    expect((await getJobPostings({ state: 'all' })).data.map((d) => d.external_id)).toEqual(['new', 'old'])
-    await expect(getJobPostings({ state: 'all', sort: 'created' } as any)).rejects.toThrow('Unsupported job filter: sort')
+    expect((await getJobPostings({ state: 'in_progress' })).data.map((d) => d.external_id)).toEqual(['new', 'old'])
+    await expect(getJobPostings({ state: 'in_progress', sort: 'created' } as any)).rejects.toThrow('Unsupported job filter: sort')
 })
 
 test('the (source, external_id) unique constraint is enforced', async () => {

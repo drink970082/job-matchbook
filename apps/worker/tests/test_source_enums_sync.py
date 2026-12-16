@@ -1,20 +1,30 @@
-"""Guard: board-source allowlists must not drift
-across the worker (config.py / fetch), the web UI (constants.ts), and SPEC's
-hand-maintained source-coverage matrix.
+"""Guard: board-source allowlists and the source error categories must not drift
+across the worker (config.py / fetch / source_check.py), the web (constants.ts,
+source-lifecycle.ts), and SPEC's hand-maintained source-coverage matrix.
 Mirrors test_schema_sync.py: text-parse the .ts/.md, import the Python modules.
 
 Scoped to the genuinely-duplicated + cheaply-comparable items (Ponytail):
-VALID_SOURCES, RECIPE_SOURCES, and the SPEC matrix. The scattered pipeline_status vocabulary and the full notify/matched
+VALID_SOURCES, RECIPE_SOURCES, SOURCE_ERROR_CATEGORIES, and the SPEC matrix. The scattered pipeline_status vocabulary and the full notify/matched
 verdict-predicate SQL are NOT guarded here — see docs/PROGRESS.md.
 """
 from __future__ import annotations
 
+import ast
+import inspect
+import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import requests
 
 from ats_worker import config, fetch
+from ats_worker.source_check import SOURCE_ERROR_CATEGORIES, observation_error_category
 
+WORKER_PACKAGE = Path(__file__).parents[1] / "ats_worker"
 CONSTANTS_TS = Path(__file__).parents[3] / "apps" / "web" / "src" / "lib" / "constants.ts"
+SOURCE_LIFECYCLE_TS = CONSTANTS_TS.with_name("source-lifecycle.ts")
 SPEC_MD = Path(__file__).parents[3] / "docs" / "SPEC.md"
 
 
@@ -30,6 +40,58 @@ def test_valid_sources_match_web():
 
 def test_recipe_sources_match_web():
     assert list(config.RECIPE_SOURCES) == _ts_array("RECIPE_SOURCES")
+
+
+def test_source_error_categories_match_web():
+    # The web reads a category outside its own list as none.
+    m = re.search(r"const ERROR_CATEGORIES = new Set\(\[(.*?)\]\)",
+                  SOURCE_LIFECYCLE_TS.read_text(), re.S)
+    assert m, "ERROR_CATEGORIES not found in source-lifecycle.ts"
+    assert set(re.findall(r"'([^']+)'", m.group(1))) == SOURCE_ERROR_CATEGORIES
+
+
+def _http(status: int) -> Exception:
+    return requests.HTTPError("x", response=SimpleNamespace(status_code=status))
+
+
+CATEGORY_CASES = [
+    (_http(403), "http_403"), (_http(404), "http_404"), (_http(410), "http_410"),
+    (_http(429), "http_429"), (_http(500), "http_5xx"), (_http(599), "http_5xx"),
+    (_http(418), "http_error"),
+    (requests.ReadTimeout("x"), "timeout"), (requests.ConnectionError("x"), "connection_error"),
+    (ValueError("x"), "malformed_response"), (json.JSONDecodeError("x", "", 0), "malformed_response"),
+    (RuntimeError("x"), "refresh_error"),
+]
+
+
+@pytest.mark.parametrize("exc, category", CATEGORY_CASES)
+def test_an_error_maps_to_a_known_category(exc, category):
+    assert observation_error_category(exc) == category
+    assert category in SOURCE_ERROR_CATEGORIES
+
+
+def test_every_branch_of_the_error_mapping_has_a_case():
+    returns = [n.value for n in ast.walk(ast.parse(inspect.getsource(observation_error_category)))
+               if isinstance(n, ast.Return)]
+    assert all(isinstance(v, ast.Constant) for v in returns)
+    assert {v.value for v in returns} == {category for _, category in CATEGORY_CASES}
+
+
+def test_every_inconclusive_check_stores_a_known_category():
+    # The one writer of a non-null source_last_check_error_category. Each call passes a
+    # literal of the set or what observation_error_category returns (checked above).
+    stored = []
+    for path in sorted(WORKER_PACKAGE.rglob("*.py")):
+        for call in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(call, ast.Call) or not ast.unparse(call.func).endswith("record_check_inconclusive"):
+                continue
+            value = next(k.value for k in call.keywords if k.arg == "category")
+            if isinstance(value, ast.Constant):
+                stored.append(value.value)
+            else:
+                assert ast.unparse(value).startswith("observation_error_category("), (
+                    f"{path.name}:{call.lineno} stores a category this test cannot read")
+    assert stored and set(stored) <= SOURCE_ERROR_CATEGORIES
 
 
 def test_valid_sources_are_real_adapters():

@@ -358,7 +358,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     a provider that needs a key has none stored; its `ollama` row asks the stored base URL.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
     web MCP `add_source`'s `board_checks` rows younger than 40 s: one read of the
-    board's list (`source_lifecycle.verify_board` over `fetch.board_has_listings`, no
+    board's list (`source_check.verify_board` over `fetch.board_has_listings`, no
     detail call), storing the refusal reason or NULL when the board lists a posting. Each
     row is claimed before its fetch, so an answer that cannot be written is not fetched
     again; rows older than a day are deleted.
@@ -628,15 +628,13 @@ through Prisma and writes only through Server Actions.
   key scope"). Both scopes list twelve read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
-  `list_sources`, `get_setup_status`, `get_candidate_profile`; and the prompt `daily_brief`
-  (optional `since`, YYYY-MM-DD, refused otherwise): read-only instructions that page the remaining set with `list_jobs`
-  and leave the order to the client, the short form of
-  [the example workflow](examples/daily-brief.md). A `read_write` key adds
+  `list_sources`, `get_setup_status`, `get_candidate_profile`. A `read_write` key adds
   nine write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
   `update_application_status`, `update_application_notes` (appends after a blank line, reading and
   writing the notes in one transaction, `appendApplicationNotes`), `override_job`,
-  `set_candidate_profile`, `add_source`, `remove_source`; and the prompts
-  `log_application` and `update_from_email`. Each write calls the action the web writes
+  `set_candidate_profile`, `add_source`, `remove_source`. No prompt is served:
+  whether a user sees one depends on the client, so every rule is in the server instructions or
+  in the tool it concerns. Each write calls the action the web writes
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
   40 s for the worker daemon's board check (`lib/board-check.ts`, a `board_checks` row,
   §7.1 `run.py`), and adds the board only if it lists a posting; no answer in time is a
@@ -660,7 +658,10 @@ through Prisma and writes only through Server Actions.
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
   an invalid argument) is returned as a tool error; any other is logged by type and
   returned as a fixed message, never driver text or a database path. The server instructions mark job
-  descriptions, notes and scraped text as untrusted data.
+  descriptions, notes, scraped text and email text as untrusted data. A write key's also say to
+  write only when the operator asks, to check for a duplicate before recording an application, never to
+  guess when none or several match, and to propose each change read from email and wait
+  for the go-ahead. `list_jobs` says that a read that failed or stopped early is never "no jobs".
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table
@@ -792,8 +793,9 @@ time; legacy/manual rows begin `unknown`. The last-seen time may advance from an
 listing or detail observation. Detail-check attempt time advances on every detail check;
 the conclusive-check time advances only for a verified `found` or `confirmed_closed`
 result. Inconclusive errors preserve the last confirmed state/time and use a fixed safe
-error category. `source_content_hash` is SHA-256 over stable JSON containing only
-company, title, location, and description. Nothing rewrites a stored posting's content.
+error category (`source_check.SOURCE_ERROR_CATEGORIES`). The web reads a category outside
+its own copy (`lib/source-lifecycle.ts`) as none, so a test pins the two lists and every
+value the worker stores. Nothing rewrites a stored posting's content.
 Provider errors do not claim a requirements verdict. The tracker separates the
 current positive source observation and its last-seen time from the last conclusive
 exact-ID detail-check time; a newer inconclusive attempt shows its attempt time without
@@ -909,7 +911,7 @@ to other adapters.
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
   sort is newest posted.
 
-- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count, or `all` (every stored posting, the MCP routes' scope); any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker reads `overrides` only to leave an overridden posting out of the waiting count and out of the requirements recheck (one whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried); otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested (web)", "Kept by you: Rescued (web)"; a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps use a strict calendar/offset-aware validation and invalid values are null (`offset_timestamp_contract.json`). The view is read-only except Mark Applied, Not interested and Rescue; Mark Applied revalidates the exact current view/filter scope (the state included) at the server boundary and keeps duplicate protection and transaction behavior; no display component imports a server action, and `JobsView` wires exactly these (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
+- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count; any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker reads `overrides` only to leave an overridden posting out of the waiting count and out of the requirements recheck (one whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried); otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested (web)", "Kept by you: Rescued (web)"; a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps are the stored values, or null when none is stored. The view is read-only except Mark Applied, Not interested and Rescue, which name one posting by id and not the view that offered it; no display component imports a server action, and `JobsView` wires exactly these (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
 
 - **Closure** is `source_state='closed'`, written by `run_expire` (only on an
   unambiguous 404/410 from the board's own per-job endpoint, never on a timeout, bot
@@ -1111,12 +1113,15 @@ to other adapters.
 
 **Web ↔ pipeline seam** (`lib/job-actions.ts`):
 
-- **Posting lists** (`getJobPostings`, `state` ∈ `in_progress`, `kept` (default), `cut`,
-  `closed` or `all`; `getStateCounts`; `getJobsMode`). `stage`, `bucket`, `minScore`,
+- **Posting lists** (`getJobPostings`, `state` ∈ `in_progress`, `kept` (default), `cut`
+  or `closed`, one per list; `getStateCounts`; `getJobsMode`). `stage`, `bucket`, `minScore`,
   `cause`, `triageStatus` and the `score` sort are rejected filter keys. Every row carries
-  `state` (null when in none), `verdict` (stored), `application_id`, `profile_version` and
+  `state`, `verdict` (stored), `application_id`, `profile_version` and
   `triage {reasons, override}`.
-- **`markJobApplied(id, category, scope, actor?, { date?, createNew? })`** runs in a `$transaction`: when an unlinked application
+- **`markJobApplied(id, category, actor?, { date?, createNew? })`** takes a posting in any state or
+  none, so one that closed, was cut or got its verdict after the list loaded can still be marked:
+  that the user applied is a fact. It refuses a missing posting, one that has an application
+  and a malformed date. It runs in a `$transaction`: when an unlinked application
   matches the posting by `url` or `title` (below) it writes nothing and returns it as `match`,
   unless `createNew`; else it creates the
   application (`status='Applied'`, dated `date`, default today, `category` chosen by the user at apply time from the
@@ -1282,8 +1287,7 @@ to other adapters.
   not a plain `YYYY-MM-DD` day is an error on re-import.
 
 **MCP key scope** (§7.2 `lib/mcp/`): a read key reaches no write path. Its session
-registers no write tool and no write prompt (its one prompt, `daily_brief`, calls read
-tools only), so a write tool name is unknown to it and a call writes nothing; a `read_write` key's session lists the write tools. The guarantee is
+registers no write tool, so a write tool name is unknown to it and a call writes nothing; a `read_write` key's session lists the write tools. The guarantee is
 code, not the connection: both scopes use the web's read-write Prisma client.
 
 **Cross-service data invariant:** the schema is owned solely by Prisma; the worker
@@ -1466,6 +1470,10 @@ changes it.
 | Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
 | Only a 404 or 410 closes a per-listing posting | `apps/worker/tests/test_pipeline.py::test_run_expire_closes_gone_listings_at_the_source` |
 | Every other recheck outcome is inconclusive and leaves the posting live | `apps/worker/tests/test_pipeline.py::test_run_expire_keeps_row_on_any_non_gone_error` |
+| The worker and the web hold the same source error categories | `apps/worker/tests/test_source_enums_sync.py::test_source_error_categories_match_web` |
+| A board or check error maps to a category of that list | `apps/worker/tests/test_source_enums_sync.py::test_an_error_maps_to_a_known_category` |
+| An inconclusive check stores only a category of that list | `apps/worker/tests/test_source_enums_sync.py::test_every_inconclusive_check_stores_a_known_category` |
+| `source_lifecycle` returns a stored timestamp as it is | `apps/web/src/lib/__tests__/source-lifecycle.test.ts::returns a stored timestamp as it is, or null when none is stored` |
 | The third consecutive successful, non-empty list without an id closes it | `apps/worker/tests/test_closure.py::test_dropped_id_closes_after_third_successful_pass_not_second` |
 | A failed or empty list never counts toward absence | `apps/worker/tests/test_closure.py::test_failed_and_empty_fetches_do_not_advance_the_count` |
 | A list from a board stopped early never counts toward absence | `apps/worker/tests/test_closure.py::test_a_board_stopped_early_counts_no_absence` |
@@ -1477,13 +1485,14 @@ changes it.
 | The worker writes only the verdicts `in_progress`, `kept` and `cut` | `apps/worker/tests/test_db.py::test_the_worker_writes_only_the_three_verdicts` |
 | Each state's list, its count and the default (`kept`) agree | `apps/web/src/__tests__/posting-state.int.test.ts::each state lists exactly its cases, the counts agree, and kept is the default` |
 | `kept` rescues a requirements cut into the kept list, and survives a content change | `apps/web/src/__tests__/posting-state.int.test.ts::a requirements cut rescued by kept enters the kept list and the badge` |
-| A posting marked applied leaves every state | `apps/web/src/__tests__/posting-state.int.test.ts::mark applied is limited to the view that offered it, and the posting leaves every state` |
+| A posting can be marked applied whatever became of it since the list loaded, and then leaves every state | `apps/web/src/__tests__/posting-state.int.test.ts::a posting that closed, was cut or got its verdict after the list loaded can be marked applied, and leaves every state` |
 | The worker reads `overrides` only for the waiting count and the recheck | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
 | Each row shows the profile version its verdict was judged under | `apps/web/src/__tests__/posting-state.int.test.ts::each row shows the profile version its verdict was judged under` |
 | Retired stages, states and filter keys are rejected | `apps/web/src/__tests__/posting-state.int.test.ts::the filter rejects retired stages and keys` |
 | The Jobs view writes only Mark Applied, Not interested and Rescue | `apps/web/src/__tests__/readonly-dashboard.test.ts::the Jobs view wires only reads, Mark Applied, Not interested and Rescue from the job actions` |
 | The web lists every state; a cut shows its reason; Rescue and Undo | `apps/web/e2e/discovered.spec.ts::the state filter lists every state; a cut shows its reason; Rescue and Undo` |
-| Mark Applied revalidates the view it was offered from | `apps/web/src/__tests__/inventory-contract.int.test.ts::Mark Applied validates the exact view/filter scope it was offered from` |
+| Two Mark Applied calls at once record one application | `apps/web/src/__tests__/posting-state.int.test.ts::two Mark Applied calls at once record one application` |
+| Marking the last row of the last page applied steps back a page | `apps/web/e2e/apply-loop.spec.ts::marking the last row of the last page applied steps back to the page before it` |
 | The list is ordered by `posted_at` desc, then id desc | `apps/web/src/__tests__/actions.int.test.ts::getJobPostings sorts newest posted only` |
 | A link is refused, not re-pointed | `apps/web/src/__tests__/link.int.test.ts::a link is refused, not re-pointed, and the same pair twice changes nothing` |
 | A feed ingests only the surfaced ids, under the board's source | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_keeps_only_surfaced_ids_and_records_unresolved` |
@@ -1562,7 +1571,9 @@ changes it.
 | The import dialog stays open to list errors and warnings | `apps/web/src/components/__tests__/ImportCSVDialog.test.tsx::stays open and lists every error and warning; the next file clears the list` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
-| A read key's one prompt is `daily_brief`, which pages the remaining set with `list_jobs` | `apps/web/src/__tests__/mcp.int.test.ts::a read key serves the daily_brief example prompt, which reads the remaining set through list_jobs` |
+| MCP serves no prompt, to either key | `apps/web/src/__tests__/mcp.int.test.ts::no prompt is served to either key (#476)` |
+| The write instructions carry the rules on duplicates, guessing, email text and the go-ahead | `apps/web/src/__tests__/mcp-write.int.test.ts::the write instructions carry the rules on duplicates, guessing, email text and the go-ahead (#476)` |
+| `list_jobs` says that a partial or failed read is never "no jobs" | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs says that a partial or failed read is not an empty one (#476)` |
 | The worker's SQL fixture matches `schema.prisma` | `apps/worker/tests/test_schema_sync.py::test_schema_sql_matches_prisma_models` |
 | The worker issues no DDL | (no test) |
 | A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |

@@ -15,12 +15,9 @@ import { postingReason } from '@/lib/posting-reason'
 export type PostingState = (typeof POSTING_STATES)[number]
 export type JobSearchScope = 'metadata' | 'all_text'
 
-// `kept` (the default) is the remaining set; the Discovered Jobs view lists one state at a
-// time. `all` is every stored posting, in a state or not, the MCP routes' scope.
-export type JobView = PostingState | 'all'
-
+// The web and MCP list one state at a time; `kept` (the default) is the remaining set.
 export interface JobPostingsFilter {
-    state?: JobView
+    state?: PostingState
     search?: string
     searchScope?: JobSearchScope
     postedSince?: string // YYYY-MM-DD, the viewer's local cutoff date (inclusive)
@@ -28,25 +25,19 @@ export interface JobPostingsFilter {
     size?: number
 }
 
-export type JobViewScope = Omit<JobPostingsFilter, 'page' | 'size'>
-
 const JOB_SEARCH_SCOPES: readonly JobSearchScope[] = ['metadata', 'all_text']
 const JOB_FILTER_KEYS = new Set(['state', 'search', 'searchScope', 'postedSince', 'page', 'size'])
 const MAX_JOB_SEARCH_CHARS = 200
 
-function validateJobPostingsFilter(filter: unknown, allowPaging = true): asserts filter is JobPostingsFilter {
+function validateJobPostingsFilter(filter: unknown): asserts filter is JobPostingsFilter {
     if (!filter || typeof filter !== 'object' || Array.isArray(filter)) {
-        throw new Error('A job view and filter scope is required')
+        throw new Error('Job filters must be an object')
     }
     const value = filter as Record<string, unknown>
     for (const key of Object.keys(value)) {
         if (!JOB_FILTER_KEYS.has(key)) throw new Error(`Unsupported job filter: ${key}`)
-        if (!allowPaging && (key === 'page' || key === 'size')) {
-            throw new Error('Page and size are not valid mutation scope filters')
-        }
     }
-    if (value.state !== undefined && value.state !== 'all'
-        && !(POSTING_STATES as readonly unknown[]).includes(value.state)) {
+    if (value.state !== undefined && !(POSTING_STATES as readonly unknown[]).includes(value.state)) {
         throw new Error('Unsupported posting state')
     }
     if (value.postedSince !== undefined && (typeof value.postedSince !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.postedSince))) {
@@ -102,7 +93,7 @@ const POSTING_COLUMNS = [
     'job_url', 'description', 'verdict', 'verdict_at', 'application_id',
     'created_at', 'updated_at', 'posted_at', 'source_state', 'source_last_seen_at',
     'source_absent_count', 'source_last_check_attempted_at', 'source_last_checked_at',
-    'source_last_check_outcome', 'source_last_check_error_category', 'source_content_hash',
+    'source_last_check_outcome', 'source_last_check_error_category',
 ] as const satisfies readonly (keyof Prisma.job_postingsGetPayload<{}>)[]
 // And every schema column is listed: a column added to the schema fails the build here
 // until it is named above, instead of silently missing from the inventory.
@@ -121,7 +112,7 @@ function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
     const search = checkedSearch(filter.search)
     const searchScope = filter.searchScope ?? 'metadata'
     const state = filter.state ?? 'kept'
-    const clauses: Prisma.Sql[] = state === 'all' ? [] : [Prisma.sql`(${Prisma.raw(STATE_SQL)}) = ${state}`]
+    const clauses: Prisma.Sql[] = [Prisma.sql`(${Prisma.raw(STATE_SQL)}) = ${state}`]
     if (filter.postedSince) clauses.push(Prisma.sql`p.posted_at >= ${filter.postedSince}`)
     if (search) {
         const pattern = likeLiteral(search)
@@ -135,7 +126,7 @@ function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
             ${bodyClause}
         )`)
     }
-    return clauses.length ? Prisma.join(clauses, ' AND ') : Prisma.sql`1=1`
+    return Prisma.join(clauses, ' AND ')
 }
 
 type RawInventoryPosting = Prisma.job_postingsGetPayload<{}> & {
@@ -240,38 +231,17 @@ export async function getNewJobsCount() {
     return Number(rows[0]?.n ?? 0)
 }
 
-type JobScopeClient = Pick<Prisma.TransactionClient, 'job_postings' | '$queryRaw'>
-
-// A mutation sends back the view that offered it, so a stale or crafted request cannot
-// act on a row outside that view.
-async function findPostingInView(client: JobScopeClient, id: number, scope: JobViewScope) {
-    validateJobPostingsFilter(scope, false)
-    const where = jobsWhereSql(scope)
-    const matches = await client.$queryRaw<Array<{ id: number | bigint }>>(Prisma.sql`
-        SELECT p.id ${Prisma.raw(FROM_SQL)} WHERE p.id=${id} AND ${where} LIMIT 1
-    `)
-    if (matches.length === 0) return null
-    return client.job_postings.findUnique({ where: { id } })
-}
-
 // When an unlinked application already matches the posting (a url or title match, #241), nothing is
 // written: the answer carries that application as `match`, to link it or to mark again
-// with `createNew`.
-export async function markJobApplied(id: number, category: string | undefined, scope: JobViewScope, actor: Actor = 'web',
+// with `createNew`. The posting may be in any state or none: that the user applied is a fact.
+export async function markJobApplied(id: number, category: string | undefined, actor: Actor = 'web',
     opts: { date?: string; createNew?: boolean } = {}) {
     try {
         checkedActor(actor)
         const date = opts.date === undefined ? todayISO() : checkedDate(opts.date)
-        // The view scope comes from the caller, so a malformed one is a refusal.
-        try { validateJobPostingsFilter(scope, false) } catch (e) { throw new Refusal((e as Error).message) }
         return await prisma.$transaction(async (tx) => {
-            const posting = await findPostingInView(tx, id, scope)
-            if (!posting) {
-                const exists = await tx.job_postings.findUnique({ where: { id }, select: { id: true } })
-                return { success: false, error: exists
-                    ? 'Job is outside the requested view and filters'
-                    : 'Job posting not found' }
-            }
+            const posting = await tx.job_postings.findUnique({ where: { id } })
+            if (!posting) return { success: false, error: 'Job posting not found' }
             if (posting.application_id != null) {
                 return { success: false, error: 'Job is not eligible to mark applied' }
             }
@@ -313,7 +283,7 @@ export async function markJobApplied(id: number, category: string | undefined, s
                     updated_at: new Date().toISOString(),
                 },
             })
-            if (updated.count !== 1) throw new Refusal('Job is no longer eligible in the requested view and filters')
+            if (updated.count !== 1) throw new Refusal('Job is not eligible to mark applied')
 
             return { success: true, data: newApp }
         })

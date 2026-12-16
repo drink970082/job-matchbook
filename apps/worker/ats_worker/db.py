@@ -16,7 +16,7 @@ import sqlite3
 
 from .config import RECIPE_SOURCES
 from .requirements.errors import PROVIDER_ERROR_CATEGORIES
-from .source_lifecycle import assessment_input_hash
+
 
 def connect(path: str, *, timeout: float = 5.0) -> sqlite3.Connection:
     """Open a connection configured for cross-process co-writing.
@@ -39,11 +39,11 @@ _INSERT = """
 INSERT INTO job_postings
     (source, external_id, company_slug, company_name, job_title, location, job_url,
      description, posted_at, created_at,
-     source_state, source_last_seen_at, source_content_hash)
+     source_state, source_last_seen_at)
 VALUES
     (:source, :external_id, :company_slug, :company_name, :job_title, :location, :job_url,
      :description, :posted_at, :created_at,
-     'available', :created_at, :source_content_hash)
+     'available', :created_at)
 ON CONFLICT(source, external_id) DO NOTHING
 """
 
@@ -80,7 +80,6 @@ def upsert_postings(conn: sqlite3.Connection, postings, *, now: str) -> int:
                 # posted_at is date-only; fall back to the scrape day so it's never null.
                 "posted_at": (p.get("posted_at") or now)[:10],
                 "created_at": now,
-                "source_content_hash": assessment_input_hash(p),
             },
         )
         inserted += cur.rowcount
@@ -715,7 +714,7 @@ def mark_source_closed(conn, posting_id: int, *, now: str) -> None:
 def record_check_inconclusive(conn, posting_id: int, *, now: str, category: str) -> None:
     """A detail check that proved nothing (transient error, no usable key, or the
     adapter declined with None): stamp the attempt and an allow-listed error category
-    (SOURCE_ERROR_CATEGORIES) so the row rotates to the back of
+    (source_check.SOURCE_ERROR_CATEGORIES) so the row rotates to the back of
     get_recheck_candidates' queue. Never 'found', never closed; source_state and
     updated_at are left alone."""
     conn.execute(

@@ -36,7 +36,7 @@ from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SO
                     STUB_OBSERVES_SOURCES, prefilter_postings, recheck_id)
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
-from .source_lifecycle import observation_error_category
+from .source_check import observation_error_category
 
 
 # --- fetch ----------------------------------------------------------------
