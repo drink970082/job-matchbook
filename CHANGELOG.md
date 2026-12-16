@@ -38,6 +38,13 @@ checkout of this release:
    dry run's. A second run prints `Nothing to do`.
 5. Rebuild and start the web, then start the worker.
 
+### Added
+
+- **`make check` runs what CI runs on a pull request, except E2E (#487)**: the four check scripts,
+  lint, the type check on a freshly generated Prisma client, and both suites with
+  coverage. CI's Web job runs its check scripts through the same target (`make
+  check-scripts`). `make help` now lists `test-e2e`.
+
 ### Changed
 
 - **The privacy check runs as a git pre-commit hook (#483)**, for every committer and in
@@ -53,6 +60,19 @@ checkout of this release:
   `apps/web/prisma/migrate-requirements-key-360.mjs` rewrites the stored rows.
   `screen-v1` and `screen_error` are retired words (`make check-vocabulary`). The
   provider's response still wraps its facts in `screen`: renaming it changes the prompt.
+
+### Removed
+
+- **Every `/api/v1` route but `POST /api/v1/watchlist` (#475).** Gone: `POST
+  /api/v1/applications`, `PATCH /api/v1/applications/{id}` and its `status` and `link`,
+  `PUT /api/v1/candidate-profile`, `POST /api/v1/jobs/{id}/applied`, `POST` and `DELETE
+  /api/v1/jobs/{id}/override`, `GET /api/v1/link-suggestions` and `DELETE
+  /api/v1/watchlist/{id}`. A script that called one uses the MCP tool instead. Two things
+  the application `PATCH` did have no tool and stay in the web: editing the company, title,
+  category, URL or date, and replacing or clearing the notes (MCP only appends to them).
+  Keys and scopes are unchanged; a read key now opens MCP only.
+- **`make seed-dev` (#484)** and `apps/web/prisma/seed-dev.mjs`: it mixed invented, unmarked
+  applications into the database the running app uses.
 
 ### Fixed
 
@@ -72,8 +92,9 @@ checkout of this release:
   form keeps waiting on a request the worker has claimed, and reports the result as lost
   only when the two-minute wait ends without one.
 - **Database backups no longer reach git (#482)**: `.gitignore` and the privacy check cover
-  `db.bak*/` folders and every `.db` or `.sqlite` file whatever its suffix. The check also
-  sees private paths with non-ASCII names, and `make check-privacy` runs its self-test.
+  root names starting with `db.` (copies and archives of the folder) and every `.db` or
+  `.sqlite` file whatever its suffix. The check also sees private paths with non-ASCII
+  names, and `make check-privacy` runs its self-test.
 - **The first-fetch rule and the pass record (#324 residuals)**: a pass killed before
   reaching a board no longer makes every hourly tick re-run the first fetch on an install
   with no posting: only a board added since the newest counted pass started is owed one.
