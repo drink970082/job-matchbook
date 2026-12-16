@@ -64,7 +64,7 @@ non-MCP consumers. None is selected.
   postings of boards off the watchlist, or legacy rows with no `company_slug` (#329).
 - Imported/manual applications may have no posting link. Deduplicate against the
   applications table, not only `application_id`.
-- `--triage-backend extract` is unmeasured and has no shadow mode: every posting triaged
+- Triage on any provider but `openrouter-native` (`extract`) is unmeasured and has no shadow mode: every posting triaged
   while it runs keeps that verdict for good (nothing re-evaluates). Do not switch
   production to it before a measurement path exists.
 - Model-stage quality remains bounded by corpus provenance.

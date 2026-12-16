@@ -36,11 +36,11 @@ def classify(exc: BaseException) -> str:
     return category if category in CATEGORIES else "provider_error"
 
 
-def check(row: dict | None, flags: settings.Flags, *, call) -> list[dict]:
+def check(row: dict | None, *, call) -> list[dict]:
     """One row per stage. A stage sharing another's provider reuses its result, so two
     stages on one provider make one call."""
     try:
-        st = settings.resolve(row, flags, requirements=True, triage=True)
+        st = settings.resolve(row, requirements=True, triage=True)
     except settings.SettingsInvalid as exc:
         return [{"stage": "settings", "backend": None, "model": None, "ok": False,
                  "category": "settings_invalid", "setting": exc.setting}]

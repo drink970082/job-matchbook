@@ -16,6 +16,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   page say what to do: "Use the committed default packs instead" in Settings, or MCP
   `set_candidate_profile` with `clear_custom_packs` (the log named a parameter the tool does
   not have). Results stored before stay as they are.
+- **Runtime settings come from the web only (#417)**: the provider, the triage provider, the
+  models, the caps and the keys are the ones stored in Settings, else the defaults. The
+  worker took them from flags and `.env` too, so it could run on settings the web did not
+  show. The flags are gone and the worker does not start while one is on its command line,
+  nor on an abbreviation of any flag; a key or base URL in `.env` is no longer read.
+  `make doctor` says when a stored provider has no key, and checks the stored Ollama URL.
+  The pass record no longer names where each setting came from. **See "Upgrading past the
+  settings flags" before you update a native worker.**
 - **The category donut is gone (#466)**, and with it the `recharts` dependency: the table filters by category. The timeline takes the whole row. The status flow calls an application still at Applied "No reply recorded" instead of "No Response": a reply may have come and not been recorded.
 - **The Applications page says what it knows when something fails (#464)**:
   - A database failure's text no longer reaches the page from a delete, a category save, the
@@ -69,6 +77,39 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   green CI; the fresh-subagent review is owed by code, prompt and schema changes. `docs/superpowers/specs/` is
   now `docs/specs/`; the `session-boot` skill and the two landed design notes (MCP read
   path, runtime settings) are gone.
+
+**Upgrading past the settings flags (#417)**: for a native worker whose service unit, a
+drop-in of it (`ats-worker.service.d/*.conf`) or a script passes settings; `systemctl --user
+cat ats-worker` prints the unit with its drop-ins. The Docker install passes none and needs
+nothing. No schema change.
+
+1. In the web, under Settings, AI provider, **copy a flag only where the field is empty**, and
+   save. A field that is filled already wins over the flag, so leave it: the flag may be old.
+   - The default provider counts as one field with its model, effort and base URL: copy
+     `--provider-backend`, `--provider-model` or `--model`, `--provider-effort` and the base
+     URL in `.env` only when no default provider is stored. Beside a stored provider an empty
+     model is that provider's default, not the flag's.
+   - Copy `--triage-backend openrouter-native` only when the triage stage has no provider of
+     its own; `extract` means the default provider and needs no copy.
+   - Copy each cap and the number of concurrent calls where the field is empty. **An empty cap
+     is no cap once the flag is gone.**
+   - Enter a key from `apps/worker/.env` (`PROVIDER_API_KEY`, `OPENROUTER_API_KEY`) under Keys,
+     after saving the provider, only when that provider has no key stored. Then delete both
+     from `.env`, with `PROVIDER_API_BASE_URL` and `OLLAMA_HOST`: the worker reads none of them.
+   - The exception is a command line with `--ignore-db-settings`: there the flags were in
+     effect and the stored settings were not. Enter what the flags say over what is stored,
+     and check the feed, the browser sources and the pass interval in Settings, which apply
+     again once the flag is gone.
+   - `--provider-backend none` has no replacement: a pass needs a provider.
+2. Stop the worker, update the checkout, and remove these flags from every `ExecStart`, in the
+   unit and in its drop-ins: `--provider-backend`, `--provider-model`, `--model`, `--provider-effort`,
+   `--requirements-call-cap`, `--requirements-workers`, `--triage-backend`, `--triage-limit`,
+   `--triage-spend-cap-usd`, `--ignore-db-settings`. The worker does not start while one is
+   there: it exits with status 2 and names it in the log. `--db`, `--env`, `--once`,
+   `--run-now`, `--fetch-only` and `--test-connection` stay, spelled in full.
+3. `systemctl --user daemon-reload`, then `systemctl --user restart ats-worker` (after
+   `systemctl --user reset-failed ats-worker` if it had already failed).
+4. `make doctor`: the `settings` row names the stored providers and says when a key is missing.
 
 **Upgrading past the requirements stage's stored words (#360)**: the stored rows are
 rewritten once by a script; no reader knows the old words. No schema change, no

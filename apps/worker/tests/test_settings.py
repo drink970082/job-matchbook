@@ -1,4 +1,4 @@
-"""settings.resolve: the runtime settings row beats a flag, a flag beats the default (#252)."""
+"""settings.resolve: the stored runtime settings row, else the default (#252, #417)."""
 from __future__ import annotations
 
 import json
@@ -8,60 +8,64 @@ from pathlib import Path
 import pytest
 
 from ats_worker import settings
-from ats_worker.settings import Flags, SettingsInvalid, resolve
+from ats_worker.settings import SettingsInvalid, resolve
 
 OPENROUTER = settings.OPENROUTER_BASE_URL
 
 
-def _resolve(row=None, flags=Flags(), *, requirements=True, triage=False):
-    return resolve(row, flags, requirements=requirements, triage=triage)
+def _resolve(row=None, *, requirements=True, triage=False):
+    return resolve(row, requirements=requirements, triage=triage)
 
 
-def test_a_db_value_beats_a_typed_flag_and_clearing_it_falls_back():
-    flags = Flags(backend="ollama", requirements_call_cap=40)
-    row = {"provider_backend": "codex", "requirements_call_cap": 7}
-    s = _resolve(row, flags)
-    assert (s.requirements.backend, s.requirements_call_cap) == ("codex", 7)
-    assert s.sources["provider"] == "db" and s.sources["requirements_call_cap"] == "db"
-    assert set(s.overridden) == {"provider", "requirements_call_cap"}
-
-    s = _resolve({"provider_backend": None, "requirements_call_cap": None}, flags)
-    assert (s.requirements.backend, s.requirements_call_cap) == ("ollama", 40)
-    assert s.sources["provider"] == "flag" and s.overridden == ()
+# What each column resolves to when it is stored, when it is NULL in a stored row, and when
+# no row is stored at all. NULL means what the form shows for an empty field: the default,
+# and no cap for a cap.
+FIELDS = {
+    "requirements_call_cap": (7, 7, None), "requirements_workers": (3, 3, 1),
+    "triage_limit": (9, 9, None), "triage_spend_cap_usd": (0.25, Decimal("0.25"), None),
+    "browser_sources": (1, True, False), "pass_interval_hours": (6, 6, 24),
+}
 
 
-def test_neither_db_nor_flag_gives_the_default_and_a_cap_defaults_to_none():
-    s = _resolve(None, Flags(backend="ollama"))
-    assert s.requirements_call_cap is None and s.triage_limit is None
-    assert s.triage_spend_cap_usd is None and s.requirements_workers == 1
-    assert s.sources["requirements_call_cap"] == "default"
+@pytest.mark.parametrize("name", FIELDS)
+def test_a_field_is_its_stored_value_or_its_default(name):
+    stored, resolved, default = FIELDS[name]
+    base = {"provider_backend": "codex", "triage_backend": "openrouter-native"}
+    assert getattr(_resolve({**base, name: stored}, triage=True), name) == resolved
+    assert getattr(_resolve({**base, name: None}, triage=True), name) == default
+    # No row: no provider, so only a pass that runs no stage resolves.
+    assert getattr(_resolve(None, requirements=False), name) == default
 
 
-def test_no_default_provider_anywhere_is_settings_invalid():
-    with pytest.raises(SettingsInvalid) as exc:
-        _resolve(None, Flags())
-    assert exc.value.setting == "provider"
+@pytest.mark.parametrize("backend,model,effort,base_url", [
+    ("ollama", "qwen3.5:4b", None, "http://localhost:11434"),
+    ("codex", "gpt-5.6-luna", "medium", None), ("claude-code", None, None, None)])
+def test_a_null_model_effort_and_base_url_are_the_backends_defaults(backend, model, effort, base_url):
+    p = _resolve({"provider_backend": backend, "provider_model": None, "provider_effort": None,
+                  "provider_base_url": None}).requirements
+    assert (p.model, p.effort, p.base_url) == (model, effort, base_url)
+
+
+@pytest.mark.parametrize("row", [None, {}, {"provider_backend": None, "requirements_call_cap": 5}])
+def test_no_stored_default_provider_is_settings_invalid(row):
+    for kw in ({}, {"requirements": False, "triage": True}):
+        with pytest.raises(SettingsInvalid) as exc:
+            _resolve(row, **kw)
+        assert exc.value.setting == "provider"
 
 
 def test_a_fetch_only_pass_needs_no_provider():
-    s = _resolve(None, Flags(), requirements=False)
+    s = _resolve(None, requirements=False)
     assert s.requirements is None and s.triage is None
 
 
-def test_a_db_provider_resolves_as_one_unit_and_ignores_flag_model():
-    flags = Flags(backend="api", model="flag-model", api_base_url="https://flag.example/v1")
-    s = _resolve({"provider_backend": "codex"}, flags)
-    assert s.requirements.backend == "codex"
-    assert s.requirements.model == "gpt-5.6-luna"       # the provider's default, not the flag
-    assert s.requirements.effort == "medium"
-    assert s.requirements.base_url is None
-
-
-def test_flag_provider_takes_the_env_base_urls():
-    s = _resolve(None, Flags(backend="api", model="m", api_base_url="https://x.example/v1/"))
-    assert s.requirements.base_url == "https://x.example/v1"
-    s = _resolve(None, Flags(backend="ollama", ollama_model="q:1", ollama_host="http://h:1"))
-    assert (s.requirements.model, s.requirements.base_url) == ("q:1", "http://h:1")
+def test_a_stage_provider_takes_nothing_from_the_default_provider():
+    # A model or a base URL never pairs with another slot's backend.
+    s = _resolve({"provider_backend": "api", "provider_model": "default-model",
+                  "provider_base_url": "https://x.example/v1", "requirements_backend": "ollama",
+                  "triage_backend": "codex"}, triage=True)
+    assert (s.requirements.model, s.requirements.base_url) == ("qwen3.5:4b", "http://localhost:11434")
+    assert (s.triage.model, s.triage.base_url) == ("gpt-5.6-luna", None)
 
 
 def test_a_stage_provider_beats_the_default_provider():
@@ -70,53 +74,39 @@ def test_a_stage_provider_beats_the_default_provider():
     s = _resolve(row, triage=True)
     assert s.requirements.backend == "ollama" and s.triage.backend == "openrouter-native"
     assert s.triage.base_url == OPENROUTER
-    assert s.sources["requirements_provider"] == "db"
 
 
 def test_triage_without_its_own_provider_uses_the_default_provider():
     s = _resolve({"provider_backend": "codex"}, triage=True)
     assert s.triage == s.requirements
-    s = _resolve(None, Flags(backend="codex", triage_backend="extract"), triage=True)
-    assert s.triage.backend == "codex"
-    s = _resolve(None, Flags(backend="codex", triage_backend="openrouter-native"), triage=True)
-    assert s.triage.backend == "openrouter-native"
 
 
-@pytest.mark.parametrize("row,flags,setting", [
-    ({"provider_backend": "api"}, Flags(), "provider.model"),
-    ({"provider_backend": "nope"}, Flags(), "provider.backend"),
-    ({"provider_backend": "codex", "provider_effort": "loud"}, Flags(), "provider.effort"),
-    ({"provider_backend": "codex", "requirements_call_cap": 0}, Flags(), "requirements_call_cap"),
-    ({"provider_backend": "codex", "requirements_workers": 0}, Flags(), "requirements_workers"),
-    ({"provider_backend": "codex", "pass_interval_hours": 5}, Flags(), "pass_interval_hours"),
-    (None, Flags(backend="api"), "provider.model"),
+@pytest.mark.parametrize("row,setting", [
+    ({"provider_backend": "api"}, "provider.model"),
+    ({"provider_backend": "nope"}, "provider.backend"),
+    ({"provider_backend": "codex", "provider_effort": "loud"}, "provider.effort"),
+    ({"provider_backend": "codex", "requirements_call_cap": 0}, "requirements_call_cap"),
+    ({"provider_backend": "codex", "requirements_workers": 0}, "requirements_workers"),
+    ({"provider_backend": "codex", "pass_interval_hours": 5}, "pass_interval_hours"),
 ])
-def test_invalid_values_name_the_setting(row, flags, setting):
+def test_invalid_values_name_the_setting(row, setting):
     with pytest.raises(SettingsInvalid) as exc:
-        _resolve(row, flags)
+        _resolve(row)
     assert exc.value.setting == setting
 
 
-@pytest.mark.parametrize("row,flags,setting", [
-    ({"provider_backend": "codex", "triage_backend": "none"}, Flags(), "triage_provider"),
-    ({"provider_backend": "codex", "triage_spend_cap_usd": 0.1}, Flags(), "triage_spend_cap_usd"),
-    (None, Flags(backend="codex", triage_backend="extract",
-                 triage_spend_cap_usd=Decimal("1")), "triage_spend_cap_usd"),
+@pytest.mark.parametrize("row,setting", [
+    ({"provider_backend": "codex", "triage_backend": "none"}, "triage_provider"),
+    ({"provider_backend": "codex", "triage_spend_cap_usd": 0.1}, "triage_spend_cap_usd"),
     ({"provider_backend": "codex", "triage_backend": "openrouter-native",
-      "triage_spend_cap_usd": 0}, Flags(), "triage_spend_cap_usd"),
-    ({"provider_backend": "codex", "triage_limit": -1}, Flags(), "triage_limit"),
-    (None, Flags(backend="codex", triage_backend="bogus"), "triage_provider.backend"),
+      "triage_spend_cap_usd": 0}, "triage_spend_cap_usd"),
+    ({"provider_backend": "codex", "triage_limit": -1}, "triage_limit"),
+    ({"provider_backend": "codex", "triage_backend": "bogus"}, "triage_provider.backend"),
 ])
-def test_invalid_triage_combinations(row, flags, setting):
+def test_invalid_triage_combinations(row, setting):
     with pytest.raises(SettingsInvalid) as exc:
-        _resolve(row, flags, triage=True)
+        _resolve(row, triage=True)
     assert exc.value.setting == setting
-
-
-def test_a_default_provider_of_none_leaves_triage_without_a_provider():
-    # Tests and development run on `none`: triage is skipped and its postings wait
-    # (DEC-2 (a)), instead of the whole pass failing before it fetches.
-    assert _resolve({"provider_backend": "none"}, triage=True).triage is None
 
 
 def test_triage_settings_are_not_checked_when_triage_does_not_run():
@@ -130,28 +120,19 @@ def test_openrouter_spend_cap_is_kept_as_a_decimal():
     assert s.triage_spend_cap_usd == Decimal("0.1") and s.triage_limit == 300
 
 
-def test_ignore_db_uses_only_the_flags():
-    flags = Flags(backend="ollama")
-    s = resolve({"provider_backend": "codex"}, flags, requirements=True, triage=False,
-                ignore_db=True)
-    assert s.requirements.backend == "ollama" and s.overridden == ()
-
-
 def test_feeds_browser_and_interval_are_stored_or_default():
-    # No flag layer for these three (#252, decision A3): stored, else the default.
-    flags = Flags(backend="ollama")
+    ollama = {"provider_backend": "ollama"}
     s = _resolve({"browser_sources": True, "feeds_enabled": True, "pass_interval_hours": 4,
-                  "feed_categories": '["Software"]'}, flags)
+                  "feed_categories": '["Software"]', **ollama})
     assert s.browser_sources and s.pass_interval_hours == 4
     assert [(f.name, f.enabled, f.categories) for f in s.feeds] == [("simplify", True, ["Software"])]
-    s = _resolve({"feeds_enabled": True}, flags)
+    s = _resolve({"feeds_enabled": True, **ollama})
     assert [(f.enabled, f.categories) for f in s.feeds] == [
         (True, ["Software", "AI/ML/Data", "Quant"])]
-    s = _resolve(None, flags)
+    s = _resolve(ollama)
     assert not s.browser_sources and s.feeds == () and s.pass_interval_hours == 24
-    assert s.sources["feeds"] == s.sources["pass_interval_hours"] == "default"
     with pytest.raises(SettingsInvalid):
-        _resolve({"feed_categories": "not json"}, flags)
+        _resolve({"feed_categories": "not json", **ollama})
 
 
 # --- keys -----------------------------------------------------------------
@@ -163,8 +144,8 @@ def test_openrouter_native_and_api_at_openrouter_share_one_key():
     assert settings.secret_name("codex", None) is None
 
 
-def _stage(row, flags=Flags(), **kw):
-    return _resolve(row, flags, triage=True, **kw)
+def _stage(row):
+    return _resolve(row, triage=True)
 
 
 def test_both_stages_on_one_provider_read_the_one_stored_key():
@@ -172,8 +153,8 @@ def test_both_stages_on_one_provider_read_the_one_stored_key():
            "triage_backend": "openrouter-native"}
     s = _stage(row)
     secrets = {"openrouter": {"value": "sk-or", "base_url": OPENROUTER}}
-    assert settings.stage_env({}, s.requirements, secrets)["PROVIDER_API_KEY"] == "sk-or"
-    assert settings.stage_env({}, s.triage, secrets)["OPENROUTER_API_KEY"] == "sk-or"
+    assert settings.stage_env(s.requirements, secrets)["PROVIDER_API_KEY"] == "sk-or"
+    assert settings.stage_env(s.triage, secrets)["OPENROUTER_API_KEY"] == "sk-or"
 
 
 def test_a_stage_on_another_provider_reads_that_providers_key():
@@ -183,8 +164,8 @@ def test_a_stage_on_another_provider_reads_that_providers_key():
     s = _stage(row)
     secrets = {"openrouter": {"value": "sk-or", "base_url": OPENROUTER},
                "api": {"value": "sk-oa", "base_url": "https://api.openai.com/v1"}}
-    assert settings.stage_env({}, s.requirements, secrets)["PROVIDER_API_KEY"] == "sk-oa"
-    assert settings.stage_env({}, s.triage, secrets)["OPENROUTER_API_KEY"] == "sk-or"
+    assert settings.stage_env(s.requirements, secrets)["PROVIDER_API_KEY"] == "sk-oa"
+    assert settings.stage_env(s.triage, secrets)["OPENROUTER_API_KEY"] == "sk-or"
 
 
 def test_a_key_stored_for_another_base_url_is_not_sent():
@@ -192,52 +173,28 @@ def test_a_key_stored_for_another_base_url_is_not_sent():
            "provider_base_url": "https://evil.example/v1"}
     s = _resolve(row)
     secrets = {"api": {"value": "sk-oa", "base_url": "https://api.openai.com/v1"}}
-    env = {"PROVIDER_API_KEY": "env-key"}
-    out = settings.stage_env(env, s.requirements, secrets)
-    # neither the stored key (another URL) nor the .env key (a DB-set URL) goes there
-    assert "PROVIDER_API_KEY" not in out
-    assert out["PROVIDER_API_BASE_URL"] == "https://evil.example/v1"
-
-
-def test_a_flag_provider_still_reads_the_env_key():
-    s = _resolve(None, Flags(backend="api", model="m", api_base_url="https://x.example/v1"))
-    out = settings.stage_env({"PROVIDER_API_KEY": "env-key"}, s.requirements, {})
-    assert out["PROVIDER_API_KEY"] == "env-key"
-
-
-def test_the_record_carries_no_secret_and_names_sources():
-    row = {"provider_backend": "api", "provider_model": "m",
-           "provider_base_url": "https://u:pw@x.example/v1?key=zzz"}
-    rec = _resolve(row).record()
-    text = repr(rec)
-    assert "pw" not in text and "zzz" not in text
-    assert rec["sources"]["provider"] == "db"
+    assert settings.stage_env(s.requirements, secrets) == {
+        "PROVIDER_API_BASE_URL": "https://evil.example/v1"}
 
 
 # --- a paid provider with no cap is named every pass ---------------------------
 
-@pytest.mark.parametrize("row,flags,triage,expected", [
-    ({"provider_backend": "api", "provider_model": "m"}, Flags(), False,
+@pytest.mark.parametrize("row,triage,expected", [
+    ({"provider_backend": "api", "provider_model": "m"}, False,
      ["requirements_call_cap"]),
     ({"provider_backend": "api", "provider_model": "m", "requirements_call_cap": 40},
-     Flags(), False, []),
-    ({"provider_backend": "codex"}, Flags(), False, []),     # a subscription, not metered
-    ({"provider_backend": "codex", "triage_backend": "openrouter-native"}, Flags(), True,
+     False, []),
+    ({"provider_backend": "codex"}, False, []),     # a subscription, not metered
+    ({"provider_backend": "codex", "triage_backend": "openrouter-native"}, True,
      ["triage_spend_cap_usd"]),
-    (None, Flags(backend="codex", triage_backend="openrouter-native",
-                 triage_spend_cap_usd=Decimal("0.1")), True, []),
+    ({"provider_backend": "codex", "triage_backend": "openrouter-native",
+      "triage_spend_cap_usd": 0.1}, True, []),
     ({"provider_backend": "api", "provider_model": "m", "requirements_call_cap": 4},
-     Flags(), True, ["triage_limit"]),                      # extract through api
+     True, ["triage_limit"]),                      # extract through api
 ])
-def test_a_paid_stage_without_a_cap_is_named(row, flags, triage, expected):
-    s = _resolve(row, flags, triage=triage)
+def test_a_paid_stage_without_a_cap_is_named(row, triage, expected):
+    s = _resolve(row, triage=triage)
     assert list(s.uncapped) == expected
-    assert s.record()["uncapped"] == expected
-
-
-def test_an_override_names_the_provider_when_only_a_flag_model_is_dropped():
-    s = _resolve({"provider_backend": "codex"}, Flags(model="flag-model"))
-    assert s.overridden == ("provider",)
 
 
 # The rules the web shares as the writer (#253): the same cases run in the web's
@@ -254,13 +211,13 @@ def test_secret_name_matches_the_shared_cases(case):
 
 @pytest.mark.parametrize("case", CASES["valid"], ids=lambda c: c["name"])
 def test_a_row_the_web_saves_resolves(case):
-    resolve(case["row"], Flags(), requirements=True, triage=True)
+    resolve(case["row"], requirements=True, triage=True)
 
 
 @pytest.mark.parametrize("case", CASES["invalid"], ids=lambda c: c["name"])
 def test_a_row_the_web_refuses_fails_the_pass_naming_the_same_setting(case):
     with pytest.raises(SettingsInvalid) as exc:
-        resolve(case["row"], Flags(), requirements=True, triage=True)
+        resolve(case["row"], requirements=True, triage=True)
     assert exc.value.setting == case["setting"]
 
 
@@ -274,7 +231,7 @@ def _sources_row(case) -> dict:
 
 @pytest.mark.parametrize("case", CASES["sources_valid"], ids=lambda c: c["name"])
 def test_a_source_row_the_web_saves_resolves_as_the_case_says(case):
-    st = resolve(_sources_row(case), Flags(), requirements=False, triage=False)
+    st = resolve(_sources_row(case), requirements=False, triage=False)
     feeds = [{"enabled": f.enabled, "categories": f.categories} for f in st.feeds]
     assert feeds == ([case["feeds"]] if case["feeds"] else [])
     assert st.pass_interval_hours == case["interval"]
@@ -284,5 +241,5 @@ def test_a_source_row_the_web_saves_resolves_as_the_case_says(case):
 @pytest.mark.parametrize("case", CASES["sources_invalid"], ids=lambda c: c["name"])
 def test_a_source_row_the_web_refuses_fails_the_pass_naming_the_same_setting(case):
     with pytest.raises(SettingsInvalid) as exc:
-        resolve(_sources_row(case), Flags(), requirements=False, triage=False)
+        resolve(_sources_row(case), requirements=False, triage=False)
     assert exc.value.setting == case["setting"]

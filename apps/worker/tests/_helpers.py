@@ -10,7 +10,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from ats_worker import db
+from ats_worker import db, run
 
 NOW = "2026-06-04T08:00:00.000Z"
 LATER = "2026-06-04T09:00:00.000Z"
@@ -83,6 +83,22 @@ def bootstrap_confirmed_db(path) -> str:
     write_profile(conn)
     conn.close()
     return dbfile
+
+
+def store_settings(dbfile, **columns) -> None:
+    """Set columns of the one `runtime_settings` row, as the web does; the others stay."""
+    conn = db.connect(str(dbfile))
+    conn.execute("INSERT OR IGNORE INTO runtime_settings (id) VALUES (1)")
+    for name, value in columns.items():
+        conn.execute(f"UPDATE runtime_settings SET {name}=? WHERE id=1", (value,))
+    conn.commit()
+    conn.close()
+
+
+def run_pass(dbfile, *, env=None, fetch_only=False, **columns) -> None:
+    """One pass on the stored settings, after storing `columns` (a provider, a cap)."""
+    store_settings(dbfile, **columns)
+    run.run_once(db_path=str(dbfile), env=env or {}, fetch_only=fetch_only)
 
 
 def seed_new(conn, ids, *, description=None):

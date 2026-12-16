@@ -12,7 +12,8 @@ from ats_worker import db as dbmod
 from ats_worker import run
 from ats_worker import requirements as requirements_mod
 from tests._helpers import (
-    bootstrap_confirmed_db, bootstrap_db, insert_boards, make_posting, write_profile)
+    bootstrap_confirmed_db, bootstrap_db, insert_boards, make_posting, run_pass,
+    store_settings, write_profile)
 
 
 
@@ -106,10 +107,10 @@ def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "capture_usage", lambda path, backend:
                         captured.update(usage=(path, backend)) or True)
 
-    run.run_once(db_path=str(dbfile), env={}, provider_backend="codex")
+    run_pass(dbfile, provider_backend="codex")
 
-    assert captured["make_extractor"][1]["provider_model"] == "gpt-5.6-luna"
-    assert captured["make_extractor"][1]["provider_effort"] == "medium"
+    assert captured["make_extractor"][1]["model"] == "gpt-5.6-luna"
+    assert captured["make_extractor"][1]["effort"] == "medium"
     assert captured["run_requirements"]["model"] == "gpt-5.6-luna"
     assert captured["run_requirements"]["effort"] == "medium"
     assert captured["run_requirements"]["limit"] is None   # no cap unless one is set (#252)
@@ -129,8 +130,7 @@ def test_run_once_captures_quota_only_for_subscription_backends(
     monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: None)
     monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "capture_usage", lambda path, b: seen.append((path, b)))
-    run.run_once(db_path=str(dbfile), env={},
-                 provider_backend=backend, provider_model="m")
+    run_pass(dbfile, provider_backend=backend, provider_model="m")
     assert seen == ([(str(tmp_path / "quota.json"), backend)] if captures else [])
 
 
@@ -158,7 +158,8 @@ def test_a_config_yaml_beside_the_worker_seeds_nothing(monkeypatch, tmp_path, ca
         "companies:\n  - { source: greenhouse, slug: a, name: A }\n"
         "candidate: { locations: [USA] }\nfeeds: { simplify: { enabled: true } }\n")
     dbfile = bootstrap_db(tmp_path / "applications.db")
-    run.main(["--once", "--db", dbfile, "--provider-backend", "ollama"])
+    store_settings(dbfile, provider_backend="ollama")
+    run.main(["--once", "--db", dbfile])
     conn = dbmod.connect(dbfile)
     assert seen == [[]]
     assert conn.execute("SELECT COUNT(*) FROM watched_companies").fetchone()[0] == 0
@@ -190,7 +191,7 @@ def test_run_once_gates_browser_sources(monkeypatch, tmp_path):
     conn.close()
 
     # default: browser rows filtered out of the fetch
-    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
+    run_pass(dbfile, env=_ENV, provider_backend="ollama")
     assert "browser" not in seen["sources"] and "greenhouse" in seen["sources"]
     # The skipped row says why it has no fetch record, rather than reading never fetched.
     row = dbmod.connect(str(dbfile)).execute(
@@ -198,11 +199,7 @@ def test_run_once_gates_browser_sources(monkeypatch, tmp_path):
     assert (row["last_fetch_status"], dbmod.board_health(row)) == ("disabled", "disabled")
 
     # browser sources stored on: they pass through
-    conn = dbmod.connect(str(dbfile))
-    conn.execute("INSERT INTO runtime_settings (id, browser_sources) VALUES (1, 1)")
-    conn.commit()
-    conn.close()
-    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
+    run_pass(dbfile, env=_ENV, browser_sources=1)
     assert "browser" in seen["sources"]
 
 
@@ -250,7 +247,7 @@ def test_a_failed_disabled_write_does_not_stop_the_pass(monkeypatch, tmp_path):
         {"source": "browser", "slug": "cs", "name": "CS", "recipe": {"url": "x", "item": "a"}},
     ])
     conn.close()
-    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
+    run_pass(dbfile, env=_ENV, provider_backend="ollama")
     assert seen == {"fetched": True}
 
 
@@ -263,27 +260,19 @@ def test_run_once_runs_enabled_feed_and_skips_disabled(monkeypatch, tmp_path):
     dbfile = tmp_path / "applications.db"
     bootstrap_db(str(dbfile))
 
-    def store(sql):
-        conn = dbmod.connect(str(dbfile))
-        conn.execute(sql)
-        conn.commit()
-        conn.close()
-
-    store("INSERT INTO runtime_settings (id, feeds_enabled, feed_categories) "
-          "VALUES (1, 1, '[\"Software\"]')")
-    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
+    run_pass(dbfile, env=_ENV, provider_backend="ollama", feeds_enabled=1,
+             feed_categories='["Software"]')
     assert calls == [("simplify", ["Software"])]
 
     calls.clear()
-    store("UPDATE runtime_settings SET feeds_enabled=0")
-    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
+    run_pass(dbfile, env=_ENV, feeds_enabled=0)
     assert calls == []
 
 
-@pytest.mark.parametrize("name,new", sorted(run.RETIRED_ENV.items()))
+@pytest.mark.parametrize("name", run.RETIRED_ENV)
 @pytest.mark.parametrize("where", ["env_file", "process"])
-def test_a_retired_environment_name_refuses_startup_and_names_the_new_one(
-        monkeypatch, tmp_path, name, new, where):
+def test_a_retired_environment_name_refuses_startup_and_says_where_the_setting_lives(
+        monkeypatch, tmp_path, name, where):
     # #316: SCREEN_BACKEND (or any retired name) still set after the upgrade must not be
     # ignored: the stage would run on another provider and store its verdict once. No
     # pass starts, and nothing reads the old name as a fallback.
@@ -297,12 +286,12 @@ def test_a_retired_environment_name_refuses_startup_and_names_the_new_one(
     monkeypatch.setattr(run, "run_once", lambda **kw: pytest.fail("a pass started"))
     with pytest.raises(SystemExit) as exc:
         run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
-    assert f"{name} is no longer read: use {new}" in str(exc.value.code)
+    assert f"{name} is no longer read: set it in the web (Settings)" in str(exc.value.code)
 
 
 def test_a_current_name_that_shares_a_prefix_with_a_retired_one_starts_the_worker(
         monkeypatch, tmp_path):
-    # Whole names only: OLLAMA_HOST is not OLLAMA_MODEL, PROVIDER_API_KEY is the new name.
+    # Whole names only: OLLAMA_HOST, which the host's Ollama reads, is not OLLAMA_MODEL.
     import os as _os
     monkeypatch.setattr(_os, "environ", {k: v for k, v in _os.environ.items()
                                          if k not in run.RETIRED_ENV})
@@ -316,22 +305,7 @@ def test_a_current_name_that_shares_a_prefix_with_a_retired_one_starts_the_worke
     assert len(started) == 1
 
 
-def test_run_once_provider_backend_none_makes_no_provider_call(monkeypatch, tmp_path):
-    # A GPU-less user: the pass must complete with zero requirements calls.
-    _stub_stages(monkeypatch)
-    seen = {}
-    monkeypatch.setattr(run, "make_extractor",
-                        lambda backend, **kw: seen.setdefault("backend", backend))
-    dbfile = tmp_path / "applications.db"
-    bootstrap_confirmed_db(str(dbfile))
-    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="none")
-    assert seen["backend"] == "none"
-
-
-def test_run_once_uses_provider_model_override(monkeypatch, tmp_path):
-    # --provider-model must reach the hosted adapter's build call.
-    # make_extractor itself already threads provider_model per-call (Task 5); the gap
-    # this closes is run_once accepting and forwarding it at all.
+def test_run_once_uses_the_stored_model(monkeypatch, tmp_path):
     _stub_stages(monkeypatch)
     seen = {}
     monkeypatch.setattr(
@@ -339,8 +313,7 @@ def test_run_once_uses_provider_model_override(monkeypatch, tmp_path):
         lambda **kw: seen.update(model=kw["model"]) or (lambda p, s: {}))
     dbfile = tmp_path / "applications.db"
     bootstrap_confirmed_db(str(dbfile))
-    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="api",
-                 provider_model="claude-sonnet-5")
+    run_pass(dbfile, env=_ENV, provider_backend="api", provider_model="claude-sonnet-5")
     assert seen["model"] == "claude-sonnet-5"
 
 
@@ -375,11 +348,12 @@ def _run_once_capturing_requirements(monkeypatch, tmp_path, env, **profile_field
     write_profile(conn, **profile_fields)
     conn.close()
 
-    run.run_once(db_path=str(dbfile), env=env, provider_backend="ollama")
+    run_pass(dbfile, env=env, provider_backend="ollama")
     return captured
 
 
 def test_run_once_builds_candidate_and_honors_num_ctx(monkeypatch, tmp_path):
+    # OLLAMA_HOST in .env is another server: the stored base URL (here unset) decides.
     env = {"OLLAMA_NUM_CTX": "4096", "OLLAMA_HOST": "http://ol:11434",
            "ANTHROPIC_API_KEY": "k", "TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "c"}
     captured = _run_once_capturing_requirements(
@@ -391,7 +365,7 @@ def test_run_once_builds_candidate_and_honors_num_ctx(monkeypatch, tmp_path):
     assert cand["locations"] == ["remote", "USA"]
     assert cand["exclude_internships"] is False        # defaults off; plumbed through
     assert kw["num_ctx"] == 4096                       # OLLAMA_NUM_CTX honored
-    assert captured["extract_kwargs"]["ollama_host"] == "http://ol:11434"
+    assert captured["extract_kwargs"]["ollama_host"] == "http://localhost:11434"
 
 
 
@@ -399,7 +373,7 @@ def test_run_once_builds_candidate_and_honors_num_ctx(monkeypatch, tmp_path):
 
 
 def test_make_extractor_none_returns_no_extract():
-    # --provider-backend none must produce NO callable at all — evaluate_requirements then runs
+    # The provider `none` must produce NO callable at all — evaluate_requirements then runs
     # the deterministic gates only and never attempts a provider call.
     assert run.make_extractor("none", env={}, http=None) is None
 
@@ -436,15 +410,14 @@ def test_make_extractor_codex_wires_model(monkeypatch):
     assert run.make_extractor("codex", env={}, http=None) == (
         "codex", "gpt-5.6-luna")
     assert run.make_extractor("codex", env={}, http=None,
-                             provider_model="gpt-5.6-luna") == ("codex", "gpt-5.6-luna")
+                             model="gpt-5.6-mini") == ("codex", "gpt-5.6-mini")
 
 
 def test_make_extractor_codex_wires_reasoning_effort(monkeypatch):
     monkeypatch.setattr(requirements_mod, "make_codex_extract",
         lambda model, reasoning_effort=None: ("codex", model, reasoning_effort))
     assert run.make_extractor("codex", env={}, http=None,
-                             provider_model="gpt-5.6-luna",
-                             provider_effort="medium") == (
+                             model="gpt-5.6-luna", effort="medium") == (
         "codex", "gpt-5.6-luna", "medium")
 
 
@@ -458,18 +431,6 @@ def test_retired_mode_flags_are_gone(flag, tmp_path, capsys):
     assert f"unrecognized arguments: {flag}" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("mode_args", [
-    ["--requirements-call-cap", "0"],
-])
-def test_invalid_requirements_combinations_fail_before_config_or_db(
-        mode_args, tmp_path, monkeypatch):
-    env_file = tmp_path / ".env"
-    env_file.write_text("")
-    with pytest.raises(SystemExit):
-        run.main([*mode_args, "--once",
-                  "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
-
-
 def test_rescreen_screened_is_gone(tmp_path, capsys):
     # Each posting is evaluated once (#225): there is no re-run flag to clear results.
     with pytest.raises(SystemExit):
@@ -478,23 +439,67 @@ def test_rescreen_screened_is_gone(tmp_path, capsys):
     assert "unrecognized arguments: --rescreen-screened" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("old,new", sorted(run.RETIRED_FLAGS.items()))
-def test_a_renamed_flag_is_refused_and_names_its_new_name(tmp_path, capsys, old, new):
-    # #316: no old flag is kept for compatibility; startup names the new one.
+# Every provider and cap flag the worker took until #417, the names before #316 and #317,
+# and abbreviations of each, which argparse would otherwise complete.
+GONE_FLAGS = [
+    "--ignore-db-settings", "--model=q:1", "--provider-backend=ollama", "--provider-model=m",
+    "--provider-effort=high", "--requirements-call-cap=7", "--requirements-workers=2",
+    "--triage-backend=extract", "--triage-limit=9", "--triage-spend-cap-usd=0.1",
+    "--provider-b=ollama", "--requirements-call=7", "--triage-l=9", "--ignore", "--mod=q:1",
+    "--screen-backend=codex", "--screen-limit=1", "--jev-max-usd=1", "--triage", "--jev"]
+
+
+@pytest.mark.parametrize("flag", GONE_FLAGS)
+@pytest.mark.parametrize("mode", [["--once"], [], ["--test-connection"]], ids=["once", "daemon", "test"])
+def test_a_removed_flag_or_its_abbreviation_refuses_the_start(
+        monkeypatch, tmp_path, capsys, flag, mode):
+    # #417: a service unit that still names a provider or a cap must not run passes that
+    # ignore it. Nothing opens the database, schedules or calls a provider.
+    for name in ("run_once", "_run_scheduler", "check_providers"):
+        monkeypatch.setattr(run, name, lambda *_a, _n=name, **_k: pytest.fail(_n))
+    monkeypatch.setattr(run.db, "connect", lambda *_a: pytest.fail("the database was opened"))
     with pytest.raises(SystemExit) as exc:
-        run.main(["--once", f"{old}=1", "--db", str(tmp_path / "db.sqlite")])
+        run.main([*mode, flag, "--db", str(tmp_path / "db.sqlite")])
     assert exc.value.code == 2
-    assert f"{old} was renamed: use {new}" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert f"unrecognized arguments: {flag.split('=')[0]}. " in err
+    assert "set in the web (Settings, AI provider)" in err and "service unit" in err
+
+
+@pytest.mark.parametrize("flag", ["--run", "--fetch", "--on", "--test", "--en=x"])
+def test_an_abbreviation_of_a_kept_flag_is_refused_too(tmp_path, flag):
+    with pytest.raises(SystemExit) as exc:
+        run.main([flag, "--db", str(tmp_path / "db.sqlite")])
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("argv,named", [
+    (["--api-key", "sk-SECRET"], "--api-key"), (["--api-key=sk-SECRET"], "--api-key"),
+    (["--api-key", "-sk-SECRET"], "--api-key"), (["sk-SECRET"], "no --flag"),
+    (["-sk-SECRET"], "no --flag"), (["--=sk-SECRET"], "no --flag"),
+    (["--once=sk-SECRET"], "--once")])
+def test_a_refused_command_line_never_echoes_a_value(tmp_path, capsys, argv, named):
+    with pytest.raises(SystemExit) as exc:
+        run.main(["--once", *argv, "--db", str(tmp_path / "db.sqlite")])
+    out, err = capsys.readouterr()
+    assert exc.value.code == 2 and named in err.split("error: ")[1]
+    assert "SECRET" not in out + err
+
+
+def test_a_kept_flag_without_its_value_is_refused_by_name(capsys):
+    with pytest.raises(SystemExit) as exc:
+        run.main(["--once", "--db"])
+    assert exc.value.code == 2 and "--db: wrong use" in capsys.readouterr().err
 
 
 def test_make_extractor_claude_code_wires_model(monkeypatch):
-    # Same dispatch pattern. provider_model=None (the default) must pass through as
+    # Same dispatch pattern. model=None (the default) must pass through as
     # None rather than a hard-coded default — make_claude_code_extract's own
     # `model=None` picks the CLI's default model in that case.
     monkeypatch.setattr(requirements_mod, "make_claude_code_extract", lambda model: ("claude-code", model))
     assert run.make_extractor("claude-code", env={}, http=None) == ("claude-code", None)
     assert run.make_extractor("claude-code", env={}, http=None,
-                             provider_model="claude-opus-4-8") == (
+                             model="claude-opus-4-8") == (
         "claude-code", "claude-opus-4-8")
 
 
@@ -503,10 +508,10 @@ def test_make_extractor_api_wires_base_url_key_and_model(monkeypatch):
     monkeypatch.setattr(requirements_mod, "make_api_extract",
                         lambda **kw: seen.update(kw) or "X")
     env = {"PROVIDER_API_BASE_URL": "https://openrouter.ai/api/v1/", "PROVIDER_API_KEY": "k"}
-    assert run.make_extractor("api", env=env, http="H", provider_model="vendor/m") == "X"
+    assert run.make_extractor("api", env=env, http="H", model="vendor/m") == "X"
     assert seen == {"base_url": "https://openrouter.ai/api/v1", "api_key": "k",
                     "model": "vendor/m", "http": "H"}
-    run.make_extractor("api", env={}, provider_model="m")
+    run.make_extractor("api", env={}, model="m")
     assert seen["base_url"] == "https://api.openai.com/v1" and seen["api_key"] is None
 
 
@@ -515,49 +520,9 @@ def test_make_extractor_api_requires_a_model():
         run.make_extractor("api", env={"PROVIDER_API_KEY": "k"})
 
 
-def test_ollama_ignores_a_leftover_provider_model():
-    assert run.provider_model_for("ollama", provider_model="gpt-5.6-luna",
-                                ollama_model="custom:1b") == "custom:1b"
-    assert run.provider_model_for("ollama", provider_model="gpt-5.6-luna") == "qwen3.5:4b"
-
-
-def test_main_rejects_api_without_a_model_before_any_work(tmp_path, monkeypatch, capsys):
-    env_file = tmp_path / ".env"
-    env_file.write_text("")
-    monkeypatch.setattr(run, "run_once", lambda *a, **k: pytest.fail("must not run"))
-    with pytest.raises(SystemExit):
-        run.main(["--once", "--provider-backend", "api", "--env", str(env_file),
-                  "--db", str(tmp_path / "d.db")])
-    assert "needs --provider-model" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("retired", ["openai-api", "claude-api"])
-def test_main_rejects_retired_backends_before_any_work(retired, tmp_path, monkeypatch, capsys):
-    env_file = tmp_path / ".env"
-    env_file.write_text("")
-    monkeypatch.setattr(run, "run_once", lambda *a, **k: pytest.fail("must not run"))
-    with pytest.raises(SystemExit):
-        run.main(["--once", "--provider-backend", retired, "--env", str(env_file),
-                  "--db", str(tmp_path / "d.db")])
-    assert "use --provider-backend api" in capsys.readouterr().err
-
-
 def test_make_extractor_rejects_unknown_backend():
     with pytest.raises(ValueError, match="unknown provider backend"):
         run.make_extractor("gpt9", env={}, http=None)
-
-
-def test_there_is_no_default_provider_backend(tmp_path, monkeypatch):
-    # "Auto-detection must never select a paid backend" is satisfied BY CONSTRUCTION:
-    # there is no auto-detection and no default (#252). With no provider stored and
-    # none given, the flag layer is empty and the pass fails settings_invalid.
-    env_file = tmp_path / ".env"
-    env_file.write_text("")
-    seen = {}
-    monkeypatch.setattr(run, "run_once", lambda **kw: seen.update(kw))
-    run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "d.db")])
-    assert seen["provider_backend"] is None
-    assert not hasattr(run, "DEFAULT_PROVIDER_BACKEND")
 
 
 def test_run_once_threads_fetch_filters(monkeypatch):
@@ -578,7 +543,8 @@ def test_run_once_threads_fetch_filters(monkeypatch):
     monkeypatch.setattr(run.db, "get_watchlist",
                         lambda conn: [{"source": "greenhouse", "slug": "a", "name": "A"}])
 
-    run.run_once(db_path=":memory:", env=_ENV, provider_backend="ollama")
+    monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: {"provider_backend": "ollama"})
+    run.run_once(db_path=":memory:", env=_ENV)
     assert captured["max_age_days"] == 30
     assert captured["title_exclude"] == ["intern"]
     assert captured["candidate"]["locations"] == ["USA"]
@@ -613,10 +579,7 @@ def test_main_reads_only_db_path_from_the_env_file(monkeypatch, tmp_path):
 
     run.main(["--once", "--env", str(envfile)])
 
-    assert captured["provider_backend"] is None
-    assert captured["ollama_model"] is None
     assert captured["db_path"] == "/tmp/from-env.db"
-    assert captured["provider_model"] is None
     assert captured["env"]["ANTHROPIC_API_KEY"] == "k"   # dict still plumbed to run_once
 
 
@@ -1274,18 +1237,6 @@ def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
         root.handlers = saved
 
 
-@pytest.mark.parametrize("typed,expected", [([], None), (["--requirements-call-cap", "7"], 7)])
-def test_the_requirements_call_cap_is_the_typed_value_or_no_cap(tmp_path, monkeypatch, typed, expected):
-    # An empty cap is no cap (#252): without a typed --requirements-call-cap the flag layer passes
-    # None, and the pass falls to the stored value or none.
-    env_file = tmp_path / ".env"
-    env_file.write_text("")
-    captured = {}
-    monkeypatch.setattr(run, "run_once", lambda **kw: captured.update(kw))
-    run.main(["--once", *typed, "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
-    assert captured["requirements_call_cap"] == expected
-
-
 # --- candidate profile (#224): the stored row is the only candidate input -----------
 
 
@@ -1311,7 +1262,7 @@ def test_a_fresh_install_is_configured_by_the_row_alone(monkeypatch, tmp_path):
     seen = _capture_fetch(monkeypatch)
     dbfile = tmp_path / "applications.db"
     bootstrap_db(str(dbfile))
-    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
+    run_pass(dbfile, env=_ENV, provider_backend="ollama")
     assert seen["candidate"] is None and seen["title_filter"] == []
     assert dbmod.get_candidate_profile(dbmod.connect(str(dbfile))) is None
 
@@ -1320,7 +1271,7 @@ def test_a_fresh_install_is_configured_by_the_row_alone(monkeypatch, tmp_path):
     _set(dbfile, "INSERT INTO candidate_profile (id, title_include, education, actor, "
                  "updated_at, confirmed_at) VALUES (1, '[\"engineer\"]', '[{\"degree\":\"bachelor''s\",\"field\":\"CS\"},"
                  "{\"degree\":\"phd\",\"field\":\"Math\"}]', 'web', '2026-11-20T00:00:00Z', '2026-11-20T00:00:00Z')")
-    run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
+    run_pass(dbfile, env=_ENV, provider_backend="ollama")
     assert seen["title_filter"] == ["engineer"]
     assert seen["candidate"]["highest_degree"] == "phd"
 
@@ -1332,4 +1283,4 @@ def test_run_once_rejects_an_off_vocabulary_stored_value(monkeypatch, tmp_path):
     _set(dbfile, "INSERT INTO candidate_profile (id, work_authorization, actor, updated_at) "
                  "VALUES (1, 'F-1 OPT', 'mcp', '2026-11-18T00:00:00Z')")
     with pytest.raises(run.profile.ProfileError, match="work_authorization"):
-        run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
+        run_pass(dbfile, env=_ENV, provider_backend="ollama")

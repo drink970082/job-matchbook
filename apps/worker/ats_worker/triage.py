@@ -13,8 +13,8 @@ The four inputs (INPUT_TEXTS) come from the candidate profile
   c_pack        policy C pack (one `choice` question, `preference`)
   yoe_pack      side pack (one `choice` question, `required_yoe_for_candidate`)
   yoe_context   education/experience facts sent with the YOE question
-`--triage-backend extract` (see `assess_extract`) sends the same packs through the requirements stage
-provider instead. HTTP is injected; nothing here reads the environment.
+Any other triage provider (`extract`, see `assess_extract`) answers the same packs as a
+requirements-stage provider. HTTP is injected; nothing here reads the environment.
 """
 from __future__ import annotations
 
@@ -213,10 +213,10 @@ def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple
             "result": {"policy_c": answers[0], "yoe": answers[1]}}
 
 
-# --- --triage-backend extract: the same packs through the shared `extract` seam ------
+# --- extract: the same packs through the shared `extract` seam ------
 # Each pack is one prompt + enum JSON schema, so the C and YOE questions stay in separate
 # contexts as on the native path. UNVALIDATED: the native measurements do not carry over.
-# The seam reports no cost, so --triage-limit (postings, two calls each) is the only cap here.
+# The seam reports no cost, so the triage limit (postings, two calls each) is the only cap here.
 # Ollama ignores the schema (format="json"): there the enum lives in the prompt only.
 
 

@@ -4,11 +4,12 @@ stays in progress until triage judges it (#317)."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
-from ats_worker import db, profile, run
-from tests._helpers import bootstrap_db, insert_boards, make_posting
+from ats_worker import db, profile, run, settings
+from tests._helpers import bootstrap_db, insert_boards, make_posting, run_pass, store_settings
 
 
 def _boot(path) -> str:
@@ -73,8 +74,8 @@ def _state(dbfile) -> dict:
 
 
 def _pass(dbfile, **kw):
-    run.run_once(db_path=dbfile, env={}, provider_backend="ollama",
-                 triage_backend="extract", **kw)
+    # No triage provider of its own: triage answers on the default one (`extract`).
+    run_pass(dbfile, provider_backend="ollama", triage_backend=None, **kw)
 
 
 def test_editing_the_profile_requeues_nothing(tmp_path, board, provider):
@@ -157,11 +158,13 @@ def test_a_stored_pack_with_an_extra_question_leaves_the_pass_ok_and_its_posting
     assert {v[0] for v in _state(dbfile).values()} == {"kept"}
 
 
-def test_a_default_provider_of_none_still_collects_and_leaves_triage_waiting(
+def test_a_pass_on_the_provider_none_still_collects_and_leaves_triage_waiting(
         tmp_path, board, provider):
     dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z")
-    run.run_once(db_path=dbfile, env={}, provider_backend="none")
+    run.run_once(db_path=dbfile, env={}, settings=replace(
+        settings.resolve({"provider_backend": "codex"}, requirements=True, triage=True),
+        requirements=settings.StageProvider("none", None, None, None), triage=None))
     assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
     assert _last_counts(dbfile)["triage"] == {"skipped": "no_provider", "waiting": 2}
 
@@ -198,8 +201,7 @@ def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provi
     dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile)  # confirmed_at NULL, as the web form and set_candidate_profile write it
     _pass(dbfile)
-    run.run_once(db_path=dbfile, env={}, provider_backend="ollama",
-                 triage_backend="openrouter-native")
+    run_pass(dbfile, provider_backend="ollama", triage_backend="openrouter-native")
     assert provider == []
     assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
     conn = db.connect(dbfile)
@@ -311,10 +313,7 @@ def test_the_feed_gets_the_requirements_only_once_confirmed(
     seen = {}
     monkeypatch.setattr(run.pipeline, "run_feed", lambda *_a, **k: seen.update(k) or 0)
     dbfile = _boot(tmp_path / "a.db")
-    conn = db.connect(dbfile)
-    conn.execute("INSERT INTO runtime_settings (id, feeds_enabled) VALUES (1, 1)")
-    conn.commit()
-    conn.close()
+    store_settings(dbfile, feeds_enabled=1)
     _profile(dbfile, title_include='["engineer"]', confirmed_at=confirmed_at)
     _pass(dbfile)
     assert (seen["candidate"] is not None) is gated
@@ -332,8 +331,7 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
     dbfile = _boot(tmp_path / "a.db")
 
     def gated_pass():
-        run.run_once(db_path=dbfile, env={}, provider_backend="codex",
-                     triage_backend="extract")
+        run_pass(dbfile, provider_backend="codex")
     gated_pass()
     _profile(dbfile, exclude_internships=1)
     gated_pass()

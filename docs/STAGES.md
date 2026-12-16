@@ -220,36 +220,34 @@ set), then the gates run again only to record their passing entries.
 
 The backend seam is one callable, `extract(prompt, schema) -> dict`. A new backend is a
 new callable, never a branch inside `evaluate_requirements`. `run.make_extractor` builds it from
-the stored provider or `--provider-backend` (SPEC section 7.1), one row of the registry
+the stored provider (SPEC section 7.1), one row of the registry
 `ats_worker/providers.py` (stdlib-only, so `doctor` lists it): name, lazy adapter,
 default model, whether it is paid, what it needs, whether it has a quota fetcher, whether
-it takes `--provider-effort`. Adding a provider is one row there plus its adapter in
-`requirements/backends.py`. `openai-api` and `claude-api` are retired values; either fails
-startup naming `api`.
+it takes a reasoning effort. Adding a provider is one row there plus its adapter in
+`requirements/backends.py`.
 
-Auto-detection never selects a paid backend: there is no default backend (a pass with
-none fails `settings_invalid`), so spending is always an explicit choice. `PROVIDER_API_KEY` is read from the in-process `env` only, never
-promoted to an argparse default.
+Auto-detection never selects a paid backend: there is no default backend (a pass
+fails `settings_invalid` when a stage it runs has no provider stored), so spending is always an explicit choice. A provider, model, key or base URL comes from the
+stored settings only, never from a flag, `.env` or the environment.
 
 - **`ollama`** (free, local). `requirements.make_ollama_extract` posts to Ollama's
   `/api/generate` with `format: json`, `think: false`, `temperature 0`, `seed 0`,
   `num_ctx` from `OLLAMA_NUM_CTX` (8192), `num_predict 512`, `keep_alive 10m`. The model
-  comes from the stored model or `--model` only, else `qwen3.5:4b`; a `--provider-model`
-  meant for another backend never reaches it. Ollama's JSON mode constrains output to
+  is the stored model, else `qwen3.5:4b`, and the server the stored base URL, else
+  `http://localhost:11434`. Ollama's JSON mode constrains output to
   *some* JSON object and ignores the schema, so every safety property must hold on a
   backend that enforces no schema: validation is code-side value tests, never schema
   trust.
 - **`api`** (metered for hosted vendors). Any OpenAI-compatible `chat/completions`
   endpoint over plain `requests` (OpenAI, OpenRouter, Gemini's compatible endpoint, LM
   Studio, vLLM). The base URL (default `https://api.openai.com/v1`) and key (optional;
-  no `Authorization` header without it) are stored with the provider, or for a typed
-  `--provider-backend api` read from `.env` (`PROVIDER_API_BASE_URL`, `PROVIDER_API_KEY`). A
+  no `Authorization` header without it) are stored in the web. A
   model is required: without one the pass fails `settings_invalid` before any fetch. It sends `response_format:
   json_schema` strict; a 400 is retried once without it, and only a successful retry
   makes non-strict mode stick for the pass (logged once). The reply is parsed after
   stripping `<think>` blocks and code fences.
 - **`codex`** (the operator's ChatGPT-subscription CLI; default model `gpt-5.6-luna`,
-  effort `medium` unless stored or `--provider-effort`). Runs tool-less, because a
+  effort `medium` unless another is stored). Runs tool-less, because a
   posting is untrusted text and `codex exec` is an agent holding a shell: `--disable
   shell_tool`, `web_search="disabled"`, `--sandbox read-only`, `--ephemeral` (no session
   rollout on disk). The schema goes in as a file (`--output-schema`).
@@ -262,12 +260,12 @@ promoted to an argparse default.
   equal to the `structured_output` object. The flags come from `claude --help` and the CLI
   reference (v2.1.332) and are pinned by a test on the command line; the file-read
   boundary rests on the CLI's documentation.
-- **`none`**. No model call: `make_extractor` returns `None`. The deterministic gates and
+- **`none`** (tests only: the web does not offer it, and a stored row naming it fails
+  `settings_invalid`). No model call: `make_extractor` returns `None`. The deterministic gates and
   the authorization phrase floor (section 3.7.2) still run, so sponsorship recall is low
   (section 5.2).
 
-A stored model or `--provider-model` overrides the default model of every backend except
-`ollama`.
+A stored model overrides the default model of its backend.
 
 ### 3.5 The prompt and the schema
 
@@ -480,7 +478,7 @@ makes no model call.
   `provider_error` flag, not exceptions, since `evaluate_requirements` keeps the posting and
   raises nothing on a provider failure. The triage stage has its own breaker of the same
   shape. `extract=None` (`none`) is not a provider error.
-- **Caps.** The call cap (stored in the web, else `--requirements-call-cap`;
+- **Caps.** The call cap (Settings, AI provider;
   must be positive; unset = no cap) caps provider calls per pass; results that need no
   provider call do not spend it and are processed after the cap. Without a cap the
   breaker still applies. Deferred postings stay in progress for a later pass. There is no per-row retry
@@ -492,7 +490,7 @@ makes no model call.
   ([#471](https://github.com/drink970082/job-matchbook/issues/471)).
 - **Concurrency.** Read-serial, network-parallel, write-serial: every database call stays
   on the calling thread (SQLite connections are not thread-safe); only provider calls
-  run in a thread pool (stored workers or `--requirements-workers`; the default 0 means 1). Results are persisted in
+  run in a thread pool (Concurrent calls in Settings; unset = 1). Results are persisted in
   submission order, so writes stay deterministic and correctly associated.
 
 ### 3.9 The open design fork
@@ -512,8 +510,8 @@ operator's call, not a code decision.
 ## 4. The triage stage
 
 `pipeline.run_triage`, on every confirmed pass. JEV is its one provider; the stored triage
-provider or `--triage-backend` chooses how JEV is reached: `extract` (when unset) or
-`openrouter-native`.
+provider chooses how JEV is reached: `openrouter-native`, or `extract` on any other provider
+(unset = the default provider).
 
 ### 4.1 Inputs
 
@@ -562,16 +560,16 @@ Two native OpenRouter calls per posting to `typesafe/jev-1.13`: the preference p
 request carries the company, title, location, full description and the context.
 
 - Before the stage, `OpenRouterClient.resolve_model` reads the model metadata; each reply
-  must name that resolved model. Without `OPENROUTER_API_KEY`, or with the metadata
+  must name that resolved model. Without a stored OpenRouter key, or with the metadata
   unreachable, the stage is skipped with a log line and a closed reason in the pass
   record; fetch and the requirements stage have already run.
 - `jev_contract.validate_jev_response` checks each reply exactly: the answer ids equal
   the pack's, each answer is a `choice` inside the criteria with a probability
   distribution (numbers from 0 to 1) over the complete criteria set summing to one, and the usage
   block has only known fields. A violation is `invalid_response`.
-- **Caps.** Sequential, no in-pass retries. The triage limit (stored, else
-  `--triage-limit`; unset = no cap) caps postings; the spend cap (stored, else
-  `--triage-spend-cap-usd`; unset = no cap) caps settled charges, partial failures included,
+- **Caps.** Sequential, no in-pass retries. The triage limit (Settings;
+  unset = no cap) caps postings; the spend cap (Settings;
+  unset = no cap) caps settled charges, partial failures included,
   checked before each posting, so a pass can exceed it by one posting's two calls.
 - **An unknown charge stops the pass.** A missing, negative or non-finite cost, a BYOK
   reply, or any transport failure other than a connect timeout (which proves the request
@@ -740,7 +738,7 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   (2026-07-29). The blind check and the verdict reader must be one function.
 - **A blind response treated as a shrug degrades silently:** degree and clearance
   suppress themselves on absent data, the phrase floor becomes the only live check, and
-  the breaker records a success, so a degraded backend (a wrong `--model` tag, a
+  the breaker records a success, so a degraded backend (a wrong model tag, a
   non-instruct model) walks the whole backlog.
 - **The deterministic gates cut 37% of the live `new` queue** (2026-07-31), which is why
   they run before the model call.

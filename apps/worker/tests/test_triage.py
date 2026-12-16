@@ -9,7 +9,7 @@ import pytest
 
 from ats_worker import db, triage, pipeline, profile, run
 from ats_worker.requirements import candidate_hash
-from tests._helpers import NOW, bootstrap_db, link_application, make_posting
+from tests._helpers import NOW, bootstrap_db, link_application, make_posting, run_pass
 
 MODEL = "fake-jev-resolved-v1"
 C_PACK = {"version": "synthetic-c-v1", "questions": [
@@ -364,12 +364,11 @@ def test_save_triage_validates_state_and_skips_non_new_rows(tmp_path):
 def test_run_triage_without_a_key_skips_loudly(capsys):
     assert run._run_triage(None, None, key="", limit=1, max_usd=Decimal("1"),
                         now=NOW) == {"skipped": "no_api_key"}
-    assert "OPENROUTER_API_KEY" in capsys.readouterr().out
+    assert "no OpenRouter key is stored" in capsys.readouterr().out
 
 
 def test_run_triage_wires_the_client_into_the_pipeline(monkeypatch, tmp_path):
     conn = _passed_requirements_db(tmp_path, ["a"])
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setattr(run, "_triage_inputs", lambda prof: _inputs())
 
     class Client:
@@ -401,28 +400,6 @@ def test_run_triage_metadata_failure_skips_the_stage(monkeypatch, capsys):
     assert run._run_triage(None, None, key="k", limit=1,
                         max_usd=Decimal("1"), now=NOW) == {"skipped": "provider_unreachable"}
     assert "metadata unavailable" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("extra,message", [
-    (["--triage-limit", "0"], "--triage-limit"),
-    (["--triage-spend-cap-usd", "abc"], "--triage-spend-cap-usd"),
-    (["--triage-spend-cap-usd", "0"], "--triage-spend-cap-usd"),
-    (["--triage-spend-cap-usd", "Infinity"], "--triage-spend-cap-usd"),
-])
-def test_cli_validates_triage_flags(tmp_path, capsys, extra, message):
-    with pytest.raises(SystemExit):
-        run.main(["--once", *extra])
-    assert message in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("flag", ["--triage", "--jev"])
-def test_the_removed_triage_flag_refuses_the_start_and_says_to_drop_it(capsys, flag):
-    # Triage runs on every confirmed pass (#317): a unit that still types the flag
-    # fails at startup with the fix, instead of starting on a misread command line.
-    with pytest.raises(SystemExit):
-        run.main(["--once", flag])
-    err = capsys.readouterr().err
-    assert f"{flag} was removed" in err and "drop the flag" in err
 
 
 def test_run_triage_records_no_policy_setting(tmp_path):
@@ -495,7 +472,7 @@ def test_a_profile_without_a_target_role_skips_triage(tmp_path, capsys):
     assert capsys.readouterr().out.count("no target role") == 2
 
 
-# --- --triage-backend extract ---------------------------------------------------
+# --- extract: the packs on a requirements-stage provider ---------------------------------------------------
 
 def fake_extract(preference="plausible", yoe="not_stated", calls=None):
     picks = {"preference": preference, "required_yoe_for_candidate": yoe}
@@ -556,22 +533,11 @@ def test_run_triage_extract_records_the_backend_as_the_model(monkeypatch, tmp_pa
                          limit=1, model="extract:ollama:m:None", now=NOW)
     rows = _rows(conn)
     done = [r for r in rows.values() if r["verdict"]]
-    assert len(done) == 1 and done[0]["verdict"] == "cut"   # --triage-limit caps postings
+    assert len(done) == 1 and done[0]["verdict"] == "cut"   # the triage limit caps postings
     assert done[0]["model"] == "extract:ollama:m:None"
 
 
-@pytest.mark.parametrize("extra,message", [
-    (["--triage-backend", "bogus"], "--triage-backend"),
-    (["--triage-backend", "extract", "--provider-backend", "none"], "other than none"),
-    (["--triage-backend", "extract", "--triage-spend-cap-usd", "1"], "does not apply"),
-])
-def test_cli_validates_triage_backend(tmp_path, capsys, extra, message):
-    with pytest.raises(SystemExit):
-        run.main(["--once", *extra])
-    assert message in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("backend,stage", [("extract", "_run_triage_extract"),
+@pytest.mark.parametrize("backend,stage", [(None, "_run_triage_extract"),
                                            ("openrouter-native", "_run_triage")])
 def test_run_once_dispatches_on_triage_backend(backend, stage, monkeypatch, tmp_path):
     dbfile = bootstrap_db(tmp_path / "j.db")
@@ -587,10 +553,9 @@ def test_run_once_dispatches_on_triage_backend(backend, stage, monkeypatch, tmp_
     monkeypatch.setattr(run, "capture_usage", lambda *_a: None)
     for name in ("_run_triage_extract", "_run_triage"):
         monkeypatch.setattr(run, name, lambda *_a, _n=name, **k: seen.update({_n: k}) or {})
-    run.run_once(db_path=str(dbfile), env={},
-                 provider_backend="codex", triage_backend=backend)
+    run_pass(dbfile, provider_backend="codex", triage_backend=backend)
     assert list(seen) == [stage]
-    if backend == "extract":
+    if backend is None:
         assert seen[stage]["extract"] is extract
         assert seen[stage]["model"] == "extract:jev-extract-v1:codex:gpt-5.6-luna:medium:jd16384"
 
@@ -601,30 +566,6 @@ def test_extract_prompt_neutralises_tags_and_truncates_the_jd():
     assert prompt.count("</posting>") == 1 and prompt.count("</candidate>") == 1
     assert "x" * 20 not in prompt and "truncated to fit context" in prompt
     assert prompt.index("</posting>") < prompt.index("Questions:")
-
-
-@pytest.mark.parametrize("kw", [{"triage_backend": "bogus", "provider_backend": "ollama"},
-                                {"triage_backend": "extract", "provider_backend": "none"}])
-def test_run_once_refuses_a_bad_triage_backend(kw, tmp_path):
-    from ats_worker.settings import SettingsInvalid
-    dbfile = bootstrap_db(tmp_path / "x.db")
-    with pytest.raises(SettingsInvalid):
-        run.run_once(db_path=dbfile,
-                     env={}, **kw)
-    conn = db.connect(dbfile)
-    row = conn.execute("SELECT status, error_category FROM worker_runs").fetchone()
-    conn.close()
-    assert tuple(row) == ("failed", "settings_invalid")
-
-
-@pytest.mark.parametrize("backend,limit", [("extract", None), ("openrouter-native", None)])
-def test_cli_triage_limit_has_no_default_cap(backend, limit, monkeypatch, tmp_path):
-    seen = {}
-    monkeypatch.setattr(run, "run_once", lambda *_a, **k: seen.update(k))
-    run.main(["--once", "--db", str(tmp_path / "x.db"),
-              "--triage-backend", backend])
-    assert seen["triage_limit"] is limit and seen["triage_backend"] == backend
-    assert seen["triage_spend_cap_usd"] is None
 
 
 # --- the committed default packs run on a fresh install --------------------------
