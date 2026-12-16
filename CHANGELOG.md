@@ -37,6 +37,12 @@ checkout of this release:
    dry run's. A second run prints `Nothing to do`.
 5. Rebuild and start the web, then start the worker.
 
+### Added
+
+- **`make check` runs what CI requires of a pull request (#487)**: the four check scripts,
+  lint, the type check, and both suites with coverage. CI's Web job runs its check scripts
+  through the same target (`make check-scripts`). `make help` now lists `test-e2e`.
+
 ### Changed
 
 - **The privacy check runs as a git pre-commit hook (#483)**, for every committer and in

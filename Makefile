@@ -6,13 +6,13 @@ WEB    := apps/web
 WORKER := apps/worker
 PY     := python3   # the host ships python3, not a bare `python`
 
-.PHONY: help install setup doctor dev build lint test test-web test-worker \
+.PHONY: help install setup doctor dev build check check-scripts lint typecheck test test-web test-worker \
         test-integration test-e2e test-coverage check-schema check-privacy check-vocabulary check-traceability up down health db-push \
         eval-requirements
 
 help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-		| awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
+		| awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
 install: ## Install web dependencies and turn on the git pre-commit hook
 	@# Relative on purpose (see .githooks/pre-commit). No .git: a source archive.
@@ -40,8 +40,15 @@ dev: ## Run the Next.js dev server (http://localhost:3000)
 build: ## Production build of the web app
 	cd $(WEB) && npm run build
 
+check: check-scripts lint typecheck test-coverage ## Run what CI requires of a pull request: check scripts, lint, type check, both suites with coverage
+
+check-scripts: check-schema check-privacy check-vocabulary check-traceability ## Run the four check scripts (CI's Web job runs this target)
+
 lint: ## Lint the web app
 	cd $(WEB) && npm run lint
+
+typecheck: ## Type-check the web app (Jest does not)
+	cd $(WEB) && npx tsc --noEmit
 
 test: test-web test-worker ## Run both test suites
 

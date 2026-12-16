@@ -35,14 +35,9 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
       - run: npx prisma generate
-      # Guard: the worker's test schema.sql must not drift from prisma/schema.prisma.
-      - run: node ../../tools/check_schema_drift.mjs
-      # Guard: no private file (.env / resume / db / config.yaml) may be tracked.
-      - run: node ../../tools/check_privacy.mjs --self-test && node ../../tools/check_privacy.mjs
-      # Guard: no retired word (docs/GLOSSARY.md "Retired words") outside its pending list.
-      - run: node ../../tools/check_vocabulary.mjs
-      # Guard: every test SPEC's traceability table names exists.
-      - run: node ../../tools/check_traceability.mjs --self-test
+      # The check scripts are listed once, in the Makefile; `make check` runs the same target.
+      - run: make check-scripts
+        working-directory: .
       - run: npm run lint
       # Jest does not type-check; without this a type error first fails the image build.
       - run: npx tsc --noEmit
