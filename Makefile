@@ -40,7 +40,7 @@ dev: ## Run the Next.js dev server (http://localhost:3000)
 build: ## Production build of the web app
 	cd $(WEB) && npm run build
 
-check: check-scripts lint typecheck test-coverage ## Run what CI requires of a pull request: check scripts, lint, type check, both suites with coverage
+check: check-scripts lint typecheck test-coverage ## Run what CI runs on a pull request, except E2E: check scripts, lint, type check, both suites with coverage
 
 check-scripts: check-schema check-privacy check-vocabulary check-traceability ## Run the four check scripts (CI's Web job runs this target)
 

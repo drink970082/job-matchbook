@@ -4,11 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    # `labeled` so adding the `e2e` label runs the gated E2E job; a rerun would reuse
-    # the old event payload, which has no label.
-    types: [opened, synchronize, reopened, labeled]
   schedule:
-    - cron: '0 7 * * *'   # nightly — full CI (unit suites + the otherwise-gated e2e job)
+    - cron: '0 7 * * *'   # nightly — full CI
 
 # Read-only token: no job pushes, comments or releases.
 permissions:
@@ -76,11 +73,6 @@ jobs:
   e2e:
     name: E2E (Playwright)
     runs-on: ubuntu-latest
-    # Heavy (browser install + web build): only on main, nightly, or PRs labeled 'e2e'.
-    if: >
-      github.event_name == 'push' ||
-      github.event_name == 'schedule' ||
-      contains(github.event.pull_request.labels.*.name, 'e2e')
     defaults:
       run:
         working-directory: apps/web

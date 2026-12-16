@@ -7,6 +7,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **E2E on every pull request (#485)**: the `E2E (Playwright)` CI job no longer needs the `e2e` label, so a UI break shows before the merge; adding a label no longer starts a CI run. Pushes to `main` and the nightly run are unchanged.
 - **Docs audit 3/3 (#380)**: `docs/ARCHITECTURE.md` is gone (its ownership table, diagram and boundaries are SPEC section 5) and `docs/ROADMAP.md` is merged into `docs/PROGRESS.md`, the one open-work file; the v2.0.0 summary and the shipped-feature table are dropped. No behavior change.
 - **Docs audit 2/3 (#379)**: duplicated and historical text deleted (SPEC 2,258 -> 1,639 lines: the schema copy, sections 2-3, the operator runtime, the autoheal history, the setup commands now in SETUP); STAGES, CONTRIBUTING, PRINCIPLES, REJECTED, BACKLOG, EVALUATION, SETUP and the direction spec trimmed. No behavior change.
 - **Docs audit 1/3 (#378)**: claims that contradicted the code are corrected across SPEC, STAGES, PRINCIPLES, REJECTED, ROADMAP, EVALUATION, CONTRIBUTING, the direction spec, and three code comments; no behavior change.
@@ -39,7 +40,7 @@ checkout of this release:
 
 ### Added
 
-- **`make check` runs what CI requires of a pull request (#487)**: the four check scripts,
+- **`make check` runs what CI runs on a pull request, except E2E (#487)**: the four check scripts,
   lint, the type check, and both suites with coverage. CI's Web job runs its check scripts
   through the same target (`make check-scripts`). `make help` now lists `test-e2e`.
 

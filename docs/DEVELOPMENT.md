@@ -4,7 +4,7 @@
 > divide the load: [`SPEC.md`](./SPEC.md) says what the system *is*,
 > [`PROGRESS.md`](./PROGRESS.md) what's *open*, [`PRINCIPLES.md`](./PRINCIPLES.md)
 > how to *decide*, and this file how to *work*. `make help` lists every command the
-> gates below use; `make check` runs what CI requires of a PR, so local green ≈ CI green.
+> gates below use; `make check` runs what CI runs on a PR, except the E2E job.
 
 Boot is the read order in `AGENTS.md`. Steps 5 and 6 apply to **every** change; 2–4
 scale with the task. [§7](#7-working-as-a-team-of-sessions) is not a step — it is how sessions
