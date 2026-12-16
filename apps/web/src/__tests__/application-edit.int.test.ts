@@ -109,22 +109,26 @@ test('an append after a web edit keeps both, and so do two appends', async () =>
     expect(await notesOf(id)).toBe('edited\n\none\n\ntwo')
 })
 
-test('writers at the same moment: every append is kept, and of two notes edits one is refused', async () => {
+// Two at a time: Prisma's SQLite engine stalls when more transactions wait than the machine
+// has cores, and fails them after 5 s.
+test('two writers at the same moment: no text is lost, and of two notes edits one is refused', async () => {
     const id = await create(null)
-    const texts = Array.from({ length: 8 }, (_, i) => `note ${i}`)
-    const results = await Promise.all([
-        ...texts.map((t) => appendApplicationNotes(id, t, 'mcp')),
-        updateApplicationDetails(id, { job_title: 'Engineer II' }),
-        updateApplicationDetails(id, { category: 'MLE' }),
-    ])
-    expect(results.every((r) => r.success)).toBe(true)
-    expect((await notesOf(id))!.split('\n\n').sort()).toEqual(texts)
-    expect(await prisma.applications.findUniqueOrThrow({ where: { id } })).toMatchObject({ job_title: 'Engineer II', category: 'MLE' })
+    expect((await Promise.all(['a', 'b'].map((t) => appendApplicationNotes(id, t, 'mcp')))).every((r) => r.success)).toBe(true)
+    expect((await notesOf(id))!.split('\n\n').sort()).toEqual(['a', 'b'])
 
-    const from = (await notesOf(id))!
-    const edits = await Promise.all(['a', 'b'].map((notes) => updateApplicationDetails(id, { notes, notes_from: from })))
+    let from = (await notesOf(id))!
+    const [title, added] = await Promise.all([updateApplicationDetails(id, { job_title: 'Engineer II' }), appendApplicationNotes(id, 'c', 'mcp')])
+    expect([title.success, added.success]).toEqual([true, true])
+    expect(await prisma.applications.findUniqueOrThrow({ where: { id } })).toMatchObject({ job_title: 'Engineer II', notes: `${from}\n\nc` })
+
+    from = (await notesOf(id))!
+    const [edit] = await Promise.all([updateApplicationDetails(id, { notes: 'edited', notes_from: from }), appendApplicationNotes(id, 'd', 'mcp')])
+    expect(await notesOf(id)).toBe(`${edit.success ? 'edited' : from}\n\nd`)
+
+    from = (await notesOf(id))!
+    const edits = await Promise.all(['x', 'y'].map((notes) => updateApplicationDetails(id, { notes, notes_from: from })))
     expect(edits.map((r) => r.success).sort()).toEqual([false, true])
-    expect(await notesOf(id)).toBe(edits[0].success ? 'a' : 'b')
+    expect(await notesOf(id)).toBe(edits[0].success ? 'x' : 'y')
 })
 
 test('no notes and empty notes are the same start; whitespace is not', async () => {
