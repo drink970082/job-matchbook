@@ -1,0 +1,5 @@
+#!/bin/sh
+# Refuse a commit whose index holds a private file (docs/PRINCIPLES.md 12).
+# Git runs this at the top of the worktree being committed, and core.hooksPath is
+# relative, so each worktree runs its own hook and its own rules.
+exec node tools/check_privacy.mjs

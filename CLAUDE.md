@@ -9,4 +9,5 @@
   (`docs/DEVELOPMENT.md` section 7). Never
   as a substitute for the verify gate, never for something finishable in a handful of tool
   calls. A skill invoking another skill is not delegation. One agent beats several.
-- Privacy is also enforced by a PreToolUse hook (`.claude/settings.json`).
+- No Claude Code hook guards privacy: the git pre-commit hook does, once `make install` has
+  run in the clone.

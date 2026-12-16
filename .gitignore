@@ -1,6 +1,11 @@
 *.db
 __pycache__
 db/
+# Database backups, sidecars and SQLite files outside db/.
+db.bak*/
+*.db-*
+*.db.*
+*.sqlite*
 
 # Coverage data. `apps/worker/.gitignore` already covers the normal case (`make
 # test-coverage` runs pytest from apps/worker, so the file lands there), but a
