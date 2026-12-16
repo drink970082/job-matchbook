@@ -7,6 +7,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Editing an application never overwrites notes written elsewhere (#473)**: the edit form sent every field as it was when the form was opened, so saving a corrected title erased a note the AI client had added since. It sends only the changed fields now, and a notes edit whose starting text is no longer the stored one is refused with the typed text kept. MCP `update_application_notes` appends in one transaction, so it no longer loses a web edit made in between.
 - **Adding or editing an application refuses a blank field and a bad date (#462)**: an edit stored a blank company, title or date as it was sent, and an add stored any text as the date and turned an unknown status into Applied. Both are refused now, from the web and MCP; an edit checks only the fields it changes. A refused or failed save no longer clears the add form or closes the edit form.
 - **E2E on every pull request (#485)**: the `E2E (Playwright)` CI job no longer needs the `e2e` label, so a UI break shows before the merge; adding a label no longer starts a CI run. Pushes to `main` and the nightly run are unchanged.
 - **Docs audit 3/3 (#380)**: `docs/ARCHITECTURE.md` is gone (its ownership table, diagram and boundaries are SPEC section 5) and `docs/ROADMAP.md` is merged into `docs/PROGRESS.md`, the one open-work file; the v2.0.0 summary and the shipped-feature table are dropped. No behavior change.

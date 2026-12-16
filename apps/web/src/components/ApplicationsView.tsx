@@ -1,14 +1,14 @@
 'use client'
 
 import { useCallback, useState } from 'react'
-import { getApplications, addApplication, updateApplicationStatus, deleteApplication, getApplicationHistory, deleteHistoryItem, updateApplicationDetails } from '@/lib/application-actions'
+import { getApplication, getApplications, addApplication, updateApplicationStatus, deleteApplication, getApplicationHistory, deleteHistoryItem, updateApplicationDetails } from '@/lib/application-actions'
 import { getLinkSuggestions, unlinkApplication } from '@/lib/link-actions'
 import { getKPIs, getStatusFlow, getTimelineData, getCategoryData } from '@/lib/analytics-actions'
 import { exportApplicationsCSV, importApplicationsCSV } from '@/lib/csv-actions'
 import { todayISO } from '@/lib/utils'
 import { ApplicationsTab } from './ApplicationsTab'
 import { KPIGrid } from './KPIGrid'
-import { StatusHistoryModal } from './StatusHistoryModal'
+import { StatusHistoryModal, type ApplicationEdit } from './StatusHistoryModal'
 import { ImportCSVDialog } from './ImportCSVDialog'
 import { LinkPostingsDialog } from './LinkPostingsDialog'
 import { Button } from '@/components/ui/button'
@@ -205,24 +205,23 @@ export function ApplicationsView({
     }
 
     // Answers whether it was saved, so the dialog leaves edit mode only then.
-    const handleEditApplication = async (
-        id: number,
-        data: {
-            company_name: string
-            job_title: string
-            category: string
-            application_url: string
-            date_applied: string
-            notes: string
-        }
-    ) => {
+    const handleEditApplication = async (id: number, data: ApplicationEdit) => {
         const result = await updateApplicationDetails(id, data).catch(writeFailed)
+        // The dialog may show another application by the time this answers.
+        const show = (row: object) => setSelectedApp((app: any) => (app?.id === id ? { ...app, ...row } : app))
         if (result.success) {
             toast.success('Application updated')
-            setSelectedApp({ ...selectedApp, ...data })
+            const { notes_from: _, ...changes } = data
+            show(changes)
             refreshData()
         } else {
             toast.error(result.error)
+            // What is stored may be newer than this page: the next edit starts from it.
+            const row = await getApplication(id).catch(() => null)
+            if (row) {
+                show(row)
+                refreshStatusData().catch(() => {})
+            }
         }
         return result.success
     }

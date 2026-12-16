@@ -1,8 +1,9 @@
 /**
- * What adding and editing an application refuses (#462). Against the throwaway
+ * What adding and editing an application refuses (#462), and two writers of one
+ * application keeping each other's notes (#473). Against the throwaway
  * integration DB; a refusal must leave the row, its history and the audit log as they were.
  */
-import { addApplication, updateApplicationDetails } from '@/lib/application-actions'
+import { addApplication, appendApplicationNotes, updateApplicationDetails } from '@/lib/application-actions'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeApplication } from '@/test-utils/factories'
 import { RW, call } from '@/test-utils/mcp'
@@ -65,4 +66,81 @@ test('a row stored before these rules can have another field edited, sent alone 
     expect((await updateApplicationDetails(id, { date_applied: '1/6/2026' })).success).toBe(false)
     expect((await updateApplicationDetails(id, { company_name: '' })).success).toBe(false)
     expect((await updateApplicationDetails(id, { company_name: 'Acme', job_title: 'Dev', date_applied: '2026-01-05' })).success).toBe(true)
+})
+
+// --- #473: two writers of one application ---------------------------------------------------
+
+const STALE = /^The notes changed/
+const notesOf = async (id: number) => (await prisma.applications.findUniqueOrThrow({ where: { id } })).notes
+const create = async (notes: string | null) => (await prisma.applications.create({ data: makeApplication({ notes }) })).id
+const append = (application_id: number, text: string) => call('update_application_notes', { application_id, text }, RW)
+
+test('a title edit leaves a newer note intact', async () => {
+    const id = await create('old')
+    await append(id, 'from the client')
+    expect(await updateApplicationDetails(id, { job_title: 'Engineer II' })).toEqual({ success: true })
+    expect(await prisma.applications.findUniqueOrThrow({ where: { id } }))
+        .toMatchObject({ job_title: 'Engineer II', notes: 'old\n\nfrom the client' })
+})
+
+test('a stale notes edit is refused, with nothing of the same save stored', async () => {
+    const id = await create('old')
+    await append(id, 'from the client')                                                           // MCP, then web
+    const before = await snapshot()
+    const res = await updateApplicationDetails(id, { job_title: 'Engineer II', notes: 'mine', notes_from: 'old' })
+    expect(res).toEqual({ success: false, error: expect.stringMatching(STALE) })
+    expect(await snapshot()).toBe(before)
+    // From the text stored now, the same edit is made.
+    expect((await updateApplicationDetails(id, { notes: 'mine', notes_from: 'old\n\nfrom the client' })).success).toBe(true)
+    expect((await updateApplicationDetails(id, { notes: 'other tab', notes_from: 'old' })).error).toMatch(STALE) // web, then web
+    expect(await notesOf(id)).toBe('mine')
+})
+
+test('an append after a web edit keeps both, and so do two appends', async () => {
+    const id = await create('old')
+    expect((await updateApplicationDetails(id, { notes: 'edited', notes_from: 'old' })).success).toBe(true)
+    await append(id, 'one')
+    await append(id, 'two')
+    expect(await notesOf(id)).toBe('edited\n\none\n\ntwo')
+})
+
+test('writers at the same moment: every append is kept, and of two notes edits one is refused', async () => {
+    const id = await create(null)
+    const texts = Array.from({ length: 8 }, (_, i) => `note ${i}`)
+    const results = await Promise.all([
+        ...texts.map((t) => appendApplicationNotes(id, t, 'mcp')),
+        updateApplicationDetails(id, { job_title: 'Engineer II' }),
+        updateApplicationDetails(id, { category: 'MLE' }),
+    ])
+    expect(results.every((r) => r.success)).toBe(true)
+    expect((await notesOf(id))!.split('\n\n').sort()).toEqual(texts)
+    expect(await prisma.applications.findUniqueOrThrow({ where: { id } })).toMatchObject({ job_title: 'Engineer II', category: 'MLE' })
+
+    const from = (await notesOf(id))!
+    const edits = await Promise.all(['a', 'b'].map((notes) => updateApplicationDetails(id, { notes, notes_from: from })))
+    expect(edits.map((r) => r.success).sort()).toEqual([false, true])
+    expect(await notesOf(id)).toBe(edits[0].success ? 'a' : 'b')
+})
+
+test('no notes and empty notes are the same start; whitespace is not', async () => {
+    for (const stored of [null, '']) {
+        const id = await create(stored)
+        expect((await updateApplicationDetails(id, { notes: 'x', notes_from: ' ' })).error).toMatch(STALE)
+        expect((await updateApplicationDetails(id, { notes: 'x', notes_from: '' })).success).toBe(true)
+        expect((await updateApplicationDetails(id, { notes: '', notes_from: 'x' })).success).toBe(true)   // cleared on purpose
+        expect(await notesOf(id)).toBe('')
+    }
+    const id = await create('  ')
+    expect((await updateApplicationDetails(id, { notes: 'x', notes_from: '' })).error).toMatch(STALE)
+    expect((await updateApplicationDetails(id, { notes: 'x', notes_from: '  ' })).success).toBe(true)
+})
+
+test('a notes edit that does not say what it started from is refused; unchanged notes are no edit', async () => {
+    // A page opened before this rule sends every field and no start.
+    for (const stored of [null, 'old']) {
+        const id = await create(stored)
+        expect((await updateApplicationDetails(id, { notes: 'mine' })).error).toMatch(STALE)
+        expect((await updateApplicationDetails(id, { job_title: `T${id}`, notes: stored ?? '' })).success).toBe(true)
+        expect(await notesOf(id)).toBe(stored)
+    }
 })

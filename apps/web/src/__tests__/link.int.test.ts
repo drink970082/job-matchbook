@@ -212,7 +212,7 @@ test('the web form links a new application to the one posting with its URL; unli
 
     expect(await unlinkApplication(res.data.id)).toEqual({ success: true, data: { application_id: res.data.id, job_id: p.id } })
     expect((await posting(p.id)).application_id).toBeNull()
-    expect((await updateApplicationDetails(res.data.id, { notes: 'edited', application_url: URL_A })).success).toBe(true)
+    expect((await updateApplicationDetails(res.data.id, { notes: 'edited', notes_from: '', application_url: URL_A })).success).toBe(true)
     expect((await posting(p.id)).application_id).toBeNull()
     expect((await getActivityTimeline()).items.map((i) => i.text)).toContain('Unlinked Other Name - Engineer from its posting')
     expect(await unlinkApplication(res.data.id)).toEqual({ success: false, error: `Application ${res.data.id} is not linked to a posting` })

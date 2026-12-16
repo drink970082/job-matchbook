@@ -621,8 +621,8 @@ through Prisma and writes only through Server Actions.
   and leave the order to the client, the short form of
   [the example workflow](examples/daily-brief.md). A `read_write` key adds
   nine write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
-  `update_application_status`, `update_application_notes` (appends after a blank line by
-  reading the notes and writing the field back, with no version check), `override_job`,
+  `update_application_status`, `update_application_notes` (appends after a blank line, reading and
+  writing the notes in one transaction, `appendApplicationNotes`), `override_job`,
   `set_candidate_profile`, `add_source`, `remove_source`; and the prompts
   `log_application` and `update_from_email`. Each write calls the action the web writes
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
@@ -1124,6 +1124,12 @@ to other adapters.
   the save. The add form is cleared, and the dialog leaves edit mode, only when the write
   was made; after a refusal or a failed call each keeps what was typed. Both forms are
   locked while their write is in flight.
+- **Notes written elsewhere are never overwritten.** The edit form sends only the fields
+  the user changed, so an edit leaves what another writer stored in the others. A notes
+  edit also sends the text it started from (`notes_from`); when that is not the stored text
+  (no notes and empty notes are the same), or is not given, the whole save is refused. The
+  form then keeps what was typed and the next edit starts from the stored row. The MCP
+  append reads and writes in one transaction, so it keeps a web edit and another append.
 - **Status changes append history.** `updateApplicationStatus` rejects values not
   in `STATUSES`, rejects a no-op (same as the current status), and in one transaction
   inserts a `status_history` row and recomputes the status. Timestamp: a date at
@@ -1405,6 +1411,10 @@ changes it.
 | An edit checks only the fields it changes | `apps/web/src/__tests__/application-edit.int.test.ts::a row stored before these rules can have another field edited, sent alone or with the bad values unchanged` |
 | The add form keeps what was typed when nothing was added | `apps/web/src/components/__tests__/AddApplicationForm.test.tsx::keeps what was typed when the add was refused, and submits it again` |
 | The edit form keeps what was typed when nothing was saved | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::stays in edit mode with what was typed when the save was refused or threw` |
+| An edit leaves the fields it does not change, newer notes included | `apps/web/src/__tests__/application-edit.int.test.ts::a title edit leaves a newer note intact` |
+| A stale notes edit is refused whole | `apps/web/src/__tests__/application-edit.int.test.ts::a stale notes edit is refused, with nothing of the same save stored` |
+| The form compares with the text its edit started from, not the row reloaded after a refusal | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::sends a notes edit with the text it started from, also after the application changed under it` |
+| A notes append keeps a web edit and another append | `apps/web/src/__tests__/application-edit.int.test.ts::an append after a web edit keeps both, and so do two appends` |
 | `deleteApplication` frees its postings | `apps/web/src/__tests__/application-audit.int.test.ts::deleting an application unlinks its posting, so markJobApplied succeeds again` |
 | Every application write leaves one audit row | `apps/web/src/__tests__/application-audit.int.test.ts::UI writes: each of the five leaves one audit row, actor=web, with before/after` |
 | A rejected write leaves no audit row | `apps/web/src/__tests__/application-audit.int.test.ts::a rejected write is not audited` |

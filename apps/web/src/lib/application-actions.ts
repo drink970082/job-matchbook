@@ -125,8 +125,8 @@ export async function addApplication(data: {
 
 export async function updateApplicationDetails(
     id: number,
-    // A field left undefined is left unchanged (MCP update_application_notes sends
-    // only the notes; the UI sends every field). A blank category still falls back to CATEGORY_FALLBACK.
+    // A field left undefined is left unchanged: the form sends only what the user changed.
+    // A blank category falls back to CATEGORY_FALLBACK.
     data: {
         company_name?: string
         job_title?: string
@@ -134,6 +134,7 @@ export async function updateApplicationDetails(
         application_url?: string
         date_applied?: string
         notes?: string
+        notes_from?: string // the notes this edit started from; they must still be the stored ones
     },
     actor: Actor = 'web',
 ) {
@@ -151,6 +152,13 @@ export async function updateApplicationDetails(
             if (changed('company_name') && isBlank(data.company_name)) throw new Refusal('Company name is required')
             if (changed('job_title') && isBlank(data.job_title)) throw new Refusal('Job title is required')
             if (changed('date_applied')) checkedDate(data.date_applied!)
+            // Notes are written from MCP too, so an edit of an older text never replaces them.
+            // An edit that does not say what it started from is refused as well.
+            const stored = before.notes ?? ''
+            const notesChanged = data.notes !== undefined && data.notes !== stored
+            if (notesChanged && data.notes_from !== stored) {
+                throw new Refusal('The notes changed since you started this edit, so nothing was saved. Copy your text, then press Cancel and Edit to see the stored notes.')
+            }
             // Checked only when the edit makes it a different application: a pair stored
             // before this check existed can still have its notes or spelling edited.
             const names = { company_name: data.company_name ?? before.company_name, job_title: data.job_title ?? before.job_title }
@@ -166,7 +174,7 @@ export async function updateApplicationDetails(
                     category,
                     application_url: data.application_url ?? undefined,
                     date_applied: data.date_applied,
-                    notes: data.notes ?? undefined,
+                    notes: notesChanged ? data.notes : undefined,
                     last_updated: new Date().toISOString(),
                 },
             })
@@ -175,6 +183,26 @@ export async function updateApplicationDetails(
         })
         if (!found) return { success: false, error: 'Application not found' }
         return { success: true }
+    } catch (error) {
+        return refused(error)
+    }
+}
+
+// Add to the end of the notes, after a blank line. Read and write share the transaction, so
+// what another writer stored is kept.
+export async function appendApplicationNotes(id: number, text: string, actor: Actor = 'web') {
+    try {
+        checkedActor(actor)
+        const notes = await prisma.$transaction(async (tx) => {
+            const before = await tx.applications.findUnique({ where: { id } })
+            if (!before) throw new Refusal('Application not found')
+            const current = before.notes ?? ''
+            const notes = current.trim() ? `${current.trimEnd()}\n\n${text}` : text
+            const after = await tx.applications.update({ where: { id }, data: { notes, last_updated: new Date().toISOString() } })
+            await tx.audit_log.create({ data: applicationAudit(actor, 'update', id, { before, after }) })
+            return notes
+        })
+        return { success: true as const, data: { notes } }
     } catch (error) {
         return refused(error)
     }

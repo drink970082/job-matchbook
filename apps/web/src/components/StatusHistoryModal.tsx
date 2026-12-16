@@ -16,6 +16,11 @@ import { todayISO } from '@/lib/utils'
 import { STATUSES, getStatusColor } from '@/lib/constants'
 import { Trash2 } from 'lucide-react'
 
+const EDITABLE = ['company_name', 'job_title', 'category', 'application_url', 'date_applied', 'notes'] as const
+type EditForm = Record<(typeof EDITABLE)[number], string>
+// What an edit sends: the fields the user changed, and with the notes the text they started from.
+export type ApplicationEdit = Partial<EditForm> & { notes_from?: string }
+
 interface StatusHistoryModalProps {
     isOpen: boolean
     onClose: () => void
@@ -41,14 +46,7 @@ interface StatusHistoryModalProps {
     // Whether the edit was saved: the form stays open with what was typed when it was not.
     onEditApplication: (
         id: number,
-        data: {
-            company_name: string
-            job_title: string
-            category: string
-            application_url: string
-            date_applied: string
-            notes: string
-        }
+        data: ApplicationEdit
     ) => Promise<boolean>
 }
 
@@ -64,7 +62,7 @@ export function StatusHistoryModal({
 }: StatusHistoryModalProps) {
     const [isEditing, setIsEditing] = useState(false)
     const [isSaving, setIsSaving] = useState(false)
-    const [editForm, setEditForm] = useState({
+    const stored = (): EditForm => ({
         company_name: application.company_name,
         job_title: application.job_title,
         category: application.category || '',
@@ -72,6 +70,9 @@ export function StatusHistoryModal({
         date_applied: application.date_applied || '',
         notes: application.notes || '',
     })
+    const [editForm, setEditForm] = useState(stored)
+    // The values this edit started from. Not `application`: it is reloaded after a refusal.
+    const [startForm, setStartForm] = useState(editForm)
     const [newStatus, setNewStatus] = useState<string>(STATUSES[0])
     const [newDate, setNewDate] = useState(todayISO())
 
@@ -83,27 +84,25 @@ export function StatusHistoryModal({
         })
     }
 
+    const handleStartEdit = () => {
+        setStartForm(stored())
+        setEditForm(stored())
+        setIsEditing(true)
+    }
+
     const handleSaveEdit = async () => {
+        const changes: ApplicationEdit = {}
+        for (const field of EDITABLE) if (editForm[field] !== startForm[field]) changes[field] = editForm[field]
+        if (changes.notes !== undefined) changes.notes_from = startForm.notes
+        if (Object.keys(changes).length === 0) return setIsEditing(false)
         setIsSaving(true)
         try {
-            if (await onEditApplication(application.id, editForm)) setIsEditing(false)
+            if (await onEditApplication(application.id, changes)) setIsEditing(false)
         } catch {
             // Not saved: the form keeps what was typed.
         } finally {
             setIsSaving(false)
         }
-    }
-
-    const handleCancelEdit = () => {
-        setEditForm({
-            company_name: application.company_name,
-            job_title: application.job_title,
-            category: application.category || '',
-            application_url: application.application_url || '',
-            date_applied: application.date_applied || '',
-            notes: application.notes || '',
-        })
-        setIsEditing(false)
     }
 
     const titleContent = isEditing ? (
@@ -153,7 +152,7 @@ export function StatusHistoryModal({
             />
             <div className="flex gap-2">
                 <Button size="sm" onClick={handleSaveEdit}>Save</Button>
-                <Button size="sm" variant="ghost" onClick={handleCancelEdit}>Cancel</Button>
+                <Button size="sm" variant="ghost" onClick={() => setIsEditing(false)}>Cancel</Button>
             </div>
         </fieldset>
     ) : (
@@ -163,7 +162,7 @@ export function StatusHistoryModal({
                 {application.category && <span className="ml-2 px-1.5 py-0.5 rounded text-xs bg-secondary text-secondary-foreground">{application.category}</span>}
                 {application.actor === 'mcp' && <span className="ml-2 text-xs font-normal text-muted-foreground">logged via MCP</span>}
             </div>
-            <Button size="sm" variant="outline" onClick={() => setIsEditing(true)}>Edit</Button>
+            <Button size="sm" variant="outline" onClick={handleStartEdit}>Edit</Button>
         </div>
     )
 

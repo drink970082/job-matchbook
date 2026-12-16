@@ -410,6 +410,7 @@ const openEdit = async () => {
 
 test.each(refusals)('the edit form keeps what was typed after %s', async (_why, answer, message) => {
     stubAnalytics()
+    ;(applicationActions.getApplication as jest.Mock).mockReset().mockRejectedValue(new Error('down')) // the reload fails too
     ;(applicationActions.updateApplicationDetails as jest.Mock).mockReset().mockImplementationOnce(answer).mockResolvedValue({ success: true })
     const dialog = await openEdit()
     fireEvent.change(dialog.getByPlaceholderText('Job Title'), { target: { value: 'Engineer II' } })
@@ -419,4 +420,21 @@ test.each(refusals)('the edit form keeps what was typed after %s', async (_why, 
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled())
     fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
     expect(await dialog.findByText(/History for Acme — Engineer II/)).toBeInTheDocument()
+})
+
+test('after a stale notes edit the form keeps the text, and Cancel then Edit shows the stored notes', async () => {
+    stubAnalytics()
+    ;(applicationActions.updateApplicationDetails as jest.Mock).mockReset().mockResolvedValue({ success: false, error: 'The notes changed' })
+    ;(applicationActions.getApplication as jest.Mock).mockReset().mockResolvedValue({ ...openedApp, notes: 'newer' })
+    const dialog = await openEdit()
+    fireEvent.change(dialog.getByPlaceholderText('Notes...'), { target: { value: 'mine' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(applicationActions.getApplication).toHaveBeenCalledWith(3))
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled())
+    expect(applicationActions.updateApplicationDetails).toHaveBeenCalledWith(3, { notes: 'mine', notes_from: 'old' })
+    expect(toast.error).toHaveBeenLastCalledWith('The notes changed')
+    expect(dialog.getByPlaceholderText('Notes...')).toHaveValue('mine')
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Edit' }))
+    expect(dialog.getByPlaceholderText('Notes...')).toHaveValue('newer')
 })

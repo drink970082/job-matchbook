@@ -198,7 +198,7 @@ test('update_application_notes reads notes longer than one chunk whole, and refu
     const before = await prisma.audit_log.count()
     const missing = await write('update_application_notes', { application_id: 999, text: 'y' })
     expect(missing.isError).toBe(true)
-    expect(missing.text).toContain('application was not found')
+    expect(missing.text).toBe('Application not found')
     expect(await prisma.audit_log.count()).toBe(before)
 })
 
