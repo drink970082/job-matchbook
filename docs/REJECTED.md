@@ -81,13 +81,13 @@
   socket bind — the only compose knob touching bind resolution; it would make a poisoned
   host path fail the start instead of being mkdir'd. Untested here (legacy `Binds` path).
 
-- **Fetch capability registry (`AdapterSpec`) — rejected · do not re-derive.** The proposal was to replace the four collections in
-  `fetch/__init__.py` (`ADAPTERS` · `RECIPE_SOURCES` · `STUB_GATE_SOURCES` ·
-  `DETAIL_SOURCES`) with one frozen dataclass of explicit capability booleans, so an
+- **Fetch capability registry (`AdapterSpec`) — rejected · do not re-derive.** The proposal was to replace the collections in
+  `fetch/__init__.py` (`ADAPTERS` · `STUB_GATE_SOURCES` · `DETAIL_SOURCES`) and
+  `config.RECIPE_SOURCES` with one frozen dataclass of explicit capability booleans, so an
   agent adding a source can't forget a `frozenset`. **Rejected on two counts.**
   (1) *The failure it prevents is already loud or already harmless*: forgetting
   `VALID_SOURCES` raises `ConfigError` at startup; forgetting `RECIPE_SOURCES` reds
-  `test_recipe_sources_match_web_and_fetch`; `DETAIL_SOURCES` is **derived**
+  `test_recipe_sources_match_web`; `DETAIL_SOURCES` is **derived**
   (`hasattr(m, "fetch_one")`) and cannot be forgotten; forgetting `STUB_GATE_SOURCES`
   only costs an optimization and fails open. Five of the seven proposed booleans are
   likewise derivable from what the module already exposes. (2) *One field would be an

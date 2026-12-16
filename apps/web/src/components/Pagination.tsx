@@ -6,7 +6,8 @@ import { Input } from '@/components/ui/input'
 import { ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight } from 'lucide-react'
 
 interface PaginationProps {
-    page: number // 0-indexed
+    page: number // 0-indexed: the page of the rows shown, which the label names
+    target?: number // the page asked for, when its rows may not be here yet: the buttons go on from it
     size: number
     total: number
     onPageChange: (page: number) => void
@@ -30,10 +31,10 @@ export function pageItems(current: number, totalPages: number): (number | 'ellip
     return out
 }
 
-export function Pagination({ page, size, total, onPageChange }: PaginationProps) {
+export function Pagination({ page, target = page, size, total, onPageChange }: PaginationProps) {
     const [jump, setJump] = useState('')
     const totalPages = Math.max(1, Math.ceil(total / size))
-    const current = page + 1
+    const current = target + 1
     const go = (p: number) => onPageChange(Math.min(totalPages, Math.max(1, p)) - 1)
 
     const submitJump = () => {

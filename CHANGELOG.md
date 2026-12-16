@@ -19,6 +19,22 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   listed in, so the application was not recorded. It is recorded now. A posting that has an
   application is still refused, and a matching application is still offered. The internal `all`
   posting filter, which no page or MCP tool offered, is gone.
+- **The category donut is gone (#466)**, and with it the `recharts` dependency: the table filters by category. The timeline takes the whole row. The status flow calls an application still at Applied "No reply recorded" instead of "No Response": a reply may have come and not been recorded.
+- **The Applications page says what it knows when something fails (#464)**:
+  - A database failure's text no longer reaches the page from a delete, a category save, the
+    export or a chart. A chart that cannot be read says so; it showed as empty.
+  - A write that gets no answer within 10 seconds, or loses its connection, opens its form
+    again with what was typed and says the change may not have been saved. The add form stayed
+    locked until a reload when a tab click dropped a queued add. Trying again stores nothing
+    twice; for that, a backdated status that repeats the row before it is now refused.
+  - A table or chart that cannot be refreshed says it may be out of date, with "Load again".
+  - The edit dialog stays open while a save runs, so Escape no longer discards a refused edit.
+  - CSV import keeps its warnings until the dialog is closed, takes no other file while one is
+    imported, says that rows may have been stored when the answer is lost, and names the 1 MB
+    limit when a file is over it.
+  - Correcting the date applied no longer refuses the right day east of UTC in the morning.
+    The refusal names the day the dialog shows and says how to change it. The dialog showed a
+    chosen day as the day before in the Americas.
 - **A posting waiting for triage is checked under the current requirements (#470)**: a posting
   that had passed the requirements stage and waited for triage (a cap, a provider outage, no
   target role) was triaged and kept on that result even after a requirement was tightened.
@@ -107,6 +123,11 @@ posting age first if you do not want that. With Node 24, from a checkout of this
 
 ### Changed
 
+- **One `RECIPE_SOURCES` in the worker (#409)**: `config.py` owns it and `fetch` imports it.
+  No behavior change.
+- **A question pack is validated once, when triage loads it (#429)**, not again for every
+  posting, and `jev_contract.py` loses the methods and fields nothing read. Requests and
+  verdicts are unchanged.
 - **onboard-board checks the description length before it adds a recipe board (#416).** The
   new `check_recipe.py` runs the worker's extraction on saved responses and refuses a
   recipe whose median description is under the worker's teaser threshold, unless the user

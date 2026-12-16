@@ -8,8 +8,6 @@ score or an order (direction N2).
 from __future__ import annotations
 
 from dataclasses import dataclass
-import hashlib
-import json
 import math
 import re
 from typing import Any
@@ -28,48 +26,12 @@ _COMMON_QUESTION_KEYS = {"id", "type", "instructions"}
 class NativeJevQuestion:
     id: str
     question_type: str
-    instructions: str
     choice_criteria: tuple[tuple[str, str], ...] = ()
-
-    def as_dict(self) -> dict[str, Any]:
-        value: dict[str, Any] = {
-            "id": self.id,
-            "type": self.question_type,
-            "instructions": self.instructions,
-        }
-        if self.question_type == "choice":
-            value["criteria"] = dict(self.choice_criteria)
-        return value
-
-    def wire_value(self) -> dict[str, Any]:
-        value: dict[str, Any] = {
-            "type": self.question_type,
-            "instructions": self.instructions,
-        }
-        if self.question_type == "choice":
-            value["criteria"] = dict(self.choice_criteria)
-        return value
 
 
 @dataclass(frozen=True)
 class NativeJevQuestionSet:
-    version: str
     questions: tuple[NativeJevQuestion, ...]
-
-    def as_dict(self) -> dict[str, Any]:
-        return {"version": self.version, "questions": [item.as_dict() for item in self.questions]}
-
-    def canonical_json(self) -> str:
-        return json.dumps(
-            self.as_dict(), ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-        )
-
-    @property
-    def sha256(self) -> str:
-        return hashlib.sha256(self.canonical_json().encode("utf-8")).hexdigest()
-
-    def wire_map(self) -> dict[str, dict[str, Any]]:
-        return {item.id: item.wire_value() for item in self.questions}
 
 
 @dataclass(frozen=True)
@@ -78,8 +40,6 @@ class ValidatedNativeJevAnswer:
     question_type: str
     choice: str | None = None
     noul: int | float | None = None
-    probabilities: tuple[tuple[str, int | float], ...] = ()
-    confidence: int | float | None = None
 
     @property
     def value(self) -> str | int | float:
@@ -118,7 +78,7 @@ def _number(value: Any, path: str, *, minimum: float | None = None, maximum: flo
 def jev_question_set_from_value(value: Any) -> NativeJevQuestionSet:
     if not isinstance(value, dict) or set(value) != _SET_KEYS:
         raise JevContractError("native JEV question set has an invalid object shape")
-    version = _text(value["version"], "question_set.version")
+    _text(value["version"], "question_set.version")
     raw_questions = value["questions"]
     if not isinstance(raw_questions, list) or not raw_questions:
         raise JevContractError("question_set.questions must be a non-empty array")
@@ -138,7 +98,7 @@ def jev_question_set_from_value(value: Any) -> NativeJevQuestionSet:
         if _ID_RE.fullmatch(question_id) is None or question_id in seen:
             raise JevContractError(f"{path}.id is invalid or duplicated")
         seen.add(question_id)
-        instructions = _text(raw["instructions"], f"{path}.instructions")
+        _text(raw["instructions"], f"{path}.instructions")
         if question_type == "choice":
             criteria = raw["criteria"]
             if not isinstance(criteria, dict) or not criteria:
@@ -149,10 +109,10 @@ def jev_question_set_from_value(value: Any) -> NativeJevQuestionSet:
                 if len(criterion_id) > 128:
                     raise JevContractError(f"{path}.criteria key is too long")
                 checked.append((criterion_id, _text(description, f"{path}.criteria.{criterion_id}")))
-            questions.append(NativeJevQuestion(question_id, question_type, instructions, tuple(checked)))
+            questions.append(NativeJevQuestion(question_id, question_type, tuple(checked)))
         else:
-            questions.append(NativeJevQuestion(question_id, question_type, instructions))
-    return NativeJevQuestionSet(version, tuple(questions))
+            questions.append(NativeJevQuestion(question_id, question_type))
+    return NativeJevQuestionSet(tuple(questions))
 
 
 def _object(value: Any, path: str) -> dict[str, Any]:
@@ -161,14 +121,13 @@ def _object(value: Any, path: str) -> dict[str, Any]:
     return value
 
 
-def _probability_distribution(value: Any, keys: set[str], path: str) -> tuple[tuple[str, int | float], ...]:
+def _check_probabilities(value: Any, keys: set[str], path: str) -> None:
     distribution = _object(value, path)
     if set(distribution) != keys:
         raise JevContractError(f"{path} does not match the complete criteria set")
-    checked = tuple((key, _number(distribution[key], f"{path}.{key}", minimum=0.0, maximum=1.0)) for key in sorted(keys))
-    if not math.isclose(sum(value for _, value in checked), 1.0, rel_tol=0.0, abs_tol=0.02):
+    checked = [_number(distribution[key], f"{path}.{key}", minimum=0.0, maximum=1.0) for key in sorted(keys)]
+    if not math.isclose(sum(checked), 1.0, rel_tol=0.0, abs_tol=0.02):
         raise JevContractError(f"{path} does not sum to one")
-    return checked
 
 
 def validate_jev_response(
@@ -206,19 +165,13 @@ def validate_jev_response(
             continue
         if set(answer) != {"type", "choice", "probabilities", "confidence"}:
             raise JevContractError(f"response.answers.{question.id} has an invalid Choice shape")
-        confidence = _number(answer["confidence"], f"answers.{question.id}.confidence", minimum=0.0, maximum=1.0)
+        _number(answer["confidence"], f"answers.{question.id}.confidence", minimum=0.0, maximum=1.0)
         choice = _text(answer["choice"], f"answers.{question.id}.choice")
         criteria = dict(question.choice_criteria)
         if choice not in criteria:
             raise JevContractError(f"answers.{question.id}.choice is outside the frozen criteria")
-        probabilities = _probability_distribution(
-            answer["probabilities"], set(criteria), f"answers.{question.id}.probabilities"
-        )
-        validated.append(
-            ValidatedNativeJevAnswer(
-                question.id, "choice", choice=choice, probabilities=probabilities, confidence=confidence
-            )
-        )
+        _check_probabilities(answer["probabilities"], set(criteria), f"answers.{question.id}.probabilities")
+        validated.append(ValidatedNativeJevAnswer(question.id, "choice", choice=choice))
 
     _validate_native_usage(payload.get("usage"))
     return ValidatedNativeAssessment(tuple(validated))

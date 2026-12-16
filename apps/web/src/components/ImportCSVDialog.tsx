@@ -21,6 +21,14 @@ interface ImportReport {
     stopped?: string    // why the import ended part-way, and what was stored
 }
 
+// Next refuses a server action whose arguments are over 1 MB, counted in characters of their
+// JSON: each line end and each quotation mark of the file counts twice.
+const MAX_CHARS = 1024 * 1024
+const TOO_LARGE = 'The file is too large: one import takes up to 1 MB. Nothing of it was imported. ' +
+    'Split it into smaller files, each with the header row.'
+
+const union = (a: string[], b: string[]) => [...new Set([...a, ...b])]
+
 interface ImportCSVDialogProps {
     open: boolean
     onOpenChange: (open: boolean) => void
@@ -39,10 +47,15 @@ export function ImportCSVDialog({ open, onOpenChange, onImport }: ImportCSVDialo
     const [dragging, setDragging] = useState(false)
     const [busy, setBusy] = useState(false)
     const [report, setReport] = useState<ImportReport | null>(null)
+    // The warnings of files imported before this one, by file name. Their rows are stored, so
+    // another import skips them and cannot say it again: they stay until the dialog closes.
+    const [earlier, setEarlier] = useState<string[]>([])
+    const imported = useRef('')    // the name of the file `report` is about
     const inputRef = useRef<HTMLInputElement>(null)
 
+    // Not while an import runs: its report would land beside another file's name.
     const accept = (f: File | undefined) => {
-        if (!f) return
+        if (!f || busy) return
         // Windows/Excel often reports a .csv as application/vnd.ms-excel, so trust the
         // extension over the MIME type.
         if (!f.name.toLowerCase().endsWith('.csv')) {
@@ -50,6 +63,7 @@ export function ImportCSVDialog({ open, onOpenChange, onImport }: ImportCSVDialo
             return
         }
         setFile(f)
+        if (report) setEarlier(union(earlier, report.warnings.map((w) => `${imported.current}, ${w}`)))
         setReport(null)
     }
 
@@ -58,6 +72,7 @@ export function ImportCSVDialog({ open, onOpenChange, onImport }: ImportCSVDialo
         if (busy) return
         setFile(null)
         setReport(null)
+        setEarlier([])
         onOpenChange(false)
     }
 
@@ -65,14 +80,19 @@ export function ImportCSVDialog({ open, onOpenChange, onImport }: ImportCSVDialo
         if (!file) return
         setBusy(true)
         try {
-            const result = await onImport(await file.text())
+            // A character takes at most 3 bytes: past that the file need not be read.
+            const text = file.size > 3 * MAX_CHARS ? null : await file.text().catch(() => undefined)
+            if (text === undefined) return toast.error('The file could not be read. Pick it again.')
+            const refused = { errors: [], warnings: [], stopped: TOO_LARGE }
+            const result = text === null || JSON.stringify([text]).length > MAX_CHARS ? refused : await onImport(text)
             if (!result) return
             if (!result.stopped) setFile(null)
-            const tell = !!result.stopped || result.errors.length + result.warnings.length > 0
-            setReport(tell ? result : null)
+            // A second try skips the rows the first one stored, and their warnings with them.
+            const all = { ...result, errors: union(report?.errors ?? [], result.errors), warnings: union(report?.warnings ?? [], result.warnings) }
+            imported.current = file.name
+            const tell = !!all.stopped || all.errors.length + all.warnings.length + earlier.length > 0
+            setReport(tell ? all : null)
             if (!tell) onOpenChange(false)
-        } catch {
-            toast.error('The import did not finish')
         } finally {
             setBusy(false)
         }
@@ -105,10 +125,11 @@ export function ImportCSVDialog({ open, onOpenChange, onImport }: ImportCSVDialo
                         setDragging(false)
                         accept(e.dataTransfer.files?.[0])
                     }}
-                    onClick={() => inputRef.current?.click()}
+                    onClick={() => { if (!busy) inputRef.current?.click() }}
                     // min-w-0: DialogContent is a grid, whose children default to
                     // min-width:auto and would otherwise be sized by their content.
-                    className={`flex min-w-0 cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors ${
+                    aria-disabled={busy}
+                    className={`flex min-w-0 ${busy ? 'opacity-50' : 'cursor-pointer'} flex-col items-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors ${
                         dragging ? 'border-primary bg-primary/5' : 'border-muted-foreground/50 hover:bg-muted/40'
                     }`}
                 >
@@ -120,6 +141,7 @@ export function ImportCSVDialog({ open, onOpenChange, onImport }: ImportCSVDialo
                                 <button
                                     type="button"
                                     aria-label="Clear file"
+                                    disabled={busy}
                                     onClick={(e) => {
                                         e.stopPropagation()
                                         setFile(null)
@@ -152,15 +174,16 @@ export function ImportCSVDialog({ open, onOpenChange, onImport }: ImportCSVDialo
                     />
                 </div>
 
-                {report && (
+                {(report || earlier.length > 0) && (
                     <div
                         role="status"
                         className="max-h-48 min-w-0 space-y-2 overflow-y-auto break-words rounded-md border px-3 py-2 text-xs"
                     >
-                        {report.stopped && <p className="font-medium text-destructive">{report.stopped}</p>}
+                        {report?.stopped && <p className="font-medium text-destructive">{report.stopped}</p>}
                         {[
-                            { title: 'Not imported', rows: report.errors },
-                            { title: 'Imported with a change', rows: report.warnings },
+                            { title: 'Not imported', rows: report?.errors ?? [] },
+                            { title: 'Imported with a change', rows: report?.warnings ?? [] },
+                            { title: 'From an earlier file, imported with a change', rows: earlier },
                         ].map(({ title, rows }) => rows.length > 0 && (
                             <div key={title}>
                                 <p className="font-medium">{title} ({rows.length})</p>
@@ -209,7 +232,7 @@ Acme,Backend Engineer,https://acme.com/jobs/1,2026-08-01,Software Engineering,Ap
 
                 <DialogFooter>
                     <Button variant="outline" onClick={close} disabled={busy}>
-                        {report ? 'Close' : 'Cancel'}
+                        {report || earlier.length ? 'Close' : 'Cancel'}
                     </Button>
                     <Button onClick={run} disabled={!file || busy}>
                         {busy ? 'Importing...' : 'Import'}

@@ -1,6 +1,7 @@
 """Hermetic tests for triage, the keep/skip stage: verdict rule, transport, pipeline, CLI."""
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 import json
 
@@ -24,8 +25,9 @@ YOE_PACK = {"version": "synthetic-yoe-v1", "questions": [
 
 
 def _inputs():
-    return triage.TriageInputs(profile_text='{"profile":"synthetic"}', c_pack=C_PACK,
-                         yoe_pack=YOE_PACK, yoe_context="Synthetic MS, no full-time years.")
+    return triage.inputs_from_texts({
+        "profile_text": '{"profile":"synthetic"}', "c_pack": json.dumps(C_PACK),
+        "yoe_pack": json.dumps(YOE_PACK), "yoe_context": "Synthetic MS, no full-time years."})
 
 
 def _choice(criteria, pick):
@@ -112,6 +114,16 @@ def test_assess_transport_failure_on_second_call_reports_first_charge():
     with pytest.raises(triage.TriageError) as err:
         triage.assess(make_posting("1"), inputs=_inputs(), post=post, resolved_model=MODEL)
     assert err.value.cost == Decimal("0.0001")
+
+
+def test_assess_uses_the_questions_validated_at_load(monkeypatch):
+    inputs = _inputs()
+
+    def never(_value):
+        raise AssertionError("a pack is validated once, at load")
+    monkeypatch.setattr(triage, "jev_question_set_from_value", never)
+    out = triage.assess(make_posting("1"), inputs=inputs, post=fake_post(), resolved_model=MODEL)
+    assert out["verdict"] == "kept"
 
 
 def test_inputs_require_both_questions():
@@ -651,8 +663,7 @@ def test_a_profile_too_large_for_any_request_skips_triage_and_counts_nothing(
     """S1: the context alone over the limit is the configuration's fault, not the
     postings': the stage is skipped before any call and no attempt is counted."""
     conn = _passed_requirements_db(tmp_path, ["a"])
-    big = triage.TriageInputs(profile_text="x" * triage.MAX_REQUEST_BYTES, c_pack=C_PACK,
-                              yoe_pack=YOE_PACK, yoe_context="ctx")
+    big = replace(_inputs(), profile_text="x" * triage.MAX_REQUEST_BYTES)
     monkeypatch.setattr(run, "_triage_inputs", lambda prof: big)
 
     def no_call(*_a, **_k):

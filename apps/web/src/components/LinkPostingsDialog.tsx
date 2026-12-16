@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { getLinkSuggestions, linkApplication, type LinkSuggestions } from '@/lib/link-actions'
+import { answer, tellWriteFailed } from '@/lib/answer'
 import { safeHref } from '@/lib/utils'
 import { toast } from 'sonner'
 
@@ -31,7 +32,7 @@ export function LinkPostingsDialog({ open, applicationId, onClose, onLinked }: L
         if (!open) return
         setItems(null)
         setError('')
-        getLinkSuggestions(applicationId === null ? {} : { applicationId }).then((res) => {
+        answer(getLinkSuggestions(applicationId === null ? {} : { applicationId })).then((res) => {
             if (v !== version.current) return
             if (res.success) setItems(res.data)
             else setError(res.error)
@@ -43,7 +44,7 @@ export function LinkPostingsDialog({ open, applicationId, onClose, onLinked }: L
         setLinking(true)
         const v = version.current // a reply that lands after the dialog moved on must not touch it
         try {
-            const res = await linkApplication(appId, jobId)
+            const res = await answer(linkApplication(appId, jobId))
             if (!res.success) return toast.error(res.error)
             toast.success('Linked')
             onLinked()
@@ -54,8 +55,8 @@ export function LinkPostingsDialog({ open, applicationId, onClose, onLinked }: L
                 .filter(hasCandidates)
             setItems(rest)
             if (rest.length === 0) onClose()
-        } catch {
-            toast.error('Could not link the application')
+        } catch (error) {
+            if (tellWriteFailed(error)) onLinked() // it may be linked: the page is read again
         } finally {
             setLinking(false)
         }
