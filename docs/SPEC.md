@@ -788,11 +788,8 @@ listing or detail observation. Detail-check attempt time advances on every detai
 the conclusive-check time advances only for a verified `found` or `confirmed_closed`
 result. Inconclusive errors preserve the last confirmed state/time and use a fixed safe
 error category. `source_content_hash` is SHA-256 over stable JSON containing only
-company, title, location, and description. No worker stage rewrites a stored posting's
-content. The one writer that does, `tools/backfill_descriptions.py --apply`, sets the new
-hash in the same statement as the description; it re-evaluates nothing (§9 "Each
-posting is evaluated once"). Provider errors do not claim a
-requirements verdict. The tracker separates the
+company, title, location, and description. Nothing rewrites a stored posting's content.
+Provider errors do not claim a requirements verdict. The tracker separates the
 current positive source observation and its last-seen time from the last conclusive
 exact-ID detail-check time; a newer inconclusive attempt shows its attempt time without
 assigning the older detail-check time to a possibly newer list-based source state.

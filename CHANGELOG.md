@@ -96,6 +96,8 @@ checkout of commit `95e0ab5` (later versions do not carry the script, #385):
 
 ### Removed
 
+- **`apps/worker/tools/backfill_descriptions.py` (#403)**, with its test: nothing rewrites
+  a stored posting's content now.
 - **The three one-shot migration scripts (#385)**: `migrate-one-state-318.mjs`,
   `migrate-pass-record-320.mjs` and `migrate-requirements-key-360.mjs`, with their tests.
   The worker no longer recognizes a database from before #318 by name; it still refuses
