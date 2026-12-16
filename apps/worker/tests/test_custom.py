@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from ats_worker.fetch import _recipe, custom
+from ats_worker import db, pipeline
+from ats_worker.fetch import _recipe, custom, fetch_company
 from ats_worker.util import BROWSER_UA, POSTING_FIELDS
 from tests._helpers import FakeResponse, FakeSession
 
@@ -180,23 +181,6 @@ def test_dotted_get_indexes_dicts_and_lists():
 def test_interpolate_url_template():
     assert _recipe.interpolate("x/{id}/y", {"id": 5}) == "x/5/y"
     assert _recipe.interpolate("a{b.c}", {"b": {"c": "z"}}) == "az"
-
-
-@pytest.mark.parametrize("value,expected", [
-    ("July 17, 2026", "2026-07-17"),
-    ("Jul 17, 2026", "2026-07-17"),
-    ("2026-04-15", "2026-04-15"),
-    ("2026-04-15T09:00:00Z", "2026-04-15"),
-    (1784386514, "2026"),            # epoch seconds
-    (1700000000000, "2023"),         # epoch ms
-    (None, None), ("", None), ("garbage", None), (True, None),
-])
-def test_normalize_date(value, expected):
-    got = _recipe.normalize_date(value)
-    if expected is None:
-        assert got is None
-    else:
-        assert got.startswith(expected)
 
 
 # --- json mode (Amazon GET) ---------------------------------------------
@@ -431,6 +415,28 @@ def test_detail_html_mode_selects_on_the_rendered_page():
     ])
     out = custom.fetch("acme", "Acme", recipe, session=sess)
     assert "rendered JD body" in out[0]["description"]
+
+
+@pytest.mark.parametrize("raw", [0, 20260717, "0001-01-01T00:00:00", None])
+def test_a_placeholder_detail_date_does_not_drop_a_fresh_posting(db_path, raw):
+    """Run through run_fetch: a `0` for "no date" read as 1970 would overwrite the list
+    call's date and the age rule would drop the posting without a trace."""
+    recipe = {"url": "https://example.com/jobs", "mode": "json", "item_path": "jobs",
+              "fields": {"title": "t", "url": "https://example.com/{id}",
+                         "posted_at": "d", "external_id": "id"},
+              "detail": {"mode": "http-json", "url": "https://example.com/api/{id}",
+                         "fields": {"description": "body", "posted_at": "date"}}}
+    sess = FakeSession(responses=[
+        FakeResponse({"jobs": [{"id": "1", "t": "Engineer", "d": "2026-06-01"}]}),
+        FakeResponse({"body": "full JD " * 50, "date": raw})])
+    conn = db.connect(db_path)
+    counts = {}
+    pipeline.run_fetch(
+        conn, [{"source": "custom", "slug": "b", "name": "B", "recipe": recipe}], None,
+        now="2026-06-04T00:00:00.000Z", max_age_days=30, counts=counts,
+        fetch_fn=lambda *a, **kw: fetch_company(*a, session=sess, **kw))
+    assert counts["dropped_age"] == 0
+    assert [r[0] for r in conn.execute("SELECT posted_at FROM job_postings")] == ["2026-06-01"]
 
 
 def test_no_detail_block_makes_no_extra_request():

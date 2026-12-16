@@ -6,7 +6,7 @@ import html
 import ipaddress
 import re
 import socket
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from urllib.parse import urljoin, urlparse
 
 # Canonical fields every adapter must produce. Aligned with the Prisma
@@ -54,21 +54,45 @@ def join_present(obj: dict, keys: tuple[str, ...]) -> str | None:
     return ", ".join(parts) or None
 
 
-def to_iso_date(value) -> str | None:
-    """Normalize a board posting date to 'YYYY-MM-DD', or None.
+_ISO_PREFIX_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?![0-9])")
+# No open posting is older: an earlier date is a board's "no date" placeholder (0,
+# 0001-01-01) or a misread number (20260717 as epoch seconds). Returned as a date it
+# would make the age rule drop a fresh posting.
+_EARLIEST_POSTING = date(2000, 1, 1)
 
-    Accepts ISO-8601 strings (greenhouse first_published, ashby publishedAt,
-    workday startDate — we keep the date prefix) and epoch-millisecond ints
-    (lever createdAt). Anything unparseable returns None.
-    """
-    if value is None or value == "":
+
+def to_iso_date(value) -> str | None:
+    """A board's posting date as 'YYYY-MM-DD', or None when it does not state one.
+
+    Reads a string that starts with a real ISO date (the rest, a time, is ignored),
+    "July 17, 2026" / "Jul 17, 2026", and an epoch number: milliseconds from 1e12 up
+    (2001-09-09 on), seconds below. Everything else is None, including a bool, a date
+    that does not exist (2026-02-30) and any date before 2000-01-01."""
+    day = _read_date(value)
+    return day.isoformat() if day is not None and day >= _EARLIEST_POSTING else None
+
+
+def _read_date(value) -> date | None:
+    if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        # ponytail: every numeric date that reaches here is epoch-ms — lever sends it
-        # that way natively, and phenom scales its epoch-SECONDS before calling.
-        return datetime.fromtimestamp(value / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
-    s = str(value)
-    return s[:10] if len(s) >= 10 else None
+        try:
+            return datetime.fromtimestamp(value / 1000 if value >= 1e12 else value,
+                                          tz=timezone.utc).date()
+        except (OSError, ValueError, OverflowError):
+            return None
+    s = str(value).strip()
+    if _ISO_PREFIX_RE.match(s):
+        s, formats = s[:10], ("%Y-%m-%d",)
+    else:
+        formats = ("%B %d, %Y", "%b %d, %Y")
+    for fmt in formats:
+        try:
+            return datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    return None
+
 
 _TAG_RE = re.compile(r"<[^>]+>")
 # Include U+00A0 (the unescaped &nbsp;) so non-breaking spaces collapse to a
@@ -127,6 +151,27 @@ def is_safe_public_url(url: str | None) -> bool:
     except OSError:
         return True   # a real DNS name (rebinding out of scope; see PROGRESS)
     return ipaddress.ip_address(socket.inet_ntoa(packed)).is_global
+
+
+# A host as the parsers of every HTTP client read it: dot-joined labels, nothing that ends
+# or re-splits the authority ('/', '\\', '?', '#', '@', ':', '%', whitespace, non-ASCII).
+_PLAIN_HOST_RE = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
+
+
+def slug_url(template: str, **parts: str) -> str:
+    """Fill `template` with parts of a board slug, for a template that puts one in the
+    HOST, or raise ValueError when the result is not a safe public URL.
+
+    Two checks. The template's host, once filled in, must be a plain host name: a part
+    such as "evil.com/x" or "10.0.0.5\\" would end the authority early and drop the
+    suffix the template fixes (".icims.com"), and URL parsers disagree on where. Then the
+    URL must pass `is_safe_public_url`, which is what refuses an IP literal where the part
+    is the whole host (phenom, oracle)."""
+    host = template.split("/")[2].format(**parts)
+    url = template.format(**parts)
+    if not _PLAIN_HOST_RE.fullmatch(host) or not is_safe_public_url(url):
+        raise ValueError(f"slug builds an unsafe host: {host!r}")
+    return url
 
 
 def get_redirect_safe(http, url, *, timeout, method="get", max_redirects=5, **kwargs):

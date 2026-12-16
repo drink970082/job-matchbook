@@ -76,6 +76,23 @@ describe('Watchlist actions', () => {
       expect(mockPrisma.watched_companies.create).not.toHaveBeenCalled()
     })
 
+    it.each(['icims', 'pinpoint'])('rejects a %s slug that is not one host label', async (source) => {
+      for (const slug of ['10.0.0.5/x', '10.0.0.5', 'evil.com/x', 'acme/x', 'a.b', `careers-acme.${source}.com`]) {
+        const r = await addWatchedCompany({ source, slug, name: 'X' })
+        expect(r).toEqual({ success: false, error: 'slug contains invalid characters' })
+      }
+      expect(mockPrisma.watched_companies.create).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['icims', 'careers-acme'], ['pinpoint', 'acme_co'], ['greenhouse', 'acme.ai'], ['ashby', 'Rose Rocket'],
+      ['phenom', 'apply.careers.microsoft.com/microsoft.com'],
+    ])('accepts the %s slug %s', async (source, slug) => {
+      mockPrisma.watched_companies.findFirst.mockResolvedValue(null)
+      mockPrisma.watched_companies.create.mockResolvedValue({ id: 1 } as any)
+      expect((await addWatchedCompany({ source, slug, name: 'X' })).success).toBe(true)
+    })
+
     it('accepts a legit multi-part slug', async () => {
       mockPrisma.watched_companies.findFirst.mockResolvedValue(null)
       mockPrisma.watched_companies.create.mockResolvedValue({ id: 1 } as any)

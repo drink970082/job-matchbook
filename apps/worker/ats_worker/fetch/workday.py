@@ -19,7 +19,7 @@ import requests
 
 from ats_worker.fetch._pacing import HostPacer
 from ats_worker.fetch._paged import paged_details
-from ats_worker.util import html_to_text, is_safe_public_url, to_iso_date
+from ats_worker.util import html_to_text, slug_url, to_iso_date
 
 SOURCE = "workday"
 _CXS = "https://{tenant}.{dc}.myworkdayjobs.com/wday/cxs/{tenant}/{site}"
@@ -41,16 +41,12 @@ def _stub_age_days(prose) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def _parts(slug: str):
+def _cxs(slug: str) -> str:
+    """The board's CXS base URL from its "tenant/dc/site" slug."""
     bits = slug.split("/")
     if len(bits) != 3 or not all(bits):
         raise ValueError(f"workday slug must be 'tenant/datacenter/site', got {slug!r}")
-    # The `.myworkdayjobs.com` suffix is hardcoded, so today no slug can build an
-    # internal host; guard the BUILT url anyway so that holds if the slug charset
-    # ever loosens (a '#' would truncate the suffix). (SPEC §11.)
-    if not is_safe_public_url(_CXS.format(tenant=bits[0], dc=bits[1], site=bits[2])):
-        raise ValueError(f"workday slug builds an unsafe host: {slug!r}")
-    return bits  # tenant, dc, site
+    return slug_url(_CXS, tenant=bits[0], dc=bits[1], site=bits[2])
 
 
 def parse_listing(payload: dict) -> list[dict]:
@@ -131,9 +127,8 @@ def fetch_one(slug: str, external_id: str, company_name: str,
         # HTML career page with a 200 — a check that can never say "gone" (#266).
         raise ValueError(f"workday fetch_one takes an external path '/job/...', "
                          f"got {external_id!r}")
-    tenant, dc, site = _parts(slug)
+    cxs = _cxs(slug)
     http = session or requests
-    cxs = _CXS.format(tenant=tenant, dc=dc, site=site)
     resp = _PACER.request(http, "get", cxs + external_id, headers=_JSON, timeout=timeout)
     resp.raise_for_status()
     return parse_job(resp.json(), company_name)
@@ -151,8 +146,7 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
     detail payload — so the row would key on jobReqId and a later hydration would
     insert a SECOND row under the GUID. Every non-'drop' verdict therefore falls
     through and hydrates, which is also the fail-open path for a broken predicate."""
-    tenant, dc, site = _parts(slug)
-    cxs = _CXS.format(tenant=tenant, dc=dc, site=site)
+    cxs = _cxs(slug)
 
     def _page(http, offset):
         resp = _PACER.request(
