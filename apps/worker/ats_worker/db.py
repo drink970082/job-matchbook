@@ -151,8 +151,8 @@ def record_board_listing(conn: sqlite3.Connection, source: str, slug: str, liste
 
 
 # --- watchlist ------------------------------------------------------------
-# The watchlist is DB-owned (table `watched_companies`), so the web UI manages it
-# and a future promotion step can append to it. The worker only reads it.
+# The watchlist is DB-owned (table `watched_companies`): the web and MCP manage it, and the
+# worker reads it and writes only each board's last-pass record.
 
 def get_watchlist(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
@@ -227,8 +227,8 @@ def record_board_health(conn: sqlite3.Connection, source: str, slug: str, *, now
                         status: str, figures: dict | None = None) -> None:
     """Overwrite a watchlist row's last-pass record (#231): `status` is `ok`, `disabled` or a closed
     error category; `figures` (BOARD_HEALTH_FIGURES) is None for a failed fetch, so a
-    failure never shows the previous pass's counts. A board not on the watchlist (a
-    config-only company) updates nothing."""
+    failure never shows the previous pass's counts. A board no longer on the
+    watchlist (removed while the pass ran) updates nothing."""
     f = figures or {}
     conn.execute(
         "UPDATE watched_companies SET last_fetched_at=?, last_fetch_status=?, "

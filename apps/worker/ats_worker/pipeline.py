@@ -24,7 +24,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
 from decimal import Decimal
 from urllib.parse import urlparse
 
@@ -37,6 +36,7 @@ from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SO
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
 from .source_check import observation_error_category
+from .util import to_iso_date
 
 
 # --- fetch ----------------------------------------------------------------
@@ -382,15 +382,11 @@ def _feed_posting_view(listing: dict) -> dict:
     `_too_old` parses an ISO date (so max_age_days would quietly never fire — and
     stale listings are the larger half of what the filters catch here).
 
-    An absent or unreadable date yields None, which `_too_old` keeps — the same
-    err-toward-keep policy the board path already applies to a dateless posting.
+    `to_iso_date` alone decides what is a date, as for the boards. Anything else is None,
+    which `_too_old` keeps.
     """
-    try:
-        posted_at = datetime.fromtimestamp(
-            int(listing.get("date_posted")), tz=timezone.utc).date().isoformat()
-    except (TypeError, ValueError, OSError, OverflowError):
-        posted_at = None
-    return {"job_title": listing.get("title") or "", "posted_at": posted_at}
+    return {"job_title": listing.get("title") or "",
+            "posted_at": to_iso_date(listing.get("date_posted"))}
 
 
 def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
@@ -408,8 +404,8 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
 
     A feed is a transport, not a source: resolved postings carry the underlying
     board's (source, external_id), so they dedup against the watchlist and across
-    feeds. Listings we can't resolve are recorded (feed_unresolved) as a
-    next-step backlog, never silently dropped. Mirrors run_fetch's resilience:
+    feeds. Listings we can't resolve are recorded (feed_unresolved), never silently
+    dropped. Mirrors run_fetch's resilience:
     one bad board never aborts the batch. A feed download that raises ingests nothing
     and records its category (`observation_error_category`, the closed set a failed
     board records) as `download_failed`

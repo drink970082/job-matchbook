@@ -390,7 +390,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     are both needed.
   - **Postings without a date.** icims, smartrecruiters, pinpoint, workable and oracle
     return no posting date, and `custom` and `browser` return one only when the recipe
-    maps `posted_at`. Every other board date, a recipe's included, is read by
+    maps `posted_at`. Every other board date, a recipe's included, and the feed's are read by
     `util.to_iso_date`: a real ISO date at the start of the text, "July 17, 2026",
     "Jul 17, 2026", or an epoch number in seconds or milliseconds. Anything else is no
     date, and so is any date before 2000-01-01: a placeholder (`0`, `0001-01-01`) or a
@@ -1000,8 +1000,9 @@ to other adapters.
   int** where the age gate parses an ISO date. Both mistranslations fail *silently*
   and in opposite directions — an unmapped title matches no keep-list, so the feed
   ingests nothing; an unmapped epoch is unparseable, so `max_age_days` never fires —
-  which is why the mapping is pinned by tests rather than left implicit. An absent
-  or unreadable date keeps the listing, matching the board path.
+  which is why the mapping is pinned by tests rather than left implicit.
+  `util.to_iso_date` reads the date, as for the boards (§7.1 `fetch/`): a listing whose
+  value it reads as no date is kept.
   **The age gate then runs a second time, on the board's own date.** The pre-resolve
   pass judges the feed's `date_posted` — a proxy, but the only date available while the
   fetch is still avoidable, so that is where the cost is saved; before the upsert,
@@ -1489,6 +1490,7 @@ changes it.
 | A feed ingests only the surfaced ids, under the board's source | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_keeps_only_surfaced_ids_and_records_unresolved` |
 | A failed feed download costs the feed, not the pass | `apps/worker/tests/test_worker_runs.py::test_a_failed_feed_download_is_recorded_and_the_pass_goes_on` |
 | The scope filter runs before the resolve | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_drops_a_title_excluded_listing_before_it_costs_anything` |
+| The feed's date is read as a board's, and a value that is no date keeps the listing | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_judges_age_on_the_date_to_iso_date_reads` |
 | The feed's epoch date is translated before the age gate | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_age_gates_on_the_feeds_epoch_date` |
 | The age gate runs again on the board's date | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_re_gates_on_the_boards_date_not_the_feeds` |
 | An unresolved record clears once the posting is ingested | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_clears_stale_unresolved_row_on_successful_reingest` |

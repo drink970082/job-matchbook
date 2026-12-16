@@ -89,8 +89,8 @@ def test_unresolvable_returns_none(url):
 
 
 @pytest.mark.parametrize("url, host, reason", [
-    ("https://acme.wd5.myworkdayjobs.com/External/job/X_R1",
-     "acme.wd5.myworkdayjobs.com", "workday_deferred"),
+    ("https://acme.wd5.myworkdayjobs.com/External",  # no `job` segment
+     "acme.wd5.myworkdayjobs.com", "unsupported_host"),
     ("https://careers.qualtrics.com/careers/job/1?gh_jid=1",
      "careers.qualtrics.com", "embedded_greenhouse"),
     ("https://jobs.smartrecruiters.com/Acme/12345",

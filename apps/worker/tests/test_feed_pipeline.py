@@ -607,22 +607,46 @@ def test_run_feed_re_gates_on_the_boards_date_not_the_feeds(db_path):
     assert all_postings(conn) == []
 
 
-@pytest.mark.parametrize("bad", [None, "", "not-a-date", [], {}, "2026-06-01"])
-def test_run_feed_keeps_a_listing_with_no_readable_date(db_path, bad):
-    # Err toward keep, the same policy the board path applies to a dateless posting.
-    # Parametrized rather than looped over one connection: a loop reusing the same url
-    # makes every iteration after the first a no-op upsert, so the assertion would pass
-    # on iteration 1 alone and the other cases would measure nothing.
-    # "2026-06-01" is an ISO date, NOT the epoch int the feed actually sends — int()
-    # rejects it, so it must land here (kept) rather than be silently half-parsed.
+# What the feed may put in `date_posted`, and the day it states (None: no date). Read by
+# util.to_iso_date alone, the reader of every board date.
+FEED_DATES = [
+    (RECENT_EPOCH, "2026-06-01"), (float(RECENT_EPOCH), "2026-06-01"),
+    (RECENT_EPOCH * 1000, "2026-06-01"),                  # milliseconds
+    (STALE_EPOCH, "2026-01-01"), (STALE_EPOCH * 1000, "2026-01-01"),
+    ("2026-06-01", "2026-06-01"), ("2026-01-01T09:30:00Z", "2026-01-01"),
+    ("January 1, 2026", "2026-01-01"), (946684800, "2000-01-01"),
+    # No date: a placeholder, a misread number, or text that is not a date.
+    (0, None), (-1, None), (-62135596800, None), (946684799, None), (20260101, None),
+    (True, None), (10 ** 18, None), (float("nan"), None),
+    (None, None), ("", None), ("not-a-date", None), ("0001-01-01", None),
+    (str(STALE_EPOCH), None), ("0", None), ([], None), ({}, None),
+]
+
+
+@pytest.mark.parametrize("value, day", FEED_DATES, ids=lambda v: repr(v))
+def test_run_feed_judges_age_on_the_date_to_iso_date_reads(db_path, value, day):
+    # One value per database: a second listing of the same id would be a no-op upsert.
     conn = db.connect(db_path)
+    counts: dict = {}
+    pipeline.run_feed(
+        conn, now=NOW, keep_categories=["Software"], max_age_days=30, counts=counts,
+        fetch_fn=lambda s, sl, n: [_posting("aaaa-1111", source=s, posted_at="2026-05-30")],
+        feed_fn=lambda: [_listing("Software Engineer", date_posted=value)],
+    )
+    too_old = day is not None and day < "2026-05-05"
+    assert (counts["dropped_age"], counts["inserted"]) == ((1, 0) if too_old else (0, 1))
+    # The stored date is the board's, whatever the feed said.
+    assert [r["posted_at"] for r in all_postings(conn)] == ([] if too_old else ["2026-05-30"])
+
+
+def test_run_feed_keeps_a_listing_with_no_date_field(db_path):
+    conn = db.connect(db_path)
+    listing = _listing("Software Engineer")
+    del listing["date_posted"]
     inserted = pipeline.run_feed(
         conn, now=NOW, keep_categories=["Software"], fetch_fn=_make_fetch_fn([]),
-        detail_fetch_fn=_detail_serves, max_age_days=30,
-        feed_fn=lambda: [_listing("Software Engineer", date_posted=bad)],
-    )
+        max_age_days=30, feed_fn=lambda: [listing])
     assert inserted == 1
-    assert len(all_postings(conn)) == 1
 
 
 def test_run_feed_reads_the_feeds_title_key_not_job_title(db_path):

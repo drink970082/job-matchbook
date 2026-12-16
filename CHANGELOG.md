@@ -235,6 +235,13 @@ left, so if the script above deleted the newest posting its number is used again
 
 ### Fixed
 
+- **A feed date is a date or nothing, as a board's is (#410).** A listing with `date_posted: 0`,
+  a negative number or any date before 2000-01-01 was dropped as too old; it is now kept, and
+  so is one whose date is a number sent as text. A date in milliseconds or written as text
+  ("2026-01-01", "July 17, 2026") was not understood and now counts for `max_age_days`. Epoch
+  seconds from 2000-01-01 on, which the feed sends, read as before. An unparseable Workday
+  link counts as `unsupported_host` in the pass record, no longer as `workday_deferred`; the
+  intake funnel adds up both, in old records too.
 - **The D. E. Shaw recipe example reads the whole description (#405)**: it joins the
   summary, responsibilities and requirements fields instead of the summary alone. A board
   already on a watchlist keeps its stored recipe until that row is replaced.

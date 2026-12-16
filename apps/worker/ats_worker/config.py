@@ -9,11 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# Must match fetch.ADAPTERS — but importing fetch here would pull in `requests`
-# at import time, so we keep an explicit local allowlist instead.
-# Watchlist-capable sources (boards we can enumerate). Feed-only per-listing
-# sources (oracle, jobvite) are intentionally absent — they can't be a watchlist
-# company. Must match the watchlist-capable subset of fetch.ADAPTERS.
+# The watchlist-capable sources (boards we can enumerate): fetch.ADAPTERS without the
+# feed-only per-listing ones (oracle, jobvite). An explicit list, because importing fetch
+# here would pull in `requests`.
 VALID_SOURCES = ("greenhouse", "lever", "ashby", "workday", "pinpoint",
                  "smartrecruiters", "workable", "icims", "phenom", "custom", "browser")
 
@@ -72,9 +70,7 @@ class Candidate:
 
 @dataclass(frozen=True)
 class Feed:
-    """A discovery feed. `categories` is the cheap pre-filter keep-list; an empty
-    `url` means use the adapter's default listings URL."""
+    """A discovery feed. `categories` is the cheap pre-filter keep-list."""
     name: str
     enabled: bool = False
     categories: list[str] = field(default_factory=lambda: list(DEFAULT_FEED_CATEGORIES))
-    url: str = ""

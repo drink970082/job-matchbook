@@ -17,7 +17,7 @@ shapes:
 The remaining unresolvable cases (embedded greenhouse — a `gh_jid` on a custom
 domain has no slug, handled by an enriching I/O resolver outside this module; any
 other ATS host; a workday URL with no `job` segment) are left for the caller to
-record via `classify_reason` as a next-step backlog item.
+record under their `classify_reason`.
 """
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ def _path_parts(parsed) -> list[str]:
 def resolve_url(url: str | None) -> tuple[str, str, str] | None:
     """Return (source, slug, external_id) for a resolvable board URL, else None.
 
-    Pure, no I/O. None means "not resolvable in v1" — the caller records it.
+    Pure, no I/O. None means no board and job id can be read from it: the caller records it.
     """
     if not url:
         return None
@@ -238,7 +238,7 @@ def _resolve_workday(host: str, parts: list[str]) -> tuple[str, str, str] | None
 def classify_reason(url: str | None) -> tuple[str, str]:
     """Return (host, reason) for an unresolvable URL — the fail-bucket label.
 
-    reason ∈ {workday_deferred, embedded_greenhouse, unsupported_host}.
+    reason ∈ {embedded_greenhouse, unsupported_host}.
     """
     if not url:
         return ("", "unsupported_host")
@@ -247,10 +247,8 @@ def classify_reason(url: str | None) -> tuple[str, str]:
     except ValueError:
         return ("", "unsupported_host")
     host = (p.hostname or "").lower()
-    if host.endswith("myworkdayjobs.com"):
-        return (host, "workday_deferred")
     if "gh_jid" in parse_qs(p.query or ""):
         # Greenhouse embedded on a custom careers domain: we have the job id but
-        # not the board slug, so we can't call boards-api. Next-step item.
+        # not the board slug, so we can't call boards-api without reading the page.
         return (host, "embedded_greenhouse")
     return (host, "unsupported_host")
