@@ -50,7 +50,7 @@ test('the status strip counts postings, triage work, failures and spend', async 
         job_posting_id: id, state, cost_usd: cost, last_attempted_at: now, created_at: now } })
     await triageRow(p1.id, 'complete', '0.0003')
     await triageRow(p2.id, 'provider_error', '0.0001')
-    expect(await getActivityStatus()).toEqual({ lastPass: null, lastFailure: null, new24h: 1, new7d: 1, assessed24h: 1, failures24h: 1,
+    expect(await getActivityStatus()).toEqual({ lastPass: null, lastFailure: null, passIntervalHours: 24, new24h: 1, new7d: 1, assessed24h: 1, failures24h: 1,
         spend7dUsd: 0.0004, waitingForTriage: 0, funnel: expect.objectContaining({ latest_pass: null }) })
 })
 
@@ -78,10 +78,13 @@ test('the status strip reads the latest pass record, not the newest posting', as
     const run = (started_at: string, status: string, extra: object = {}) => prisma.worker_runs.create({ data: {
         started_at, status, config_json: '{"schedule_hours":6}', counts_json: '{"fetch":{"boards_failed":3}}', ...extra } })
     await run('2026-11-21T00:00:00.000Z', 'ok', { finished_at: '2026-11-21T00:05:00.000Z' })
-    await run('2026-11-22T00:00:00.000Z', 'failed', { error_category: 'abandoned', fetch_only: true, counts_json: 'not json' })
+    await run('2026-11-22T00:00:00.000Z', 'failed', { error_category: 'abandoned', counts_json: 'not json' })
     expect((await getActivityStatus()).lastPass).toEqual({
         startedAt: '2026-11-22T00:00:00.000Z', finishedAt: null, status: 'failed', errorCategory: 'abandoned',
-        fetchOnly: true, triageEnabled: false, config: { schedule_hours: 6 }, counts: {} })
+        config: { schedule_hours: 6 }, counts: {} })
+    // The overdue rule's interval is the stored one, which the worker schedules on.
+    await prisma.runtime_settings.create({ data: { id: 1, pass_interval_hours: 12 } })
+    expect((await getActivityStatus()).passIntervalHours).toBe(12)
 })
 
 // start_pass marks the dead row abandoned and inserts the new running row in one

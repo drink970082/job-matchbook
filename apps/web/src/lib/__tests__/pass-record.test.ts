@@ -16,7 +16,7 @@ const COUNTS = {
 
 const pass = (over: Partial<PassRecord> = {}): PassRecord => ({
     startedAt: START, finishedAt: '2026-11-22T00:04:12.000Z', status: 'ok', errorCategory: null,
-    fetchOnly: false, triageEnabled: true, counts: COUNTS,
+    counts: COUNTS,
     config: { schedule_hours: 6, requirements: { backend: 'codex', model: 'gpt-5.6-luna', effort: 'low' },
         triage: { backend: 'openrouter-native', limit: 300, max_usd: '0.25' } },
     ...over,
@@ -63,7 +63,7 @@ test('a pass that failed before its first stage names why, and a failed feed dow
 })
 
 test('a pass that keeps dying shows as a problem even while the next one runs', () => {
-    // Every slot: the dead pass is marked abandoned as the next one starts running.
+    // Every time: the dead pass is marked abandoned as the next one starts running.
     const running = pass({ status: 'running', finishedAt: null, counts: {} })
     const failure = { startedAt: '2026-11-21T18:00:00.000Z', errorCategory: 'abandoned', since: 3 }
     const d = describePass(running, at(0.5), failure)
@@ -82,19 +82,48 @@ test('a running pass is fine within the pass interval and a problem past it', ()
 })
 
 test('no pass within the interval means the worker may be stopped; none at all says so', () => {
-    expect(describePass(pass(), at(6.5)).problem).toBeNull()
-    expect(describePass(pass(), at(8)).problem).toMatch(/No pass started in 8h 0m .*6h.*worker may be stopped/)
+    expect(describePass(pass(), at(6.5), null, 6).problem).toBeNull()
+    expect(describePass(pass(), at(8), null, 6).problem).toMatch(/No pass started in 8h 0m .*6h.*worker may be stopped/)
     // A record without schedule_hours falls back to the 24h default.
     expect(describePass(pass({ config: {} }), at(8)).problem).toBeNull()
     expect(describePass(null, at(0)).problem).toMatch(/No pass recorded yet/)
 })
 
-test('a fetch-only pass, a skipped triage and what waits, a triage stopped early', () => {
-    const fetchOnly = describePass(pass({ fetchOnly: true, triageEnabled: false, config: {},
-        counts: { fetch: COUNTS.fetch } }), at(1))
-    expect(fetchOnly.ranWith).toBe('fetch only; every 24h')
-    expect(fetchOnly.lines.slice(-2).map((l) => l.text)).toEqual(['Requirements: not run (fetch only)',
-        'Triage: not run (fetch only)'])
+test('overdue follows the interval stored in Settings once it is the longer one', () => {
+    // 6h to 24h: the worker waits for 24h now, so no alarm at 8h.
+    expect(describePass(pass(), at(8), null, 24).problem).toBeNull()
+    expect(describePass(pass(), at(25)).problem).toBeNull()      // the day the clock goes back
+    expect(describePass(pass(), at(26), null, 24).problem).toMatch(/No pass started in 26h 0m .*24h/)
+    // 24h to 1h: the pass comes at the next hourly check; no alarm before it.
+    expect(describePass(pass({ config: { schedule_hours: 24 } }), at(8), null, 1).problem).toBeNull()
+})
+
+test('a last pass recorded in the future is a problem: the worker runs none until then', () => {
+    expect(describePass(pass(), at(-0.5), null, 6).problem).toBeNull()      // a browser clock a little behind
+    expect(describePass(pass(), at(-5), null, 6).problem).toMatch(/recorded in the future \(2026-11-22T00:00:00.000Z\)/)
+    const failed = (errorCategory: string) => describePass(pass({ status: 'failed', errorCategory }), at(-5), null, 6).problem
+    expect(failed('crashed')).toMatch(/recorded in the future/)
+    // The worker does not count these two, so it carries on.
+    expect(failed('settings_invalid')).toMatch(/^Last pass failed: settings_invalid/)
+    expect(failed('profile_invalid')).toMatch(/^Last pass failed: profile_invalid/)
+})
+
+test('a pass before the profile is confirmed names what it would run with and why both stages were skipped', () => {
+    const d = describePass(pass({ counts: { fetch: COUNTS.fetch, feed: {}, expire: COUNTS.expire,
+        requirements: { skipped: 'profile not confirmed', checked: 9, would_discard: 4, would_discard_by_reason: { location: 4 } },
+        triage: { skipped: 'profile not confirmed' } } }), at(1))
+    expect(d).toEqual({ problem: null, state: 'finished in 4m 12s',
+        ranWith: 'requirements codex gpt-5.6-luna (low); triage openrouter-native, USD 0.25 cap; every 6h',
+        lines: [
+            { stage: 'fetch', warn: true, text: 'Fetch: 168 boards, 31 failed; 12 new postings' },
+            { stage: 'expire', warn: false, text: 'Closures: 2 closed of 50 re-checked, 47 inconclusive' },
+            { stage: 'requirements', warn: true,
+                text: 'Requirements: skipped (profile not confirmed); the current profile would cut 4 waiting posting(s)' },
+            { stage: 'triage', warn: true, text: 'Triage: skipped (profile not confirmed)' },
+        ] })
+})
+
+test('a skipped triage and what waits, a triage stopped early', () => {
     // Triage that cannot run leaves its postings in progress (#317): the line counts them.
     const skipped = describePass(pass({ counts: { triage: { skipped: 'no_api_key', waiting: 14 } } }), at(1))
     expect(skipped.lines.at(-1)).toEqual({ stage: 'triage', text: 'Triage: skipped (no_api_key); 14 waiting', warn: true })

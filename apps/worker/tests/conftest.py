@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from ats_worker import run
@@ -29,6 +31,17 @@ def _isolated_pass_lock(tmp_path, monkeypatch):
     # None, so the fetch short-circuits before any socket is opened.
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "no-codex-home"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "no-claude-home"))
+
+
+@pytest.fixture(autouse=True)
+def _utc():
+    """The schedule counts clock hours of the process's zone: pin it, so no test depends on
+    this machine's. A test of another zone passes it in (`pass_due(tz=...)`)."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setenv("TZ", "UTC")
+        time.tzset()
+        yield
+    time.tzset()
 
 
 @pytest.fixture(autouse=True)

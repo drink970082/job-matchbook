@@ -1,6 +1,5 @@
 // A watchlist board's last-pass record (#231), written by the worker's run_fetch on
-// watched_companies, read as one state. The rule is the worker's db.board_health (MCP
-// list_sources returns the same state); both are pinned by
+// watched_companies, read as one state for the Sources tab and MCP list_sources. Pinned by
 // apps/worker/tests/fixtures/board-health-cases.json.
 //
 // `kept` is postings stored with a description (gate discards and bodyless excluded);
@@ -13,7 +12,7 @@ export const BOARD_HEALTH = ['never_fetched', 'disabled', 'fetch_failed', 'empty
     'kept_zero', 'teaser', 'ok'] as const
 export type BoardHealth = (typeof BOARD_HEALTH)[number]
 
-// worker db.TEASER_MEDIAN_CHARS
+// The worker's db.TEASER_MEDIAN_CHARS, pinned by its tests/test_source_enums_sync.py.
 export const TEASER_MEDIAN_CHARS = 1500
 
 export type BoardHealthRecord = {

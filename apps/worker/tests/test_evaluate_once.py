@@ -173,7 +173,7 @@ def test_a_fetch_discard_is_final_and_counted(tmp_path, board, provider):
     dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z")
     board.append(make_posting("far", location="Shanghai, China"))
-    _pass(dbfile, fetch_only=True)
+    _pass(dbfile)
     assert _state(dbfile)["far"] == ("cut", 1, None)
     _pass(dbfile)
     assert _state(dbfile)["far"] == ("cut", 1, None)
@@ -182,10 +182,12 @@ def test_a_fetch_discard_is_final_and_counted(tmp_path, board, provider):
 def test_an_old_posting_is_evaluated_and_nothing_ages_out(tmp_path, board, provider):
     # One age setting (the profile's max_age_days, at fetch): no evaluation window.
     dbfile = _boot(tmp_path / "a.db")
-    _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z")
-    _pass(dbfile, fetch_only=True)
+    _profile(dbfile)
+    _pass(dbfile)                                               # collects and stops
+    assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
     conn = db.connect(dbfile)
     conn.execute("UPDATE job_postings SET posted_at='2020-01-01' WHERE external_id='1'")
+    conn.execute("UPDATE candidate_profile SET confirmed_at='2026-11-25T00:00:00.000Z'")
     conn.commit()
     conn.close()
     _pass(dbfile)
@@ -249,7 +251,9 @@ def test_confirming_during_fetch_waits_for_the_catch_up_pass(
     assert _state(dbfile) == {"1": ("in_progress", None, None), "2": ("in_progress", None, None)}
 
     conn = db.connect(dbfile)
-    assert run.catch_up_due(db.profile_confirmed_at(conn), db.last_pass_started(conn))
+    assert run.pass_due(run._epoch("2026-12-04T11:00:00.000Z"), 24,
+                        last_started=db.last_pass_started(conn),
+                        confirmed_at=db.profile_confirmed_at(conn))[0]
     conn.close()
     clock["now"] = "2026-12-04T11:00:00.000Z"
     _pass(dbfile)
@@ -260,14 +264,14 @@ def test_confirming_during_fetch_waits_for_the_catch_up_pass(
 
 def test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress(
         tmp_path, board, provider):
-    # #446: nothing is cut before the profile is confirmed, at fetch either (a fetch-only
-    # pass too). The miss is stored in progress and counted in the dry run; the first
-    # confirmed pass cuts it without a provider call. Scope drops apply throughout.
+    # #446: nothing is cut before the profile is confirmed, at fetch either. The miss
+    # is stored in progress and counted in the dry run; the first confirmed pass cuts it
+    # without a provider call. Scope drops apply throughout.
     board[:] = [make_posting("far", location="Shanghai, China"),
                 make_posting("off", job_title="Accountant")]
     dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile, title_include='["engineer"]')
-    _pass(dbfile, fetch_only=True)
+    _pass(dbfile)
     assert _state(dbfile) == {"far": ("in_progress", None, None)}
     board.append(make_posting("far2", location="Shanghai, China"))
     _pass(dbfile)

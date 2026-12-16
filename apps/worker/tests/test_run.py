@@ -70,29 +70,6 @@ def _stub_pass_record(monkeypatch):
     monkeypatch.setattr(run, "_read_secrets", lambda conn: {})
 
 
-def test_run_once_fetch_only_stops_before_the_requirements(monkeypatch):
-    # --fetch-only must return BEFORE any requirements call (a quota-free board refresh).
-    order = []
-    for stage, ret in (("run_fetch", 0), ("run_expire", 0), ("run_requirements", None)):
-        monkeypatch.setattr(run.pipeline, stage,
-                            lambda *a, _s=stage, **k: order.append(_s))
-
-    class FakeConn:
-        def close(self):
-            pass
-
-    monkeypatch.setattr(run.db, "connect", lambda path: FakeConn())
-    _stub_pass_record(monkeypatch)
-    monkeypatch.setattr(run.db, "get_candidate_profile", lambda conn: None)
-    monkeypatch.setattr(run.db, "get_watchlist",
-                        lambda conn: [{"source": "greenhouse", "slug": "a", "name": "A"}])
-    monkeypatch.setattr(run.db, "count_in_progress", lambda conn: 0)
-
-    run.run_once(db_path=":memory:", env=_ENV,
-                 fetch_only=True)
-    assert order == ["run_fetch", "run_expire"]  # no requirements stage
-
-
 def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
     dbfile = bootstrap_confirmed_db(tmp_path / "codex-requirements.db")
     captured = {}
@@ -196,7 +173,7 @@ def test_run_once_gates_browser_sources(monkeypatch, tmp_path):
     # The skipped row says why it has no fetch record, rather than reading never fetched.
     row = dbmod.connect(str(dbfile)).execute(
         "SELECT * FROM watched_companies WHERE source='browser'").fetchone()
-    assert (row["last_fetch_status"], dbmod.board_health(row)) == ("disabled", "disabled")
+    assert row["last_fetch_status"] == "disabled"
 
     # browser sources stored on: they pass through
     run_pass(dbfile, env=_ENV, browser_sources=1)
@@ -211,20 +188,21 @@ def test_browser_sources_on_without_playwright_are_reported(monkeypatch, tmp_pat
     monkeypatch.setattr(run.pipeline, "run_fetch", lambda *a, **k: 0)
     dbfile = bootstrap_db(tmp_path / "applications.db")
     conn = dbmod.connect(dbfile)
-    conn.execute("INSERT INTO runtime_settings (id, browser_sources) VALUES (1, 1)")
+    conn.execute("INSERT INTO runtime_settings (id, browser_sources, provider_backend) "
+                 "VALUES (1, 1, 'ollama')")
     conn.commit()
-    run.run_once(db_path=dbfile, env=_ENV, fetch_only=True)
+    run.run_once(db_path=dbfile, env=_ENV)
     # No browser board on the watchlist: nothing would fail, so nothing is said.
     assert "no Playwright" not in capsys.readouterr().out
     insert_boards(conn, [{"source": "browser", "slug": "b", "name": "B",
                           "recipe": {"url": "https://example.com/jobs"}}])
-    run.run_once(db_path=dbfile, env=_ENV, fetch_only=True)
+    run.run_once(db_path=dbfile, env=_ENV)
     assert "browser sources are on, but this worker has no Playwright" in capsys.readouterr().out
     config = conn.execute("SELECT config_json FROM worker_runs ORDER BY id DESC").fetchone()[0]
     assert '"playwright":false' in config
     conn.execute("UPDATE runtime_settings SET browser_sources=0")
     conn.commit()
-    run.run_once(db_path=dbfile, env=_ENV, fetch_only=True)
+    run.run_once(db_path=dbfile, env=_ENV)
     config = conn.execute("SELECT config_json FROM worker_runs ORDER BY id DESC").fetchone()[0]
     assert '"playwright":null' in config        # not checked while browser sources are off
     assert isinstance(run.playwright_available(), bool)
@@ -267,42 +245,6 @@ def test_run_once_runs_enabled_feed_and_skips_disabled(monkeypatch, tmp_path):
     calls.clear()
     run_pass(dbfile, env=_ENV, feeds_enabled=0)
     assert calls == []
-
-
-@pytest.mark.parametrize("name", run.RETIRED_ENV)
-@pytest.mark.parametrize("where", ["env_file", "process"])
-def test_a_retired_environment_name_refuses_startup_and_says_where_the_setting_lives(
-        monkeypatch, tmp_path, name, where):
-    # #316: SCREEN_BACKEND (or any retired name) still set after the upgrade must not be
-    # ignored: the stage would run on another provider and store its verdict once. No
-    # pass starts, and nothing reads the old name as a fallback.
-    import os as _os
-    monkeypatch.setattr(_os, "environ", {k: v for k, v in _os.environ.items()
-                                         if k not in run.RETIRED_ENV})
-    env_file = tmp_path / ".env"
-    env_file.write_text(f"{name}=x\n" if where == "env_file" else "")
-    if where == "process":
-        _os.environ[name] = "x"
-    monkeypatch.setattr(run, "run_once", lambda **kw: pytest.fail("a pass started"))
-    with pytest.raises(SystemExit) as exc:
-        run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
-    assert f"{name} is no longer read: set it in the web (Settings)" in str(exc.value.code)
-
-
-def test_a_current_name_that_shares_a_prefix_with_a_retired_one_starts_the_worker(
-        monkeypatch, tmp_path):
-    # Whole names only: OLLAMA_HOST, which the host's Ollama reads, is not OLLAMA_MODEL.
-    import os as _os
-    monkeypatch.setattr(_os, "environ", {k: v for k, v in _os.environ.items()
-                                         if k not in run.RETIRED_ENV})
-    _os.environ["OLLAMA_HOST"] = "http://localhost:11434"
-    env_file = tmp_path / ".env"
-    env_file.write_text("PROVIDER_API_KEY=k\nPROVIDER_API_BASE_URL=http://x\n"
-                        "REQUIREMENTS_EVAL_BACKEND=ollama\n")
-    started = []
-    monkeypatch.setattr(run, "run_once", lambda **kw: started.append(kw))
-    run.main(["--once", "--env", str(env_file), "--db", str(tmp_path / "db.sqlite")])
-    assert len(started) == 1
 
 
 def test_run_once_uses_the_stored_model(monkeypatch, tmp_path):
@@ -440,8 +382,9 @@ def test_rescreen_screened_is_gone(tmp_path, capsys):
 
 
 # Every provider and cap flag the worker took until #417, the names before #316 and #317,
-# and abbreviations of each, which argparse would otherwise complete.
+# and abbreviations of each, which argparse would otherwise complete; `--fetch-only` (#440).
 GONE_FLAGS = [
+    "--fetch-only", "--fetch",
     "--ignore-db-settings", "--model=q:1", "--provider-backend=ollama", "--provider-model=m",
     "--provider-effort=high", "--requirements-call-cap=7", "--requirements-workers=2",
     "--triage-backend=extract", "--triage-limit=9", "--triage-spend-cap-usd=0.1",
@@ -466,7 +409,7 @@ def test_a_removed_flag_or_its_abbreviation_refuses_the_start(
     assert "set in the web (Settings, AI provider)" in err and "service unit" in err
 
 
-@pytest.mark.parametrize("flag", ["--run", "--fetch", "--on", "--test", "--en=x"])
+@pytest.mark.parametrize("flag", ["--run", "--on", "--test", "--en=x"])
 def test_an_abbreviation_of_a_kept_flag_is_refused_too(tmp_path, flag):
     with pytest.raises(SystemExit) as exc:
         run.main([flag, "--db", str(tmp_path / "db.sqlite")])
@@ -846,18 +789,17 @@ def test_main_once_refuses_to_start_inside_another_pass(monkeypatch, tmp_path):
     assert calls == []
 
 
-def test_a_scheduled_pass_skips_the_slot_instead_of_dying(monkeypatch, tmp_path, caplog):
+def test_a_scheduled_pass_is_skipped_instead_of_dying(monkeypatch, tmp_path, caplog):
     # Daemon side of the refusal: a scheduled firing that finds the lock held must skip
-    # THIS slot and leave the daemon scheduled. A hand run raises SystemExit instead, and
+    # THIS pass and leave the daemon scheduled. A hand run raises SystemExit instead, and
     # conflating the two would take the daemon down whenever an operator ran a pass by
-    # hand — which wall-clock slots make MORE likely, not less, because a habitual 08:00
-    # hand run now collides with the 08:00 slot every single day.
+    # hand.
     fired: list = []
 
-    def fake_scheduler(job, schedule_hours):
-        # Fire the registered job once, the way a real slot would, then return instead
+    def fake_scheduler(job):
+        # Fire the registered job once, the way a real tick would, then return instead
         # of blocking. Discarding the callable would leave nothing under test.
-        fired.append(schedule_hours)
+        fired.append(job)
         job()
 
     monkeypatch.setattr(run, "_run_scheduler", fake_scheduler)
@@ -870,7 +812,6 @@ def test_a_scheduled_pass_skips_the_slot_instead_of_dying(monkeypatch, tmp_path,
     monkeypatch.setattr(run.db, "profile_confirmed_at", lambda conn: None)
     monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn, **_: False)
     monkeypatch.setattr(run.db, "latest_pass_failure", lambda conn: None)
-    monkeypatch.setattr(run, "_local_hour", lambda: 0)
 
     db = str(tmp_path / "applications.db")
     with run.pass_lock(db_path=db):
@@ -882,7 +823,7 @@ def test_a_scheduled_pass_skips_the_slot_instead_of_dying(monkeypatch, tmp_path,
     # journald needs the two interleaved rather than split across stdout and stderr.
     assert "skipping this pass" in caplog.text
     assert {r.levelname for r in caplog.records} == {"WARNING"}
-    assert fired == [24]                                 # ... but the daemon lives on
+    assert len(fired) == 1                               # ... but the daemon lives on
 
 
 def test_main_once_takes_the_lock_and_gives_it_back(monkeypatch, tmp_path):
@@ -898,33 +839,7 @@ def test_main_once_takes_the_lock_and_gives_it_back(monkeypatch, tmp_path):
         pass
 
 
-# --- wall-clock schedule ---------------------------------------------------
-
-@pytest.mark.parametrize("hours,expected", [
-    (1, "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23"),
-    (2, "0,2,4,6,8,10,12,14,16,18,20,22"),
-    (3, "0,3,6,9,12,15,18,21"),
-    (4, "0,4,8,12,16,20"),
-    (6, "0,6,12,18"),
-    (8, "0,8,16"),
-    (12, "0,12"),
-])
-def test_the_schedule_is_evenly_spaced_wall_clock_slots(hours, expected):
-    # The behavior change this replaces: `add_job(once, "interval", hours=h)` fired at
-    # LAUNCH TIME + h, so starting the worker at 09:47 put passes at 09:47/13:47/17:47 and
-    # a restart silently re-phased the whole day. Slots are now absolute, so a restart
-    # cannot move them and two hosts agree on when a pass happens.
-    assert run.cron_hours(hours) == expected
-
-
-def test_a_daily_schedule_is_one_midnight_slot_and_not_an_empty_list():
-    # The off-by-one that would be invisible: `range(0, 24, 24)` is `[0]`, but a `<`-vs-
-    # `<=` slip gives `[]`, which APScheduler accepts as a trigger that NEVER FIRES. The
-    # daemon would start clean, print a schedule, and sit dead forever — and 24 was the
-    # shipped default, so this is the path most installs take.
-    assert run.cron_hours(24) == "0"
-    assert run.cron_hours(24).split(",") == ["0"]
-
+# --- the daemon: launch and hourly ticks (the rule itself: test_schedule.py) -------------
 
 # The daemon's injected clock: 2026-12-04T05:00:00Z, 00:00 America/New_York.
 NOW = 1796360400.0
@@ -940,16 +855,16 @@ def _daemon_harness(monkeypatch, schedule_hours=4, with_ticks=False, last_starte
     `started` and `passes` append into a shared `order` list as well, so a test can
     assert SEQUENCE and not just counts — the stub returns instead of blocking, which
     hides the one thing that matters about `--run-now` (see the ordering test).
-    The clock is `NOW`; by default the last pass started a minute short of one interval
-    ago, so there is no launch pass and the next slot is not taken.
+    The clock is `NOW`; by default the last pass started an hour short of one interval
+    ago, so there is no launch pass.
     """
     order: list = []
     started: list = []
     passes: list = []
     ticks: list = []
 
-    def fake_scheduler(job, hours):
-        started.append(hours)
+    def fake_scheduler(job):
+        started.append(1)
         order.append("scheduler")
         ticks.append(job)
 
@@ -965,7 +880,7 @@ def _daemon_harness(monkeypatch, schedule_hours=4, with_ticks=False, last_starte
     stored = {"pass_interval_hours": schedule_hours}
     monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: dict(stored))
     if last_started == "recent":
-        last_started = _stamp(NOW - schedule_hours * 3600 + 60)
+        last_started = _stamp(NOW - (schedule_hours - 1) * 3600)
     monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: last_started)
     monkeypatch.setattr(run.db, "profile_confirmed_at", lambda conn: None)
     monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn, **_: False)
@@ -976,46 +891,36 @@ def _daemon_harness(monkeypatch, schedule_hours=4, with_ticks=False, last_starte
     return started, passes, order
 
 
-@pytest.mark.parametrize("hour,hours,due", [(0, 24, True), (6, 24, False), (8, 4, True),
-                                            (9, 4, False), (13, 1, True)])
-def test_a_tick_is_due_on_the_slots_of_the_interval(hour, hours, due):
-    assert run.slot_due(hour, hours) is due
-
-
 def test_the_hourly_tick_reads_the_stored_interval_at_every_firing(monkeypatch, tmp_path):
-    # Design note fork 6: the trigger fires hourly and the job returns unless
-    # `hour % pass_interval_hours == 0`, so an interval changed in the web applies from
-    # the next hour with no restart. A skipped hour runs no pass and writes no record.
-    started, passes, order, ticks, stored = _daemon_harness(monkeypatch, 24, with_ticks=True)
+    # An interval changed in the web, shorter or longer, applies from the next tick with no
+    # restart.
+    started, passes, order, ticks, stored = _daemon_harness(
+        monkeypatch, 24, with_ticks=True, last_started=_stamp(NOW - 8 * 3600))
     run.main(["--env", str(tmp_path / "none.env")])
     (tick,) = ticks
-    hour = {"now": 6}
-    monkeypatch.setattr(run, "_local_hour", lambda: hour["now"])
     tick()
-    assert passes == []                    # 06:00 is not a slot of every 24h
-    stored["pass_interval_hours"] = 6      # changed in the web, no restart
+    assert passes == []                    # 8h into 24h
+    stored["pass_interval_hours"] = 6      # shorter: overdue at once
     tick()
-    assert len(passes) == 1                # 06:00 is a slot of every 6h
-    hour["now"] = 7
+    assert len(passes) == 1
+    stored["pass_interval_hours"] = 12     # longer than the 8h gone by
     tick()
     assert len(passes) == 1
 
 
 def test_an_interval_that_is_not_a_whole_number_cannot_crash_the_daemon(monkeypatch, tmp_path, capsys):
-    # A hand-written 1.5 divides 24 but is no slot: `cron_hours` would raise in `range()`
-    # before the scheduler starts. `resolve` refuses it, so the daemon starts on the
-    # default, says why once, and every tick stays on the 24h slots.
+    # A hand-written 1.5 divides 24. `resolve` refuses it, so the daemon starts on the
+    # default, says why once, and every tick stays on 24h.
     monkeypatch.setattr(run, "_last_schedule_problem", [None])
-    started, passes, order, ticks, stored = _daemon_harness(monkeypatch, 1.5, with_ticks=True)
+    started, passes, order, ticks, stored = _daemon_harness(
+        monkeypatch, 1.5, with_ticks=True, last_started=_stamp(NOW - 3 * 3600))
     run.main(["--env", str(tmp_path / "none.env")])
-    assert started == [24]
-    assert run.cron_hours(started[0]) == "0"
     (tick,) = ticks
-    monkeypatch.setattr(run, "_local_hour", lambda: 3)
     tick()
     tick()
-    assert passes == []                    # 03:00 is a slot of 1.5h, not of 24h
-    assert capsys.readouterr().out.count("[schedule] pass_interval_hours") == 1
+    assert passes == []                    # 3h is due at 1.5h, not at 24h
+    out = capsys.readouterr().out
+    assert out.count("[schedule] pass_interval_hours") == 1 and "(every 24h;" in out
 
 
 def test_a_daemon_start_with_no_pass_record_runs_a_pass_at_launch(monkeypatch, tmp_path):
@@ -1031,85 +936,32 @@ def test_a_daemon_start_an_interval_after_the_last_pass_runs_one(monkeypatch, tm
     assert len(passes) == 1
 
 
-def test_a_daemon_start_soon_after_a_pass_waits_for_the_slots(monkeypatch, tmp_path, capsys):
+def test_a_daemon_start_soon_after_a_pass_waits_and_says_until_when(monkeypatch, tmp_path, capsys):
     # A crash loop must not become a pass loop: a container restarting every few seconds
     # would otherwise start a pass, with its provider calls and board requests, each time.
     started, passes, order = _daemon_harness(monkeypatch, 24, last_started=_stamp(NOW - 30))
     for _ in range(3):
         run.main(["--env", str(tmp_path / "none.env")])
-    assert passes == [] and started == [24, 24, 24]
-    assert "no pass at launch" in capsys.readouterr().out
+    assert passes == [] and len(started) == 3
+    out = capsys.readouterr().out
+    assert "no pass at launch: the last one started at 2026-12-04T04:59:30.000Z" in out
+    # NOW is 05:00 and that pass started in the hour from 04:00.
+    assert "next pass expected at 2026-12-05 04:00 UTC (every 24h;" in out
 
 
-@pytest.mark.parametrize("ago_h,hours,due", [
-    (None, 24, True), (24, 24, True), (23.9, 24, False), (0, 24, False),
-    (1, 1, True), (0.5, 1, False)])
-def test_the_launch_rule_runs_a_pass_when_none_started_within_an_interval(ago_h, hours, due):
-    started = None if ago_h is None else _stamp(NOW - ago_h * 3600)
-    assert run.launch_due(started, NOW, hours) is due
+def test_the_startup_line_names_the_tick_that_runs_the_next_pass(monkeypatch, tmp_path, capsys):
+    # After a launch pass the line counts from that pass, not from the one before it.
+    started, passes, order = _daemon_harness(monkeypatch, 6, last_started=None)
 
-
-@pytest.mark.parametrize("ago_h,hours,taken", [
-    (None, 24, False), (24, 24, False), (11.9, 24, False), (1, 24, False),
-    (59 / 60, 24, True), (5 / 60, 24, True), (1, 1, False), (31 / 60, 1, False),
-    (29 / 60, 1, True), (5 / 60, 1, True)])
-def test_a_slot_is_taken_by_a_pass_started_within_min_of_an_hour_and_half_an_interval(
-        ago_h, hours, taken):
-    # At most an hour, so the longest gap is the interval + 1h, inside the web's alarm.
-    started = None if ago_h is None else _stamp(NOW - ago_h * 3600)
-    assert run.slot_taken(started, NOW, hours) is taken
-
-
-@pytest.mark.parametrize("confirmed,started,due", [
-    (None, None, False), (None, "2026-12-04T05:00:00.000Z", False),
-    ("2026-12-04T05:00:00.000Z", None, True),
-    ("2026-12-04T06:00:00.123Z", "2026-12-04T05:00:00.000Z", True),
-    ("2026-12-04T05:00:00.000Z", "2026-12-04T06:00:00.000Z", False)])
-def test_a_confirmation_after_the_last_pass_is_due_a_catch_up(confirmed, started, due):
-    assert run.catch_up_due(confirmed, started) is due
-
-
-def test_a_malformed_stored_time_raises_instead_of_reading_as_absent():
-    for check in (lambda: run.launch_due("not a time", NOW, 24),
-                  lambda: run.slot_taken("not a time", NOW, 24),
-                  lambda: run.catch_up_due("not a time", None)):
-        with pytest.raises(run.MalformedStoredTime, match="not a time"):
-            check()
-
-
-def test_an_off_slot_tick_runs_a_pass_only_while_no_counted_pass_exists(
-        monkeypatch, tmp_path, capsys):
-    started, passes, order, ticks, _ = _daemon_harness(
-        monkeypatch, 24, with_ticks=True, last_started=None)
-    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
+    def record(**kw):
+        passes.append(kw)
+        monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: _stamp(NOW))
+    monkeypatch.setattr(run, "run_once", record)
+    monkeypatch.setattr(run, "_clock", lambda: NOW + 120)
     run.main(["--env", str(tmp_path / "none.env")])
-    (tick,) = ticks
-    tick()
-    assert len(passes) == 2 and "first fetch has not run yet" in capsys.readouterr().out
-    monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: _stamp(NOW - 60))
-    tick()
-    assert len(passes) == 2
-
-
-def test_a_launch_just_before_a_slot_runs_one_pass_not_two(monkeypatch, tmp_path, capsys):
-    # Started at 23:55 with the last pass more than a day ago: the launch pass runs at
-    # 23:55, and the 00:00 slot five minutes later is skipped, not a second pass.
-    started, passes, order, ticks, _ = _daemon_harness(
-        monkeypatch, 24, with_ticks=True, last_started=_stamp(NOW - 30 * 3600))
-    launch = NOW - 300
-    monkeypatch.setattr(run, "_clock", lambda: launch)
-    run.main(["--env", str(tmp_path / "none.env")])
-    assert len(passes) == 1
-    monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: _stamp(launch))
-    monkeypatch.setattr(run, "_clock", lambda: NOW)
-    monkeypatch.setattr(run, "_local_hour", lambda: 0)
-    (tick,) = ticks
-    tick()
-    assert len(passes) == 1 and "slot skipped" in capsys.readouterr().out
-    # The next day's slot runs: the launch pass is an interval and five minutes old.
-    monkeypatch.setattr(run, "_clock", lambda: NOW + 24 * 3600)
-    tick()
-    assert len(passes) == 2
+    out = capsys.readouterr().out
+    assert len(passes) == 1 and "running a pass at launch: no pass has run yet" in out
+    assert "next pass expected at 2026-12-04 11:00 UTC (every 6h;" in out
 
 
 def test_run_now_runs_exactly_one_pass_before_the_scheduler_takes_over(monkeypatch, tmp_path):
@@ -1120,7 +972,33 @@ def test_run_now_runs_exactly_one_pass_before_the_scheduler_takes_over(monkeypat
     started, passes, order = _daemon_harness(monkeypatch)
     run.main(["--run-now", "--env", str(tmp_path / "none.env")])
     assert len(passes) == 1
-    assert started == [4]
+    assert started == [1]
+
+
+def test_run_now_forces_the_launch_pass_only_never_an_hourly_tick(monkeypatch, tmp_path):
+    # Forced at every tick, it would run a pass, and spend provider quota, every hour.
+    started, passes, order, ticks, _ = _daemon_harness(monkeypatch, 24, with_ticks=True)
+    launch = _stamp(NOW)
+    run.main(["--run-now", "--env", str(tmp_path / "none.env")])
+    monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: launch)
+    for hour in range(1, 24):
+        monkeypatch.setattr(run, "_clock", lambda: NOW + hour * 3600)
+        ticks[0]()
+    assert len(passes) == 1
+    monkeypatch.setattr(run, "_clock", lambda: NOW + 24 * 3600)
+    ticks[0]()
+    assert len(passes) == 2
+
+
+def test_the_startup_line_says_when_a_last_pass_in_the_future_stops_holding_passes_back(
+        monkeypatch, tmp_path, capsys, caplog):
+    started, passes, order = _daemon_harness(monkeypatch, 6, last_started=_stamp(NOW + 30 * 3600))
+    run.main(["--env", str(tmp_path / "none.env")])
+    assert passes == [] and "started in the future (2026-12-05T11:00:00.000Z)" in caplog.text
+    assert "next pass expected at 2026-12-05 17:00 UTC (every 6h;" in capsys.readouterr().out
+    _daemon_harness(monkeypatch, 6, last_started="not a time")
+    run.main(["--env", str(tmp_path / "none.env")])
+    assert "no pass is expected until the problem above is fixed" in capsys.readouterr().out
 
 
 def test_run_now_and_once_together_are_a_parser_error(monkeypatch, tmp_path):
@@ -1145,17 +1023,16 @@ def test_run_now_runs_its_pass_BEFORE_the_scheduler_starts(monkeypatch, tmp_path
 
 def test_a_contended_run_now_logs_and_still_starts_the_scheduler(monkeypatch, tmp_path,
                                                                  caplog):
-    # `--run-now` is documented as "run one pass immediately, THEN keep the wall-clock
+    # `--run-now` is documented as "run one pass immediately, THEN keep the
     # schedule". A hand pass holding the lock must therefore cost the startup pass, not
     # the daemon: exiting here would mean a worker that refuses to come up for as long as
-    # an operator's `--once` is running — and wall-clock slots make that collision MORE
-    # likely, since hand runs cluster on the hour. Only a foreground `--once` exits.
+    # an operator's `--once` is running. Only a foreground `--once` exits.
     started, passes, order = _daemon_harness(monkeypatch)
     db = str(tmp_path / "applications.db")
     with run.pass_lock(db_path=db):
         run.main(["--run-now", "--db", db, "--env", str(tmp_path / "none.env")])
     assert passes == []                 # the startup pass was refused...
-    assert started == [4]               # ...and the daemon came up anyway
+    assert started == [1]               # ...and the daemon came up anyway
     assert "skipping this pass" in caplog.text
 
 
@@ -1167,9 +1044,8 @@ def test_a_contended_run_now_logs_and_still_starts_the_scheduler(monkeypatch, tm
 # — reverting the entire feature — keeps the suite green.
 
 def test_the_daemon_registers_an_hourly_cron_trigger(monkeypatch):
-    # The wiring assertion: an hourly wall-clock tick (the job decides whether the hour is
-    # a slot). An `interval` trigger would still fire hourly while silently reintroducing
-    # launch-relative drift.
+    # The wiring assertion: a tick on the hour (the job decides whether a pass is due). An
+    # `interval` trigger would fire hourly from the launch minute instead.
     pytest.importorskip("apscheduler")
     captured = {}
 
@@ -1184,7 +1060,7 @@ def test_the_daemon_registers_an_hourly_cron_trigger(monkeypatch):
     import apscheduler.schedulers.blocking as blocking
     monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
 
-    run._run_scheduler(lambda: None, 4)
+    run._run_scheduler(lambda: None)
 
     trigger = captured["trigger"]
     assert type(trigger).__name__ == "CronTrigger"
@@ -1193,7 +1069,7 @@ def test_the_daemon_registers_an_hourly_cron_trigger(monkeypatch):
 
 
 def test_the_daemon_sets_the_misfire_grace_that_apscheduler_defaults_to_one_second(monkeypatch):
-    # The only non-default of the three. APScheduler drops a missed slot after ONE SECOND
+    # The only non-default of the three. APScheduler drops a missed tick after ONE SECOND
     # otherwise, and the deleted eager pass used to hide that by always running at startup.
     pytest.importorskip("apscheduler")
     captured = {}
@@ -1205,11 +1081,9 @@ def test_the_daemon_sets_the_misfire_grace_that_apscheduler_defaults_to_one_seco
     import apscheduler.schedulers.blocking as blocking
     monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
 
-    # Just under an hour whatever the interval: a late tick still runs inside its own
-    # hour, so `slot_due` judges the slot it was scheduled for.
-    for hours in (1, 4, 24):
-        run._run_scheduler(lambda: None, hours)
-        assert captured["misfire_grace_time"] == 3599 < 3600
+    # Ticks missed in a suspend coalesce into the newest, which is under an hour old.
+    run._run_scheduler(lambda: None)
+    assert captured["misfire_grace_time"] == 3599 and captured["coalesce"] is True
 
 
 def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
@@ -1230,7 +1104,7 @@ def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
     saved = root.handlers[:]
     try:
         root.handlers = []
-        run._run_scheduler(lambda: None, 4)
+        run._run_scheduler(lambda: None)
         assert root.handlers, "the daemon installed no handler"
         assert "%(asctime)s" in root.handlers[0].formatter._fmt
     finally:

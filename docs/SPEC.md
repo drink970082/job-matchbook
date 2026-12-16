@@ -55,7 +55,7 @@ The web app holds tracking, setup and the kept postings, the loopback write API
   (direction N1-N3).
 - **Tracking generates no résumé or cover letter, sends no reminder and has no kanban
   board** (direction N10).
-- **No GPU required, and no provider for the tracker or a `--fetch-only` pass.** Both
+- **No GPU required, and no provider for the tracker.** Both
   stages run on every confirmed pass and need a configured provider; the adapters and
   defaults are in [STAGES](STAGES.md) section 3.4.
 - **The worker issues no schema DDL** — Prisma owns the schema.
@@ -170,8 +170,8 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
 as the host UID/GID. It starts only under the compose profile `worker`, which the root
 `.env.example` sets (`COMPOSE_PROFILES=worker`): a root `.env` without it (a native-worker
 host) starts web and autoheal only, so `docker compose up` never adds a second worker
-beside a native one. It and `web` wait for the `schema` service to exit 0 (web's
-dependency is `required: false`, so without the profile web starts alone). It stops on
+beside a native one. It waits for the `schema` service to exit 0. `web` waits for it to end
+and starts whatever its exit (`required: false`), or at once without the profile. The worker stops on
 `SIGINT` (`stop_signal`): the worker is PID 1 with no SIGTERM handler, and
 `KeyboardInterrupt` lets a main-thread pass record itself failed; a pass in a scheduler
 thread is killed at the stop timeout and recorded abandoned by the next pass. In the container the
@@ -248,53 +248,51 @@ modules are pure and dependency-injected; real services are wired only in `run.p
 - **`run.py` — entry point and wiring.** Runs one pass (`--once`) or the daemon, and is
   the one module that binds the real network callables, the provider backend and the clock.
   The pass is the sequence in `run_once`. Inputs: the flags that choose what runs (`--once`,
-  `--run-now`, `--fetch-only`, `--test-connection`) and on which files (`--db`, `--env`),
+  `--run-now`, `--test-connection`) and on which files (`--db`, `--env`),
   `.env` (`DB_PATH` and `OLLAMA_NUM_CTX`), and the database (the runtime settings and keys,
   the candidate profile, the watchlist). There is no config file. Outputs: stored postings, stage results,
   verdicts, and the pass record (§9 "Pass record"). Rules:
-  - The daemon's trigger fires every hour on the hour; the tick re-reads the stored pass
-    interval (else 24) and runs a pass only when `hour % interval == 0` (`slot_due`), so
-    passes land on wall-clock slots (00:00, then every N hours), a changed interval
-    applies from the next hour with no restart, and a skipped hour writes no pass record.
-    A tick that starts an hour or more late is dropped (`MISFIRE_GRACE_S` = 3599 s: any
-    grace under an hour keeps a late tick inside its own hour). On the spring-forward
-    night the skipped local hour has no tick, so a slot on it (02:00 at an interval of 1
-    or 2) runs no pass that day; the fall-back night ticks the repeated hour twice, an
-    hour apart. A restart cannot re-phase the day: the slots stay where they are.
+  - The daemon decides whether a pass is due at launch and at every hourly tick, on the hour,
+    with one pure function (`pass_due`). The first line that applies decides:
+    1. `--run-now`, at launch only: a pass runs.
+    2. A stored pass start or confirmation time does not parse, or the last pass starts in
+       the future: no pass, and the value is logged (`UnusableStoredTime`; data integrity,
+       not "no pass yet"). The daemon stays up, so connection tests and board checks are
+       still answered.
+    3. The newest row is `failed` `settings_invalid` or `profile_invalid` and the settings
+       and profile would fail the same way (`_no_work_failure_recorded`): no pass. The
+       failure stays the newest row, recorded once, until it is fixed.
+    4. No counted pass has started: a pass runs (a new Docker install's launch pass fails
+       `settings_invalid` before a provider is set).
+    5. The profile was confirmed after the last counted pass started, and not in the
+       future: a pass runs (the catch-up), so postings are judged within an hour of
+       confirming (the confirmation gate below).
+    6. No posting is stored and a watchlist board added since the last counted pass started
+       has no fetch record (`db.first_fetch_owed`: the setup checklist sets the provider
+       before the board, so the first counted pass can find an empty watchlist): a pass
+       runs. A fetch writes the board's `last_fetch_status` whether it succeeds or fails,
+       and a pass killed before reaching a board still had it on its watchlist, so each
+       board added is owed one pass.
+    7. The stored interval has passed since the last counted pass started: a pass runs.
   - A **counted** pass is a pass record row of any status except `failed` with
     `settings_invalid` or `profile_invalid`: those stop before any fetch or provider call
-    (`db.last_pass_started`). In an evaluating daemon a fetch-only pass is not counted at a
-    tick or for the catch-up below.
-  - The daemon runs a pass at launch when no counted pass started within the last pass
-    interval (`launch_due`); otherwise it prints `[schedule] no pass at launch` and waits,
-    so a restart loop runs at most one pass that does work per interval. `--run-now` runs
-    the launch pass regardless.
-  - A due slot is skipped when a counted pass (a launch pass, a hand `--once`) started
-    less than min(1h, half the interval) before it (`slot_taken`): a launch at 23:55 runs
-    that pass and skips 00:00. The longest gap between passes is the interval + 1h.
-  - A pass is evaluated only once the profile is confirmed (the confirmation gate below),
-    which the web setup checklist says. When `candidate_profile.confirmed_at` is later
-    than the newest counted start, the launch, or else the next hourly tick, runs one pass
-    (`catch_up_due`), so postings are judged within an hour of confirming. That pass
-    starts after the confirmation, so it runs once.
-  - The first fetch does not wait for a slot. An hourly tick runs a pass, slot or not,
-    while no counted pass has ever started (`db.last_pass_started` is none: a new Docker
-    install's launch pass fails `settings_invalid` before a provider is set), or while no
-    posting is stored and a watchlist board added since the newest counted pass started
-    has no fetch record (`db.first_fetch_owed`: the setup checklist sets the provider
-    before the board, so the first counted pass can find an empty watchlist). A fetch
-    writes the board's `last_fetch_status` whether it succeeds or fails, and a pass killed
-    before reaching a board still had it on its watchlist, so each board added is owed one
-    pass; a stored posting ends the rule.
-  - An off-slot pass (the catch-up or the first fetch) is not run while the newest pass
-    row is `failed` `settings_invalid` or `profile_invalid` and the settings and profile
-    would fail the same way (`_no_work_failure_recorded`): an install with no provider
-    records the failure once, not once an hour. A slot tick does not apply this: slot
-    passes still run and record it.
-  - A stored pass start or confirmation time that does not parse is a data-integrity
-    failure, not "no pass": the launch and every tick that read one run no pass and log
-    the value (`MalformedStoredTime`); the daemon stays up, so connection tests and
-    board checks are still answered.
+    (`db.last_pass_started`). A crashed, killed or running pass counts, so a restart loop runs
+    at most one pass that does work per interval.
+  - The interval is counted in clock hours from the hour the last counted pass started in, so
+    there is no fixed time of day: after a pass at 14:20 the next one at 6 h is at the 20:00
+    tick, and the tick's own delay never adds up. At an interval of 1 h half of it must have
+    passed as well: after a launch pass at 09:55 the next one is at 11:00. The hours are the local clock's
+    (`TZ`): a daily pass keeps its hour and runs once on every date across a daylight saving
+    change, and one at an hour the change removes (02:00) moves to 03:00 from then on. At the
+    other intervals one gap that day can be an hour shorter or longer, and a pass whose hour is
+    removed, or comes less than half the interval after the last one, moves to the next hour.
+  - The stored interval (else 24) is re-read at every tick, so a change applies from the next
+    hour with no restart. A tick that runs no pass writes no pass record. Ticks missed while
+    the computer sleeps or the worker is down are not made up one by one: the launch, or the
+    first tick after, runs one pass if one is due.
+  - At start the daemon prints why a pass runs or not, then when the next one is expected
+    (`next_pass_at`, the same rule asked for the ticks to come; with a last pass in the
+    future, the ticks after it).
   - The worker reads the candidate profile and the watchlist and never writes either:
     the web and MCP do. With no profile row a pass fetches unfiltered and stops at the
     confirmation gate below (`[gate] no candidate profile is stored`); an empty watchlist
@@ -307,8 +305,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     (`pipeline.preview_gate`). `confirmed_at` is read with the profile, in one row read at
     the start of the pass (`profile.load`), so a profile confirmed while a pass runs is
     judged by the catch-up pass, not by that one. Nothing is cut before confirmation, at
-    fetch either (§9 "Stage gating"). `--fetch-only` stops at the same
-    point and records no dry run.
+    fetch either (§9 "Stage gating").
   - **Runtime settings (#252).** At the start of every pass, before anything is fetched,
     `run_once` reads the `runtime_settings` row (§8) and `settings.resolve` fills what is
     NULL with the default; with no row, every setting is its default. There is no other
@@ -316,9 +313,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     feed, browser source or pass interval. `run.main` refuses an unknown flag and any
     abbreviation (exit 2; the message names the `--flag` words and prints no other part of the
     command line, which could hold a key), so a command line that still names a provider or a
-    cap starts neither a pass nor the daemon. A retired environment
-    name (`providers.RETIRED_ENV`) set in `.env` or the process environment stops it too,
-    and `doctor` fails on it.
+    cap starts neither a pass nor the daemon. An unknown name in `.env` or the process
+    environment is ignored and changes no setting.
     A provider slot (the default provider, which serves both stages, or a stage's own)
     resolves as one unit: a stored backend brings its own stored model, effort and base URL,
     and a NULL one is that backend's default. There is no default provider and no default
@@ -327,8 +323,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     invalid combination (an `api` provider without a model, a cap
     below 1, a triage spend cap on a provider other than `openrouter-native`, the provider
     `none`, an interval that is not a whole divisor of 24), the pass fails `settings_invalid` naming
-    the setting; a hand `--once` exits non-zero, the daemon logs it and waits for the
-    next slot. A `--fetch-only` pass needs no provider. The triage stage without a
+    the setting; a hand `--once` exits non-zero, the daemon logs it and runs the
+    next pass at the first tick after it is fixed. The triage stage without a
     provider of its own uses the default provider (`extract`). A stage on a metered provider (`api`, `openrouter-native`)
     with its cap unset prints `[settings] WARNING <cap> is unset` every pass. `run_once`
     takes resolved settings in place of the row for tests only: the provider `none` (no model
@@ -372,8 +368,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
 - **`config.py` — fixed vocabularies.** The watchlist sources (`VALID_SOURCES`,
   `RECIPE_SOURCES`), the default pass interval and feed categories, the work-authorization
   vocabulary, and the `Candidate` and `Feed` value types. No file is read. The pass
-  interval must divide 24 (`settings.resolve`): a non-divisor would run tighter than
-  configured across midnight, and a value over 24 would collapse to one daily slot.
+  interval must divide 24 (`settings.resolve`), so passes keep the same hours every day.
 - **`fetch/` — board adapters.** One module per platform, registered in `fetch.ADAPTERS`.
   Each returns posting dicts with the keys of `util.POSTING_FIELDS` (`source`,
   `external_id`, `company_name`, `job_title`, `location`, `job_url`, `description`,
@@ -390,7 +385,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     are both needed.
   - **Postings without a date.** icims, smartrecruiters, pinpoint, workable and oracle
     return no posting date, and `custom` and `browser` return one only when the recipe
-    maps `posted_at`. Every other board date, a recipe's included, is read by
+    maps `posted_at`. Every other board date, a recipe's included, and the feed's are read by
     `util.to_iso_date`: a real ISO date at the start of the text, "July 17, 2026",
     "Jul 17, 2026", or an epoch number in seconds or milliseconds. Anything else is no
     date, and so is any date before 2000-01-01: a placeholder (`0`, `0001-01-01`) or a
@@ -471,7 +466,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   keeps `active` listings whose `category` is in the configured list; the feed's
   sponsorship label is not read, since a sponsorship cut is the requirements stage's,
   from the posting's text. `resolve` maps an apply URL to `(source, slug, external_id)`
-  and labels the rest (`classify_reason`) for `feed_unresolved`. `embedded_gh` fetches a
+  and gives the rest the reason it is counted under (`classify_reason`). `embedded_gh` fetches a
   company page to read an embedded Greenhouse board token; it recovers only tokens in the
   server-rendered HTML.
 - **`db.py` — SQLite access.** Connects with WAL and a 5000 ms `busy_timeout`, and holds
@@ -531,7 +526,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   capture prints its cause (status and reason, exception type, "not logged in", a
   malformed or partial payload), for both fetchers. A
   pass on a registry row with `quota=True` (`codex`, `claude-code`) calls it after the
-  requirements stage and before triage (never on a `--fetch-only` or unconfirmed pass); the web quota bar (§7.2) shows the last snapshot written. A logged-out
+  requirements stage and before triage (never on an unconfirmed pass); the web quota bar (§7.2) shows the last snapshot written. A logged-out
   codex publishes `auth_required` plus a ready-to-paste `login_command` (codex:
   `codex login --device-auth`, prefixed with a non-default `CODEX_HOME`); a logged-out
   claude publishes nothing.
@@ -561,9 +556,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     are set and the profile is confirmed, the deterministic requirements gate (`requirements.deterministic_requirements`, the
     requirements stage's own code) before the upsert: a gate miss is stored with its requirements
     result (backend `deterministic`) and the verdict `cut`, and makes no model call. A posting with no
-    description is not stored: it is recorded in `feed_unresolved` (`feed="watchlist"`,
-    `reason="empty_description"`) and stays re-fetchable, and the record clears once the
-    board returns the body. Each board's last pass is written on its watchlist row (§9
+    description is not stored: it is counted (`bodyless`, in the pass record and on the
+    board's row), and a later pass stores it once the board returns the body. Each board's last pass is written on its watchlist row (§9
     "Watchlist").
   - **Closure by absence.** For `fetch.ABSENCE_CLOSURE_SOURCES` (greenhouse, lever, ashby,
     pinpoint, workable: one call that returns the whole board or raises) a stored posting
@@ -771,10 +765,9 @@ through Prisma and writes only through Server Actions.
 
 *Class: **Snapshot** — mirrors `schema.prisma` (the real source of truth); if they disagree, update this spec.*
 
-Sixteen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
-`status_history`, `job_postings`, `watched_companies`, `audit_log`, `feed_unresolved`,
-`app_settings`, `requirements_verdicts`, `triage_verdicts`,
-`overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
+Fifteen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
+`status_history`, `job_postings`, `watched_companies`, `audit_log`, `app_settings`,
+`requirements_verdicts`, `triage_verdicts`, `overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
 `connection_tests`, `board_checks`, `worker_runs`). Dates are stored as **ISO-8601 strings** for sortability and
 timezone-independence (`date_applied` as `YYYY-MM-DD`; timestamps as full ISO with
 millisecond precision to match Prisma / the worker's `_now()`).
@@ -818,8 +811,9 @@ a convention held by review and by the schema-drift guard, not by the database.
 
 **Schema changes.** The schema is applied with `prisma db push` (`make db-push`, or the
 compose `schema` service under the `worker` profile), so there is **no migration
-history**. The push refuses a change that would lose data, and web and the worker stay
-down until `docker compose run --rm schema --accept-data-loss` after a backup (SETUP). A
+history**. The push refuses a change that would lose data; under compose the worker then stays
+down until `docker compose run --rm schema --accept-data-loss` after a backup (SETUP), while the
+web runs on the old schema (its dependency on `schema` is optional, `required: false`). A
 destructive change (dropping or renaming a column) can lose `applications` /
 `status_history` data with no rollback: back up `db/applications.db` first. A lost `./db` source gets a new empty schema from the push,
 not the health probe's 503 (§6).
@@ -936,12 +930,12 @@ to other adapters.
 - **A pass judges postings only under a profile that was confirmed when the pass read it.**
   The profile and `confirmed_at` are one read at the start of the pass. A pass that
   started unconfirmed runs no model stage, whatever is confirmed meanwhile; the later
-  `confirmed_at` makes the next hourly tick run a pass (`catch_up_due`). The web confirms
+  `confirmed_at` makes the next hourly tick run a pass (`pass_due`). The web confirms
   only the stored version its click names: the one the profile form shows, or, on a page
   without the form, the one the page was last rendered with (§7.2 "Setup checklist"). `confirmed_at` is
   stamped just before its transaction commits: a pass that starts and reads the profile
   between the two, in a later second than the stamp, gets no catch-up pass, and its
-  postings wait for the next slot.
+  postings wait for the next pass.
 - **The stub gate decides which detail calls a pass makes.**
   For `fetch.STUB_GATE_SOURCES` (§7.1 `fetch/`) `run_fetch` hands the adapter a `keep`
   predicate that judges each list stub before its detail call: a title or age miss is
@@ -996,14 +990,15 @@ to other adapters.
   board detail fetch and no requirements call. For a listing that would have *ingested*
   those are one-time costs (`existing_external_ids` prunes it next pass); what recurs every pass is the resolve for whatever
   never lands. A listing the operator's config refuses is dropped outright,
-  **not** recorded in `feed_unresolved` (nothing about it is unresolved). The feed's
+  **not** counted as unresolved. The feed's
   own field names are translated first (`_feed_posting_view`): the feed publishes
   `title` where the filter reads `job_title`, and `date_posted` as a **Unix epoch
   int** where the age gate parses an ISO date. Both mistranslations fail *silently*
   and in opposite directions — an unmapped title matches no keep-list, so the feed
   ingests nothing; an unmapped epoch is unparseable, so `max_age_days` never fires —
-  which is why the mapping is pinned by tests rather than left implicit. An absent
-  or unreadable date keeps the listing, matching the board path.
+  which is why the mapping is pinned by tests rather than left implicit.
+  `util.to_iso_date` reads the date, as for the boards (§7.1 `fetch/`): a listing whose
+  value it reads as no date is kept.
   **The age gate then runs a second time, on the board's own date.** The pre-resolve
   pass judges the feed's `date_posted` — a proxy, but the only date available while the
   fetch is still avoidable, so that is where the cost is saved; before the upsert,
@@ -1018,33 +1013,27 @@ to other adapters.
   board is fetched with the existing adapter keeping **only** the surfaced postings
   (a feed company is never ingested in full like a watchlist company). Each kept
   posting is stamped with its resolved `company_slug`. A **raising** board list-fetch
-  is distinguished from a genuinely-empty board: the raise records every id that group's
-  feed listings surfaced into `feed_unresolved` (`reason="list_fetch_failed"`) instead of
-  silently dropping them — mirrors the detail-source failure recording below. A
+  is distinguished from a genuinely-empty board: the raise counts every id that group's
+  feed listings surfaced as `list_fetch_failed` instead of silently dropping them. A
   surfaced posting the board returned that fails `_valid_posting` (the watchlist's
-  validator) is not stored and is recorded as `reason="empty_description"`.
-- **Unresolvable listings are recorded, not dropped.** A URL the resolver can't map
-  to a supported board+slug (an *unparseable* workday URL, embedded greenhouse,
-  unsupported host) is upserted into `feed_unresolved` (`host` + `reason`), keyed on
-  `url`. A watchlist record outranks a feed's: it takes the row over, and a feed write to a
-  watchlist row refreshes only `updated_at` (run_fetch writes before run_feed in a pass);
-  between two feeds the last writer wins. When a later pass successfully (re-)ingests a
-  posting for that URL, its `feed_unresolved` row is cleared (`db.delete_unresolved`), so a
-  transient board failure doesn't permanently pollute the backlog; any watchlist or
-  `empty_description` row is cleared once a board returns that URL with a description. One
+  validator) is not stored and is counted as `empty_description`.
+- **Unresolvable listings are counted, not silently dropped.** The pass record's
+  `unresolved_by_reason` counts each listing the pass could not read: a URL that maps to no
+  supported board and job id (`unsupported_host`, an *unparseable* workday URL included;
+  `embedded_greenhouse`, whose page gives no board token), and the fetch failures above and
+  below. Which listing it was is stored nowhere, and nothing marks one as failed: every pass
+  that lists it tries it again, and stores it once it can be read. One
   bad board never aborts the batch (per-group try/except, mirroring `run_fetch`).
 - **Detail-fetch sources fetch one job per surfaced id.** A source with no public
   board-list endpoint (`fetch.DETAIL_SOURCES`, e.g. `oracle`, `jobvite`) is ingested by
   fetching each surfaced id directly via `fetch_one` (per-id try/except → one bad
   listing skipped), not by listing-then-filtering; its `external_id` is exactly the
   resolved id, so no keep-filter is needed.
-- **Silently-broken scrapers are made visible, and the record says which break it was.**
-  A detail-fetch failure is recorded in `feed_unresolved` like an unresolvable URL, as a
-  row and in the pass record's feed counts (the intake funnel's `unreadable`), rather than
-  vanishing into the swallowed per-listing exception — a raise or a `None` as `reason="detail_fetch_failed"` (usually a dead req),
-  a posting that came back and failed `_valid_posting` as `reason="empty_description"` (a
-  broken parser). Filing both under one string is what made the collapse warning unable to
-  say which had happened. A source that resolves ids but keeps none additionally prints a
+- **Silently-broken scrapers are made visible, and the count says which break it was.**
+  A detail-fetch failure is counted under `unresolved_by_reason` like an unresolvable URL
+  (the intake funnel's `unreadable`), rather than vanishing into the swallowed per-listing
+  exception: a raise or a `None` as `detail_fetch_failed` (usually a dead req), a posting
+  that came back and failed `_valid_posting` as `empty_description` (a broken parser). A source that resolves ids but keeps none additionally prints a
   collapse warning naming the split. (Canary self-tests and proactive banner alerting are
   deferred — see BACKLOG "Monitoring".) These sources are **feed-only**: they
   cannot enumerate a board, so they are absent from `VALID_SOURCES` (not
@@ -1086,9 +1075,9 @@ to other adapters.
   `bodyless` if any came back bodyless, else `kept_zero` (the filters kept none); with
   some kept, `details_failed` or `bodyless` when that cause is over half of what reached
   hydration (kept + bodyless + detail_failed); `teaser` (median under 1500 chars); `ok`
-  — in the web (`lib/board-health.ts`, for the Sources tab and MCP `list_sources`) and
-  the worker (`db.board_health`, read by its tests), pinned by
-  `worker/tests/fixtures/board-health-cases.json` in both suites.
+  — in the web (`lib/board-health.ts`, for the Sources tab and MCP `list_sources`),
+  pinned by `worker/tests/fixtures/board-health-cases.json`. The worker stores the figures
+  and reads no state from them; its health line flags a teaser by the same threshold.
 - **Adds are verified where a fetch can run.** MCP `add_source` and onboard-board's
   `add_watched.py` read a known-ATS board's list once and add it only if it lists a
   posting, never making a per-posting detail call. `add_watched.py` runs on the host,
@@ -1293,7 +1282,7 @@ code, not the connection: both scopes use the web's read-write Prisma client.
 **Cross-service data invariant:** the schema is owned solely by Prisma; the worker
 reads/writes rows but issues **no DDL**. The worker's test fixture
 (`apps/worker/tests/fixtures/schema.sql`) is kept in sync with `schema.prisma` by a
-CI guard (`tools/check_schema_drift.mjs`, `make check-schema`).
+CI guard (`tools/check_schema_drift.mjs`, `make check-schema`; what it compares is in §13).
 
 **One worker per database under compose:** the `worker` and `schema` services start only
 under the compose profile `worker`; `web` and `autoheal` carry no profile. A root `.env`
@@ -1318,13 +1307,10 @@ worker natively never gets a second one from `docker compose up`. Every service 
   error — there is no provider, and the deterministic gates run alone. (PRINCIPLES
   "the four kinds of uncertainty" — circuit break.)
 
-- **Wall-clock slots collide with habits, and the lock skips rather than queues.** Passes
-  land on fixed wall-clock slots (every pass interval from 00:00), not launch time + N,
-  so a hand `--once` at a slot time kills that slot's scheduled pass (`pass_lock`
-  refuses it, and a skipped slot is not made up). A hand pass started less than
-  min(1h, half the interval) before a slot takes that slot too (`slot_taken`); a hand
-  `--fetch-only` pass never takes an evaluating daemon's slot. Accepted: jitter would
-  bring back the drift slots exist to remove. The skip logs at `WARNING`.
+- **A hand-run pass moves the schedule.** The interval counts from the last counted pass, a
+  hand `--once` included, so the daemon's next pass is an interval after it. A tick that
+  finds a hand pass running is refused by `pass_lock`, skipped (logged at `WARNING`) and
+  decided again at the next tick.
 
 - **Two pipeline passes never overlap on the same database.** `run.pass_lock` wraps the
   whole pass in a non-blocking exclusive `flock` on `<resolved db>.pass.lock`, beside the
@@ -1337,7 +1323,7 @@ worker natively never gets a second one from `docker compose up`. Every service 
   refusal can name it, and is never unlinked (unlinking races). A refused pass neither
   queues, blocks nor partially runs: `--once` raises `SystemExit` with the message
   (non-zero, before any fetch or provider call), a scheduled firing logs one `WARNING`
-  and waits for the next slot. `_run_scheduler` configures logging (`basicConfig`, INFO,
+  and the next tick decides again. `_run_scheduler` configures logging (`basicConfig`, INFO,
   timestamped) in the daemon branch only, so a bare import configures nothing.
 
 **Unenforced clause (asserted, not checked).** One contract-flavored claim has no
@@ -1376,7 +1362,9 @@ pass stays `running` and the next pass marks it `failed` / `abandoned`. The reco
 A stored provider key appears in no web or MCP read, pass record or audit row. The Activity strip
 reads the pass record, not posting timestamps: a `failed` row newer than the last `ok`
 one (named by its `error_category`, even while a newer pass runs), a `running` row older
-than the pass interval, or no pass within the interval is shown as a problem. A killed
+than the pass interval, no pass within the interval (the longer of the one the last pass ran
+on and the one stored in Settings) and an hour, or a last pass recorded in the future is shown
+as a problem. A killed
 pass still reads `running` until the next pass starts or the interval elapses. The
 tallies use the glossary's words: the requirements gate's cuts at fetch are `cut` and
 `cut_by_reason` (per failed check), a feed's `cut`, triage's verdicts `kept` and `cut`;
@@ -1452,7 +1440,7 @@ changes it.
 | A completed triage `kept` or `cut` is the verdict and touches nothing else | `apps/worker/tests/test_triage.py::test_run_triage_persists_verdicts_and_leaves_lifecycle_alone` |
 | A triage pack holds only the `choice` question that decides | `apps/worker/tests/test_triage.py::test_a_pack_holds_only_the_choice_question_that_decides` |
 | A stored pack with another question is refused before any triage call; its postings wait until the packs are cleared | `apps/worker/tests/test_triage.py::test_a_stored_pack_with_an_extra_question_is_refused_before_any_call` |
-| The Activity strip says how to clear invalid packs | `apps/web/src/lib/__tests__/pass-record.test.ts::a fetch-only pass, a skipped triage and what waits, a triage stopped early` |
+| The Activity strip says how to clear invalid packs | `apps/web/src/lib/__tests__/pass-record.test.ts::a skipped triage and what waits, a triage stopped early` |
 | Stored answers that decided nothing reach neither MCP nor the web | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
 | Triage skips only on a weak preference or a YOE skip key | `apps/worker/tests/test_triage.py::test_decide_skips_only_weak_preference_or_three_plus_years` |
 | A result is saved only while its posting is still in progress with no application | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
@@ -1495,15 +1483,16 @@ changes it.
 | Marking the last row of the last page applied steps back a page | `apps/web/e2e/apply-loop.spec.ts::marking the last row of the last page applied steps back to the page before it` |
 | The list is ordered by `posted_at` desc, then id desc | `apps/web/src/__tests__/actions.int.test.ts::getJobPostings sorts newest posted only` |
 | A link is refused, not re-pointed | `apps/web/src/__tests__/link.int.test.ts::a link is refused, not re-pointed, and the same pair twice changes nothing` |
-| A feed ingests only the surfaced ids, under the board's source | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_keeps_only_surfaced_ids_and_records_unresolved` |
+| A feed ingests only the surfaced ids, under the board's source | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_keeps_only_surfaced_ids_and_counts_unresolved` |
 | A failed feed download costs the feed, not the pass | `apps/worker/tests/test_worker_runs.py::test_a_failed_feed_download_is_recorded_and_the_pass_goes_on` |
 | The scope filter runs before the resolve | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_drops_a_title_excluded_listing_before_it_costs_anything` |
+| The feed's date is read as a board's, and a value that is no date keeps the listing | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_judges_age_on_the_date_to_iso_date_reads` |
 | The feed's epoch date is translated before the age gate | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_age_gates_on_the_feeds_epoch_date` |
 | The age gate runs again on the board's date | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_re_gates_on_the_boards_date_not_the_feeds` |
-| An unresolved record clears once the posting is ingested | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_clears_stale_unresolved_row_on_successful_reingest` |
-| A watchlist record outranks a feed's | `apps/worker/tests/test_watchlist_db.py::test_a_watchlist_finding_takes_over_a_feed_row` |
+| Every unresolved listing is counted by reason, and tried again on each pass | `apps/worker/tests/test_worker_runs.py::test_every_kind_of_unresolved_listing_is_counted_and_tried_again_each_pass` |
+| A board posting with no description is counted, and stored once it has one | `apps/worker/tests/test_worker_runs.py::test_a_bodyless_board_posting_is_counted_each_pass_and_stored_once_it_has_a_body` |
 | A failing feed board is isolated | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_isolates_a_failing_board` |
-| A detail posting that fails validation is recorded as `empty_description` | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_detail_records_invalid_posting` |
+| A detail posting that fails validation is counted as `empty_description` | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_detail_counts_invalid_posting` |
 | An empty watchlist stays empty, and no profile is written, with a `config.yaml` beside the worker | `apps/worker/tests/test_run.py::test_a_config_yaml_beside_the_worker_seeds_nothing` |
 | Adds and removes are audited with the full row | `apps/web/src/__tests__/api-v1.int.test.ts::watchlist add and remove are audited with the full row and actor=mcp` |
 | MCP `list_sources` returns a recipe only as `has_recipe` | `apps/web/src/__tests__/mcp.int.test.ts::sources, profile, setup status and link suggestions read through the web actions` |
@@ -1511,7 +1500,8 @@ changes it.
 | Secret URL query values are redacted in a URL that parses and in one that does not, percent-encoded keys included | `apps/web/src/lib/__tests__/sanitize-url.test.ts::sanitizeUrl redacts secret query values in a URL that parses and in one that does not, percent-encoded keys included` |
 | A failing board records its category and the pass goes on | `apps/worker/tests/test_pipeline.py::test_a_failing_board_records_its_error_category_and_the_pass_goes_on` |
 | A board stopped early keeps what it walked and records the stopping error's category | `apps/worker/tests/test_phenom.py::test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error` |
-| Board health is one rule in worker and web (shared fixture) | `apps/worker/tests/test_pipeline.py::test_board_health_follows_the_cases_the_web_reads` |
+| Each board's last-pass record reads as one health state | `apps/web/src/__tests__/watchlist.int.test.ts::getWatchedCompanies returns the last-pass health of each board, as MCP does` |
+| The worker's and the web's teaser thresholds are the same | `apps/worker/tests/test_source_enums_sync.py::test_teaser_threshold_matches_web` |
 | The web's MCP `add_source` refuses a board the worker's check cannot verify, or that no worker answers | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source refuses, adding nothing, when no worker answers the board check` |
 | The daemon answers a board check with `verify_board`'s reason, once | `apps/worker/tests/test_board_check.py::test_a_recent_request_is_answered_with_the_verify_board_reason` |
 | The recipe check refuses a median description under the worker's threshold | `apps/worker/tests/test_check_recipe.py::test_a_short_median_is_refused_at_the_workers_threshold` |
@@ -1575,6 +1565,8 @@ changes it.
 | The write instructions carry the rules on duplicates, guessing, email text and the go-ahead | `apps/web/src/__tests__/mcp-write.int.test.ts::the write instructions carry the rules on duplicates, guessing, email text and the go-ahead (#476)` |
 | `list_jobs` says that a partial or failed read is never "no jobs" | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs says that a partial or failed read is not an empty one (#476)` |
 | The worker's SQL fixture matches `schema.prisma` | `apps/worker/tests/test_schema_sync.py::test_schema_sql_matches_prisma_models` |
+| The fixture guard fails when it reads nothing from a side | `apps/worker/tests/test_schema_sync.py::test_the_guard_fails_when_it_reads_nothing` |
+| The fixture guard sees a one-line or unquoted table, and an index on one side only | `apps/worker/tests/test_schema_sync.py::test_the_guard_sees_a_one_line_unquoted_table_and_an_index_on_one_side` |
 | The worker issues no DDL | (no test) |
 | A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
 | A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
@@ -1586,25 +1578,31 @@ changes it.
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
 | The pass lock is keyed on the resolved database path | `apps/worker/tests/test_run.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |
-| A retired environment name stops the worker before any pass and says where the setting lives | `apps/worker/tests/test_run.py::test_a_retired_environment_name_refuses_startup_and_says_where_the_setting_lives` |
+| An old environment name starts the worker and changes no setting | `apps/worker/tests/test_runtime_settings_pass.py::test_an_old_environment_name_starts_the_worker_and_changes_no_setting` |
 | A removed flag, or an abbreviation of one, stops `--once` and the daemon before any pass | `apps/worker/tests/test_run.py::test_a_removed_flag_or_its_abbreviation_refuses_the_start` |
-| A refused scheduled pass skips its slot and stays scheduled | `apps/worker/tests/test_run.py::test_a_scheduled_pass_skips_the_slot_instead_of_dying` |
-| Wall-clock slots are evenly spaced and tile the day | `apps/worker/tests/test_run.py::test_the_schedule_is_evenly_spaced_wall_clock_slots` |
+| A refused scheduled pass is skipped and the daemon stays scheduled | `apps/worker/tests/test_run.py::test_a_scheduled_pass_is_skipped_instead_of_dying` |
+| Each state of the schedule rule has one answer | `apps/worker/tests/test_schedule.py::test_each_state_has_one_answer_and_says_why` |
+| Ninety days of tick jitter run the right number of passes at the same hours, at every interval | `apps/worker/tests/test_schedule.py::test_ninety_days_of_jitter_run_the_right_number_of_passes_at_the_same_hours` |
+| A daily pass runs once on every date across a daylight saving change | `apps/worker/tests/test_schedule.py::test_a_daily_pass_runs_once_on_every_date_across_a_clock_change` |
+| No gap between passes is longer than the web's overdue limit across a daylight saving change | `apps/worker/tests/test_schedule.py::test_every_interval_keeps_its_count_and_the_webs_limit_across_a_clock_change` |
+| A worker back after several due times runs one pass | `apps/worker/tests/test_schedule.py::test_a_worker_down_over_several_due_times_runs_one_pass_when_it_is_back` |
+| Restarts add no pass | `apps/worker/tests/test_schedule.py::test_restarts_at_any_minute_add_no_pass` |
+| `--run-now` forces the launch pass only, never a tick | `apps/worker/tests/test_run.py::test_run_now_forces_the_launch_pass_only_never_an_hourly_tick` |
+| The startup line names the tick that runs the next pass | `apps/worker/tests/test_run.py::test_the_startup_line_names_the_tick_that_runs_the_next_pass` |
 | A daemon start with no pass record runs a pass at launch | `apps/worker/tests/test_run.py::test_a_daemon_start_with_no_pass_record_runs_a_pass_at_launch` |
-| A daemon start within an interval of the last pass waits for the slots | `apps/worker/tests/test_run.py::test_a_daemon_start_soon_after_a_pass_waits_for_the_slots` |
-| A pass that failed before any work does not hold back the next slot | `apps/worker/tests/test_worker_runs.py::test_a_settings_invalid_launch_pass_does_not_skip_the_next_slot` |
+| A daemon start within an interval of the last pass waits and says until when | `apps/worker/tests/test_run.py::test_a_daemon_start_soon_after_a_pass_waits_and_says_until_when` |
+| A pass before confirmation collects, records both stages as skipped with the dry run, and counts; the next tick after the confirmation catches up | `apps/worker/tests/test_worker_runs.py::test_a_pass_before_confirmation_records_its_dry_run_and_the_next_tick_catches_up` |
 | Confirming the profile runs one pass at the next hourly tick | `apps/worker/tests/test_worker_runs.py::test_confirming_the_profile_runs_one_pass_at_the_next_tick` |
-| An off-slot tick runs a pass only while no counted pass exists | `apps/worker/tests/test_run.py::test_an_off_slot_tick_runs_a_pass_only_while_no_counted_pass_exists` |
-| Before the first counted pass an off-slot tick runs a pass once the failure is fixed; a not-counted one fetches nothing | `apps/worker/tests/test_worker_runs.py::test_a_tick_runs_a_pass_until_the_first_counted_one` |
+| Before the first counted pass a tick runs a pass once the failure is fixed; a not-counted one fetches nothing | `apps/worker/tests/test_worker_runs.py::test_a_tick_runs_a_pass_until_the_first_counted_one` |
 | A board added after the first pass is fetched at the next tick, once | `apps/worker/tests/test_worker_runs.py::test_a_board_added_after_the_first_pass_is_fetched_at_the_next_tick` |
 | A stored posting ends the first-fetch rule | `apps/worker/tests/test_worker_runs.py::test_a_stored_posting_ends_the_first_fetch_rule` |
 | A board whose first fetch fails is not retried at every tick | `apps/worker/tests/test_worker_runs.py::test_a_board_whose_first_fetch_fails_is_not_retried_hourly` |
 | A pass killed before reaching a board does not re-run the first fetch at every tick | `apps/worker/tests/test_worker_runs.py::test_a_pass_killed_mid_fetch_does_not_rerun_the_first_fetch_hourly` |
-| A repeated `settings_invalid` failure is recorded once, not at every off-slot tick | `apps/worker/tests/test_worker_runs.py::test_a_tick_records_a_repeated_settings_failure_once` |
+| A repeated `settings_invalid` failure is recorded once, not at every tick or restart | `apps/worker/tests/test_worker_runs.py::test_a_repeated_settings_failure_is_recorded_once_and_ends_when_it_is_fixed` |
 | A malformed pass start time at launch runs no pass and is logged; the daemon stays up | `apps/worker/tests/test_worker_runs.py::test_a_malformed_pass_start_at_launch_runs_no_pass_and_the_daemon_stays_up` |
 | A malformed pass start or confirmation time at a tick runs no pass and is logged | `apps/worker/tests/test_worker_runs.py::test_a_malformed_stored_time_at_a_tick_runs_no_pass_and_says_so` |
-| A repeated `profile_invalid` failure is recorded once, not at every off-slot tick | `apps/worker/tests/test_worker_runs.py::test_a_tick_records_a_repeated_profile_failure_once` |
-| A launch just before a slot runs one pass, not two | `apps/worker/tests/test_run.py::test_a_launch_just_before_a_slot_runs_one_pass_not_two` |
+| A repeated `profile_invalid` failure is recorded once, not at every tick | `apps/worker/tests/test_worker_runs.py::test_a_tick_records_a_repeated_profile_failure_once` |
+| A launch just before a tick runs one pass, not two | `apps/worker/tests/test_schedule.py::test_a_launch_just_before_the_hour_runs_one_pass_not_two` |
 | Sponsorship: zero false disqualifications over the labeled corpus (`make eval-requirements`, manual) | (no test) |
 | Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
 | Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
@@ -1636,6 +1634,8 @@ changes it.
 | Test connection: one call per stage, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_requirements_adapter_with_the_stored_key` |
 | The Activity strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
+| The overdue rule follows the longer of the stored interval and the last pass's | `apps/web/src/lib/__tests__/pass-record.test.ts::overdue follows the interval stored in Settings once it is the longer one` |
+| A last pass recorded in the future is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a last pass recorded in the future is a problem: the worker runs none until then` |
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |
 | Each funnel stage's input is the previous stage's output (shared case) | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel matches the shared case and every stage takes the previous stage's output` |
 | The funnel's `open` (web and MCP `get_ats_overview`) is the kept postings its passes stored, the part of the remaining set (web list, MCP `list_jobs`) those passes added; its cuts count by the reason MCP gives | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel's open is the kept postings its passes stored, and its cuts are counted by the reason MCP gives` |
@@ -1816,8 +1816,11 @@ native worker, the providers and MCP. The deployment topology is §6.
   e2e job on every PR, on pushes to `main` and nightly, with
   coverage gates, `prisma generate`, web lint and type check, and the four guards below.
 - **Schema-drift guard:** `tools/check_schema_drift.mjs` fails if
-  `apps/worker/tests/fixtures/schema.sql` and `apps/web/prisma/schema.prisma` fall
-  out of sync.
+  `apps/worker/tests/fixtures/schema.sql` and `apps/web/prisma/schema.prisma` differ in the
+  names of their tables and columns or in their indexes (table, columns in order, unique or
+  not), or when it reads no table or no index from one of them. Its pytest twin,
+  `test_schema_sync.py`, compares nullability too. Neither compares types, defaults, primary
+  keys or foreign keys.
 - **Privacy guard:** `tools/check_privacy.mjs` (`make check-privacy`) fails if git
   *tracks* any private file — `.env` **and every `.env.<suffix>` variant** (`.bak`,
   `.local`, `.production`; `.gitignore` matches `.env*` for the same reason, since a

@@ -95,10 +95,10 @@ def store_settings(dbfile, **columns) -> None:
     conn.close()
 
 
-def run_pass(dbfile, *, env=None, fetch_only=False, **columns) -> None:
+def run_pass(dbfile, *, env=None, **columns) -> None:
     """One pass on the stored settings, after storing `columns` (a provider, a cap)."""
     store_settings(dbfile, **columns)
-    run.run_once(db_path=str(dbfile), env=env or {}, fetch_only=fetch_only)
+    run.run_once(db_path=str(dbfile), env=env or {})
 
 
 def seed_new(conn, ids, *, description=None):

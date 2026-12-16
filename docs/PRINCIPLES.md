@@ -60,7 +60,7 @@ a downstream AI client. Subscription inclusion is not unlimited allowance.
   noise); a stated, rescuable cut is checkable.
 - *In this repo:* a worker pass collects, then runs the requirements stage, on the provider
   the user named (no default), then the triage stage (capped per pass only when a cap
-  is set); fetch-only stops before both stages. There is no fit scorer. MCP exposes facts and each stage's verdict
+  is set). There is no fit scorer. MCP exposes facts and each stage's verdict
   separately.
 - *Smell:* deleting useful assistance just to claim zero cost; hiding a posting because
   a model call did not happen; a ranked "best match" list; treating a requirements result
@@ -71,9 +71,9 @@ a downstream AI client. Subscription inclusion is not unlimited allowance.
 nothing is silently swallowed.
 - *Why:* the main way a scraper/pipeline breaks is *silently* — an empty JD, a
   vanished listing. Silent loss is the worst failure a discovery system can have.
-- *In this repo:* unresolvable feed listings land in `feed_unresolved` with a
-  `reason`; detail-fetch failures are recorded as `detail_fetch_failed`, board-list
-  failures as `list_fetch_failed`; a source that resolves ids but keeps none prints
+- *In this repo:* the pass record counts unresolvable feed listings by reason,
+  detail-fetch failures as `detail_fetch_failed` and board-list
+  failures as `list_fetch_failed`, and the intake funnel shows the sum; a source that resolves ids but keeps none prints
   a collapse warning; the web's Sources tab and MCP `list_sources` show each board's
   last-pass health (a scraper returning no description included).
 - *Smell:* `except: pass`; dropping an item because handling its failure is awkward;
@@ -176,9 +176,8 @@ the policy:
 | systemic configuration (logged out, invalid token) | **CIRCUIT BREAK** |
 | delivery (timeout, 429, 5xx) | **RETRY** |
 
-- *In this repo:* KEEP is principle 3. FAIL LOUD is `run.main` refusing an unknown flag or a
-  retired environment name at startup (a silently ignored setting is a filter the operator thinks
-  is on), `db.save_requirements` refusing to cache a provider error as a
+- *In this repo:* KEEP is principle 3. FAIL LOUD is `run.main` refusing an unknown flag
+  at startup (a silently ignored setting is a filter the operator thinks is on), `db.save_requirements` refusing to cache a provider error as a
   completed result, and the JEV client raising `unknown_charge` on any response whose
   cost it cannot read — which stops the whole pass, because spend that cannot be counted
   must not keep spending. CIRCUIT BREAK is `pipeline._BackendBreaker` (5 failures, zero

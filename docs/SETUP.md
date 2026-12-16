@@ -14,13 +14,12 @@ describes the deployment topology.
 | Node 24+ | Web development/tests or running web without Docker |
 | Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
-| A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with no provider for a stage fails `settings_invalid` (a `--fetch-only` pass needs none) |
+| A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with no provider for a stage fails `settings_invalid` |
 | Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep/skip); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
 | `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs the read-write key (both off without a key) |
 
-A local GPU/Ollama and a résumé are not prerequisites for the tracker or fetch-only
-discovery. Subscription inference consumes allowance; metered APIs can incur separate
+A local GPU/Ollama and a résumé are not prerequisites. Subscription inference consumes allowance; metered APIs can incur separate
 bills.
 
 ## Docker install (default)
@@ -56,9 +55,11 @@ Open `http://127.0.0.1:3000` and work through the setup checklist:
    daemon evaluates the waiting postings at the next hourly tick (or run
    `docker compose run --rm worker --once` again).
 
-After that the daemon runs a pass every interval (Settings, Sources; the slots are in
-`TZ` from `.env`, UTC when unset) on the provider set under Settings, AI provider.
-`docker compose logs -f worker` shows each pass.
+After that the daemon runs a pass every interval (Settings, Sources), counted from the hour
+the last pass started in, on the provider set under Settings, AI provider.
+`docker compose logs -f worker` shows each pass and, at start, when the next one is
+expected, in `TZ` from `.env` (UTC when unset). Set your zone: a daily pass then keeps its
+hour when the clocks change.
 
 - **Providers**: `api` (any OpenAI-compatible endpoint, including OpenRouter),
   `openrouter-native` for the triage stage, and `ollama` on the host (the GPU stays
@@ -85,7 +86,7 @@ After that the daemon runs a pass every interval (Settings, Sources; the slots a
 - **Test connection** is answered by the worker container.
 - **Upgrading**: `git pull`, then `docker compose up -d --build`. The `schema` service
   brings the schema up to date, and refuses a change that would lose data (a dropped or
-  renamed column): then neither the web nor the worker starts, and
+  renamed column): then the worker does not start, the web runs on the old schema, and
   `docker compose logs schema` names the change. To accept it, back up
   `db/applications.db` (stop the stack first, or copy it with SQLite's `.backup`, so the
   WAL sidecars are included), then run `docker compose run --rm schema --accept-data-loss`
@@ -94,7 +95,7 @@ After that the daemon runs a pass every interval (Settings, Sources; the slots a
   `job_triage_overrides`): the push would drop them and every stored verdict with them.
   Bring it to v2.0.0 first, as the [v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) say: the migration
   scripts are in the `v2.0.0` tag, not in this version.
-  A database that holds never-evaluated postings first needs the step in the
+  A database of v2.0.0 first needs the steps in the
   [CHANGELOG](../CHANGELOG.md), "Upgrading past the never-evaluated postings".
 
 ## Path A — tracker only
@@ -140,9 +141,8 @@ keys of Path D) turns the worker profile on, and `docker compose up` then starts
 worker beside the native one. Delete its `COMPOSE_PROFILES` line on a native install.
 `make doctor` fails only on a missing core prerequisite (the worker deps, the database);
 a provider row reporting `no` is information. The daemon runs a pass at launch (unless one started within
-the last interval), then on the pass interval set under Settings, Sources; `--once` runs
-one pass and exits. `--fetch-only` stops a pass before any model call; it still applies
-the profile's title/candidate/age filters and runs the existing expiry/retry behavior.
+the last interval), then one every interval set under Settings, Sources; `--once` runs
+one pass and exits.
 
 For the `ollama` provider, run `ollama pull qwen3.5:4b && ollama serve` on the host
 first; no other backend needs Ollama. For anything unattended, install the systemd user
@@ -150,18 +150,23 @@ unit (`deploy/ats-worker.service.example`) instead of a shell: a shell-run daemo
 with the terminal, is not restarted, and does not appear in `make doctor`'s daemon row.
 The daemon needs `apscheduler` from `requirements.txt`, which `requirements-dev.txt`
 omits (`--once` never imports it); `make doctor` flags that on its `daemon dep` row.
-Passes fire on wall-clock slots, which the daemon prints at startup:
+The daemon checks on the hour, every hour, whether a pass is due, and says at startup when
+the next one is expected:
 
 ```
-[schedule] passes at 0,4,8,12,16,20:00 America/New_York (every 4h, wall-clock; the interval is re-read every hour)
+[schedule] no pass at launch: the last one started at 2026-12-16T13:00:02.000Z, within the 4h interval
+[schedule] next pass expected at 2026-12-16 12:00 EST (every 4h; checked every hour on the hour)
 ```
 
-The timezone comes from `tzlocal`, so a host running UTC defeats the point of wall-clock
-slots; `TZ=America/New_York` in the environment is the override.
+There is no setting for the time of day: the interval counts from the hour the last pass
+started in, a hand-run one included. To move a daily pass, run `--once` at the hour you want.
+After the computer sleeps or the worker is down past that time, one pass runs when it is
+back, and the next ones count from there. The zone is the host's; `TZ=America/New_York` in
+the environment overrides it.
 
 ## The AI provider
 
-Every pass but `--fetch-only` needs a provider for both stages, else it fails
+Every pass needs a provider for both stages, else it fails
 `settings_invalid`. Set the default one in the web under Settings, AI provider: the default provider
 serves both stages, either stage may use its own, and the caps live there too (empty is
 no cap). The worker reads them from the database only: no flag and no `.env` value sets one,

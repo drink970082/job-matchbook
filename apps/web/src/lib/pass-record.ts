@@ -9,8 +9,6 @@ export interface PassRecord {
     finishedAt: string | null
     status: string // running | ok | failed
     errorCategory: string | null
-    fetchOnly: boolean
-    triageEnabled: boolean
     config: Record<string, any>
     counts: Record<string, any>
 }
@@ -32,7 +30,8 @@ export interface PassView {
 const HOUR = 3_600_000
 // The worker's default `schedule_hours`, for a record that does not carry its own.
 const DEFAULT_INTERVAL_HOURS = 24
-// Passes start on the hour; this much slack past the interval before a missing one is a problem.
+// How far past the interval a working worker can start the next pass: it ticks hourly, and
+// the day a clock goes back has 25 hours (the worker's run.py `pass_due`).
 const SLACK_MS = HOUR
 
 const FAILURE_HINT: Record<string, string> = {
@@ -71,7 +70,9 @@ function errors(t: Record<string, any>): string {
 
 const failureText = (cat: string) => `${cat}${FAILURE_HINT[cat] ? ` (${FAILURE_HINT[cat]})` : ''}`
 
-export function describePass(pass: PassRecord | null, now: number, failure: PassFailure | null = null): PassView {
+// `intervalHours` is the pass interval stored in Settings, which the worker schedules on.
+export function describePass(pass: PassRecord | null, now: number, failure: PassFailure | null = null,
+    intervalHours = DEFAULT_INTERVAL_HOURS): PassView {
     if (!pass) {
         return { problem: 'No pass recorded yet: the worker has not run against this database.', state: 'never',
             ranWith: '', lines: [] }
@@ -92,8 +93,18 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     } else {
         state = pass.finishedAt ? `finished in ${duration(Date.parse(pass.finishedAt) - Date.parse(pass.startedAt))}` : pass.status
     }
-    if (!problem && pass.status !== 'running' && age > hours * HOUR + SLACK_MS) {
-        problem = `No pass started in ${duration(age)} (the pass interval is ${hours}h): the worker may be stopped.`
+    // The longer of the two intervals: after a change in Settings the last pass ran on the
+    // old one, and a shorter one applies from the worker's next hourly check.
+    const due = Math.max(hours, intervalHours)
+    if (!problem && pass.status !== 'running' && age > due * HOUR + SLACK_MS) {
+        problem = `No pass started in ${duration(age)} (the pass interval is ${due}h): the worker may be stopped.`
+    }
+    // The worker runs no pass while the newest one starts after its clock. A pass that failed
+    // before any work does not count there (db.py NO_WORK_FAILURES).
+    const counted = !(pass.status === 'failed' && ['settings_invalid', 'profile_invalid'].includes(pass.errorCategory ?? ''))
+    if (counted && age < -SLACK_MS) {
+        problem = `The last pass is recorded in the future (${pass.startedAt}): the clock was wrong when it ran or is wrong now, `
+            + 'and the worker runs no pass until then. The worker log names the row.'
     }
     if (!problem && failure && pass.status !== 'failed') {
         const when = `${duration(now - Date.parse(failure.startedAt))} ago`
@@ -104,12 +115,11 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     }
 
     const ran: string[] = []
-    if (pass.fetchOnly) ran.push('fetch only')
     if (cfg.requirements) ran.push(`requirements ${cfg.requirements.backend} ${cfg.requirements.model}${cfg.requirements.effort ? ` (${cfg.requirements.effort})` : ''}`)
     if (cfg.triage) ran.push(`triage ${cfg.triage.backend}${cfg.triage.max_usd ? `, USD ${cfg.triage.max_usd} cap` : ''}`)
     ran.push(`every ${hours}h`)
 
-    // A stage with no tally: not configured, not run by mode, or the pass stopped first.
+    // A stage with no tally: the pass has not reached it, or stopped first.
     const absent = pass.status === 'running' ? 'not yet' : 'not reached'
     const lines: StageLine[] = []
     if (c.fetch) {
@@ -135,7 +145,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
             + (s.would_discard ? `; the current profile would cut ${n(s.would_discard)} waiting posting(s)` : '') }
         : s ? { stage: 'requirements', warn: n(s.errors) > 0,
             text: `Requirements: ${n(s.attempted)} checked, ${errors(s)}, ${n(s.uncalled)} deferred by the call cap` }
-        : { stage: 'requirements', warn: false, text: `Requirements: ${pass.fetchOnly ? 'not run (fetch only)' : absent}` })
+        : { stage: 'requirements', warn: false, text: `Requirements: ${absent}` })
 
     // Triage runs on every confirmed pass; a posting it could not judge waits in progress,
     // so the line names how many wait and why.
@@ -150,8 +160,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
                 + `${n(t.given_up)} given up (kept), ${n(t.deferred)} deferred, USD ${t.spent_usd ?? 0}`
                 + `${t.stopped ? `, stopped: ${t.stopped}` : ''}${waiting}` })
     } else {
-        lines.push({ stage: 'triage', warn: false,
-            text: `Triage: ${pass.fetchOnly ? 'not run (fetch only)' : absent}` })
+        lines.push({ stage: 'triage', warn: false, text: `Triage: ${absent}` })
     }
     return { problem, state, ranWith: ran.join('; '), lines }
 }

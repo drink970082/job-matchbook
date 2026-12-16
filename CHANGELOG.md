@@ -17,6 +17,33 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   `set_candidate_profile` with `clear_custom_packs` (the log named a parameter the tool does
   not have). Clearing deletes the stored pack text and the audit log keeps no copy, so save it
   first. Results stored before stay as they are.
+- **`--fetch-only` is gone (#440)**: a daemon started with it stored postings and never
+  evaluated them. It is an unknown flag now and stops the worker at start, in a service unit too.
+  Every pass runs both stages once the profile is confirmed; before that it still collects and
+  stops. The pass record loses the columns `fetch_only` and `triage_enabled`. An old record of a
+  fetch-only pass counts for the schedule like any other, so the next pass comes an interval after
+  it, and the Activity page shows its two stages as "not reached". **Before you update, see
+  "Upgrading past the never-evaluated postings" for the schema and "Upgrading past the settings
+  flags" for the command line.**
+- **A pass is due when the interval has passed (#439)**: passes ran at fixed clock hours from
+  midnight (every 6 hours: 00:00, 06:00, 12:00, 18:00). The interval now counts from the hour the
+  last pass started in, so **the time of day is the one of your last pass**: a daily worker whose
+  last pass was at midnight goes on at midnight, and one that was down over its due time runs a
+  pass when it is back and goes on from that hour. `--once` at another hour moves it. One
+  function decides at launch and every hour.
+  - The startup line says when the next pass is expected, and why one ran or did not.
+  - A daily pass keeps its hour when the clocks change, and runs once on every date.
+  - A pass held up by a pass run by hand, or one still running, comes at the next hourly check
+    when it is still due; it was lost until the next fixed hour.
+  - A pass that fails because no provider is set, or on an unreadable profile, is recorded once;
+    after the fix the next hourly check runs a pass if one is due. The failure was recorded again at every fixed hour and restart.
+  - A confirmation time in the future no longer starts a pass every hour. A last pass in the future
+    (a wrong clock) is logged and shown on the Activity page; the worker stayed silent.
+  - The Activity page no longer says the worker may be stopped after the interval is made longer.
+- **An old environment name no longer stops the worker (#418)**: the worker refused to start, and
+  `make doctor` failed, on nine names from before v2.0.0 (`SCREEN_BACKEND`, `OLLAMA_MODEL`,
+  `JEV_BACKEND` and the like). They are ignored now, like any other unknown name: the provider,
+  models, caps and keys come from Settings only. An unknown flag still stops it.
 - **MCP serves no prompt; its rules are in the server instructions (#476)**: `daily_brief`,
   `log_application` and `update_from_email` are gone, because whether a user sees a prompt depends on
   the client. The server instructions, sent to a client when it connects, now hold their rules: check for a
@@ -91,10 +118,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   now `docs/specs/`; the `session-boot` skill and the two landed design notes (MCP read
   path, runtime settings) are gone.
 
-**Upgrading past the settings flags (#417)**: for a native worker whose service unit, a
-drop-in of it (`ats-worker.service.d/*.conf`) or a script passes settings; `systemctl --user
-cat ats-worker` prints the unit with its drop-ins. The Docker install passes none and needs
-nothing. No schema change.
+**Upgrading past the settings flags and `--fetch-only` (#417, #440)**: for a native worker whose
+service unit, a drop-in of it (`ats-worker.service.d/*.conf`) or a script passes settings or
+`--fetch-only`; `systemctl --user cat ats-worker` prints the unit with its drop-ins. The Docker
+install passes none and needs nothing. The schema change of #440 is in "Upgrading past the
+never-evaluated postings".
 
 1. In the web, under Settings, AI provider, **copy a flag only where the field is empty**, and
    save. A field that is filled already wins over the flag, so leave it: the flag may be old.
@@ -117,9 +145,10 @@ nothing. No schema change.
 2. Stop the worker, update the checkout, and remove these flags from every `ExecStart`, in the
    unit and in its drop-ins: `--provider-backend`, `--provider-model`, `--model`, `--provider-effort`,
    `--requirements-call-cap`, `--requirements-workers`, `--triage-backend`, `--triage-limit`,
-   `--triage-spend-cap-usd`, `--ignore-db-settings`. The worker does not start while one is
-   there: it exits with status 2 and names it in the log. `--db`, `--env`, `--once`,
-   `--run-now`, `--fetch-only` and `--test-connection` stay, spelled in full.
+   `--triage-spend-cap-usd`, `--ignore-db-settings`, `--fetch-only`. The worker does not start
+   while one is there: it exits with status 2 and names it in the log. `--fetch-only` has no
+   replacement. `--db`, `--env`, `--once`, `--run-now` and `--test-connection` stay, spelled in
+   full.
 3. `systemctl --user daemon-reload`, then `systemctl --user restart ats-worker` (after
    `systemctl --user reset-failed ats-worker` if it had already failed).
 4. `make doctor`: the `settings` row names the stored providers and says when a key is missing.
@@ -146,46 +175,123 @@ checkout of commit `95e0ab5` (later versions do not carry the script, #385):
    dry run's. A second run prints `Nothing to do`.
 5. Rebuild and start the web, then start the worker.
 
-**Upgrading past the never-evaluated postings (#384)**: a database that stored postings
-before triage ran on every pass may hold rows whose verdict is `not_evaluated`. One script
-deletes them, with their verdict rows, and keeps the ones linked to an application as
-`in_progress`. No schema change, no `make db-push`. Run it before the web is rebuilt: with
-the new web and such rows still stored, one that is closed or overridden is listed as any
-other posting is. A deleted posting that is still listed and inside the maximum posting age is
-collected again and evaluated like a new one, within the per-pass caps; lower the maximum
-posting age first if you do not want that. With Node 24, from a checkout of this version (no
-`npm install` needed):
+**Upgrading past the never-evaluated postings, the content hash, `feed_unresolved` and
+`--fetch-only` (#384, #407, #412, #440)**: one list, in this order, for a database of v2.0.0 or
+later. A script deletes the postings stored before triage ran on every pass (verdict
+`not_evaluated`), with their verdict rows, and keeps the ones linked to an application as
+`in_progress`. Then three columns and one table go that nothing reads:
+`job_postings.source_content_hash`, `worker_runs.fetch_only`, `worker_runs.triage_enabled` and
+`feed_unresolved`, the links the feed and the boards could not give a posting for (the pass
+record keeps their number by reason). Nothing else changes. A deleted posting that is still
+listed and inside the maximum posting age is collected again and evaluated like a new one,
+within the per-pass caps; lower the maximum posting age first if you do not want that.
 
-1. Stop the worker and back up `db/` (the directory, so the `-wal` and `-shm` sidecars come along).
-2. Dry run: `node --no-warnings apps/web/prisma/delete-never-evaluated-384.mjs <absolute db
-   path>`. It opens the database read-only, prints how many rows it keeps and deletes, and
-   exits 1 with the reason if `--apply` would refuse: an application with no posting
-   matches one of the rows by URL (link them first), or a row has an override.
-3. Apply: the same command with `--apply`. One transaction, checked before it commits. A
-   second run prints `Nothing to do`.
-4. Go on with the next note: its schema push comes after this script, which refuses the
-   schema that push makes (`REFUSED: unknown schema`).
+1. Stop the worker and the web, and keep them stopped until step 6: `docker compose stop web
+   worker`, or for a native worker `systemctl --user stop ats-worker` and `docker compose stop
+   web`. Back up the directory that holds `applications.db`, so the `-wal` and `-shm` sidecars
+   come along: `cp -aL db db.backup`, with a name that does not exist yet (`-L` copies the files
+   when `db` is a symlink). Update the checkout to this version. An install with its own compose
+   project name (`-p`), compose files (`-f`) or database mount uses those in every `docker
+   compose` command here, and its own directory in the backup and in `DB`. Then, in the root of
+   the checkout and in one shell for steps 2 to 4:
 
-**Upgrading past the posting content hash (#407)**: the schema push drops one column,
-`job_postings.source_content_hash`, which nothing reads. Prisma rebuilds the table: every
-posting keeps its id and its other values, and its application link, verdicts and override
-stay. Run the #384 script above first.
+   ```bash
+   DB="$PWD/db"     # the directory that holds applications.db, as an absolute path
+   node24() { node --no-warnings "$@"; }
+   ```
 
-1. Stop the worker and the web. A write during the push can make it fail half way.
-2. Back up `db/` (the directory, so the `-wal` and `-shm` sidecars come along).
-3. Build this version and push the schema. Compose: `docker compose build`, then `docker
-   compose run --rm schema`. Native worker: `make db-push`. It must warn about that column
-   and nothing else; then accept it: `docker compose run --rm schema --accept-data-loss`,
-   or answer yes to `make db-push`. Where no posting has a hash it asks nothing.
-4. Start the web, then the worker.
+   These steps need Node 24 and no `npm install`. Without Node 24 on the host, replace the
+   second line; the commands stay the same:
 
-If the push stops half way or names a table `new_job_postings`, do not push again: restore
-the backup. That table may hold the only copy of the postings, and an accepted push drops
-it. A worker from before this version stores no new posting on the new schema (each board
-with one shows a failed fetch; the next pass of the new worker collects it), and such a web
-fails on the Jobs list, MCP `list_jobs` and `get_job`; neither loses a row. This version
-also runs on the old schema. SQLite numbers the next posting after the highest one
-left, so if the script above deleted the newest posting its number is used again.
+   ```bash
+   node24() { docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$DB:$DB" -w /repo node:24 node --no-warnings "$@"; }
+   ```
+
+2. Dry run. It opens the database read-only, prints how many rows it keeps and deletes, and
+   ends with `Nothing was written. --apply would go through.` or `Nothing to do`. `REFUSED`
+   gives the reason: an application with no posting matches one of the rows by URL (start the
+   web, link them, stop it again), or a row has an override.
+
+   ```bash
+   node24 apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db"
+   ```
+
+3. Apply, in one transaction that is checked before it commits. **Go on only when it prints
+   `APPLIED` or `Nothing to do`**; a second run prints the second.
+
+   ```bash
+   node24 apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db" --apply
+   ```
+
+4. Drop the three columns and the table, in one transaction:
+
+   ```bash
+   node24 -e '
+   const path = process.argv[1]
+   require("node:fs").accessSync(path)   // a wrong path stops here: SQLite would create the file
+   const db = new (require("node:sqlite").DatabaseSync)(path, { timeout: 5000 })
+   const has = (sql, ...args) => db.prepare(sql).get(...args) !== undefined
+   db.exec("BEGIN IMMEDIATE")
+   if (has("SELECT 1 FROM job_postings WHERE verdict = ?", "not_evaluated")) throw new Error("step 3 is not done")
+   const drops = [["job_postings", "source_content_hash"], ["worker_runs", "fetch_only"], ["worker_runs", "triage_enabled"]]
+       .filter(([table, column]) => has("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", table, column))
+       .map(([table, column]) => `ALTER TABLE ${table} DROP COLUMN ${column}`)
+   if (has("SELECT 1 FROM sqlite_master WHERE name = ?", "feed_unresolved")) drops.push("DROP TABLE feed_unresolved")
+   for (const sql of drops) db.exec(sql)
+   db.exec("COMMIT")
+   console.log(drops.join("\n") || "Nothing to do")
+   ' "$DB/applications.db"
+   ```
+
+   It prints each statement it ran: four, or fewer when a part was gone already. A second run
+   prints `Nothing to do`. An error changes nothing: `step 3 is not done` means go back to step
+   3; `ENOENT` or `no such table: job_postings` means that `DB` is not the directory of your
+   database; `database is locked` means that something still writes to it (step 1).
+5. Build this version and push the schema, which must find nothing to change. Docker install:
+
+   ```bash
+   docker compose build
+   docker compose run --rm schema
+   ```
+
+   Native worker, with Node 24; the second line is for a web that runs in Docker, and a web run
+   from the checkout is built again the way you run it:
+
+   ```bash
+   (cd apps/web && npm ci) && make db-push
+   docker compose build web
+   ```
+
+   The push prints the path of the database and `The database is already in sync with the
+   Prisma schema.` If it says `Your database is now in sync` instead, it changed something: the
+   path is not your database (`DATABASE_URL` in `apps/web/.env`), or the checkout or the image is
+   an older version. If it warns of data loss, accept nothing: step 4 did not run on this
+   database.
+6. Remove `--fetch-only` from every command line of the worker, as "Upgrading past the settings
+   flags" says: a worker does not start with it. Start the web, then the worker: `docker compose
+   up -d`, and for a native worker also `systemctl --user start ats-worker`.
+
+**Out of order.** A second run of step 2, 3 or 4 is safe. After step 4, steps 2 and 3 say
+`REFUSED` (`unknown schema`) and change nothing. A `docker compose up --build` or a push before
+step 4 warns of data loss and changes nothing, and the Docker install then does not start the
+worker: go on at step 1. Do not accept the data loss. An accepted push drops the same columns
+and the table, but it builds `job_postings` and `worker_runs` anew outside one transaction: if
+it stops half way or names a table `new_job_postings`, restore the backup and do not push again,
+because that table may hold the only copy of the postings. It also restarts the posting ids
+after the highest one left, so a new posting can get the id of a deleted one; step 4 keeps the
+counter. If a push was accepted before step 3, the old postings are in no state and the script
+refuses. Restore the backup, or add the column again, go back to step 3 and repeat step 4:
+
+```bash
+node24 -e 'new (require("node:sqlite").DatabaseSync)(process.argv[1]).exec("ALTER TABLE job_postings ADD COLUMN source_content_hash TEXT")' "$DB/applications.db"
+```
+
+**Versions.** This version also runs on the old schema. An older worker does not start on the
+new one (`it has no worker_runs.triage_enabled: run make db-push`). Update it and do not push
+from its checkout: that adds the columns and the table again, empty, and step 4 is due again.
+An older web fails on the new schema wherever it reads a whole posting or pass record: for
+example the Jobs list, the Activity page, Mark Applied, unlinking an application, MCP
+`list_jobs` and `get_job`. Neither loses a row.
 
 ### Added
 
@@ -196,6 +302,9 @@ left, so if the script above deleted the newest posting its number is used again
 
 ### Changed
 
+- **Both schema guards compare indexes (#440)**, `make check-schema` and its pytest twin: one that
+  only the Prisma schema or only the worker's test schema has fails. SQLite reads the test
+  schema now, so a `CREATE TABLE` on one line or without quotes is no longer missed.
 - **The web and MCP return a posting's source timestamps as stored (#459)**, or null: the
   check of their calendar date and offset is gone. Only the worker writes them, always as
   `YYYY-MM-DDTHH:MM:SS.000Z`, so what is shown does not change.
@@ -227,6 +336,13 @@ left, so if the script above deleted the newest posting its number is used again
 
 ### Removed
 
+- **The table `feed_unresolved` (#412)** and the code that filled it: no page or MCP tool read
+  it. The pass record still counts unresolved feed listings by reason, and postings without a
+  description per board; every pass tries them again, as before. The links themselves are no
+  longer stored. `make check-schema` now also fails on a table that only the worker's test
+  schema has. See the upgrade note above.
+- **The worker's copy of the board health rule (#411)**: `db.board_health` ran only in tests.
+  The web's `lib/board-health.ts` is the one rule. No behavior change.
 - **The posting content hash (#407)**: the column `job_postings.source_content_hash` and the
   code that filled it. The worker's module `source_lifecycle` is now `source_check`: it
   holds the board check and the closed error categories. See the upgrade note above.
@@ -257,6 +373,13 @@ left, so if the script above deleted the newest posting its number is used again
 
 ### Fixed
 
+- **A feed date is a date or nothing, as a board's is (#410).** A listing whose
+  `date_posted` was a number before 2000-01-01 (`0` and negative ones too) was dropped as too
+  old; it is now kept, and so is one whose date is a number sent as text. A date in milliseconds or written as text
+  ("2026-01-01", "July 17, 2026") was not understood and now counts for `max_age_days`. Epoch
+  seconds from 2000-01-01 on, which the feed sends, read as before. An unparseable Workday
+  link counts as `unsupported_host` in the pass record, no longer as `workday_deferred`; the
+  intake funnel adds up both, in old records too.
 - **The D. E. Shaw recipe example reads the whole description (#405)**: it joins the
   summary, responsibilities and requirements fields instead of the summary alone. A board
   already on a watchlist keeps its stored recipe until that row is replaced.
