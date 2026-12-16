@@ -86,7 +86,8 @@ export async function addWatchedCompany(input: {
         }
         // Slug is interpolated into a fetch URL host/path in the worker
         // (e.g. https://{slug}.icims.com). Allow alnum . _ - and single '/'-joined
-        // segments (workday "tenant/dc/site", phenom "host/domain"); block host-injection
+        // segments (workday "tenant/dc/site", phenom "host/domain"), one host label for a
+        // subdomain source (icims, pinpoint); block host-injection
         // metacharacters (@ : ? # % \ whitespace) and path traversal.
         if (!SLUG_OK(slug, source)) {
             return { success: false, error: 'slug contains invalid characters' }

@@ -21,9 +21,13 @@ const LOCALE = /^[a-z]{2}(-[A-Za-z]{2})?$/
 // by company name ("Rose Rocket"), which the worker puts in an API path, so single inner
 // spaces are allowed there only; no source allows a space at a host position.
 const SPACED_SOURCES = new Set(['ashby', 'smartrecruiters'])
+// A source addressed by a subdomain takes one host label: a '/' would end the host and a
+// '.' is never part of a board name there (the resolver below refuses nested names too).
+const SUBDOMAIN_SOURCES = new Set(Object.values(SUBDOMAIN_HOSTS))
 export const SLUG_OK = (slug: string, source = '') =>
     (SPACED_SOURCES.has(source) ? /^[A-Za-z0-9._/-]+( [A-Za-z0-9._/-]+)*$/ : /^[A-Za-z0-9._/-]+$/).test(slug)
     && !slug.includes('..') && !slug.startsWith('/') && !slug.endsWith('/') && !slug.includes('//')
+    && !(SUBDOMAIN_SOURCES.has(source) && /[./]/.test(slug))
 // A first path segment that is a route on that host, not a company slug.
 const ROUTE_SEGMENT: Record<string, string> = {
     'boards.greenhouse.io': 'embed', 'job-boards.greenhouse.io': 'embed', 'job-boards.eu.greenhouse.io': 'embed',

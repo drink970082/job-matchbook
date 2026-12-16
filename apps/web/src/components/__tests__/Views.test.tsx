@@ -8,6 +8,7 @@ import type { FunnelWindow } from '@/lib/intake-funnel'
 import * as applicationActions from '@/lib/application-actions'
 import * as analyticsActions from '@/lib/analytics-actions'
 import * as jobActions from '@/lib/job-actions'
+import * as csvActions from '@/lib/csv-actions'
 import * as linkActions from '@/lib/link-actions'
 import * as watchlistActions from '@/lib/watchlist-actions'
 import * as activityActions from '@/lib/activity-actions'
@@ -67,6 +68,41 @@ test('the Applications view shows the KPI grid and the CSV actions', () => {
     expect(screen.getByText('Total')).toBeInTheDocument() // KPI tile label
     expect(screen.getByRole('button', { name: /Export CSV/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Import CSV/i })).toBeInTheDocument()
+})
+
+test('a CSV import with row errors counts them in the toast and lists them in the open dialog', async () => {
+    ;(analyticsActions.getKPIs as jest.Mock).mockResolvedValue(appProps.initialKpis)
+    for (const read of [analyticsActions.getStatusFlow, analyticsActions.getTimelineData, analyticsActions.getCategoryData]) {
+        ;(read as jest.Mock).mockResolvedValue({ success: true, data: [] })
+    }
+    ;(csvActions.importApplicationsCSV as jest.Mock).mockResolvedValue({ success: true, added: 2, linked: 0, skipped: 0,
+        errors: ['Row 3: bad date'], warnings: ['Row 4: odd status'] })
+    render(<ApplicationsView {...appProps} />)
+    fireEvent.click(screen.getByRole('button', { name: /Import CSV/i }))
+    const file = new File(['x'], 'apps.csv')
+    file.text = async () => 'x'    // jsdom has no Blob.text
+    fireEvent.drop(screen.getByText(/Drop a CSV here/i).parentElement!, { dataTransfer: { files: [file] } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }))
+    expect(await screen.findByText('Row 3: bad date')).toBeInTheDocument()
+    expect(screen.getByText('Row 4: odd status')).toBeInTheDocument()
+    expect(toast.success).toHaveBeenCalledWith('Import complete: 2 added, 1 error, 1 warning')
+})
+
+test('a CSV import that stopped part-way shows what was stored and refreshes the table', async () => {
+    ;(csvActions.importApplicationsCSV as jest.Mock).mockResolvedValue({ success: false, error: 'The import stopped.', added: 100, linked: 0, skipped: 0,
+        errors: [], warnings: ['Row 7: odd status'] })
+    render(<ApplicationsView {...appProps} />)
+    fireEvent.click(screen.getByRole('button', { name: /Import CSV/i }))
+    const file = new File(['x'], 'apps.csv')
+    file.text = async () => 'x'
+    fireEvent.drop(screen.getByText(/Drop a CSV here/i).parentElement!, { dataTransfer: { files: [file] } })
+    const importButton = await screen.findByRole('button', { name: 'Import' })
+    ;(analyticsActions.getKPIs as jest.Mock).mockClear()
+    fireEvent.click(importButton)
+    expect(await screen.findByText('The import stopped.')).toBeInTheDocument()
+    expect(screen.getByText('Row 7: odd status')).toBeInTheDocument()
+    expect(toast.error).toHaveBeenCalledWith('Import stopped: 100 added, 1 warning')
+    await waitFor(() => expect(analyticsActions.getKPIs).toHaveBeenCalled())
 })
 
 test('the Jobs view states its mode and what waits, and has no stage tabs', () => {

@@ -21,6 +21,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   version is refused with a message to review it again. It is disabled while the form holds
   unsaved edits, which the new "Discard changes" button drops, and the form is read-only
   while a save or a confirmation runs, with a limit of 10 seconds for each server call.
+- **The old status names are gone (#468)**: CSV import no longer maps the names from before #205 (`Phone Screen`, `Ghosted`...) onto the current ones. Such a name is an unknown status: it imports as Applied with a warning.
+- **CSV import says what it could not read (#461)**: a row whose `date_applied` is not a real `YYYY-MM-DD` day is an error and is not imported (it was stored as typed and shown as "Invalid Date"); an unknown status still imports as Applied, now with a warning. The import dialog stays open and lists every error and warning by row and value (they were a count, with the rows in the browser console), and says that a CSV carries no status history and no posting link. Row numbers count blank lines, as a spreadsheet does. An import that a database error stops part-way now reports how many applications it added and their warnings, and refreshes the page; it showed only the raw database message.
 - **E2E on every pull request (#485)**: the `E2E (Playwright)` CI job no longer needs the `e2e` label, so a UI break shows before the merge; adding a label no longer starts a CI run. Pushes to `main` and the nightly run are unchanged.
 - **Docs audit 3/3 (#380)**: `docs/ARCHITECTURE.md` is gone (its ownership table, diagram and boundaries are SPEC section 5) and `docs/ROADMAP.md` is merged into `docs/PROGRESS.md`, the one open-work file; the v2.0.0 summary and the shipped-feature table are dropped. No behavior change.
 - **Docs audit 2/3 (#379)**: duplicated and historical text deleted (SPEC 2,258 -> 1,639 lines: the schema copy, sections 2-3, the operator runtime, the autoheal history, the setup commands now in SETUP); STAGES, CONTRIBUTING, PRINCIPLES, REJECTED, BACKLOG, EVALUATION, SETUP and the direction spec trimmed. No behavior change.
@@ -90,6 +92,21 @@ checkout of this release:
 
 ### Fixed
 
+- **A board date is a date or nothing (#399).** One function reads every board's and
+  recipe's posting date. Text a board puts in its date field was cut to ten characters and
+  stored as `posted_at`; it is now no date, so the posting is kept and stored with the
+  scrape day. A date such as "July 17, 2026" on a board read as ISO, or in a recipe's
+  `detail` fields, is now understood, so `max_age_days` applies to it. A value
+  that reads as a date before 2000-01-01 (a `0` or `0001-01-01` placeholder, `20260717`
+  read as epoch seconds) is no date either, so `max_age_days` no longer drops a fresh
+  posting for it. ISO and epoch dates from 2001-09-09 (the first epoch value read as
+  milliseconds) on read as before, and no stored row is rewritten.
+- **A board slug cannot choose the host the worker requests (#394).** `icims` and
+  `pinpoint` put the slug in the request host unchecked, so a slug such as `10.0.0.5/x`
+  sent the request to that address; `oracle` (feed-only) had the same gap. Every adapter
+  whose slug reaches the host now refuses one that is not a plain public host name. The
+  web, `/api/v1` and MCP no longer add an iCIMS or Pinpoint slug holding a `.` or `/`; a
+  stored row is not touched.
 - **Test connection no longer reports a lost result while the check is running (#490).** The
   form keeps waiting on a request the worker has claimed, and reports the result as lost
   only when the two-minute wait ends without one.

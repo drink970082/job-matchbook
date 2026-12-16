@@ -1,4 +1,4 @@
-import { getStatusColor, LEGACY_STATUS_MAP, STATUSES } from '@/lib/constants'
+import { getStatusColor } from '@/lib/constants'
 
 describe('getStatusColor', () => {
     test.each([
@@ -16,9 +16,4 @@ describe('getStatusColor', () => {
         expect(c.text).toContain(family)
         expect(c.dot).toContain(family)
     })
-})
-
-test('every legacy status maps onto a current one', () => {
-    expect(Object.keys(LEGACY_STATUS_MAP)).toHaveLength(9)
-    for (const to of Object.values(LEGACY_STATUS_MAP)) expect(STATUSES).toContain(to)
 })
