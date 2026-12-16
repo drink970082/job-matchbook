@@ -48,7 +48,10 @@ def test_json_description_accepts_a_list_of_paths():
 @pytest.mark.parametrize("raw,expected", [("July 17, 2026", "2026-07-17"),
                                           ("2026-07-17T09:00:00Z", "2026-07-17"),
                                           (1784386514, "2026-07-18"),
-                                          ("Rolling basis", "2026-01-01")])
+                                          ("Rolling basis", "2026-01-01"),
+                                          (None, "2026-01-01"), (0, "2026-01-01"),
+                                          (20260717, "2026-01-01"),
+                                          ("0001-01-01T00:00:00", "2026-01-01")])
 def test_a_detail_posted_at_is_a_date_or_the_list_value_stays(raw, expected):
     spec = {"fields": {"posted_at": "res.date"}}
     postings = [make_posting("1", posted_at="2026-01-01")]

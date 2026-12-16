@@ -70,8 +70,8 @@ def apply_detail(posting: dict, doc, spec: dict) -> dict:
     """Merge a parsed detail document's fields into `posting` (pure; no I/O).
 
     Only non-empty values overwrite, so a detail page that renders a blank section
-    cannot erase what the list call already gave us. A `posted_at` that is not a date
-    counts as empty.
+    cannot erase what the list call already gave us. A `posted_at` that
+    `to_iso_date` reads as no date counts as empty.
     """
     fields = (spec or {}).get("fields") or {}
     for name, field_spec in fields.items():

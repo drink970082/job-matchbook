@@ -27,6 +27,10 @@ from tests._helpers import FakeResponse, FakeSession
     ("July 17, 2026", "2026-07-17"),                  # amazon posted_date
     ("Jul 17, 2026", "2026-07-17"),
     ("July 7, 2026", "2026-07-07"),
+    ("2000-01-01", "2000-01-01"),                     # the earliest date read, in each form
+    ("January 1, 2000", "2000-01-01"),
+    (946684800, "2000-01-01"),
+    (1000000000000, "2001-09-09"),                    # the first value read as ms
 ])
 def test_to_iso_date_reads_each_board_format(value, expected):
     assert to_iso_date(value) == expected
@@ -37,6 +41,10 @@ def test_to_iso_date_reads_each_board_format(value, expected):
     "2026-02-30", "2025-02-29", "2026-13-01", "0000-01-01", "2026-04-171", "2026/04/17",
     "04/17/2026", "20260417T000000", "1553186035299", "February 30, 2026",
     "\uff12\uff10\uff12\uff16-04-17",                 # full-width digits
+    # Before 2000: a "no date" placeholder or a misread number, never a posting's date.
+    0, 0.0, -1, -1553186035299, 20260717, 946684799, "0001-01-01T00:00:00", "1970-01-01",
+    "1999-12-31T23:59:59Z", "December 31, 1999", "Jan 1, 1970",
+    999999999999,                                     # below the ms limit: no such second
     True, False, float("nan"), float("inf"), float("-inf"), 10**30, [], {}, ["2026-04-17"],
 ], ids=ascii)
 def test_to_iso_date_is_none_for_anything_else(value):

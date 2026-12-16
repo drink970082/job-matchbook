@@ -391,8 +391,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     maps `posted_at`. Every other board date, a recipe's included, is read by
     `util.to_iso_date`: a real ISO date at the start of the text, "July 17, 2026",
     "Jul 17, 2026", or an epoch number in seconds or milliseconds. Anything else is no
-    date. `max_age_days` keeps a posting with no date, and `upsert_postings`
-    stores the scrape day as its `posted_at`. A
+    date, and so is any date before 2000-01-01: a placeholder (`0`, `0001-01-01`) or a
+    misread number, which would make the age rule drop a fresh posting. A recipe `detail`
+    that gives no date leaves the list call's. `max_age_days` keeps a posting with no
+    date, and `upsert_postings` stores the scrape day as its `posted_at`. A
     workday list stub is dated from its relative prose ("Posted 30+ Days Ago"); a form
     that does not parse leaves it undated.
   - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, icims,
@@ -918,9 +920,9 @@ to other adapters.
   one would; a recipe detail field that overwrites `job_title`, `location` or
   `posted_at` is judged on the list value. workday and smartrecruiters honor only
   `drop`. A verdict outside the three hydrates.
-- **A posting with no date, or text that is not one, passes `max_age_days`** and is stored
-  with the scrape day as
-  its `posted_at` (§7.1 `fetch/`), so its age counts from the first pass that saw it.
+- **A posting with no date passes `max_age_days`** and is stored with the scrape day as
+  its `posted_at`, so its age counts from the first pass that saw it. Text that is not a
+  date and a date before 2000-01-01 are no date (§7.1 `fetch/`).
   `max_age_days` is the one age setting: a stored posting is evaluated whatever its age.
 - **Each posting is evaluated once.** A stored verdict never leaves its value; a profile
   edit, a content change or a model change re-queues nothing.
@@ -1334,6 +1336,7 @@ changes it.
 | workday honors only `drop`: a `discard` hydrates rather than storing a stub | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_hydrates_a_discard_instead_of_storing_it` |
 | A stub-gate verdict outside the three hydrates | `apps/worker/tests/test_phenom.py::test_stub_gate_fails_open_on_an_unknown_verdict` |
 | A posting with no date is stored with the scrape day as `posted_at` | `apps/worker/tests/test_db.py::test_upsert_falls_back_to_scrape_date_when_no_posted_at` |
+| A placeholder date in a recipe's detail does not age out a fresh posting | `apps/worker/tests/test_custom.py::test_a_placeholder_detail_date_does_not_drop_a_fresh_posting` |
 | Board text that is not a date is read as no date | `apps/worker/tests/test_fetch.py::test_every_reader_stores_a_real_date_or_none` |
 | With no hard requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
 | Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |

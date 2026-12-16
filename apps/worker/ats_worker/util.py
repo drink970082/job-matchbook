@@ -6,7 +6,7 @@ import html
 import ipaddress
 import re
 import socket
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from urllib.parse import urljoin, urlparse
 
 # Canonical fields every adapter must produce. Aligned with the Prisma
@@ -55,6 +55,10 @@ def join_present(obj: dict, keys: tuple[str, ...]) -> str | None:
 
 
 _ISO_PREFIX_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?![0-9])")
+# No open posting is older: an earlier date is a board's "no date" placeholder (0,
+# 0001-01-01) or a misread number (20260717 as epoch seconds). Returned as a date it
+# would make the age rule drop a fresh posting.
+_EARLIEST_POSTING = date(2000, 1, 1)
 
 
 def to_iso_date(value) -> str | None:
@@ -62,14 +66,19 @@ def to_iso_date(value) -> str | None:
 
     Reads a string that starts with a real ISO date (the rest, a time, is ignored),
     "July 17, 2026" / "Jul 17, 2026", and an epoch number: milliseconds from 1e12 up
-    (2001 on), seconds below. Everything else is None, a bool and a date that does not
-    exist (2026-02-30) included, so board text is never stored as a date."""
+    (2001-09-09 on), seconds below. Everything else is None, including a bool, a date
+    that does not exist (2026-02-30) and any date before 2000-01-01."""
+    day = _read_date(value)
+    return day.isoformat() if day is not None and day >= _EARLIEST_POSTING else None
+
+
+def _read_date(value) -> date | None:
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
         try:
             return datetime.fromtimestamp(value / 1000 if value >= 1e12 else value,
-                                          tz=timezone.utc).date().isoformat()
+                                          tz=timezone.utc).date()
         except (OSError, ValueError, OverflowError):
             return None
     s = str(value).strip()
@@ -79,7 +88,7 @@ def to_iso_date(value) -> str | None:
         formats = ("%B %d, %Y", "%b %d, %Y")
     for fmt in formats:
         try:
-            return datetime.strptime(s, fmt).date().isoformat()
+            return datetime.strptime(s, fmt).date()
         except ValueError:
             pass
     return None

@@ -272,7 +272,7 @@ def _posted_at(source, value):
 def test_every_reader_stores_a_real_date_or_none(source):
     assert _posted_at(source, "2026-04-17T05:58:03-04:00") == "2026-04-17"
     assert _posted_at(source, "July 17, 2026") == "2026-07-17"
-    for value in ("Open until filled", "2026-02-30", True):
+    for value in ("Open until filled", "2026-02-30", True, 0, 20260717, "0001-01-01T00:00:00"):
         assert _posted_at(source, value) is None
 
 
