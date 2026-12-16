@@ -8,7 +8,7 @@ export const STATUSES = [
   'Withdrew',
 ] as const
 
-// Who made a write: the web UI or the MCP server (through /api/v1). Stamped on
+// Who made a write: the web UI ('web'), or an MCP tool or /api/v1/watchlist ('mcp'). Stamped on
 // applications (creation) and status_history (each change); schema default is 'web'.
 export const ACTORS = ['web', 'mcp'] as const
 export type Actor = (typeof ACTORS)[number]
@@ -55,7 +55,7 @@ export const DEFAULT_CATEGORIES = [
 // Watchlist-capable board sources — must match the worker's config.VALID_SOURCES
 // (the per-board, enumerable subset of fetch.ADAPTERS). Feed-only per-listing
 // sources (oracle, jobvite) are intentionally absent: they can't be watch-listed.
-// addWatchedCompany (the MCP add_source write API) validates against it.
+// addWatchedCompany validates against it.
 export const VALID_SOURCES = [
   'greenhouse',
   'lever',

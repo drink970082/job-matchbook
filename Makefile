@@ -5,16 +5,14 @@
 WEB    := apps/web
 WORKER := apps/worker
 PY     := python3   # the host ships python3, not a bare `python`
-DB     := file:$(CURDIR)/db/applications.db  # local shared SQLite (override: make seed-dev DB=...)
-COUNT  := 40                                 # rows for seed-dev
 
-.PHONY: help install setup doctor dev build lint test test-web test-worker \
-        test-integration test-e2e test-coverage check-schema check-privacy check-vocabulary check-traceability up down health db-push seed-dev \
+.PHONY: help install setup doctor dev build check check-scripts prisma-client lint typecheck test test-web test-worker \
+        test-integration test-e2e test-coverage check-schema check-privacy check-vocabulary check-traceability up down health db-push \
         eval-requirements
 
 help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-		| awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
+		| awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
 install: ## Install web dependencies and turn on the git pre-commit hook
 	@# Relative on purpose (see .githooks/pre-commit). No .git: a source archive.
@@ -42,8 +40,19 @@ dev: ## Run the Next.js dev server (http://localhost:3000)
 build: ## Production build of the web app
 	cd $(WEB) && npm run build
 
+check: check-scripts lint typecheck test-coverage ## Run what CI runs on a pull request, except E2E: check scripts, lint, Prisma client, type check, both suites with coverage
+
+check-scripts: check-schema check-privacy check-vocabulary check-traceability ## Run the four check scripts (CI's Web job runs this target)
+
 lint: ## Lint the web app
 	cd $(WEB) && npm run lint
+
+prisma-client: ## Generate the Prisma client from schema.prisma
+	cd $(WEB) && npx prisma generate
+
+# Both read the generated client: a stale one passes a schema change that CI rejects.
+typecheck: prisma-client ## Type-check the web app (Jest does not)
+	cd $(WEB) && npx tsc --noEmit
 
 test: test-web test-worker ## Run both test suites
 
@@ -60,7 +69,7 @@ test-integration: ## Run the integration tiers (worker run_once + web server act
 test-e2e: ## Run the Playwright e2e suite (builds web, seeds a throwaway DB)
 	cd $(WEB) && npm run test:e2e
 
-test-coverage: ## Run both suites with coverage (gated by thresholds)
+test-coverage: prisma-client ## Run both suites with coverage (gated by thresholds)
 	cd $(WORKER) && $(PY) -m pytest --cov --cov-report=term-missing
 	cd $(WEB) && npm run test:coverage
 
@@ -82,9 +91,6 @@ check-traceability: ## Fail if SPEC's invariant -> test table names a test that 
 
 db-push: ## Sync the Prisma schema into the SQLite db
 	cd $(WEB) && npx prisma db push
-
-seed-dev: ## Append realistic sample applications to the local db (vars: DB, COUNT)
-	node apps/web/prisma/seed-dev.mjs "$(DB)" $(COUNT)
 
 up: ## Build + start the compose stack: web + autoheal, plus schema + worker when the root .env sets COMPOSE_PROFILES=worker (docs/SETUP.md)
 	mkdir -p db

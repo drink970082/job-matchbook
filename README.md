@@ -37,7 +37,8 @@ scores or ranks a posting.
   [Daily Brief](docs/examples/daily-brief.md) is an example workflow built on it.
 - **Track:** applications with status history, Mark Applied, CSV import/export, charts.
   An application whose job URL is a stored posting's links itself to it.
-- **Write API:** a key-scoped loopback `/api/v1` for scripts, off until a key is set.
+- **Write API:** one key-scoped loopback route, `POST /api/v1/watchlist`, which the
+  `onboard-board` skill's script adds a board through; off until a key is set.
 
 No auto-apply, no notifications, no login or CAPTCHA workarounds, no hosted service. Your
 settings, candidate profile and database stay on your machine and out of git. The stages send
