@@ -20,7 +20,8 @@ const RULES = [
     [/(^|\/)\.env($|\.)/, 'secrets file (commit .env.example instead)'],
     [/(^|\/)config\.ya?ml($|\.)/, 'a legacy per-user worker config (the worker reads none; settings live in the DB)'],
     // Any suffix: sidecars (-wal, -journal) and backups (.backup-*) hold the same rows.
-    [/\.(db|sqlite)|^db(\.[^/]*)?\//i, 'the SQLite database or a copy of it'],
+    // `db.` at the root: a copy or an archive of the folder (db.bak-1/, db.tar.gz).
+    [/\.(db|sqlite)|^db[/.]/i, 'the SQLite database or a copy of it'],
     [/^apps\/worker\/resume\//, 'the real resume / personal profile'],
     [/^apps\/worker\/eval\//, 'eval data (real postings + resume context)'],
     [/^resumes\//, 'tailored resume PDFs'],
@@ -52,6 +53,9 @@ if (process.argv.includes('--self-test')) {
         'db/applications.db-wal',
         'db/notes.txt',
         'db.bak-20261201/notes.txt',
+        'db.tar.gz',
+        'db.zip',
+        'db.bak-1.tar.gz',
         'applications.db.backup-20261201',
         'apps/web/prisma/dev.db-journal',
         'apps/worker/cache.sqlite',
@@ -63,7 +67,7 @@ if (process.argv.includes('--self-test')) {
     ]).map(([p]) => p))
     // The .env.<suffix> rows are the 2026-07-29 gap: the rule used to be a literal
     // `.env`, so a backup was invisible here AND unignored by .gitignore.
-    const want = ['apps/worker/resume/resume.txt', 'apps/worker/.env', '.env.bak-tsserve', 'apps/worker/.env.production', 'apps/worker/config.yaml', 'apps/worker/config.yaml.bak-20261118-pre-jev', 'job_search_profile_1.0.2_draft_with_evidence/evidence/manifest.sha256', 'db/applications.db-wal', 'db/notes.txt', 'db.bak-20261201/notes.txt', 'applications.db.backup-20261201', 'apps/web/prisma/dev.db-journal', 'apps/worker/cache.sqlite', 'apps/worker/cache.sqlite3-wal', 'apps/worker/quant_job_boards.txt']
+    const want = ['apps/worker/resume/resume.txt', 'apps/worker/.env', '.env.bak-tsserve', 'apps/worker/.env.production', 'apps/worker/config.yaml', 'apps/worker/config.yaml.bak-20261118-pre-jev', 'job_search_profile_1.0.2_draft_with_evidence/evidence/manifest.sha256', 'db/applications.db-wal', 'db/notes.txt', 'db.bak-20261201/notes.txt', 'db.tar.gz', 'db.zip', 'db.bak-1.tar.gz', 'applications.db.backup-20261201', 'apps/web/prisma/dev.db-journal', 'apps/worker/cache.sqlite', 'apps/worker/cache.sqlite3-wal', 'apps/worker/quant_job_boards.txt']
     const wantNot = ['apps/web/src/lib/db.ts', 'apps/worker/ats_worker/db.py', 'apps/worker/config.yaml.example', 'apps/worker/resume/resume.txt.example', 'apps/worker/resume/README.md', 'apps/worker/.env.example', 'apps/web/src/environment.ts', 'apps/web/src/lib/job-actions.ts']
     const bad = [...want.filter((p) => !flagged.has(p)), ...wantNot.filter((p) => flagged.has(p))]
     if (bad.length) { console.error('SELF-TEST FAILED: ' + bad.join(', ')); process.exit(1) }
