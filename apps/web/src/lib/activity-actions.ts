@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client'
 import { funnelStarts, intakeFunnel, type FunnelPosting, type IntakeFunnel } from '@/lib/intake-funnel'
 import { STATE_SQL } from '@/lib/posting-state.mjs'
 import { parseObject, type PassFailure, type PassRecord } from '@/lib/pass-record'
+import { DEFAULT_PASS_INTERVAL } from '@/lib/source-settings'
 
 // The Activity tab (#210): a system status strip and one merged timeline of who wrote
 // what (actor web | mcp), newest first.
@@ -16,8 +17,9 @@ const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
 // posting and triage counts from their own columns. `lib/pass-record.ts` turns the pass
 // into the strip's lines.
 export async function getActivityStatus() {
-    const [run, new24h, new7d, assessed24h, failures24h, spend, waitingForTriage] = await Promise.all([
+    const [run, settings, new24h, new7d, assessed24h, failures24h, spend, waitingForTriage] = await Promise.all([
         prisma.worker_runs.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }] }),
+        prisma.runtime_settings.findUnique({ where: { id: 1 }, select: { pass_interval_hours: true } }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(DAY) } } }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(7 * DAY) } } }),
         prisma.triage_verdicts.count({ where: { state: 'complete', last_attempted_at: { gte: iso(DAY) } } }),
@@ -50,7 +52,7 @@ export async function getActivityStatus() {
         counts: parseObject(run.counts_json),
     }
     return {
-        lastPass, lastFailure, new24h, new7d, assessed24h, failures24h,
+        lastPass, lastFailure, passIntervalHours: settings?.pass_interval_hours ?? DEFAULT_PASS_INTERVAL, new24h, new7d, assessed24h, failures24h,
         spend7dUsd: Math.round(spend7d * 10_000) / 10_000, waitingForTriage, funnel,
     }
 }

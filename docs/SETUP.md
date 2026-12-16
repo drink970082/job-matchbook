@@ -56,9 +56,11 @@ Open `http://127.0.0.1:3000` and work through the setup checklist:
    daemon evaluates the waiting postings at the next hourly tick (or run
    `docker compose run --rm worker --once` again).
 
-After that the daemon runs a pass every interval (Settings, Sources; the slots are in
-`TZ` from `.env`, UTC when unset) on the provider set under Settings, AI provider.
-`docker compose logs -f worker` shows each pass.
+After that the daemon runs a pass every interval (Settings, Sources), counted from the hour
+the last pass started in, on the provider set under Settings, AI provider.
+`docker compose logs -f worker` shows each pass and, at start, when the next one is
+expected, in `TZ` from `.env` (UTC when unset). Set your zone: a daily pass then keeps its
+hour when the clocks change.
 
 - **Providers**: `api` (any OpenAI-compatible endpoint, including OpenRouter),
   `openrouter-native` for the triage stage, and `ollama` on the host (the GPU stays
@@ -140,7 +142,7 @@ keys of Path D) turns the worker profile on, and `docker compose up` then starts
 worker beside the native one. Delete its `COMPOSE_PROFILES` line on a native install.
 `make doctor` fails only on a missing core prerequisite (the worker deps, the database);
 a provider row reporting `no` is information. The daemon runs a pass at launch (unless one started within
-the last interval), then on the pass interval set under Settings, Sources; `--once` runs
+the last interval), then one every interval set under Settings, Sources; `--once` runs
 one pass and exits. `--fetch-only` stops a pass before any model call; it still applies
 the profile's title/candidate/age filters and runs the existing expiry/retry behavior.
 
@@ -150,14 +152,19 @@ unit (`deploy/ats-worker.service.example`) instead of a shell: a shell-run daemo
 with the terminal, is not restarted, and does not appear in `make doctor`'s daemon row.
 The daemon needs `apscheduler` from `requirements.txt`, which `requirements-dev.txt`
 omits (`--once` never imports it); `make doctor` flags that on its `daemon dep` row.
-Passes fire on wall-clock slots, which the daemon prints at startup:
+The daemon checks on the hour, every hour, whether a pass is due, and says at startup when
+the next one is expected:
 
 ```
-[schedule] passes at 0,4,8,12,16,20:00 America/New_York (every 4h, wall-clock; the interval is re-read every hour)
+[schedule] no pass at launch: the last one started at 2026-12-16T13:00:02.000Z, within the 4h interval
+[schedule] next pass expected at 2026-12-16 12:00 EST (every 4h; checked every hour on the hour)
 ```
 
-The timezone comes from `tzlocal`, so a host running UTC defeats the point of wall-clock
-slots; `TZ=America/New_York` in the environment is the override.
+There is no setting for the time of day: the interval counts from the hour the last pass
+started in, a hand-run one included. To move a daily pass, run `--once` at the hour you want.
+After the computer sleeps or the worker is down past that time, one pass runs when it is
+back, and the next ones count from there. The zone is the host's; `TZ=America/New_York` in
+the environment overrides it.
 
 ## The AI provider
 

@@ -86,7 +86,7 @@ python3 -m venv .venv && . .venv/bin/activate   # PEP 668: no system-wide pip in
 python3 -m pip install -r requirements.txt
 cp .env.example .env && echo "DB_PATH=$(cd ../.. && pwd)/db/applications.db" >> .env
 python3 -m ats_worker.run --once     # one pass
-python3 -m ats_worker.run            # daemon: a pass at launch, then wall-clock slots
+python3 -m ats_worker.run            # daemon: a pass when due, then every interval
 python3 -m ats_worker.run --run-now  # ... a launch pass even after a recent one
 ```
 

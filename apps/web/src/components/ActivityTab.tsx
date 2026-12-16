@@ -68,7 +68,7 @@ export function ActivityTab({ status, initial, loadMore }: Props) {
     // the merge, and the dedupe below would otherwise stall Load more on the same page.
     const [offset, setOffset] = useState(initial.nextOffset)
     const [loading, setLoading] = useState(false)
-    const pass = describePass(status.lastPass, Date.now(), status.lastFailure)
+    const pass = describePass(status.lastPass, Date.now(), status.lastFailure, status.passIntervalHours)
 
     const more = async () => {
         setLoading(true)

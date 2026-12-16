@@ -16,8 +16,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from .config import DEFAULT_SCHEDULE_HOURS, Feed
-from .providers import (  # noqa: F401 (retired_env re-exported)
-    DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS, retired_env)
+from .providers import DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS
 
 EFFORT_VALUES = ("none", "low", "medium", "high", "xhigh", "max")
 DEFAULT_EFFORT = "medium"
@@ -127,7 +126,7 @@ def resolve(row: dict | None, *, requirements: bool, triage: bool) -> Settings:
         if value is not None and value <= 0:
             raise SettingsInvalid(name, f"must be a positive number (got {value}); "
                                         "leave a cap empty for no cap")
-    # A float such as 1.5 divides 24 but is no wall-clock slot (cron_hours needs an int).
+    # A float such as 1.5 divides 24 but is no whole number of clock hours (pass_due).
     if not isinstance(interval, int) or isinstance(interval, bool) \
             or interval < 1 or 24 % interval:
         raise SettingsInvalid("pass_interval_hours",

@@ -108,7 +108,7 @@ def test_the_daemon_row_reports_the_systemd_user_unit_but_never_fails_the_exit_c
     # An unsupervised checkout is a legitimate way to use this — hand-run `--once` is
     # documented — so the row is informational like the other provider rows. It exists
     # because a daemon that is NOT running looks identical to one merely waiting for its
-    # next wall-clock slot: the pipeline prints nothing either way.
+    # next pass: the pipeline prints nothing either way.
     [row] = [c for c in _run() if c.label == "worker daemon (systemd unit)"]
     assert row.ok is True and row.core is False
     assert "active" in row.detail
@@ -172,17 +172,6 @@ def test_backend_row_lists_the_registry_and_flags_an_unknown_value():
     row = _by_label(_run(env={}))["provider backend"]
     assert row.ok and "api (metered)" in row.detail and "Settings, AI provider" in row.detail
     assert "--" not in row.detail and "none (" not in row.detail
-    # A retired name in .env stops the worker (#252, #316): name it and its replacement.
-    stale = _by_label(_run(env={"SCREEN_API_KEY": "k"}))["provider backend"]
-    assert not stale.ok and stale.core
-    assert "SCREEN_API_KEY is no longer read: set it in the web (Settings)" in stale.detail
-
-
-def test_backend_row_fails_on_a_retired_name_in_the_process_environment(monkeypatch):
-    # A unit's Environment= line reaches the worker too, which refuses to start on it.
-    monkeypatch.setenv("JEV_BACKEND", "extract")
-    stale = _by_label(_run(env={}))["provider backend"]
-    assert not stale.ok and "JEV_BACKEND is no longer read" in stale.detail
 
 
 def test_the_settings_row_resolves_the_stored_row_like_a_pass(tmp_path):

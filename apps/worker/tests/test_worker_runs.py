@@ -344,35 +344,21 @@ _NOW_EPOCH = 1796360400.0   # 2026-12-04T05:00:00Z, 00:00 America/New_York
 def _daemon(monkeypatch, dbfile, tmp_path, clock):
     """Start the daemon on `dbfile` with the clock `clock["now"]`; return its tick."""
     ticks = []
-    monkeypatch.setattr(run, "_run_scheduler", lambda job, hours: ticks.append(job))
+    monkeypatch.setattr(run, "_run_scheduler", ticks.append)
     monkeypatch.setattr(run, "_clock", lambda: clock["now"])
     run.main(["--db", dbfile, "--env", str(tmp_path / "none.env")])
     return ticks[0]
 
 
-def test_a_settings_invalid_launch_pass_does_not_skip_the_next_slot(monkeypatch, tmp_path):
-    # A Docker install starts the worker before the provider is set: the launch pass
-    # fails settings_invalid before any fetch. Five minutes later the 00:00 slot runs.
-    dbfile = _boot(tmp_path / "a.db", profile=False)
-    clock = {"now": _NOW_EPOCH - 300}
-    tick = _daemon(monkeypatch, dbfile, tmp_path, clock)
-    assert [r["error_category"] for r in _runs(dbfile)] == ["settings_invalid"]
-    clock["now"] = _NOW_EPOCH
-    monkeypatch.setattr(run, "_local_hour", lambda: 0)
-    tick()
-    assert [r["error_category"] for r in _runs(dbfile)] == ["settings_invalid"] * 2
-
-
 def test_a_tick_runs_a_pass_until_the_first_counted_one(monkeypatch, tmp_path, offline):
     # A Docker install starts the worker before the provider is set, so its launch pass
-    # fails settings_invalid. The off-slot ticks after it add no row and fetch nothing;
-    # the first tick after the provider is set fetches, and once that pass is counted an
-    # off-slot tick runs none.
+    # fails settings_invalid. The ticks after it add no row and fetch nothing; the first
+    # tick after the provider is set fetches, and once that pass is counted a tick within
+    # the interval runs none.
     dbfile = _boot(tmp_path / "a.db", profile=False)
     fetched = []
     monkeypatch.setattr(run, "fetch_company", lambda *a, **_k: fetched.append(a) or [])
     monkeypatch.setattr(run, "make_extractor", _dead_backend)
-    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
     tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
     tick()
     tick()
@@ -406,7 +392,6 @@ def test_a_board_added_after_the_first_pass_is_fetched_at_the_next_tick(
     monkeypatch.setattr(run, "fetch_company", lambda *a, **_k: fetched.append(a) or [])
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "make_extractor", _dead_backend)
-    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
     tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
     tick()
     assert [r["status"] for r in _runs(dbfile)] == ["ok"] and fetched == []
@@ -421,7 +406,7 @@ def test_a_board_added_after_the_first_pass_is_fetched_at_the_next_tick(
 
 
 def test_a_stored_posting_ends_the_first_fetch_rule(tmp_path):
-    # Past the first fetch, a newly added board waits for its slot like any other.
+    # Past the first fetch, a newly added board waits for the interval like any other.
     conn = db.connect(_boot(tmp_path / "a.db", profile=False))
     assert db.first_fetch_owed(conn) is True
     db.upsert_postings(conn, [make_posting("1")], now=NOW)
@@ -439,7 +424,6 @@ def test_a_board_whose_first_fetch_fails_is_not_retried_hourly(monkeypatch, tmp_
     monkeypatch.setattr(run, "fetch_company", down)
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "make_extractor", _dead_backend)
-    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
     tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
     assert len(_runs(dbfile)) == 1                              # the launch pass
     tick()
@@ -450,7 +434,7 @@ def test_a_board_whose_first_fetch_fails_is_not_retried_hourly(monkeypatch, tmp_
 def test_a_pass_killed_mid_fetch_does_not_rerun_the_first_fetch_hourly(monkeypatch, tmp_path):
     # A pass started after the board was added and was killed before reaching it: no
     # posting is stored and the board has no fetch record, but that pass was the board's
-    # first fetch. The board waits for its slot; it is not fetched at every tick.
+    # first fetch. The board waits for the interval; it is not fetched at every tick.
     dbfile = _boot(tmp_path / "a.db", profile=False)
     _provider_set(dbfile)
     conn = db.connect(dbfile)
@@ -461,7 +445,6 @@ def test_a_pass_killed_mid_fetch_does_not_rerun_the_first_fetch_hourly(monkeypat
     monkeypatch.setattr(run, "fetch_company", lambda *a, **_k: fetched.append(a) or [])
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "make_extractor", _dead_backend)
-    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
     tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
     tick()
     tick()
@@ -484,7 +467,6 @@ def test_a_malformed_pass_start_at_launch_runs_no_pass_and_the_daemon_stays_up(
     loops = []
     monkeypatch.setattr(run, "_start_check_loop", loops.append)
     monkeypatch.setattr(run, "run_once", lambda **_: pytest.fail("no pass may run"))
-    monkeypatch.setattr(run, "_local_hour", lambda: 0)          # a slot
     tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
     assert len(loops) == 2                                      # checks still answered
     assert "no pass at launch" in caplog.text and "not a time" in caplog.text
@@ -506,7 +488,6 @@ def test_a_malformed_stored_time_at_a_tick_runs_no_pass_and_says_so(
                            status="ok")
     conn.close()
     monkeypatch.setattr(run, "run_once", lambda **_: pytest.fail("no pass may run"))
-    monkeypatch.setattr(run, "_local_hour", lambda: 0)          # a slot
     tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
     conn = db.connect(dbfile)
     conn.execute(f"UPDATE {table} SET {column}='not a time'")
@@ -516,33 +497,32 @@ def test_a_malformed_stored_time_at_a_tick_runs_no_pass_and_says_so(
     assert "not a time" in caplog.text
 
 
-def test_a_tick_records_a_repeated_settings_failure_once(monkeypatch, tmp_path, capsys):
-    # No provider: the launch pass fails settings_invalid. The off-slot ticks after it
-    # (the first fetch is owed, the profile is confirmed) do not add a row an hour; a
-    # slot still runs and records it; the first tick after the provider is set runs.
+def test_a_repeated_settings_failure_is_recorded_once_and_ends_when_it_is_fixed(
+        monkeypatch, tmp_path, capsys):
+    # No provider: the launch pass fails settings_invalid. No tick and no restart after it
+    # adds a row, past the interval either; the first tick after the provider is set runs.
     dbfile = _boot(tmp_path / "a.db")
     monkeypatch.setattr(run, "fetch_company", lambda *_a, **_k: [])
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "make_extractor", _dead_backend)
-    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
-    tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
-    tick()
-    tick()
+    clock = {"now": _NOW_EPOCH}
+    _daemon(monkeypatch, dbfile, tmp_path, clock)
+    assert "no pass is expected until the problem above is fixed" in capsys.readouterr().out
+    tick = _daemon(monkeypatch, dbfile, tmp_path, clock)            # a restart
+    for _ in range(30):
+        clock["now"] += 3600
+        tick()
     assert [r["error_category"] for r in _runs(dbfile)] == ["settings_invalid"]
-    capsys.readouterr()
-    monkeypatch.setattr(run, "_local_hour", lambda: 0)          # the slot
-    tick()
-    assert [r["error_category"] for r in _runs(dbfile)] == ["settings_invalid"] * 2
-    assert "no off-slot pass" not in capsys.readouterr().out
-    monkeypatch.setattr(run, "_local_hour", lambda: 3)
+    assert "the last pass failed settings_invalid and the next one would too" in \
+        capsys.readouterr().out
     _provider_set(dbfile)
     tick()
-    assert [r["status"] for r in _runs(dbfile)] == ["failed", "failed", "ok"]
+    assert [r["status"] for r in _runs(dbfile)] == ["failed", "ok"]
 
 
 def test_a_tick_records_a_repeated_profile_failure_once(monkeypatch, tmp_path):
     # Provider set, the stored profile malformed: the newest row is profile_invalid and an
-    # off-slot tick that would fail the same way adds none; fixing the profile runs one.
+    # tick that would fail the same way adds none; fixing the profile runs one.
     dbfile = _boot(tmp_path / "a.db", profile=False)
     _provider_set(dbfile)
     _store_profile(dbfile, title_include="[1]")
@@ -553,7 +533,6 @@ def test_a_tick_records_a_repeated_profile_failure_once(monkeypatch, tmp_path):
     conn.close()
     passes = []
     monkeypatch.setattr(run, "run_once", lambda **_: passes.append(1))   # the launch pass
-    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
     tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
     passes.clear()
     tick()
@@ -587,7 +566,6 @@ def test_confirming_the_profile_runs_one_pass_at_the_next_tick(monkeypatch, tmp_
         passes.append(1)
 
     monkeypatch.setattr(run, "run_once", fake_run_once)
-    monkeypatch.setattr(run, "_local_hour", lambda: 3)          # not a slot of 24h
     clock = {"now": _NOW_EPOCH}
     tick = _daemon(monkeypatch, dbfile, tmp_path, clock)
     assert passes == []                                         # a pass 1h ago, unconfirmed
@@ -597,7 +575,7 @@ def test_confirming_the_profile_runs_one_pass_at_the_next_tick(monkeypatch, tmp_
     conn.execute("UPDATE candidate_profile SET confirmed_at='2026-12-04T05:30:00.000Z'")
     conn.commit()
     conn.close()
-    monkeypatch.setattr(run, "_now", lambda: "2026-12-04T06:00:00.000Z")  # the pass starts
+    clock["now"] += 3600                                        # 06:00, the next tick
     tick()
     assert passes == [1]
     tick()
@@ -1127,7 +1105,7 @@ def test_the_daemon_refuses_to_start_on_a_schema_it_does_not_write(
         with sqlite3.connect(dbfile) as raw:
             raw.execute(drop)
     started = []
-    monkeypatch.setattr(run, "_run_scheduler", lambda job, hours: started.append(hours))
+    monkeypatch.setattr(run, "_run_scheduler", started.append)
     monkeypatch.setattr(run, "run_once", lambda **_k: None)   # the launch pass
     argv = ["--db", dbfile, "--env", str(tmp_path / "none.env")]
     if has_table:
