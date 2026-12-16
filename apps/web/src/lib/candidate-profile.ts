@@ -1,6 +1,6 @@
 // The candidate profile (#224): one row (candidate_profile, id=1) every worker stage
 // reads. This module is the web side's one validation and derivation, shared by the
-// Settings form (client) and setCandidateProfile (server, behind /api/v1 and MCP).
+// Settings form (client) and setCandidateProfile (server, which MCP calls too).
 // The worker's counterpart is apps/worker/ats_worker/profile.py; both run
 // worker/tests/fixtures/candidate-profile-cases.json.
 
@@ -12,7 +12,7 @@ export interface Education { degree: Degree; field: string }
 export interface Experience { title: string; company: string; years: number }
 export interface TriageContext { profile_text: string; yoe_context: string }
 
-// The editable fields, as the API takes them and getCandidateProfile returns them.
+// The editable fields, as setCandidateProfile takes them and getCandidateProfile returns them.
 export interface ProfileFields {
     title_include: string[]
     title_exclude: string[]

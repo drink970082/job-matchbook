@@ -3,7 +3,9 @@
  * the throwaway integration DB. Each tool calls the action, so the rows it wrote are
  * asserted.
  */
+import { updateApplicationStatus } from '@/lib/application-actions'
 import { boardCheckTiming } from '@/lib/board-check'
+import { clearOverride, setOverride } from '@/lib/job-actions'
 import { todayISO } from '@/lib/utils'
 import { prisma, resetDb } from '@/test-utils/db'
 import { READ, RW, call, getPrompt, instructions, listPrompts, listTools } from '@/test-utils/mcp'
@@ -38,12 +40,14 @@ test('a read_write key lists the write tools; a read key lists none and its writ
         ['record_application', { company_name: 'Beta', job_title: 'Dev' }],
         ['update_application_status', { application_id: app.id, status: 'Offer' }],
         ['override_job', { job_id: job.id, decision: 'cut' }],
+        ['set_candidate_profile', { locations: [] }],
     ] as const) {
         expect((await call(name, args, READ)).isError).toBe(true)
     }
     expect(await prisma.applications.count()).toBe(1)
     expect(await prisma.status_history.count()).toBe(0)
     expect(await prisma.overrides.count()).toBe(0)
+    expect(await prisma.candidate_profile.count()).toBe(0)
     expect(await prisma.audit_log.count()).toBe(0)
 })
 
@@ -121,8 +125,13 @@ test('refusals come back as tool errors with the action text, and write nothing'
         .toContain("already in 'Applied' status")
     // Outside the vocabulary or the date shape: refused before any action runs.
     expect((await write('update_application_status', { application_id: app.id, status: 'Offerr' })).isError).toBe(true)
+    expect((await write('record_application', { company_name: 'Beta', job_title: 'Dev', status: 'Offerr' })).isError).toBe(true)
+    for (const bad of ['abc', 0, 1.5]) {
+        expect((await write('update_application_status', { application_id: bad, status: 'Offer' })).isError).toBe(true)
+    }
     expect((await write('mark_job_applied', { job_id: 1, date: 'Nov 2' })).isError).toBe(true)
     // A day that does not exist is the action's refusal, not a write failure or a rollover.
+    expect(await updateApplicationStatus(app.id, 'Offer', 'abc', 'mcp')).toEqual({ success: false, error: 'date must be a YYYY-MM-DD date' })
     for (const day of ['2026-02-31', '2026-13-01']) {
         const bad = await write('update_application_status', { application_id: app.id, status: 'Offer', date: day })
         expect([bad.isError, bad.text]).toEqual([true, 'date must be a YYYY-MM-DD date'])
@@ -150,6 +159,18 @@ test('mark_job_applied names a matching unlinked application; link_application a
     expect(created.data.application).toMatchObject({ date_applied: '2026-11-02' })
     const withJob = await write('record_application', { company_name: 'Acme', job_title: 'Engineer', job_id: 999 })
     expect(withJob.text).toContain('Job posting not found')
+})
+
+test('a status change is stamped at noon UTC of its date; a notes append changes no other field', async () => {
+    const app = await prisma.applications.create({ data: makeApplication({ category: 'SWE' }) })
+    await write('update_application_status', { application_id: app.id, status: 'Screening', date: '2026-11-17' })
+    expect(await prisma.status_history.findMany({ where: { application_id: app.id } }))
+        .toMatchObject([{ status: 'Screening', actor: 'mcp', timestamp: '2026-11-17T12:00:00.000Z' }])
+
+    const before = await prisma.applications.findUniqueOrThrow({ where: { id: app.id } })
+    await write('update_application_notes', { application_id: app.id, text: 'recruiter called' })
+    const after = await prisma.applications.findUniqueOrThrow({ where: { id: app.id } })
+    expect(after).toEqual({ ...before, notes: 'recruiter called', last_updated: after.last_updated })
 })
 
 test.each([
@@ -196,6 +217,36 @@ test('override_job sets and clears through the action', async () => {
         expect((await write('override_job', { job_id: job.id, decision })).isError).toBe(true)
     }
     expect((await write('override_job', { job_id: 999, decision: 'cut' })).text).toContain('Job 999 not found')
+})
+
+test('override: set, replace and clear, each audited with actor=mcp', async () => {
+    const job = await prisma.job_postings.create({ data: makeJobPosting() })
+    for (const args of [{ decision: 'kept', reason: 'operator wants it' }, { decision: 'cut' }, { decision: 'clear' }]) {
+        expect((await write('override_job', { job_id: job.id, ...args })).isError).toBe(false)
+    }
+    expect(await prisma.overrides.count()).toBe(0)
+    const log = await prisma.audit_log.findMany({ orderBy: { id: 'asc' } })
+    expect(log.map((l) => [l.actor, l.action, l.entity, l.entity_id])).toEqual([
+        ['mcp', 'add', 'overrides', job.id],
+        ['mcp', 'update', 'overrides', job.id],
+        ['mcp', 'remove', 'overrides', job.id],
+    ])
+    expect(JSON.parse(log[0].payload)).toMatchObject({ decision: 'kept', reason: 'operator wants it', actor: 'mcp' })
+    // A replace or clear keeps the row it overwrote.
+    expect(JSON.parse(log[1].payload).before.decision).toBe('kept')
+    expect(JSON.parse(log[2].payload).decision).toBe('cut')
+})
+
+test('the override actions refuse a bad decision, a missing job, a long reason and a clear with nothing set', async () => {
+    const job = await prisma.job_postings.create({ data: makeJobPosting() })
+    const refusal = (error: string) => ({ success: false, error })
+    expect(await setOverride(job.id, 'maybe', undefined, 'mcp')).toEqual(refusal('decision must be kept or cut'))
+    expect(await setOverride(999, 'kept', undefined, 'mcp')).toEqual(refusal('Job 999 not found'))
+    expect(await setOverride(job.id, 'kept', 'x'.repeat(501), 'mcp')).toEqual(refusal('reason is over 500 characters'))
+    expect((await write('override_job', { job_id: job.id, decision: 'kept', reason: 'x'.repeat(501) })).isError).toBe(true)
+    expect(await clearOverride(job.id, 'mcp')).toEqual(refusal(`Job ${job.id} has no override`))
+    expect(await prisma.overrides.count()).toBe(0)
+    expect(await prisma.audit_log.count()).toBe(0)
 })
 
 test('set_candidate_profile writes only the given fields', async () => {
@@ -308,17 +359,41 @@ test('add_source refuses, adding nothing, when no worker answers the board check
 
 // --- failures ---------------------------------------------------------------------------------
 
-test('a database failure inside a write reaches the caller as the fixed message, never driver text', async () => {
+test('a database failure inside any write tool reaches the caller as the fixed message, never driver text', async () => {
+    const app = await prisma.applications.create({ data: makeApplication() })
+    const job = await prisma.job_postings.create({ data: makeJobPosting() })
     const boom = new Error('Invalid `prisma.create()` invocation: /data/applications.db Error code 14')
-    const tx = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(boom)
     const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const calls: Array<[string, Record<string, unknown>]> = [
+        ['record_application', { company_name: 'Beta', job_title: 'Engineer' }],
+        ['update_application_notes', { application_id: app.id, text: 'x' }],
+        ['update_application_status', { application_id: app.id, status: 'Offer' }],
+        ['mark_job_applied', { job_id: job.id }],
+        ['link_application', { application_id: app.id, job_id: job.id }],
+        ['override_job', { job_id: job.id, decision: 'cut' }],
+        ['override_job', { job_id: job.id, decision: 'clear' }],
+        ['set_candidate_profile', { locations: ['remote'] }],
+        ['add_source', { source: 'lever', slug: 'beta', name: 'Beta' }],
+        ['remove_source', { source_id: 1 }],
+    ]
+    expect([...new Set(calls.map(([name]) => name))].sort()).toEqual(WRITE_TOOLS)
     try {
-        const res = await write('record_application', { company_name: 'Acme', job_title: 'Engineer' })
-        expect(res.isError).toBe(true)
-        expect(res.text).toBe('ATS write failed; check the server process and database configuration')
+        for (const [name, args] of calls) {
+            const spies = [
+                jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(boom),
+                jest.spyOn(prisma.watched_companies, 'findFirst').mockRejectedValueOnce(boom),
+                jest.spyOn(prisma.candidate_profile, 'findUnique').mockRejectedValueOnce(boom),
+            ]
+            try {
+                const res = await write(name, args)
+                expect([name, res.isError, res.text])
+                    .toEqual([name, true, 'ATS write failed; check the server process and database configuration'])
+            } finally {
+                for (const spy of spies) spy.mockRestore()
+            }
+        }
         expect(errors.mock.calls.flat().join(' ')).not.toContain('/data')
     } finally {
-        tx.mockRestore()
         errors.mockRestore()
     }
 })

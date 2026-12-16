@@ -40,8 +40,8 @@ def _client(*responses):
 
 def test_client_sends_bearer_and_returns_data():
     client, session = _client(FakeResponse(200, {"data": {"id": 7}}))
-    assert client.call("POST", "/api/v1/applications", {"a": 1}) == {"id": 7}
-    assert session.calls[0]["url"] == "http://web.test/api/v1/applications"
+    assert client.call("POST", "/api/v1/watchlist", {"a": 1}) == {"id": 7}
+    assert session.calls[0]["url"] == "http://web.test/api/v1/watchlist"
     assert session.calls[0]["headers"] == {"Authorization": "Bearer k"}
     assert session.calls[0]["json"] == {"a": 1}
 

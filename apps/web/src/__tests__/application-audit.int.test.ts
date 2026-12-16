@@ -1,12 +1,8 @@
 /**
  * #242: deleting an application resets its postings to `new`, and every application
  * write (create, edit, status change, history-item delete, delete) leaves one audit_log
- * row with the actor and the row before/after - from the UI action and from /api/v1.
+ * row with the actor and the row before/after - from the UI action and from MCP.
  */
-import { POST as createApplication } from '@/app/api/v1/applications/route'
-import { PATCH as patchApplication } from '@/app/api/v1/applications/[id]/route'
-import { POST as postStatus } from '@/app/api/v1/applications/[id]/status/route'
-import { POST as postApplied } from '@/app/api/v1/jobs/[id]/applied/route'
 import {
     addApplication, deleteApplication, deleteHistoryItem, updateApplicationDetails, updateApplicationStatus,
 } from '@/lib/application-actions'
@@ -15,12 +11,8 @@ import { importApplicationsCSV } from '@/lib/csv-actions'
 import { getActivityTimeline } from '@/lib/activity-actions'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeApplication, makeJobPosting, makeStatusHistory } from '@/test-utils/factories'
+import { RW, call } from '@/test-utils/mcp'
 
-const RW = 'rw-key-0123456789'
-const req = (body: unknown, method = 'POST') => new Request('http://127.0.0.1:3000/api/v1/x', {
-    method, headers: { 'content-type': 'application/json', authorization: `Bearer ${RW}` }, body: JSON.stringify(body),
-})
-const params = (id: number) => ({ params: { id: String(id) } })
 const audits = () => prisma.audit_log.findMany({ orderBy: { id: 'asc' } })
 const payload = (row: { payload: string }) => JSON.parse(row.payload)
 
@@ -79,17 +71,26 @@ test('UI writes: each of the five leaves one audit row, actor=web, with before/a
     expect(remove.job_posting_ids).toEqual([jp.id])
 })
 
-test('/api/v1 writes and an MCP mark-applied are audited with actor=mcp', async () => {
-    expect((await createApplication(req({ company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-11-17' }))).status).toBe(200)
+test('MCP writes are audited with actor=mcp', async () => {
+    const write = async (name: string, args: Record<string, unknown>) => expect((await call(name, args, RW)).isError).toBe(false)
+    await write('record_application', { company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-11-17' })
     const app = await prisma.applications.findFirstOrThrow()
-    expect((await patchApplication(req({ notes: 'n' }, 'PATCH'), params(app.id))).status).toBe(200)
-    expect((await postStatus(req({ status: 'Offer' }), params(app.id))).status).toBe(200)
+    await write('update_application_notes', { application_id: app.id, text: 'n' })
+    await write('update_application_status', { application_id: app.id, status: 'Offer' })
     const jp = await prisma.job_postings.create({ data: makeJobPosting({ company_name: 'Beta' }) })
-    expect((await postApplied(req({ category: 'SWE' }), params(jp.id))).status).toBe(200)
+    await write('mark_job_applied', { job_id: jp.id, category: 'SWE' })
 
     const log = await audits()
     expect(log.map((r) => [r.action, r.actor])).toEqual([['add', 'mcp'], ['update', 'mcp'], ['status', 'mcp'], ['add', 'mcp']])
     expect(payload(log[3]).company_name).toBe('Beta')
+})
+
+test('a row written from the web is stamped actor=web: the application, its history and a status change', async () => {
+    expect((await prisma.applications.create({ data: makeApplication() })).actor).toBe('web') // the schema default
+    const created: any = await addApplication({ company_name: 'Beta', job_title: 'Dev', date_applied: '2026-11-17' })
+    await updateApplicationStatus(created.data.id, 'Offer')
+    expect(created.data.actor).toBe('web')
+    expect((await prisma.status_history.findMany()).map((h) => [h.status, h.actor])).toEqual([['Applied', 'web'], ['Offer', 'web']])
 })
 
 test('a rejected write is not audited', async () => {

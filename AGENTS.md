@@ -97,7 +97,7 @@ shared SQLite database:**
   confirmed pass, and a posting is in progress until triage judges it. The worker
   schedules itself.
 - **`apps/web`**: Next.js 14 and Prisma. Setup, the kept postings, applications, sources,
-  the pass record, the key-scoped loopback `/api/v1` write API, and the MCP server
+  the pass record, the key-scoped loopback `POST /api/v1/watchlist`, and the MCP server
   (`src/lib/mcp/`, streamable HTTP on its own loopback port 3001).
 
 The user's AI client reads the remaining set over MCP and analyzes it; it does not own
@@ -117,7 +117,7 @@ elimination and cannot start a pass. A human applies by hand.
 - **Worker modules are pure and dependency-injected.** Real services are wired in
   `ats_worker/run.py`; tests mock everything, with no network and no keys.
 - **Web:** mutations go through Server Actions (`lib/*-actions.ts`, one file per
-  domain); the `/api/v1` route handlers are thin wrappers over them. Run `make lint` before pushing.
+  domain); the `/api/v1/watchlist` route handler is a thin wrapper over one. Run `make lint` before pushing.
 - **Never force-push `main`.**
 - **Privacy:** never commit `.env`, `resume/`, `config.yaml`, or `db/` — enforced by
   `.gitignore`, the pre-commit hook (`make install` turns it on) and `make check-privacy`

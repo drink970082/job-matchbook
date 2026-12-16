@@ -77,6 +77,14 @@ checkout of this release:
 
 ### Removed
 
+- **Every `/api/v1` route but `POST /api/v1/watchlist` (#475).** Gone: `POST
+  /api/v1/applications`, `PATCH /api/v1/applications/{id}` and its `status` and `link`,
+  `PUT /api/v1/candidate-profile`, `POST /api/v1/jobs/{id}/applied`, `POST` and `DELETE
+  /api/v1/jobs/{id}/override`, `GET /api/v1/link-suggestions` and `DELETE
+  /api/v1/watchlist/{id}`. A script that called one uses the MCP tool instead. Two things
+  the application `PATCH` did have no tool and stay in the web: editing the company, title,
+  category, URL or date, and replacing or clearing the notes (MCP only appends to them).
+  Keys and scopes are unchanged; a read key now opens MCP only.
 - **`make seed-dev` (#484)** and `apps/web/prisma/seed-dev.mjs`: it mixed invented, unmarked
   applications into the database the running app uses.
 
