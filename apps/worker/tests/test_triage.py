@@ -156,6 +156,8 @@ def test_inputs_require_both_questions():
     lambda pack: {**pack, "questions": [EXTRA_CHOICE, *pack["questions"]]},
     lambda pack: _with(pack, NOUL),
     lambda pack: {**pack, "questions": [{**NOUL, "id": pack["questions"][0]["id"]}]},
+    # A cut criterion under another id: `decide` would look for an answer nobody asked for.
+    lambda pack: {**pack, "questions": [{**pack["questions"][0], "id": "renamed"}]},
 ])
 def test_a_pack_holds_only_the_choice_question_that_decides(name, pack, damage):
     """#430: an answer that decides nothing, or a number, is never asked for or stored."""
@@ -500,18 +502,26 @@ def test_assess_extract_asks_each_pack_in_its_own_call():
     assert "Synthetic MS" in y_prompt and '{"profile":"synthetic"}' not in y_prompt
 
 
-@pytest.mark.parametrize("reply", [
-    {"preference": "maybe"},                         # outside the criteria
-    {},                                              # missing the answer
-    {"preference": "weak", "domain": "swe"},         # an answer nothing asked for
-    {"preference": ["weak"]},                        # wrong type
-    {"preference": 0.5},
-    "not an object",
+@pytest.mark.parametrize("bad_call,question", [(1, "preference"), (2, "required_yoe_for_candidate")])
+@pytest.mark.parametrize("damage", [
+    lambda q: {q: "maybe"},                          # outside the criteria
+    lambda q: {},                                    # missing the answer
+    lambda q: {q: "unclear" if q != "preference" else "weak", "domain": "swe"},  # one nothing asked for
+    lambda q: {q: ["weak"]},                         # wrong type
+    lambda q: {q: 0.5},
+    lambda q: "not an object",
 ])
-def test_assess_extract_rejects_a_bad_reply(reply):
+def test_assess_extract_rejects_a_bad_reply(bad_call, question, damage):
+    """The only guard on a provider that ignores the schema. Each call is refused on its own
+    reply: the other one is good, and a refused first reply stops before the second call."""
+    good, calls = fake_extract(), []
+
+    def extract(prompt, schema):
+        calls.append(prompt)
+        return damage(question) if len(calls) == bad_call else good(prompt, schema)
     with pytest.raises(triage.TriageError) as exc:
-        triage.assess_extract(make_posting("a"), inputs=_inputs(), extract=lambda p, s: reply)
-    assert exc.value.category == "invalid_response"
+        triage.assess_extract(make_posting("a"), inputs=_inputs(), extract=extract)
+    assert exc.value.category == "invalid_response" and len(calls) == bad_call
 
 
 def test_assess_extract_maps_provider_failure_and_oversize():

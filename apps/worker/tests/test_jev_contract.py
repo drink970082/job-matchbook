@@ -121,6 +121,9 @@ def test_question_set_rejects_duplicate_ids():
         # Sums to one, so only the range of each number refuses it.
         lambda payload: payload["answers"]["role"].update(
             probabilities={"expanded": -0.2, "stable": 1.0, "unknown": 0.2}),
+        # Sums to one, so only its type refuses the boolean.
+        lambda payload: payload["answers"]["role"].update(
+            probabilities={"expanded": 0.0, "stable": True, "unknown": 0.0}),
         lambda payload: payload["answers"]["role"].update(choice="not-allowed"),
         lambda payload: payload["answers"]["role"].update(extra="field"),
         lambda payload: payload["answers"].update(level={"type": "noul", "noul": 0.35}),
@@ -133,6 +136,18 @@ def test_native_response_rejects_malformed_or_unbound_answers(mutate):
     mutate(payload)
     with pytest.raises(JevContractError):
         validate_jev_response(payload, jev_question_set_from_value(QUESTIONS), expected_model=MODEL)
+
+
+@pytest.mark.parametrize("stable,accepted", [(0.679, False), (0.681, True), (0.719, True), (0.721, False)])
+def test_probabilities_sum_to_one_within_two_hundredths(stable, accepted):
+    payload = native_reply()
+    payload["answers"]["role"]["probabilities"] = {"expanded": 0.2, "stable": stable, "unknown": 0.1}
+    question_set = jev_question_set_from_value(QUESTIONS)
+    if accepted:
+        validate_jev_response(payload, question_set, expected_model=MODEL)
+    else:
+        with pytest.raises(JevContractError, match="sum to one"):
+            validate_jev_response(payload, question_set, expected_model=MODEL)
 
 
 @pytest.mark.parametrize(

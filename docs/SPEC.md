@@ -698,7 +698,7 @@ through Prisma and writes only through Server Actions.
     search scope, the hard requirements, the background (education rows with a degree
     select, experience rows; the derived highest degree and total years shown), the
     preferences (target roles / open to / not interested) and triage (default or custom
-    packs, with "use the default packs"; a stored custom context is edited as the JSON it
+    packs, with "use the default packs", which deletes the stored text and says so; a stored custom context is edited as the JSON it
     is: one input per string/number, nested objects and lists, `{id, text}` entries as
     one row, list entries added or removed, with the raw text under Advanced; an unedited
     context keeps its stored bytes, an edit keeps compact JSON compact). One Save sends every field through `setCandidateProfile` (actor

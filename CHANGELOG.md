@@ -15,7 +15,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   before any triage call, and the postings wait in progress. The worker log and the Activity
   page say what to do: "Use the committed default packs instead" in Settings, or MCP
   `set_candidate_profile` with `clear_custom_packs` (the log named a parameter the tool does
-  not have). Results stored before stay as they are.
+  not have). Clearing deletes the stored pack text and the audit log keeps no copy, so save it
+  first. Results stored before stay as they are.
 - **MCP serves no prompt; its rules are in the server instructions (#476)**: `daily_brief`,
   `log_application` and `update_from_email` are gone, because whether a user sees a prompt depends on
   the client. The server instructions, sent to a client when it connects, now hold their rules: check for a
