@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 import { DATABASE_URL } from './helpers/db-path.mjs'
-import { seed } from './helpers/seed.mjs'
+import { addOverride, closePosting, seed } from './helpers/seed.mjs'
 
 // Recorded by hand, not linked: the same job as the seeded Acme posting (#241).
 async function seedUnlinkedApplication() {
@@ -25,6 +25,40 @@ test('marking a posting applied removes it from the list and adds it to Applicat
     await page.getByRole('link', { name: 'Applications' }).click()
     await page.getByPlaceholder(/Search companies/i).fill('Acme Robotics')
     await expect(page.locator('tr', { hasText: 'Acme Robotics' })).toHaveCount(1)
+})
+
+test('a posting that closed after the list loaded can still be marked applied', async ({ page }) => {
+    await page.goto('/jobs')
+    const row = page.locator('tr', { hasText: 'Acme Robotics' })
+    await expect(row).toBeVisible()
+    await closePosting('Acme Robotics')
+    await row.getByRole('button', { name: /^Mark applied/ }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Mark Applied' }).click()
+    await expect(page.getByText('Marked as applied')).toBeVisible()
+    await page.getByLabel('State').selectOption('closed')
+    await expect(page.locator('tr', { hasText: 'Umbrella Labs' })).toBeVisible()
+    await expect(row).toHaveCount(0)
+})
+
+test('marking the last row of the last page applied steps back to the page before it', async ({ page }) => {
+    for (let i = 1; i <= 5; i++) await addOverride(`Older Synthetic Company 0${i}`, 'cut')   // 26 in progress: a page and one row
+    await page.goto('/jobs')
+    await page.getByLabel('State').selectOption('in_progress')
+    await expect(page.getByText(/1.25 of 26/)).toBeVisible()
+    await page.getByRole('button', { name: 'Page 2' }).click()
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+    const last = page.locator('tr', { hasText: 'Recent Synthetic Systems' })
+
+    // From the detail view, which opens the same dialog.
+    await last.getByTitle('View JD').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Mark Applied' }).click()
+    await expect(page.getByRole('dialog')).toContainText('Recent Synthetic Systems')
+    await page.getByRole('dialog').getByRole('button', { name: 'Mark Applied' }).click()
+
+    await expect(page.getByText(/1.25 of 25/)).toBeVisible()
+    await expect(page.locator('tbody tr')).toHaveCount(25)
+    await expect(last).toHaveCount(0)
+    await expect(page.getByLabel('State')).toHaveValue('in_progress')
 })
 
 test('a posting already applied to by hand links to that application from Mark applied', async ({ page }) => {

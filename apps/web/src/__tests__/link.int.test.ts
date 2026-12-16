@@ -4,7 +4,7 @@
  */
 import { addApplication, deleteApplication, getApplications, updateApplicationDetails } from '@/lib/application-actions'
 import { getActivityTimeline } from '@/lib/activity-actions'
-import { getJobPostings, markJobApplied } from '@/lib/job-actions'
+import { getJobPosting, markJobApplied } from '@/lib/job-actions'
 import { getLinkSuggestions, linkApplication, unlinkApplication } from '@/lib/link-actions'
 import { importApplicationsCSV } from '@/lib/csv-actions'
 import { todayISO } from '@/lib/utils'
@@ -128,7 +128,7 @@ test('a link is refused, not re-pointed, and the same pair twice changes nothing
 test('mark applied offers the matching application instead of failing, and writes nothing', async () => {
     const app = await application({ company_name: 'ACME', job_title: 'engineer' })
     const p = await job({ company_name: 'Acme Inc', job_title: 'Engineer' })
-    const res: any = await markJobApplied(p.id, 'SWE', { state: 'all' })
+    const res: any = await markJobApplied(p.id, 'SWE')
     expect(res).toMatchObject({ success: false, match: { id: app.id, match: 'title' } })
     expect(res.error).toContain(`application #${app.id}`)
     expect(await write('mark_job_applied', { job_id: p.id })).toMatchObject({ isError: true, text: res.error })
@@ -136,8 +136,8 @@ test('mark applied offers the matching application instead of failing, and write
     // The operator says it is another application, also when the names are equal as written.
     const same = await application({ company_name: 'Globex', job_title: 'Analyst' })
     const g = await job({ company_name: 'Globex', job_title: 'Analyst' })
-    expect(((await markJobApplied(g.id, undefined, { state: 'all' })) as any).match.id).toBe(same.id)
-    expect((await markJobApplied(g.id, undefined, { state: 'all' }, 'web', { createNew: true })).success).toBe(true)
+    expect(((await markJobApplied(g.id, undefined)) as any).match.id).toBe(same.id)
+    expect((await markJobApplied(g.id, undefined, 'web', { createNew: true })).success).toBe(true)
     expect((await write('mark_job_applied', { job_id: p.id, create_new: true })).isError).toBe(false)
     expect((await posting(p.id)).application_id).not.toBe(app.id)
 })
@@ -147,21 +147,21 @@ test('mark applied: a company match is no match, and one linked to another posti
     const linked = await application({ job_title: 'Engineer' })
     await job({ job_title: 'Engineer', application_id: linked.id })
     const p = await job({ job_title: 'Engineer' })
-    expect((await markJobApplied(p.id, undefined, { state: 'all' })).success).toBe(true)
+    expect((await markJobApplied(p.id, undefined)).success).toBe(true)
     expect(await prisma.applications.count({ where: { job_title: 'Engineer' } })).toBe(2)
     const q = await job({ job_title: 'Analyst' })
-    expect((await markJobApplied(q.id, undefined, { state: 'all' })).success).toBe(true)
+    expect((await markJobApplied(q.id, undefined)).success).toBe(true)
     expect(other.job_title).toBe('Accountant')
 })
 
 test('mark applied takes a date, default today, and rejects one that is not a date', async () => {
     const [p, q, r] = [await job({ job_title: 'A' }), await job({ job_title: 'B' }), await job({ job_title: 'C' })]
-    expect(((await markJobApplied(p.id, undefined, { state: 'all' })) as any).data.date_applied).toBe(todayISO())
+    expect(((await markJobApplied(p.id, undefined)) as any).data.date_applied).toBe(todayISO())
     expect((await write('mark_job_applied', { job_id: q.id, date: '2026-11-02' })).isError).toBe(false)
     const app = await prisma.applications.findFirstOrThrow({ where: { job_title: 'B' }, include: { status_history: true } })
     expect([app.date_applied, app.status_history[0].timestamp]).toEqual(['2026-11-02', '2026-11-02T00:00:00.000Z'])
     for (const date of ['2026-02-30', '11/02/2026', '']) {
-        expect(await markJobApplied(r.id, undefined, { state: 'all' }, 'mcp', { date })).toEqual({ success: false, error: 'date must be a YYYY-MM-DD date' })
+        expect(await markJobApplied(r.id, undefined, 'mcp', { date })).toEqual({ success: false, error: 'date must be a YYYY-MM-DD date' })
         expect((await write('mark_job_applied', { job_id: r.id, date })).isError).toBe(true)
     }
     expect((await write('mark_job_applied', { job_id: r.id, create_new: 'yes' })).isError).toBe(true)
@@ -186,7 +186,7 @@ test('a fetched posting shows the unlinked application it may be; linked ones an
     await application({ company_name: 'Globex', job_title: 'Accountant' })
     const p = await job()
     const company = await job({ company_name: 'Globex', job_title: 'Engineer' })
-    const rows = async () => new Map((await getJobPostings({ state: 'all' })).data.map((r: any) => [r.id, r.applied_match]))
+    const rows = async () => new Map((await Promise.all([p, company].map(({ id }) => getJobPosting(id)))).map((r) => [r!.id, r!.applied_match]))
     expect((await rows()).get(p.id)).toMatchObject({ id: app.id, match: 'title', date_applied: '2026-01-01' })
     expect((await rows()).get(company.id)).toBeNull()
     expect((await getApplications({ search: 'Acme' })).data[0].job_posting).toBeNull()

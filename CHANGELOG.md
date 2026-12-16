@@ -7,6 +7,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Mark Applied works whatever became of the posting (#453)**: on the Jobs page, a posting that
+  closed, was cut or got its verdict after the list loaded was refused as outside the view it was
+  listed in, so the application was not recorded. It is recorded now. A posting that has an
+  application is still refused, and a matching application is still offered. The internal `all`
+  posting filter, which no page or MCP tool offered, is gone.
 - **A posting waiting for triage is checked under the current requirements (#470)**: a posting
   that had passed the requirements stage and waited for triage (a cap, a provider outage, no
   target role) was triaged and kept on that result even after a requirement was tightened.

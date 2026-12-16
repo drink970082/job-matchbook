@@ -194,8 +194,8 @@ test('the hash a requirements result stores of its candidate reaches neither MCP
             backend: 'ollama', evaluator_version: 'v', last_attempted_at: 'x', created_at: 'x', profile_version: 2 } })
         ids.push(job.id)
     }
-    const jobs = await getJobPostings({ state: 'all' })
-    expect(jobs.total).toBe(3)
+    const jobs = await Promise.all((['in_progress', 'kept', 'cut'] as const).map((state) => getJobPostings({ state })))
+    expect(jobs.map((j) => j.total)).toEqual([1, 1, 1])
     const read: unknown[] = [jobs, await getActivityStatus(), await call('get_ats_overview')]
     for (const state of ['in_progress', 'kept', 'cut']) read.push(await call('list_jobs', { state }))
     for (const job_id of ids) read.push(await call('get_job', { job_id }), await call('get_job_description', { job_id }))

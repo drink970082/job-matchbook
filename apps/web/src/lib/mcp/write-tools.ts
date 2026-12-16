@@ -68,8 +68,7 @@ export function addWriteTools(server: McpServer) {
         },
         annotations: WRITE,
     }, ({ job_id, category, date: day, create_new }) => write(async () => ({
-        // Scope 'all': the caller names one posting by id, not a filtered view.
-        application: data(await markJobApplied(job_id, category, { state: 'all' }, 'mcp', { date: day, createNew: create_new })),
+        application: data(await markJobApplied(job_id, category, 'mcp', { date: day, createNew: create_new })),
     })))
 
     server.registerTool('link_application', {

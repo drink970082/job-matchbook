@@ -1,9 +1,9 @@
 /**
  * A stored posting's state, derived in one place (lib/posting-state.mjs): every case below
- * reads the same through the list (`getJobPostings`, what MCP get_job reads too), its
- * state filter, the counts (`getStateCounts`, MCP get_ats_overview) and the badge.
+ * reads the same through one posting (`getJobPosting`, what MCP get_job reads), the list's
+ * state filter (`getJobPostings`), the counts (`getStateCounts`, MCP get_ats_overview) and the badge.
  */
-import { getJobPostings, getJobsMode, getNewJobsCount, getStateCounts, markJobApplied, setOverride } from '@/lib/job-actions'
+import { getJobPosting, getJobPostings, getJobsMode, getNewJobsCount, getStateCounts, markJobApplied, setOverride } from '@/lib/job-actions'
 import { POSTING_STATES } from '@/lib/posting-state.mjs'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeJobPosting } from '@/test-utils/factories'
@@ -45,13 +45,18 @@ async function seedCases() {
 }
 
 const names = (cases: Case[]) => cases.map((c) => c.name).sort()
+// Every stored posting, in a state or none, as getJobPosting reads it, by external id.
+async function readAll() {
+    const stored = await prisma.job_postings.findMany({ select: { id: true } })
+    const rows = await Promise.all(stored.map(({ id }) => getJobPosting(id)))
+    return Object.fromEntries(rows.map((j) => [j!.external_id, j!]))
+}
 const ids = (rows: any[]) => rows.map((j) => j.external_id).sort()
 
 test('every row reports its state', async () => {
     await seedCases()
-    const { data, total } = await getJobPostings({ state: 'all', size: 100 })
-    expect(total).toBe(CASES.length)
-    const byName = Object.fromEntries(data.map((j: any) => [j.external_id, j]))
+    const byName = await readAll()
+    expect(Object.keys(byName)).toHaveLength(CASES.length)
     for (const c of CASES) expect([c.name, byName[c.name].state, byName[c.name].verdict]).toEqual([c.name, c.state, c.verdict])
 })
 
@@ -96,28 +101,44 @@ test('each row shows the profile version its verdict was judged under', async ()
     }
     await prisma.triage_verdicts.create({ data: { job_posting_id: triaged.id, state: 'complete', verdict: 'kept',
         reasons_json: '["role_match"]', profile_version: 3, last_attempted_at: 'x', created_at: 'x' } })
-    const { data } = await getJobPostings({ state: 'all' })
-    const byName = Object.fromEntries(data.map((j: any) => [j.external_id, j]))
+    const byName = await readAll()
     expect([byName.triaged.profile_version, byName.cut.profile_version, byName.waiting.profile_version])
         .toEqual([3, 2, null])
     expect(byName.triaged.reason).toEqual({ by: 'triage', codes: ['role_match'], text: null })
 })
 
-test('mark applied is limited to the view that offered it, and the posting leaves every state', async () => {
-    const p = await posting({ external_id: 'waiting' })
-    expect(await markJobApplied(p.id, 'SWE', { state: 'kept' })).toEqual({ success: false, error: 'Job is outside the requested view and filters' })
-    const ok = await markJobApplied(p.id, 'SWE', { state: 'in_progress' })
-    expect(ok.success).toBe(true)
-    expect((await prisma.job_postings.findUniqueOrThrow({ where: { id: p.id } })).application_id).not.toBeNull()
-    expect((await getStateCounts())).toEqual({ in_progress: 0, kept: 0, cut: 0, closed: 0, none: 1 })
-    expect(await markJobApplied(p.id, 'SWE', { state: 'all' })).toEqual({ success: false, error: 'Job is not eligible to mark applied' })
+test('a posting that closed, was cut or got its verdict after the list loaded can be marked applied, and leaves every state', async () => {
+    const changes = [
+        { listed: 'kept', since: { source_state: 'closed' } },
+        { listed: 'kept', since: { verdict: 'cut' } },
+        { listed: 'in_progress', since: { verdict: 'kept' } },
+    ] as const
+    for (const [i, { listed, since }] of changes.entries()) {
+        const p = await posting({ external_id: `p${i}`, job_title: `Role ${i}`, verdict: listed })
+        expect((await getJobPostings({ state: listed })).data.map((r) => r.id)).toEqual([p.id])
+        await prisma.job_postings.update({ where: { id: p.id }, data: since })
+        const marked: any = await markJobApplied(p.id, 'SWE')
+        expect(marked).toMatchObject({ success: true, data: { status: 'Applied', category: 'SWE' } })
+        expect((await prisma.job_postings.findUniqueOrThrow({ where: { id: p.id } })).application_id).toBe(marked.data.id)
+        expect(await getStateCounts()).toEqual({ in_progress: 0, kept: 0, cut: 0, closed: 0, none: i + 1 })
+        expect(await markJobApplied(p.id, 'SWE')).toEqual({ success: false, error: 'Job is not eligible to mark applied' })
+    }
+    expect(await prisma.applications.count()).toBe(changes.length)
+})
+
+test('two Mark Applied calls at once record one application', async () => {
+    const p = await posting({ verdict: 'kept' })
+    const answers = await Promise.all([markJobApplied(p.id, 'SWE'), markJobApplied(p.id, 'SWE', 'mcp', { createNew: true })])
+    expect(answers.filter((a) => a.success)).toHaveLength(1)
+    expect(answers.find((a) => !a.success)).toEqual({ success: false, error: 'Job is not eligible to mark applied' })
+    expect([await prisma.applications.count(), await prisma.status_history.count(), await prisma.audit_log.count()]).toEqual([1, 1, 1])
 })
 
 test('the filter rejects retired stages and keys', async () => {
     await expect(getJobPostings({ bucket: 'matched' } as any)).rejects.toThrow('Unsupported job filter: bucket')
     await expect(getJobPostings({ sort: 'score' } as any)).rejects.toThrow('Unsupported job filter: sort')
     await expect(getJobPostings({ stage: 'keep' } as any)).rejects.toThrow('Unsupported job filter: stage')
-    for (const state of ['for_you', 'keep', 'skip', 'discarded', 'pending', 'other', 'removed']) {
+    for (const state of ['all', 'for_you', 'keep', 'skip', 'discarded', 'pending', 'other', 'removed']) {
         await expect(getJobPostings({ state } as any)).rejects.toThrow('Unsupported posting state')
     }
 })
