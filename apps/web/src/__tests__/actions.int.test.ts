@@ -179,16 +179,13 @@ test('a future-dated change is stamped now, so a later no-date change still beco
     expect(await statusOf(id)).toBe('Interviewing')
 })
 
-test('an initial Applied row for a non-ISO date_applied is stamped now', async () => {
+test('an initial Applied row for a non-ISO date_applied (CSV) is stamped now', async () => {
     const before = new Date().toISOString()
-    const res = await addApplication({ company_name: 'Acme', job_title: 'Eng', date_applied: '1/5/2026' })
-    const [row] = await historyOf(res.data!.id)
-    expect(row.status).toBe('Applied')
-    expect(row.timestamp >= before && row.timestamp <= new Date().toISOString()).toBe(true)
-
     await importApplicationsCSV('company_name,job_title,date_applied\nBeta,DS,Jan 5 2026\n')
     const beta = await prisma.applications.findFirstOrThrow({ where: { company_name: 'Beta' } })
-    expect((await historyOf(beta.id))[0].timestamp >= before).toBe(true)
+    const [row] = await historyOf(beta.id)
+    expect(row.status).toBe('Applied')
+    expect(row.timestamp >= before && row.timestamp <= new Date().toISOString()).toBe(true)
 })
 
 test('the status audit row snapshots the recomputed status, not the requested one', async () => {

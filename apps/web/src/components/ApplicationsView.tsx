@@ -100,20 +100,24 @@ export function ApplicationsView({
         setTotal(total)
     }
 
+    // Answers whether it was added, so the form is cleared only then.
     const handleAddApplication = async (data: any) => {
         const result = await addApplication(data).catch(writeFailed)
         if (result.success) {
             const linkedTo = result.data!.linked_job_id
             toast.success(`Added ${data.company_name} — ${data.job_title}${linkedTo == null ? '' : `, linked to posting ${linkedTo} (same URL)`}`)
             refreshData()
-            if (linkedTo != null) return
-            // A failed lookup is not a failed add: the row keeps its Link button.
-            const id = result.data!.id
-            const found = await getLinkSuggestions({ applicationId: id }).catch(() => null)
-            if (found?.success && found.data.some((s) => s.suggestions.length > 0)) setLinking(id)
+            if (linkedTo == null) offerLinks(result.data!.id)
         } else {
             toast.error(result.error)
         }
+        return result.success
+    }
+
+    // A failed lookup is not a failed add: the row keeps its Link button.
+    const offerLinks = async (id: number) => {
+        const found = await getLinkSuggestions({ applicationId: id }).catch(() => null)
+        if (found?.success && found.data.some((s) => s.suggestions.length > 0)) setLinking(id)
     }
 
     const handleUnlink = async (id: number) => {
@@ -200,6 +204,7 @@ export function ApplicationsView({
         }
     }
 
+    // Answers whether it was saved, so the dialog leaves edit mode only then.
     const handleEditApplication = async (
         id: number,
         data: {
@@ -219,6 +224,7 @@ export function ApplicationsView({
         } else {
             toast.error(result.error)
         }
+        return result.success
     }
 
     const handleExportCSV = async () => {

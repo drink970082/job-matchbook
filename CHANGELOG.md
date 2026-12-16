@@ -7,6 +7,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Adding or editing an application refuses a blank field and a bad date (#462)**: an edit stored a blank company, title or date as it was sent, and an add stored any text as the date and turned an unknown status into Applied. Both are refused now, from the web and MCP; an edit checks only the fields it changes. A refused or failed save no longer clears the add form or closes the edit form.
 - **E2E on every pull request (#485)**: the `E2E (Playwright)` CI job no longer needs the `e2e` label, so a UI break shows before the merge; adding a label no longer starts a CI run. Pushes to `main` and the nightly run are unchanged.
 - **Docs audit 3/3 (#380)**: `docs/ARCHITECTURE.md` is gone (its ownership table, diagram and boundaries are SPEC section 5) and `docs/ROADMAP.md` is merged into `docs/PROGRESS.md`, the one open-work file; the v2.0.0 summary and the shipped-feature table are dropped. No behavior change.
 - **Docs audit 2/3 (#379)**: duplicated and historical text deleted (SPEC 2,258 -> 1,639 lines: the schema copy, sections 2-3, the operator runtime, the autoheal history, the setup commands now in SETUP); STAGES, CONTRIBUTING, PRINCIPLES, REJECTED, BACKLOG, EVALUATION, SETUP and the direction spec trimmed. No behavior change.

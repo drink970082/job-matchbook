@@ -1,5 +1,5 @@
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { StatusHistoryModal } from '../StatusHistoryModal'
 import userEvent from '@testing-library/user-event'
 
@@ -24,7 +24,7 @@ describe('StatusHistoryModal', () => {
         history: mockHistory,
         onAddStatus: jest.fn(),
         onDeleteHistory: jest.fn(),
-        onEditApplication: jest.fn().mockResolvedValue(undefined),
+        onEditApplication: jest.fn().mockResolvedValue(true),
     })
 
     // The history list renders an icon-only Trash button per row (no accessible
@@ -154,5 +154,37 @@ describe('StatusHistoryModal', () => {
         // Back in view mode; re-opening edit shows the original (reset) value.
         await user.click(screen.getByRole('button', { name: /^edit$/i }))
         expect(screen.getByPlaceholderText('Company Name')).toHaveValue('Google')
+    })
+
+    it('stays in edit mode with what was typed when the save was refused or threw', async () => {
+        const user = userEvent.setup()
+        const props = { ...makeProps(), onEditApplication: jest.fn().mockResolvedValueOnce(false)
+            .mockRejectedValueOnce(new Error('down')).mockResolvedValue(true) }
+        render(<StatusHistoryModal {...props} />)
+        await user.click(screen.getByRole('button', { name: /^edit$/i }))
+        await user.type(screen.getByPlaceholderText('Company Name'), ' LLC')
+        await user.type(screen.getByPlaceholderText('Notes...'), 'typed')
+        for (const calls of [1, 2]) {
+            await user.click(screen.getByRole('button', { name: /^save$/i }))
+            expect(props.onEditApplication).toHaveBeenCalledTimes(calls)
+            expect(screen.getByPlaceholderText('Company Name')).toHaveValue('Google LLC')
+            expect(screen.getByPlaceholderText('Notes...')).toHaveValue('typed')
+        }
+        await user.click(screen.getByRole('button', { name: /^save$/i }))   // not stuck: the next try saves
+        expect(await screen.findByRole('button', { name: /^edit$/i })).toBeInTheDocument()
+    })
+
+    it('is locked while a save is in flight, so no typing is lost when it succeeds', async () => {
+        const user = userEvent.setup()
+        let done!: (saved: boolean) => void
+        const props = { ...makeProps(), onEditApplication: jest.fn(() => new Promise<boolean>((resolve) => { done = resolve })) }
+        render(<StatusHistoryModal {...props} />)
+        await user.click(screen.getByRole('button', { name: /^edit$/i }))
+        await user.type(screen.getByPlaceholderText('Company Name'), '!')
+        await user.click(screen.getByRole('button', { name: /^save$/i }))
+        expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled()
+        expect(screen.getByPlaceholderText('Notes...')).toBeDisabled()
+        await act(async () => { done(true) })
+        expect(screen.getByRole('button', { name: /^edit$/i })).toBeInTheDocument()
     })
 })

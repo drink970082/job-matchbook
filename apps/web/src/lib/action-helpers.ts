@@ -46,7 +46,7 @@ export async function syncStatusFromHistory(tx: Prisma.TransactionClient, applic
 
 // An application's first history: an Applied row at the start of date_applied (UTC),
 // never later than now, so a same-day change (dated noon, or now) sorts after it; a
-// date_applied that does not start YYYY-MM-DD (CSV takes any string) is
+// date_applied that does not start YYYY-MM-DD (only CSV takes any string) is
 // stamped now.
 // A non-Applied creation status gets a second row on the same timestamp; its later id
 // makes it current.
@@ -113,6 +113,12 @@ export async function postingsByUrl(tx: Pick<Prisma.TransactionClient, 'job_post
         if (key && wanted.has(key)) hits.set(key, [...(hits.get(key) ?? []), r])
     }
     return new Map([...hits].flatMap(([key, [one, ...more]]) => (more.length || one.application_id != null ? [] : [[key, one.id]])))
+}
+
+// A name with nothing to read in it. Server Actions take arbitrary arguments, so a value
+// that is not a string is blank too.
+export function isBlank(value: unknown): boolean {
+    return typeof value !== 'string' || !value.trim()
 }
 
 export function checkedDate(date: string): string {

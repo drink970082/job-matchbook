@@ -1116,6 +1116,14 @@ to other adapters.
   start `YYYY-MM-DD`); a non-`Applied` creation status
   adds a second row on the same timestamp. The row is dated from `date_applied` at
   creation; a later `date_applied` edit does not move it.
+- **A blank name and a bad date are refused.** `addApplication` refuses a blank (empty or
+  whitespace) company, title or date, a `date_applied` that is not a real `YYYY-MM-DD` day
+  and a status not in `STATUSES` (none given is `Applied`). `updateApplicationDetails`
+  refuses a blank company or title and a bad date only in a field the edit changes, so a
+  row stored with one can still have its other fields edited. A refusal writes nothing of
+  the save. The add form is cleared, and the dialog leaves edit mode, only when the write
+  was made; after a refusal or a failed call each keeps what was typed. Both forms are
+  locked while their write is in flight.
 - **Status changes append history.** `updateApplicationStatus` rejects values not
   in `STATUSES`, rejects a no-op (same as the current status), and in one transaction
   inserts a `status_history` row and recomputes the status. Timestamp: a date at
@@ -1393,6 +1401,10 @@ changes it.
 | A status outside `STATUSES` is rejected | `apps/web/src/__tests__/actions.int.test.ts::updateApplicationStatus rejects an invalid status` |
 | A duplicate is the same normalized names unless both have a posting | `apps/web/src/__tests__/duplicate-check.int.test.ts::same company and title, linked to two different postings, is allowed; the same posting twice is not` |
 | `deleteHistoryItem` recomputes the status in one transaction | `apps/web/src/__tests__/actions.int.test.ts::deleteHistoryItem atomically deletes and recomputes status` |
+| An add refuses a blank name, a bad date and an unknown status | `apps/web/src/__tests__/application-edit.int.test.ts::addApplication refuses a blank company or title, a bad date and an unknown status, and writes nothing` |
+| An edit checks only the fields it changes | `apps/web/src/__tests__/application-edit.int.test.ts::a row stored before these rules can have another field edited, sent alone or with the bad values unchanged` |
+| The add form keeps what was typed when nothing was added | `apps/web/src/components/__tests__/AddApplicationForm.test.tsx::keeps what was typed when the add was refused, and submits it again` |
+| The edit form keeps what was typed when nothing was saved | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::stays in edit mode with what was typed when the save was refused or threw` |
 | `deleteApplication` frees its postings | `apps/web/src/__tests__/application-audit.int.test.ts::deleting an application unlinks its posting, so markJobApplied succeeds again` |
 | Every application write leaves one audit row | `apps/web/src/__tests__/application-audit.int.test.ts::UI writes: each of the five leaves one audit row, actor=web, with before/after` |
 | A rejected write leaves no audit row | `apps/web/src/__tests__/application-audit.int.test.ts::a rejected write is not audited` |

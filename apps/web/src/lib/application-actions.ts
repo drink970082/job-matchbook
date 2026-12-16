@@ -4,9 +4,9 @@ import { prisma } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { type Actor, STATUSES } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
-import { refused } from '@/lib/refusal'
+import { Refusal, refused } from '@/lib/refusal'
 import { duplicateKey } from '@/lib/application-match'
-import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, linkPosting, postingsByUrl, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, isBlank, linkPosting, postingsByUrl, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 
 // Header sort on the Applications table (#205): one column, server-side (paginated).
 export type ApplicationSort = { sort: 'company' | 'date' | 'status'; dir: 'asc' | 'desc' }
@@ -80,11 +80,12 @@ export async function addApplication(data: {
 }, actor: Actor = 'web') {
     try {
         checkedActor(actor)
-        if (!data.company_name || !data.job_title || !data.date_applied) {
+        if ([data.company_name, data.job_title, data.date_applied].some(isBlank)) {
             return { success: false, error: 'Missing required fields' }
         }
-
-        const status = (STATUSES as readonly string[]).includes(data.status ?? '') ? data.status! : 'Applied'
+        checkedDate(data.date_applied)
+        const status = data.status ?? 'Applied'
+        if (!(STATUSES as readonly string[]).includes(status)) return { success: false, error: 'Invalid status' }
         const category = data.category?.trim() || CATEGORY_FALLBACK
 
         const newApp = await prisma.$transaction(async (tx) => {
@@ -144,6 +145,12 @@ export async function updateApplicationDetails(
             const found = await tx.applications.findUnique({ where: { id }, include: { job_posting: { select: { id: true } } } })
             if (!found) return false
             const { job_posting, ...before } = found
+            // Only what the edit changes is checked: a row stored before these rules can
+            // still have its other fields edited.
+            const changed = (field: 'company_name' | 'job_title' | 'date_applied') => data[field] !== undefined && data[field] !== before[field]
+            if (changed('company_name') && isBlank(data.company_name)) throw new Refusal('Company name is required')
+            if (changed('job_title') && isBlank(data.job_title)) throw new Refusal('Job title is required')
+            if (changed('date_applied')) checkedDate(data.date_applied!)
             // Checked only when the edit makes it a different application: a pair stored
             // before this check existed can still have its notes or spelling edited.
             const names = { company_name: data.company_name ?? before.company_name, job_title: data.job_title ?? before.job_title }
@@ -158,7 +165,7 @@ export async function updateApplicationDetails(
                     job_title: data.job_title,
                     category,
                     application_url: data.application_url ?? undefined,
-                    date_applied: data.date_applied ?? undefined,
+                    date_applied: data.date_applied,
                     notes: data.notes ?? undefined,
                     last_updated: new Date().toISOString(),
                 },

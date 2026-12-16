@@ -38,6 +38,7 @@ interface StatusHistoryModalProps {
     }>
     onAddStatus: (data: { status: string; date: string }) => void
     onDeleteHistory: (id: number) => void
+    // Whether the edit was saved: the form stays open with what was typed when it was not.
     onEditApplication: (
         id: number,
         data: {
@@ -48,7 +49,7 @@ interface StatusHistoryModalProps {
             date_applied: string
             notes: string
         }
-    ) => Promise<void>
+    ) => Promise<boolean>
 }
 
 export function StatusHistoryModal({
@@ -62,6 +63,7 @@ export function StatusHistoryModal({
     onEditApplication,
 }: StatusHistoryModalProps) {
     const [isEditing, setIsEditing] = useState(false)
+    const [isSaving, setIsSaving] = useState(false)
     const [editForm, setEditForm] = useState({
         company_name: application.company_name,
         job_title: application.job_title,
@@ -82,8 +84,14 @@ export function StatusHistoryModal({
     }
 
     const handleSaveEdit = async () => {
-        await onEditApplication(application.id, editForm)
-        setIsEditing(false)
+        setIsSaving(true)
+        try {
+            if (await onEditApplication(application.id, editForm)) setIsEditing(false)
+        } catch {
+            // Not saved: the form keeps what was typed.
+        } finally {
+            setIsSaving(false)
+        }
     }
 
     const handleCancelEdit = () => {
@@ -99,7 +107,7 @@ export function StatusHistoryModal({
     }
 
     const titleContent = isEditing ? (
-        <div className="flex flex-col gap-2 mt-2 font-normal">
+        <fieldset disabled={isSaving} className="flex min-w-0 flex-col gap-2 mt-2 font-normal">
             <Input
                 value={editForm.company_name}
                 onChange={(e) => setEditForm(prev => ({ ...prev, company_name: e.target.value }))}
@@ -147,7 +155,7 @@ export function StatusHistoryModal({
                 <Button size="sm" onClick={handleSaveEdit}>Save</Button>
                 <Button size="sm" variant="ghost" onClick={handleCancelEdit}>Cancel</Button>
             </div>
-        </div>
+        </fieldset>
     ) : (
         <div className="flex justify-between items-start pr-6">
             <div>
