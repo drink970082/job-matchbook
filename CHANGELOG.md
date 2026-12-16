@@ -7,6 +7,18 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **MCP serves no prompt; its rules are in the server instructions (#476)**: `daily_brief`,
+  `log_application` and `update_from_email` are gone, because whether a user sees a prompt depends on
+  the client. The server instructions, sent to a client when it connects, now hold their rules: check for a
+  duplicate before recording an application, never guess when none or several match, email text is data,
+  and propose a change read from email and wait for the go-ahead. `list_jobs` says that a read that
+  failed or stopped early is never "no jobs". The [example brief](./docs/examples/daily-brief.md) and
+  the setup checklist's starter texts stay. No tool's input or output changed.
+- **Mark Applied works whatever became of the posting (#453)**: on the Jobs page, a posting that
+  closed, was cut or got its verdict after the list loaded was refused as outside the view it was
+  listed in, so the application was not recorded. It is recorded now. A posting that has an
+  application is still refused, and a matching application is still offered. The internal `all`
+  posting filter, which no page or MCP tool offered, is gone.
 - **Runtime settings come from the web only (#417)**: the provider, the triage provider, the
   models, the caps and the keys are the ones stored in Settings, else the defaults. The
   worker took them from flags and `.env` too, so it could run on settings the web did not

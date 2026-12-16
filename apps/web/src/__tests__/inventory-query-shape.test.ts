@@ -40,7 +40,7 @@ describe('Discovered Jobs query', () => {
             .mockResolvedValueOnce([{ total: 0 }] as any)
 
         await getJobPostings({
-            state: 'all',
+            state: 'cut',
             search: '100%_! complete',
             searchScope: 'all_text',
             page: 2,

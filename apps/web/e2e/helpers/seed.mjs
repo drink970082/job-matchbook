@@ -161,6 +161,16 @@ export async function addOverride(companyName, decision, url = DATABASE_URL) {
     }
 }
 
+// Close a seeded posting at its source, as a worker pass would behind an open page.
+export async function closePosting(companyName, url = DATABASE_URL) {
+    const prisma = client(url)
+    try {
+        await prisma.job_postings.updateMany({ where: { company_name: companyName }, data: { source_state: 'closed' } })
+    } finally {
+        await prisma.$disconnect()
+    }
+}
+
 // Change the seeded profile's columns, as another client would behind an open page.
 export async function editProfile(data, url = DATABASE_URL) {
     const prisma = client(url)

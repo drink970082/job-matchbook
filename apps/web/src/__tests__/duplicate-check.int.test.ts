@@ -31,7 +31,7 @@ test('same company and title, linked to two different postings, is allowed; the 
     expect((await add('Acme', 'Engineer', p.id)).success).toBe(true)
     expect((await add('Acme Inc', 'engineer', q.id)).success).toBe(true)
     expect(((await add('Acme', 'Engineer', p.id)) as any).error).toMatch(/already linked/)
-    expect((await markJobApplied(r.id, undefined, { state: 'all' })).success).toBe(true)
+    expect((await markJobApplied(r.id, undefined)).success).toBe(true)
     expect(await prisma.applications.count()).toBe(3)
 })
 
@@ -79,6 +79,6 @@ test('a company or title with no letters or digits is compared as written', asyn
     expect((await add('Acme', '---')).success).toBe(true)
     expect((await add('Acme', '--- ')).success).toBe(false)
     const p = await job({ job_title: '???' })
-    expect((await markJobApplied(p.id, undefined, { state: 'all' })).success).toBe(false)
-    expect((await markJobApplied(p.id, undefined, { state: 'all' }, 'web', { createNew: true })).success).toBe(true)
+    expect((await markJobApplied(p.id, undefined)).success).toBe(false)
+    expect((await markJobApplied(p.id, undefined, 'web', { createNew: true })).success).toBe(true)
 })
