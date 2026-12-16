@@ -26,17 +26,7 @@ async function result(method: string, params: unknown, key: string) {
 }
 
 export async function listTools(key = READ) {
-    return (await result('tools/list', {}, key)).result.tools as Array<{ name: string; annotations: Record<string, unknown> }>
-}
-
-export async function listPrompts(key = READ) {
-    return ((await result('prompts/list', {}, key)).result.prompts as Array<{ name: string }>).map((p) => p.name).sort()
-}
-
-// A prompt's first message text, or the JSON-RPC error message.
-export async function getPrompt(name: string, args: Record<string, string> = {}, key = READ) {
-    const body = await result('prompts/get', { name, arguments: args }, key)
-    return body.error ? String(body.error.message) : String(body.result.messages[0].content.text)
+    return (await result('tools/list', {}, key)).result.tools as Array<{ name: string; description: string; annotations: Record<string, unknown> }>
 }
 
 export async function instructions(key = READ) {

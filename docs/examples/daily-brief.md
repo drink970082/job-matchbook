@@ -6,9 +6,8 @@ worker has no brief stage, the product keeps no record of what a brief showed, a
 here is a product gate. Connect the client first
 ([SETUP Path D](../SETUP.md#path-d--ai-assistant-access-mcp)).
 
-The MCP server serves a short form of these instructions as the `daily_brief` prompt, to
-any key. In Claude Code or Codex, run it, or the instructions below, interactively. The
-steps below set it up as a ChatGPT Scheduled Task; the times are an example, pick your own.
+In Claude Code or Codex, run the instructions below interactively. The steps set them up as a
+ChatGPT Scheduled Task; the times are an example, pick your own.
 
 ## Prepare the task
 

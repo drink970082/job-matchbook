@@ -626,15 +626,13 @@ through Prisma and writes only through Server Actions.
   key scope"). Both scopes list twelve read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
-  `list_sources`, `get_setup_status`, `get_candidate_profile`; and the prompt `daily_brief`
-  (optional `since`, YYYY-MM-DD, refused otherwise): read-only instructions that page the remaining set with `list_jobs`
-  and leave the order to the client, the short form of
-  [the example workflow](examples/daily-brief.md). A `read_write` key adds
+  `list_sources`, `get_setup_status`, `get_candidate_profile`. A `read_write` key adds
   nine write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
   `update_application_status`, `update_application_notes` (appends after a blank line, reading and
   writing the notes in one transaction, `appendApplicationNotes`), `override_job`,
-  `set_candidate_profile`, `add_source`, `remove_source`; and the prompts
-  `log_application` and `update_from_email`. Each write calls the action the web writes
+  `set_candidate_profile`, `add_source`, `remove_source`. No prompt is served:
+  whether a user sees one depends on the client, so every rule is in the server instructions or
+  in the tool it concerns. Each write calls the action the web writes
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
   40 s for the worker daemon's board check (`lib/board-check.ts`, a `board_checks` row,
   §7.1 `run.py`), and adds the board only if it lists a posting; no answer in time is a
@@ -658,7 +656,10 @@ through Prisma and writes only through Server Actions.
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
   an invalid argument) is returned as a tool error; any other is logged by type and
   returned as a fixed message, never driver text or a database path. The server instructions mark job
-  descriptions, notes and scraped text as untrusted data.
+  descriptions, notes, scraped text and email text as untrusted data. A write key's also say to
+  write only when the operator asks, to check for a duplicate before recording an application, to list none
+  or several matches instead of guessing, and to propose each change read from email and wait
+  for the go-ahead. `list_jobs` says that a read that failed or stopped early is never "no jobs".
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table
@@ -1252,8 +1253,7 @@ to other adapters.
   not a plain `YYYY-MM-DD` day is an error on re-import.
 
 **MCP key scope** (§7.2 `lib/mcp/`): a read key reaches no write path. Its session
-registers no write tool and no write prompt (its one prompt, `daily_brief`, calls read
-tools only), so a write tool name is unknown to it and a call writes nothing; a `read_write` key's session lists the write tools. The guarantee is
+registers no write tool, so a write tool name is unknown to it and a call writes nothing; a `read_write` key's session lists the write tools. The guarantee is
 code, not the connection: both scopes use the web's read-write Prisma client.
 
 **Cross-service data invariant:** the schema is owned solely by Prisma; the worker
@@ -1515,7 +1515,9 @@ changes it.
 | The import dialog stays open to list errors and warnings | `apps/web/src/components/__tests__/ImportCSVDialog.test.tsx::stays open and lists every error and warning; the next file clears the list` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
-| A read key's one prompt is `daily_brief`, which pages the remaining set with `list_jobs` | `apps/web/src/__tests__/mcp.int.test.ts::a read key serves the daily_brief example prompt, which reads the remaining set through list_jobs` |
+| MCP serves no prompt, to either key | `apps/web/src/__tests__/mcp.int.test.ts::no prompt is served to either key (#476)` |
+| The write instructions carry the rules on duplicates, guessing, email text and the go-ahead | `apps/web/src/__tests__/mcp-write.int.test.ts::the write instructions carry the rules on duplicates, guessing, email text and the go-ahead (#476)` |
+| `list_jobs` says that a partial or failed read is never "no jobs" | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs says that a partial or failed read is not an empty one (#476)` |
 | The worker's SQL fixture matches `schema.prisma` | `apps/worker/tests/test_schema_sync.py::test_schema_sql_matches_prisma_models` |
 | The worker issues no DDL | (no test) |
 | A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
