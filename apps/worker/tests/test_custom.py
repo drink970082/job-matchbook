@@ -56,7 +56,9 @@ DESHAW_RECIPE = {
     "fields": {
         "title": "displayName", "location": "office.0.name",
         "url": "https://www.deshaw.com/careers/{data.jobUrl}",
-        "description": "data.jobDescription.websiteDescription",
+        "description": ["data.jobDescription.websiteDescription",
+                        "data.jobDescription.responsibilitiesHtml",
+                        "data.jobDescription.peopleWeAreLookingFor"],
         "posted_at": "data.validFromDate", "external_id": "id",
     },
 }
@@ -352,16 +354,17 @@ def test_fetch_tiktok_post_headers_and_body_offset():
     assert j["description"]                                    # description + requirement concat
 
 
+class _HtmlSession:
+    def __init__(self, html):
+        self._html = html
+        self.calls = []
+
+    def get(self, url, params=None, headers=None, timeout=None, allow_redirects=None):
+        self.calls.append((url, params))
+        return _Resp(text=self._html)
+
+
 def test_fetch_deshaw_next_data():
-    class _HtmlSession:
-        def __init__(self, html):
-            self._html = html
-            self.calls = []
-
-        def get(self, url, params=None, headers=None, timeout=None, allow_redirects=None):
-            self.calls.append((url, params))
-            return _Resp(text=self._html)
-
     out = custom.fetch("deshaw", "D. E. Shaw", DESHAW_RECIPE,
                        session=_HtmlSession(DESHAW_HTML), timeout=20)
     assert len(out) == 2
@@ -372,6 +375,24 @@ def test_fetch_deshaw_next_data():
     assert j["job_url"].endswith("/Administrative-Associate-6-Month-LTA-5874")
     assert j["posted_at"] == "2026-04-15"
     assert "administrative" in j["description"].lower()
+
+
+def test_deshaw_description_joins_its_three_fields_and_skips_an_absent_one():
+    """The payload splits the text over three fields; the requirements are in the last (#405)."""
+    full, partial = custom.fetch("deshaw", "D. E. Shaw", DESHAW_RECIPE,
+                                 session=_HtmlSession(DESHAW_HTML), timeout=20)
+    text = full["description"]
+    parts = ["seeks a proactive", "Book the meeting rooms.", "two years of office experience."]
+    assert [text.count(p) for p in parts] == [1, 1, 1]
+    assert sorted(parts, key=text.index) == parts                  # in the recipe's order
+    assert "<" not in text
+
+    # The second posting's responsibilities are empty and its requirements are missing.
+    only_website = {**DESHAW_RECIPE, "fields": {
+        **DESHAW_RECIPE["fields"], "description": "data.jobDescription.websiteDescription"}}
+    alone = custom.fetch("deshaw", "D. E. Shaw", only_website,
+                         session=_HtmlSession(DESHAW_HTML), timeout=20)[1]
+    assert partial["description"] == alone["description"] != ""    # no gap, no "None"
 
 
 # --- `detail:` block: hydrate from one detail document per posting --------

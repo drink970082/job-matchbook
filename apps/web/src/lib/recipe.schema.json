@@ -81,7 +81,11 @@
             "title": "displayName",
             "location": "office.0.name",
             "url": "https://www.deshaw.com/careers/{data.jobUrl}",
-            "description": "data.jobDescription.websiteDescription",
+            "description": [
+              "data.jobDescription.websiteDescription",
+              "data.jobDescription.responsibilitiesHtml",
+              "data.jobDescription.peopleWeAreLookingFor"
+            ],
             "posted_at": "data.validFromDate",
             "external_id": "id"
           }

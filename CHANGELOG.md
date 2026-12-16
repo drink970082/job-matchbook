@@ -60,6 +60,9 @@ checkout of this release:
 
 ### Fixed
 
+- **The D. E. Shaw recipe example reads the whole description (#405)**: it joins the
+  summary, responsibilities and requirements fields instead of the summary alone. A board
+  already on a watchlist keeps its stored recipe until that row is replaced.
 - **Test connection no longer reports a lost result while the check is running (#490).** The
   form keeps waiting on a request the worker has claimed, and reports the result as lost
   only when the two-minute wait ends without one.
