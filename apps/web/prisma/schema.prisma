@@ -179,25 +179,6 @@ model audit_log {
   @@index([entity, id])
 }
 
-// Listings the worker could not ingest: a feed apply URL the resolver could not map to a
-// supported board+slug, a board or detail fetch that failed, or a posting that came back
-// with no description (feed="watchlist" for the board path). Written by the worker; no
-// web page or MCP tool reads it yet (BACKLOG).
-model feed_unresolved {
-  id           Int     @id @default(autoincrement())
-  feed         String // which feed surfaced it, e.g. "simplify"
-  url          String // the unresolvable apply URL
-  company_name String
-  job_title    String
-  host         String // parsed hostname, for prioritising (e.g. myworkdayjobs.com)
-  reason       String // embedded_greenhouse | unsupported_host | list_fetch_failed | detail_fetch_failed | empty_description
-  created_at   String
-  updated_at   String?
-
-  @@unique([url]) // upsert key — no pile-up across passes
-  @@index([reason])
-}
-
 // Key-value store for web-app user preferences. The code writes one key, 'categories',
 // whose `value` is a JSON string array: the user-chosen application category vocabulary
 // (src/lib/category-actions.ts getCategories/setCategories). A worker pass never reads it;

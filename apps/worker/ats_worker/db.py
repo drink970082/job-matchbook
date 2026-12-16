@@ -4,7 +4,7 @@ Prisma OWNS the schema — this module never issues DDL. It only opens a
 connection with the right pragmas for safe co-writing with the Next.js app
 (WAL + busy_timeout), and reads and writes the rows a pass needs: `job_postings`
 (the bulk of it), `requirements_verdicts`, `triage_verdicts`, `candidate_profile`,
-`watched_companies`, `feed_unresolved`, `worker_runs`, and `app_settings`.
+`watched_companies`, `worker_runs`, and `app_settings`.
 
 All mutators take an explicit `now` (ISO-8601 string) so timestamps match the
 String columns Prisma uses and so callers/tests stay deterministic.
@@ -308,54 +308,7 @@ def upsert_setting(conn: sqlite3.Connection, key: str, value: str, *, now: str) 
     conn.commit()
 
 
-# --- feed bookkeeping -----------------------------------------------------
-
-def record_unresolved(conn: sqlite3.Connection, *, feed: str, url: str,
-                      company_name: str, job_title: str, host: str, reason: str,
-                      now: str) -> None:
-    """Record a feed listing whose URL couldn't be mapped to a supported board.
-    Upsert on `url` so repeated passes refresh `updated_at` instead of piling up.
-
-    One row per URL, so the writers rank: a watchlist finding (the board's own scraper
-    returned no JD) takes the row over, and a feed never overwrites it. run_fetch writes
-    before run_feed in a pass; without the rank the feed's reason landed on a watchlist
-    row, which clear_empty_descriptions then never removed. Between two feeds the last
-    writer wins, feed and reason together.
-    """
-    conn.execute(
-        "INSERT INTO feed_unresolved "
-        "(feed, url, company_name, job_title, host, reason, created_at) "
-        "VALUES (:feed, :url, :company_name, :job_title, :host, :reason, :now) "
-        "ON CONFLICT(url) DO UPDATE SET updated_at=excluded.created_at, "
-        "feed=CASE WHEN feed='watchlist' THEN feed ELSE excluded.feed END, "
-        "reason=CASE WHEN feed='watchlist' AND excluded.feed<>'watchlist' THEN reason "
-        "ELSE excluded.reason END, "
-        "host=CASE WHEN feed='watchlist' AND excluded.feed<>'watchlist' THEN host "
-        "ELSE excluded.host END",
-        {"feed": feed, "url": url, "company_name": company_name,
-         "job_title": job_title, "host": host, "reason": reason, "now": now},
-    )
-    conn.commit()
-
-
-def delete_unresolved(conn: sqlite3.Connection, url: str) -> None:
-    """Clear a feed_unresolved row by its url (the table's only join key back to
-    a posting). A no-op if the url isn't present — the caller doesn't know or
-    care whether a row existed before a posting successfully (re-)ingests.
-    """
-    conn.execute("DELETE FROM feed_unresolved WHERE url = ?", (url,))
-    conn.commit()
-
-
-def clear_empty_descriptions(conn: sqlite3.Connection, urls) -> None:
-    """Clear the rows of URLs the board returned with a body that the body disproves: any
-    watchlist row, and any `empty_description`. A feed's unsupported_host row for the same
-    URL is still true of the feed (it re-records it every pass), so it stays."""
-    conn.executemany("DELETE FROM feed_unresolved WHERE url = ? "
-                     "AND (feed='watchlist' OR reason='empty_description')",
-                     [(u,) for u in urls])
-    conn.commit()
-
+# --- feed ---------------------------------------------------------------
 
 def existing_external_ids(conn: sqlite3.Connection, source: str, ids) -> set[str]:
     """The subset of `ids` already present for `source` — lets run_feed skip a

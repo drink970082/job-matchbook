@@ -126,18 +126,6 @@ CREATE TABLE "audit_log" (
     "payload" TEXT NOT NULL
 );
 
-CREATE TABLE "feed_unresolved" (
-    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-    "feed" TEXT NOT NULL,
-    "url" TEXT NOT NULL,
-    "company_name" TEXT NOT NULL,
-    "job_title" TEXT NOT NULL,
-    "host" TEXT NOT NULL,
-    "reason" TEXT NOT NULL,
-    "created_at" TEXT NOT NULL,
-    "updated_at" TEXT
-);
-
 CREATE TABLE "app_settings" (
     "key" TEXT NOT NULL PRIMARY KEY,
     "value" TEXT NOT NULL,
@@ -253,10 +241,6 @@ CREATE INDEX "status_history_application_id_idx" ON "status_history"("applicatio
 CREATE UNIQUE INDEX "watched_companies_source_slug_key" ON "watched_companies"("source", "slug");
 
 CREATE INDEX "audit_log_entity_id_idx" ON "audit_log"("entity", "id");
-
-CREATE INDEX "feed_unresolved_reason_idx" ON "feed_unresolved"("reason");
-
-CREATE UNIQUE INDEX "feed_unresolved_url_key" ON "feed_unresolved"("url");
 
 CREATE INDEX "worker_runs_started_at_idx" ON "worker_runs"("started_at");
 

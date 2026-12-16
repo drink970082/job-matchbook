@@ -17,7 +17,7 @@ This does I/O, so it deliberately lives OUTSIDE the pure `resolve.resolve_url`;
 `pipeline.run_feed` calls it as a fallback when `resolve_url` returns None and
 `classify_reason` is `embedded_greenhouse`. It only recovers the subset that embeds
 the token server-side — sites that inject greenhouse via client-side JS leave no
-token in the static HTML, so they return None and stay in feed_unresolved.
+token in the static HTML, so they return None and are counted as unresolved.
 
 HTTP is injected (like the board adapters) so tests run with no network.
 """
@@ -52,7 +52,7 @@ def resolve_embedded(url: str, session: requests.Session | None = None,
     """Return ("greenhouse", token, gh_jid) for an embedded-greenhouse URL, else None.
 
     None means "not recoverable from the static HTML" (no gh_jid, or the token is
-    JS-injected) — the caller records it as unresolved, exactly as today.
+    JS-injected) — the caller counts it as unresolved.
     """
     jid = _gh_jid(url)
     if not jid:

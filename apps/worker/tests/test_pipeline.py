@@ -159,8 +159,8 @@ def test_run_fetch_drops_stale_by_max_age(db_path):
 
 def test_run_fetch_drops_bodyless_postings(db_path, capsys):
     # A title-only row is permanent (ON CONFLICT DO NOTHING) and would reach the
-    # the requirements stage and triage with no JD. It must be dropped at the board insert path, logged, and
-    # recorded in feed_unresolved so the broken scraper surfaces (not just a log line).
+    # requirements stage and triage with no JD. It must be dropped at the board insert
+    # path, logged and counted.
     conn = db.connect(db_path)
 
     # `browser` is stub-gated now, so run_fetch hands it the `keep` the real adapter takes.
@@ -169,45 +169,12 @@ def test_run_fetch_drops_bodyless_postings(db_path, capsys):
                 _posting("empty", description="", job_url="https://x.co/empty")]
 
     companies = [{"source": "browser", "slug": "citadel.com", "name": "Citadel"}]
-    inserted = pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn)
-    assert inserted == 1
+    counts: dict = {}
+    inserted = pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn,
+                                  counts=counts)
+    assert (inserted, counts["bodyless"]) == (1, 1)
     assert [r["external_id"] for r in all_postings(conn)] == ["body"]
     assert "browser/citadel.com" in capsys.readouterr().out
-    unresolved = conn.execute(
-        "SELECT feed, url, reason FROM feed_unresolved").fetchall()
-    assert [(r["feed"], r["url"], r["reason"]) for r in unresolved] == [
-        ("watchlist", "https://x.co/empty", "empty_description")]
-
-
-def test_run_fetch_clears_the_unresolved_row_once_the_board_returns_the_body(db_path):
-    conn = db.connect(db_path)
-    bodies = {"1": "", "2": "", "3": ""}
-
-    def fetch_fn(source, slug, name, **kw):
-        return [_posting(i, description=d, job_url=f"https://x.co/{i}",
-                         posted_at="2026-01-01" if i == "3" and d else "2026-06-01")
-                for i, d in bodies.items()]
-
-    def urls():
-        return {r["url"] for r in conn.execute("SELECT url FROM feed_unresolved")}
-
-    companies = [{"source": "greenhouse", "slug": "acme", "name": "Acme"}]
-    pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn, max_age_days=30)
-    assert urls() == {"https://x.co/1", "https://x.co/2", "https://x.co/3"}
-    # 1 is fixed and stored; 3 is fixed too, though its age now filters it out.
-    bodies.update({"1": "a full description", "3": "a full description"})
-    pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn, max_age_days=30)
-    assert urls() == {"https://x.co/2"}
-    # The still-empty row is refreshed, never deleted and re-recorded.
-    assert [r["id"] for r in conn.execute("SELECT id FROM feed_unresolved")] == [2]
-    # Already stored on the next pass: still cleared (the row may predate the clearing).
-    db.record_unresolved(conn, feed="watchlist", url="https://x.co/1", company_name="Acme",
-                         job_title="E", host="x.co", reason="empty_description", now=NOW)
-    # A feed's own unresolved row for a URL the board serves is not the board's to clear.
-    db.record_unresolved(conn, feed="simplify", url="https://x.co/3", company_name="Acme",
-                         job_title="E", host="x.co", reason="unsupported_host", now=NOW)
-    pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn, max_age_days=30)
-    assert urls() == {"https://x.co/2", "https://x.co/3"}
 
 
 def test_run_fetch_no_candidate_leaves_all_new(db_path):

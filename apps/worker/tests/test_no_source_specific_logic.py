@@ -64,7 +64,7 @@ ALLOWED: dict[str, dict[str, str]] = {
         # dispatch: the reason vocabulary is {embedded_greenhouse,
         # unsupported_host} and run_feed branches on it to
         # hand the URL to the INJECTED resolve_embedded_fn (real only in
-        # run.py) instead of recording it unresolved. The pipeline still names
+        # run.py) instead of counting it unresolved. The pipeline still names
         # no adapter and imports none; it forwards a label it got from a feed
         # module. Borderline by design - if the reason vocabulary ever grows a
         # second board-named member, prefer a source-free label (e.g.

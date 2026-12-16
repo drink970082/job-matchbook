@@ -88,14 +88,14 @@ def test_unresolvable_returns_none(url):
     assert resolve.resolve_url(url) is None
 
 
-@pytest.mark.parametrize("url, host, reason", [
+@pytest.mark.parametrize("url, reason", [
     ("https://acme.wd5.myworkdayjobs.com/External",  # no `job` segment
-     "acme.wd5.myworkdayjobs.com", "unsupported_host"),
+     "unsupported_host"),
     ("https://careers.qualtrics.com/careers/job/1?gh_jid=1",
-     "careers.qualtrics.com", "embedded_greenhouse"),
+     "embedded_greenhouse"),
     ("https://jobs.smartrecruiters.com/Acme/12345",
-     "jobs.smartrecruiters.com", "unsupported_host"),
-    ("", "", "unsupported_host"),
+     "unsupported_host"),
+    ("", "unsupported_host"),
 ])
-def test_classify_reason(url, host, reason):
-    assert resolve.classify_reason(url) == (host, reason)
+def test_classify_reason(url, reason):
+    assert resolve.classify_reason(url) == reason

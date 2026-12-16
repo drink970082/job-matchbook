@@ -471,7 +471,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   keeps `active` listings whose `category` is in the configured list; the feed's
   sponsorship label is not read, since a sponsorship cut is the requirements stage's,
   from the posting's text. `resolve` maps an apply URL to `(source, slug, external_id)`
-  and labels the rest (`classify_reason`) for `feed_unresolved`. `embedded_gh` fetches a
+  and gives the rest the reason it is counted under (`classify_reason`). `embedded_gh` fetches a
   company page to read an embedded Greenhouse board token; it recovers only tokens in the
   server-rendered HTML.
 - **`db.py` — SQLite access.** Connects with WAL and a 5000 ms `busy_timeout`, and holds
@@ -561,9 +561,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     are set and the profile is confirmed, the deterministic requirements gate (`requirements.deterministic_requirements`, the
     requirements stage's own code) before the upsert: a gate miss is stored with its requirements
     result (backend `deterministic`) and the verdict `cut`, and makes no model call. A posting with no
-    description is not stored: it is recorded in `feed_unresolved` (`feed="watchlist"`,
-    `reason="empty_description"`) and stays re-fetchable, and the record clears once the
-    board returns the body. Each board's last pass is written on its watchlist row (§9
+    description is not stored: it is counted (`bodyless`, in the pass record and on the
+    board's row), and a later pass stores it once the board returns the body. Each board's last pass is written on its watchlist row (§9
     "Watchlist").
   - **Closure by absence.** For `fetch.ABSENCE_CLOSURE_SOURCES` (greenhouse, lever, ashby,
     pinpoint, workable: one call that returns the whole board or raises) a stored posting
@@ -770,10 +769,9 @@ through Prisma and writes only through Server Actions.
 
 *Class: **Snapshot** — mirrors `schema.prisma` (the real source of truth); if they disagree, update this spec.*
 
-Sixteen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
-`status_history`, `job_postings`, `watched_companies`, `audit_log`, `feed_unresolved`,
-`app_settings`, `requirements_verdicts`, `triage_verdicts`,
-`overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
+Fifteen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
+`status_history`, `job_postings`, `watched_companies`, `audit_log`, `app_settings`,
+`requirements_verdicts`, `triage_verdicts`, `overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
 `connection_tests`, `board_checks`, `worker_runs`). Dates are stored as **ISO-8601 strings** for sortability and
 timezone-independence (`date_applied` as `YYYY-MM-DD`; timestamps as full ISO with
 millisecond precision to match Prisma / the worker's `_now()`).
@@ -994,7 +992,7 @@ to other adapters.
   board detail fetch and no requirements call. For a listing that would have *ingested*
   those are one-time costs (`existing_external_ids` prunes it next pass); what recurs every pass is the resolve for whatever
   never lands. A listing the operator's config refuses is dropped outright,
-  **not** recorded in `feed_unresolved` (nothing about it is unresolved). The feed's
+  **not** counted as unresolved. The feed's
   own field names are translated first (`_feed_posting_view`): the feed publishes
   `title` where the filter reads `job_title`, and `date_posted` as a **Unix epoch
   int** where the age gate parses an ISO date. Both mistranslations fail *silently*
@@ -1017,33 +1015,27 @@ to other adapters.
   board is fetched with the existing adapter keeping **only** the surfaced postings
   (a feed company is never ingested in full like a watchlist company). Each kept
   posting is stamped with its resolved `company_slug`. A **raising** board list-fetch
-  is distinguished from a genuinely-empty board: the raise records every id that group's
-  feed listings surfaced into `feed_unresolved` (`reason="list_fetch_failed"`) instead of
-  silently dropping them — mirrors the detail-source failure recording below. A
+  is distinguished from a genuinely-empty board: the raise counts every id that group's
+  feed listings surfaced as `list_fetch_failed` instead of silently dropping them. A
   surfaced posting the board returned that fails `_valid_posting` (the watchlist's
-  validator) is not stored and is recorded as `reason="empty_description"`.
-- **Unresolvable listings are recorded, not dropped.** A URL the resolver can't map
-  to a supported board+slug (an *unparseable* workday URL, embedded greenhouse,
-  unsupported host) is upserted into `feed_unresolved` (`host` + `reason`), keyed on
-  `url`. A watchlist record outranks a feed's: it takes the row over, and a feed write to a
-  watchlist row refreshes only `updated_at` (run_fetch writes before run_feed in a pass);
-  between two feeds the last writer wins. When a later pass successfully (re-)ingests a
-  posting for that URL, its `feed_unresolved` row is cleared (`db.delete_unresolved`), so a
-  transient board failure doesn't permanently pollute the backlog; any watchlist or
-  `empty_description` row is cleared once a board returns that URL with a description. One
+  validator) is not stored and is counted as `empty_description`.
+- **Unresolvable listings are counted, not silently dropped.** The pass record's
+  `unresolved_by_reason` counts each listing the pass could not read: a URL that maps to no
+  supported board and job id (`unsupported_host`, an *unparseable* workday URL included;
+  `embedded_greenhouse`, whose page gives no board token), and the fetch failures above and
+  below. Which listing it was is stored nowhere, and nothing marks one as failed: every pass
+  that lists it tries it again, and stores it once it can be read. One
   bad board never aborts the batch (per-group try/except, mirroring `run_fetch`).
 - **Detail-fetch sources fetch one job per surfaced id.** A source with no public
   board-list endpoint (`fetch.DETAIL_SOURCES`, e.g. `oracle`, `jobvite`) is ingested by
   fetching each surfaced id directly via `fetch_one` (per-id try/except → one bad
   listing skipped), not by listing-then-filtering; its `external_id` is exactly the
   resolved id, so no keep-filter is needed.
-- **Silently-broken scrapers are made visible, and the record says which break it was.**
-  A detail-fetch failure is recorded in `feed_unresolved` like an unresolvable URL, as a
-  row and in the pass record's feed counts (the intake funnel's `unreadable`), rather than
-  vanishing into the swallowed per-listing exception — a raise or a `None` as `reason="detail_fetch_failed"` (usually a dead req),
-  a posting that came back and failed `_valid_posting` as `reason="empty_description"` (a
-  broken parser). Filing both under one string is what made the collapse warning unable to
-  say which had happened. A source that resolves ids but keeps none additionally prints a
+- **Silently-broken scrapers are made visible, and the count says which break it was.**
+  A detail-fetch failure is counted under `unresolved_by_reason` like an unresolvable URL
+  (the intake funnel's `unreadable`), rather than vanishing into the swallowed per-listing
+  exception: a raise or a `None` as `detail_fetch_failed` (usually a dead req), a posting
+  that came back and failed `_valid_posting` as `empty_description` (a broken parser). A source that resolves ids but keeps none additionally prints a
   collapse warning naming the split. (Canary self-tests and proactive banner alerting are
   deferred — see BACKLOG "Monitoring".) These sources are **feed-only**: they
   cannot enumerate a board, so they are absent from `VALID_SOURCES` (not
@@ -1487,16 +1479,16 @@ changes it.
 | Mark Applied revalidates the view it was offered from | `apps/web/src/__tests__/inventory-contract.int.test.ts::Mark Applied validates the exact view/filter scope it was offered from` |
 | The list is ordered by `posted_at` desc, then id desc | `apps/web/src/__tests__/actions.int.test.ts::getJobPostings sorts newest posted only` |
 | A link is refused, not re-pointed | `apps/web/src/__tests__/link.int.test.ts::a link is refused, not re-pointed, and the same pair twice changes nothing` |
-| A feed ingests only the surfaced ids, under the board's source | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_keeps_only_surfaced_ids_and_records_unresolved` |
+| A feed ingests only the surfaced ids, under the board's source | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_keeps_only_surfaced_ids_and_counts_unresolved` |
 | A failed feed download costs the feed, not the pass | `apps/worker/tests/test_worker_runs.py::test_a_failed_feed_download_is_recorded_and_the_pass_goes_on` |
 | The scope filter runs before the resolve | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_drops_a_title_excluded_listing_before_it_costs_anything` |
 | The feed's date is read as a board's, and a value that is no date keeps the listing | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_judges_age_on_the_date_to_iso_date_reads` |
 | The feed's epoch date is translated before the age gate | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_age_gates_on_the_feeds_epoch_date` |
 | The age gate runs again on the board's date | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_re_gates_on_the_boards_date_not_the_feeds` |
-| An unresolved record clears once the posting is ingested | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_clears_stale_unresolved_row_on_successful_reingest` |
-| A watchlist record outranks a feed's | `apps/worker/tests/test_watchlist_db.py::test_a_watchlist_finding_takes_over_a_feed_row` |
+| Every unresolved listing is counted by reason, and tried again on each pass | `apps/worker/tests/test_worker_runs.py::test_every_kind_of_unresolved_listing_is_counted_and_tried_again_each_pass` |
+| A board posting with no description is counted, and stored once it has one | `apps/worker/tests/test_worker_runs.py::test_a_bodyless_board_posting_is_counted_each_pass_and_stored_once_it_has_a_body` |
 | A failing feed board is isolated | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_isolates_a_failing_board` |
-| A detail posting that fails validation is recorded as `empty_description` | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_detail_records_invalid_posting` |
+| A detail posting that fails validation is counted as `empty_description` | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_detail_counts_invalid_posting` |
 | An empty watchlist stays empty, and no profile is written, with a `config.yaml` beside the worker | `apps/worker/tests/test_run.py::test_a_config_yaml_beside_the_worker_seeds_nothing` |
 | Adds and removes are audited with the full row | `apps/web/src/__tests__/api-v1.int.test.ts::watchlist add and remove are audited with the full row and actor=mcp` |
 | MCP `list_sources` returns a recipe only as `has_recipe` | `apps/web/src/__tests__/mcp.int.test.ts::sources, profile, setup status and link suggestions read through the web actions` |
