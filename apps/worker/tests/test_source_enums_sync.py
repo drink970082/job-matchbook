@@ -4,7 +4,7 @@ source-lifecycle.ts), and SPEC's hand-maintained source-coverage matrix.
 Mirrors test_schema_sync.py: text-parse the .ts/.md, import the Python modules.
 
 Scoped to the genuinely-duplicated + cheaply-comparable items (Ponytail):
-VALID_SOURCES, RECIPE_SOURCES, SOURCE_ERROR_CATEGORIES, and the SPEC matrix. The scattered pipeline_status vocabulary and the full notify/matched
+VALID_SOURCES, RECIPE_SOURCES, SOURCE_ERROR_CATEGORIES, TEASER_MEDIAN_CHARS, and the SPEC matrix. The scattered pipeline_status vocabulary and the full notify/matched
 verdict-predicate SQL are NOT guarded here — see docs/PROGRESS.md.
 """
 from __future__ import annotations
@@ -19,12 +19,13 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from ats_worker import config, fetch
+from ats_worker import config, db, fetch
 from ats_worker.source_check import SOURCE_ERROR_CATEGORIES, observation_error_category
 
 WORKER_PACKAGE = Path(__file__).parents[1] / "ats_worker"
 CONSTANTS_TS = Path(__file__).parents[3] / "apps" / "web" / "src" / "lib" / "constants.ts"
 SOURCE_LIFECYCLE_TS = CONSTANTS_TS.with_name("source-lifecycle.ts")
+BOARD_HEALTH_TS = CONSTANTS_TS.with_name("board-health.ts")
 SPEC_MD = Path(__file__).parents[3] / "docs" / "SPEC.md"
 
 
@@ -40,6 +41,13 @@ def test_valid_sources_match_web():
 
 def test_recipe_sources_match_web():
     assert list(config.RECIPE_SOURCES) == _ts_array("RECIPE_SOURCES")
+
+
+def test_teaser_threshold_matches_web():
+    # The worker's health line and the web's `teaser` state flag the same boards.
+    m = re.search(r"export const TEASER_MEDIAN_CHARS = (\d+)", BOARD_HEALTH_TS.read_text())
+    assert m, "TEASER_MEDIAN_CHARS not found in board-health.ts"
+    assert int(m.group(1)) == db.TEASER_MEDIAN_CHARS
 
 
 def test_source_error_categories_match_web():

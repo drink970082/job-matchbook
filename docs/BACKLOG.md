@@ -8,11 +8,6 @@ data before selecting it.
 
 ## Relevant to the source/tool product
 
-- **`feed_unresolved` has no reader.** The feed records unresolvable and failed listings
-  there with a reason, and the pass record counts them, but neither the web nor MCP lists
-  the rows: MCP `list_sources` has no unresolved-listing groups. A consumer would extend
-  `getWatchedCompanies` or add a read.
-
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
   date fallbacks need per-source observation. Full-JD quality feeds the requirements stage, triage and
   the MCP reader alike.
@@ -31,8 +26,8 @@ data before selecting it.
   (#329).
 - **Wasted re-fetch GETs.** Workday's `existing_external_ids` prune never matches (the
   feed carries `externalPath`, the DB stores the GUID), so every feed-surfaced Workday
-  listing costs one CXS GET per pass; Microsoft files about 50 `empty_description` rows
-  per pass for positions already stored with full JDs. Both are cost only. Relatedly,
+  listing costs one CXS GET per pass; Microsoft returns about 50 postings
+  without a description per pass for positions already stored with full JDs. Both are cost only. Relatedly,
   `detail_fetch_failed` cannot tell a 404 from a timeout or 429 (bare `except`).
 - **Feed age gate judges Simplify's `date_posted`**, not `date_updated`: about 10% of
   feed listings refused as stale were still being refreshed. Cheap fix if wanted:
@@ -43,7 +38,7 @@ data before selecting it.
 - **A well-formed recipe can still miss the live payload:** the recipe schema rejects
   bad keys and values at write time, but an `item_path` or field path that matches
   nothing in the real response only shows at fetch time, as an empty board or
-  `feed_unresolved` rows. No path fetches a recipe board before adding it: the
+  as missing descriptions in board health. No path fetches a recipe board before adding it: the
   `onboard-board` skill checks the recipe against a captured response, and MCP does not
   add recipe boards.
 - **A JSON detail description is stored with its HTML:** `_detail._extract_description`

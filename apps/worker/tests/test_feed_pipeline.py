@@ -1,7 +1,7 @@
 """TDD for pipeline.run_feed — the feed discovery stage.
 
 Exercises the whole chain with fakes (no network): prefilter -> resolve ->
-record-unresolved, then board-fetch keeping ONLY the surfaced ids, with the
+count-unresolved, then board-fetch keeping ONLY the surfaced ids, with the
 skip-already-ingested optimisation and per-board failure isolation.
 """
 from __future__ import annotations
@@ -46,12 +46,13 @@ def _detail_serves(source, slug, external_id, name):
     return _posting(external_id, source=source)
 
 
-def test_run_feed_keeps_only_surfaced_ids_and_records_unresolved(db_path):
+def test_run_feed_keeps_only_surfaced_ids_and_counts_unresolved(db_path):
     conn = db.connect(db_path)
     calls: list = []
+    counts: dict = {}
     inserted = pipeline.run_feed(
         conn, now=NOW, feed_fn=_listings, keep_categories=["Software", "AI/ML/Data", "Quant"],
-        fetch_fn=_make_fetch_fn(calls), detail_fetch_fn=_detail_serves,
+        fetch_fn=_make_fetch_fn(calls), detail_fetch_fn=_detail_serves, counts=counts,
     )
 
     # 6 resolvable survivors ingested (two ashby, lever, greenhouse, smartrecruiters,
@@ -68,12 +69,10 @@ def test_run_feed_keeps_only_surfaced_ids_and_records_unresolved(db_path):
         ("workday", "/job/Boston/Engineer_R123"),
     }
 
-    # only the embedded-greenhouse survivor stays unresolved now (workday +
-    # smartrecruiters resolve); it's recorded, never dropped.
-    unresolved = conn.execute("SELECT reason FROM feed_unresolved").fetchall()
-    assert {r["reason"] for r in unresolved} == {"embedded_greenhouse"}
-    # inactive / Hardware listings never reach here.
-    assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 1
+    # Only the embedded-greenhouse survivor stays unresolved (workday + smartrecruiters
+    # resolve): counted, never silently dropped. Inactive / Hardware listings never reach
+    # here.
+    assert counts["unresolved_by_reason"] == {"embedded_greenhouse": 1}
 
 
 def test_run_feed_workday_fetches_by_external_path_not_whole_board(db_path):
@@ -145,59 +144,19 @@ def test_run_feed_skips_boards_whose_surfaced_ids_already_exist(db_path):
 def test_run_feed_isolates_a_failing_board(db_path):
     conn = db.connect(db_path)
     calls: list = []
+    counts: dict = {}
     inserted = pipeline.run_feed(
         conn, now=NOW, feed_fn=_listings, keep_categories=["Software", "AI/ML/Data", "Quant"],
         fetch_fn=_make_fetch_fn(calls, raise_for="greenhouse"), detail_fetch_fn=_detail_serves,
+        counts=counts,
     )
     # greenhouse aborts; both ashby + lever + smartrecruiters + workday still ingest.
     assert inserted == 5
     rows = all_postings(conn)
     assert {r["source"] for r in rows} == {"ashby", "lever", "smartrecruiters", "workday"}
 
-    # greenhouse's list fetch RAISED: its surfaced id is recorded, not dropped.
-    n = conn.execute(
-        "SELECT COUNT(*) FROM feed_unresolved WHERE reason='list_fetch_failed'"
-    ).fetchone()[0]
-    assert n == 1
-
-
-def test_run_feed_record_unresolved_upserts_on_repeat(db_path):
-    conn = db.connect(db_path)
-    calls: list = []
-    for _ in range(2):
-        pipeline.run_feed(
-            conn, now=NOW, feed_fn=_listings,
-            keep_categories=["Software", "AI/ML/Data", "Quant"],
-            fetch_fn=_make_fetch_fn(calls), detail_fetch_fn=_detail_serves,
-        )
-    # url is the upsert key -> still exactly 1 row after two passes (only the
-    # embedded-greenhouse listing stays unresolved now).
-    assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 1
-
-
-def test_run_feed_clears_stale_unresolved_row_on_successful_reingest(db_path):
-    # A prior pass failed to resolve/fetch this URL and left a feed_unresolved
-    # row for it. THIS pass resolves + fetches it successfully — the stale row
-    # must be cleared, not left to permanently pollute the Unresolved tab.
-    conn = db.connect(db_path)
-    url = "https://jobs.ashbyhq.com/acme/aaaa-1111"
-    db.record_unresolved(conn, feed="simplify", url=url, company_name="Acme",
-                         job_title="Software Engineer", host="jobs.ashbyhq.com",
-                         reason="list_fetch_failed", now=NOW)
-    assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 1
-
-    listings = [{
-        "url": url, "company_name": "Acme", "title": "Software Engineer",
-        "category": "Software", "sponsorship": "Other", "active": True,
-    }]
-    inserted = pipeline.run_feed(
-        conn, now=NOW, feed_fn=lambda: listings, keep_categories=["Software"],
-        fetch_fn=_make_fetch_fn([]), detail_fetch_fn=_detail_serves,
-    )
-    assert inserted == 1
-    assert {(r["source"], r["external_id"]) for r in all_postings(conn)} == {
-        ("ashby", "aaaa-1111")}
-    assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 0
+    # greenhouse's list fetch RAISED: its surfaced id is counted, not dropped.
+    assert counts["unresolved_by_reason"]["list_fetch_failed"] == 1
 
 
 def test_run_feed_detail_source_fetches_each_surfaced_id(db_path):
@@ -241,16 +200,15 @@ def test_run_feed_detail_isolates_a_bad_listing(db_path):
             raise RuntimeError("listing down")
         return _posting(external_id, source=source)
 
+    counts: dict = {}
     inserted = pipeline.run_feed(
         conn, now=NOW, feed_fn=lambda: listings, keep_categories=["Quant"],
-        fetch_fn=_make_fetch_fn([]), detail_fetch_fn=detail_fetch_fn,
+        fetch_fn=_make_fetch_fn([]), detail_fetch_fn=detail_fetch_fn, counts=counts,
     )
     assert inserted == 1
     assert {r["external_id"] for r in all_postings(conn)} == {"good"}
-    # the bad listing is recorded on the unresolved board, not silently dropped.
-    rows = conn.execute("SELECT host, reason FROM feed_unresolved").fetchall()
-    assert [(r["host"], r["reason"]) for r in rows] == [
-        ("jpmc.fa.oraclecloud.com", "detail_fetch_failed")]
+    # the bad listing is counted, not silently dropped.
+    assert counts["unresolved_by_reason"] == {"detail_fetch_failed": 1}
 
 
 def test_run_feed_detail_skips_none_result(db_path):
@@ -259,16 +217,15 @@ def test_run_feed_detail_skips_none_result(db_path):
         "url": "https://jobs.jobvite.com/acme/job/xyz", "company_name": "Acme",
         "title": "SWE", "category": "Software", "sponsorship": "Other", "active": True,
     }]
+    counts: dict = {}
     inserted = pipeline.run_feed(
         conn, now=NOW, feed_fn=lambda: listings, keep_categories=["Software"],
-        fetch_fn=_make_fetch_fn([]), detail_fetch_fn=lambda *a: None,
+        fetch_fn=_make_fetch_fn([]), detail_fetch_fn=lambda *a: None, counts=counts,
     )
     assert inserted == 0
     assert all_postings(conn) == []
-    # a None result is a failure now — recorded on the board, not vanished.
-    rows = conn.execute("SELECT host, reason FROM feed_unresolved").fetchall()
-    assert [(r["host"], r["reason"]) for r in rows] == [
-        ("jobs.jobvite.com", "detail_fetch_failed")]
+    # a None result is a failure: counted, not vanished.
+    assert counts["unresolved_by_reason"] == {"detail_fetch_failed": 1}
 
 
 def test_run_feed_does_not_insert_smartrecruiters_explicitly_inactive_detail(db_path):
@@ -379,29 +336,28 @@ def test_run_fetch_does_not_reopen_closed_smartrecruiters_row_from_inactive_deta
     ]
 
 
-def test_run_feed_detail_records_invalid_posting(db_path):
+def test_run_feed_detail_counts_invalid_posting(db_path):
     # A scraper that returns a posting with NO description silently lost the JD; it must
-    # be rejected (not inserted) and recorded as `empty_description` — NOT
+    # be rejected (not inserted) and counted as `empty_description` — NOT
     # `detail_fetch_failed`. The two diagnoses are opposite: a raise/None is usually a
     # dead req (the feed surfaces an externalPath the board no longer serves — normal),
     # while a body that came back and does not parse is a broken scraper. Filing both
     # under one string is why the "may be broken" warning could not say which, six times
-    # a day. `empty_description` is the same string the watchlist path uses for the same
-    # condition, so ONE query over feed_unresolved covers both paths.
+    # a day.
     conn = db.connect(db_path)
     listings = [{
         "url": "https://jobs.jobvite.com/acme/job/xyz", "company_name": "Acme",
         "title": "SWE", "category": "Software", "sponsorship": "Other", "active": True,
     }]
+    counts: dict = {}
     inserted = pipeline.run_feed(
         conn, now=NOW, feed_fn=lambda: listings, keep_categories=["Software"],
-        fetch_fn=_make_fetch_fn([]),
+        fetch_fn=_make_fetch_fn([]), counts=counts,
         detail_fetch_fn=lambda s, sl, ext, n: _posting(ext, source=s, description=""),
     )
     assert inserted == 0
     assert all_postings(conn) == []
-    assert conn.execute(
-        "SELECT reason FROM feed_unresolved").fetchone()["reason"] == "empty_description"
+    assert counts["unresolved_by_reason"] == {"empty_description": 1}
 
 
 def test_the_collapse_warning_names_which_failure_it_saw(db_path, capsys):
@@ -466,36 +422,36 @@ def test_run_feed_embedded_greenhouse_fallback_resolves(db_path):
         return [_posting("7453484003", source="greenhouse"),
                 _posting("decoy", source="greenhouse")]  # decoy is dropped
 
+    counts: dict = {}
     inserted = pipeline.run_feed(
         conn, now=NOW, feed_fn=lambda: listings, keep_categories=["Software"],
-        fetch_fn=fetch_fn,
+        fetch_fn=fetch_fn, counts=counts,
         resolve_embedded_fn=lambda url: ("greenhouse", "steelpointsolutions", "7453484003"),
     )
     assert inserted == 1
     assert {(r["source"], r["external_id"]) for r in all_postings(conn)} == {
         ("greenhouse", "7453484003")}
-    # resolved -> nothing left on the unresolved board
-    assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 0
+    assert counts["unresolved_by_reason"] == {}
 
 
 def test_run_feed_embedded_greenhouse_none_stays_unresolved(db_path):
-    # The resolver returns None (token JS-injected) -> recorded as embedded_greenhouse.
+    # The resolver returns None (token JS-injected) -> counted as embedded_greenhouse.
     conn = db.connect(db_path)
     listings = [{
         "url": "https://nuro.ai/careersitem?gh_jid=7351066", "company_name": "Nuro",
         "title": "SWE", "category": "Software", "sponsorship": "Other", "active": True,
     }]
+    counts: dict = {}
     pipeline.run_feed(
         conn, now=NOW, feed_fn=lambda: listings, keep_categories=["Software"],
-        fetch_fn=_make_fetch_fn([]), resolve_embedded_fn=lambda url: None,
+        fetch_fn=_make_fetch_fn([]), resolve_embedded_fn=lambda url: None, counts=counts,
     )
-    assert conn.execute(
-        "SELECT reason FROM feed_unresolved").fetchone()["reason"] == "embedded_greenhouse"
+    assert counts["unresolved_by_reason"] == {"embedded_greenhouse": 1}
 
 
 def test_run_feed_embedded_greenhouse_resolver_error_is_isolated(db_path):
     # A failing company-page fetch never aborts the feed; the listing just stays
-    # unresolved (recorded as embedded_greenhouse), like any unresolvable URL.
+    # unresolved (counted as embedded_greenhouse), like any unresolvable URL.
     conn = db.connect(db_path)
     listings = [{
         "url": "https://x.com/careers?gh_jid=999", "company_name": "X", "title": "SWE",
@@ -505,22 +461,23 @@ def test_run_feed_embedded_greenhouse_resolver_error_is_isolated(db_path):
     def boom(url):
         raise RuntimeError("company page down")
 
+    counts: dict = {}
     pipeline.run_feed(
         conn, now=NOW, feed_fn=lambda: listings, keep_categories=["Software"],
-        fetch_fn=_make_fetch_fn([]), resolve_embedded_fn=boom,
+        fetch_fn=_make_fetch_fn([]), resolve_embedded_fn=boom, counts=counts,
     )
-    assert conn.execute(
-        "SELECT reason FROM feed_unresolved").fetchone()["reason"] == "embedded_greenhouse"
+    assert counts["unresolved_by_reason"] == {"embedded_greenhouse": 1}
 
 
 def test_run_feed_skips_listing_without_url(db_path):
     conn = db.connect(db_path)
+    counts: dict = {}
     pipeline.run_feed(
         conn, now=NOW,
         feed_fn=lambda: [{"category": "Software", "active": True, "sponsorship": "Other"}],
-        keep_categories=["Software"], fetch_fn=_make_fetch_fn([]),
+        keep_categories=["Software"], fetch_fn=_make_fetch_fn([]), counts=counts,
     )
-    assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 0
+    assert (counts["no_url"], counts["unresolved_by_reason"]) == (1, {})
     assert all_postings(conn) == []
 
 
@@ -548,6 +505,7 @@ def test_run_feed_drops_a_title_excluded_listing_before_it_costs_anything(db_pat
     # past that line it also buys a board detail fetch and a requirements call, every pass.
     conn = db.connect(db_path)
     resolves: list = []
+    counts: dict = {}
 
     def resolve_fn(url):
         resolves.append(url)
@@ -556,12 +514,12 @@ def test_run_feed_drops_a_title_excluded_listing_before_it_costs_anything(db_pat
     inserted = pipeline.run_feed(
         conn, now=NOW, feed_fn=lambda: [_listing("Staff Software Engineer")],
         keep_categories=["Software"], fetch_fn=_make_fetch_fn([]),
-        resolve_fn=resolve_fn, title_exclude=["staff"],
+        resolve_fn=resolve_fn, title_exclude=["staff"], counts=counts,
     )
     assert inserted == 0
     assert resolves == []
-    # Not an unresolved-backlog item: the operator's own config refused it.
-    assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 0
+    # Not an unresolved listing: the operator's own config refused it.
+    assert (counts["dropped_title"], counts["unresolved_by_reason"]) == (1, {})
 
 
 def test_run_feed_age_gates_on_the_feeds_epoch_date(db_path):
@@ -607,22 +565,46 @@ def test_run_feed_re_gates_on_the_boards_date_not_the_feeds(db_path):
     assert all_postings(conn) == []
 
 
-@pytest.mark.parametrize("bad", [None, "", "not-a-date", [], {}, "2026-06-01"])
-def test_run_feed_keeps_a_listing_with_no_readable_date(db_path, bad):
-    # Err toward keep, the same policy the board path applies to a dateless posting.
-    # Parametrized rather than looped over one connection: a loop reusing the same url
-    # makes every iteration after the first a no-op upsert, so the assertion would pass
-    # on iteration 1 alone and the other cases would measure nothing.
-    # "2026-06-01" is an ISO date, NOT the epoch int the feed actually sends — int()
-    # rejects it, so it must land here (kept) rather than be silently half-parsed.
+# What the feed may put in `date_posted`, and the day it states (None: no date). Read by
+# util.to_iso_date alone, the reader of every board date.
+FEED_DATES = [
+    (RECENT_EPOCH, "2026-06-01"), (float(RECENT_EPOCH), "2026-06-01"),
+    (RECENT_EPOCH * 1000, "2026-06-01"),                  # milliseconds
+    (STALE_EPOCH, "2026-01-01"), (STALE_EPOCH * 1000, "2026-01-01"),
+    ("2026-06-01", "2026-06-01"), ("2026-01-01T09:30:00Z", "2026-01-01"),
+    ("January 1, 2026", "2026-01-01"), (946684800, "2000-01-01"),
+    # No date: a placeholder, a misread number, or text that is not a date.
+    (0, None), (-1, None), (-62135596800, None), (946684799, None), (20260101, None),
+    (True, None), (10 ** 18, None), (float("nan"), None),
+    (None, None), ("", None), ("not-a-date", None), ("0001-01-01", None),
+    (str(STALE_EPOCH), None), ("0", None), ([], None), ({}, None),
+]
+
+
+@pytest.mark.parametrize("value, day", FEED_DATES, ids=lambda v: repr(v))
+def test_run_feed_judges_age_on_the_date_to_iso_date_reads(db_path, value, day):
+    # One value per database: a second listing of the same id would be a no-op upsert.
     conn = db.connect(db_path)
+    counts: dict = {}
+    pipeline.run_feed(
+        conn, now=NOW, keep_categories=["Software"], max_age_days=30, counts=counts,
+        fetch_fn=lambda s, sl, n: [_posting("aaaa-1111", source=s, posted_at="2026-05-30")],
+        feed_fn=lambda: [_listing("Software Engineer", date_posted=value)],
+    )
+    too_old = day is not None and day < "2026-05-05"
+    assert (counts["dropped_age"], counts["inserted"]) == ((1, 0) if too_old else (0, 1))
+    # The stored date is the board's, whatever the feed said.
+    assert [r["posted_at"] for r in all_postings(conn)] == ([] if too_old else ["2026-05-30"])
+
+
+def test_run_feed_keeps_a_listing_with_no_date_field(db_path):
+    conn = db.connect(db_path)
+    listing = _listing("Software Engineer")
+    del listing["date_posted"]
     inserted = pipeline.run_feed(
         conn, now=NOW, keep_categories=["Software"], fetch_fn=_make_fetch_fn([]),
-        detail_fetch_fn=_detail_serves, max_age_days=30,
-        feed_fn=lambda: [_listing("Software Engineer", date_posted=bad)],
-    )
+        max_age_days=30, feed_fn=lambda: [listing])
     assert inserted == 1
-    assert len(all_postings(conn)) == 1
 
 
 def test_run_feed_reads_the_feeds_title_key_not_job_title(db_path):

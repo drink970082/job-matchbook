@@ -96,7 +96,7 @@ hour when the clocks change.
   `job_triage_overrides`): the push would drop them and every stored verdict with them.
   Bring it to v2.0.0 first, as the [v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) say: the migration
   scripts are in the `v2.0.0` tag, not in this version.
-  A database that holds never-evaluated postings first needs the step in the
+  A database of v2.0.0 first needs the steps in the
   [CHANGELOG](../CHANGELOG.md), "Upgrading past the never-evaluated postings".
 
 ## Path A — tracker only

@@ -854,7 +854,7 @@ def test_run_feed_counts_listings_drops_resolution_and_inserts(tmp_path):
     inserted = pipeline.run_feed(
         conn, now=NOW, feed_fn=lambda: listings, keep_categories=[],
         prefilter_fn=lambda xs, _c: [x for x in xs if x.get("gate") != "no"],
-        resolve_fn=resolve, classify_fn=lambda url: ("unknown.example", "unsupported_host"),
+        resolve_fn=resolve, classify_fn=lambda url: "unsupported_host",
         fetch_fn=fetch_fn, title_filter=["engineer"], counts=counts)
     assert inserted == 1
     assert counts == {
@@ -880,7 +880,6 @@ def test_a_bodyless_feed_posting_is_rejected_like_a_board_one(tmp_path):
     pipeline.run_fetch(conn, [{"source": "greenhouse", "slug": "acme", "name": "Acme"}],
                        [], now=NOW, fetch_fn=fetch_fn, counts=board)
     conn.execute("DELETE FROM job_postings")
-    conn.execute("DELETE FROM feed_unresolved")
     feed: dict = {}
     gh = "https://boards.greenhouse.io/acme/jobs/"
     pipeline.run_feed(
@@ -894,8 +893,78 @@ def test_a_bodyless_feed_posting_is_rejected_like_a_board_one(tmp_path):
     assert (feed["unresolved_by_reason"], feed["resolved"], feed["inserted"]) == (
         {"empty_description": 1}, 1, 1)
     assert [r[0] for r in conn.execute("SELECT external_id FROM job_postings")] == ["2"]
-    assert [tuple(r) for r in conn.execute("SELECT url, reason FROM feed_unresolved")] == [
-        (gh + "1", "empty_description")]
+
+
+def test_every_kind_of_unresolved_listing_is_counted_and_tried_again_each_pass(tmp_path):
+    # Nothing but the pass record remembers a listing that could not be read (#412): it is
+    # counted on every pass, and stored on the first one that can read it.
+    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
+    listings = [{"url": url, "title": "Engineer", "company_name": "Acme"} for url in (
+        "https://unknown.example/jobs/1",                      # no adapter
+        "https://acme.wd5.myworkdayjobs.com/External",         # no job in the URL
+        "https://acme.example/careers?gh_jid=3",               # no board token in the URL
+        "https://jobs.lever.co/acme/4",                        # the board list fails
+        "https://jobs.ashbyhq.com/acme/5",                     # listed without a description
+        "https://jobs.jobvite.com/acme/job/6",                 # the detail call gives nothing
+        "https://jobs.jobvite.com/acme/job/7",                 # the detail call raises
+        "https://jobs.jobvite.com/acme/job/8",                 # a detail without a description
+    )]
+    healed = False
+
+    def fetch_fn(source, slug, name):
+        if source == "lever" and not healed:
+            raise RuntimeError("board down")
+        ext = {"lever": "4", "ashby": "5", "greenhouse": "3"}[source]
+        return [make_posting(ext, source=source, description="a full description" if healed else "")]
+
+    def detail_fetch_fn(source, slug, ext, name):
+        if healed:
+            return make_posting(ext, source=source)
+        if ext == "7":
+            raise RuntimeError("listing down")
+        return make_posting(ext, source=source, description="") if ext == "8" else None
+
+    def feed() -> dict:
+        counts: dict = {}
+        pipeline.run_feed(
+            conn, now=NOW, keep_categories=[], prefilter_fn=lambda xs, _c: xs,
+            feed_fn=lambda: listings, fetch_fn=fetch_fn, detail_fetch_fn=detail_fetch_fn,
+            resolve_embedded_fn=lambda url: ("greenhouse", "acme", "3") if healed else None,
+            counts=counts)
+        return counts
+
+    for _ in range(2):
+        counts = feed()
+        assert counts["unresolved_by_reason"] == {
+            "unsupported_host": 2, "embedded_greenhouse": 1, "list_fetch_failed": 1,
+            "empty_description": 2, "detail_fetch_failed": 2}
+        assert (counts["listings"], counts["resolved"], counts["inserted"]) == (8, 0, 0)
+    healed = True
+    counts = feed()
+    assert counts["unresolved_by_reason"] == {"unsupported_host": 2}
+    assert (counts["listings"], counts["resolved"], counts["inserted"]) == (8, 6, 6)
+
+
+def test_a_bodyless_board_posting_is_counted_each_pass_and_stored_once_it_has_a_body(tmp_path):
+    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
+    insert_boards(conn, [{"source": "greenhouse", "slug": "acme", "name": "Acme"}])
+    body = ""
+
+    def fetch() -> dict:
+        counts: dict = {}
+        pipeline.run_fetch(
+            conn, db.get_watchlist(conn), None, now=NOW, counts=counts,
+            fetch_fn=lambda *_a, **_k: [make_posting("1", description=body),
+                                        make_posting("2", description=body, job_url=""),
+                                        make_posting("3")])
+        health = conn.execute("SELECT last_fetch_status, last_bodyless FROM watched_companies")
+        assert tuple(health.fetchone()) == ("ok", counts["bodyless"])
+        return {k: counts[k] for k in ("listed", "bodyless", "already_stored", "inserted")}
+
+    assert fetch() == {"listed": 3, "bodyless": 2, "already_stored": 0, "inserted": 1}
+    assert fetch() == {"listed": 3, "bodyless": 2, "already_stored": 1, "inserted": 0}
+    body = "a full description"
+    assert fetch() == {"listed": 3, "bodyless": 0, "already_stored": 1, "inserted": 2}
 
 
 def test_run_expire_counts_checked_and_closed(tmp_path):

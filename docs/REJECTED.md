@@ -99,12 +99,11 @@
   variant (#175: a dependency-free `sources.py` flag table, no feed field, deriving
   `config.VALID_SOURCES`) was also turned down on count (1): it saves one duplicated
   tuple in `config.py` for a new file and test; the README checklist covers the gap.
-  **Rejected alongside it:** a retry/classification queue on `feed_unresolved`
-  (`attempts`, `next_retry_at`, retryable-vs-terminal). The feed re-reads
-  `listings.json` in full every pass and `record_unresolved` upserts on `url`, so
-  every transient reason *already* retries on pass cadence; the table is a human
-  backlog the UI does not yet surface, and giving it a scheduler is building a job
-  queue for a page that doesn't exist. **Also ruled out:** re-assessing a posting whose
+  **Rejected alongside it:** a retry/classification queue for unresolved feed listings
+  (`attempts`, `next_retry_at`, retryable-vs-terminal), or any table of them. The feed
+  re-reads `listings.json` in full every pass, so every transient reason *already* retries
+  on pass cadence, and the pass record counts them by reason; a stored row per listing had
+  no reader. **Also ruled out:** re-assessing a posting whose
   JD changed. The `source_content_*` columns record the change; each posting is
   evaluated once (the epic #223 entry above).
 - **Orchestration-layer shapes — one already correct, four rejected · do not

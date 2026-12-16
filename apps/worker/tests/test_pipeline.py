@@ -13,7 +13,6 @@ import pytest
 
 from ats_worker import db, pipeline
 from tests._helpers import (
-    FIXTURES,
     LATER,
     NOW,
     all_postings,
@@ -160,8 +159,8 @@ def test_run_fetch_drops_stale_by_max_age(db_path):
 
 def test_run_fetch_drops_bodyless_postings(db_path, capsys):
     # A title-only row is permanent (ON CONFLICT DO NOTHING) and would reach the
-    # the requirements stage and triage with no JD. It must be dropped at the board insert path, logged, and
-    # recorded in feed_unresolved so the broken scraper surfaces (not just a log line).
+    # requirements stage and triage with no JD. It must be dropped at the board insert
+    # path, logged and counted.
     conn = db.connect(db_path)
 
     # `browser` is stub-gated now, so run_fetch hands it the `keep` the real adapter takes.
@@ -170,45 +169,12 @@ def test_run_fetch_drops_bodyless_postings(db_path, capsys):
                 _posting("empty", description="", job_url="https://x.co/empty")]
 
     companies = [{"source": "browser", "slug": "citadel.com", "name": "Citadel"}]
-    inserted = pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn)
-    assert inserted == 1
+    counts: dict = {}
+    inserted = pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn,
+                                  counts=counts)
+    assert (inserted, counts["bodyless"]) == (1, 1)
     assert [r["external_id"] for r in all_postings(conn)] == ["body"]
     assert "browser/citadel.com" in capsys.readouterr().out
-    unresolved = conn.execute(
-        "SELECT feed, url, reason FROM feed_unresolved").fetchall()
-    assert [(r["feed"], r["url"], r["reason"]) for r in unresolved] == [
-        ("watchlist", "https://x.co/empty", "empty_description")]
-
-
-def test_run_fetch_clears_the_unresolved_row_once_the_board_returns_the_body(db_path):
-    conn = db.connect(db_path)
-    bodies = {"1": "", "2": "", "3": ""}
-
-    def fetch_fn(source, slug, name, **kw):
-        return [_posting(i, description=d, job_url=f"https://x.co/{i}",
-                         posted_at="2026-01-01" if i == "3" and d else "2026-06-01")
-                for i, d in bodies.items()]
-
-    def urls():
-        return {r["url"] for r in conn.execute("SELECT url FROM feed_unresolved")}
-
-    companies = [{"source": "greenhouse", "slug": "acme", "name": "Acme"}]
-    pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn, max_age_days=30)
-    assert urls() == {"https://x.co/1", "https://x.co/2", "https://x.co/3"}
-    # 1 is fixed and stored; 3 is fixed too, though its age now filters it out.
-    bodies.update({"1": "a full description", "3": "a full description"})
-    pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn, max_age_days=30)
-    assert urls() == {"https://x.co/2"}
-    # The still-empty row is refreshed, never deleted and re-recorded.
-    assert [r["id"] for r in conn.execute("SELECT id FROM feed_unresolved")] == [2]
-    # Already stored on the next pass: still cleared (the row may predate the clearing).
-    db.record_unresolved(conn, feed="watchlist", url="https://x.co/1", company_name="Acme",
-                         job_title="E", host="x.co", reason="empty_description", now=NOW)
-    # A feed's own unresolved row for a URL the board serves is not the board's to clear.
-    db.record_unresolved(conn, feed="simplify", url="https://x.co/3", company_name="Acme",
-                         job_title="E", host="x.co", reason="unsupported_host", now=NOW)
-    pipeline.run_fetch(conn, companies, None, now=NOW, fetch_fn=fetch_fn, max_age_days=30)
-    assert urls() == {"https://x.co/2", "https://x.co/3"}
 
 
 def test_run_fetch_no_candidate_leaves_all_new(db_path):
@@ -625,18 +591,6 @@ def test_a_failing_board_records_its_error_category_and_the_pass_goes_on(db_path
         "last_kept": 0, "last_new": 0, "last_bodyless": 0, "last_detail_failed": 0, "last_desc_median": None}
 
 
-def _state(conn, slug):
-    return db.board_health(conn.execute(
-        "SELECT * FROM watched_companies WHERE slug=?", (slug,)).fetchone())
-
-
-@pytest.mark.parametrize("case", _json.loads((FIXTURES / "board-health-cases.json").read_text())["cases"],
-                         ids=lambda c: c["name"])
-def test_board_health_follows_the_cases_the_web_reads(case):
-    """The worker's reading of a last-pass record is the web's (lib/board-health.ts)."""
-    assert db.board_health(case["row"]) == case["health"]
-
-
 _REMOTE_ONLY = {"locations": ["remote", "USA"]}
 
 
@@ -656,11 +610,12 @@ def test_a_gate_discard_is_not_kept_and_not_measured(db_path):
     far, allfar = _health(conn, "phenom", "far"), _health(conn, "phenom", "allfar")
     assert (far["last_kept"], far["last_new"], far["last_desc_median"]) == (1, 1, 2000)
     assert (allfar["last_kept"], allfar["last_desc_median"]) == (0, None)
-    assert [_state(conn, "far"), _state(conn, "allfar")] == ["ok", "kept_zero"]
+    assert [(h["last_fetch_status"], h["last_bodyless"], h["last_detail_failed"])
+            for h in (far, allfar)] == [("ok", 0, 0)] * 2
     assert conn.execute("SELECT COUNT(*) FROM job_postings").fetchone()[0] == 11, "discards still stored"
 
 
-def test_phenom_whose_hydrated_postings_all_came_back_bodyless_is_not_ok(db_path):
+def test_phenom_whose_hydrated_postings_all_came_back_bodyless_counts_them(db_path):
     """10 stubs: 4 discarded by the location gate, 6 hydrated, every one without a
     description (a failed detail or a moved selector)."""
     conn = db.connect(db_path)
@@ -680,10 +635,9 @@ def test_phenom_whose_hydrated_postings_all_came_back_bodyless_is_not_ok(db_path
                        now=NOW, fetch_fn=fetch_fn, candidate=_REMOTE_ONLY)
     h = _health(conn, "phenom", "big")
     assert (h["last_fetched"], h["last_kept"], h["last_bodyless"], h["last_detail_failed"]) == (10, 0, 6, 0)
-    assert _state(conn, "big") == "bodyless"
 
 
-def test_workday_whose_every_detail_get_was_throttled_reads_details_failed(db_path):
+def test_workday_whose_every_detail_get_was_throttled_counts_them_failed(db_path):
     conn = db.connect(db_path)
     _watch(conn, ("workday", "t/wd1/site"))
 
@@ -696,7 +650,6 @@ def test_workday_whose_every_detail_get_was_throttled_reads_details_failed(db_pa
                        now=NOW, fetch_fn=fetch_fn)
     h = _health(conn, "workday", "t/wd1/site")
     assert (h["last_fetched"], h["last_kept"], h["last_detail_failed"]) == (5, 0, 5)
-    assert _state(conn, "t/wd1/site") == "details_failed"
 
 
 class _SmartRecruitersOutage:
@@ -717,7 +670,7 @@ class _SmartRecruitersOutage:
         return FakeResponse(None, raise_exc=_HTTPError(503))
 
 
-def test_smartrecruiters_listing_812_with_every_detail_failing_reads_details_failed(db_path):
+def test_smartrecruiters_listing_812_with_every_detail_failing_counts_them_failed(db_path):
     """Through the real adapter: listed is the list count, not what came back."""
     from ats_worker.fetch import fetch_company
     conn = db.connect(db_path)
@@ -728,7 +681,6 @@ def test_smartrecruiters_listing_812_with_every_detail_failing_reads_details_fai
     h = _health(conn, "smartrecruiters", "Big")
     assert (h["last_fetched"], h["last_kept"], h["last_detail_failed"]) == (812, 0, 812)
     assert http.detail_gets == 812
-    assert _state(conn, "Big") == "details_failed", "not `empty`: the board listed 812"
 
 
 class _SmartRecruitersClosed(_SmartRecruitersOutage):
@@ -742,7 +694,7 @@ class _SmartRecruitersClosed(_SmartRecruitersOutage):
         return FakeResponse({"id": url.rsplit("/", 1)[1], "active": False})
 
 
-def test_smartrecruiters_details_reporting_closed_are_not_details_failed(db_path):
+def test_smartrecruiters_details_reporting_closed_are_not_counted_failed(db_path):
     from ats_worker.fetch import fetch_company
     conn = db.connect(db_path)
     _watch(conn, ("smartrecruiters", "Big"))
@@ -751,11 +703,10 @@ def test_smartrecruiters_details_reporting_closed_are_not_details_failed(db_path
                        now=NOW, fetch_fn=lambda s, sl, n, **kw: fetch_company(s, sl, n, session=http, **kw))
     h = _health(conn, "smartrecruiters", "Big")
     assert (h["last_fetched"], h["last_kept"], h["last_detail_failed"]) == (812, 0, 0)
-    assert _state(conn, "Big") == "kept_zero"
 
 
-@pytest.mark.parametrize("failed, state", [(6, "details_failed"), (2, "ok")])
-def test_a_board_mostly_losing_its_details_is_not_healthy(db_path, failed, state):
+@pytest.mark.parametrize("failed", [6, 2])
+def test_a_board_losing_some_details_counts_them_beside_the_kept(db_path, failed):
     """10 stubs reach hydration: `failed` lose their detail, the rest are full JDs."""
     conn = db.connect(db_path)
     _watch(conn, ("workday", "t/wd1/site"))
@@ -767,11 +718,11 @@ def test_a_board_mostly_losing_its_details_is_not_healthy(db_path, failed, state
 
     pipeline.run_fetch(conn, [{"source": "workday", "slug": "t/wd1/site", "name": "T"}], None,
                        now=NOW, fetch_fn=fetch_fn)
-    assert _health(conn, "workday", "t/wd1/site")["last_detail_failed"] == failed
-    assert _state(conn, "t/wd1/site") == state
+    h = _health(conn, "workday", "t/wd1/site")
+    assert (h["last_kept"], h["last_detail_failed"]) == (10 - failed, failed)
 
 
-def test_a_board_whose_every_posting_came_back_bodyless_is_not_kept_zero(db_path):
+def test_a_board_whose_every_posting_came_back_bodyless_counts_them(db_path):
     """A broken description selector is not the operator's filters keeping nothing."""
     conn = db.connect(db_path)
     _watch(conn, ("greenhouse", "broken"))
@@ -779,7 +730,6 @@ def test_a_board_whose_every_posting_came_back_bodyless_is_not_kept_zero(db_path
                        now=NOW, fetch_fn=lambda *a, **kw: [_posting(str(i), description="") for i in range(4)])
     row = conn.execute("SELECT * FROM watched_companies WHERE slug='broken'").fetchone()
     assert (row["last_fetched"], row["last_kept"], row["last_bodyless"]) == (4, 0, 4)
-    assert db.board_health(row) == "bodyless"
 
 
 def test_a_failed_health_write_after_a_good_fetch_keeps_the_board_ok(db_path, monkeypatch, capsys):

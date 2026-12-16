@@ -62,6 +62,8 @@ def _sql_tables() -> dict[str, dict[str, bool]]:
 def test_schema_sql_matches_prisma_models():
     prisma = _prisma_models()
     sql = _sql_tables()
+    assert not set(sql) - set(prisma), (
+        f"schema.sql has tables {sorted(set(sql) - set(prisma))} not in Prisma")
     for model, fields in prisma.items():
         assert model in sql, f"schema.sql is missing table {model!r} (Prisma drift)"
         missing = set(fields) - set(sql[model])

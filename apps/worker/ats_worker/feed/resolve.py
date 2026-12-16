@@ -17,7 +17,7 @@ shapes:
 The remaining unresolvable cases (embedded greenhouse — a `gh_jid` on a custom
 domain has no slug, handled by an enriching I/O resolver outside this module; any
 other ATS host; a workday URL with no `job` segment) are left for the caller to
-record via `classify_reason` as a next-step backlog item.
+count under their `classify_reason`.
 """
 from __future__ import annotations
 
@@ -65,9 +65,9 @@ def _resolve_fixed_shape(
     """Apply one `_FIXED_SHAPE_HOSTS` entry to a path, or None.
 
     None when the path is too short, or the marker segment is absent — a partial
-    match is something the caller records, never an id we fabricate. That is what
+    match is something the caller counts, never an id we fabricate. That is what
     turns `boards.greenhouse.io/embed/job_app?token=…` (a job id with no board slug)
-    into an unresolved row rather than a wrong one.
+    into an unresolved listing rather than a wrong one.
     """
     source, marker = entry
     if marker is None:
@@ -84,7 +84,7 @@ def _path_parts(parsed) -> list[str]:
 def resolve_url(url: str | None) -> tuple[str, str, str] | None:
     """Return (source, slug, external_id) for a resolvable board URL, else None.
 
-    Pure, no I/O. None means "not resolvable in v1" — the caller records it.
+    Pure, no I/O. None means no board and job id can be read from it: the caller counts it.
     """
     if not url:
         return None
@@ -187,7 +187,7 @@ def _resolve_oracle(host: str, parts: list[str]) -> tuple[str, str, str] | None:
         reqId = the segment after the LAST `job` (210706680).
 
     Returns None if the `sites`/`job` segments or their ids are missing — the
-    detail fetch needs both, so never guess (the caller records it).
+    detail fetch needs both, so never guess (the caller counts it).
     """
     if "sites" not in parts or "job" not in parts:
         return None
@@ -215,7 +215,7 @@ def _resolve_workday(host: str, parts: list[str]) -> tuple[str, str, str] | None
                        GUID as external_id, so it dedups with the watchlist.
 
     Returns None if there is no `job` segment, no site segment before it, or no job
-    path after it — never guess (the caller records it via classify_reason).
+    path after it — never guess (the caller counts it via classify_reason).
     """
     labels = host.split(".")
     if len(labels) < 2 or not labels[0] or not labels[1]:
@@ -235,22 +235,17 @@ def _resolve_workday(host: str, parts: list[str]) -> tuple[str, str, str] | None
     return ("workday", f"{tenant}/{dc}/{site}", external_path)
 
 
-def classify_reason(url: str | None) -> tuple[str, str]:
-    """Return (host, reason) for an unresolvable URL — the fail-bucket label.
-
-    reason ∈ {workday_deferred, embedded_greenhouse, unsupported_host}.
-    """
+def classify_reason(url: str | None) -> str:
+    """The reason an unresolvable URL is counted under: `embedded_greenhouse` or
+    `unsupported_host`."""
     if not url:
-        return ("", "unsupported_host")
+        return "unsupported_host"
     try:
         p = urlparse(url)
     except ValueError:
-        return ("", "unsupported_host")
-    host = (p.hostname or "").lower()
-    if host.endswith("myworkdayjobs.com"):
-        return (host, "workday_deferred")
+        return "unsupported_host"
     if "gh_jid" in parse_qs(p.query or ""):
         # Greenhouse embedded on a custom careers domain: we have the job id but
-        # not the board slug, so we can't call boards-api. Next-step item.
-        return (host, "embedded_greenhouse")
-    return (host, "unsupported_host")
+        # not the board slug, so we can't call boards-api without reading the page.
+        return "embedded_greenhouse"
+    return "unsupported_host"

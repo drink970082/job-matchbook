@@ -4,7 +4,7 @@ Prisma OWNS the schema — this module never issues DDL. It only opens a
 connection with the right pragmas for safe co-writing with the Next.js app
 (WAL + busy_timeout), and reads and writes the rows a pass needs: `job_postings`
 (the bulk of it), `requirements_verdicts`, `triage_verdicts`, `candidate_profile`,
-`watched_companies`, `feed_unresolved`, `worker_runs`, and `app_settings`.
+`watched_companies`, `worker_runs`, and `app_settings`.
 
 All mutators take an explicit `now` (ISO-8601 string) so timestamps match the
 String columns Prisma uses and so callers/tests stay deterministic.
@@ -151,8 +151,8 @@ def record_board_listing(conn: sqlite3.Connection, source: str, slug: str, liste
 
 
 # --- watchlist ------------------------------------------------------------
-# The watchlist is DB-owned (table `watched_companies`), so the web UI manages it
-# and a future promotion step can append to it. The worker only reads it.
+# The watchlist is DB-owned (table `watched_companies`): the web and MCP manage it, and the
+# worker reads it and writes only each board's last-pass record.
 
 def get_watchlist(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
@@ -182,53 +182,20 @@ def get_watchlist(conn: sqlite3.Connection) -> list[dict]:
 BOARD_HEALTH_FIGURES = ("fetched", "kept", "new", "bodyless", "detail_failed", "desc_median")
 
 # A kept median description SHORTER than this is a teaser, not a job description. Not a
-# gate (nothing is dropped on it), only the threshold the health line and the `teaser`
-# state use. Healthy boards measure 1,900-2,200 median chars; the boards that turned out
-# to be serving a summary measured 250-850, and the gap between them is empty. The web
-# Sources page holds the same number (lib/board-health.ts), pinned by
-# tests/fixtures/board-health-cases.json.
+# gate (nothing is dropped on it), only the threshold of the health line and of
+# onboard-board's recipe check. Healthy boards measure 1,900-2,200 median chars; the boards that turned out
+# to be serving a summary measured 250-850, and the gap between them is empty. The web's
+# `teaser` state holds the same number (lib/board-health.ts), pinned by
+# tests/test_source_enums_sync.py.
 TEASER_MEDIAN_CHARS = 1500
-
-
-def board_health(row) -> str:
-    """The state a watchlist row's last-pass record reads as (#231), first match wins:
-    never_fetched; disabled (a browser row skipped while browser sources are off);
-    fetch_failed; empty (listed nothing); with nothing kept, details_failed (detail
-    calls failed), bodyless (postings came back with no description) or kept_zero (the
-    filters kept none); with some kept, details_failed or bodyless when that cause is a
-    majority of the postings that reached hydration (kept + bodyless + detail_failed);
-    teaser (a measured median under the threshold; NULL = nothing measured); else ok.
-    `row` is a mapping of the watched_companies last_* columns."""
-    status = row["last_fetch_status"]
-    if not status:
-        return "never_fetched"
-    if status == "disabled":
-        return "disabled"
-    if status != "ok":
-        return "fetch_failed"
-    if not row["last_fetched"]:
-        return "empty"
-    kept, bodyless = row["last_kept"] or 0, row["last_bodyless"] or 0
-    failed = row["last_detail_failed"] or 0
-    if not kept:
-        return "details_failed" if failed else "bodyless" if bodyless else "kept_zero"
-    reached = kept + bodyless + failed
-    if failed * 2 > reached:
-        return "details_failed"
-    if bodyless * 2 > reached:
-        return "bodyless"
-    median = row["last_desc_median"]
-    if median is not None and median < TEASER_MEDIAN_CHARS:
-        return "teaser"
-    return "ok"
 
 
 def record_board_health(conn: sqlite3.Connection, source: str, slug: str, *, now: str,
                         status: str, figures: dict | None = None) -> None:
     """Overwrite a watchlist row's last-pass record (#231): `status` is `ok`, `disabled` or a closed
     error category; `figures` (BOARD_HEALTH_FIGURES) is None for a failed fetch, so a
-    failure never shows the previous pass's counts. A board not on the watchlist (a
-    config-only company) updates nothing."""
+    failure never shows the previous pass's counts. A board no longer on the
+    watchlist (removed while the pass ran) updates nothing."""
     f = figures or {}
     conn.execute(
         "UPDATE watched_companies SET last_fetched_at=?, last_fetch_status=?, "
@@ -341,54 +308,7 @@ def upsert_setting(conn: sqlite3.Connection, key: str, value: str, *, now: str) 
     conn.commit()
 
 
-# --- feed bookkeeping -----------------------------------------------------
-
-def record_unresolved(conn: sqlite3.Connection, *, feed: str, url: str,
-                      company_name: str, job_title: str, host: str, reason: str,
-                      now: str) -> None:
-    """Record a feed listing whose URL couldn't be mapped to a supported board.
-    Upsert on `url` so repeated passes refresh `updated_at` instead of piling up.
-
-    One row per URL, so the writers rank: a watchlist finding (the board's own scraper
-    returned no JD) takes the row over, and a feed never overwrites it. run_fetch writes
-    before run_feed in a pass; without the rank the feed's reason landed on a watchlist
-    row, which clear_empty_descriptions then never removed. Between two feeds the last
-    writer wins, feed and reason together.
-    """
-    conn.execute(
-        "INSERT INTO feed_unresolved "
-        "(feed, url, company_name, job_title, host, reason, created_at) "
-        "VALUES (:feed, :url, :company_name, :job_title, :host, :reason, :now) "
-        "ON CONFLICT(url) DO UPDATE SET updated_at=excluded.created_at, "
-        "feed=CASE WHEN feed='watchlist' THEN feed ELSE excluded.feed END, "
-        "reason=CASE WHEN feed='watchlist' AND excluded.feed<>'watchlist' THEN reason "
-        "ELSE excluded.reason END, "
-        "host=CASE WHEN feed='watchlist' AND excluded.feed<>'watchlist' THEN host "
-        "ELSE excluded.host END",
-        {"feed": feed, "url": url, "company_name": company_name,
-         "job_title": job_title, "host": host, "reason": reason, "now": now},
-    )
-    conn.commit()
-
-
-def delete_unresolved(conn: sqlite3.Connection, url: str) -> None:
-    """Clear a feed_unresolved row by its url (the table's only join key back to
-    a posting). A no-op if the url isn't present — the caller doesn't know or
-    care whether a row existed before a posting successfully (re-)ingests.
-    """
-    conn.execute("DELETE FROM feed_unresolved WHERE url = ?", (url,))
-    conn.commit()
-
-
-def clear_empty_descriptions(conn: sqlite3.Connection, urls) -> None:
-    """Clear the rows of URLs the board returned with a body that the body disproves: any
-    watchlist row, and any `empty_description`. A feed's unsupported_host row for the same
-    URL is still true of the feed (it re-records it every pass), so it stays."""
-    conn.executemany("DELETE FROM feed_unresolved WHERE url = ? "
-                     "AND (feed='watchlist' OR reason='empty_description')",
-                     [(u,) for u in urls])
-    conn.commit()
-
+# --- feed ---------------------------------------------------------------
 
 def existing_external_ids(conn: sqlite3.Connection, source: str, ids) -> set[str]:
     """The subset of `ids` already present for `source` — lets run_feed skip a

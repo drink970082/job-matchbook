@@ -1,8 +1,8 @@
-"""Tests for the DB-backed watchlist + feed bookkeeping helpers in db.py."""
+"""Tests for the DB-backed watchlist reads + `existing_external_ids` in db.py."""
 from __future__ import annotations
 
 from ats_worker import db
-from tests._helpers import NOW, LATER, insert_boards, make_posting as _posting
+from tests._helpers import NOW, insert_boards, make_posting as _posting
 
 _COMPANIES = [
     {"source": "greenhouse", "slug": "acme", "name": "Acme", "recipe": None},
@@ -22,100 +22,6 @@ def test_watchlist_recipe_round_trips_as_json(db_path):
     insert_boards(conn, [{"source": "custom", "slug": "acme", "name": "Acme", "recipe": recipe}])
     row = db.get_watchlist(conn)[0]
     assert row["recipe"] == recipe             # stored as JSON string, decoded on read
-
-
-def test_record_unresolved_inserts_then_upserts_on_url(db_path):
-    conn = db.connect(db_path)
-    url = "https://acme.wd5.myworkdayjobs.com/External/job/X_R1"
-    db.record_unresolved(conn, feed="simplify", url=url, company_name="Acme",
-                         job_title="SWE", host="acme.wd5.myworkdayjobs.com",
-                         reason="workday_deferred", now=NOW)
-    db.record_unresolved(conn, feed="simplify", url=url, company_name="Acme",
-                         job_title="SWE", host="acme.wd5.myworkdayjobs.com",
-                         reason="workday_deferred", now=LATER)
-    rows = conn.execute("SELECT url, reason, created_at, updated_at FROM feed_unresolved").fetchall()
-    assert len(rows) == 1                       # url is the upsert key
-    assert rows[0]["created_at"] == NOW
-    assert rows[0]["updated_at"] == LATER       # second pass refreshed it
-
-
-def _row(conn):
-    return tuple(conn.execute("SELECT feed, reason, host FROM feed_unresolved").fetchone())
-
-
-def test_a_feed_never_overwrites_the_watchlist_row_for_a_url(db_path):
-    # run_fetch records before run_feed in one pass: the board's own finding stays.
-    conn = db.connect(db_path)
-    url = "https://acme.example/jobs/1"
-    db.record_unresolved(conn, feed="watchlist", url=url, company_name="Acme", job_title="SWE",
-                         host="acme.example", reason="empty_description", now=NOW)
-    db.record_unresolved(conn, feed="simplify", url=url, company_name="Acme", job_title="SWE",
-                         host="other.example", reason="unsupported_host", now=LATER)
-    assert _row(conn) == ("watchlist", "empty_description", "acme.example")
-    assert conn.execute("SELECT updated_at FROM feed_unresolved").fetchone()[0] == LATER
-
-
-def test_a_watchlist_finding_takes_over_a_feed_row(db_path):
-    conn = db.connect(db_path)
-    url = "https://acme.example/jobs/1"
-    db.record_unresolved(conn, feed="simplify", url=url, company_name="Acme", job_title="SWE",
-                         host="other.example", reason="unsupported_host", now=NOW)
-    db.record_unresolved(conn, feed="watchlist", url=url, company_name="Acme", job_title="SWE",
-                         host="acme.example", reason="empty_description", now=LATER)
-    assert _row(conn) == ("watchlist", "empty_description", "acme.example")
-
-
-def test_a_watchlist_write_heals_a_legacy_watchlist_row(db_path):
-    # The old upsert left ('watchlist', 'unsupported_host'); the board still serves no body.
-    conn = db.connect(db_path)
-    url = "https://acme.example/jobs/1"
-    conn.execute("INSERT INTO feed_unresolved (feed, url, company_name, job_title, host, reason, "
-                 "created_at) VALUES ('watchlist', ?, 'A', 'E', 'other.example', 'unsupported_host', ?)",
-                 (url, NOW))
-    db.record_unresolved(conn, feed="watchlist", url=url, company_name="Acme", job_title="SWE",
-                         host="acme.example", reason="empty_description", now=LATER)
-    assert _row(conn) == ("watchlist", "empty_description", "acme.example")
-
-
-def test_between_two_feeds_the_last_writer_wins(db_path):
-    conn = db.connect(db_path)
-    url = "https://acme.example/jobs/1"
-    db.record_unresolved(conn, feed="simplify", url=url, company_name="Acme", job_title="SWE",
-                         host="a.example", reason="unsupported_host", now=NOW)
-    db.record_unresolved(conn, feed="other", url=url, company_name="Acme", job_title="SWE",
-                         host="b.example", reason="detail_fetch_failed", now=LATER)
-    assert _row(conn) == ("other", "detail_fetch_failed", "b.example")
-
-
-def test_clearing_a_served_url_removes_any_watchlist_row_but_not_a_feed_row(db_path):
-    # A row the old upsert left as ('watchlist', 'unsupported_host') is cleared too.
-    conn = db.connect(db_path)
-    conn.execute("INSERT INTO feed_unresolved (feed, url, company_name, job_title, host, reason, "
-                 "created_at) VALUES ('watchlist', 'https://a/1', 'A', 'E', 'a', 'unsupported_host', ?)",
-                 (NOW,))
-    db.record_unresolved(conn, feed="simplify", url="https://a/2", company_name="A", job_title="E",
-                         host="a", reason="unsupported_host", now=NOW)
-    # A feed's own empty_description is disproved by the body too.
-    db.record_unresolved(conn, feed="simplify", url="https://a/3", company_name="A", job_title="E",
-                         host="a", reason="empty_description", now=NOW)
-    db.clear_empty_descriptions(conn, ["https://a/1", "https://a/2", "https://a/3"])
-    assert [r[0] for r in conn.execute("SELECT url FROM feed_unresolved")] == ["https://a/2"]
-
-
-def test_delete_unresolved_removes_row(db_path):
-    conn = db.connect(db_path)
-    url = "https://acme.wd5.myworkdayjobs.com/External/job/X_R1"
-    db.record_unresolved(conn, feed="simplify", url=url, company_name="Acme",
-                         job_title="SWE", host="acme.wd5.myworkdayjobs.com",
-                         reason="workday_deferred", now=NOW)
-    assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 1
-
-    db.delete_unresolved(conn, url)
-    assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 0
-
-    # a non-existent url is a no-op, not a raise
-    db.delete_unresolved(conn, "https://nope.example.com/job/1")
-    assert conn.execute("SELECT COUNT(*) FROM feed_unresolved").fetchone()[0] == 0
 
 
 def test_existing_external_ids(db_path):

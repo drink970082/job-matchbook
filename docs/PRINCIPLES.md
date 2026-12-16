@@ -71,9 +71,9 @@ a downstream AI client. Subscription inclusion is not unlimited allowance.
 nothing is silently swallowed.
 - *Why:* the main way a scraper/pipeline breaks is *silently* — an empty JD, a
   vanished listing. Silent loss is the worst failure a discovery system can have.
-- *In this repo:* unresolvable feed listings land in `feed_unresolved` with a
-  `reason`; detail-fetch failures are recorded as `detail_fetch_failed`, board-list
-  failures as `list_fetch_failed`; a source that resolves ids but keeps none prints
+- *In this repo:* the pass record counts unresolvable feed listings by reason,
+  detail-fetch failures as `detail_fetch_failed` and board-list
+  failures as `list_fetch_failed`, and the intake funnel shows the sum; a source that resolves ids but keeps none prints
   a collapse warning; the web's Sources tab and MCP `list_sources` show each board's
   last-pass health (a scraper returning no description included).
 - *Smell:* `except: pass`; dropping an item because handling its failure is awkward;

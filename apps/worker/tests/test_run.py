@@ -196,7 +196,7 @@ def test_run_once_gates_browser_sources(monkeypatch, tmp_path):
     # The skipped row says why it has no fetch record, rather than reading never fetched.
     row = dbmod.connect(str(dbfile)).execute(
         "SELECT * FROM watched_companies WHERE source='browser'").fetchone()
-    assert (row["last_fetch_status"], dbmod.board_health(row)) == ("disabled", "disabled")
+    assert row["last_fetch_status"] == "disabled"
 
     # browser sources stored on: they pass through
     run_pass(dbfile, env=_ENV, browser_sources=1)
