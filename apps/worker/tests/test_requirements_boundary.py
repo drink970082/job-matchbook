@@ -67,7 +67,6 @@ def test_requirements_only_pass_avoids_legacy_imports_prompts_and_resume_reads()
                     "degree_levels": ["bachelor's"], "degree_required": False}}}
             return extract
         run.make_extractor = fake_make_extractor
-        run.db.profile_confirmed = lambda conn: True  # a confirmed install (#227)
         run.fetch_company = lambda *args, **kwargs: [{
             "source": "greenhouse", "external_id": "requirements-isolation",
             "company_name": "Synthetic", "job_title": "Software Engineer",
@@ -88,8 +87,8 @@ def test_requirements_only_pass_avoids_legacy_imports_prompts_and_resume_reads()
                 "INSERT INTO watched_companies (source, slug, name, created_at) "
                 "VALUES ('greenhouse', 'synthetic', 'Synthetic', 'x')")
             connection.execute(
-                "INSERT INTO candidate_profile (id, education, actor, updated_at) VALUES "
-                "(1, '[{\"degree\":\"bachelor''s\",\"field\":\"\"}]', 'web', 'x')")
+                "INSERT INTO candidate_profile (id, education, actor, updated_at, confirmed_at) VALUES "
+                "(1, '[{\"degree\":\"bachelor''s\",\"field\":\"\"}]', 'web', 'x', 'x')")
             connection.commit()
             connection.close()
             run.main(["--once", "--provider-backend", "codex",

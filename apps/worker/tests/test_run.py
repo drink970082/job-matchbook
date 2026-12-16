@@ -11,7 +11,8 @@ import pytest
 from ats_worker import db as dbmod
 from ats_worker import run
 from ats_worker import requirements as requirements_mod
-from tests._helpers import bootstrap_db, insert_boards, make_posting, write_profile
+from tests._helpers import (
+    bootstrap_confirmed_db, bootstrap_db, insert_boards, make_posting, write_profile)
 
 
 
@@ -92,7 +93,7 @@ def test_run_once_fetch_only_stops_before_the_requirements(monkeypatch):
 
 
 def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
-    dbfile = bootstrap_db(tmp_path / "codex-requirements.db")
+    dbfile = bootstrap_confirmed_db(tmp_path / "codex-requirements.db")
     captured = {}
     extract = lambda *_args: {"screen": {}}
     monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_args, **_kwargs: 0)
@@ -121,7 +122,7 @@ def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
                                                 ("ollama", False)])
 def test_run_once_captures_quota_only_for_subscription_backends(
         backend, captures, monkeypatch, tmp_path):
-    dbfile = bootstrap_db(tmp_path / "q.db")
+    dbfile = bootstrap_confirmed_db(tmp_path / "q.db")
     seen = []
     monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_a, **_k: 0)
     monkeypatch.setattr(run.pipeline, "run_expire", lambda *_a, **_k: 0)
@@ -144,7 +145,6 @@ def _stub_stages(monkeypatch):
         monkeypatch.setattr(run.pipeline, stage, lambda *a, **k: 0)
 
 
-@pytest.mark.real_gate
 def test_a_config_yaml_beside_the_worker_seeds_nothing(monkeypatch, tmp_path, capsys):
     # A13: the worker reads no config file. An operator who removed their last board
     # keeps an empty watchlist, and no profile appears from the file: the pass waits at
@@ -323,7 +323,7 @@ def test_run_once_provider_backend_none_makes_no_provider_call(monkeypatch, tmp_
     monkeypatch.setattr(run, "make_extractor",
                         lambda backend, **kw: seen.setdefault("backend", backend))
     dbfile = tmp_path / "applications.db"
-    bootstrap_db(str(dbfile))
+    bootstrap_confirmed_db(str(dbfile))
     run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="none")
     assert seen["backend"] == "none"
 
@@ -338,7 +338,7 @@ def test_run_once_uses_provider_model_override(monkeypatch, tmp_path):
         requirements_mod, "make_api_extract",
         lambda **kw: seen.update(model=kw["model"]) or (lambda p, s: {}))
     dbfile = tmp_path / "applications.db"
-    bootstrap_db(str(dbfile))
+    bootstrap_confirmed_db(str(dbfile))
     run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="api",
                  provider_model="claude-sonnet-5")
     assert seen["model"] == "claude-sonnet-5"
@@ -372,8 +372,7 @@ def _run_once_capturing_requirements(monkeypatch, tmp_path, env, **profile_field
     bootstrap_db(str(dbfile))
     conn = dbmod.connect(str(dbfile))
     dbmod.upsert_postings(conn, [make_posting("1")], now="2026-01-01T00:00:00.000Z")
-    if profile_fields:
-        write_profile(conn, **profile_fields)
+    write_profile(conn, **profile_fields)
     conn.close()
 
     run.run_once(db_path=str(dbfile), env=env, provider_backend="ollama")
@@ -574,7 +573,7 @@ def test_run_once_threads_fetch_filters(monkeypatch):
 
     monkeypatch.setattr(run.db, "connect", lambda path: FakeConn())
     _stub_pass_record(monkeypatch)
-    stored = {"max_age_days": 30, "title_exclude": '["intern"]', "locations": '["USA"]'}
+    stored = {"confirmed_at": "x", "max_age_days": 30, "title_exclude": '["intern"]', "locations": '["USA"]'}
     monkeypatch.setattr(run.db, "get_candidate_profile", lambda conn: dict(stored))
     monkeypatch.setattr(run.db, "get_watchlist",
                         lambda conn: [{"source": "greenhouse", "slug": "a", "name": "A"}])
@@ -1319,8 +1318,8 @@ def test_a_fresh_install_is_configured_by_the_row_alone(monkeypatch, tmp_path):
     # Configured only through the form / set_candidate_profile: the row drives the scope
     # and the requirements stage, with the degree derived from the education rows.
     _set(dbfile, "INSERT INTO candidate_profile (id, title_include, education, actor, "
-                 "updated_at) VALUES (1, '[\"engineer\"]', '[{\"degree\":\"bachelor''s\",\"field\":\"CS\"},"
-                 "{\"degree\":\"phd\",\"field\":\"Math\"}]', 'web', '2026-11-20T00:00:00Z')")
+                 "updated_at, confirmed_at) VALUES (1, '[\"engineer\"]', '[{\"degree\":\"bachelor''s\",\"field\":\"CS\"},"
+                 "{\"degree\":\"phd\",\"field\":\"Math\"}]', 'web', '2026-11-20T00:00:00Z', '2026-11-20T00:00:00Z')")
     run.run_once(db_path=str(dbfile), env=_ENV, provider_backend="ollama")
     assert seen["title_filter"] == ["engineer"]
     assert seen["candidate"]["highest_degree"] == "phd"

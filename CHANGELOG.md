@@ -10,6 +10,20 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **Correcting the date applied moves the first history row (#474)**: the edit changed the column only, so an application corrected from December 10 to November 1 stayed Applied behind a rejection dated November 20. The `Applied` row written at creation moves with the date and the status is recomputed; a date later than another history row is refused. An application corrected before this version gets its status right the next time its date is changed.
 - **Editing an application never overwrites notes written elsewhere (#473)**: the edit form sent every field as it was when the form was opened, so saving a corrected title erased a note the AI client had added since. It sends only the changed fields now, and a notes edit whose starting text is no longer the stored one is refused with the typed text kept. MCP `update_application_notes` appends in one transaction, so it no longer loses a web edit made in between.
 - **Adding or editing an application refuses a blank field and a bad date (#462)**: an edit stored a blank company, title or date as it was sent, and an add stored any text as the date and turned an unknown status into Applied. Both are refused now, from the web and MCP; an edit checks only the fields it changes. A refused or failed save no longer clears the add form or closes the edit form.
+- **Nothing is cut before the profile is confirmed (#446)**: a newly fetched posting that
+  failed a requirement was cut for good even while the profile was still being set up. Until
+  confirmation it is now stored in progress and counted in the dry run, and the first
+  confirmed pass cuts it before any model call. Title and age drops still apply, and the
+  setup checklist says so. Boards whose stub gate skipped a detail request for such a
+  posting make it during setup. Cuts already stored are unchanged.
+- **A pass reads the confirmation with the profile (#469)**: a profile edited and confirmed
+  while a pass was fetching had that pass's postings judged, for good, under the profile
+  from before the edit. A pass that started unconfirmed now runs no model stage; the
+  catch-up pass judges them. The Confirm button sends one profile version (on Settings,
+  the one the form shows; elsewhere, the one the page was rendered with), and another stored
+  version is refused with a message to review it again. It is disabled while the form holds
+  unsaved edits, which the new "Discard changes" button drops, and the form is read-only
+  while a save or a confirmation runs, with a limit of 10 seconds for each server call.
 - **The old status names are gone (#468)**: CSV import no longer maps the names from before #205 (`Phone Screen`, `Ghosted`...) onto the current ones. Such a name is an unknown status: it imports as Applied with a warning.
 - **CSV import says what it could not read (#461)**: a row whose `date_applied` is not a real `YYYY-MM-DD` day is an error and is not imported (it was stored as typed and shown as "Invalid Date"); an unknown status still imports as Applied, now with a warning. The import dialog stays open and lists every error and warning by row and value (they were a count, with the rows in the browser console), and says that a CSV carries no status history and no posting link. Row numbers count blank lines, as a spreadsheet does. An import that a database error stops part-way now reports how many applications it added and their warnings, and refreshes the page; it showed only the raw database message.
 - **E2E on every pull request (#485)**: the `E2E (Playwright)` CI job no longer needs the `e2e` label, so a UI break shows before the merge; adding a label no longer starts a CI run. Pushes to `main` and the nightly run are unchanged.

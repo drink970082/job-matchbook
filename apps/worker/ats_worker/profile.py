@@ -81,6 +81,9 @@ class CandidateProfile:
     custom_packs: dict | None = None
     custom_triage_context: dict | None = None
     version: int = 1
+    # The confirmation, from the same row read as the fields (#469): an edit confirmed
+    # later does not confirm the profile a pass already loaded.
+    confirmed_at: str | None = None
 
     @property
     def highest_degree(self) -> str:
@@ -216,7 +219,8 @@ def from_row(row: dict) -> CandidateProfile:
         exclude_internships=bool(row.get("exclude_internships")),
         exclude_contract=bool(row.get("exclude_contract")),
         education=tuple(education), experience=tuple(experience),
-        custom_packs=packs, custom_triage_context=context, version=int(row.get("version") or 1))
+        custom_packs=packs, custom_triage_context=context, version=int(row.get("version") or 1),
+        confirmed_at=row.get("confirmed_at") or None)
 
 
 def load(conn) -> CandidateProfile | None:

@@ -220,6 +220,11 @@ def run_once(*, db_path, env,
         candidate = prof.requirements_candidate() if prof else None
         scope = prof or profile.CandidateProfile()
         version = prof.version if prof else None
+        confirmed = prof is not None and prof.confirmed_at is not None
+        # Nothing is cut before the profile is confirmed (#446): until then the fetch-time
+        # gate and the stub gate get no candidate, so a posting in scope is stored in
+        # progress whatever the requirements say. The scope above always applies.
+        gate_candidate = candidate if confirmed else None
         db.update_pass_config(conn, run_id, _pass_config(scope, requirements=requirements_cfg,
                                                          triage=triage_cfg, settings=st))
         counts: dict = {}
@@ -251,7 +256,7 @@ def run_once(*, db_path, env,
         fetch_counts: dict = {}
         pipeline.run_fetch(conn, companies, list(scope.title_include), now=now,
                            fetch_fn=fetch_company, title_exclude=list(scope.title_exclude),
-                           max_age_days=scope.max_age_days, candidate=candidate,
+                           max_age_days=scope.max_age_days, candidate=gate_candidate,
                            profile_version=version, counts=fetch_counts)
         record("fetch", fetch_counts)
 
@@ -281,7 +286,7 @@ def run_once(*, db_path, env,
                     title_filter=list(scope.title_include),
                     title_exclude=list(scope.title_exclude),
                     max_age_days=scope.max_age_days,
-                    candidate=candidate, profile_version=version,
+                    candidate=gate_candidate, profile_version=version,
                 )
         record("feed", feed_counts)
 
@@ -306,11 +311,13 @@ def run_once(*, db_path, env,
             return
 
         # The confirmation gate (#227): until the operator confirms the profile (the web
-        # setup checklist, after reading the intake summary), a pass runs fetch and the free
-        # deterministic gates only. No model stage is built or called; the postings stay
-        # pending, and the first confirmed pass evaluates them. The pass records what the
-        # current profile would discard among them (a dry run).
-        if not db.profile_confirmed(conn):
+        # setup checklist, after reading the intake summary), a pass fetches and applies the
+        # scope only. No model stage is built or called; the postings stay in progress, and
+        # the first confirmed pass evaluates them. The pass records what the current
+        # requirements would cut among them (a dry run). The confirmation is the one
+        # read with the profile at the start: a profile confirmed since then waits for the
+        # catch-up pass (`catch_up_due`), which reads it.
+        if not confirmed:
             state = "no candidate profile is stored" if prof is None else \
                 "the candidate profile is not confirmed"
             print(f"[gate] {state}: no requirements stage or triage call this pass (set it up and "

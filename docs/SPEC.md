@@ -99,8 +99,8 @@ stream resolved back to boards, JD fetched with the same adapters). Both dedup o
 `(source, external_id)` of the underlying board, so the feed is a *transport*, never
 a `source`.
 
-Both paths run the scope filter and the deterministic requirements gate before a posting
-is stored, so a miss costs no provider call and is stored the same way on either path
+Both paths run the scope filter and, once the profile is confirmed, the deterministic
+requirements gate before a posting is stored, so a miss costs no provider call and is stored the same way on either path
 (§7.1 `fetch/` and `pipeline.py`, §9 "Feed ingestion").
 
 Each stored posting is in one state (`in_progress`, `kept`, `cut`, `closed`) or, once
@@ -303,8 +303,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - Until the candidate profile is confirmed (`confirmed_at`), a pass stops after fetch,
     feed and expire: no model stage is built or called, and the requirements tally
     holds a dry run of the deterministic requirements gate over the pending postings
-    (`pipeline.preview_gate`). The fetch-time gate cuts newly fetched postings whether or
-    not the profile is confirmed (§9 "Stage gating"). `--fetch-only` stops at the same
+    (`pipeline.preview_gate`). `confirmed_at` is read with the profile, in one row read at
+    the start of the pass (`profile.load`), so a profile confirmed while a pass runs is
+    judged by the catch-up pass, not by that one. Nothing is cut before confirmation, at
+    fetch either (§9 "Stage gating"). `--fetch-only` stops at the same
     point and records no dry run.
   - **Runtime settings (#252).** At the start of every pass, before anything is fetched,
     `run_once` reads the `runtime_settings` row (§8) and `settings.resolve` merges it with
@@ -398,8 +400,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     workday list stub is dated from its relative prose ("Posted 30+ Days Ago"); a form
     that does not parse leaves it undated.
   - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, icims,
-    custom, browser) the scope filter and the deterministic requirements gate judge the
-    list stub before its per-posting detail call. workday and smartrecruiters honor only a
+    custom, browser) the scope filter and, once the profile is confirmed, the deterministic
+    requirements gate judge the list stub before its per-posting detail call. workday and smartrecruiters honor only a
     drop: a stored workday stub would key on `jobReqId` rather than the GUID its detail
     carries, and a stored smartrecruiters stub would have no description. A stub-gated
     requirements cut on the others is stored with an empty description and never
@@ -553,7 +555,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   Rules:
   - **`run_fetch`** records each board's listing before any filter
     (`db.record_board_listing`), applies the scope filter and then, when hard requirements
-    are set, the deterministic requirements gate (`requirements.deterministic_requirements`, the
+    are set and the profile is confirmed, the deterministic requirements gate (`requirements.deterministic_requirements`, the
     requirements stage's own code) before the upsert: a gate miss is stored with its requirements
     result (backend `deterministic`) and the verdict `cut`, and makes no model call. A posting with no
     description is not stored: it is recorded in `feed_unresolved` (`feed="watchlist"`,
@@ -690,7 +692,14 @@ through Prisma and writes only through Server Actions.
     is: one input per string/number, nested objects and lists, `{id, text}` entries as
     one row, list entries added or removed, with the raw text under Advanced; an unedited
     context keeps its stored bytes, an edit keeps compact JSON compact). One Save sends every field through `setCandidateProfile` (actor
-    `web`); it loads with `getCandidateProfile`.
+    `web`); it loads with `getCandidateProfile`. The whole form is
+    read-only while a load, a save or a confirmation runs. "Discard changes" drops the edits
+    and shows what is stored; a form that could not load offers a retry.
+    Each of these server actions is given 10 seconds (`ANSWER_MS`): Next runs a page's
+    actions one at a time and a navigation drops the queued ones, which then never answer.
+    After that the form opens again and a late answer is ignored. A save that threw or got no
+    answer keeps the edits, says it may not have happened, and holds Confirm back until the
+    stored profile is read again.
   - **AI provider** (`ProviderSettings`, `lib/provider-actions.ts`, the rules in
     `lib/provider-settings.ts`): the web is the only writer of `runtime_settings`'
     provider columns and of `runtime_secrets`. One default provider (backend, model, base
@@ -728,7 +737,14 @@ through Prisma and writes only through Server Actions.
     custom triage context), a board watched, a posting fetched, the profile confirmed. The
     AI client step is the one optional step.
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
-    without a hard requirement and sets `confirmed_at` once. It carries copy-paste MCP
+    without a hard requirement, is refused when a version other than the one it sends is
+    stored, and sets `confirmed_at` once. On Settings it sends the version the profile form
+    shows (`ShownProfileProvider` in `AppShell` carries it across), and it is disabled while
+    the form holds unsaved edits or shows no stored profile; the second case offers "Show
+    it". Other pages do not show the profile: there it sends the version the page was last
+    rendered with, and a refresh of that page moves it. After a refusal the form and the
+    checklist re-read what is stored. The second click of a double click does nothing. The
+    checklist carries copy-paste MCP
     client configs from `apps/web/templates/mcp/`, each pointed at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, the Codex CLI and Claude Code by a one-time terminal command).
@@ -904,15 +920,27 @@ to other adapters.
   `--requirements-call-cap`); with none, success caching and the provider breaker still apply. An
   ingest-gate cut stores its requirements result (including
   `disqualification_reason`) in `requirements_verdicts`, so the cut has its reason.
-- **The fetch-time requirements gate runs before confirmation.** `run_fetch` and
-  `run_feed` apply the deterministic gate (location, intern, contract) whenever a hard
-  requirement is set, whether or not `confirmed_at` is set; the confirmation gate holds
-  back only the model stages. A cut made this way is rescued like any other.
+- **Nothing is cut before the profile is confirmed.** Until then `run_fetch` and `run_feed`
+  get no candidate: a posting in scope is stored in progress whatever the requirements say (a
+  stub-gated board makes its detail call; one with no description, or whose detail call
+  failed, is not stored, as on any pass), and the dry run counts what the current requirements would cut. Scope
+  drops (title, age) apply throughout. The first confirmed pass applies the deterministic
+  gate (location, intern, contract) to the waiting postings before any model reads them,
+  and from then on the gate also runs at fetch.
+- **A pass judges postings only under a profile that was confirmed when the pass read it.**
+  The profile and `confirmed_at` are one read at the start of the pass. A pass that
+  started unconfirmed runs no model stage, whatever is confirmed meanwhile; the later
+  `confirmed_at` makes the next hourly tick run a pass (`catch_up_due`). The web confirms
+  only the stored version its click names: the one the profile form shows, or, on a page
+  without the form, the one the page was last rendered with (§7.2 "Setup checklist"). `confirmed_at` is
+  stamped just before its transaction commits: a pass that starts and reads the profile
+  between the two, in a later second than the stamp, gets no catch-up pass, and its
+  postings wait for the next slot.
 - **The stub gate decides which detail calls a pass makes.**
   For `fetch.STUB_GATE_SOURCES` (§7.1 `fetch/`) `run_fetch` hands the adapter a `keep`
   predicate that judges each list stub before its detail call: a title or age miss is
-  `drop` (no detail call, never stored), a deterministic requirements miss is `discard`
-  (no detail call, stored un-hydrated), anything else `hydrate`. `run_fetch` re-runs both
+  `drop` (no detail call, never stored), a deterministic requirements miss is, once the
+  profile is confirmed, `discard` (no detail call, stored un-hydrated), anything else `hydrate`. `run_fetch` re-runs both
   filters and the requirements gate on what comes back, so where the stub carries the
   title, location and date its detail would (phenom, icims, a recipe whose
   `detail.fields` sets only `description`) a gated board stores the verdicts an ungated
@@ -1338,8 +1366,15 @@ changes it.
 |---|---|
 | A fetch-time gate miss is stored as a cut with its requirements result and makes no model call | `apps/worker/tests/test_pipeline.py::test_run_fetch_stores_a_location_miss_as_a_requirements_discard` |
 | A watchlist miss and a feed miss of one posting are stored identically | `apps/worker/tests/test_feed_pipeline.py::test_a_watchlist_and_a_feed_location_miss_are_stored_identically` |
-| The fetch-time requirements gate cuts newly fetched postings before the profile is confirmed | (no test) |
+| The profile form is read-only while a save or a confirmation runs | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a first custom context takes no typing during its save, so none is lost after it` |
+| A save that never answers gives the form back with its edits, and nothing is confirmed until a re-read | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a save opens the form again with the edits, says so, and confirms nothing until a re-read` |
+| Confirm confirms only the version the profile form on its page shows, and nothing while that form holds unsaved edits | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a refresh from another form does not let the button confirm a version the profile form does not show` |
+| Before confirmation a fetched requirements miss is stored in progress and counted in the dry run; the first confirmed pass cuts it with no provider call | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress` |
+| Before confirmation the stub gate drops on scope only | `apps/worker/tests/test_evaluate_once.py::test_the_stub_gate_judges_requirements_only_once_confirmed` |
+| Before confirmation the feed gets the scope and no requirement | `apps/worker/tests/test_evaluate_once.py::test_the_feed_gets_the_requirements_only_once_confirmed` |
 | No model stage runs before the profile is confirmed | `apps/worker/tests/test_evaluate_once.py::test_nothing_is_spent_before_the_profile_is_confirmed` |
+| A profile confirmed while a pass fetches is judged by the catch-up pass, under the confirmed version, not by that pass | `apps/worker/tests/test_evaluate_once.py::test_confirming_during_fetch_waits_for_the_catch_up_pass` |
+| Confirming a profile version other than the stored one is refused | `apps/web/src/__tests__/setup.int.test.ts::confirming a profile version other than the stored one is refused (#469)` |
 | Before confirmation the pending postings get a dry run of the gate, not a cut | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_the_gate_is_previewed_not_applied` |
 | A requirements cut is the verdict `cut` with the profile version it ran under; a pass leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_finished_requirements_cuts_and_leaves_a_pass_for_triage` |
 | Triage outcomes: a, b and c, a requirements cut and a closed posting, as one transition table | `apps/worker/tests/test_evaluation_model.py::test_transition_table` |

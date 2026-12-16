@@ -33,7 +33,8 @@ export async function getSetupStatus() {
         select: { counts_json: true } })
     const preview = pass ? parseObject(pass.counts_json).requirements : null
     const wouldDiscard = Number.isInteger(preview?.would_discard) ? preview.would_discard as number : null
-    return { steps, complete, intake, wouldDiscard }
+    // The version these steps were read from: the confirmation names it (#469).
+    return { steps, complete, intake, wouldDiscard, profileVersion: row?.version ?? null }
 }
 
 // The copy-paste MCP templates under apps/web/templates/mcp (plain text, shared with

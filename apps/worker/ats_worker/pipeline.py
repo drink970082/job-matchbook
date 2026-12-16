@@ -789,10 +789,10 @@ def _requirements_error_category(exc: Exception | None) -> str:
 
 def preview_gate(conn, *, now: str, candidate) -> dict:
     """For a pass before the profile is confirmed (#227): what the free deterministic gate
-    would discard among the pending postings under the current profile. A dry
-    run: nothing is written. The first confirmed pass applies the same gate for real
-    (run_requirements). run_fetch and run_feed apply it to newly fetched postings whether or
-    not the profile is confirmed."""
+    would cut among the postings in progress under the current profile. A dry run: nothing
+    is written. It is the gate's only use before confirmation (#446): run_fetch and run_feed
+    get no candidate until then, so newly fetched misses are among these postings. The
+    first confirmed pass applies the gate for real (run_requirements)."""
     tally = {"checked": 0, "would_discard": 0, "would_discard_by_reason": {}}
     if not candidate:
         return tally
