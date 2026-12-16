@@ -16,7 +16,9 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
 		| awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-install: ## Install web dependencies
+install: ## Install web dependencies and turn on the git pre-commit hook
+	@# Relative on purpose (see .githooks/pre-commit). No .git: a source archive.
+	@if [ -e .git ]; then git config core.hooksPath .githooks; fi
 	cd $(WEB) && npm install
 
 setup: install ## Full local setup: web + worker deps, DB, and non-clobbering template copies
@@ -69,6 +71,7 @@ check-schema: ## Fail if worker schema.sql drifts from prisma/schema.prisma
 	node tools/check_schema_drift.mjs
 
 check-privacy: ## Fail if a private file (.env, resume, db, config.yaml) is tracked by git
+	node tools/check_privacy.mjs --self-test
 	node tools/check_privacy.mjs
 
 check-vocabulary: ## Fail if a retired word (docs/GLOSSARY.md) appears in a tracked file
