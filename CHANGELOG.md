@@ -141,7 +141,29 @@ posting age first if you do not want that. With Node 24, from a checkout of this
    matches one of the rows by URL (link them first), or a row has an override.
 3. Apply: the same command with `--apply`. One transaction, checked before it commits. A
    second run prints `Nothing to do`.
-4. Rebuild and start the web, then start the worker.
+4. Go on with the next note: its schema push comes after this script, which refuses the
+   schema that push makes (`REFUSED: unknown schema`).
+
+**Upgrading past the posting content hash (#407)**: the schema push drops one column,
+`job_postings.source_content_hash`, which nothing reads. Prisma rebuilds the table: every
+posting keeps its id and its other values, and its application link, verdicts and override
+stay. Run the #384 script above first.
+
+1. Stop the worker and the web. A write during the push can make it fail half way.
+2. Back up `db/` (the directory, so the `-wal` and `-shm` sidecars come along).
+3. Build this version and push the schema. Compose: `docker compose build`, then `docker
+   compose run --rm schema`. Native worker: `make db-push`. It must warn about that column
+   and nothing else; then accept it: `docker compose run --rm schema --accept-data-loss`,
+   or answer yes to `make db-push`. Where no posting has a hash it asks nothing.
+4. Start the web, then the worker.
+
+If the push stops half way or names a table `new_job_postings`, do not push again: restore
+the backup. That table may hold the only copy of the postings, and an accepted push drops
+it. A worker from before this version stores no new posting on the new schema (each board
+with one shows a failed fetch; the next pass of the new worker collects it), and such a web
+fails on the Jobs list, MCP `list_jobs` and `get_job`; neither loses a row. This version
+also runs on the old schema. SQLite numbers the next posting after the highest one
+left, so if the script above deleted the newest posting its number is used again.
 
 ### Added
 
@@ -152,6 +174,12 @@ posting age first if you do not want that. With Node 24, from a checkout of this
 
 ### Changed
 
+- **The web and MCP return a posting's source timestamps as stored (#459)**, or null: the
+  check of their calendar date and offset is gone. Only the worker writes them, always as
+  `YYYY-MM-DDTHH:MM:SS.000Z`, so what is shown does not change.
+- **The source error categories of the worker and the web are pinned to each other (#408)**: a
+  category that only one side knows fails a test instead of showing as none, and so does a
+  stored one outside the list. No behavior change.
 - **One `RECIPE_SOURCES` in the worker (#409)**: `config.py` owns it and `fetch` imports it.
   No behavior change.
 - **A question pack is validated once, when triage loads it (#429)**, not again for every
@@ -177,6 +205,9 @@ posting age first if you do not want that. With Node 24, from a checkout of this
 
 ### Removed
 
+- **The posting content hash (#407)**: the column `job_postings.source_content_hash` and the
+  code that filled it. The worker's module `source_lifecycle` is now `source_check`: it
+  holds the board check and the closed error categories. See the upgrade note above.
 - **The verdict `not_evaluated` (#384)**: the posting state, the intake funnel's "never
   evaluated" reason (web and MCP `get_ats_overview`), the Activity page's count of such
   postings and the documents no longer know it. A verdict is `in_progress`, `kept` or

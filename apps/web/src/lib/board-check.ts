@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db'
 // MCP add_source's board check (#231): the web cannot fetch a board (the adapters are the
 // worker's), so it asks the worker daemon, as "Test connection" does. One `board_checks`
 // row; the daemon's poll reads the board's list once (run.answer_board_checks,
-// source_lifecycle.verify_board) and writes `reason`, NULL when the board lists a posting.
+// source_check.verify_board) and writes `reason`, NULL when the board lists a posting.
 // Not 'use server': no UI calls it.
 
 // The worker polls every 5 s and answers requests up to 40 s old (run.BOARD_CHECK_WINDOW_S).
