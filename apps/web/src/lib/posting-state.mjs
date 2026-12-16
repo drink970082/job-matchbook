@@ -1,7 +1,5 @@
 // A stored posting's state (docs/GLOSSARY.md "State"), derived here and nowhere else: the
-// Discovered Jobs list and its counts, MCP and the intake funnel select this expression,
-// and the one-shot migration (prisma/migrate-one-state-318.mjs) reports with it. Plain
-// JavaScript so that script can import it without a build step.
+// Discovered Jobs list and its counts, MCP and the intake funnel select this expression.
 //
 // Aliases: `p` is job_postings, `o` the posting's overrides row (LEFT JOIN). First match:
 //   - an application is linked, or the verdict is `not_evaluated` (stored before triage

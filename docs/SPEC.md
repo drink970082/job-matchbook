@@ -815,11 +815,9 @@ a convention held by review and by the schema-drift guard, not by the database.
 **Schema changes.** The schema is applied with `prisma db push` (`make db-push`, or the
 compose `schema` service under the `worker` profile), so there is **no migration
 history**. The push refuses a change that would lose data, and web and the worker stay
-down until `docker compose run --rm schema --accept-data-loss` after a backup (SETUP);
-a rename the push cannot do ships as a one-shot script under `apps/web/prisma/`, run
-first, which the release notes name. A destructive change (dropping or renaming a
-column) can lose `applications` / `status_history` data with no rollback: back up
-`db/applications.db` first. A lost `./db` source gets a new empty schema from the push,
+down until `docker compose run --rm schema --accept-data-loss` after a backup (SETUP). A
+destructive change (dropping or renaming a column) can lose `applications` /
+`status_history` data with no rollback: back up `db/applications.db` first. A lost `./db` source gets a new empty schema from the push,
 not the health probe's 503 (§6).
 
 ---
@@ -1352,8 +1350,7 @@ tallies use the glossary's words: the requirements gate's cuts at fetch are `cut
 the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
 `requirements`, as its checks do in `requirements_verdicts.result_json` (evaluator version
 `requirements-v1`, fallback error category `requirements_error`).
-No reader knows the keys from before #320 or #360; CHANGELOG's upgrade notes name the
-one-shot scripts that rewrite them.
+No reader knows the keys from before #320 or #360.
 
 **Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page, MCP
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
@@ -1406,8 +1403,8 @@ changes it.
 | A provider outage, before or after a verdict, counts no triage attempt; a breaker-long run of failures stops the stage and counts none | `apps/worker/tests/test_evaluation_model.py::test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict` |
 | Only a status that points at the request counts as the posting's attempt | `apps/worker/tests/test_triage.py::test_client_failures_map_to_closed_categories` |
 | A profile too large for any request skips triage before any call | `apps/worker/tests/test_triage.py::test_a_profile_too_large_for_any_request_skips_triage_and_counts_nothing` |
-| The daemon refuses to start on a schema it does not write: without `failed_attempts`, or in the shape before #318 | `apps/worker/tests/test_worker_runs.py::test_the_daemon_refuses_to_start_on_a_schema_it_does_not_write` |
-| A pass on the shape before #318 fails before its first write | `apps/worker/tests/test_worker_runs.py::test_a_pass_on_the_shape_before_318_writes_nothing` |
+| The daemon refuses to start on a schema it does not write: for example without `failed_attempts` | `apps/worker/tests/test_worker_runs.py::test_the_daemon_refuses_to_start_on_a_schema_it_does_not_write` |
+| A pass on a schema the worker does not write fails before its first write | `apps/worker/tests/test_worker_runs.py::test_a_pass_on_a_schema_it_does_not_write_writes_nothing` |
 | An oversized triage request keeps the posting at once with the reason | `apps/worker/tests/test_triage.py::test_an_oversized_request_is_kept_at_once_with_the_reason` |
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
 | The removed `--triage` flag refuses the start and says to drop it | `apps/worker/tests/test_triage.py::test_the_removed_triage_flag_refuses_the_start_and_says_to_drop_it` |
@@ -1452,11 +1449,6 @@ changes it.
 | The worker reads `overrides` only for the waiting count and the recheck | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
 | Each row shows the profile version its verdict was judged under | `apps/web/src/__tests__/posting-state.int.test.ts::each row shows the profile version its verdict was judged under` |
 | Retired stages, states and filter keys are rejected | `apps/web/src/__tests__/posting-state.int.test.ts::the filter rejects retired stages and keys` |
-| The #318 migration dry run reports every transition and writes nothing | `apps/web/src/__tests__/migrate-one-state.int.test.ts::dry run reports every transition and writes nothing` |
-| The #318 migration keeps every row and leaves nothing for the schema push | `apps/web/src/__tests__/migrate-one-state.int.test.ts::applies once: values, renames, every row kept, and the schema push changes nothing` |
-| The #318 migration is idempotent | `apps/web/src/__tests__/migrate-one-state.int.test.ts::is idempotent: a second run changes nothing` |
-| The #318 migration refuses a legacy `removed` or `expired` posting the derivation would bring back | `apps/web/src/__tests__/migrate-one-state.int.test.ts::refuses a legacy removed or expired posting that would come back, and writes nothing` |
-| The #318 migration refuses while a pass runs, also when given a symlink to the database; it checks again inside the write transaction | `apps/web/src/__tests__/migrate-one-state.int.test.ts::refuses while a pass holds the pass lock` |
 | The Jobs view writes only Mark Applied, Not interested and Rescue | `apps/web/src/__tests__/readonly-dashboard.test.ts::the Jobs view wires only reads, Mark Applied, Not interested and Rescue from the job actions` |
 | The web lists every state; a cut shows its reason; Rescue and Undo | `apps/web/e2e/discovered.spec.ts::the state filter lists every state; a cut shows its reason; Rescue and Undo` |
 | Mark Applied revalidates the view it was offered from | `apps/web/src/__tests__/inventory-contract.int.test.ts::Mark Applied validates the exact view/filter scope it was offered from` |
@@ -1587,7 +1579,6 @@ changes it.
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |
 | Each funnel stage's input is the previous stage's output (shared case) | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel matches the shared case and every stage takes the previous stage's output` |
 | The funnel's `open` (web and MCP `get_ats_overview`) is the kept postings its passes stored, the part of the remaining set (web list, MCP `list_jobs`) those passes added; its cuts count by the reason MCP gives | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel's open is the kept postings its passes stored, and its cuts are counted by the reason MCP gives` |
-| The pass-record key rename writes nothing on a dry run, renames once, and changes nothing on a re-run | `apps/web/src/__tests__/migrate-pass-record.int.test.ts::a dry run writes nothing; --apply renames every old key once; a second run changes nothing` |
 | A recorded pass leaves nothing unaccounted | `apps/worker/tests/test_worker_runs.py::test_run_fetch_counts_every_drop_by_cause` |
 | Every posting a pass inserts carries the pass's `started_at` | `apps/worker/tests/test_worker_runs.py::test_every_posting_a_pass_inserts_carries_the_pass_started_at` |
 
