@@ -220,6 +220,7 @@ def run_once(*, db_path, env,
         candidate = prof.requirements_candidate() if prof else None
         scope = prof or profile.CandidateProfile()
         version = prof.version if prof else None
+        confirmed = prof is not None and prof.confirmed_at is not None
         db.update_pass_config(conn, run_id, _pass_config(scope, requirements=requirements_cfg,
                                                          triage=triage_cfg, settings=st))
         counts: dict = {}
@@ -309,8 +310,10 @@ def run_once(*, db_path, env,
         # setup checklist, after reading the intake summary), a pass runs fetch and the free
         # deterministic gates only. No model stage is built or called; the postings stay
         # pending, and the first confirmed pass evaluates them. The pass records what the
-        # current profile would discard among them (a dry run).
-        if not db.profile_confirmed(conn):
+        # current profile would discard among them (a dry run). The confirmation is the one
+        # read with the profile at the start: a profile confirmed since then waits for the
+        # catch-up pass (`catch_up_due`), which reads it.
+        if not confirmed:
             state = "no candidate profile is stored" if prof is None else \
                 "the candidate profile is not confirmed"
             print(f"[gate] {state}: no requirements stage or triage call this pass (set it up and "

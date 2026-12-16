@@ -303,7 +303,9 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - Until the candidate profile is confirmed (`confirmed_at`), a pass stops after fetch,
     feed and expire: no model stage is built or called, and the requirements tally
     holds a dry run of the deterministic requirements gate over the pending postings
-    (`pipeline.preview_gate`). The fetch-time gate cuts newly fetched postings whether or
+    (`pipeline.preview_gate`). `confirmed_at` is read with the profile, in one row read at
+    the start of the pass (`profile.load`), so a profile confirmed while a pass runs is
+    judged by the catch-up pass, not by that one. The fetch-time gate cuts newly fetched postings whether or
     not the profile is confirmed (§9 "Stage gating"). `--fetch-only` stops at the same
     point and records no dry run.
   - **Runtime settings (#252).** At the start of every pass, before anything is fetched,
@@ -723,7 +725,8 @@ through Prisma and writes only through Server Actions.
     custom triage context), a board watched, a posting fetched, the profile confirmed. The
     AI client step is the one optional step.
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
-    without a hard requirement and sets `confirmed_at` once. It carries copy-paste MCP
+    without a hard requirement, sends the profile version the checklist showed, is refused
+    when another version is stored, and sets `confirmed_at` once. The checklist carries copy-paste MCP
     client configs from `apps/web/templates/mcp/`, each pointed at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, the Codex CLI and Claude Code by a one-time terminal command).
@@ -904,6 +907,11 @@ to other adapters.
   `run_feed` apply the deterministic gate (location, intern, contract) whenever a hard
   requirement is set, whether or not `confirmed_at` is set; the confirmation gate holds
   back only the model stages. A cut made this way is rescued like any other.
+- **A pass judges postings only under a profile that was confirmed when the pass read it.**
+  The profile and `confirmed_at` are one read at the start of the pass. A pass that
+  started unconfirmed runs no model stage, whatever is confirmed meanwhile; the later
+  `confirmed_at` makes the next hourly tick run a pass (`catch_up_due`). The web confirms
+  only the profile version its checklist showed.
 - **The stub gate decides which detail calls a pass makes.**
   For `fetch.STUB_GATE_SOURCES` (§7.1 `fetch/`) `run_fetch` hands the adapter a `keep`
   predicate that judges each list stub before its detail call: a title or age miss is
@@ -1301,6 +1309,8 @@ changes it.
 | A watchlist miss and a feed miss of one posting are stored identically | `apps/worker/tests/test_feed_pipeline.py::test_a_watchlist_and_a_feed_location_miss_are_stored_identically` |
 | The fetch-time requirements gate cuts newly fetched postings before the profile is confirmed | (no test) |
 | No model stage runs before the profile is confirmed | `apps/worker/tests/test_evaluate_once.py::test_nothing_is_spent_before_the_profile_is_confirmed` |
+| A profile confirmed while a pass fetches is judged by the catch-up pass, under the confirmed version, not by that pass | `apps/worker/tests/test_evaluate_once.py::test_confirming_during_fetch_waits_for_the_catch_up_pass` |
+| Confirming a profile version other than the stored one is refused | `apps/web/src/__tests__/setup.int.test.ts::confirming a profile version other than the stored one is refused (#469)` |
 | Before confirmation the pending postings get a dry run of the gate, not a cut | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_the_gate_is_previewed_not_applied` |
 | A requirements cut is the verdict `cut` with the profile version it ran under; a pass leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_finished_requirements_cuts_and_leaves_a_pass_for_triage` |
 | Triage outcomes: a, b and c, a requirements cut and a closed posting, as one transition table | `apps/worker/tests/test_evaluation_model.py::test_transition_table` |

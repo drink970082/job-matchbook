@@ -331,7 +331,7 @@ const TEMPLATES = Object.fromEntries(['claude-code.txt', 'claude-desktop.json', 
     'prompt-set-me-up.txt', 'prompt-log-application.txt', 'prompt-update-from-email.txt'].map((f) => [f, `template ${f}`])) as any
 
 test('onboarding ticks done steps and hides their help; open steps link to their page', () => {
-    render(<Onboarding templates={TEMPLATES} intake={null}
+    render(<Onboarding templates={TEMPLATES} intake={null} profileVersion={1}
         steps={{ aiClient: false, provider: false, requirements: true, sources: false, triage: false, first_fetch: false, confirmed: false }} />)
     expect(screen.getByText('template claude-code.txt')).toBeInTheDocument()
     expect(screen.getByText('template prompt-set-me-up.txt')).toBeInTheDocument()
@@ -344,7 +344,7 @@ test('onboarding ticks done steps and hides their help; open steps link to their
 
 test('after the first fetch the checklist shows the intake summary and confirms the profile (#227)', async () => {
     const profileActions = jest.requireMock('@/lib/profile-actions')
-    profileActions.confirmCandidateProfile.mockResolvedValueOnce({ success: false, error: 'Fill in the candidate profile first' })
+    profileActions.confirmCandidateProfile.mockResolvedValueOnce({ success: false, error: 'The profile changed' })
         .mockResolvedValueOnce({ success: true })
     const window: FunnelWindow = { passes: 2, passes_without_intake: 0, since: 'x', open: 5, stages: [
         { stage: 'dropped', input: 40, reasons: { title: 30 }, output: 10 },
@@ -352,20 +352,24 @@ test('after the first fetch the checklist shows the intake summary and confirms 
         { stage: 'cut', input: 6, reasons: { requirements: 5, triage: 0, human: 0 }, checks: { location: 5 }, output: 1 }] }
     const steps = { aiClient: true, provider: true, requirements: true, sources: true, triage: false, first_fetch: true, confirmed: false }
     // No requirement yet: no button, and the step says why.
-    const { unmount } = render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }}
+    const { unmount } = render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }} profileVersion={3}
         steps={{ ...steps, requirements: false }} />)
     expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
     expect(screen.getByText('Set at least one hard requirement before you confirm.')).toBeInTheDocument()
     unmount()
-    render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }} wouldDiscard={3} steps={steps} />)
+    render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }} wouldDiscard={3} profileVersion={3} steps={steps} />)
     expect(screen.getByText('Last 7 days, passes: 2')).toBeInTheDocument()
     expect(screen.getByText('by a requirement 5 (location 5)')).toBeInTheDocument()
     expect(screen.getByText(/let 4 posting\(s\) through so far/)).toHaveTextContent(
         'Your current requirements would cut 3 of them for free first.')
     const button = screen.getByRole('button', { name: 'Confirm profile and start evaluating' })
     fireEvent.click(button)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Fill in the candidate profile first')
-    expect(refresh).not.toHaveBeenCalled()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The profile changed')
+    // The click confirms the version shown; a refusal re-reads the checklist, so the next
+    // click sends the version the user has now been told to review (#469).
+    expect(profileActions.confirmCandidateProfile).toHaveBeenLastCalledWith(3)
+    expect(refresh).toHaveBeenCalledTimes(1)
     fireEvent.click(button)
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('alert')).toBeNull()
 })

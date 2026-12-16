@@ -555,7 +555,7 @@ def test_extract_prompt_renders_choice_and_noul_questions():
 def test_run_once_dispatches_on_triage_backend(backend, stage, monkeypatch, tmp_path):
     dbfile = bootstrap_db(tmp_path / "j.db")
     conn = db.connect(dbfile)
-    _insert_profile(conn, **STRUCTURED)
+    _insert_profile(conn, confirmed_at=NOW, **STRUCTURED)
     conn.close()
     seen = {}
     extract = object()

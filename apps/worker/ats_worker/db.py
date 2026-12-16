@@ -326,12 +326,6 @@ def prune_board_checks(conn: sqlite3.Connection, *, before: str) -> None:
         conn.commit()
 
 
-def profile_confirmed(conn: sqlite3.Connection) -> bool:
-    """The confirmation gate (#227): the operator confirmed the stored profile."""
-    row = get_candidate_profile(conn)
-    return bool(row and row["confirmed_at"])
-
-
 # --- app settings ---------------------------------------------------------
 # A web-owned key-value preferences table (app_settings). The worker never reads
 # it; this mutator seeds onboarding preferences (the category vocabulary).

@@ -1,6 +1,6 @@
 import { getMcpTemplates, getSetupStatus } from '@/lib/setup-actions'
 import { getNewJobsCount } from '@/lib/job-actions'
-import { confirmCandidateProfile } from '@/lib/profile-actions'
+import { confirmCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeApplication, makeJobPosting, makeWatchedCompany } from '@/test-utils/factories'
 
@@ -8,16 +8,16 @@ beforeEach(resetDb)
 afterAll(() => prisma.$disconnect())
 
 test('setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional', async () => {
-    expect(await getSetupStatus()).toEqual({ complete: false, intake: null, wouldDiscard: null,
+    expect(await getSetupStatus()).toEqual({ complete: false, intake: null, wouldDiscard: null, profileVersion: null,
         steps: { aiClient: false, provider: false, requirements: false, sources: false, triage: false, first_fetch: false, confirmed: false } })
-    expect(await confirmCandidateProfile()).toEqual({ success: false, error: 'Fill in the candidate profile first' })
+    expect(await confirmCandidateProfile(1)).toEqual({ success: false, error: 'Fill in the candidate profile first' })
 
     // A profile with only scope and preferences has no requirement to check (same rule
     // as MCP get_setup_status); target roles alone configure triage.
     await prisma.candidate_profile.create({ data: { id: 1, title_include: '["eng"]', target_roles: '["Backend"]', actor: 'web', updated_at: 'x' } })
     expect((await getSetupStatus()).steps).toMatchObject({ requirements: false, triage: true })
     // Confirming without a requirement would send every title-filter survivor to triage.
-    expect(await confirmCandidateProfile()).toEqual({ success: false, error: 'Set at least one hard requirement first' })
+    expect(await confirmCandidateProfile(1)).toEqual({ success: false, error: 'Set at least one hard requirement first' })
     expect((await prisma.candidate_profile.findUnique({ where: { id: 1 } }))!.confirmed_at).toBeNull()
     await prisma.candidate_profile.update({ where: { id: 1 }, data: { education: '[{"degree":"phd","field":""}]', target_roles: '[]' } })
     expect((await getSetupStatus()).steps).toMatchObject({ requirements: true, triage: false })
@@ -33,10 +33,10 @@ test('setup is complete once the default provider, requirements, triage, a board
         counts_json: JSON.stringify({ requirements: { skipped: 'profile not confirmed', checked: 3, would_discard: 2 } }) } })
     expect((await getSetupStatus()).wouldDiscard).toBe(2)
 
-    expect(await confirmCandidateProfile()).toEqual({ success: true })
+    expect(await confirmCandidateProfile(1)).toEqual({ success: true })
     const confirmedAt = (await prisma.candidate_profile.findUnique({ where: { id: 1 } }))!.confirmed_at
     expect(confirmedAt).toBeTruthy()
-    expect(await confirmCandidateProfile()).toEqual({ success: true }) // a second click changes nothing
+    expect(await confirmCandidateProfile(1)).toEqual({ success: true }) // a second click changes nothing
     expect((await prisma.candidate_profile.findUnique({ where: { id: 1 } }))!.confirmed_at).toBe(confirmedAt)
     expect(await prisma.audit_log.findMany({ where: { entity: 'candidate_profile', action: 'confirm' },
         select: { actor: true } })).toEqual([{ actor: 'web' }])
@@ -46,7 +46,7 @@ test('setup is complete once the default provider, requirements, triage, a board
     // Nor without triage (#317): a posting it has not judged waits in progress.
     expect(await getSetupStatus()).toMatchObject({ complete: false, steps: { provider: true, triage: false } })
     await prisma.candidate_profile.update({ where: { id: 1 }, data: { target_roles: '["Backend"]' } })
-    expect(await getSetupStatus()).toEqual({ complete: true, intake: null, wouldDiscard: null,
+    expect(await getSetupStatus()).toEqual({ complete: true, intake: null, wouldDiscard: null, profileVersion: 1,
         steps: { aiClient: false, provider: true, requirements: true, sources: true, triage: true, first_fetch: true, confirmed: true } })
 
     // An mcp application row counts as a connected client even with no audit row.
@@ -78,4 +78,22 @@ test('the MCP templates load from the repo and carry no real key', async () => {
         expect(t[name]).not.toContain('ats_worker')
     }
     for (const text of Object.values(t)) expect(text).not.toMatch(/(ATS_API_KEY\w*=|Bearer )[A-Za-z0-9]{16,}/)
+})
+
+test('confirming a profile version other than the stored one is refused (#469)', async () => {
+    const stored = () => prisma.candidate_profile.findUnique({ where: { id: 1 } })
+    await setCandidateProfile({ locations: ['Canada'] })
+    const shown = (await getSetupStatus()).profileVersion!
+    expect(shown).toBe(1)
+    // An AI client edits the profile after the checklist was rendered.
+    await setCandidateProfile({ locations: ['USA'] }, 'mcp')
+    const refusal = { success: false, error: 'The profile changed since this page loaded. Review it again in Settings, then confirm' }
+    expect(await confirmCandidateProfile(shown)).toEqual(refusal)
+    // A server action's argument is the client's: no version is another version.
+    expect(await confirmCandidateProfile(undefined as any)).toEqual(refusal)
+    expect((await stored())!.confirmed_at).toBeNull()
+    expect(await prisma.audit_log.count({ where: { action: 'confirm' } })).toBe(0)
+
+    expect(await confirmCandidateProfile((await getSetupStatus()).profileVersion!)).toEqual({ success: true })
+    expect((await stored())!.confirmed_at).toBeTruthy()
 })

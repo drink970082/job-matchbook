@@ -75,6 +75,16 @@ def write_profile(conn, *, confirmed: bool = True, **fields) -> None:
     conn.commit()
 
 
+def bootstrap_confirmed_db(path) -> str:
+    """A fresh database whose stored profile is confirmed and sets nothing: a pass over it
+    runs both stages."""
+    dbfile = bootstrap_db(path)
+    conn = db.connect(dbfile)
+    write_profile(conn)
+    conn.close()
+    return dbfile
+
+
 def seed_new(conn, ids, *, description=None):
     over = {"description": description} if description is not None else {}
     db.upsert_postings(conn, [make_posting(i, **over) for i in ids], now=NOW)

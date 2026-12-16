@@ -29,8 +29,8 @@ function Step({ done, title, children }: { done: boolean; title: React.ReactNode
 
 // Setup checklist (#211), shown until the required steps are done. Every step but the
 // first can be done on the web alone; the first is recommended, not required.
-export function Onboarding({ steps, intake, wouldDiscard = null, templates }:
-    { steps: Steps; intake: Setup['intake']; wouldDiscard?: number | null; templates: Templates }) {
+export function Onboarding({ steps, intake, wouldDiscard = null, profileVersion, templates }:
+    { steps: Steps; intake: Setup['intake']; wouldDiscard?: number | null; profileVersion: Setup['profileVersion']; templates: Templates }) {
     return (
         <Card>
             <CardHeader className="pb-2"><CardTitle className="text-lg">Get set up</CardTitle></CardHeader>
@@ -103,7 +103,7 @@ export function Onboarding({ steps, intake, wouldDiscard = null, templates }:
                             </div>
                         ) : null}
                         {steps.first_fetch && !steps.requirements && <p>Set at least one hard requirement before you confirm.</p>}
-                        {steps.first_fetch && steps.requirements && <ConfirmProfileButton />}
+                        {steps.first_fetch && steps.requirements && profileVersion !== null && <ConfirmProfileButton version={profileVersion} />}
                     </Step>
                 </ol>
             </CardContent>
