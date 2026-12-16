@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, tzinfo
 from decimal import Decimal
 from pathlib import Path
 
@@ -103,7 +103,7 @@ def load_env(path: str) -> dict:
 
 def _now() -> str:
     """ISO-8601 UTC timestamp with millisecond precision (matches Prisma)."""
-    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(_clock()))
 
 
 def run_once(*, db_path, env, fetch_only: bool = False,
@@ -260,7 +260,7 @@ def run_once(*, db_path, env, fetch_only: bool = False,
         # the first confirmed pass evaluates them. The pass records what the current
         # requirements would cut among them (a dry run). The confirmation is the one
         # read with the profile at the start: a profile confirmed since then waits for the
-        # catch-up pass (`catch_up_due`), which reads it.
+        # catch-up pass (`pass_due`), which reads it.
         if not confirmed:
             state = "no candidate profile is stored" if prof is None else \
                 "the candidate profile is not confirmed"
@@ -796,84 +796,93 @@ def pass_lock(path=None, db_path=None):
         os.close(fd)   # releases the flock
 
 
-# The wall-clock slot set. Pure arithmetic and no apscheduler import, so the suite can
-# assert the SCHEDULE directly instead of trusting a trigger object it has no dependency
-# for.
-def cron_hours(schedule_hours: int) -> str:
-    """`4` -> `"0,4,8,12,16,20"`; `24` -> `"0"`: the hours `slot_due` fires on.
-
-    Only a divisor of 24 is legal (`settings.resolve` enforces it), because
-    `range(0, 24, h)` for a non-divisor leaves a `24 % h` gap across midnight that is
-    always TIGHTER than the configured cadence, and any `h > 24` collapses to `"0"`.
-    """
-    return ",".join(str(h) for h in range(0, 24, schedule_hours))
-
-
-def slot_due(hour: int, schedule_hours: int) -> bool:
-    """Whether the hourly tick at local `hour` runs a pass: the same wall-clock slots as
-    `cron_hours`, decided at each tick so a changed interval needs no rescheduling."""
-    return hour % schedule_hours == 0
-
-
-class MalformedStoredTime(ValueError):
-    """A stored pass start or confirmation time does not parse."""
+class UnusableStoredTime(ValueError):
+    """A stored time the schedule cannot decide on: it does not parse, or the last pass
+    started in the future."""
 
 
 def _epoch(stamp: str | None) -> float | None:
     """Epoch seconds of a stored ISO-8601 stamp; None when absent. A malformed one raises
-    `MalformedStoredTime` (data integrity: fail loud): read as absent, a pass start would
-    mean "no pass ever ran" and run a pass at launch and a catch-up at every tick. The
-    daemon then runs no pass, at launch or at a tick, and logs the value each time."""
+    (data integrity: fail loud): read as absent it would mean "no pass ever ran", and run a
+    pass at every tick."""
     if stamp is None:
         return None
     try:
         return datetime.fromisoformat(stamp).timestamp()
     except (TypeError, ValueError):
-        raise MalformedStoredTime(
+        raise UnusableStoredTime(
             f"a stored time does not parse: {stamp!r} (worker_runs.started_at or "
             "candidate_profile.confirmed_at); correct or delete that row") from None
 
 
-def launch_due(started_at: str | None, now: float, schedule_hours: int) -> bool:
-    """Whether the daemon runs a pass at launch: no pass has started within the last
-    interval. A daemon restarting in a loop runs at most one pass per interval, not one
-    per restart."""
-    t = _epoch(started_at)
-    return t is None or now - t >= schedule_hours * 3600
+def _interval_passed(last: float, now: float, hours: int, tz: tzinfo | None) -> bool:
+    """Whether `now` is in a clock hour at least `hours` after the one the last pass started
+    in. Whole clock hours, because the ticks are hourly: a pass that started seconds (or,
+    after a suspend, minutes) past its tick is due again at that same hour, so no delay adds
+    up. Hours of the local clock, so a daily pass keeps its hour and each date gets one
+    across a daylight saving change. A pass started late in its hour is a special case at an
+    interval of 1h: the next tick may be minutes away, so half the interval must have passed
+    as well."""
+    def hour(t: float) -> datetime:
+        return datetime.fromtimestamp(t, tz).replace(minute=0, second=0, microsecond=0,
+                                                     tzinfo=None)
+    return (hour(now) - hour(last) >= timedelta(hours=hours)
+            and now - last >= hours * 3600 / 2)
 
 
-# A due slot is skipped when a pass started this recently: at most an hour, so the longest
-# gap between passes is the interval + 1h, inside the web's staleness alarm.
-SLOT_SKIP_MAX_S = 3600
+def pass_due(now: float, hours: int, *, last_started: str | None,
+             confirmed_at: str | None = None, first_fetch_owed: bool = False,
+             recorded_failure: str | None = None, run_now: bool = False,
+             tz: tzinfo | None = None) -> tuple[bool, str]:
+    """Whether the daemon runs a pass at `now`, and why. The one schedule rule, asked at
+    launch and at every hourly tick; the first line that applies decides.
+
+    `last_started` is the newest counted pass (`db.last_pass_started`), whatever became of
+    it, so a pass that crashed or was killed waits out the interval too. `recorded_failure`
+    is the category a pass would fail with before any work when the newest row already
+    records it. `tz` is the zone the hours are counted in, None for the process's."""
+    if run_now:
+        return True, "--run-now"
+    last, confirmed = _epoch(last_started), _epoch(confirmed_at)
+    if last is not None and last > now:
+        # No interval can be measured from it, and a pass run now would leave it the newest
+        # start: every later tick would run one more.
+        raise UnusableStoredTime(
+            f"the last pass started in the future ({last_started}): the clock was wrong then "
+            "or is wrong now. No pass is due until an interval after that time; correct the "
+            "clock, or correct or delete that worker_runs row")
+    if recorded_failure:
+        return False, f"the last pass failed {recorded_failure} and the next one would too"
+    if last is None:
+        return True, "no pass has run yet"
+    # A confirmation in the future waits: no pass can start after it, so it would be due at
+    # every tick.
+    if confirmed is not None and last < confirmed <= now:
+        return True, f"the profile was confirmed at {confirmed_at}, after the last pass"
+    if first_fetch_owed:
+        return True, "a board is waiting for its first fetch"
+    if _interval_passed(last, now, hours, tz):
+        return True, f"the last one started at {last_started} and the interval is {hours}h"
+    return False, f"the last one started at {last_started}, within the {hours}h interval"
 
 
-def slot_taken(started_at: str | None, now: float, schedule_hours: int) -> bool:
-    """Whether a due slot is skipped: a pass (a launch pass, a `--once`) started less than
-    min(1h, half the interval) ago. A launch at 23:55 runs that pass and skips the 00:00
-    slot; a slot pass, an interval after the last one, runs."""
-    t = _epoch(started_at)
-    return t is not None and now - t < min(SLOT_SKIP_MAX_S, schedule_hours * 3600 / 2)
-
-
-def catch_up_due(confirmed_at: str | None, started_at: str | None) -> bool:
-    """Whether the profile was confirmed after the newest pass started: the postings it
-    let through wait for a pass, so one runs at the next hourly tick instead of the next
-    slot. The pass it runs starts after the confirmation, so this fires once."""
-    c = _epoch(confirmed_at)
-    if c is None:
-        return False
-    t = _epoch(started_at)
-    return t is None or c > t
+def next_pass_at(now: float, hours: int, *, tz: tzinfo | None = None, **state) -> float | None:
+    """When the first hourly tick after `now` that runs a pass is, if nothing changes; None
+    when no tick will (a recorded failure). `state` is `pass_due`'s."""
+    t = int(now)
+    for _ in range(48):         # past the longest wait: a day, and an hour for a clock change
+        local = datetime.fromtimestamp(t, tz)
+        t += 3600 - local.minute * 60 - local.second
+        if datetime.fromtimestamp(t, tz).minute:
+            continue            # a half-hour clock change: the next :00 is another step away
+        if pass_due(t, hours, tz=tz, **state)[0]:
+            return t
+    return None
 
 
 def _clock() -> float:
     """Epoch seconds; the daemon's clock, replaced in tests."""
     return time.time()
-
-
-def _local_hour() -> int:
-    """The wall-clock hour in the process's TZ, the one APScheduler's trigger uses."""
-    return time.localtime().tm_hour
 
 
 _last_schedule_problem: list = [None]
@@ -882,7 +891,7 @@ _last_schedule_problem: list = [None]
 def pass_interval(conn) -> int:
     """The pass interval the daemon schedules on, read at every tick: the stored value,
     else the default. A stored row the pass would refuse, on any setting (the interval
-    or another, such as a provider), leaves the default; that slot's pass then fails
+    or another, such as a provider), leaves the default; the next pass then fails
     `settings_invalid` naming it. The fallback is printed once per distinct problem,
     not at every hourly tick."""
     try:
@@ -898,21 +907,19 @@ def pass_interval(conn) -> int:
         return config_mod.DEFAULT_SCHEDULE_HOURS
 
 
-# A tick that starts late still runs inside its own hour, so `slot_due` judges the slot
-# it was scheduled for. Any grace under an hour keeps that true; 3599 s keeps the most
-# tolerance (a host resuming 59 minutes past a slot still runs it).
+# The most a tick may start late (a suspend, a busy host) and still run. A later one is
+# dropped; the next is under an hour away.
 MISFIRE_GRACE_S = 3599
 
 
-def _run_scheduler(job, schedule_hours: int) -> None:  # pragma: no cover
+def _run_scheduler(job) -> None:  # pragma: no cover
     """Block on the hourly scheduler. Not covered, and deliberately thin.
 
     `requirements-dev.txt` excludes apscheduler by design and CI installs only the dev
     requirements, so the suite cannot import this. Everything decidable without
-    apscheduler — the slot arithmetic, the tick, the `--run-now` sequencing — is tested
-    through `slot_due`, `pass_interval` and `main` instead; what is left here is wiring.
-    `schedule_hours` is the interval at start, for the startup line only: `job` (main's
-    tick) reads the stored interval at every firing.
+    apscheduler — the schedule rule, the tick, the `--run-now` sequencing — is tested
+    through `pass_due`, `pass_interval` and `main` instead; what is left here is wiring.
+    `job` (main's tick) decides at every firing whether a pass runs.
     """
     from apscheduler.schedulers.blocking import BlockingScheduler
     from apscheduler.triggers.cron import CronTrigger
@@ -944,19 +951,11 @@ def _run_scheduler(job, schedule_hours: int) -> None:  # pragma: no cover
         max_instances=1,
         coalesce=True,
         # THIS is the only non-default here. APScheduler's is ONE SECOND, so any tick the
-        # host was busy through is dropped silently. Just under an hour, so a late tick
-        # still runs inside the hour it was scheduled for. A host resuming an hour or more
-        # past a slot runs no catch-up pass: it waits for the next slot.
+        # host was busy through is dropped silently. After a suspend the missed ticks
+        # coalesce into the newest, which is under an hour old, so one pass runs.
         misfire_grace_time=MISFIRE_GRACE_S,
     )
 
-    # Say the schedule out loud. A freshly started daemon is otherwise indistinguishable
-    # from a hung one for up to `schedule_hours`. The timezone matters as much as the
-    # hours: it comes from `tzlocal`, so a UTC host would quietly defeat the whole point
-    # of wall-clock slots — set `TZ=` to fix it without touching code.
-    print(f"[schedule] passes at {cron_hours(schedule_hours)}:00 {trigger.timezone} "
-          f"(every {schedule_hours}h, wall-clock; the interval is re-read every hour)",
-          flush=True)
     scheduler.start()
 
 
@@ -981,9 +980,8 @@ def main(argv=None) -> None:
         allow_abbrev=False, exit_on_error=False)
     parser.add_argument("--once", action="store_true", help="run a single pass and exit")
     parser.add_argument("--run-now", action="store_true",
-                        help="daemon mode only: run one pass at launch even when one "
-                             "started within the last interval, then keep the wall-clock "
-                             "schedule")
+                        help="daemon mode only: run one pass at launch even when none "
+                             "is due, then one every interval from there")
     parser.add_argument("--fetch-only", action="store_true",
                         help="run fetch/feed/expire then stop, before any requirements call "
                              "(quota-free board refresh)")
@@ -1031,7 +1029,7 @@ def main(argv=None) -> None:
         # a hand run nor a scheduled firing and inference gets it wrong in the expensive
         # direction. Only a FOREGROUND `--once` exits non-zero, so a wrapper script sees
         # the refusal. Everything in daemon mode — the `--run-now` startup pass and every
-        # scheduled slot — logs and carries on, because a daemon that dies because someone
+        # scheduled one — logs and carries on, because a daemon that dies because someone
         # happened to be running a pass by hand is worse than a daemon that skips one.
         # A whole pass runs under the lock for THIS db. APScheduler's max_instances=1 stops
         # the scheduler overlapping ITSELF, but not a hand-run pass landing inside a
@@ -1042,15 +1040,15 @@ def main(argv=None) -> None:
                 run_once(db_path=args.db, env=env, fetch_only=args.fetch_only)
         except settings_mod.SettingsInvalid as exc:
             # The pass record already says `failed / settings_invalid`. A hand run exits
-            # non-zero with the setting named; the daemon logs it and waits for the next
-            # slot, by which time the web may have fixed it.
+            # non-zero with the setting named; the daemon logs it and checks every hour
+            # whether the web has fixed it.
             message = f"[settings] the pass did not run: {exc}"
             if foreground:
                 raise SystemExit(message) from None
             print(message, flush=True)
         except PassInProgress as exc:
             # A hand run exits non-zero so a wrapper script sees the refusal; a
-            # scheduled firing skips this slot and waits for the next one. Neither
+            # scheduled firing skips this tick; the next one decides again. Neither
             # queues, blocks, or runs a partial pass.
             if foreground:
                 raise SystemExit(str(exc)) from None
@@ -1068,101 +1066,71 @@ def main(argv=None) -> None:
     conn = db.connect(args.db)
     try:
         # A schema this worker does not write (no worker_runs, no failed_attempts, a
-        # database from before v2.0.0) would fail each slot while the daemon looked alive, or pay for a
+        # database from before v2.0.0) would fail each pass while the daemon looked alive, or pay for a
         # triage call it then cannot store. Refuse to start instead.
         problem = db.schema_problem(conn)
         if problem:
             raise SystemExit(f"{args.db}: the schema is not this worker's: {problem}. "
                              "Then restart.")
         try:
-            interval = pass_interval(conn)
+            pass_interval(conn)
         except Exception as exc:
             # An unattended daemon that dies here would otherwise leave only "no pass
             # started": record it as a failed pass with its category first.
             _record_startup_failure(conn, args, exc)
             raise
-        last_started = db.last_pass_started(conn)
-        last_evaluating = db.last_pass_started(conn, count_fetch_only=args.fetch_only)
-        confirmed_at = db.profile_confirmed_at(conn)
     finally:
         conn.close()
 
-    # The launch pass: a new install judges postings without a second command, and a
-    # restart loop costs at most one pass per interval, because any pass that started
-    # within the last interval and may have done work waits out the slots instead.
-    # `--run-now` runs one regardless; a confirmation newer than the last pass runs one.
     # The web's "Test connection" requests and MCP add_source's board checks are answered
     # within seconds, beside the pass schedule (a pass need not be running), each on its
     # own thread so a slow board never holds a connection test.
     _start_check_loop(lambda: answer_connection_tests(args.db, env=env))
     _start_check_loop(lambda: answer_board_checks(args.db))
-    try:
-        launch = (args.run_now or launch_due(last_started, _clock(), interval)
-                  or catch_up_due(confirmed_at, last_evaluating))
-    except MalformedStoredTime as exc:
-        # As at a tick: no pass, logged, and the daemon stays up so connection tests and
-        # board checks are still answered. Each tick logs it again until it is fixed.
-        logging.error("no pass at launch: %s", exc)
-    else:
-        if launch:
-            once()
-        else:
-            print(f"[schedule] no pass at launch: the last one started at {last_started}, "
-                  f"within {interval}h (--run-now runs one)", flush=True)
 
-    def tick():
-        # The hourly trigger's job. The interval is read at every tick, so a change in
-        # the web applies from the next hour with no restart; a skipped hour writes no
-        # pass record. A slot right after a pass is skipped (`slot_taken`); a profile
-        # confirmed since the last pass gets one at any tick (`catch_up_due`), and so does
-        # an install with no counted pass yet (its launch pass failed `settings_invalid`
-        # before the provider was set), and one with no posting stored and a board never
-        # fetched that was added since the last counted pass started (a fetch, failed or
-        # not, records it, and a pass killed before reaching it had it on its watchlist,
-        # so once per board). The first fetch never waits for a slot. An off-slot pass
-        # that would fail as the newest row already records (still no provider) is not
-        # run: the failure is recorded once, and the slots still run. A fetch-only pass
-        # counts against none of these in an evaluating daemon. A malformed stored time
-        # runs no pass and is logged each hour (data integrity: fail loud).
+    def schedule() -> tuple[int, dict]:
+        # Read at every tick, so a change in the web applies from the next hour with no
+        # restart. A fetch-only pass counts for a fetch-only daemon alone.
         conn = db.connect(args.db)
         try:
-            hours = pass_interval(conn)
-            last = db.last_pass_started(conn, count_fetch_only=args.fetch_only)
-            confirmed = db.profile_confirmed_at(conn)
-            try:
-                catch_up = catch_up_due(confirmed, last)
-                taken = slot_taken(last, _clock(), hours)
-            except MalformedStoredTime as exc:
-                logging.error("no pass this hour: %s", exc)
-                return
-            first_fetch = last is None or db.first_fetch_owed(
-                conn, count_fetch_only=args.fetch_only)
-            slot = slot_due(_local_hour(), hours)
-            recorded = (catch_up or first_fetch) and not slot and _no_work_failure_recorded(
-                conn, fetch_only=args.fetch_only)
+            return pass_interval(conn), {
+                "last_started": db.last_pass_started(conn, count_fetch_only=args.fetch_only),
+                "confirmed_at": db.profile_confirmed_at(conn),
+                "first_fetch_owed": db.first_fetch_owed(conn, count_fetch_only=args.fetch_only),
+                "recorded_failure": _no_work_failure_recorded(conn, fetch_only=args.fetch_only)}
         finally:
             conn.close()
-        if recorded:
-            print(f"[schedule] the last pass failed {recorded} and would again: no "
-                  "off-slot pass", flush=True)
-        elif catch_up:
-            print(f"[schedule] the profile was confirmed at {confirmed}, after the last "
-                  "pass: running one now", flush=True)
-            once()
-            return
-        elif first_fetch:
-            print("[schedule] the first fetch has not run yet: running a pass now", flush=True)
-            once()
-            return
-        if not slot:
-            return
-        if taken:
-            print(f"[schedule] slot skipped: a pass started at {last}, within "
-                  f"min(1h, {hours}h/2)", flush=True)
-            return
-        once()
 
-    _run_scheduler(tick, interval)
+    def tick(launch: bool = False):
+        # The hourly trigger's job, and the launch check. An unusable stored time runs no
+        # pass and is logged each hour; the daemon stays up, so connection tests and board
+        # checks are still answered.
+        when = "at launch" if launch else "this hour"
+        hours, state = schedule()
+        try:
+            due, why = pass_due(_clock(), hours, run_now=launch and args.run_now, **state)
+        except UnusableStoredTime as exc:
+            logging.error("no pass %s: %s", when, exc)
+            return
+        if due:
+            print(f"[schedule] running a pass {when}: {why}", flush=True)
+            once()
+        elif launch or state["recorded_failure"]:
+            print(f"[schedule] no pass {when}: {why}", flush=True)
+
+    tick(launch=True)
+
+    # Say when the next pass is: a daemon that waits is otherwise indistinguishable from a
+    # hung one for up to a day.
+    hours, state = schedule()
+    try:
+        at = next_pass_at(_clock(), hours, **state)
+    except UnusableStoredTime:
+        at = None                       # logged above, and again every hour
+    expected = (time.strftime("next pass expected at %Y-%m-%d %H:%M %Z", time.localtime(at))
+                if at else "no pass is expected until the problem above is fixed")
+    print(f"[schedule] {expected} (every {hours}h; checked every hour on the hour)", flush=True)
+    _run_scheduler(tick)
 
 
 if __name__ == "__main__":

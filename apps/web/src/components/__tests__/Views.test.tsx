@@ -334,7 +334,7 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
         { stage: 'cut', input: 33, reasons: { requirements: 29, triage: 0, human: 1 } as Record<string, number>,
             checks: { authorization: 29, degree: 1 }, output: 3 },
     ] }
-    const status = { lastPass, lastFailure, new24h: 3, new7d: 40, assessed24h: 12, failures24h: 1, spend7dUsd: 0.0042,
+    const status = { lastPass, lastFailure, passIntervalHours: 24, new24h: 3, new7d: 40, assessed24h: 12, failures24h: 1, spend7dUsd: 0.0042,
         waitingForTriage: 7, funnel: { latest_pass: funnelWindow, last_7_days: { ...funnelWindow, passes: 4, passes_without_intake: 1 } } }
     const initial = { items: [
         { key: 'c9', at: '2026-11-19T00:00:00Z', actor: 'web', text: 'Updated the candidate profile' },

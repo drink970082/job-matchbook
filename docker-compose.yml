@@ -192,7 +192,7 @@ services:
     container_name: ats-worker
     environment:
       DB_PATH: /data/applications.db
-      # The wall-clock slots are rendered in this zone; same variable as web.
+      # The pass interval counts hours of this zone, and the log shows them; same variable as web.
       TZ: "${TZ:-UTC}"
     volumes:
       - ./db:/data

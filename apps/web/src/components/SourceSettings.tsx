@@ -94,7 +94,7 @@ export function SourceSettings() {
                     className="flex h-9 w-full rounded-md border bg-transparent px-3 text-sm">
                     {PASS_INTERVALS.map((h) => <option key={h} value={h}>{h === 1 ? 'every hour' : `every ${h} hours`}</option>)}
                 </select>
-                <Help>Passes run on the hour, on wall-clock slots (every 6 hours: 00:00, 06:00, 12:00, 18:00).</Help>
+                <Help>Counted from the hour the last pass started in: after a pass at 14:20, the next one at every 6 hours is at 20:00. The worker checks every hour on the hour, so a change applies at its next check.</Help>
             </div>
             <Button type="button" onClick={save} disabled={saving}>{saving ? 'Saving...' : 'Save sources'}</Button>
         </section>

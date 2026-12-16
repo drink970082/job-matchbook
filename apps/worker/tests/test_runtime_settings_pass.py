@@ -179,17 +179,16 @@ def test_a_hand_run_without_a_provider_exits_naming_the_setting(tmp_path, monkey
     assert _runs(dbfile)[0]["error_category"] == "settings_invalid"
 
 
-def test_a_daemon_slot_without_a_provider_logs_and_carries_on(tmp_path, monkeypatch, capsys):
+def test_a_daemon_pass_without_a_provider_logs_and_carries_on(tmp_path, monkeypatch, capsys):
     dbfile = _boot(tmp_path / "a.db")
     monkeypatch.setattr(run, "run_once", lambda *_a, **_k: (_ for _ in ()).throw(
         settings.SettingsInvalid("provider", "no default provider is set")))
-    slots = []
-    monkeypatch.setattr(run, "_run_scheduler", lambda job, _h: slots.append(job()))
-    monkeypatch.setattr(run, "_local_hour", lambda: 0)   # a slot of the default 24h
+    ticks = []
+    monkeypatch.setattr(run, "_run_scheduler", lambda job: ticks.append(job()))
     env_file = tmp_path / ".env"
     env_file.write_text("")
     run.main(["--env", str(env_file), "--db", dbfile])
-    assert slots == [None]
+    assert ticks == [None]
     assert "[settings] the pass did not run: provider" in capsys.readouterr().out
 
 

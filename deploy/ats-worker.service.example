@@ -44,8 +44,9 @@ Documentation=https://github.com/drink970082/job-matchbook/blob/main/docs/SPEC.m
 # NOTE this orders against nothing in practice: the USER manager has no
 # `network-online.target`, and even in the system manager `After=` without a matching
 # `Wants=` produces no wait. It is kept as documentation of intent, and it is harmless
-# because the daemon runs no pass at launch (SPEC §7.1) — the first pass is a wall-clock
-# slot away, long after the network is up. If you want real ordering against a host Ollama
+# because a board that cannot be reached is recorded as failed and fetched again on the next
+# pass. A pass that is due runs at launch (SPEC §7.1), so after a boot it can start before
+# the network is up. If you want real ordering against a host Ollama
 # you must name its unit: `After=ollama.service`. Nothing breaks without it — a dead requirements
 # provider circuit-breaks the requirements stage by design (SPEC §9).
 After=network-online.target
@@ -85,12 +86,12 @@ Environment=PATH=/home/YOU/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 Restart=always
 # Long enough that a crash-loop (bad config, missing dep) does not spin the CPU or flood
-# the journal, short enough that a transient failure costs at most one slot.
+# the journal, short enough that a transient failure delays a due pass by seconds.
 RestartSec=30s
-# Wall-clock slots are rendered in the TZ the process sees, and systemd does NOT inherit
-# your shell's. A user manager typically carries no TZ at all, so the daemon uses the host
-# default; if that is UTC, "passes at 08:00" means 08:00 UTC. Uncomment to pin it (SPEC
-# §7.1 — the no-code override).
+# The zone the daemon counts hours in and prints the next pass in. systemd does NOT inherit
+# your shell's, and a user manager typically carries no TZ at all, so the daemon uses the
+# host default. If that is not your zone, a daily pass moves by an hour when your clocks
+# change. Uncomment to pin it (SPEC §7.1).
 #Environment=TZ=America/New_York
 
 # NOTHING to pin for the pass lock: `run.pass_lock` keys on the resolved `--db`
@@ -102,7 +103,8 @@ RestartSec=30s
 # NO graceful shutdown is configured, and that is a known gap rather than an oversight:
 # the worker installs no SIGTERM handler, so `systemctl --user stop|restart` kills it
 # mid-pass and takes any in-flight provider call with it — quota spent, result discarded. The pass lock is safe regardless (the kernel releases an flock
-# with the process). Prefer stopping between wall-clock slots.
+# with the process). Prefer stopping between passes: the log says at start when
+# the next one is expected.
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ats-worker

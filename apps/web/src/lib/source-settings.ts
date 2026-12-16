@@ -12,7 +12,7 @@ export type SourceRow = {
     pass_interval_hours: number | null
 }
 
-// Passes run on wall-clock slots, so only a divisor of 24 tiles the day.
+// A divisor of 24 keeps the passes at the same hours every day.
 export const PASS_INTERVALS = [1, 2, 3, 4, 6, 8, 12, 24] as const
 export const DEFAULT_PASS_INTERVAL = 24
 // The feed's keep-list when none is stored (config.DEFAULT_FEED_CATEGORIES).

@@ -63,7 +63,7 @@ test('a pass that failed before its first stage names why, and a failed feed dow
 })
 
 test('a pass that keeps dying shows as a problem even while the next one runs', () => {
-    // Every slot: the dead pass is marked abandoned as the next one starts running.
+    // Every time: the dead pass is marked abandoned as the next one starts running.
     const running = pass({ status: 'running', finishedAt: null, counts: {} })
     const failure = { startedAt: '2026-11-21T18:00:00.000Z', errorCategory: 'abandoned', since: 3 }
     const d = describePass(running, at(0.5), failure)
@@ -82,11 +82,25 @@ test('a running pass is fine within the pass interval and a problem past it', ()
 })
 
 test('no pass within the interval means the worker may be stopped; none at all says so', () => {
-    expect(describePass(pass(), at(6.5)).problem).toBeNull()
-    expect(describePass(pass(), at(8)).problem).toMatch(/No pass started in 8h 0m .*6h.*worker may be stopped/)
+    expect(describePass(pass(), at(6.5), null, 6).problem).toBeNull()
+    expect(describePass(pass(), at(8), null, 6).problem).toMatch(/No pass started in 8h 0m .*6h.*worker may be stopped/)
     // A record without schedule_hours falls back to the 24h default.
     expect(describePass(pass({ config: {} }), at(8)).problem).toBeNull()
     expect(describePass(null, at(0)).problem).toMatch(/No pass recorded yet/)
+})
+
+test('overdue follows the interval stored in Settings once it is the longer one', () => {
+    // 6h to 24h: the worker waits for 24h now, so no alarm at 8h.
+    expect(describePass(pass(), at(8), null, 24).problem).toBeNull()
+    expect(describePass(pass(), at(25)).problem).toBeNull()      // the day the clock goes back
+    expect(describePass(pass(), at(26), null, 24).problem).toMatch(/No pass started in 26h 0m .*24h/)
+    // 24h to 1h: the pass comes at the next hourly check; no alarm before it.
+    expect(describePass(pass({ config: { schedule_hours: 24 } }), at(8), null, 1).problem).toBeNull()
+})
+
+test('a last pass recorded in the future is a problem: the worker runs none until then', () => {
+    expect(describePass(pass(), at(-0.5), null, 6).problem).toBeNull()      // a browser clock a little behind
+    expect(describePass(pass(), at(-5), null, 6).problem).toMatch(/recorded in the future \(2026-11-22T00:00:00.000Z\)/)
 })
 
 test('a fetch-only pass, a skipped triage and what waits, a triage stopped early', () => {

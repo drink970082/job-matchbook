@@ -108,7 +108,7 @@ def test_the_daemon_row_reports_the_systemd_user_unit_but_never_fails_the_exit_c
     # An unsupervised checkout is a legitimate way to use this — hand-run `--once` is
     # documented — so the row is informational like the other provider rows. It exists
     # because a daemon that is NOT running looks identical to one merely waiting for its
-    # next wall-clock slot: the pipeline prints nothing either way.
+    # next pass: the pipeline prints nothing either way.
     [row] = [c for c in _run() if c.label == "worker daemon (systemd unit)"]
     assert row.ok is True and row.core is False
     assert "active" in row.detail

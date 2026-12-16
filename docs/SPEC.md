@@ -252,49 +252,46 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `.env` (`DB_PATH` and `OLLAMA_NUM_CTX`), and the database (the runtime settings and keys,
   the candidate profile, the watchlist). There is no config file. Outputs: stored postings, stage results,
   verdicts, and the pass record (§9 "Pass record"). Rules:
-  - The daemon's trigger fires every hour on the hour; the tick re-reads the stored pass
-    interval (else 24) and runs a pass only when `hour % interval == 0` (`slot_due`), so
-    passes land on wall-clock slots (00:00, then every N hours), a changed interval
-    applies from the next hour with no restart, and a skipped hour writes no pass record.
-    A tick that starts an hour or more late is dropped (`MISFIRE_GRACE_S` = 3599 s: any
-    grace under an hour keeps a late tick inside its own hour). On the spring-forward
-    night the skipped local hour has no tick, so a slot on it (02:00 at an interval of 1
-    or 2) runs no pass that day; the fall-back night ticks the repeated hour twice, an
-    hour apart. A restart cannot re-phase the day: the slots stay where they are.
+  - The daemon decides whether a pass is due at launch and at every hourly tick, on the hour,
+    with one pure function (`pass_due`). The first line that applies decides:
+    1. `--run-now`, at launch only: a pass runs.
+    2. A stored pass start or confirmation time does not parse, or the last pass starts in
+       the future: no pass, and the value is logged (`UnusableStoredTime`; data integrity,
+       not "no pass yet"). The daemon stays up, so connection tests and board checks are
+       still answered.
+    3. The newest row is `failed` `settings_invalid` or `profile_invalid` and the settings
+       and profile would fail the same way (`_no_work_failure_recorded`): no pass. The
+       failure stays the newest row, recorded once, until it is fixed.
+    4. No counted pass has started: a pass runs (a new Docker install's launch pass fails
+       `settings_invalid` before a provider is set).
+    5. The profile was confirmed after the last counted pass started, and not in the
+       future: a pass runs (the catch-up), so postings are judged within an hour of
+       confirming (the confirmation gate below).
+    6. No posting is stored and a watchlist board added since the last counted pass started
+       has no fetch record (`db.first_fetch_owed`: the setup checklist sets the provider
+       before the board, so the first counted pass can find an empty watchlist): a pass
+       runs. A fetch writes the board's `last_fetch_status` whether it succeeds or fails,
+       and a pass killed before reaching a board still had it on its watchlist, so each
+       board added is owed one pass.
+    7. The stored interval has passed since the last counted pass started: a pass runs.
   - A **counted** pass is a pass record row of any status except `failed` with
     `settings_invalid` or `profile_invalid`: those stop before any fetch or provider call
-    (`db.last_pass_started`). In an evaluating daemon a fetch-only pass is not counted at a
-    tick or for the catch-up below.
-  - The daemon runs a pass at launch when no counted pass started within the last pass
-    interval (`launch_due`); otherwise it prints `[schedule] no pass at launch` and waits,
-    so a restart loop runs at most one pass that does work per interval. `--run-now` runs
-    the launch pass regardless.
-  - A due slot is skipped when a counted pass (a launch pass, a hand `--once`) started
-    less than min(1h, half the interval) before it (`slot_taken`): a launch at 23:55 runs
-    that pass and skips 00:00. The longest gap between passes is the interval + 1h.
-  - A pass is evaluated only once the profile is confirmed (the confirmation gate below),
-    which the web setup checklist says. When `candidate_profile.confirmed_at` is later
-    than the newest counted start, the launch, or else the next hourly tick, runs one pass
-    (`catch_up_due`), so postings are judged within an hour of confirming. That pass
-    starts after the confirmation, so it runs once.
-  - The first fetch does not wait for a slot. An hourly tick runs a pass, slot or not,
-    while no counted pass has ever started (`db.last_pass_started` is none: a new Docker
-    install's launch pass fails `settings_invalid` before a provider is set), or while no
-    posting is stored and a watchlist board added since the newest counted pass started
-    has no fetch record (`db.first_fetch_owed`: the setup checklist sets the provider
-    before the board, so the first counted pass can find an empty watchlist). A fetch
-    writes the board's `last_fetch_status` whether it succeeds or fails, and a pass killed
-    before reaching a board still had it on its watchlist, so each board added is owed one
-    pass; a stored posting ends the rule.
-  - An off-slot pass (the catch-up or the first fetch) is not run while the newest pass
-    row is `failed` `settings_invalid` or `profile_invalid` and the settings and profile
-    would fail the same way (`_no_work_failure_recorded`): an install with no provider
-    records the failure once, not once an hour. A slot tick does not apply this: slot
-    passes still run and record it.
-  - A stored pass start or confirmation time that does not parse is a data-integrity
-    failure, not "no pass": the launch and every tick that read one run no pass and log
-    the value (`MalformedStoredTime`); the daemon stays up, so connection tests and
-    board checks are still answered.
+    (`db.last_pass_started`). A crashed, killed or running pass counts, so a restart loop runs
+    at most one pass that does work per interval. A fetch-only pass counts only for a daemon
+    started with `--fetch-only`.
+  - The interval is counted in clock hours from the hour the last counted pass started in, so
+    there is no fixed time of day: after a pass at 14:20 the next one at 6 h is at the 20:00
+    tick, and the tick's own delay never adds up. At an interval of 1 h half of it must have
+    passed as well: after a launch pass at 09:55 the next one is at 11:00. The hours are the local clock's
+    (`TZ`): a daily pass keeps its hour and runs once on every date across a daylight saving
+    change, and one at an hour the change removes (02:00) moves to 03:00 from then on. At the
+    other intervals the day with 23 or 25 hours has one gap an hour shorter or longer.
+  - The stored interval (else 24) is re-read at every tick, so a change applies from the next
+    hour with no restart. A tick that runs no pass writes no pass record. Ticks missed while
+    the computer sleeps or the worker is down are not made up one by one: the launch, or the
+    first tick after, runs one pass if one is due.
+  - At start the daemon prints why a pass runs or not, then when the next one is expected
+    (`next_pass_at`, the same rule asked for the ticks to come).
   - The worker reads the candidate profile and the watchlist and never writes either:
     the web and MCP do. With no profile row a pass fetches unfiltered and stops at the
     confirmation gate below (`[gate] no candidate profile is stored`); an empty watchlist
@@ -326,8 +323,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     invalid combination (an `api` provider without a model, a cap
     below 1, a triage spend cap on a provider other than `openrouter-native`, the provider
     `none`, an interval that is not a whole divisor of 24), the pass fails `settings_invalid` naming
-    the setting; a hand `--once` exits non-zero, the daemon logs it and waits for the
-    next slot. A `--fetch-only` pass needs no provider. The triage stage without a
+    the setting; a hand `--once` exits non-zero, the daemon logs it and runs the
+    next pass at the first tick after it is fixed. A `--fetch-only` pass needs no provider. The triage stage without a
     provider of its own uses the default provider (`extract`). A stage on a metered provider (`api`, `openrouter-native`)
     with its cap unset prints `[settings] WARNING <cap> is unset` every pass. `run_once`
     takes resolved settings in place of the row for tests only: the provider `none` (no model
@@ -371,8 +368,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
 - **`config.py` — fixed vocabularies.** The watchlist sources (`VALID_SOURCES`,
   `RECIPE_SOURCES`), the default pass interval and feed categories, the work-authorization
   vocabulary, and the `Candidate` and `Feed` value types. No file is read. The pass
-  interval must divide 24 (`settings.resolve`): a non-divisor would run tighter than
-  configured across midnight, and a value over 24 would collapse to one daily slot.
+  interval must divide 24 (`settings.resolve`), so passes keep the same hours every day.
 - **`fetch/` — board adapters.** One module per platform, registered in `fetch.ADAPTERS`.
   Each returns posting dicts with the keys of `util.POSTING_FIELDS` (`source`,
   `external_id`, `company_name`, `job_title`, `location`, `job_url`, `description`,
@@ -934,12 +930,12 @@ to other adapters.
 - **A pass judges postings only under a profile that was confirmed when the pass read it.**
   The profile and `confirmed_at` are one read at the start of the pass. A pass that
   started unconfirmed runs no model stage, whatever is confirmed meanwhile; the later
-  `confirmed_at` makes the next hourly tick run a pass (`catch_up_due`). The web confirms
+  `confirmed_at` makes the next hourly tick run a pass (`pass_due`). The web confirms
   only the stored version its click names: the one the profile form shows, or, on a page
   without the form, the one the page was last rendered with (§7.2 "Setup checklist"). `confirmed_at` is
   stamped just before its transaction commits: a pass that starts and reads the profile
   between the two, in a later second than the stamp, gets no catch-up pass, and its
-  postings wait for the next slot.
+  postings wait for the next pass.
 - **The stub gate decides which detail calls a pass makes.**
   For `fetch.STUB_GATE_SOURCES` (§7.1 `fetch/`) `run_fetch` hands the adapter a `keep`
   predicate that judges each list stub before its detail call: a title or age miss is
@@ -1316,13 +1312,10 @@ worker natively never gets a second one from `docker compose up`. Every service 
   error — there is no provider, and the deterministic gates run alone. (PRINCIPLES
   "the four kinds of uncertainty" — circuit break.)
 
-- **Wall-clock slots collide with habits, and the lock skips rather than queues.** Passes
-  land on fixed wall-clock slots (every pass interval from 00:00), not launch time + N,
-  so a hand `--once` at a slot time kills that slot's scheduled pass (`pass_lock`
-  refuses it, and a skipped slot is not made up). A hand pass started less than
-  min(1h, half the interval) before a slot takes that slot too (`slot_taken`); a hand
-  `--fetch-only` pass never takes an evaluating daemon's slot. Accepted: jitter would
-  bring back the drift slots exist to remove. The skip logs at `WARNING`.
+- **A hand-run pass moves the schedule.** The interval counts from the last counted pass, a
+  hand `--once` included, so the daemon's next pass is an interval after it. A tick that
+  finds a hand pass running is refused by `pass_lock`, skipped (logged at `WARNING`) and
+  decided again at the next tick.
 
 - **Two pipeline passes never overlap on the same database.** `run.pass_lock` wraps the
   whole pass in a non-blocking exclusive `flock` on `<resolved db>.pass.lock`, beside the
@@ -1335,7 +1328,7 @@ worker natively never gets a second one from `docker compose up`. Every service 
   refusal can name it, and is never unlinked (unlinking races). A refused pass neither
   queues, blocks nor partially runs: `--once` raises `SystemExit` with the message
   (non-zero, before any fetch or provider call), a scheduled firing logs one `WARNING`
-  and waits for the next slot. `_run_scheduler` configures logging (`basicConfig`, INFO,
+  and the next tick decides again. `_run_scheduler` configures logging (`basicConfig`, INFO,
   timestamped) in the daemon branch only, so a bare import configures nothing.
 
 **Unenforced clause (asserted, not checked).** One contract-flavored claim has no
@@ -1374,7 +1367,9 @@ pass stays `running` and the next pass marks it `failed` / `abandoned`. The reco
 A stored provider key appears in no web or MCP read, pass record or audit row. The Activity strip
 reads the pass record, not posting timestamps: a `failed` row newer than the last `ok`
 one (named by its `error_category`, even while a newer pass runs), a `running` row older
-than the pass interval, or no pass within the interval is shown as a problem. A killed
+than the pass interval, no pass within the interval (the longer of the one the last pass ran
+on and the one stored in Settings) and an hour, or a last pass recorded in the future is shown
+as a problem. A killed
 pass still reads `running` until the next pass starts or the interval elapses. The
 tallies use the glossary's words: the requirements gate's cuts at fetch are `cut` and
 `cut_by_reason` (per failed check), a feed's `cut`, triage's verdicts `kept` and `cut`;
@@ -1582,23 +1577,27 @@ changes it.
 | The pass lock is keyed on the resolved database path | `apps/worker/tests/test_run.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |
 | An old environment name starts the worker and changes no setting | `apps/worker/tests/test_runtime_settings_pass.py::test_an_old_environment_name_starts_the_worker_and_changes_no_setting` |
 | A removed flag, or an abbreviation of one, stops `--once` and the daemon before any pass | `apps/worker/tests/test_run.py::test_a_removed_flag_or_its_abbreviation_refuses_the_start` |
-| A refused scheduled pass skips its slot and stays scheduled | `apps/worker/tests/test_run.py::test_a_scheduled_pass_skips_the_slot_instead_of_dying` |
-| Wall-clock slots are evenly spaced and tile the day | `apps/worker/tests/test_run.py::test_the_schedule_is_evenly_spaced_wall_clock_slots` |
+| A refused scheduled pass is skipped and the daemon stays scheduled | `apps/worker/tests/test_run.py::test_a_scheduled_pass_is_skipped_instead_of_dying` |
+| Each state of the schedule rule has one answer | `apps/worker/tests/test_schedule.py::test_each_state_has_one_answer_and_says_why` |
+| Ninety days of tick jitter run the right number of passes at the same hours, at every interval | `apps/worker/tests/test_schedule.py::test_ninety_days_of_jitter_run_the_right_number_of_passes_at_the_same_hours` |
+| A daily pass runs once on every date across a daylight saving change | `apps/worker/tests/test_schedule.py::test_a_daily_pass_runs_once_on_every_date_across_a_clock_change` |
+| No gap between passes is longer than the web's overdue limit across a daylight saving change | `apps/worker/tests/test_schedule.py::test_every_interval_keeps_its_count_and_the_webs_limit_across_a_clock_change` |
+| A worker back after several due times runs one pass | `apps/worker/tests/test_schedule.py::test_a_worker_down_over_several_due_times_runs_one_pass_when_it_is_back` |
+| Restarts add no pass | `apps/worker/tests/test_schedule.py::test_restarts_at_any_minute_add_no_pass` |
+| The startup line names the tick that runs the next pass | `apps/worker/tests/test_run.py::test_the_startup_line_names_the_tick_that_runs_the_next_pass` |
 | A daemon start with no pass record runs a pass at launch | `apps/worker/tests/test_run.py::test_a_daemon_start_with_no_pass_record_runs_a_pass_at_launch` |
-| A daemon start within an interval of the last pass waits for the slots | `apps/worker/tests/test_run.py::test_a_daemon_start_soon_after_a_pass_waits_for_the_slots` |
-| A pass that failed before any work does not hold back the next slot | `apps/worker/tests/test_worker_runs.py::test_a_settings_invalid_launch_pass_does_not_skip_the_next_slot` |
+| A daemon start within an interval of the last pass waits and says until when | `apps/worker/tests/test_run.py::test_a_daemon_start_soon_after_a_pass_waits_and_says_until_when` |
 | Confirming the profile runs one pass at the next hourly tick | `apps/worker/tests/test_worker_runs.py::test_confirming_the_profile_runs_one_pass_at_the_next_tick` |
-| An off-slot tick runs a pass only while no counted pass exists | `apps/worker/tests/test_run.py::test_an_off_slot_tick_runs_a_pass_only_while_no_counted_pass_exists` |
-| Before the first counted pass an off-slot tick runs a pass once the failure is fixed; a not-counted one fetches nothing | `apps/worker/tests/test_worker_runs.py::test_a_tick_runs_a_pass_until_the_first_counted_one` |
+| Before the first counted pass a tick runs a pass once the failure is fixed; a not-counted one fetches nothing | `apps/worker/tests/test_worker_runs.py::test_a_tick_runs_a_pass_until_the_first_counted_one` |
 | A board added after the first pass is fetched at the next tick, once | `apps/worker/tests/test_worker_runs.py::test_a_board_added_after_the_first_pass_is_fetched_at_the_next_tick` |
 | A stored posting ends the first-fetch rule | `apps/worker/tests/test_worker_runs.py::test_a_stored_posting_ends_the_first_fetch_rule` |
 | A board whose first fetch fails is not retried at every tick | `apps/worker/tests/test_worker_runs.py::test_a_board_whose_first_fetch_fails_is_not_retried_hourly` |
 | A pass killed before reaching a board does not re-run the first fetch at every tick | `apps/worker/tests/test_worker_runs.py::test_a_pass_killed_mid_fetch_does_not_rerun_the_first_fetch_hourly` |
-| A repeated `settings_invalid` failure is recorded once, not at every off-slot tick | `apps/worker/tests/test_worker_runs.py::test_a_tick_records_a_repeated_settings_failure_once` |
+| A repeated `settings_invalid` failure is recorded once, not at every tick or restart | `apps/worker/tests/test_worker_runs.py::test_a_repeated_settings_failure_is_recorded_once_and_ends_when_it_is_fixed` |
 | A malformed pass start time at launch runs no pass and is logged; the daemon stays up | `apps/worker/tests/test_worker_runs.py::test_a_malformed_pass_start_at_launch_runs_no_pass_and_the_daemon_stays_up` |
 | A malformed pass start or confirmation time at a tick runs no pass and is logged | `apps/worker/tests/test_worker_runs.py::test_a_malformed_stored_time_at_a_tick_runs_no_pass_and_says_so` |
-| A repeated `profile_invalid` failure is recorded once, not at every off-slot tick | `apps/worker/tests/test_worker_runs.py::test_a_tick_records_a_repeated_profile_failure_once` |
-| A launch just before a slot runs one pass, not two | `apps/worker/tests/test_run.py::test_a_launch_just_before_a_slot_runs_one_pass_not_two` |
+| A repeated `profile_invalid` failure is recorded once, not at every tick | `apps/worker/tests/test_worker_runs.py::test_a_tick_records_a_repeated_profile_failure_once` |
+| A launch just before a tick runs one pass, not two | `apps/worker/tests/test_schedule.py::test_a_launch_just_before_the_hour_runs_one_pass_not_two` |
 | Sponsorship: zero false disqualifications over the labeled corpus (`make eval-requirements`, manual) | (no test) |
 | Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
 | Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
@@ -1630,6 +1629,8 @@ changes it.
 | Test connection: one call per stage, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_requirements_adapter_with_the_stored_key` |
 | The Activity strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
+| The overdue rule follows the longer of the stored interval and the last pass's | `apps/web/src/lib/__tests__/pass-record.test.ts::overdue follows the interval stored in Settings once it is the longer one` |
+| A last pass recorded in the future is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a last pass recorded in the future is a problem: the worker runs none until then` |
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |
 | Each funnel stage's input is the previous stage's output (shared case) | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel matches the shared case and every stage takes the previous stage's output` |
 | The funnel's `open` (web and MCP `get_ats_overview`) is the kept postings its passes stored, the part of the remaining set (web list, MCP `list_jobs`) those passes added; its cuts count by the reason MCP gives | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel's open is the kept postings its passes stored, and its cuts are counted by the reason MCP gives` |

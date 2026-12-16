@@ -110,7 +110,7 @@ def _daemon_row(run_cmd) -> Check:
     Informational like the other provider rows: a hand-run `--once` workflow is a
     perfectly good way to use this, so an unsupervised checkout is not a failure. It is
     reported because a daemon that ISN'T running looks identical to one that is simply
-    between wall-clock slots — the pipeline is silent either way.
+    between passes — the pipeline is silent either way.
     """
     code, out = run_cmd(["systemctl", "--user", "is-active", "ats-worker"])
     state = (out or "").strip() or "unknown"

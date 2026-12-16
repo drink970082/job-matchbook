@@ -32,7 +32,8 @@ export interface PassView {
 const HOUR = 3_600_000
 // The worker's default `schedule_hours`, for a record that does not carry its own.
 const DEFAULT_INTERVAL_HOURS = 24
-// Passes start on the hour; this much slack past the interval before a missing one is a problem.
+// How far past the interval a working worker can start the next pass: it ticks hourly, and
+// the day a clock goes back has 25 hours (the worker's run.py `pass_due`).
 const SLACK_MS = HOUR
 
 const FAILURE_HINT: Record<string, string> = {
@@ -65,7 +66,9 @@ function errors(t: Record<string, any>): string {
 
 const failureText = (cat: string) => `${cat}${FAILURE_HINT[cat] ? ` (${FAILURE_HINT[cat]})` : ''}`
 
-export function describePass(pass: PassRecord | null, now: number, failure: PassFailure | null = null): PassView {
+// `intervalHours` is the pass interval stored in Settings, which the worker schedules on.
+export function describePass(pass: PassRecord | null, now: number, failure: PassFailure | null = null,
+    intervalHours = DEFAULT_INTERVAL_HOURS): PassView {
     if (!pass) {
         return { problem: 'No pass recorded yet: the worker has not run against this database.', state: 'never',
             ranWith: '', lines: [] }
@@ -86,8 +89,16 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     } else {
         state = pass.finishedAt ? `finished in ${duration(Date.parse(pass.finishedAt) - Date.parse(pass.startedAt))}` : pass.status
     }
-    if (!problem && pass.status !== 'running' && age > hours * HOUR + SLACK_MS) {
-        problem = `No pass started in ${duration(age)} (the pass interval is ${hours}h): the worker may be stopped.`
+    // The longer of the two intervals: after a change in Settings the last pass ran on the
+    // old one, and a shorter one applies from the worker's next hourly check.
+    const due = Math.max(hours, intervalHours)
+    if (!problem && pass.status !== 'running' && age > due * HOUR + SLACK_MS) {
+        problem = `No pass started in ${duration(age)} (the pass interval is ${due}h): the worker may be stopped.`
+    }
+    // The worker runs no pass while the newest one starts after its clock.
+    if (age < -SLACK_MS) {
+        problem = `The last pass is recorded in the future (${pass.startedAt}): the clock was wrong when it ran or is wrong now, `
+            + 'and the worker runs no pass until then. The worker log names the row.'
     }
     if (!problem && failure && pass.status !== 'failed') {
         const when = `${duration(now - Date.parse(failure.startedAt))} ago`
