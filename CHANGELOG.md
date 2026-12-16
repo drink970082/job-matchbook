@@ -76,6 +76,10 @@ checkout of this release:
 
 ### Changed
 
+- **onboard-board checks the description length before it adds a recipe board (#416).** The
+  new `check_recipe.py` runs the worker's extraction on saved responses and refuses a
+  recipe whose median description is under the worker's teaser threshold, unless the user
+  accepts it. The skill no longer promises a test fixture: that is optional.
 - **The privacy check runs as a git pre-commit hook (#483)**, for every committer and in
   every worktree, and replaces the Claude Code hook. An existing clone turns it on with
   `make install`.
@@ -105,6 +109,9 @@ checkout of this release:
 
 ### Fixed
 
+- **The D. E. Shaw recipe example reads the whole description (#405)**: it joins the
+  summary, responsibilities and requirements fields instead of the summary alone. A board
+  already on a watchlist keeps its stored recipe until that row is replaced.
 - **A board date is a date or nothing (#399).** One function reads every board's and
   recipe's posting date. Text a board puts in its date field was cut to ten characters and
   stored as `posted_at`; it is now no date, so the posting is kept and stored with the

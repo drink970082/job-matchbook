@@ -1092,7 +1092,14 @@ to other adapters.
   `add_watched.py` read a known-ATS board's list once and add it only if it lists a
   posting, never making a per-posting detail call. `add_watched.py` runs on the host,
   reads the key from `ATS_API_KEY` or `~/.config/ats-mcp/api-key`, never opens the DB,
-  and adds a recipe board unfetched (the skill validates the recipe first). MCP
+  and adds a recipe board unfetched: the skill first runs `check_recipe.py` on saved
+  responses, which refuses a recipe with no well-formed posting, with no description, or
+  with a median description under `db.TEASER_MEDIAN_CHARS` unless the user accepts it. It
+  estimates what `fetch` would return for the saved list through the executors' own code and
+  takes every figure from that: a posting with no public detail address keeps the list's
+  description, one whose detail page was not saved is read from the saved page with the median
+  result, and one the worker would drop counts as 0. Board text is printed escaped, and detail
+  addresses quoted for a shell. MCP
   `add_source` has the worker daemon read the board (`board_checks`, §7.1) and refuses
   when no answer comes within 40 s. The Sources
   tab's add is not fetched, so its row reads `never_fetched` until the next pass records it.
@@ -1474,6 +1481,11 @@ changes it.
 | Board health is one rule in worker and web (shared fixture) | `apps/worker/tests/test_pipeline.py::test_board_health_follows_the_cases_the_web_reads` |
 | The web's MCP `add_source` refuses a board the worker's check cannot verify, or that no worker answers | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source refuses, adding nothing, when no worker answers the board check` |
 | The daemon answers a board check with `verify_board`'s reason, once | `apps/worker/tests/test_board_check.py::test_a_recent_request_is_answered_with_the_verify_board_reason` |
+| The recipe check refuses a median description under the worker's threshold | `apps/worker/tests/test_check_recipe.py::test_a_short_median_is_refused_at_the_workers_threshold` |
+| The recipe check counts a repeated id once, as the worker does | `apps/worker/tests/test_check_recipe.py::test_a_repeated_id_counts_once_as_in_the_worker` |
+| Board text cannot print a line in the recipe check's output | `apps/worker/tests/test_check_recipe.py::test_board_text_cannot_print_a_line_of_its_own` |
+| The recipe check's estimate is what `custom.fetch` returns on the same responses | `apps/worker/tests/test_check_recipe.py::test_the_estimate_is_what_the_worker_stores_on_generated_boards` |
+| The recipe check measures a `detail` block on the saved detail responses | `apps/worker/tests/test_check_recipe.py::test_a_detail_block_is_measured_on_the_saved_detail_responses` |
 | A web add is not fetched until the next pass | `apps/web/src/__tests__/watchlist.int.test.ts::a board just added is never fetched until a worker pass records it` |
 | A browser board add warns unless the latest pass had browser sources on | `apps/web/src/__tests__/api-v1.int.test.ts::adding a browser board warns unless the latest pass recorded browser sources on (#233)` |
 | Mark Applied creates the application and the back-link together | `apps/web/src/__tests__/actions.int.test.ts::markJobApplied creates the application and links the posting` |

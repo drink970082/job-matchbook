@@ -12,7 +12,7 @@
       "id": 1,
       "name": "plain-http-nextdata",
       "prompt": "I want the ATS worker to start tracking D. E. Shaw's jobs. Their careers page is https://www.deshaw.com/careers -- add it to the watchlist.",
-      "expected_output": "Determines D.E. Shaw is not a known ATS but is reachable by plain HTTP via its __NEXT_DATA__ blob, and writes a `source: custom` row with a next-data recipe (item_path into props.pageProps.regularJobs, field mappings), saves a fixture, and validates it parses >=1 well-formed posting. No browser recipe, no adapter code.",
+      "expected_output": "Determines D.E. Shaw is not a known ATS but is reachable by plain HTTP via its __NEXT_DATA__ blob, and writes a `source: custom` row with a next-data recipe (item_path into props.pageProps.regularJobs, field mappings), and validates with check_recipe.py that it parses >=1 well-formed posting and that the median description is not a summary. No browser recipe, no adapter code.",
       "files": []
     },
     {

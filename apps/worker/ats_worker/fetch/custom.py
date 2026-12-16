@@ -59,6 +59,26 @@ def parse_jobs(payload, recipe: dict, company_name: str) -> list[dict]:
             for item in raw_items(payload, recipe)]
 
 
+def new_items(payload, recipe: dict, company_name: str, seen: set[str]) -> list[tuple[dict, object]]:
+    """One page's (posting, raw item) pairs whose id is not in `seen`, adding each id to it.
+    An empty id can't dedup, so it is dropped; a repeated id keeps the first posting."""
+    out = []
+    for p, raw in zip(parse_jobs(payload, recipe, company_name), raw_items(payload, recipe)):
+        if p["external_id"] and p["external_id"] not in seen:
+            seen.add(p["external_id"])
+            out.append((p, raw))
+    return out
+
+
+def detail_url(detail: dict, posting: dict, raw) -> str | None:
+    """Where one posting's detail document lives: the `url` template filled from the raw
+    list item, else the posting key `url_field` names."""
+    if detail.get("url"):
+        return interpolate(detail["url"], raw or {})
+    field = detail.get("url_field")
+    return posting.get(field) if field else None
+
+
 def _request(http, method: str, url: str, params, body, headers, timeout):
     # get_redirect_safe re-validates every redirect hop (see util.py) so a
     # recipe.url that 302s into an internal target is refused mid-fetch, not
@@ -99,8 +119,7 @@ def fetch(slug: str, company_name: str, recipe: dict,
     page = recipe.get("page") or {"type": "none"}
     ptype = page.get("type", "none")
 
-    out: list[dict] = []
-    raws: list = []          # 1:1 with `out`; only used to interpolate a detail URL
+    items: list[tuple[dict, object]] = []  # the raw item only fills a detail URL
     seen: set[str] = set()
     # Offset (rows) for `offset`, page number for `page`; `start` for a 1-indexed board.
     n = page.get("start", 0)
@@ -109,25 +128,18 @@ def fetch(slug: str, company_name: str, recipe: dict,
         resp = _request(http, method, recipe["url"], params, body, headers, timeout)
         resp.raise_for_status()
         payload = _payload(resp, mode)
-        postings = parse_jobs(payload, recipe, company_name)
+        fresh = new_items(payload, recipe, company_name, seen)
+        items.extend(fresh)
 
-        fresh = 0
-        for p, raw in zip(postings, raw_items(payload, recipe)):
-            if not p["external_id"] or p["external_id"] in seen:
-                continue  # empty id can't dedup; a repeated id means we looped
-            seen.add(p["external_id"])
-            out.append(p)
-            raws.append(raw)
-            fresh += 1
-
-        if ptype == "none" or not postings or fresh == 0:
+        if ptype == "none" or not fresh:  # nothing new: past the end, or the board looped
             break
         # Advance, then stop once an honest total (if any) is reached.
-        n += len(postings) if ptype == "offset" else 1
+        n += len(raw_items(payload, recipe)) if ptype == "offset" else 1
         total = dotted_get(payload, recipe.get("total_path")) if recipe.get("total_path") else None
         if isinstance(total, int) and ptype == "offset" and n >= total:
             break
 
+    out = [p for p, _ in items]
     detail = recipe.get("detail") or {}
     if not detail.get("fields"):
         return out
@@ -135,18 +147,10 @@ def fetch(slug: str, company_name: str, recipe: dict,
     # detail document per posting. `mode` lives on this block, not on the recipe, so a
     # board can list as JSON and hydrate from HTML (or the reverse) — the transports
     # are independent by design (see _detail.py).
-    raw_of = {p["external_id"]: raw for p, raw in zip(out, raws)}
-
-    def _detail_url(posting):
-        template = detail.get("url")
-        if template:
-            return interpolate(template, raw_of.get(posting["external_id"]) or {})
-        field = detail.get("url_field")
-        return posting.get(field) if field else None
-
+    raw_of = {p["external_id"]: raw for p, raw in items}
     return _detail.hydrate(
         out, detail, keep=keep, label=f"{SOURCE}/{slug}",
-        detail_url=_detail_url,
+        detail_url=lambda p: detail_url(detail, p, raw_of[p["external_id"]]),
         fetch_doc=_detail.http_doc(http, timeout=timeout,
                                    headers=detail.get("headers") or headers,
                                    html=detail.get("mode") == "http-html"))
