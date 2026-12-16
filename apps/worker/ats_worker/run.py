@@ -106,12 +106,10 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(_clock()))
 
 
-def run_once(*, db_path, env, fetch_only: bool = False,
-             settings: settings_mod.Settings | None = None) -> None:
-    """Run fetch -> feed -> expire -> requirements -> triage exactly once (`fetch_only` stops
-    before the requirements stage; every other pass runs both stages once the profile is
-    confirmed). The requirements stage never sees the résumé or profile; triage through
-    `extract` sends the triage profile and experience context to its provider.
+def run_once(*, db_path, env, settings: settings_mod.Settings | None = None) -> None:
+    """Run fetch -> feed -> expire -> requirements -> triage exactly once (both stages run
+    once the profile is confirmed). The requirements stage never sees the résumé or profile;
+    triage through `extract` sends the triage profile and experience context to its provider.
 
     The runtime settings are the stored `runtime_settings` row, read at the start of this
     pass, else the defaults (settings.resolve). No stored provider, or an invalid
@@ -135,15 +133,15 @@ def run_once(*, db_path, env, fetch_only: bool = False,
         # with its category. run_once runs under pass_lock, so start_pass may mark any row
         # still `running` abandoned (a killed pass). The config is recorded in full once
         # settings and profile are resolved.
-        run_id = db.start_pass(conn, now=now, fetch_only=fetch_only, triage_enabled=not fetch_only,
+        run_id = db.start_pass(conn, now=now,
                                config=_pass_config(None, requirements=None, triage=None))
         st = settings or settings_mod.resolve(
-            db.get_runtime_settings(conn), requirements=not fetch_only, triage=not fetch_only)
+            db.get_runtime_settings(conn), requirements=True, triage=True)
         for name in st.uncapped:
             print(f"[settings] WARNING {name} is unset: a metered provider runs with no "
                   "cap this pass (set the cap in the web)")
         req = st.requirements
-        requirements_cfg = None if fetch_only else {
+        requirements_cfg = {
             "backend": req.backend, "model": req.model, "effort": req.effort,
             "limit": st.requirements_call_cap, "workers": st.requirements_workers}
         tri = st.triage
@@ -244,15 +242,6 @@ def run_once(*, db_path, env, fetch_only: bool = False,
         record("expire", expire_counts)
         if gone:
             print(f"expired {gone} dead posting(s)")
-
-        # Operator quota control: --fetch-only stops here so a board refresh (and its
-        # log) costs zero requirements calls. The postings in progress wait for a later
-        # pass — fetch is idempotent (upsert DO NOTHING).
-        if fetch_only:
-            print(f"fetch-only: {db.count_in_progress(conn)} posting(s) in progress, "
-                  f"skipping the requirements stage")
-            db.finish_pass(conn, run_id, now=_now(), counts=counts)
-            return
 
         # The confirmation gate (#227): until the operator confirms the profile (the web
         # setup checklist, after reading the intake summary), a pass fetches and applies the
@@ -434,7 +423,7 @@ def _triage_inputs(prof):
         return None
 
 
-def _record_startup_failure(conn, args, exc: BaseException) -> None:
+def _record_startup_failure(conn, db_path, exc: BaseException) -> None:
     """The daemon's startup check failed: write a pass record and fail it with the
     category, under the pass lock (so start_pass may abandon a killed pass's row, as a
     pass does). Best effort: a held lock means a live pass, which records its own.
@@ -445,20 +434,19 @@ def _record_startup_failure(conn, args, exc: BaseException) -> None:
     records again."""
     category = _pass_failure_category(exc)
     try:
-        with pass_lock(db_path=args.db):
+        with pass_lock(db_path=db_path):
             if db.latest_pass_failure(conn) == category:
                 print(f"[startup] failed again ({category}); already in the pass record",
                       flush=True)
                 return
-            run_id = db.start_pass(conn, now=_now(), fetch_only=args.fetch_only,
-                                   triage_enabled=not args.fetch_only,
+            run_id = db.start_pass(conn, now=_now(),
                                    config=_pass_config(None, requirements=None, triage=None))
             db.fail_pass(conn, run_id, now=_now(), category=category)
     except Exception as rec:  # noqa: BLE001 - the startup error is the one to raise
         print(f"[startup] the failure was not recorded in the pass record: {rec}", flush=True)
 
 
-def _no_work_failure_recorded(conn, *, fetch_only: bool = False) -> str | None:
+def _no_work_failure_recorded(conn) -> str | None:
     """The category a pass would fail with before any work (`settings_invalid`,
     `profile_invalid`), when the newest pass row already records that failure; else
     None. Checks the settings and the profile as `run_once` reads them."""
@@ -466,8 +454,7 @@ def _no_work_failure_recorded(conn, *, fetch_only: bool = False) -> str | None:
     if latest not in db.NO_WORK_FAILURES:
         return None
     try:
-        settings_mod.resolve(db.get_runtime_settings(conn), requirements=not fetch_only,
-                             triage=not fetch_only)
+        settings_mod.resolve(db.get_runtime_settings(conn), requirements=True, triage=True)
         profile.load(conn)
     except (settings_mod.SettingsInvalid, profile.ProfileError) as exc:
         category = _pass_failure_category(exc)
@@ -983,9 +970,6 @@ def main(argv=None) -> None:
     parser.add_argument("--run-now", action="store_true",
                         help="daemon mode only: run one pass at launch even when none "
                              "is due, then one every interval from there")
-    parser.add_argument("--fetch-only", action="store_true",
-                        help="run fetch/feed/expire then stop, before any requirements call "
-                             "(quota-free board refresh)")
     parser.add_argument("--test-connection", action="store_true",
                         help="check the providers a pass would use (stored in the web) "
                              "with one minimal call per stage, print ok or a closed "
@@ -1038,7 +1022,7 @@ def main(argv=None) -> None:
         # re-spends provider quota.
         try:
             with pass_lock(db_path=args.db):
-                run_once(db_path=args.db, env=env, fetch_only=args.fetch_only)
+                run_once(db_path=args.db, env=env)
         except settings_mod.SettingsInvalid as exc:
             # The pass record already says `failed / settings_invalid`. A hand run exits
             # non-zero with the setting named; the daemon logs it and checks every hour
@@ -1078,7 +1062,7 @@ def main(argv=None) -> None:
         except Exception as exc:
             # An unattended daemon that dies here would otherwise leave only "no pass
             # started": record it as a failed pass with its category first.
-            _record_startup_failure(conn, args, exc)
+            _record_startup_failure(conn, args.db, exc)
             raise
     finally:
         conn.close()
@@ -1090,15 +1074,14 @@ def main(argv=None) -> None:
     _start_check_loop(lambda: answer_board_checks(args.db))
 
     def schedule() -> tuple[int, dict]:
-        # Read at every tick, so a change in the web applies from the next hour with no
-        # restart. A fetch-only pass counts for a fetch-only daemon alone.
+        # Read at every tick, so a change in the web applies from the next hour, no restart.
         conn = db.connect(args.db)
         try:
             return pass_interval(conn), {
-                "last_started": db.last_pass_started(conn, count_fetch_only=args.fetch_only),
+                "last_started": db.last_pass_started(conn),
                 "confirmed_at": db.profile_confirmed_at(conn),
-                "first_fetch_owed": db.first_fetch_owed(conn, count_fetch_only=args.fetch_only),
-                "recorded_failure": _no_work_failure_recorded(conn, fetch_only=args.fetch_only)}
+                "first_fetch_owed": db.first_fetch_owed(conn),
+                "recorded_failure": _no_work_failure_recorded(conn)}
         finally:
             conn.close()
 

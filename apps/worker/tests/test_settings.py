@@ -54,7 +54,7 @@ def test_no_stored_default_provider_is_settings_invalid(row):
         assert exc.value.setting == "provider"
 
 
-def test_a_fetch_only_pass_needs_no_provider():
+def test_a_stage_that_does_not_run_needs_no_provider():
     s = _resolve(None, requirements=False)
     assert s.requirements is None and s.triage is None
 

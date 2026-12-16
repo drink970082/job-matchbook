@@ -55,7 +55,7 @@ The web app holds tracking, setup and the kept postings, the loopback write API
   (direction N1-N3).
 - **Tracking generates no résumé or cover letter, sends no reminder and has no kanban
   board** (direction N10).
-- **No GPU required, and no provider for the tracker or a `--fetch-only` pass.** Both
+- **No GPU required, and no provider for the tracker.** Both
   stages run on every confirmed pass and need a configured provider; the adapters and
   defaults are in [STAGES](STAGES.md) section 3.4.
 - **The worker issues no schema DDL** — Prisma owns the schema.
@@ -248,7 +248,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
 - **`run.py` — entry point and wiring.** Runs one pass (`--once`) or the daemon, and is
   the one module that binds the real network callables, the provider backend and the clock.
   The pass is the sequence in `run_once`. Inputs: the flags that choose what runs (`--once`,
-  `--run-now`, `--fetch-only`, `--test-connection`) and on which files (`--db`, `--env`),
+  `--run-now`, `--test-connection`) and on which files (`--db`, `--env`),
   `.env` (`DB_PATH` and `OLLAMA_NUM_CTX`), and the database (the runtime settings and keys,
   the candidate profile, the watchlist). There is no config file. Outputs: stored postings, stage results,
   verdicts, and the pass record (§9 "Pass record"). Rules:
@@ -277,8 +277,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - A **counted** pass is a pass record row of any status except `failed` with
     `settings_invalid` or `profile_invalid`: those stop before any fetch or provider call
     (`db.last_pass_started`). A crashed, killed or running pass counts, so a restart loop runs
-    at most one pass that does work per interval. A fetch-only pass counts only for a daemon
-    started with `--fetch-only`.
+    at most one pass that does work per interval.
   - The interval is counted in clock hours from the hour the last counted pass started in, so
     there is no fixed time of day: after a pass at 14:20 the next one at 6 h is at the 20:00
     tick, and the tick's own delay never adds up. At an interval of 1 h half of it must have
@@ -306,8 +305,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     (`pipeline.preview_gate`). `confirmed_at` is read with the profile, in one row read at
     the start of the pass (`profile.load`), so a profile confirmed while a pass runs is
     judged by the catch-up pass, not by that one. Nothing is cut before confirmation, at
-    fetch either (§9 "Stage gating"). `--fetch-only` stops at the same
-    point and records no dry run.
+    fetch either (§9 "Stage gating").
   - **Runtime settings (#252).** At the start of every pass, before anything is fetched,
     `run_once` reads the `runtime_settings` row (§8) and `settings.resolve` fills what is
     NULL with the default; with no row, every setting is its default. There is no other
@@ -326,7 +324,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     below 1, a triage spend cap on a provider other than `openrouter-native`, the provider
     `none`, an interval that is not a whole divisor of 24), the pass fails `settings_invalid` naming
     the setting; a hand `--once` exits non-zero, the daemon logs it and runs the
-    next pass at the first tick after it is fixed. A `--fetch-only` pass needs no provider. The triage stage without a
+    next pass at the first tick after it is fixed. The triage stage without a
     provider of its own uses the default provider (`extract`). A stage on a metered provider (`api`, `openrouter-native`)
     with its cap unset prints `[settings] WARNING <cap> is unset` every pass. `run_once`
     takes resolved settings in place of the row for tests only: the provider `none` (no model
@@ -528,7 +526,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   capture prints its cause (status and reason, exception type, "not logged in", a
   malformed or partial payload), for both fetchers. A
   pass on a registry row with `quota=True` (`codex`, `claude-code`) calls it after the
-  requirements stage and before triage (never on a `--fetch-only` or unconfirmed pass); the web quota bar (§7.2) shows the last snapshot written. A logged-out
+  requirements stage and before triage (never on an unconfirmed pass); the web quota bar (§7.2) shows the last snapshot written. A logged-out
   codex publishes `auth_required` plus a ready-to-paste `login_command` (codex:
   `codex login --device-auth`, prefixed with a non-default `CODEX_HOME`); a logged-out
   claude publishes nothing.
@@ -1282,7 +1280,7 @@ code, not the connection: both scopes use the web's read-write Prisma client.
 **Cross-service data invariant:** the schema is owned solely by Prisma; the worker
 reads/writes rows but issues **no DDL**. The worker's test fixture
 (`apps/worker/tests/fixtures/schema.sql`) is kept in sync with `schema.prisma` by a
-CI guard (`tools/check_schema_drift.mjs`, `make check-schema`).
+CI guard (`tools/check_schema_drift.mjs`, `make check-schema`): tables, columns and indexes.
 
 **One worker per database under compose:** the `worker` and `schema` services start only
 under the compose profile `worker`; `web` and `autoheal` carry no profile. A root `.env`
@@ -1561,6 +1559,7 @@ changes it.
 | The write instructions carry the rules on duplicates, guessing, email text and the go-ahead | `apps/web/src/__tests__/mcp-write.int.test.ts::the write instructions carry the rules on duplicates, guessing, email text and the go-ahead (#476)` |
 | `list_jobs` says that a partial or failed read is never "no jobs" | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs says that a partial or failed read is not an empty one (#476)` |
 | The worker's SQL fixture matches `schema.prisma` | `apps/worker/tests/test_schema_sync.py::test_schema_sql_matches_prisma_models` |
+| The fixture guard sees a one-line or unquoted table, and an index on one side only | `apps/worker/tests/test_schema_sync.py::test_the_guard_sees_a_one_line_unquoted_table_and_an_index_on_one_side` |
 | The worker issues no DDL | (no test) |
 | A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
 | A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
@@ -1585,6 +1584,7 @@ changes it.
 | The startup line names the tick that runs the next pass | `apps/worker/tests/test_run.py::test_the_startup_line_names_the_tick_that_runs_the_next_pass` |
 | A daemon start with no pass record runs a pass at launch | `apps/worker/tests/test_run.py::test_a_daemon_start_with_no_pass_record_runs_a_pass_at_launch` |
 | A daemon start within an interval of the last pass waits and says until when | `apps/worker/tests/test_run.py::test_a_daemon_start_soon_after_a_pass_waits_and_says_until_when` |
+| A pass before confirmation collects, records both stages as skipped with the dry run, and counts; the next tick after the confirmation catches up | `apps/worker/tests/test_worker_runs.py::test_a_pass_before_confirmation_records_its_dry_run_and_the_next_tick_catches_up` |
 | Confirming the profile runs one pass at the next hourly tick | `apps/worker/tests/test_worker_runs.py::test_confirming_the_profile_runs_one_pass_at_the_next_tick` |
 | Before the first counted pass a tick runs a pass once the failure is fixed; a not-counted one fetches nothing | `apps/worker/tests/test_worker_runs.py::test_a_tick_runs_a_pass_until_the_first_counted_one` |
 | A board added after the first pass is fetched at the next tick, once | `apps/worker/tests/test_worker_runs.py::test_a_board_added_after_the_first_pass_is_fetched_at_the_next_tick` |
@@ -1810,7 +1810,8 @@ native worker, the providers and MCP. The deployment topology is §6.
   coverage gates, `prisma generate`, web lint and type check, and the four guards below.
 - **Schema-drift guard:** `tools/check_schema_drift.mjs` fails if
   `apps/worker/tests/fixtures/schema.sql` and `apps/web/prisma/schema.prisma` fall
-  out of sync.
+  out of sync in a table, a column or an index; its pytest twin, `test_schema_sync.py`,
+  compares nullability too.
 - **Privacy guard:** `tools/check_privacy.mjs` (`make check-privacy`) fails if git
   *tracks* any private file — `.env` **and every `.env.<suffix>` variant** (`.bak`,
   `.local`, `.production`; `.gitignore` matches `.env*` for the same reason, since a

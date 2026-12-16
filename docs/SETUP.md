@@ -14,13 +14,12 @@ describes the deployment topology.
 | Node 24+ | Web development/tests or running web without Docker |
 | Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
-| A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with no provider for a stage fails `settings_invalid` (a `--fetch-only` pass needs none) |
+| A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with no provider for a stage fails `settings_invalid` |
 | Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep/skip); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
 | `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs the read-write key (both off without a key) |
 
-A local GPU/Ollama and a résumé are not prerequisites for the tracker or fetch-only
-discovery. Subscription inference consumes allowance; metered APIs can incur separate
+A local GPU/Ollama and a résumé are not prerequisites. Subscription inference consumes allowance; metered APIs can incur separate
 bills.
 
 ## Docker install (default)
@@ -143,8 +142,7 @@ worker beside the native one. Delete its `COMPOSE_PROFILES` line on a native ins
 `make doctor` fails only on a missing core prerequisite (the worker deps, the database);
 a provider row reporting `no` is information. The daemon runs a pass at launch (unless one started within
 the last interval), then one every interval set under Settings, Sources; `--once` runs
-one pass and exits. `--fetch-only` stops a pass before any model call; it still applies
-the profile's title/candidate/age filters and runs the existing expiry/retry behavior.
+one pass and exits.
 
 For the `ollama` provider, run `ollama pull qwen3.5:4b && ollama serve` on the host
 first; no other backend needs Ollama. For anything unattended, install the systemd user
@@ -168,7 +166,7 @@ the environment overrides it.
 
 ## The AI provider
 
-Every pass but `--fetch-only` needs a provider for both stages, else it fails
+Every pass needs a provider for both stages, else it fails
 `settings_invalid`. Set the default one in the web under Settings, AI provider: the default provider
 serves both stages, either stage may use its own, and the caps live there too (empty is
 no cap). The worker reads them from the database only: no flag and no `.env` value sets one,

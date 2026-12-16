@@ -330,7 +330,7 @@ def existing_external_ids(conn: sqlite3.Connection, source: str, ids) -> set[str
 REQUIRED_SCHEMA = {
     "requirements_verdicts": (),
     "triage_verdicts": ("failed_attempts",),
-    "worker_runs": ("triage_enabled",),
+    "worker_runs": (),
 }
 
 
@@ -347,11 +347,6 @@ def schema_problem(conn: sqlite3.Connection) -> str | None:
             if not has_column(conn, table, col):
                 return f"it has no {table}.{col}: run `make db-push`"
     return None
-
-
-def count_in_progress(conn: sqlite3.Connection) -> int:
-    """Postings still in progress (verdict `in_progress`, no application, not closed)."""
-    return conn.execute(f"SELECT COUNT(*) FROM job_postings p WHERE {_PENDING}").fetchone()[0]
 
 
 # Still waiting for a stage: verdict in_progress, no application, not closed at the source.
@@ -673,8 +668,7 @@ def has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
     return any(row[1] == column for row in conn.execute(f"PRAGMA table_info({table})"))
 
 
-def start_pass(conn: sqlite3.Connection, *, now: str, fetch_only: bool,
-               triage_enabled: bool, config: dict) -> int:
+def start_pass(conn: sqlite3.Connection, *, now: str, config: dict) -> int:
     """Insert this pass's `running` row and return its id. Any row still `running` is
     a pass that died: the caller holds the pass lock, so no other pass is live. It is
     marked `failed`/`abandoned` with finished_at left NULL (the death time is unknown).
@@ -682,9 +676,8 @@ def start_pass(conn: sqlite3.Connection, *, now: str, fetch_only: bool,
     conn.execute("UPDATE worker_runs SET status='failed', error_category='abandoned' "
                  "WHERE status='running'")
     cur = conn.execute(
-        "INSERT INTO worker_runs (started_at, status, fetch_only, triage_enabled, "
-        "config_json, counts_json) VALUES (?, 'running', ?, ?, ?, '{}')",
-        (now, bool(fetch_only), bool(triage_enabled), _json(config)))
+        "INSERT INTO worker_runs (started_at, status, config_json, counts_json) "
+        "VALUES (?, 'running', ?, '{}')", (now, _json(config)))
     conn.commit()
     return int(cur.lastrowid)
 
@@ -701,15 +694,12 @@ def latest_pass_failure(conn: sqlite3.Connection) -> str | None:
 NO_WORK_FAILURES = ("settings_invalid", "profile_invalid")
 
 
-def last_pass_started(conn: sqlite3.Connection, *, count_fetch_only: bool = True) -> str | None:
+def last_pass_started(conn: sqlite3.Connection) -> str | None:
     """The newest `started_at` of a pass that may have done work: a pass failed with a
-    `NO_WORK_FAILURES` category does not count, nor, with `count_fetch_only=False`, a
-    fetch-only pass. None with no such row."""
-    sql = ("SELECT MAX(started_at) FROM worker_runs WHERE NOT (status='failed' AND "
-           "COALESCE(error_category, '') IN (?, ?))")
-    if not count_fetch_only:
-        sql += " AND NOT fetch_only"
-    return conn.execute(sql, NO_WORK_FAILURES).fetchone()[0]
+    `NO_WORK_FAILURES` category does not count. None with no such row."""
+    return conn.execute(
+        "SELECT MAX(started_at) FROM worker_runs WHERE NOT (status='failed' AND "
+        "COALESCE(error_category, '') IN (?, ?))", NO_WORK_FAILURES).fetchone()[0]
 
 
 def profile_confirmed_at(conn: sqlite3.Connection) -> str | None:
@@ -718,10 +708,10 @@ def profile_confirmed_at(conn: sqlite3.Connection) -> str | None:
     return row["confirmed_at"] if row else None
 
 
-def first_fetch_owed(conn: sqlite3.Connection, *, count_fetch_only: bool = True) -> bool:
+def first_fetch_owed(conn: sqlite3.Connection) -> bool:
     """No posting is stored and a board the next pass would fetch (`get_watchlist`) has
     no fetch record yet and was added no earlier than the newest counted pass started
-    (`last_pass_started`, with the same `count_fetch_only` as the tick). A fetch writes
+    (`last_pass_started`). A fetch writes
     `last_fetch_status` whether it succeeds or fails, and a pass that started after the
     board was added had it on its watchlist even if it was killed before reaching it, so
     each added board is owed at most one pass. Both times are UTC ISO strings compared as
@@ -729,7 +719,7 @@ def first_fetch_owed(conn: sqlite3.Connection, *, count_fetch_only: bool = True)
     second (only within one second can the two forms compare out of order)."""
     if conn.execute("SELECT 1 FROM job_postings LIMIT 1").fetchone():
         return False
-    since = last_pass_started(conn, count_fetch_only=count_fetch_only) or ""
+    since = last_pass_started(conn) or ""
     unfetched = {(r[0], r[1]) for r in conn.execute(
         "SELECT source, slug FROM watched_companies WHERE last_fetch_status IS NULL "
         "AND created_at >= ?", (since,))}

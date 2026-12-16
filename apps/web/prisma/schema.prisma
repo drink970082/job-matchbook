@@ -231,8 +231,6 @@ model worker_runs {
   finished_at    String? // null while running, and on an abandoned pass (death time unknown)
   status         String  // running | ok | failed
   error_category String? // closed: abandoned | crashed | profile_invalid | settings_invalid
-  fetch_only     Boolean @default(false)
-  triage_enabled Boolean @default(false) // true on every pass that is not fetch-only: triage runs on every confirmed pass
   config_json    String  // JSON: effective runtime config; never secrets
   counts_json    String  // JSON: per-stage tallies: fetch, feed, expire, requirements, triage
 

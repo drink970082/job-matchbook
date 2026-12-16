@@ -202,12 +202,6 @@ def test_the_daemon_schedules_on_the_stored_interval(tmp_path, stored, expected)
     conn.close()
 
 
-def test_a_fetch_only_pass_needs_no_provider(tmp_path, offline):
-    dbfile = _boot(tmp_path / "a.db")
-    run.run_once(db_path=dbfile, env={}, fetch_only=True)
-    assert _runs(dbfile)[0]["status"] == "ok" and offline == ["a"]
-
-
 def test_a_database_without_the_tables_has_no_provider(tmp_path, offline, extractor):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)

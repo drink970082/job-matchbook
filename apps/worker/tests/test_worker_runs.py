@@ -72,7 +72,6 @@ def test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted(
     [row] = _runs(dbfile)
     assert row["status"] == "ok" and row["error_category"] is None
     assert row["finished_at"] and row["started_at"]
-    assert row["fetch_only"] == 0 and row["triage_enabled"] == 1  # triage runs on every pass
     assert row["counts"]["fetch"]["inserted"] == 2
     tally = row["counts"]["requirements"]
     assert tally["errors"] == 2 and tally["attempted"] == 2
@@ -128,14 +127,6 @@ def test_a_crash_that_cannot_mark_the_row_still_raises_the_original(
     assert dead["status"] == "running"   # the next pass marks it abandoned
 
 
-def test_a_fetch_only_pass_records_its_mode_and_no_requirements(monkeypatch, tmp_path, offline):
-    dbfile = _boot(tmp_path / "a.db")
-    run.run_once(db_path=dbfile, env={}, fetch_only=True)
-    [row] = _runs(dbfile)
-    assert row["status"] == "ok" and row["fetch_only"] == 1
-    assert set(row["counts"]) == {"fetch", "feed", "expire"}
-
-
 def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
         monkeypatch, tmp_path, offline):
     dbfile = _boot(tmp_path / "a.db", {"education": _MASTERS, "max_age_days": 14})
@@ -165,7 +156,6 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
         "container": True,
         "uncapped": [],
     }
-    assert row["triage_enabled"] == 1
     # The two postings that passed the requirements wait for triage, counted.
     assert row["counts"]["triage"] == {"skipped": "no_profile", "waiting": 2}
 
@@ -177,7 +167,7 @@ def test_the_recorded_max_age_days_is_the_profiles(monkeypatch, tmp_path, offlin
                  "VALUES (1, 3, 'web', '2026-11-20T00:00:00Z')")
     conn.commit()
     conn.close()
-    run.run_once(db_path=dbfile, env={}, fetch_only=True)
+    run_pass(dbfile, provider_backend="ollama")
     [row] = _runs(dbfile)
     assert row["config"]["max_age_days"] == 3
 
@@ -197,10 +187,10 @@ def test_triage_skip_reasons_follow_the_profile(monkeypatch):
 
 def test_start_pass_abandons_only_running_rows(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
-    first = db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False, config={})
+    first = db.start_pass(conn, now=NOW, config={})
     db.finish_pass(conn, first, now=NOW, counts={"fetch": {}})
-    second = db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False, config={})
-    third = db.start_pass(conn, now=NOW, fetch_only=True, triage_enabled=False, config={})
+    second = db.start_pass(conn, now=NOW, config={})
+    third = db.start_pass(conn, now=NOW, config={})
     rows = {r["id"]: (r["status"], r["error_category"])
             for r in conn.execute("SELECT * FROM worker_runs")}
     assert rows == {first: ("ok", None), second: ("failed", "abandoned"),
@@ -225,7 +215,7 @@ def test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons(
     # start_pass still marks a killed pass's `running` row abandoned on the way.
     dbfile = _boot(tmp_path / "a.db", False)
     conn = db.connect(dbfile)
-    killed = db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False, config={})
+    killed = db.start_pass(conn, now=NOW, config={})
     conn.close()
     _store_profile(dbfile, title_include="[1]")
     with pytest.raises(run.profile.ProfileError, match="title_include"):
@@ -277,14 +267,12 @@ def test_a_daemon_restart_loop_records_its_startup_failure_once(monkeypatch, tmp
 def test_a_different_startup_failure_or_a_pass_in_between_records_again(
         monkeypatch, tmp_path):
     dbfile = _boot(tmp_path / "a.db")
-    args = type("Args", (), {"db": dbfile, "fetch_only": False})()
     conn = db.connect(dbfile)
     bad = run.settings_mod.SettingsInvalid("pass_interval_hours", "must divide 24")
-    run._record_startup_failure(conn, args, run.profile.ProfileError("bad"))
-    run._record_startup_failure(conn, args, bad)
-    db.finish_pass(conn, db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False,
-                                       config={}), now=NOW, counts={})
-    run._record_startup_failure(conn, args, bad)
+    run._record_startup_failure(conn, dbfile, run.profile.ProfileError("bad"))
+    run._record_startup_failure(conn, dbfile, bad)
+    db.finish_pass(conn, db.start_pass(conn, now=NOW, config={}), now=NOW, counts={})
+    run._record_startup_failure(conn, dbfile, bad)
     conn.close()
     assert [(r["status"], r["error_category"]) for r in _runs(dbfile)] == [
         ("failed", "profile_invalid"), ("failed", "settings_invalid"), ("ok", None),
@@ -305,11 +293,9 @@ def test_a_daemon_startup_failure_is_not_recorded_while_a_pass_holds_the_lock(
 def test_the_launch_rule_reads_the_newest_start_whatever_its_status(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     assert db.last_pass_started(conn) is None
-    old = db.start_pass(conn, now="2026-12-03T05:00:00.000Z", fetch_only=False,
-                        triage_enabled=False, config={})
+    old = db.start_pass(conn, now="2026-12-03T05:00:00.000Z", config={})
     db.finish_pass(conn, old, now="2026-12-03T05:10:00.000Z", counts={})
-    new = db.start_pass(conn, now="2026-12-04T05:00:00.000Z", fetch_only=False,
-                        triage_enabled=False, config={})
+    new = db.start_pass(conn, now="2026-12-04T05:00:00.000Z", config={})
     db.fail_pass(conn, new, now="2026-12-04T05:00:01.000Z")
     assert db.last_pass_started(conn) == "2026-12-04T05:00:00.000Z"
     conn.close()
@@ -318,23 +304,11 @@ def test_the_launch_rule_reads_the_newest_start_whatever_its_status(tmp_path):
 @pytest.mark.parametrize("category", ["settings_invalid", "profile_invalid"])
 def test_a_pass_that_failed_before_any_work_is_not_counted(tmp_path, category):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
-    ok = db.start_pass(conn, now="2026-12-03T05:00:00.000Z", fetch_only=False,
-                       triage_enabled=False, config={})
+    ok = db.start_pass(conn, now="2026-12-03T05:00:00.000Z", config={})
     db.finish_pass(conn, ok, now="2026-12-03T05:10:00.000Z", counts={})
-    bad = db.start_pass(conn, now="2026-12-04T05:00:00.000Z", fetch_only=False,
-                        triage_enabled=False, config={})
+    bad = db.start_pass(conn, now="2026-12-04T05:00:00.000Z", config={})
     db.fail_pass(conn, bad, now="2026-12-04T05:00:00.000Z", category=category)
     assert db.last_pass_started(conn) == "2026-12-03T05:00:00.000Z"
-    conn.close()
-
-
-def test_a_fetch_only_pass_counts_only_when_asked(tmp_path):
-    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
-    run_id = db.start_pass(conn, now="2026-12-04T05:00:00.000Z", fetch_only=True,
-                           triage_enabled=False, config={})
-    db.finish_pass(conn, run_id, now="2026-12-04T05:01:00.000Z", counts={})
-    assert db.last_pass_started(conn) == "2026-12-04T05:00:00.000Z"
-    assert db.last_pass_started(conn, count_fetch_only=False) is None
     conn.close()
 
 
@@ -438,8 +412,7 @@ def test_a_pass_killed_mid_fetch_does_not_rerun_the_first_fetch_hourly(monkeypat
     dbfile = _boot(tmp_path / "a.db", profile=False)
     _provider_set(dbfile)
     conn = db.connect(dbfile)
-    db.start_pass(conn, now="2026-12-04T04:30:00.000Z", fetch_only=False,
-                  triage_enabled=True, config={})               # killed: still `running`
+    db.start_pass(conn, now="2026-12-04T04:30:00.000Z", config={})   # killed: still `running`
     conn.close()
     fetched = []
     monkeypatch.setattr(run, "fetch_company", lambda *a, **_k: fetched.append(a) or [])
@@ -481,8 +454,7 @@ def test_a_malformed_stored_time_at_a_tick_runs_no_pass_and_says_so(
         monkeypatch, tmp_path, caplog, table, column):
     dbfile = _boot(tmp_path / "a.db")
     conn = db.connect(dbfile)
-    db.finish_pass(conn, db.start_pass(conn, now="2026-12-04T04:00:00.000Z", fetch_only=False,
-                                       triage_enabled=True, config={}),
+    db.finish_pass(conn, db.start_pass(conn, now="2026-12-04T04:00:00.000Z", config={}),
                    now="2026-12-04T04:01:00.000Z", counts={})
     db.record_board_health(conn, "greenhouse", "a", now="2026-12-04T04:00:30.000Z",
                            status="ok")
@@ -527,8 +499,7 @@ def test_a_tick_records_a_repeated_profile_failure_once(monkeypatch, tmp_path):
     _provider_set(dbfile)
     _store_profile(dbfile, title_include="[1]")
     conn = db.connect(dbfile)
-    db.fail_pass(conn, db.start_pass(conn, now="2026-12-04T04:00:00.000Z", fetch_only=False,
-                                     triage_enabled=True, config={}),
+    db.fail_pass(conn, db.start_pass(conn, now="2026-12-04T04:00:00.000Z", config={}),
                  now="2026-12-04T04:00:00.000Z", category="profile_invalid")
     conn.close()
     passes = []
@@ -549,8 +520,7 @@ def test_confirming_the_profile_runs_one_pass_at_the_next_tick(monkeypatch, tmp_
     dbfile = _boot(tmp_path / "a.db", profile=False)
     conn = db.connect(dbfile)
     write_profile(conn, confirmed=False, education=_MASTERS)
-    db.finish_pass(conn, db.start_pass(conn, now="2026-12-04T04:00:00.000Z", fetch_only=False,
-                                       triage_enabled=False, config={}),
+    db.finish_pass(conn, db.start_pass(conn, now="2026-12-04T04:00:00.000Z", config={}),
                    now="2026-12-04T04:01:00.000Z", counts={})
     db.record_board_health(conn, "greenhouse", "a", now="2026-12-04T04:00:30.000Z",
                            status="ok")                         # that pass fetched it
@@ -559,8 +529,7 @@ def test_confirming_the_profile_runs_one_pass_at_the_next_tick(monkeypatch, tmp_
 
     def fake_run_once(*, db_path, **_):
         c = db.connect(db_path)
-        db.finish_pass(c, db.start_pass(c, now=run._now(), fetch_only=False,
-                                        triage_enabled=True, config={}),
+        db.finish_pass(c, db.start_pass(c, now=run._now(), config={}),
                        now=run._now(), counts={})
         c.close()
         passes.append(1)
@@ -582,9 +551,49 @@ def test_confirming_the_profile_runs_one_pass_at_the_next_tick(monkeypatch, tmp_
     assert passes == [1]
 
 
+def test_a_pass_before_confirmation_records_its_dry_run_and_the_next_tick_catches_up(
+        monkeypatch, tmp_path, offline):
+    # Through the daemon, with the real pass: before the confirmation it collects, records
+    # both stages as skipped with the dry run, and counts for the schedule like any pass.
+    dbfile = _boot(tmp_path / "a.db", profile=False)
+    _provider_set(dbfile)
+    conn = db.connect(dbfile)
+    write_profile(conn, confirmed=False, education=_MASTERS, locations=["USA"])
+    conn.close()
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: pytest.fail("a provider was built"))
+    clock = {"now": _NOW_EPOCH}
+    tick = _daemon(monkeypatch, dbfile, tmp_path, clock)
+    clock["now"] += 3600
+    tick()
+    [row] = _runs(dbfile)                                       # the launch pass alone
+    assert (row["status"], row["error_category"], row["started_at"]) == (
+        "ok", None, "2026-12-04T05:00:00.000Z")
+    assert row["finished_at"] is not None
+    assert set(row["counts"]) == {"fetch", "feed", "expire", "requirements", "triage"}
+    assert row["counts"]["fetch"]["inserted"] == 2
+    assert row["counts"]["requirements"] == {
+        "skipped": "profile not confirmed", "checked": 2, "would_discard": 0,
+        "would_discard_by_reason": {}}
+    assert row["counts"]["triage"] == {"skipped": "profile not confirmed"}
+    # The providers the stages would use are recorded, as on every pass.
+    assert row["config"]["requirements"]["backend"] == "ollama"
+    assert row["config"]["triage"]["provider"] == "ollama"
+
+    monkeypatch.setattr(run, "make_extractor", _dead_backend)
+    conn = db.connect(dbfile)
+    conn.execute("UPDATE candidate_profile SET confirmed_at='2026-12-04T06:30:00.000Z'")
+    conn.commit()
+    conn.close()
+    clock["now"] += 3600
+    tick()
+    _, caught_up = _runs(dbfile)
+    assert caught_up["started_at"] == "2026-12-04T07:00:00.000Z"
+    assert caught_up["counts"]["requirements"]["attempted"] == 2
+
+
 def test_an_unknown_failure_category_is_stored_as_crashed(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
-    run_id = db.start_pass(conn, now=NOW, fetch_only=False, triage_enabled=False, config={})
+    run_id = db.start_pass(conn, now=NOW, config={})
     db.fail_pass(conn, run_id, now=NOW, category="something else")
     assert conn.execute("SELECT error_category FROM worker_runs").fetchone()[0] == "crashed"
 
@@ -593,6 +602,8 @@ def test_the_pass_record_is_written_under_the_pass_lock(monkeypatch, tmp_path, o
     # Moving the insert earlier keeps it inside the lock main() holds for the whole
     # pass: a second pass started while the row is written is refused.
     dbfile = _boot(tmp_path / "a.db")
+    _provider_set(dbfile)
+    monkeypatch.setattr(run, "make_extractor", _dead_backend)
     real_start = db.start_pass
     seen: list = []
 
@@ -604,7 +615,7 @@ def test_the_pass_record_is_written_under_the_pass_lock(monkeypatch, tmp_path, o
         return real_start(conn, **kw)
 
     monkeypatch.setattr(run.db, "start_pass", start_pass)
-    run.main(["--once", "--fetch-only", "--db", dbfile, "--env", str(tmp_path / "none.env")])
+    run.main(["--once", "--db", dbfile, "--env", str(tmp_path / "none.env")])
     assert seen == [True]
     [row] = _runs(dbfile)
     assert row["status"] == "ok"
@@ -641,8 +652,10 @@ def test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass(
     # killed pass left `running` must come out abandoned.
     dbfile = _boot(tmp_path / "applications.db")
     conn = db.connect(dbfile)
-    dead = db.start_pass(conn, now=NOW, fetch_only=True, triage_enabled=False, config={})
+    dead = db.start_pass(conn, now=NOW, config={})
     conn.close()
+    _provider_set(dbfile)
+    monkeypatch.setattr(run, "make_extractor", _dead_backend)
     real_start_pass = db.start_pass
     held: list = []
 
@@ -654,7 +667,7 @@ def test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass(
         return real_start_pass(conn, **kw)
 
     monkeypatch.setattr(run.db, "start_pass", start_pass_under_the_lock)
-    run.main(["--once", "--fetch-only", "--db", dbfile, "--env", str(tmp_path / "none.env")])
+    run.main(["--once", "--db", dbfile, "--env", str(tmp_path / "none.env")])
     assert held == [True]
     rows = {r["id"]: (r["status"], r["error_category"]) for r in _runs(dbfile)}
     assert rows[dead] == ("failed", "abandoned")
@@ -680,11 +693,12 @@ def test_every_posting_a_pass_inserts_carries_the_pass_started_at(
     listing = {"url": "https://boards.greenhouse.io/feedco/jobs/3",
                "title": "Software Engineer", "active": True, "category": "Software"}
     monkeypatch.setattr(run.simplify, "fetch", lambda **_: [listing])
+    monkeypatch.setattr(run, "make_extractor", _dead_backend)
     dbfile = _boot(tmp_path / "a.db")
     _feed_on(dbfile, '["Software"]')
-    run.run_once(db_path=dbfile, env={}, fetch_only=True)
+    run_pass(dbfile, provider_backend="ollama")
     boards["a"].append("4")                       # a second pass inserts one more
-    run.run_once(db_path=dbfile, env={}, fetch_only=True)
+    run_pass(dbfile)
 
     conn = db.connect(dbfile)
     created = [r[0] for r in conn.execute("SELECT created_at FROM job_postings")]
@@ -1139,7 +1153,7 @@ def test_a_pass_on_a_schema_it_does_not_write_writes_nothing(tmp_path):
     with sqlite3.connect(dbfile) as raw:
         raw.execute("ALTER TABLE triage_verdicts DROP COLUMN failed_attempts")
     with pytest.raises(SystemExit, match="make db-push"):
-        run.run_once(db_path=dbfile, env={}, fetch_only=True)
+        run.run_once(db_path=dbfile, env={})
     conn = db.connect(dbfile)
     assert conn.execute("SELECT COUNT(*) FROM worker_runs").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM job_postings").fetchone()[0] == 0

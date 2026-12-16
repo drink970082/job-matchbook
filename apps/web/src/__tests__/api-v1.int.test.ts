@@ -120,7 +120,7 @@ test('adding a browser board warns unless the latest pass recorded browser sourc
     const add = async (slug: string, extra: object = {}) =>
         (await (await addWatch(req({ source: 'browser', slug, name: 'Acme', recipe, ...extra }, RW))).json()).data
     const pass = (started_at: string, config_json: string) =>
-        prisma.worker_runs.create({ data: { started_at, status: 'ok', config_json, counts_json: '{}', fetch_only: true, triage_enabled: false } })
+        prisma.worker_runs.create({ data: { started_at, status: 'ok', config_json, counts_json: '{}' } })
 
     expect((await add('none')).warning).toMatch(/or none has run: the worker skips this board unless browser sources are on/)
     await pass('2026-11-02T00:00:00.000Z', '{"browser_sources":true}')

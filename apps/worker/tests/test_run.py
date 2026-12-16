@@ -70,29 +70,6 @@ def _stub_pass_record(monkeypatch):
     monkeypatch.setattr(run, "_read_secrets", lambda conn: {})
 
 
-def test_run_once_fetch_only_stops_before_the_requirements(monkeypatch):
-    # --fetch-only must return BEFORE any requirements call (a quota-free board refresh).
-    order = []
-    for stage, ret in (("run_fetch", 0), ("run_expire", 0), ("run_requirements", None)):
-        monkeypatch.setattr(run.pipeline, stage,
-                            lambda *a, _s=stage, **k: order.append(_s))
-
-    class FakeConn:
-        def close(self):
-            pass
-
-    monkeypatch.setattr(run.db, "connect", lambda path: FakeConn())
-    _stub_pass_record(monkeypatch)
-    monkeypatch.setattr(run.db, "get_candidate_profile", lambda conn: None)
-    monkeypatch.setattr(run.db, "get_watchlist",
-                        lambda conn: [{"source": "greenhouse", "slug": "a", "name": "A"}])
-    monkeypatch.setattr(run.db, "count_in_progress", lambda conn: 0)
-
-    run.run_once(db_path=":memory:", env=_ENV,
-                 fetch_only=True)
-    assert order == ["run_fetch", "run_expire"]  # no requirements stage
-
-
 def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
     dbfile = bootstrap_confirmed_db(tmp_path / "codex-requirements.db")
     captured = {}
@@ -211,20 +188,21 @@ def test_browser_sources_on_without_playwright_are_reported(monkeypatch, tmp_pat
     monkeypatch.setattr(run.pipeline, "run_fetch", lambda *a, **k: 0)
     dbfile = bootstrap_db(tmp_path / "applications.db")
     conn = dbmod.connect(dbfile)
-    conn.execute("INSERT INTO runtime_settings (id, browser_sources) VALUES (1, 1)")
+    conn.execute("INSERT INTO runtime_settings (id, browser_sources, provider_backend) "
+                 "VALUES (1, 1, 'ollama')")
     conn.commit()
-    run.run_once(db_path=dbfile, env=_ENV, fetch_only=True)
+    run.run_once(db_path=dbfile, env=_ENV)
     # No browser board on the watchlist: nothing would fail, so nothing is said.
     assert "no Playwright" not in capsys.readouterr().out
     insert_boards(conn, [{"source": "browser", "slug": "b", "name": "B",
                           "recipe": {"url": "https://example.com/jobs"}}])
-    run.run_once(db_path=dbfile, env=_ENV, fetch_only=True)
+    run.run_once(db_path=dbfile, env=_ENV)
     assert "browser sources are on, but this worker has no Playwright" in capsys.readouterr().out
     config = conn.execute("SELECT config_json FROM worker_runs ORDER BY id DESC").fetchone()[0]
     assert '"playwright":false' in config
     conn.execute("UPDATE runtime_settings SET browser_sources=0")
     conn.commit()
-    run.run_once(db_path=dbfile, env=_ENV, fetch_only=True)
+    run.run_once(db_path=dbfile, env=_ENV)
     config = conn.execute("SELECT config_json FROM worker_runs ORDER BY id DESC").fetchone()[0]
     assert '"playwright":null' in config        # not checked while browser sources are off
     assert isinstance(run.playwright_available(), bool)
@@ -404,8 +382,9 @@ def test_rescreen_screened_is_gone(tmp_path, capsys):
 
 
 # Every provider and cap flag the worker took until #417, the names before #316 and #317,
-# and abbreviations of each, which argparse would otherwise complete.
+# and abbreviations of each, which argparse would otherwise complete; `--fetch-only` (#440).
 GONE_FLAGS = [
+    "--fetch-only", "--fetch",
     "--ignore-db-settings", "--model=q:1", "--provider-backend=ollama", "--provider-model=m",
     "--provider-effort=high", "--requirements-call-cap=7", "--requirements-workers=2",
     "--triage-backend=extract", "--triage-limit=9", "--triage-spend-cap-usd=0.1",
@@ -430,7 +409,7 @@ def test_a_removed_flag_or_its_abbreviation_refuses_the_start(
     assert "set in the web (Settings, AI provider)" in err and "service unit" in err
 
 
-@pytest.mark.parametrize("flag", ["--run", "--fetch", "--on", "--test", "--en=x"])
+@pytest.mark.parametrize("flag", ["--run", "--on", "--test", "--en=x"])
 def test_an_abbreviation_of_a_kept_flag_is_refused_too(tmp_path, flag):
     with pytest.raises(SystemExit) as exc:
         run.main([flag, "--db", str(tmp_path / "db.sqlite")])

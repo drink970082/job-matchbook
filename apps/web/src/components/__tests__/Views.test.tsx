@@ -327,7 +327,7 @@ test('overlapping inventory requests never show stale rows under newer filters',
 test('the Activity view: status strip, one timeline marking only MCP, Load more', async () => {
     // The shape a dying pass leaves: it is marked abandoned as the next one starts running.
     const lastPass = { startedAt: new Date().toISOString(), finishedAt: null, status: 'running', errorCategory: null,
-        fetchOnly: true, triageEnabled: false, config: {}, counts: { fetch: { boards_attempted: 5, boards_failed: 1, inserted: 2 } } }
+        config: {}, counts: { fetch: { boards_attempted: 5, boards_failed: 1, inserted: 2 } } }
     const lastFailure = { startedAt: new Date(Date.now() - 86_400_000).toISOString(), errorCategory: 'abandoned', since: 1 }
     const funnelWindow = { passes: 1, passes_without_intake: 0, since: '2026-11-24T05:00:00.000Z', open: 3, stages: [
         { stage: 'dropped', input: 1070, reasons: { title: 1019, age: 8, feed_gate: 10 } as Record<string, number>, output: 33 },
@@ -348,8 +348,8 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     expect(screen.getByText(/^A pass failed since the last finished one, 24h 0m ago: abandoned/)).toBeInTheDocument()
     expect(screen.getByText(/^running for/)).toBeInTheDocument()
     expect(screen.getByText('Fetch: 5 boards, 1 failed; 2 new postings')).toBeInTheDocument()
-    expect(screen.getByText('Requirements: not run (fetch only)')).toBeInTheDocument()
-    expect(screen.getByText(/fetch only; every 24h/)).toBeInTheDocument()
+    expect(screen.getByText('Requirements: not yet')).toBeInTheDocument()
+    expect(screen.getByText(/every 24h/)).toBeInTheDocument()
     expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Listings seen1,070')
     expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Cutby a requirement 29 (authorization 29, degree 1), by you 1-30')
     expect(screen.getByRole('table', { name: 'Last 7 days, passes: 4' })).toHaveTextContent('Kept3')

@@ -104,7 +104,7 @@
   re-reads `listings.json` in full every pass, so every transient reason *already* retries
   on pass cadence, and the pass record counts them by reason; a stored row per listing had
   no reader. **Also ruled out:** re-assessing a posting whose
-  JD changed. The `source_content_*` columns record the change; each posting is
+  JD changed. Nothing records the change; each posting is
   evaluated once (the epic #223 entry above).
 - **Orchestration-layer shapes — one already correct, four rejected · do not
   re-derive.** A review proposed nine cross-cutting reworks; the err-toward-keep policy

@@ -48,7 +48,7 @@ export async function getActivityStatus() {
         && { startedAt: failed.started_at, errorCategory: failed.error_category, since: failedCount }
     const lastPass: PassRecord | null = run && {
         startedAt: run.started_at, finishedAt: run.finished_at, status: run.status, errorCategory: run.error_category,
-        fetchOnly: run.fetch_only, triageEnabled: run.triage_enabled, config: parseObject(run.config_json),
+        config: parseObject(run.config_json),
         counts: parseObject(run.counts_json),
     }
     return {

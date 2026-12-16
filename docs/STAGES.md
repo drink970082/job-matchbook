@@ -140,7 +140,7 @@ stages run on every confirmed pass. The stage rules:
 - **The confirmation gate.** Until the candidate profile is confirmed (`confirmed_at`), a
   pass builds and calls no model stage. The pass record holds a dry run of the
   deterministic gates over the postings in progress (`pipeline.preview_gate`); nothing is
-  written. `--fetch-only` stops at the same point and records no dry run. The
+  written. The
   confirmation is read with the profile at the start of the pass: one given while a pass
   runs takes effect on the next.
 - **The fetch-time gate.** `run_fetch` and `run_feed` apply the requirements stage's
