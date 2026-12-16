@@ -60,19 +60,6 @@ def test_list_observation_reopens_source_without_relabeling_detail_check(db_path
     assert after["source_last_check_outcome"] == "inconclusive"
 
 
-def test_error_categories_match_the_web_allow_list():
-    # Both readers drop an unknown category; a value one side writes and the other
-    # lacks silently vanishes from the web detail modal or from MCP.
-    import re
-    from pathlib import Path
-
-    from ats_worker.source_check import SOURCE_ERROR_CATEGORIES
-    ts = (Path(__file__).resolve().parents[2] / "web/src/lib/source-lifecycle.ts").read_text()
-    block = re.search(r"const ERROR_CATEGORIES = new Set\(\[(.*?)\]\)", ts, re.S).group(1)
-    assert set(re.findall(r"'([a-z0-9_]+)'", block)) == SOURCE_ERROR_CATEGORIES
-    assert "no_recheck_key" in SOURCE_ERROR_CATEGORIES
-
-
 def test_verify_board_points_a_recipe_board_at_onboard_board_without_fetching():
     from ats_worker.source_check import verify_board
 

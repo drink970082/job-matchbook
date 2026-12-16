@@ -117,6 +117,9 @@ left, so if the script above deleted the newest posting its number is used again
 
 ### Changed
 
+- **The source error categories of the worker and the web are pinned to each other (#408)**: a
+  category that only one side knows fails a test instead of showing as none, and so does a
+  stored one outside the list. No behavior change.
 - **One `RECIPE_SOURCES` in the worker (#409)**: `config.py` owns it and `fetch` imports it.
   No behavior change.
 - **A question pack is validated once, when triage loads it (#429)**, not again for every

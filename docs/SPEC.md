@@ -787,7 +787,9 @@ time; legacy/manual rows begin `unknown`. The last-seen time may advance from an
 listing or detail observation. Detail-check attempt time advances on every detail check;
 the conclusive-check time advances only for a verified `found` or `confirmed_closed`
 result. Inconclusive errors preserve the last confirmed state/time and use a fixed safe
-error category. Nothing rewrites a stored posting's content.
+error category (`source_check.SOURCE_ERROR_CATEGORIES`). The web reads a category outside
+its own copy (`lib/source-lifecycle.ts`) as none, so a test pins the two lists and every
+value the worker stores. Nothing rewrites a stored posting's content.
 Provider errors do not claim a requirements verdict. The tracker separates the
 current positive source observation and its last-seen time from the last conclusive
 exact-ID detail-check time; a newer inconclusive attempt shows its attempt time without
@@ -1428,6 +1430,9 @@ changes it.
 | Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
 | Only a 404 or 410 closes a per-listing posting | `apps/worker/tests/test_pipeline.py::test_run_expire_closes_gone_listings_at_the_source` |
 | Every other recheck outcome is inconclusive and leaves the posting live | `apps/worker/tests/test_pipeline.py::test_run_expire_keeps_row_on_any_non_gone_error` |
+| The worker and the web hold the same source error categories | `apps/worker/tests/test_source_enums_sync.py::test_source_error_categories_match_web` |
+| A board or check error maps to a category of that list | `apps/worker/tests/test_source_enums_sync.py::test_an_error_maps_to_a_known_category` |
+| An inconclusive check stores only a category of that list | `apps/worker/tests/test_source_enums_sync.py::test_every_inconclusive_check_stores_a_known_category` |
 | The third consecutive successful, non-empty list without an id closes it | `apps/worker/tests/test_closure.py::test_dropped_id_closes_after_third_successful_pass_not_second` |
 | A failed or empty list never counts toward absence | `apps/worker/tests/test_closure.py::test_failed_and_empty_fetches_do_not_advance_the_count` |
 | A list from a board stopped early never counts toward absence | `apps/worker/tests/test_closure.py::test_a_board_stopped_early_counts_no_absence` |
