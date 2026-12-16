@@ -6,7 +6,7 @@ WEB    := apps/web
 WORKER := apps/worker
 PY     := python3   # the host ships python3, not a bare `python`
 
-.PHONY: help install setup doctor dev build check check-scripts lint typecheck test test-web test-worker \
+.PHONY: help install setup doctor dev build check check-scripts prisma-client lint typecheck test test-web test-worker \
         test-integration test-e2e test-coverage check-schema check-privacy check-vocabulary check-traceability up down health db-push \
         eval-requirements
 
@@ -40,14 +40,18 @@ dev: ## Run the Next.js dev server (http://localhost:3000)
 build: ## Production build of the web app
 	cd $(WEB) && npm run build
 
-check: check-scripts lint typecheck test-coverage ## Run what CI runs on a pull request, except E2E: check scripts, lint, type check, both suites with coverage
+check: check-scripts lint typecheck test-coverage ## Run what CI runs on a pull request, except E2E: check scripts, lint, Prisma client, type check, both suites with coverage
 
 check-scripts: check-schema check-privacy check-vocabulary check-traceability ## Run the four check scripts (CI's Web job runs this target)
 
 lint: ## Lint the web app
 	cd $(WEB) && npm run lint
 
-typecheck: ## Type-check the web app (Jest does not)
+prisma-client: ## Generate the Prisma client from schema.prisma
+	cd $(WEB) && npx prisma generate
+
+# Both read the generated client: a stale one passes a schema change that CI rejects.
+typecheck: prisma-client ## Type-check the web app (Jest does not)
 	cd $(WEB) && npx tsc --noEmit
 
 test: test-web test-worker ## Run both test suites
@@ -65,7 +69,7 @@ test-integration: ## Run the integration tiers (worker run_once + web server act
 test-e2e: ## Run the Playwright e2e suite (builds web, seeds a throwaway DB)
 	cd $(WEB) && npm run test:e2e
 
-test-coverage: ## Run both suites with coverage (gated by thresholds)
+test-coverage: prisma-client ## Run both suites with coverage (gated by thresholds)
 	cd $(WORKER) && $(PY) -m pytest --cov --cov-report=term-missing
 	cd $(WEB) && npm run test:coverage
 

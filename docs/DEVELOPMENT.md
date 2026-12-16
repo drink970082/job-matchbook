@@ -57,10 +57,10 @@ early as context insurance produces exactly such drafts).
 
 ## 5. Verify gate — evidence, not assertion
 
-Run `make check` first: the check scripts, lint, the type check, and both suites with
-coverage, integration tests included. Then run what it does not cover. `make help` lists
-the single targets to use while iterating. This table **is** the verification step — no extra
-self-review pass, no subagent sent to double-check work you just did. (§7's pre-merge
+Run `make check` first: the check scripts, lint, the type check (on a freshly generated
+Prisma client), and both suites with coverage, integration tests included. Then run what
+it does not cover. `make help` lists the single targets to use while iterating. This
+table **is** the verification step — no extra self-review pass, no subagent sent to double-check work you just did. (§7's pre-merge
 review is a separate gate on *merging*, not a second verification of the change.)
 
 | Change touches | Must run | Pass bar |

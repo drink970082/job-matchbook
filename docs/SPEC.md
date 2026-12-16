@@ -1625,9 +1625,8 @@ native worker, the providers and MCP. The deployment topology is §6.
 `make help` lists every target; [EVALUATION](EVALUATION.md) covers `make eval-requirements`.
 
 - **`make check`** runs what CI runs on a pull request, except the Playwright e2e
-  (`make test-e2e`): the four guards below (`make
-  check-scripts`, the target CI's Web job runs), web lint, the type check, and both suites
-  with coverage.
+  (`make test-e2e`): the four guards below (`make check-scripts`, the target CI's Web job
+  runs), web lint, `prisma generate`, the type check, and both suites with coverage.
 - **Web:** Jest unit (`jest.config.ts`, Prisma mocked via `jest-mock-extended`) +
   integration (`jest.integration.config.ts`, real Prisma over a throwaway SQLite) +
   merged coverage (`jest.all.config.ts`). Playwright e2e (`e2e/`) runs against a
@@ -1638,7 +1637,7 @@ native worker, the providers and MCP. The deployment topology is §6.
   `pyproject.toml`, read by both `make test-coverage` and CI).
 - **CI** (`.github/workflows/ci.yml`): runs both suites and the Playwright
   e2e job on every PR, on pushes to `main` and nightly, with
-  coverage gates, web lint and type check, and the four guards below.
+  coverage gates, `prisma generate`, web lint and type check, and the four guards below.
 - **Schema-drift guard:** `tools/check_schema_drift.mjs` fails if
   `apps/worker/tests/fixtures/schema.sql` and `apps/web/prisma/schema.prisma` fall
   out of sync.
@@ -1656,9 +1655,10 @@ native worker, the providers and MCP. The deployment topology is §6.
   target and CI run both. `.githooks/pre-commit` runs the check on the index of the
   worktree being committed, for every committer; `make install` (so `make setup` too)
   turns it on with `core.hooksPath=.githooks`, which all worktrees of the clone share. It
-  does not run before `make install`, under `git commit --no-verify`, on a clean `git
-  merge`, `git cherry-pick` or `git rebase`, or in a checkout of a commit that has no
-  `.githooks/`; there CI is the only check.
+  does not run before `make install`, under `git commit --no-verify`, on a `git merge`,
+  `git cherry-pick` or `git revert` without conflicts (`--continue` after a conflict runs
+  it), on any `git rebase` (its `--continue` included) or `git am`, or in a checkout of a
+  commit that has no `.githooks/`; there CI is the only check.
 - **Vocabulary guard:** `tools/check_vocabulary.mjs` (`make check-vocabulary`, CI) fails
   when a term of `docs/GLOSSARY.md` "Retired words" appears in a tracked file, matched
   case-insensitive on word boundaries. It skips the files and sections that must name

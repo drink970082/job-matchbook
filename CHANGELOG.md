@@ -41,8 +41,9 @@ checkout of this release:
 ### Added
 
 - **`make check` runs what CI runs on a pull request, except E2E (#487)**: the four check scripts,
-  lint, the type check, and both suites with coverage. CI's Web job runs its check scripts
-  through the same target (`make check-scripts`). `make help` now lists `test-e2e`.
+  lint, the type check on a freshly generated Prisma client, and both suites with
+  coverage. CI's Web job runs its check scripts through the same target (`make
+  check-scripts`). `make help` now lists `test-e2e`.
 
 ### Changed
 
