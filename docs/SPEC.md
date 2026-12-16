@@ -602,8 +602,10 @@ through Prisma and writes only through Server Actions.
   transaction (§9 "Application invariants", "Watchlist"). A write returns `{success:
   false, error}` only for an expected refusal (a `Refusal` from `lib/refusal.ts`, or one
   it returns itself: not found, a duplicate, a malformed field); anything else it throws
-  propagates, so a database failure's text never becomes an answer. The UI shows "The
-  change could not be saved" for a thrown write.
+  propagates, so a database failure's text never becomes an answer. One exception: a CSV
+  import that a database error stops returns `success: false` with what it stored (§9 "CSV
+  import"). Reads throw too, the chart reads and the CSV export included. A page that cannot
+  read its list fails; one that cannot read a chart shows the rest and says so in its place.
 - **`app/api/v1/watchlist/route.ts` — the key-scoped write API: `POST` adds a board, and
   there is no other route.** Its caller is onboard-board's `add_watched.py`, which can send
   the recipe MCP `add_source` does not take. It is a thin wrapper over `addWatchedCompany`,
@@ -671,8 +673,11 @@ through Prisma and writes only through Server Actions.
   fetched in the last 24 hours) and, while setup is incomplete, the `Onboarding`
   checklist. Each page loads only its own data.
   - **Applications** (`ApplicationsView`): the tracker. Add, edit, status changes with
-    history, delete, CSV import and export, link to postings and unlink, the KPI grid and the charts
-    (heatmap and Sankey hand-rolled in SVG, the donut in Recharts).
+    history, delete, CSV import and export, link to postings and unlink, the KPI grid and two
+    charts (the timeline heatmap and the status flow Sankey, hand-rolled in SVG). The status flow
+    shows an application still at `Applied` as "No reply recorded": the product knows only that
+    none is recorded. What a failed call says is in
+    §9 "A failed write says what is known".
   - **Jobs** (`JobsView`): the stored postings in one state at a time, the kept list by
     default, newest posted first ("The kept list", §9). Its writes are Mark Applied (with
     the link offer when an unlinked application matches), Not interested (a `cut`
@@ -699,7 +704,7 @@ through Prisma and writes only through Server Actions.
     `web`); it loads with `getCandidateProfile`. The whole form is
     read-only while a load, a save or a confirmation runs. "Discard changes" drops the edits
     and shows what is stored; a form that could not load offers a retry.
-    Each of these server actions is given 10 seconds (`ANSWER_MS`): Next runs a page's
+    Each of these server actions is given 10 seconds (`answer`, `lib/answer.ts`): Next runs a page's
     actions one at a time and a navigation drops the queued ones, which then never answer.
     After that the form opens again and a late answer is ignored. A save that threw or got no
     answer keeps the edits, says it may not have happened, and holds Confirm back until the
@@ -1167,11 +1172,31 @@ to other adapters.
   row stored with one can still have its other fields edited. A refusal writes nothing of
   the save. The add form is cleared, and the dialog leaves edit mode, only when the write
   was made; after a refusal or a failed call each keeps what was typed. Both forms are
-  locked while their write is in flight.
+  locked while their write is in flight, and the dialog does not close then.
+- **A failed write says what is known.** On the Applications page, its link dialog and the
+  category editor, a write the server failed (Next marks its error with a digest; its
+  transaction rolled back) reads "The change could not be saved". One with no answer (none
+  within 10 seconds, as Next never settles a call that a navigation dropped, a lost
+  connection, or a reply that is no action's result) may have been stored: the message says
+  so and stays until it is closed, the form opens again with what was typed, and the
+  Applications page is read again (the category editor only keeps its list). Trying again is safe: an add finds its duplicate, an edit that is stored changes
+  nothing, and a status already recorded is refused. A field of an unanswered edit is sent
+  again also when it was put back, because its change may be stored. When the list or the figures and charts
+  cannot be read again, the page keeps what it showed, says it may be out of date and offers
+  "Load again"; a list with no rows then does not read "No results". A page button moves the
+  paging at the click and the label ("Showing 11-20") with the rows; a page that cannot be read
+  gives the paging back to the rows shown.
 - **Correcting `date_applied` moves the first history row.** In the same transaction the
   `Applied` row written at creation is restamped from the new date by the creation rule, and
   the status is recomputed, so a status recorded between the two dates becomes current. The
-  save is refused when another history row would then come before the first one. No mark on a
+  save is refused when the new date is after the day of the next history row; the refusal names
+  that status and day, and says how to change them: delete the status, save the date, add it
+  again. (An application created with another status has a row on its date applied, so a later
+  date always needs this.) A row's day (`historyDay`, which the history dialog shows too) is the
+  UTC day of a stamp at exactly midnight or noon UTC, a day somebody chose; any other stamp is
+  an instant, and its day is the one in the editor's time zone (`time_zone`, sent with the
+  date; else the server's). East of UTC such a row can precede the UTC start of its own day:
+  the first row then takes its stamp. No mark on a
   row says it is the first (`firstAppliedRow`): it is the row an earlier date edit moved
   (named by that edit's audit row), else the only `Applied` row stamped at the start (UTC)
   of a day that is or was the application's `date_applied` (from its audit rows), or between
@@ -1180,12 +1205,14 @@ to other adapters.
   just before an older row. A second row written at creation (a non-`Applied` status) stays.
 - **Notes written elsewhere are never overwritten.** The edit form sends only the fields
   the user changed, so an edit leaves what another writer stored in the others. A notes
-  edit also sends the text it started from (`notes_from`); when that is not the stored text
+  edit also sends the text it started from (`notes_from`; after a save with no answer, what that
+  save sent as well, since either may be stored); when none is the stored text
   (no notes and empty notes are the same), or is not given, the whole save is refused. The
   form then keeps what was typed and the next edit starts from the stored row. The MCP
   append reads and writes in one transaction, so it keeps a web edit and another append.
 - **Status changes append history.** `updateApplicationStatus` rejects values not
-  in `STATUSES`, rejects a no-op (same as the current status), and in one transaction
+  in `STATUSES`, rejects a no-op (same as the current status) and a backdated change that
+  repeats the row it would follow (same status, same stamp), and in one transaction
   inserts a `status_history` row and recomputes the status. Timestamp: a date at
   `T12:00:00Z`, never later than now (so a future date cannot outrank later changes;
   the dialog's date input is capped at today); no date, or today's date (server-local;
@@ -1204,7 +1231,7 @@ to other adapters.
   A company or title with no letters or digits is compared as written, trimmed. Check and
   write share a `$transaction`, closing the TOCTOU window. There is no DB-level `@@unique` on the pair
   (two applications to different postings may share it); dedup is enforced entirely in application code.
-- **`deleteHistoryItem`** deletes the row and recomputes the status by the same rule
+- **`deleteHistoryItem`** reads and deletes the row and recomputes the status by the same rule
   in one `$transaction`.
 - **`deleteApplication` frees its posting.** The cascade deletes the history and nulls
   `job_postings.application_id`, so the linked posting returns to the state its stored
@@ -1229,12 +1256,17 @@ to other adapters.
   result is `{added, linked, skipped, errors, warnings}`: `linked` counts the rows linked by
   URL, above; each error and warning names the row as a spreadsheet numbers it, and the value
   it could not read.
-  The import dialog stays open to list them, and closes by itself when there are none.
+  The import dialog stays open to list them, and closes by itself when there are none. Its
+  warnings stay until it is closed, through another try and another file (then under the first
+  file's name): a second import skips their rows and cannot give them again.
   A database error stops the import: the result is `success: false` with the same fields,
   counting and listing only what the finished chunks hold, and an `error` saying how many
   applications were added and from which row on nothing was (the driver's text goes to the
   server log). The dialog stays open and shows it with the list and the file still loaded,
-  and the page refreshes.
+  and the page refreshes. The same happens when no answer came (180 seconds, as a 1 MB file
+  can take 40): the dialog then says that some rows, or all, may have been stored. While an
+  import runs no file is taken. A file over 1 MB, Next's limit for a server action's arguments
+  (counted in characters of their JSON), is refused by the dialog, which names the limit.
   The per-row loop runs in **chunked** `$transaction`s (100 rows each), so a large
   import doesn't hold SQLite's single write lock long enough to starve a concurrent
   worker pass; a mid-import DB error rolls back only the current chunk, and re-import is
@@ -1488,17 +1520,29 @@ changes it.
 | Creation writes the initial `Applied` row | `apps/web/src/__tests__/actions.int.test.ts::addApplication writes the initial Applied row dated date_applied` |
 | A status outside `STATUSES` is rejected | `apps/web/src/__tests__/actions.int.test.ts::updateApplicationStatus rejects an invalid status` |
 | A duplicate is the same normalized names unless both have a posting | `apps/web/src/__tests__/duplicate-check.int.test.ts::same company and title, linked to two different postings, is allowed; the same posting twice is not` |
+| A database failure is thrown by every application, category and export action, and stores nothing | `apps/web/src/__tests__/actions.int.test.ts::a database failure is thrown by a delete, a category save and an export, and stores nothing` |
+| A failed chart read throws; it is not an empty chart | `apps/web/src/__tests__/charts.int.test.ts::a failed read throws: it is not an empty chart` |
+| A chart that could not be read says so beside the others | `apps/web/src/components/__tests__/Views.test.tsx::a chart the page could not read says so; the others are shown` |
+| A failed load of the list is not an empty list | `apps/web/src/components/__tests__/Views.test.tsx::a failed load of the list is not "No results", and Load again recovers` |
+| A retry after a lost answer stores nothing twice | `apps/web/src/__tests__/application-edit.int.test.ts::a retry of an add or an edit that was stored adds nothing and loses nothing` |
+| A repeated backdated status is refused | `apps/web/src/__tests__/application-edit.int.test.ts::a backdated status sent twice, as after a lost answer, is recorded once` |
+| An add that a navigation drops opens the form again with its text | `apps/web/e2e/application-edit.spec.ts::an add that a navigation drops gives the form back with its text; the retry adds it once` |
+| An edit undone after its answer was lost is sent | `apps/web/src/components/__tests__/Views.test.tsx::another field changed as well: the undone ones are sent with it, and a field never touched is not` |
+| Quick page clicks add up, and the label keeps to the rows shown | `apps/web/src/components/__tests__/Views.test.tsx::two quick clicks on Next go two pages on; the label keeps to the rows shown until theirs arrive` |
+| The edit dialog does not close during a save | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::Escape during a save does not close it, so a refused save keeps what was typed` |
 | `deleteHistoryItem` recomputes the status in one transaction | `apps/web/src/__tests__/actions.int.test.ts::deleteHistoryItem atomically deletes and recomputes status` |
 | An add refuses a blank name, a bad date and an unknown status | `apps/web/src/__tests__/application-edit.int.test.ts::addApplication refuses a blank company or title, a bad date and an unknown status, and writes nothing` |
 | An edit checks only the fields it changes | `apps/web/src/__tests__/application-edit.int.test.ts::a row stored before these rules can have another field edited, sent alone or with the bad values unchanged` |
 | The add form keeps what was typed when nothing was added | `apps/web/src/components/__tests__/AddApplicationForm.test.tsx::keeps what was typed when the add was refused, and submits it again` |
-| The edit form keeps what was typed when nothing was saved | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::stays in edit mode with what was typed when the save was refused or threw` |
+| The edit form keeps what was typed when nothing was saved | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::stays in edit mode with what was typed when the save was refused or got no answer` |
 | An edit leaves the fields it does not change, newer notes included | `apps/web/src/__tests__/application-edit.int.test.ts::a title edit leaves a newer note intact` |
 | A stale notes edit is refused whole | `apps/web/src/__tests__/application-edit.int.test.ts::a stale notes edit is refused, with nothing of the same save stored` |
 | The form compares with the text its edit started from, not the row reloaded after a refusal | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::sends a notes edit with the text it started from, also after the application changed under it` |
 | A notes append keeps a web edit and another append | `apps/web/src/__tests__/application-edit.int.test.ts::an append after a web edit keeps both, and so do two appends` |
 | A `date_applied` edit moves the first history row and recomputes the status | `apps/web/src/__tests__/application-edit.int.test.ts::correcting the date applied moves the first history row, and the status follows` |
 | A `date_applied` later than another history row is refused | `apps/web/src/__tests__/application-edit.int.test.ts::a date applied later than another status is refused, with nothing of the same save stored` |
+| East of UTC, the day of a status stamped in the morning is a valid date applied | `apps/web/src/__tests__/application-edit.int.test.ts::east of UTC in the morning, the day of a status stamped now is a correct date applied` |
+| The refusal of a late date names the day the dialog shows | `apps/web/src/__tests__/application-edit.int.test.ts::the refusal names the day the reader's dialog shows` |
 | With the first history row deleted, only the column changes | `apps/web/src/__tests__/application-edit.int.test.ts::when the first history row was deleted, only the column changes` |
 | The user's own `Applied` rows never move | `apps/web/src/__tests__/application-edit.int.test.ts::another Applied row, on the same day or an earlier one, is never the one moved` |
 | `deleteApplication` frees its postings | `apps/web/src/__tests__/application-audit.int.test.ts::deleting an application unlinks its posting, so markJobApplied succeeds again` |
@@ -1508,6 +1552,8 @@ changes it.
 | A CSV row with an unreadable date is an error, an unknown status a warning, and the good rows import | `apps/web/src/__tests__/actions.int.test.ts::a CSV import adds the good rows, and names each bad date and unknown status by its row` |
 | Our own CSV export re-imports with no error or warning when its required cells are filled, its dates are `YYYY-MM-DD` days and its statuses are in `STATUSES` | `apps/web/src/__tests__/actions.int.test.ts::our own CSV export re-imports: skipped beside its rows, and added to an empty table with no error or warning` |
 | A CSV import stopped by a database error reports what is stored, and nothing of the failed chunk | `apps/web/src/__tests__/actions.int.test.ts::a CSV import a database error stops reports what is stored and nothing of the failed chunk` |
+| Import warnings stay through another try, until the dialog closes | `apps/web/src/components/__tests__/ImportCSVDialog.test.tsx::keeps the warnings of an import that stopped through the next try, and until it is closed` |
+| A file over 1 MB is refused by its size | `apps/web/e2e/application-edit.spec.ts::the largest CSV the dialog sends is one the server takes; one character more is refused by its size` |
 | The import dialog stays open to list errors and warnings | `apps/web/src/components/__tests__/ImportCSVDialog.test.tsx::stays open and lists every error and warning; the next file clears the list` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
@@ -1601,9 +1647,9 @@ changes it.
   `think:false` so reasoning models still return JSON). It only extracts JOB facts; CODE
   applies the candidate's constraints, since a 4B model is unreliable at the pass/fail
   judgment itself — and keeping the judgment code-side makes every backend behave alike.
-- **Charts are mostly hand-rolled SVG.** Heatmap and Sankey are written
+- **Charts are hand-rolled SVG.** Heatmap and Sankey are written
   directly so they render exactly right on dark backgrounds without per-library
-  theming; only the donut uses Recharts. The Sankey palette is deliberately
+  theming, and there is no chart library. The Sankey palette is deliberately
   desaturated so flow geometry leads, not color.
 - **Fully dependency-injected worker.** Every external (board APIs, requirements-stage providers) is
   injected, so the pytest suite runs anywhere with no network and no keys; real
@@ -1639,7 +1685,8 @@ changes it.
   `/settings`) is `force-dynamic` (no stale cache); the root page only redirects.
 - **Time zone:** the heatmap, the Discovered Jobs posted age and the Applications
   date's current-year check use the browser's local "today", computed only after mount
-  so the UTC server's HTML cannot disagree.
+  so the UTC server's HTML cannot disagree. A status's day is the browser's too (§9
+  "Correcting `date_applied`").
   A date the server stamps (marking a job applied) uses the container's zone; set `TZ`
   on the container if deploying in a different zone from where you live.
 - **Security:** the JOB text is marked as *data, not instructions* in the requirements stage

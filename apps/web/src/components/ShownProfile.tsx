@@ -11,20 +11,6 @@ export interface ShownForm {
     reload: () => Promise<void>  // replace its fields with what is stored now; call inside `run`
 }
 
-// How long a server action may take before its caller gives up on it.
-export const ANSWER_MS = 10_000
-
-// A server action's result, or an error after ANSWER_MS. Next runs a page's actions one at a
-// time, and a navigation drops the queued ones: their promises never settle, so the lock
-// below would never open. A late result is ignored: nothing reads `call` after the race.
-export function answer<T>(call: Promise<T>): Promise<T> {
-    let timer: ReturnType<typeof setTimeout>
-    const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('no answer from the server')), ANSWER_MS)
-    })
-    return Promise.race([call, timeout]).finally(() => clearTimeout(timer))
-}
-
 interface Shared {
     form: ShownForm | null       // null on a page without the form
     setForm: (f: ShownForm | null) => void

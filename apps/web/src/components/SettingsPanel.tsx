@@ -13,7 +13,8 @@ import {
     highestDegree, totalYears, validateProfilePatch,
 } from '@/lib/candidate-profile'
 import { CustomContextEditor, Help, ListEditor } from './ProfileEditors'
-import { answer, useShownProfile } from './ShownProfile'
+import { answer } from '@/lib/answer'
+import { useShownProfile } from './ShownProfile'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 

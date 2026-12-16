@@ -50,9 +50,11 @@ export function formatAppliedDate(iso: string, now: Date | null = new Date()) {
 
 interface ApplicationTableProps {
     data: Application[]
+    failed?: boolean // the last load failed: no rows is then not "No results."
     categories: string[]
     total: number
     page: number
+    targetPage?: number // asked for, while `page` is the one shown
     size: number
     onPageChange: (page: number) => void
     onFilterChange: (filters: { status?: string; historicalStatus?: string; category?: string; search?: string } & Partial<ApplicationSort>) => void
@@ -65,9 +67,11 @@ interface ApplicationTableProps {
 
 export function ApplicationTable({
     data,
+    failed,
     categories,
     total,
     page,
+    targetPage,
     size,
     onPageChange,
     onFilterChange,
@@ -166,7 +170,7 @@ export function ApplicationTable({
                         {data.length === 0 ? (
                             <TableRow>
                                 <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
-                                    No results.
+                                    {failed ? 'The applications could not be loaded.' : 'No results.'}
                                 </TableCell>
                             </TableRow>
                         ) : (
@@ -251,7 +255,7 @@ export function ApplicationTable({
                 </Table>
             </div>
 
-            <Pagination page={page} size={size} total={total} onPageChange={onPageChange} />
+            <Pagination page={page} target={targetPage} size={size} total={total} onPageChange={onPageChange} />
         </div>
     )
 }
