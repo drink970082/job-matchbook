@@ -23,6 +23,13 @@ type Loaded = Awaited<ReturnType<typeof getCandidateProfile>>
 const isRemote = (l: string) => l.trim().toLowerCase() === 'remote'
 const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean)
 
+// How the form names the fields a validation error names by their column.
+const FIELD_LABELS: Record<string, string> = {
+    max_age_days: 'Drop postings older than (days)',
+    max_required_years: 'Most years of experience a posting may require',
+}
+const named = (message: string) => message.replace(/^\w+/, (k) => (FIELD_LABELS[k] ? `"${FIELD_LABELS[k]}"` : k))
+
 // A blank is "not set", never 0; text that is no whole number goes on as NaN, which the validation refuses.
 const wholeNumber = (t: string) => (t.trim() === '' ? null : /^\d+$/.test(t.trim()) ? Number(t) : NaN)
 
@@ -131,7 +138,7 @@ export function SettingsPanel() {
 
     const save = () => {
         let clean: ReturnType<typeof validateProfilePatch>
-        try { clean = validateProfilePatch(patch(), stored?.custom_triage_context?.profile_text) } catch (e: any) { toast.error(e.message); return }
+        try { clean = validateProfilePatch(patch(), stored?.custom_triage_context?.profile_text) } catch (e: any) { toast.error(named(e.message)); return }
         return run(async () => {
             try {
                 const result = await answer(setCandidateProfile(clean))
@@ -184,7 +191,7 @@ export function SettingsPanel() {
                         <Help>Whole words: &quot;intern&quot; does not drop &quot;international&quot;.</Help>
                     </div>
                     <div className="space-y-1">
-                        <Label htmlFor="s-max-age">Drop postings older than (days)</Label>
+                        <Label htmlFor="s-max-age">{FIELD_LABELS.max_age_days}</Label>
                         <Input id="s-max-age" type="number" min={0} value={d.maxAge} onChange={(e) => set('maxAge', e.target.value)} />
                         <Help>0 = off. Postings without a date are kept.</Help>
                     </div>
@@ -299,16 +306,18 @@ export function SettingsPanel() {
                         placeholder="e.g. Sales engineering" help="Postings mainly about these are cut." />
                 </div>
                 <div className="max-w-xl space-y-1">
-                    <Label htmlFor="j-max-years">Most years of experience a posting may require</Label>
+                    <Label htmlFor="j-max-years">{FIELD_LABELS.max_required_years}</Label>
                     <Input id="j-max-years" inputMode="numeric" className="w-24" value={d.maxYears} aria-describedby="j-max-years-help"
                         onChange={(e) => set('maxYears', e.target.value)} />
                     <div id="j-max-years-help" className="space-y-1">
                         <Help>
                             A posting that requires more is cut. Blank = no experience cut; 0 = cut every posting that
-                            requires any years. When a posting asks for different years per degree, your highest degree decides.
+                            requires any years.
+                            {d.context === null && ' When a posting asks for different years per degree, your highest degree decides.'}
                         </Help>
                         <Help>
-                            Measured only for 2 (cutting at three or more required years); any other number is unmeasured.
+                            Not yet measured on real postings as it is asked now. An earlier version was, only for
+                            cutting at three or more required years (2 here).
                             A change applies to postings evaluated from the next worker pass on.
                         </Help>
                         {stored?.packs === 'custom' && !d.dropPacks && (

@@ -782,11 +782,13 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   count check.
 - **The triage stage's basis is a model proxy, not human truth** (2026-11, native
   backend): the preference question skips 57-69% of checked postings per day with 0 of 7
-  real applications skipped; the experience question, as a cut at three or more required years
-  (a maximum of 2), agreed with a blind review on 50 of 52, and no other maximum is
-  measured; together they leave about a quarter of checked postings. Seven applications is a
+  real applications skipped; an experience question that cut at three or more required years,
+  sent with the candidate's education and experience facts, agreed with a blind review on 50
+  of 52; together they leave about a quarter of checked postings. Seven applications is a
   small recall sample. The measured preference request held other questions beside that
-  one; the request that asks it alone (section 4.2) is not measured. Ordering within `keep` was measured and tied publication-time
+  one; the request that asks it alone (section 4.2) is not measured. Nor is the experience
+  question as it is sent now, at any maximum: it names the user's number and carries only the
+  highest degree (section 4.1). Ordering within `keep` was measured and tied publication-time
   order.
 
 ### 5.7 What a small model can and cannot do here

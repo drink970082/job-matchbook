@@ -135,9 +135,16 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         fireEvent.change(await screen.findByLabelText(YEARS), { target: { value: typed } })
         save()
-        expect(toast.error).toHaveBeenCalledWith('max_required_years must be empty or a whole number from 0 to 60')
+        expect(toast.error).toHaveBeenCalledWith(`"${YEARS}" must be empty or a whole number from 0 to 60`)
         expect(setCandidateProfile).not.toHaveBeenCalled()
         expect(screen.getByLabelText(YEARS)).toHaveValue(typed)
+    })
+
+    it('a refused maximum age is named as the form labels it', async () => {
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
+        fireEvent.change(await screen.findByLabelText('Drop postings older than (days)'), { target: { value: '1.5' } })
+        save()
+        expect(toast.error).toHaveBeenCalledWith('"Drop postings older than (days)" must be a whole number from 0 to 3650')
     })
 
     it('a stored 0 shows as 0, and the form says when custom packs ignore the maximum', async () => {

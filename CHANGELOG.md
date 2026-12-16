@@ -23,6 +23,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     start without it, and the web cannot read the profile without it. Step 4 of "Upgrading
     past the never-evaluated postings" adds it; on a database that is past those steps,
     `make db-push` (or the compose `schema` service) does, with no data-loss warning.
+  - **Set the number before the worker starts**: verdicts are never redone, so a pass that runs
+    first judges everything that waits without an experience cut. Stop the worker before you
+    update, then follow steps 7 and 8 of the same list; `docker compose up -d --build` alone starts the
+    web and the worker together.
 - **Triage asks and stores only the two answers that decide (#430)**: a question pack holds
   one `choice` question, `preference` or `required_yoe_for_candidate`. A pack with another
   question, or a `noul` question (a number from 0 to 1), is refused. The default packs
@@ -203,7 +207,7 @@ record keeps their number by reason). One empty column is added,
 listed and inside the maximum posting age is collected again and evaluated like a new one,
 within the per-pass caps; lower the maximum posting age first if you do not want that.
 
-1. Stop the worker and the web, and keep them stopped until step 6: `docker compose stop web
+1. Stop the worker and the web, and keep them stopped until step 7: `docker compose stop web
    worker`, or for a native worker `systemctl --user stop ats-worker` and `docker compose stop
    web`. Back up the directory that holds `applications.db`, so the `-wal` and `-shm` sidecars
    come along: `cp -aL db db.backup`, with a name that does not exist yet (`-L` copies the files
@@ -287,8 +291,14 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    an older version. If it warns of data loss, accept nothing: step 4 did not run on this
    database.
 6. Remove `--fetch-only` from every command line of the worker, as "Upgrading past the settings
-   flags" says: a worker does not start with it. Start the web, then the worker: `docker compose
-   up -d`, and for a native worker also `systemctl --user start ats-worker`.
+   flags" says: a worker does not start with it.
+7. Start the web alone: `docker compose up -d web`, or a web run from the checkout the way you run
+   it. In Settings, set "Most years of experience a
+   posting may require" and save, or leave it blank for no experience cut. **Do this before the
+   worker starts**: its first pass can judge everything that waits, and verdicts are never redone.
+   A number set later applies only to postings that have no verdict yet.
+8. Start the worker: `docker compose up -d`, and for a native worker also `systemctl --user start
+   ats-worker`.
 
 **Out of order.** A second run of step 2, 3 or 4 is safe. After step 4, steps 2 and 3 say
 `REFUSED` (`unknown schema`) and change nothing. A `docker compose up --build` or a push before

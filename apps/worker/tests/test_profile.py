@@ -59,6 +59,15 @@ def test_triage_needs_a_target_role_or_a_custom_context():
     assert custom.triage_texts()["profile_text"] == "{}"
 
 
+@pytest.mark.parametrize("packs", [None, {"preference_pack": "p", "yoe_pack": "y"}])
+def test_a_stored_custom_context_sends_its_own_text_with_the_experience_question(packs):
+    """Until #433: verbatim, not the degree or the rows of the profile."""
+    p = profile.CandidateProfile(
+        target_roles=("x",), education=({"degree": "phd", "field": "CS"},), max_required_years=2,
+        custom_packs=packs, custom_triage_context={"profile_text": "{}", "yoe_context": "MS, as written."})
+    assert p.triage_texts()["degree_text"] == "MS, as written."
+
+
 @pytest.mark.parametrize("stored", [None, 0, 2, 60])
 def test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero(tmp_path, stored):
     conn = db.connect(bootstrap_db(tmp_path / "applications.db"))
@@ -66,6 +75,16 @@ def test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero(tmp_pa
     loaded = profile.load(conn)
     assert loaded.max_required_years == stored and (loaded.max_required_years is None) == (stored is None)
     assert (loaded.triage_texts()["yoe_pack"] is None) == (stored is None)
+
+
+def test_no_committed_pack_sends_an_unfilled_slot():
+    """A mistyped slot is not replaced, and the model would read the braces."""
+    packs = profile.default_packs(2)
+    assert len(packs) == len(list(profile.DEFAULT_PACKS_DIR.glob("*.json")))
+    for text in packs.values():
+        for question in json.loads(text)["questions"]:
+            for sent in (question["instructions"], *question["criteria"].values()):
+                assert "{" not in sent and "}" not in sent
 
 
 def test_the_committed_experience_pack_is_rendered_with_the_maximum():
