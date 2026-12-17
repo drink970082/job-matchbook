@@ -1,5 +1,5 @@
 """Location gazetteer: deterministic country/US-state/subdivision/city resolution backing
-the LOCATION requirements gate (`location_verdict` / `resolve_location`) — no LLM. Country and
+the LOCATION requirements gate (`location_verdict`) — no LLM. Country and
 subdivision data comes from pycountry (countries at import, subdivisions lazily); the city
 index (geonamescache) is a heavier payload and also stays lazy, built on first use.
 
@@ -15,8 +15,8 @@ read off the strongest evidence present:
            its own — allowed evidence is allowed evidence whatever tier found it.
            Subdivision outranks city within the tier, which is what makes "Ontario" read
            as the Canadian province rather than Ontario, California.
-  neither — no verdict is recorded at all. The gate stays silent rather than guessing,
-           which is what lets a later tier (the free requirements extraction) answer instead.
+  neither — no verdict is recorded at all. The gate stays silent rather than guessing, and
+           the posting keeps.
 
 The tiering is what fixes the 2026-07-29 leak survey's six mechanical failure classes at
 once: informal country names, the remote hint firing before resolution, city-derived US
@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import defaultdict
+from functools import lru_cache
 
 import pycountry
 
@@ -67,7 +69,7 @@ _COUNTRY_ALIASES = {
 
 # Region acronyms, work-arrangement words and placeholders. These name no country, so
 # they must resolve to NOTHING rather than to a same-named village — `APAC` is a town in
-# Uganda (pop 67,700) and used to discard "APAC - India - Pune" as "on-site in Uganda".
+# Uganda (pop 67,700) and used to discard "APAC - India - Pune" as a Ugandan posting.
 # A population floor cannot fix that class: Apac UG outranks Zug CH (30,542), so any
 # floor that kills the acronym also kills legitimate small European cities. A stoplist can.
 # Distinct from an UNKNOWN token: a vague token is knowingly uninformative, so it never
@@ -315,7 +317,7 @@ def _weak_readings(token: str) -> set[str]:
     counter-example: 'Ontario' must read as the Canadian province (so 'Toronto, Ontario'
     discards) while 'Charlotte' must read as the US city (it is also a parish of Saint
     Vincent and the Grenadines, and preferring the subdivision discarded 4 live US rows as
-    "on-site in Saint Vincent and the Grenadines"; 'Fontana' is the same story via Malta).
+    Saint Vincent and the Grenadines; 'Fontana' is the same story via Malta).
     So a token votes for both, and `location_verdict` lets the SUPPORTING-TOKEN COUNT
     settle it: 'Toronto, Ontario' gives Canada two votes to America's one, while a bare
     'Charlotte' ties 1-1 and the US reading keeps it."""
@@ -465,6 +467,52 @@ def _allowed_entry_codes(entry) -> set[str]:
     return codes
 
 
+@lru_cache(maxsize=None)
+def _place_names() -> dict[str, set[str]]:
+    """Country code -> folded names of its every city (alternate names included) and
+    subdivision, whatever the size: the indexes above keep only the largest namesake."""
+    import geonamescache
+    names: dict[str, set[str]] = defaultdict(set)
+    for c in geonamescache.GeonamesCache().get_cities().values():
+        names[c["countrycode"]].update(map(_fold, (c["name"], *(c.get("alternatenames") or []))))
+    for sub in pycountry.subdivisions:
+        names[sub.country_code].add(_fold(sub.name))
+    return dict(names)
+
+
+def _cut_country(evidence: list, location_str) -> str:
+    """The country a cut's note names: where the string's first place is. Decides no cut.
+
+    A city reads as its largest namesake, which is a guess: "Santiago, Chile" is not in the
+    Dominican Republic. So a later token that names a country (or a state or province, hence
+    its country) the place can be in decides; failing that, a country named right after it
+    and a comma, for a place the gazetteer lacks ("Caesarea, Israel")."""
+    first, kind, own = evidence[0]
+    if kind not in ("city", "subdivision"):
+        return own
+    later = []
+    for token, kind, code in evidence[1:]:
+        if kind in ("country", "us_state", "subdivision"):
+            later.append(code)
+            # "Tbilisi, Georgia", "Berlin, DE": a state's name or code that is a country's too.
+            if kind == "us_state" and _country_code(token):
+                later.append(_country_code(token))
+    if own in later:
+        return own
+    folded = _fold(first)
+    for code in later:
+        if not {folded, _strip_site_suffix(folded)}.isdisjoint(_place_names().get(code, ())):
+            return code
+    if len(evidence) > 1:
+        token, kind, code = evidence[1]
+        pair = re.escape(str(first).strip()) + r"\s*,\s*" + re.escape(str(token).strip())
+        # A city-state is as likely the next place of a list: "London, Singapore".
+        if (kind in ("country", "us_state") and _city_index().get(_fold(token)) != code
+                and re.search(pair, str(location_str))):
+            return code
+    return own
+
+
 def _tokenize(location_str) -> list[str]:
     """Split a board location string on its separators: commas, slashes, semicolons,
     pipes, the word ' or ', and a SPACE-PADDED dash (en/em too). A bare hyphen is NOT a
@@ -474,25 +522,19 @@ def _tokenize(location_str) -> list[str]:
             if t.strip()]
 
 
-def location_verdict(location_str, allowed_locations) -> dict:
+def location_verdict(location_str, allowed_locations) -> tuple[bool, str] | None:
     """Decide keep/discard for a posting's board `location` string against the candidate's
-    `allowed_locations`, in CODE (no LLM). Returns
-    `{keep, note, resolved, ask_llm, codes}`:
+    `allowed_locations`, in CODE (no LLM). Returns `(keep, note)`, the note being "remote",
+    or "located in <Country>" on a discard: where the first place named is (`_cut_country`).
+    It says nothing of the work arrangement, since a remote or hybrid posting is cut by place
+    too.
 
-      keep     — whether the posting survives this gate
-      note     — "remote", or "on-site in <Country>" on a discard
-      resolved — whether the gate actually REACHED a verdict. False means "no evidence",
-                 which is a keep by policy (err toward keep) but must NOT be recorded as
-                 a passing location check: leaving the key absent is what lets a later
-                 free extraction fill the gap instead of the gate silently blessing it.
-      ask_llm  — the string carried a token that named no place at all, so a model may
-                 do better than the gazetteer. (A merely VAGUE string — "Remote", "EMEA" —
-                 sets this False: there is nothing there for anyone to resolve.)
-      codes    — every country code the string was read as, for the audit trail
+    None means the string gives no evidence either way. The posting keeps by policy (err
+    toward keep), but that is not a passed check, so the caller records none.
 
     Rule order (the order itself is the fix for three of the nine leak classes):
 
-      (A) missing location -> keep, resolved.
+      (A) missing location -> keep.
       (B) direct match: an allowed entry equals a token, country-aliased, so allowed
           "USA" matches token "United States". The literal "remote" allow-entry is
           EXCLUDED here — it is a work arrangement, not a place, and matching it as one
@@ -507,14 +549,14 @@ def location_verdict(location_str, allowed_locations) -> dict:
           only US subdivisions are in the gazetteer, so 'London, ON' would otherwise drop
           its unresolvable 'ON' and be judged by 'London' alone as the United Kingdom —
           discarding a Canadian posting under a reason naming the wrong country.
-      (F) nothing resolved -> keep, NOT resolved.
+      (F) nothing resolved -> no verdict.
 
     Multi-country strings keep by construction: the test is `any(code allowed)`, never
     `all`, so "London, UK / New York, NY" survives. That single choice is what preserves
     the zero-false-discard invariant across the whole redesign.
     """
     if not location_str or not str(location_str).strip():
-        return {"keep": True, "note": "", "resolved": True, "ask_llm": False, "codes": []}
+        return True, ""
 
     allowed_norm = {_norm_loc(a) for a in allowed_locations if str(a).strip()}
     remote_allowed = any(_fold(a) == "remote" for a in allowed_locations)
@@ -526,7 +568,6 @@ def location_verdict(location_str, allowed_locations) -> dict:
 
     tokens = _tokenize(location_str)
     classified = _expand_unresolved([(t, *_classify_token(t)) for t in tokens])
-    codes = [c for _, _, c in classified if c]
     # Whether the STRING says remote (not the JD prose, so a JD that merely says "not
     # remote" can't false-match). Computed up front because it only ever decorates the
     # note on a keep — it must never be what DECIDES a keep, which was the old bug.
@@ -535,25 +576,23 @@ def location_verdict(location_str, allowed_locations) -> dict:
     # (B) direct match — geography only; "remote" is handled at (D), never as a place.
     geo_allowed = allowed_norm - {"remote"}
     if geo_allowed & {_norm_loc(t) for t in tokens}:
-        return {"keep": True, "note": "remote" if said_remote else "",
-                "resolved": True, "ask_llm": False, "codes": codes}
+        return True, "remote" if said_remote else ""
 
     # A region keeps when it contains any listed country.
     if any(keep_codes & _REGION_MEMBERS.get(_fold(t), frozenset()) for t in tokens):
-        return {"keep": True, "note": "remote" if said_remote else "",
-                "resolved": True, "ask_llm": False, "codes": codes}
+        return True, "remote" if said_remote else ""
 
     strong = [(t, c) for t, kind, c in classified if kind in ("country", "us_state") and c]
     # A country named inside an unsplittable token still counts as Tier A evidence.
     phrase_only = [(t, c) for t, c in _phrase_countries(location_str)
                    if c not in {code for _, code in strong}]
     strong += phrase_only
-    # Evidence in TOKEN ORDER, so a discard names the first foreign place a human reading
-    # the string would see ("London, Montreal, Singapore" -> United Kingdom, not Singapore).
+    # Evidence in TOKEN ORDER, so a discard names where the first place a human reading the
+    # string would see is ("London, Montreal, Singapore" -> United Kingdom, not Singapore).
     # Phrase-only hits are appended last: they exist precisely because nothing tokenized.
-    evidence = [(t, c) for t, kind, c in classified
+    evidence = [(t, kind, c) for t, kind, c in classified
                 if kind in ("country", "us_state", "subdivision", "city", "region") and c]
-    evidence += phrase_only
+    evidence += [(t, "country", c) for t, c in phrase_only]
     weak = [(t, c) for t, kind, c in classified if kind in ("subdivision", "city", "region") and c]
     unknown = [t for t, kind, _c in classified if kind == "unknown"]
 
@@ -574,19 +613,17 @@ def location_verdict(location_str, allowed_locations) -> dict:
     # country AND a city, so a Tier-A-decides-alone rule discarded
     # "New York City, London, Singapore" despite New York City resolving US.
     if any(c in keep_codes for _, c in strong) or any(c in keep_codes for c in winners):
-        return {"keep": True, "note": "remote" if said_remote else "",
-                "resolved": True, "ask_llm": False, "codes": codes}
+        return True, "remote" if said_remote else ""
 
     # (C) TIER A — a named country / US state is self-corroborating, so it discards on its
     # own, and it does so BEFORE the remote check: that ordering is the whole fix for
     # "Remote - India" (85 rows), while "Remote - US" keeps above.
     if strong:
-        return {"keep": False, "note": f"on-site in {_country_name(evidence[0][1])}",
-                "resolved": True, "ask_llm": False, "codes": codes}
+        return False, f"located in {_country_name(_cut_country(evidence, location_str))}"
 
     # (D) remote — reached only when nothing named a country.
     if said_remote:
-        return {"keep": True, "note": "remote", "resolved": True, "ask_llm": False, "codes": codes}
+        return True, "remote"
 
     # (E) TIER B — city/subdivision evidence discards only when CORROBORATED: either every
     # token resolved, or two tokens agree. A lone city beside an unresolvable token stays
@@ -594,18 +631,8 @@ def location_verdict(location_str, allowed_locations) -> dict:
     # wrong country for a Canadian posting).
     if weak:
         if unknown and len(weak) < 2:
-            return {"keep": True, "note": "", "resolved": False, "ask_llm": True, "codes": codes}
-        return {"keep": False, "note": f"on-site in {_country_name(evidence[0][1])}",
-                "resolved": True, "ask_llm": False, "codes": codes}
+            return None
+        return False, f"located in {_country_name(_cut_country(evidence, location_str))}"
 
-    # (F) no evidence at all. Keep, but record NO verdict — an unknown token means a
-    # model may still resolve it; a merely vague string means nobody can.
-    return {"keep": True, "note": "", "resolved": False,
-            "ask_llm": bool(unknown), "codes": codes}
-
-
-def resolve_location(location_str, allowed_locations) -> tuple[bool, str]:
-    """`(keep, note)` for the location gate — the two-value view of `location_verdict`,
-    kept so every existing caller and test stays byte-compatible."""
-    verdict = location_verdict(location_str, allowed_locations)
-    return verdict["keep"], verdict["note"]
+    # (F) no evidence at all.
+    return None

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import re
 
-# Every category a requirements-stage provider failure can be stored or counted as. Names the
-# cause so an expired login or a stopped Ollama reads as such, never as raw text.
+# Every category a requirements-stage failure can be stored or counted as. Names the cause so
+# an expired login or a stopped Ollama reads as such, never as raw text. `provider_error` is a
+# provider failure that names no cause; `requirements_error` is the stage's own failure (its
+# code raised or returned no result object), never the provider's.
 PROVIDER_ERROR_CATEGORIES = frozenset({
     "provider_error", "timeout", "executable_missing", "requirements_error",
     "provider_auth", "provider_unreachable", "quota_exhausted",
@@ -88,12 +90,34 @@ def cli_failure_category(message: str) -> str | None:
     return None
 
 
-def codex_error(stderr: str, prompt: str) -> str:
-    """The last `ERROR: ` line `codex exec` wrote itself, else "". Its stderr is a header, the
-    prompt word for word (seen on long prompts and control characters too), then its errors and,
-    under a line `codex` or `thinking`, the model's text. Only what is between the prompt and
-    the model's text is read; with no such echo, nothing is."""
-    stderr, prompt = (t.replace("\r\n", "\n").replace("\r", "\n") for t in (stderr or "", prompt))
-    _, echo, rest = stderr.rpartition(prompt.strip() or "\0")
-    own = re.split(r"^(?:codex|thinking)$", rest, maxsplit=1, flags=re.M)[0] if echo else ""
-    return next((line for line in reversed(own.split("\n")) if line.startswith("ERROR: ")), "")
+# A line of codex's own logger: "2026-12-17T08:07:02Z ERROR codex_login::auth::manager: ...".
+_CODEX_LOG = re.compile(r"\d{4}-\d\d-\d\dT\S+Z\s+[A-Z]+ ")
+
+
+def codex_error(returncode: int, stderr: str, prompt: str) -> str:
+    """The `ERROR: ` line a failed `codex exec` ends its stderr with, else "". Lines of its
+    logger can follow that line and are skipped.
+
+    Its stderr is a header, the prompt word for word (seen on long prompts and control
+    characters too), then its errors mixed with the model's text: an answer under a line `codex`
+    or `thinking`, a reasoning summary under no marker at all (seen on 0.167.2). So only
+    that last line is codex's own, and only when it exited by itself: stopped by a signal, the
+    model's text can be last. An error with a line break in it is therefore not read. Nothing is read with no word-for-word echo before it, after a
+    marker, or when the stderr ends in a second echo. Nor is an endpoint's raw JSON body, which
+    codex prints for an HTTP 400 and which can quote the prompt."""
+    if returncode <= 0:
+        return ""
+    stderr, prompt = (t.replace("\r\n", "\n").replace("\r", "\n").strip()
+                      for t in (stderr or "", prompt))
+    _, _, rest = stderr.partition(prompt or "\0")
+    if re.search(r"^(?:codex|thinking)$", rest, flags=re.M):
+        return ""
+    while True:
+        # Before each skip: an echoed prompt can itself end in what looks like a log line.
+        if rest.endswith(prompt):
+            return ""
+        before, _, last = rest.rpartition("\n")
+        if not _CODEX_LOG.match(last):
+            break
+        rest = before.rstrip()
+    return last if last.startswith("ERROR: ") and not last.startswith("ERROR: {") else ""

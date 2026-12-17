@@ -418,7 +418,8 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
         raise ValueError("invalid requirements error category")
     result_json = (json.dumps(result, ensure_ascii=False, separators=(",", ":"))
                    if result is not None else None)
-    error_message = ("The requirements provider failed; retry is pending."
+    failed = "check" if safe_category == "requirements_error" else "provider"
+    error_message = (f"The requirements {failed} failed; retry is pending."
                      if state == "provider_error" else None)
     try:
         conn.execute("BEGIN IMMEDIATE")

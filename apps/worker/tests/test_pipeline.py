@@ -225,7 +225,7 @@ def test_run_fetch_keep_predicate_classifies_stubs(db_path):
                         "b": "discard",     # location miss -> stored, un-hydrated
                         "c": "hydrate",     # survivor
                         "d": "drop",        # too old -> silent drop
-                        "e": "hydrate"}     # no location -> resolve_location's
+                        "e": "hydrate"}     # no location -> location_verdict's
                                             # rule (A) treats missing as keep -> survivor
     # The predicate must be TOTAL — nothing try/excepts the keep() call in the
     # adapter, so a raise on a location-less stub would abort the whole board.
