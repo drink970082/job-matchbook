@@ -261,7 +261,8 @@ def prune_connection_tests(conn: sqlite3.Connection, *, before: str) -> None:
 def pending_board_checks(conn: sqlite3.Connection, *, since: str) -> list[sqlite3.Row]:
     """The unanswered board checks worth a fetch. First MCP add_source's (#257) made at or
     after `since`: it waits for the answer, and stopped waiting for an older one. Then those of
-    boards added in the web (#415), which carry the watchlist row's `created_at`, of any age:
+    boards added in the web (#415), which carry the watchlist row's `created_at`, until
+    they are pruned after a day:
     until a pass fetches the board, the row shows the answer."""
     if not has_table(conn, "board_checks"):
         return []

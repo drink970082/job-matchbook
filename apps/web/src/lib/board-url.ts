@@ -45,8 +45,9 @@ export function resolveBoardUrl(raw: string | null | undefined): ResolvedBoard |
     }
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
     const host = u.hostname.toLowerCase()
-    // URL() rewrites a host with a percent-encoded or non-ASCII character; no board has one.
-    if (!String(raw).toLowerCase().includes(host)) return null
+    // URL() repairs a host (percent-encoded, non-ASCII, after "\\" or one slash); the worker does not.
+    const typed = /^https?:\/\/(?:[^/?#]*@)?([^/?#:]*)/i.exec(String(raw).trim())?.[1]
+    if (typed?.toLowerCase() !== host) return null
     const parts = u.pathname.split('/').filter(Boolean)
     // Single-segment slugs never contain '/' (a decoded %2F); workday's is built below.
     const board = (source: string, slug: string | null | undefined, multi = false) =>

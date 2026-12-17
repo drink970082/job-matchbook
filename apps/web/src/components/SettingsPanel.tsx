@@ -112,15 +112,6 @@ function inWords(value: unknown): string {
     return value === null || value === '' ? 'not set' : String(value)
 }
 
-// A save that got no answer: what it sent, and the stored values it would replace.
-interface LostSave { patch: Partial<ProfileFields>; base: Partial<ProfileFields> }
-// It can still be stored: the profile holds neither its values nor, in any of its fields, a third one.
-function mayStillArrive({ patch, base }: LostSave, stored: ProfileFields) {
-    const fields = Object.keys(patch) as ProfileField[]
-    return !fields.every((f) => sameValue(stored[f], patch[f]))
-        && fields.every((f) => sameValue(stored[f], patch[f]) || sameValue(stored[f], base[f]))
-}
-
 // The one candidate profile form (#224): every field every worker stage reads, saved in
 // one write through the same action and validation as MCP set_candidate_profile. A save sends
 // the edited fields only (#436), each with the stored value it was edited from.
@@ -134,8 +125,9 @@ export function SettingsPanel() {
     // A save threw or got no answer, so it may or may not be stored: until a reload, the form
     // keeps the edits and claims no version, so nothing can be confirmed.
     const [unsure, setUnsure] = useState(false)
-    // The saves without an answer that may still be stored.
-    const lost = useRef<LostSave[]>([])
+    // What the saves without an answer sent. These values are the form's own only until it shows
+    // the stored profile again: after that, finding one stored is a change like any other.
+    const lost = useRef<Partial<ProfileFields>[]>([])
     const [lostNote, setLostNote] = useState(false)
     const [news, setNews] = useState<string | null>(null)
     const [clash, setClash] = useState<string | null>(null)  // why the last save was refused
@@ -148,16 +140,17 @@ export function SettingsPanel() {
 
     // Show what is stored now. `keep` names the fields whose edits stay in the form, `saved` the
     // ones this form just wrote; any other field that changed is named, so that nobody confirms
-    // a value that came in unseen.
+    // a value that came in unseen. (A refused save names its own fields.)
     const show = useCallback((profile: ProfileView | null, { keep = [], saved = [] }: {
         keep?: readonly ProfileField[]; saved?: readonly ProfileField[]
     } = {}) => {
         const [was, now] = [lastShown.current?.profile ?? BLANK_PROFILE, profile ?? BLANK_PROFILE]
         const changed = lastShown.current ? PROFILE_FIELDS.filter((f) => !sameValue(was[f], now[f])
-            && !saved.includes(f) && !lost.current.some(({ patch }) => f in patch && sameValue(patch[f], now[f]))) : []
+            && !saved.includes(f) && !keep.includes(f)) : []
         setNews(changed.length ? `Changed since the form last showed the profile: ${changed.map(label).join(', ')}.` : null)
-        lost.current = lost.current.filter((l) => mayStillArrive(l, now))
-        setLostNote(lost.current.length > 0)
+        // Nothing was written since the form last showed the profile, so the lost save was not.
+        setLostNote(lost.current.length > 0 && lastShown.current?.profile?.version === profile?.version)
+        lost.current = []
         lastShown.current = { profile }
         setLoaded({ profile })
         setD((x) => ({ ...draftFrom(now), ...Object.fromEntries(keep.map((f) => [f, x[f]])),
@@ -196,23 +189,23 @@ export function SettingsPanel() {
         try { clean = validateProfilePatch(valuesFrom(d, was)) } catch (e: any) { toast.error(named(e.message)); return }
         const edited = editedFields(d, was).filter((f) => !sameValue(clean[f], was[f]))
         return run(async () => {
-            let sent: LostSave | null = null
+            let sent: Partial<ProfileFields> | null = null
             try {
                 // An earlier save without an answer may be stored. Its values are this form's own:
                 // they are no one else's change, and a field put back since then is sent again.
                 const read = edited.length === 0 || lost.current.length > 0
                 const profile = read ? (await answer(getCandidateProfile())).profile : stored
                 const now: ProfileFields = profile ?? BLANK_PROFILE
-                const own = (f: ProfileField) => lost.current.some(({ patch }) => f in patch && sameValue(patch[f], now[f]))
+                const own = (f: ProfileField) => lost.current.some((patch) => f in patch && sameValue(patch[f], now[f]))
                 const fields = PROFILE_FIELDS.filter((f) => edited.includes(f) || (own(f) && !sameValue(clean[f], now[f])))
                 if (!fields.length) {
                     show(profile)
                     toast.success('Candidate profile: nothing changed')
                     return
                 }
-                sent = { patch: pick(clean, fields),
-                    base: Object.fromEntries(fields.map((f) => [f, own(f) ? now[f] : was[f]])) }
-                const result = await answer(setCandidateProfile(sent.patch, 'web', sent.base))
+                sent = pick(clean, fields)
+                const base = Object.fromEntries(fields.map((f) => [f, own(f) ? now[f] : was[f]]))
+                const result = await answer(setCandidateProfile(sent, 'web', base))
                 if (result.success) {
                     const { unchanged, ...after } = result.data
                     toast.success(unchanged && !fields.some(own) ? 'Candidate profile: nothing changed' : 'Candidate profile saved')
@@ -420,7 +413,7 @@ export function SettingsPanel() {
                     form: save again to replace the stored value, or discard your changes.
                 </p>
             )}
-            {news && <p role="status" className="text-sm">{news} The form shows the stored values now.</p>}
+            {news && <p role="status" className="text-sm">{news} The form shows what is stored there now.</p>}
             {lostNote && !unsure && (
                 <p role="status" className="text-sm">
                     The save that got no answer is not stored so far. It can still arrive: if you need to be sure,

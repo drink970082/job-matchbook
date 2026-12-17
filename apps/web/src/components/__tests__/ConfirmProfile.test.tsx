@@ -412,7 +412,37 @@ describe('a call that never answers (Next drops queued actions on a navigation)'
         await act(async () => { fireEvent.click(button()) })
         expect(stored.confirmed).toBe(false)
         expect(locations()).toHaveValue('Mexico')
+        expect(screen.getAllByText(/Changed since .*"Locations"/)).toHaveLength(2)
         expect(screen.queryByText(/can still arrive/)).toBeNull()
+    })
+
+    it('a save that did arrive, and was changed again since, is not said to be still on its way', async () => {
+        await open()
+        type('Mexico')
+        const arrive = await loseSave()
+        arrive()
+        edit(['Canada'])
+        await click('Discard changes')
+        expect(locations()).toHaveValue('Canada')
+        expect(screen.queryByText(/can still arrive/)).toBeNull()
+    })
+
+    const years = () => screen.getByLabelText('Most years of experience a posting may require')
+    it.each(['a Discard', 'a save of the old value'])(
+        'after %s, the value a lost save sent is a change like any other: kept, and named', async (how) => {
+        stored.years = 5
+        await open()
+        fill(years(), '3')
+        const arrive = await loseSave()
+        if (how === 'a Discard') await click('Discard changes')
+        else { arrive(); fill(years(), '5'); await act(async () => save()) }
+        expect(stored.years).toBe(5)
+        stored = { ...stored, version: stored.version + 1, years: 3 }  // another client
+        type('Mexico')
+        await act(async () => save())
+        expect(stored).toMatchObject({ years: 3, locations: ['Mexico'] })
+        expect(years()).toHaveValue('3')
+        expect(screen.getAllByText(/Changed since .*"Most years of experience a posting may require"/)).toHaveLength(2)
     })
 
     it('an unanswered save that arrives after a newer save changes nothing', async () => {
@@ -497,13 +527,15 @@ describe('a form older than the stored profile', () => {
 
     it('a list edited in both places is not saved until the user has seen the other list', async () => {
         await open()
-        stored = { ...stored, version: 2, openTo: ['Infra'] }
+        stored = { ...stored, version: 2, openTo: ['Infra'], years: 4 }
         fill(screen.getByLabelText('Open to'), 'Data')
         fireEvent.click(screen.getByRole('button', { name: 'Add to Open to' }))
         type('Mexico')
         save()
         expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: changed somewhere else since this form showed it. "Open to" is now: Infra.')
         expect(stored).toMatchObject({ version: 2, locations: ['Canada'], openTo: ['Infra'] })
+        // The other message names only the fields that show the stored value.
+        for (const news of screen.getAllByText(/Changed since/)) expect(news.textContent).toMatch(/profile: "Most years[^"]*"\./)
         expect(screen.getByRole('button', { name: 'Remove Data' })).toBeInTheDocument()
         expect(locations()).toHaveValue('Mexico')
         expect(button()).toBeDisabled()
@@ -518,6 +550,7 @@ describe('a form older than the stored profile', () => {
         type('Mexico')
         save()
         await screen.findByText(/"Locations" is now: USA/)
+        expect(screen.queryByText(/Changed since/)).toBeNull()
         fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
         await waitFor(() => expect(locations()).toHaveValue('USA'))
         expect(screen.queryByRole('alert')).toBeNull()

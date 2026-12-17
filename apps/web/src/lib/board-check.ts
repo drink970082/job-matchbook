@@ -8,7 +8,7 @@ import { prisma } from '@/lib/db'
 // (`checkState`, #415). Not 'use server': the client imports only the type.
 
 // How long a board added in the Sources tab reads "checking", from the request and again from
-// the moment the worker takes it. A later answer still shows.
+// the moment the worker takes it. A later answer shows when the page is loaded again.
 export const CHECKING_MS = 120_000
 
 export type BoardCheck =

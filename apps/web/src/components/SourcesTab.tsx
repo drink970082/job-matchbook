@@ -84,7 +84,7 @@ function CheckResult({ check, onRemove }: { check: BoardCheck; onRemove: () => v
         checking: ['Checking the board...', 'The worker reads the list of postings once'],
         lists_postings: ['Lists postings', 'The worker read the board. It is fetched on the next worker pass'],
         not_checked: ['Not checked: no answer from the worker yet',
-            'Its daemon may not be running, or is busy. The board is fetched on the next worker pass'],
+            'Its daemon may not be running, or is busy. Reload the page to see a later answer. The board is fetched on the next worker pass'],
     }[check.state]
     return <span className="whitespace-normal text-muted-foreground" title={hint}>{text}</span>
 }

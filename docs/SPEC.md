@@ -359,7 +359,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     a provider that needs a key has none stored; its `ollama` row asks the stored base URL.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
     web's `board_checks` rows: MCP `add_source`'s while they are younger than 40 s, then those of
-    boards added in the Sources tab (#415), of any age, unless the board is off the list or a pass
+    boards added in the Sources tab (#415), up to a day old, unless the board is off the list or a pass
     has fetched it. The queue is read again after each answer, so `add_source` waits for one board
     at most. An answer is one read of the board's list (`source_check.verify_board` over `fetch.board_has_listings`, no
     detail call), storing the refusal reason or NULL when the board lists a posting. Each
@@ -1027,8 +1027,11 @@ to other adapters.
   edit writes nothing. After any read or save the form shows the stored value of every
   other field and names the ones that changed since it last showed the profile, beside the Confirm
   button too. After a save with no answer the next one first reads the profile: the values
-  that save sent count as the form's own, and a field put back since is sent again. If it has
-  not arrived by the time the profile is read, the form says it still can. The whole form
+  that save sent count as the form's own, and a field put back since is sent again. That ends
+  when the form has shown the stored profile again (a discard or a save): a lost value found
+  later is a change like any other, kept and named. If nothing was written by the time the
+  profile is read, the form says that the save can still arrive. A refused save names the
+  fields it was refused for, and the fields that keep an edit are not named as shown. The whole form
   is validated, so a stored clearance outside the list blocks a save until it is replaced. MCP
   `set_candidate_profile` sends no `base`: the fields it gives replace the stored ones.
 - **The stub gate decides which detail calls a pass makes.**
@@ -1200,7 +1203,7 @@ to other adapters.
   again never shows the older one. The row reads "Checking the board" for two minutes from
   the request, and for two more from the moment the worker takes it; then "Lists postings", the
   refusal reason with a Remove button (which asks first) and a place under "Needs attention", or "Not
-  checked" when no answer came: no daemon runs, or it is busy. A later answer still shows.
+  checked" when no answer came: no daemon runs, or it is busy. A later answer, up to a day after the add, shows when the page is loaded again.
   Once a pass has recorded the board, its health shows instead. `health` stays `never_fetched`
   until then, and MCP `list_sources` does not carry the check. Recipe boards are not checked, and an add
   through MCP or `/api/v1/watchlist` asks for none: the caller has checked it.
@@ -1684,7 +1687,7 @@ changes it.
 | A web add shows its own board check, and an older answer for the same board never | `apps/web/src/__tests__/watchlist.int.test.ts::a board removed and added again does not show the older answer` |
 | A web add stands when its check cannot be asked for | `apps/web/src/__tests__/watchlist.int.test.ts::the add stands when the check cannot be asked for` |
 | The Sources page stops asking for a check when it is answered or the page is left | `apps/web/src/components/__tests__/SourcesTab.test.tsx::leaving the page stops the polling, also while a request is out` |
-| The worker answers a web add's check however late, and `add_source`'s first | `apps/worker/tests/test_board_check.py::test_a_request_add_source_waits_on_goes_before_the_web_adds` |
+| The worker answers a web add's check up to a day late, and `add_source`'s first | `apps/worker/tests/test_board_check.py::test_a_request_add_source_waits_on_goes_before_the_web_adds` |
 | A web add is not fetched until the next pass | `apps/web/src/__tests__/watchlist.int.test.ts::a board just added is never fetched until a worker pass records it` |
 | A browser board add warns unless the latest pass had browser sources on | `apps/web/src/__tests__/api-v1.int.test.ts::adding a browser board warns unless the latest pass recorded browser sources on (#233)` |
 | Mark Applied creates the application and the back-link together | `apps/web/src/__tests__/actions.int.test.ts::markJobApplied creates the application and links the posting` |
