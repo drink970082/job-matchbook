@@ -1,7 +1,7 @@
 'use server'
 
 import { prisma } from '@/lib/db'
-import { NO_REPLY } from '@/lib/constants'
+import { NO_REPLY } from '@/lib/application-status'
 
 // Active = not Offer/Accepted/Rejected/Withdrew and something happened in the last 60
 // days (latest status-history date, else date_applied): with Ghosted gone (#205), an

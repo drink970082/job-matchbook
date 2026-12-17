@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 
-import { NO_REPLY, type ChartStatus } from '@/lib/constants'
+import { NO_REPLY, type ChartStatus } from '@/lib/application-status'
 
 interface SankeyChartProps {
     data: { from: string; to: string; value: number }[]

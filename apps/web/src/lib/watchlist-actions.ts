@@ -1,7 +1,8 @@
 'use server'
 
 import { prisma } from '@/lib/db'
-import { type Actor, VALID_SOURCES, RECIPE_SOURCES } from '@/lib/constants'
+import { type Actor } from '@/lib/constants'
+import { VALID_SOURCES, RECIPE_SOURCES } from '@/lib/sources'
 import { checkedActor } from '@/lib/action-helpers'
 import { refused } from '@/lib/refusal'
 import { resolveBoardUrl, SLUG_OK } from '@/lib/board-url'

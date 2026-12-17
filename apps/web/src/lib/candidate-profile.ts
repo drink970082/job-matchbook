@@ -4,8 +4,21 @@
 // The worker's counterpart is apps/worker/ats_worker/profile.py; both run
 // worker/tests/fixtures/candidate-profile-cases.json.
 
-import { DEGREES, WORK_AUTHORIZATIONS } from '@/lib/constants'
 import { Refusal } from '@/lib/refusal'
+
+// candidate.work_authorization's closed vocabulary; must match the worker's
+// profile_vocabulary.VALID_WORK_AUTHORIZATION (the requirements stage compares the exact value).
+export const WORK_AUTHORIZATIONS = ['citizen', 'permanent resident', 'authorized-no-sponsorship', 'needs visa sponsorship'] as const
+
+// candidate_profile.security_clearance's closed vocabulary; must match the worker's
+// profile_vocabulary.VALID_SECURITY_CLEARANCE. Only 'none' cuts (postings that require a
+// clearance); every other value counts as holding enough. Blank is "do not check".
+export const SECURITY_CLEARANCES = ['none', 'confidential', 'secret', 'top secret', 'ts/sci'] as const
+
+// candidate_profile education degrees, ranked lowest first; must match the worker's
+// profile.DEGREES (profile_vocabulary.DEGREE_RANK), which compares the highest one by rank.
+// Pinned on both sides by worker/tests/fixtures/candidate-profile-cases.json.
+export const DEGREES = ['none', 'high school', 'associate', "bachelor's", "master's", 'phd'] as const
 
 export type Degree = (typeof DEGREES)[number]
 export interface Education { degree: Degree; field: string }
@@ -34,7 +47,6 @@ const LISTS = { title_include: [100, 100], title_exclude: [100, 100], locations:
     target_roles: [30, 200], open_to: [30, 200], not_interested: [30, 200] } as const
 const MAX_ROWS = 30
 const MAX_TEXT = 200
-const MAX_CLEARANCE = 100
 const MAX_AGE_DAYS = 3650
 const MAX_YEARS = 60
 export const PROFILE_FIELDS: readonly ProfileField[] = ['title_include', 'title_exclude', 'max_age_days', 'locations',
@@ -46,6 +58,12 @@ const text = (v: unknown, what: string, max: number) => {
     const t = v.trim()
     if (t.length > max) throw new Refusal(`${what} is over ${max} characters`)
     return t
+}
+// One of a closed vocabulary, or blank; trimmed and case-folded.
+const word = (v: unknown, what: string, words: readonly string[]) => {
+    const w = text(v, what, MAX_TEXT).toLowerCase()
+    if (w && !words.includes(w)) throw new Refusal(`${what} must be blank or one of: ${words.join(', ')}`)
+    return w
 }
 const list = (v: unknown, what: string, maxItems: number) => {
     if (!Array.isArray(v)) throw new Refusal(`${what} must be a list`)
@@ -106,14 +124,8 @@ export function validateProfilePatch(input: unknown): Partial<ProfileFields> {
         }
         out.max_age_days = n
     }
-    if (o.work_authorization !== undefined) {
-        const w = text(o.work_authorization, 'work_authorization', MAX_TEXT).toLowerCase()
-        if (w && !(WORK_AUTHORIZATIONS as readonly string[]).includes(w)) {
-            throw new Refusal(`work_authorization must be blank or one of: ${WORK_AUTHORIZATIONS.join(', ')}`)
-        }
-        out.work_authorization = w
-    }
-    if (o.security_clearance !== undefined) out.security_clearance = text(o.security_clearance, 'security_clearance', MAX_CLEARANCE)
+    if (o.work_authorization !== undefined) out.work_authorization = word(o.work_authorization, 'work_authorization', WORK_AUTHORIZATIONS)
+    if (o.security_clearance !== undefined) out.security_clearance = word(o.security_clearance, 'security_clearance', SECURITY_CLEARANCES)
     for (const key of ['exclude_internships', 'exclude_contract'] as const) {
         if (o[key] === undefined) continue
         if (typeof o[key] !== 'boolean') throw new Refusal(`${key} must be true or false`)
