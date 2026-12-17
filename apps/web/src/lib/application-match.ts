@@ -7,7 +7,7 @@
 //
 // A match is a suggestion for one human click. The one exception is a new application
 // whose URL matches exactly one stored posting: it is linked when created (#321,
-// postingsByUrl in action-helpers.ts). Title similarity is not a match signal (in the
+// postingsByUrl in application-rules.ts). Title similarity is not a match signal (in the
 // sample, every company-matched pair at 0.55-0.83 was a different role): it only orders
 // the company picker. There is no date gate: a posting is often first fetched after the
 // apply date.

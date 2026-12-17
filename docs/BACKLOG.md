@@ -123,6 +123,10 @@ data before selecting it.
   is unbuilt.
 ## Web, docs and skills
 
+- **The edit form can forget the second of two lost saves:** when two saves in a row get no
+  answer and the reload after the first lands while the second runs, `StatusHistoryModal` takes
+  the second one's values for stored ones that are gone. Cancel, Edit and Save then send nothing.
+  Found by reading the code; very unlikely, and no text written elsewhere is at risk.
 - **The AI provider and Sources forms in Settings send all their fields:** a tab opened
   before another one saved puts the older values back, as the profile form did. Only the web writes
   these settings, so it takes two tabs.

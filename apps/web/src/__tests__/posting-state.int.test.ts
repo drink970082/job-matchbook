@@ -266,7 +266,7 @@ test('two Mark Applied calls at once record one application', async () => {
     const answers = await Promise.all([markJobApplied(p.id, 'SWE'), markJobApplied(p.id, 'SWE', 'mcp', { createNew: true })])
     expect(answers.filter((a) => a.success)).toHaveLength(1)
     expect(answers.find((a) => !a.success)).toEqual({ success: false, error: 'Job is not eligible to mark applied' })
-    expect([await prisma.applications.count(), await prisma.status_history.count(), await prisma.audit_log.count()]).toEqual([1, 1, 1])
+    expect([await prisma.applications.count(), await prisma.status_history.count(), await prisma.audit_log.count()]).toEqual([1, 1, 2]) // its add and its link
 })
 
 test('the filter rejects retired stages and keys', async () => {

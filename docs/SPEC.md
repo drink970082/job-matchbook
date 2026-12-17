@@ -700,8 +700,9 @@ through Prisma and writes only through Server Actions.
 
 - **`lib/*-actions.ts` — every mutation and aggregation**, one `'use server'` file per
   domain (`activity-`, `analytics-`, `application-`, `audit-`, `category-`, `csv-`, `job-`, `link-`,
-  `profile-`, `provider-`, `setup-`, `source-settings-`, `watchlist-actions.ts`). Shared helpers live in
-  `action-helpers.ts`, which is not `'use server'` so they are not endpoints. Each write
+  `profile-`, `provider-`, `setup-`, `source-settings-`, `watchlist-actions.ts`). The application rules
+  they share live in `application-rules.ts`, the actor check and the literal `LIKE` pattern in
+  `action-helpers.ts`; neither is `'use server'`, so they are not endpoints. Each write
   takes an `actor` (`web` or `mcp`) and writes its `audit_log` row in the same
   transaction (§9 "Application invariants", "Watchlist"). A write returns `{success:
   false, error}` only for an expected refusal (a `Refusal` from `lib/refusal.ts`, or one
@@ -1361,8 +1362,8 @@ to other adapters.
   unless `createNew`; else it creates the
   application (`status='Applied'`, dated `date`, default today, `category` chosen by the user at apply time from the
   configured vocabulary — free-form, default `Others` when blank — url from `job_url`) and atomically
-  sets the posting's `application_id`, which takes it out of every state. Application and
-  back-link are created together or not at all.
+  links it to the posting (audited `link`), which takes the posting out of every state. Application and
+  link are created together or not at all.
 - **Linking applications to postings** (`lib/application-match.ts`, `lib/link-actions.ts`,
   #241). A suggestion carries `match`, best first: **`url`** same posting URL
   (`urlIdentity`: host and path, plus a fragment and the query values that hold a digit
@@ -1403,7 +1404,8 @@ to other adapters.
   when none remains; every status write recomputes it in the same transaction. A
   backdated change is recorded but does not become current unless it is the latest.
 - **Creation writes the initial `Applied` row.** `addApplication`, `markJobApplied` and
-  CSV import insert an `Applied` row at the start of `date_applied` (`T00:00:00.000Z`,
+  CSV import create through one function (`createApplication`: the row, its history, the `add`
+  audit row, the link), which inserts an `Applied` row at the start of `date_applied` (`T00:00:00.000Z`,
   clamped to now so a same-day change sorts after it); a non-`Applied` creation status
   adds a second row on the same timestamp. An edit of `date_applied` moves the first row (below).
 - **A blank name and a bad date are refused.** `addApplication` refuses a blank (empty or
@@ -1504,8 +1506,9 @@ to other adapters.
   application id) in the same transaction: action `add` (payload: the row), `update` /
   `status` / `remove_history` (`{before, after}`, plus `history` or `removed` for the
   history row, and for a `status` the `day` it was recorded for; an `update` that moved the first history row adds `moved`, that row's
-  `{before, after}`), `remove` (the row with its `status_history` and `job_posting_ids`), `link` and `unlink` (the row and the posting as it was). CSV
-  import audits one `add` (actor `web`) per imported row. A rejected write writes none.
+  `{before, after}`), `remove` (the row with its `status_history` and `job_posting_ids`), `link` and `unlink` (the row and the posting as it was). An application
+  created for a posting, whichever of the three made it, writes two: `add`, then `link`, which names the posting. CSV
+  import's actor is `web`. A rejected write writes none.
 - **KPIs** (`getKPIs`): `total` = every application; `active` = not Offer / Accepted /
   Rejected / Withdrew and the latest status-history date (else `date_applied`) within
   60 days, so a silent application drops out (not `last_updated`, the write stamp); `screening`, `interviewing`, `rejected`; `offer`
@@ -1906,6 +1909,8 @@ changes it.
 | An edit leaves the fields it does not change, newer notes included | `apps/web/src/__tests__/application-edit.int.test.ts::a title edit leaves a newer note intact` |
 | A stale notes edit is refused whole | `apps/web/src/__tests__/application-edit.int.test.ts::a stale notes edit is refused, with nothing of the same save stored` |
 | The form compares with the text its edit started from, not the row reloaded after a refusal | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::sends a notes edit with the text it started from, also after the application changed under it` |
+| After a lost answer, an edit begun on a row read since starts from that row alone | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::after a save with no answer, Cancel and Edit on a row read since start from that row alone` |
+| A retry names every notes text a lost answer may have stored | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::after several saves with no answer, the next one names every text that may be stored` |
 | A notes append keeps a web edit and another append | `apps/web/src/__tests__/application-edit.int.test.ts::an append after a web edit keeps both, and so do two appends` |
 | A `date_applied` edit moves the first history row and recomputes the status | `apps/web/src/__tests__/application-edit.int.test.ts::correcting the date applied moves the first history row, and the status follows` |
 | A `date_applied` later than another history row is refused | `apps/web/src/__tests__/application-edit.int.test.ts::a date applied later than another status is refused, with nothing of the same save stored` |
@@ -1915,6 +1920,7 @@ changes it.
 | The user's own `Applied` rows never move | `apps/web/src/__tests__/application-edit.int.test.ts::another Applied row, on the same day or an earlier one, is never the one moved` |
 | `deleteApplication` frees its postings | `apps/web/src/__tests__/application-audit.int.test.ts::deleting an application unlinks its posting, so markJobApplied succeeds again` |
 | Every application write leaves one audit row | `apps/web/src/__tests__/application-audit.int.test.ts::UI writes: each of the five leaves one audit row, actor=web, with before/after` |
+| An application created for a posting leaves an `add` and a `link` that names it | `apps/web/src/__tests__/application-audit.int.test.ts::every way to create an application for a posting leaves the same two audit rows, and the link names the posting (#463)` |
 | A rejected write leaves no audit row | `apps/web/src/__tests__/application-audit.int.test.ts::a rejected write is not audited` |
 | KPI buckets and the 60-day active window | `apps/web/src/__tests__/actions.int.test.ts::getKPIs aggregates all status buckets and the 60-day active window` |
 | A CSV row with an unreadable date is an error, an unknown status a warning, and the good rows import | `apps/web/src/__tests__/actions.int.test.ts::a CSV import adds the good rows, and names each bad date and unknown status by its row` |

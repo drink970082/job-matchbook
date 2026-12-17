@@ -81,8 +81,33 @@ test('MCP writes are audited with actor=mcp', async () => {
     await write('mark_job_applied', { job_id: jp.id, category: 'SWE' })
 
     const log = await audits()
-    expect(log.map((r) => [r.action, r.actor])).toEqual([['add', 'mcp'], ['update', 'mcp'], ['status', 'mcp'], ['add', 'mcp']])
+    expect(log.map((r) => [r.action, r.actor])).toEqual([['add', 'mcp'], ['update', 'mcp'], ['status', 'mcp'], ['add', 'mcp'], ['link', 'mcp']])
     expect(payload(log[3]).company_name).toBe('Beta')
+})
+
+test('every way to create an application for a posting leaves the same two audit rows, and the link names the posting (#463)', async () => {
+    const url = (n: number) => `https://example.com/jobs/${n}`
+    const jobs: Record<string, number> = {}
+    for (const [i, name] of ['Marked', 'Added', 'Imported'].entries()) {
+        jobs[name] = (await prisma.job_postings.create({ data: makeJobPosting({ company_name: name, external_id: name, job_url: url(i + 1), verdict: 'cut' }) })).id
+    }
+    expect((await markJobApplied(jobs.Marked, 'SWE')).success).toBe(true)
+    expect((await addApplication({ company_name: 'Added', job_title: 'Dev', date_applied: '2026-11-17', job_id: jobs.Added })).success).toBe(true)
+    expect(await importApplicationsCSV(`company_name,job_title,date_applied,application_url\nImported,Dev,2026-11-17,${url(3)}`))
+        .toMatchObject({ success: true, added: 1, linked: 1 })
+
+    const log = await audits()
+    for (const [name, jobId] of Object.entries(jobs)) {
+        const app = await prisma.applications.findFirstOrThrow({ where: { company_name: name }, include: { job_posting: true } })
+        const { job_posting, ...row } = app
+        expect(job_posting!.id).toBe(jobId)
+        const own = log.filter((r) => r.entity_id === app.id)
+        expect(own.map((r) => [r.entity, r.action, r.actor])).toEqual([['applications', 'add', 'web'], ['applications', 'link', 'web']])
+        expect(payload(own[0])).toEqual(row)
+        expect(payload(own[1])).toEqual({ ...row, job_posting: {
+            id: jobId, company_name: name, job_title: job_posting!.job_title, verdict: 'cut', application_id: null } })
+    }
+    expect(log).toHaveLength(6)
 })
 
 test('a row written from the web is stamped actor=web: the application, its history and a status change', async () => {
