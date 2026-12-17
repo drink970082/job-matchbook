@@ -25,11 +25,11 @@ before spending subscription allowance or money. Hermetic checks need no provide
 The native triage backend rests on a model-proxy measurement, not human truth
 ([STAGES](STAGES.md) section 5.6): 0 of 7 real applications skipped is a small recall
 sample. There is no committed corpus and no `make` target for it; a re-measurement uses
-the operator's private data. The `extract` backend, the default packs and a request
-that asks the preference question alone are unmeasured. So is the experience question
-as it is sent now, at any `max_required_years`: the measured one cut at three or more
-required years (a maximum of 2) and carried the education and experience facts, where this
-one carries only the highest degree. A re-measurement includes postings with a floor per degree ("BS + 5
+the operator's private data. The `extract` backend, the default preference pack and a request
+that asks the preference question alone are unmeasured. The experience
+question as it is sent now was checked on a private sample before release; the figure in
+STAGES is for an earlier text, which cut at three or more required years and carried the
+education and experience facts. A re-measurement includes postings with a floor per degree ("BS + 5
 years or MS + 3 years"), read for a bachelor's and for a master's: hermetic tests check only
 that the request carries the degree and the rule, not which route the model picks.
 Ordering the kept postings is not a product goal.

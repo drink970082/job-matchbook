@@ -122,7 +122,7 @@ class CandidateProfile:
 
 
 def default_packs(max_required_years: int | None) -> dict:
-    """The committed, system-owned question packs (unvalidated until #182 measures them).
+    """The committed, system-owned question packs (what is measured: STAGES 5.6, #182).
     The experience pack holds the user's maximum, and is None without one."""
     def text(name):
         return (DEFAULT_PACKS_DIR / name).read_text(encoding="utf-8")

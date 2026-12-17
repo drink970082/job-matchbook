@@ -183,7 +183,8 @@ and the committed default question packs (`apps/worker/ats_worker/triage_packs/`
 provider (`extract`) answers the same packs (it receives your profile), unvalidated, with the
 triage limit as its only cap: on a metered `api` provider that is up to two uncapped calls per
 posting per pass unless you set it. The measurements in SPEC are for the operator's private
-packs; the default packs are unmeasured on either.
+packs. The default preference pack is unmeasured; the default experience question was checked on
+a private sample before release.
 
 Triage cuts on required years only when you set "Most years of experience a posting may
 require" in the profile. Blank means no experience cut (and one call per posting instead of

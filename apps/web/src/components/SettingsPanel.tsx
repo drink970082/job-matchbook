@@ -316,8 +316,7 @@ export function SettingsPanel() {
                             {d.context === null && ' When a posting asks for different years per degree, your highest degree decides.'}
                         </Help>
                         <Help>
-                            Not yet measured on real postings as it is asked now. An earlier version was, only for
-                            cutting at three or more required years (2 here).
+                            This question was checked on a private sample before release.
                             A change applies to postings evaluated from the next worker pass on.
                         </Help>
                         {stored?.packs === 'custom' && !d.dropPacks && (
@@ -328,7 +327,7 @@ export function SettingsPanel() {
                 <p className="text-sm">
                     Question packs: {stored?.packs === 'custom'
                         ? 'your custom packs.'
-                        : 'the committed defaults (not yet measured on real postings).'}
+                        : 'the committed defaults (the one about preferences is not yet measured on real postings).'}
                 </p>
                 {stored?.packs === 'custom' && (
                     <div className="space-y-1">

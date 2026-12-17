@@ -543,7 +543,7 @@ required question and skip key, since such a pack would keep everything, and a p
 any other question. Invalid stored custom packs skip triage before any call; the log and
 the Activity strip say to clear them (Settings, or MCP `clear_custom_packs`), which falls
 back to the defaults, and the postings wait until then (section 2). The
-defaults are unmeasured (#182).
+default preference pack is unmeasured (#182); for the experience question see section 5.6.
 
 A stored custom experience pack is asked as stored and ignores `max_required_years`. It may
 cut on `three_plus` or `above_candidate`, and without a custom context it reads the education
@@ -790,9 +790,10 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   sent with the candidate's education and experience facts, agreed with a blind review on 50
   of 52; together they leave about a quarter of checked postings. Seven applications is a
   small recall sample. The measured preference request held other questions beside that
-  one; the request that asks it alone (section 4.2) is not measured. Nor is the experience
-  question as it is sent now, at any maximum: it names the user's number and carries only the
-  highest degree (section 4.1). Ordering within `keep` was measured and tied publication-time
+  one; the request that asks it alone (section 4.2) is not measured. The figure for the
+  experience question is for an earlier text. The text in use, which names the user's number
+  and is sent with only the highest degree (section 4.1), was checked on a private sample
+  before release. Ordering within `keep` was measured and tied publication-time
   order.
 
 ### 5.7 What a small model can and cannot do here
