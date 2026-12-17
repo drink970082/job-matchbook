@@ -1,4 +1,5 @@
 requests>=2.31
+idna>=3
 beautifulsoup4>=4.12
 apscheduler>=3.10
 # Recipe validation against apps/web/src/lib/recipe.schema.json (ats_worker/recipe_schema.py).

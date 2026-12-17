@@ -115,7 +115,7 @@ def test_fetch_stops_when_a_page_repeats():
     # A board that clamps `pr` and re-serves the last page must not loop forever:
     # the same payload every call yields no NEW ids on page 1 -> stop.
     class _RepeatSession:
-        def get(self, url, params=None, timeout=None):
+        def get(self, url, params=None, timeout=None, **_kw):
             return FakeResponse(text=ICIMS_HTML)
 
     out = icims.fetch("careers-sig", "SIG", session=_RepeatSession())
