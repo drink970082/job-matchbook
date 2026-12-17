@@ -11,9 +11,9 @@ data before selecting it.
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
   date fallbacks need per-source observation. Full-JD quality feeds the requirements stage, triage and
   the MCP reader alike.
-- **Usage telemetry:** after a `codex` requirements call the pass takes one best-effort HTTP usage
-  snapshot (`quota.json`), which has failed intermittently with 403. It is a
-  display, not a spend limit; triage's limit is the spend cap in Settings.
+- **Usage telemetry:** the quota snapshot (`quota.json`) fails intermittently with 403 on the
+  codex endpoint. It is a display, not a spend limit; triage's limit is the spend cap in
+  Settings.
 ## Fetch
 
 - **Three watchlist boards answer 404 on their list** (slug changed or board gone); board
@@ -110,6 +110,9 @@ data before selecting it.
 - `deleteApplication`, `deleteHistoryItem`, `exportApplicationsCSV`,
   `importApplicationsCSV`, `getCategories` and `setCategories` are covered only by the
   excluded integration suite (`*.int.test.ts`); `getApplicationHistory` has no test.
+- **Mark Applied and its link ignore an answer that is no action's result** (a proxy's error page
+  resolves the call with undefined): `'match' in result` in `JobsView.tsx` then throws, so the
+  dialog says nothing, while the write may be stored. The other writes go through `answer()`.
 - **An unclosed quote in an imported CSV swallows the rows after it:** `parseCSV`
   (`csv-actions.ts`) reads to the end of the file as one cell, so those rows are not
   imported and no error or warning says so.

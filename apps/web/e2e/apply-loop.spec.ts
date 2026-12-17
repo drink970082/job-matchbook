@@ -27,6 +27,34 @@ test('marking a posting applied removes it from the list and adds it to Applicat
     await expect(page.locator('tr', { hasText: 'Acme Robotics' })).toHaveCount(1)
 })
 
+test('an application still being written when Applications opens appears there without a reload', async ({ page }) => {
+    // First the request is held until that page is shown, then about as long as the page takes to open.
+    for (const [company, held] of [['Acme Robotics', true], ['Initech Cloud', false]] as const) {
+        await page.goto('/jobs')
+        if (!held) await page.getByLabel('State').selectOption('cut')
+        await page.locator('tr', { hasText: company }).getByRole('button', { name: /^Mark applied/ }).click()
+        let release = () => {}
+        const wait = new Promise<void>((resolve) => { release = resolve })
+        await page.route('**/jobs', async (route) => {
+            if (route.request().method() === 'POST') await (held ? wait : new Promise((r) => setTimeout(r, 600)))
+            await route.continue()
+        })
+        await page.getByRole('dialog').getByRole('button', { name: 'Mark Applied' }).click()
+        await page.keyboard.press('Escape')    // closes the dialog; the write goes on
+        await page.getByRole('link', { name: 'Applications', exact: true }).click()
+        const row = page.locator('tr', { hasText: company })
+        await expect(page.getByPlaceholder(/Search companies/i)).toBeVisible()
+        if (held) {
+            await page.waitForTimeout(700)
+            await expect(row).toHaveCount(0)
+            release()
+        }
+        await expect(row).toBeVisible()
+        await expect(page.getByText('Total', { exact: true }).locator('..')).toHaveText(held ? 'Total2' : 'Total3')
+        await page.unroute('**/jobs')
+    }
+})
+
 test('a posting that closed after the list loaded can still be marked applied', async ({ page }) => {
     await page.goto('/jobs')
     const row = page.locator('tr', { hasText: 'Acme Robotics' })

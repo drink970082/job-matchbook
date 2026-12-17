@@ -5,6 +5,7 @@ import { ApplicationTable } from '../ApplicationTable'
 import { DiscoveredJobsTable } from '../DiscoveredJobsTable'
 import { SankeyChart } from '../SankeyChart'
 import { TimelineHeatmap } from '../TimelineHeatmap'
+import { makeInventoryPosting } from '@/test-utils/factories'
 
 // What the server renders must be what the browser's first render produces, or
 // hydration fails (React 418/423). These pin the server HTML of the client components
@@ -34,8 +35,7 @@ it('TimelineHeatmap renders its date grid only after mount', () => {
 
 it('DiscoveredJobsTable renders the posted age only after mount', () => {
     const props = {
-        data: [{ id: 1, source: 's', company_name: 'Acme', job_title: 'Engineer', job_url: 'https://a.test/1',
-            posted_at: '2026-06-01', state: 'kept' as const }] as any[],
+        data: [makeInventoryPosting({ posted_at: '2026-06-01' })],
         total: 1, page: 0, size: 25, filters: { search: '', searchScope: 'metadata' as const }, loading: false,
         loadError: false, onPageChange: jest.fn(), onFilterChange: jest.fn(), onMarkApplied: jest.fn(),
         onViewJD: jest.fn(), onNotInterested: jest.fn(), onRescue: jest.fn(),
@@ -50,7 +50,7 @@ it('ApplicationTable drops this year from a date only after mount', () => {
     const props = {
         data: [{ id: 1, company_name: 'Acme', job_title: 'SWE', status: 'Applied', category: 'SWE',
             date_applied: `${year}-03-05`, notes: '' }] as any[],
-        categories: ['SWE'], total: 1, page: 0, size: 10, onPageChange: jest.fn(), onFilterChange: jest.fn(),
+        categories: ['SWE'], categoriesInUse: [], total: 1, page: 0, size: 10, onPageChange: jest.fn(), onFilterChange: jest.fn(),
         onStatusChange: jest.fn(), onDelete: jest.fn(), onHistory: jest.fn(), onLink: jest.fn(), onUnlink: jest.fn(),
     }
     expect(renderToString(<ApplicationTable {...props} />)).toContain(`Mar 5, ${year}`)

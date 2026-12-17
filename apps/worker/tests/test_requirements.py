@@ -74,7 +74,7 @@ RESUME = "Experienced Python and Django developer."
 def test_evaluate_requirements_disqualifies_on_a_clearance_requirement():
     http = FakeHttp(json.dumps({"screen": {"clearance": {"requires_clearance": True}}}))
     out = requirements_engine.evaluate_requirements(CLEARED_POSTING, extract=_ollama(http),
-                               candidate={"security_clearance": "none"}, num_ctx=8192)
+                               candidate={"security_clearance": "none"})
     assert out["disqualified"] is True
     assert "requirements" in out
     assert out["disqualification_reason"] == "clearance: requires security clearance"
@@ -298,7 +298,7 @@ def test_provider_backend_none_still_records_the_authorization_floor_verdict():
 def test_requirements_request_sends_deterministic_options():
     http = FakeHttp(_requirements_resp({}))
     requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http, seed=7, num_ctx=4096),
-                         num_ctx=4096, candidate={"highest_degree": "Master's"})
+                         candidate={"highest_degree": "Master's"})
     opts = http.calls[0][1]["json"]["options"]
     assert opts["temperature"] == 0          # deterministic by default
     assert opts["seed"] == 7
@@ -1100,8 +1100,22 @@ def test_truncate_boundary_and_disabled():
 
 def test_job_block_carries_the_location_line():
     posting = {**POSTING, "location": "Chicago, IL"}
-    assert "Location: Chicago, IL" in requirements_prompts.job_block(posting, 0)
-    assert "Location: (not specified)" in requirements_prompts.job_block({**POSTING, "location": None}, 0)
+    assert "Location: Chicago, IL" in requirements_prompts.job_block(posting)
+    assert "Location: (not specified)" in requirements_prompts.job_block({**POSTING, "location": None})
+
+
+def test_the_stage_cuts_a_long_description_at_its_own_limit():
+    http = FakeHttp(_requirements_resp({}))
+    limit = requirements_prompts.MAX_DESCRIPTION_CHARS
+    assert limit == 16384
+    for length, cut in ((limit, False), (limit + 1, True)):
+        requirements_engine.evaluate_requirements(
+            {**POSTING, "description": "y" * length}, extract=_ollama(http),
+            candidate={"highest_degree": "Master's"})
+        prompt = http.calls[-1][1]["json"]["prompt"]
+        assert ("y" * limit in prompt, "truncated to fit context" in prompt) == (True, cut)
+    # Ollama's own window is another constant: a change to one moves no other.
+    assert http.calls[-1][1]["json"]["options"]["num_ctx"] == 8192
 
 
 def test_blind_requirements_entry_still_leaves_a_gap_for_the_fallback():

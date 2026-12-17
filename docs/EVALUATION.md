@@ -45,9 +45,8 @@ builds the requirements stage with the production `make_extractor` and `evaluate
 reasoning effort: a `codex` run uses the CLI's default effort, not the deployed `medium`. It takes its
 provider from its own environment, never from the stored settings:
 `REQUIREMENTS_EVAL_OLLAMA_MODEL` / `REQUIREMENTS_EVAL_MODEL` (unset is the backend's default, as
-in a pass), `PROVIDER_API_BASE_URL` / `PROVIDER_API_KEY` for `api`, `OLLAMA_HOST` and
-`OLLAMA_NUM_CTX` (which also sets the `num_ctx*2` JD cap), and the report header names
-the model actually used.
+in a pass), `PROVIDER_API_BASE_URL` / `PROVIDER_API_KEY` for `api`, and `OLLAMA_HOST`. The report header
+names the model actually used.
 
 ## Corpus inventory and interpretation
 

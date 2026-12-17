@@ -5,7 +5,7 @@ The gate `requirements_stage.txt` needs. Requirements clauses shipped on inspect
 2026-07-27 that cost four days of a clearance check running 83% wrong with nothing to
 surface it (no row is marked `failed`, and no eval existed).
 
-Reuses the production wiring (`run.make_extractor` -> `requirements.engine.evaluate_requirements` ->
+Reuses the production wiring (`providers.make_extractor` -> `requirements.engine.evaluate_requirements` ->
 `_requirements_verdict`), draws each golden row K=3x, and judges the MAJORITY verdict for the
 requirement that row was drawn for against a hand-labeled JD FACT.
 
@@ -45,7 +45,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "apps" / "worker"))
-from ats_worker import run  # noqa: E402
+from ats_worker.providers import PROVIDERS, make_extractor  # noqa: E402
 from ats_worker.requirements import engine as requirements_engine  # noqa: E402  (needs apps/worker on the path)
 
 K = 3
@@ -260,15 +260,10 @@ def run_live() -> int:
     # eval-model == production-model holds when the two names agree.
     model = os.environ.get("REQUIREMENTS_EVAL_OLLAMA_MODEL" if backend == "ollama"
                            else "REQUIREMENTS_EVAL_MODEL") or None
-    # Same reason, same premise: run.main threads OLLAMA_NUM_CTX into BOTH the extractor
-    # and evaluate_requirements (the JD truncation cap is num_ctx*2), so an eval that ignored it
-    # would run a different context window than production wherever it is set.
-    num_ctx = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
-    extract = run.make_extractor(backend, env=dict(os.environ), http=requests,
-                                model=model, num_ctx=num_ctx)
+    extract = make_extractor(backend, env=dict(os.environ), http=requests, model=model)
     # Name the model the run will ACTUALLY use. "{backend} default" is what a reader
     # diffs across A/B runs, and it names nothing.
-    model = model or run.PROVIDERS[backend].default_model or f"{backend} default"
+    model = model or PROVIDERS[backend].default_model or f"{backend} default"
 
     rows = load_golden()
     results = []
@@ -276,8 +271,7 @@ def run_live() -> int:
         posting = posting_of(row)
         draws = []
         for _ in range(K):
-            out = requirements_engine.evaluate_requirements(posting, extract=extract, candidate=CANDIDATE,
-                                       num_ctx=num_ctx)
+            out = requirements_engine.evaluate_requirements(posting, extract=extract, candidate=CANDIDATE)
             if out.get("provider_error"):
                 print(f"\nprovider error on row {row['id']} — the backend is down; "
                       f"a run against a dead provider proves nothing.", file=sys.stderr)

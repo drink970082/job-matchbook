@@ -1,6 +1,6 @@
 import { getApplications } from '@/lib/application-actions'
 import { getKPIs, getStatusFlow, getTimelineData } from '@/lib/analytics-actions'
-import { getCategories } from '@/lib/category-actions'
+import { getCategories, getCategoriesInUse } from '@/lib/category-actions'
 import { AppShell } from '@/components/AppShell'
 import { ApplicationsView } from '@/components/ApplicationsView'
 
@@ -14,12 +14,13 @@ const chart = <T,>(read: Promise<T>) => read.catch((error): null => {
 })
 
 export default async function ApplicationsPage() {
-    const [{ data: apps, total }, kpis, statusFlow, timeline, { categories }] = await Promise.all([
+    const [{ data: apps, total }, kpis, statusFlow, timeline, { categories }, categoriesInUse] = await Promise.all([
         getApplications({ page: 0, size: 10 }),
         getKPIs(),
         chart(getStatusFlow()),
         chart(getTimelineData()),
         getCategories(),
+        getCategoriesInUse(),
     ])
     return (
         <AppShell active="/applications">
@@ -30,6 +31,7 @@ export default async function ApplicationsPage() {
                 initialStatusFlow={statusFlow}
                 initialTimeline={timeline}
                 categoryOptions={categories}
+                initialCategoriesInUse={categoriesInUse}
             />
         </AppShell>
     )

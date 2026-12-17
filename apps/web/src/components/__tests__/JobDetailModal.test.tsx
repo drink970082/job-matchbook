@@ -1,46 +1,36 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { JobDetailModal } from '../JobDetailModal'
+import { makeInventoryPosting } from '@/test-utils/factories'
 import userEvent from '@testing-library/user-event'
 
-// A posting row as the web's job actions shape it.
-const workerShapedJob: any = {
-    id: 1,
-    source: 'greenhouse',
-    company_name: 'Acme',
-    job_title: 'Backend Engineer',
-    location: 'Remote',
-    job_url: 'https://example.com/jobs/1',
-    description: 'Build scalable services.',
-    application_id: null,
-}
+const job = makeInventoryPosting({ job_title: 'Backend Engineer' })
 
 const props = {
-    isOpen: true,
     onClose: jest.fn(),
-    job: workerShapedJob,
+    job,
     onMarkApplied: jest.fn(),
+    onNotInterested: jest.fn(),
+    onRescue: jest.fn(),
 }
 
 describe('JobDetailModal', () => {
-    it('shows a cut with its reason up-front and offers no discard/reopen action', () => {
-        render(<JobDetailModal {...props} job={{ ...workerShapedJob, state: 'cut',
+    it('shows a cut with its reason up-front', () => {
+        render(<JobDetailModal {...props} job={{ ...job, state: 'cut',
             reason: { by: 'requirements', codes: ['experience'], text: null } }} />)
         expect(screen.getByText('cut')).toBeInTheDocument()
         expect(screen.getByText('Cut by the requirements stage: experience')).toBeInTheDocument()
-        expect(screen.queryByText(/advisory/i)).not.toBeInTheDocument()
-        expect(screen.queryByRole('button', { name: /reopen|discard|remove/i })).not.toBeInTheDocument()
     })
 
     it('distinguishes missing and empty descriptions', () => {
-        const { rerender } = render(<JobDetailModal {...props} job={{ ...workerShapedJob, description: null }} />)
+        const { rerender } = render(<JobDetailModal {...props} job={{ ...job, description: null as any }} />)
         expect(screen.getByText('Description unavailable.')).toBeInTheDocument()
-        rerender(<JobDetailModal {...props} job={{ ...workerShapedJob, description: '' }} />)
+        rerender(<JobDetailModal {...props} job={{ ...job, description: '' }} />)
         expect(screen.getByText('Description is empty.')).toBeInTheDocument()
     })
 
     it('shows confirmed source state and a failed retry', () => {
         render(<JobDetailModal {...props} job={{
-            ...workerShapedJob,
+            ...job,
             source_lifecycle: {
                 state: 'available',
                 last_seen_at: '2026-10-24T10:00:00Z',
@@ -57,8 +47,8 @@ describe('JobDetailModal', () => {
 
 describe('JobDetailModal triage and actions', () => {
     it('shows the state, its profile version and a rescue as its reason', () => {
-        render(<JobDetailModal {...props} job={{ ...workerShapedJob, state: 'kept', verdict: 'cut', profile_version: 4,
-            reason: { by: 'human', codes: [], text: 'liked it' } } as any} />)
+        render(<JobDetailModal {...props} job={{ ...job, state: 'kept', verdict: 'cut', profile_version: 4,
+            reason: { by: 'human', codes: [], text: 'liked it' } }} />)
         expect(screen.getByText('State')).toBeInTheDocument()
         expect(screen.getByText('kept')).toBeInTheDocument()
         expect(screen.getByText('judged under profile v4')).toBeInTheDocument()
@@ -74,11 +64,36 @@ describe('JobDetailModal triage and actions', () => {
         expect(onMarkApplied).toHaveBeenCalledWith(1)
     })
 
-    it('does not offer another mark-applied or remove action for an applied posting', () => {
-        const applied = { ...props, job: { ...workerShapedJob, application_id: 5 } }
-        render(<JobDetailModal {...applied} />)
-        expect(screen.getByText('Applied')).toBeInTheDocument()
-        expect(screen.queryByRole('button', { name: /mark applied/i })).not.toBeInTheDocument()
-        expect(screen.queryByRole('button', { name: /^remove$/i })).not.toBeInTheDocument()
+    it('offers the decision its state allows: cut what is open, rescue a cut, neither on a closed posting', async () => {
+        const user = userEvent.setup()
+        for (const [state, offered] of [['kept', 'Not interested'], ['in_progress', 'Not interested'], ['cut', 'Rescue'], ['closed', null]] as const) {
+            const handlers = { onNotInterested: jest.fn(), onRescue: jest.fn() }
+            const { unmount } = render(<JobDetailModal {...props} {...handlers} job={{ ...job, state }} />)
+            const names = screen.getAllByRole('button').map((b) => b.textContent?.trim()).filter((n) => n !== 'Close')
+            expect([state, names]).toEqual([state, offered ? [offered, 'Mark Applied'] : ['Mark Applied']])
+            if (offered) await user.click(screen.getByRole('button', { name: offered }))
+            expect(handlers.onNotInterested.mock.calls).toEqual(offered === 'Not interested' ? [[1]] : [])
+            expect(handlers.onRescue.mock.calls).toEqual(offered === 'Rescue' ? [[1]] : [])
+            unmount()
+        }
+    })
+
+    it('links to the posting only at an http(s) address', () => {
+        const { rerender } = render(<JobDetailModal {...props} />)
+        expect(screen.getByRole('link', { name: 'Open Posting' })).toHaveAttribute('href', 'https://example.com/jobs/1')
+        for (const job_url of ['javascript:alert(1)', 'mailto:a@b.test', '']) {
+            rerender(<JobDetailModal {...props} job={{ ...job, job_url }} />)
+            expect(screen.queryByRole('link')).not.toBeInTheDocument()
+        }
+    })
+
+    it('is named by its posting and opens on the one scrolling area, which holds the description', () => {
+        render(<JobDetailModal {...props} />)
+        const dialog = screen.getByRole('dialog', { name: 'Acme — Backend Engineer' })
+        expect(dialog).toHaveAccessibleDescription('Remote')
+        const details = screen.getByRole('region', { name: 'Posting details' })
+        expect(details).toHaveFocus()
+        expect(within(details).getByText('Build scalable services.')).toBeInTheDocument()
+        expect(dialog.querySelectorAll('[class*="overflow-y-auto"]')).toHaveLength(1)
     })
 })

@@ -141,8 +141,8 @@ python3 -m ats_worker.run
 ```
 
 The two `echo` lines point the web and the worker at the database the Docker web uses;
-without `DB_PATH`, the worker opens `apps/web/prisma/applications.db`, which no install
-step creates.
+without `DB_PATH` (or `--db`), or with a path that has no file yet, the worker does not start,
+and says so. `make setup` creates the database.
 
 Set the watchlist (Sources page), the candidate profile and the sources (Settings) in the
 web first; there is no config file. `make setup` copies only `apps/worker/.env.example`
@@ -308,7 +308,7 @@ remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 | Pass interval, Simplify feed, browser sources | DB | Settings, Sources; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium` |
 | Watchlist | DB | The web Sources page (paste a careers URL, remove), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes |
 | AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next pass, no restart |
-| Database path, context window (`DB_PATH`, `OLLAMA_NUM_CTX`) | `apps/worker/.env`, native worker | Restart the worker; `--db` beats `DB_PATH` |
+| Database path (`DB_PATH`) | `apps/worker/.env`, native worker; compose sets it in the container | Required. Restart the worker; `--db` beats `DB_PATH` |
 | Private résumé/profile | `apps/worker/resume/` | Not read by the worker; private material for your AI client |
 | Downstream analysis rubric (optional) | ChatGPT/Claude task, project or accessible user-controlled document | Keep current and available to each run; memory is not a versioned config |
 | Application history and job evidence | Shared SQLite directory | Back up with SQLite-aware tools; preserve WAL sidecars |
