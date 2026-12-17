@@ -103,7 +103,7 @@ function checkSchema(db) {
     return old
 }
 
-// node:sqlite cuts a text at a NUL byte, replaces invalid UTF-8 and throws on a large integer:
+// node:sqlite cuts a text at a NUL byte (not in every Node 24), replaces invalid UTF-8 and throws on a large integer:
 // such a value would be written back changed, or compared wrongly. Name its row instead.
 function checkValues(db) {
     const refuse = (table, ids, why) => {
@@ -119,7 +119,7 @@ function checkValues(db) {
     for (const column of ['entity', 'payload']) {
         const ids = []
         for (const r of db.prepare(`SELECT id, typeof(${column}) AS type, hex(${column}) AS bytes, ${column} AS value FROM audit_log ORDER BY id`).iterate()) {
-            if (r.type !== 'text' || Buffer.from(r.value).toString('hex') !== r.bytes.toLowerCase()) ids.push(r.id)
+            if (r.type !== 'text' || r.value.includes('\0') || Buffer.from(r.value).toString('hex') !== r.bytes.toLowerCase()) ids.push(r.id)
         }
         refuse('audit_log', ids.slice(0, 5), `${column} is not clean text (a BLOB, a NUL byte or invalid UTF-8)`)
     }
