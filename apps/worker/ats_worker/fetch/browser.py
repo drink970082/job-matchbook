@@ -31,6 +31,7 @@ CAPABILITIES = Capabilities(
     stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
     # Pagination ends on a render that timed out or was walled.
     absence_closes=False,
+    reports_stop=True,       # a bot wall on a detail page
     reports_textless=True)
 
 _INSTALL_HINT = (
@@ -104,14 +105,15 @@ def _stealth_context(sync_playwright):
 
 
 def fetch(slug: str, company_name: str, recipe: dict,
-          session=None, timeout: int = 30, keep=None, textless: list | None = None) -> list[dict]:
+          session=None, timeout: int = 30, keep=None, textless: list | None = None,
+          stopped: list | None = None) -> list[dict]:
     """Render the board in headless Chromium, paginate, optionally enrich each posting
     from its detail page.
 
     `session` is used ONLY by an `http-html`/`http-json` detail mode (a board Chromium
     must enumerate but whose job pages are server-rendered); the listing render never
-    touches it. `keep` is the stub-gate predicate — see `phenom.fetch`. `textless`: see
-    `_detail.hydrate`."""
+    touches it. `keep` is the stub-gate predicate — see `phenom.fetch`. `textless` and
+    `stopped`: see `_detail.hydrate`."""
     if not is_safe_public_url(recipe.get("url")):
         raise ValueError(f"browser recipe url is not a safe public http(s) URL: {recipe.get('url')!r}")
     try:
@@ -204,7 +206,7 @@ def fetch(slug: str, company_name: str, recipe: dict,
                 def fetch_doc(url):
                     return BeautifulSoup(render(url, detail_wait), "html.parser")
             postings = _detail.hydrate(
-                postings, detail, keep=keep, label=f"{SOURCE}/{slug}", textless=textless,
+                postings, detail, keep=keep, label=f"{SOURCE}/{slug}", textless=textless, stopped=stopped,
                 detail_url=lambda p: p.get(url_field), fetch_doc=fetch_doc)
         browser.close()
     return postings

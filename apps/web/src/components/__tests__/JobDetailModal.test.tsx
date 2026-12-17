@@ -56,6 +56,22 @@ describe('JobDetailModal', () => {
         expect(screen.getByText('Available at source')).toBeInTheDocument()
         expect(screen.getByText(/Latest detail attempt inconclusive \(timeout\).*Attempted 2026-10-25.*Last conclusive detail check 2026-10-22.*Last seen 2026-10-24/)).toBeInTheDocument()
     })
+
+    it('does not call the check that found a posting blocked, when a later pass was', () => {
+        render(<JobDetailModal {...props} job={{
+            ...job,
+            source_lifecycle: {
+                state: 'available',
+                last_seen_at: null,
+                last_check_attempted_at: '2026-10-22T09:00:00Z',
+                last_checked_at: '2026-10-22T09:00:00Z',
+                last_check_outcome: 'inconclusive',
+                last_check_error_category: 'bot_wall',
+            },
+        }} />)
+        expect(screen.getByText(/^Not re-checked: blocked by a bot wall · Last conclusive detail check 2026-10-22/)).toBeInTheDocument()
+        expect(screen.queryByText(/Attempted/)).not.toBeInTheDocument()
+    })
 })
 
 describe('JobDetailModal triage and actions', () => {

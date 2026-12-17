@@ -1,7 +1,7 @@
 'use server'
 
 import { prisma } from '@/lib/db'
-import { parseObject } from '@/lib/pass-record'
+import { latestPass } from '@/lib/latest-pass'
 import {
     keyBaseUrls, OPENROUTER_BASE_URL, PROVIDER_COLUMNS, type ProviderRow, validateProviderRow,
 } from '@/lib/provider-settings'
@@ -26,18 +26,16 @@ export async function getProviderSettings() {
     const [row, keys, pass] = await Promise.all([
         prisma.runtime_settings.findUnique({ where: { id: 1 }, select: SELECT }),
         prisma.runtime_secrets.findMany({ select: { name: true, updated_at: true } }),
-        prisma.pass_records.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-            select: { started_at: true, config_json: true } }),
+        latestPass(),
     ])
-    const config = pass ? parseObject(pass.config_json) : null
     return {
         settings: row as ProviderRow | null,
         keys: keys.map(({ name, updated_at }) => ({ name, updated_at })),
-        lastPass: pass && config ? {
-            started_at: pass.started_at,
-            requirements: config.requirements ?? null, triage: config.triage ?? null,
+        lastPass: pass ? {
+            started_at: pass.startedAt,
+            requirements: pass.config.requirements ?? null, triage: pass.config.triage ?? null,
             // null when the row predates the key: unknown, so the compose profile decides.
-            container: typeof config.container === 'boolean' ? config.container : null,
+            container: typeof pass.config.container === 'boolean' ? pass.config.container : null,
         } : null,
         // Before the first pass: `COMPOSE_PROFILES` (passed through by compose) names the
         // `worker` profile when the worker runs in its container.

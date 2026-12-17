@@ -670,8 +670,8 @@ class _SmartRecruitersOutage:
         return FakeResponse(None, raise_exc=_HTTPError(503))
 
 
-def test_smartrecruiters_listing_812_with_every_detail_failing_counts_them_failed(db_path):
-    """Through the real adapter: listed is the list count, not what came back."""
+def test_smartrecruiters_listing_812_with_every_detail_failing_stops_after_six(db_path):
+    """Through the real adapter: the figures count what was read, not the whole list."""
     from ats_worker.fetch import fetch_company
     conn = db.connect(db_path)
     _watch(conn, ("smartrecruiters", "Big"))
@@ -679,8 +679,8 @@ def test_smartrecruiters_listing_812_with_every_detail_failing_counts_them_faile
     pipeline.run_fetch(conn, [{"source": "smartrecruiters", "slug": "Big", "name": "Big"}], None,
                        now=NOW, fetch_fn=lambda s, sl, n, **kw: fetch_company(s, sl, n, session=http, **kw))
     h = _health(conn, "smartrecruiters", "Big")
-    assert (h["last_fetched"], h["last_stored"], h["last_detail_failed"]) == (812, 0, 812)
-    assert http.detail_gets == 812
+    assert (h["last_fetched"], h["last_stored"], h["last_detail_failed"]) == (6, 0, 6)
+    assert (h["last_fetch_status"], http.detail_gets) == ("detail_breaker", 6)
 
 
 class _SmartRecruitersClosed(_SmartRecruitersOutage):

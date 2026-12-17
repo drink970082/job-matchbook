@@ -26,6 +26,75 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - The posting's dialog says that no description is stored, and what would fetch it. MCP `get_job`,
     `list_jobs` and `get_job_description` have `has_description`.
   - Postings rescued before are asked for too, on the first pass after the upgrade.
+  - On iCIMS and recipe boards the first detail page behind a bot wall now ends the detail calls of
+    the board for the pass, where three did, and the board's health is `bot_wall`, where it was `ok`. The
+    text of the challenge page is never stored as a description.
+- **The 7-day intake funnel starts at the new postings, and its last figure is "kept" (#450)**:
+  a listing counted again in every pass that listed it, so the first lines of "Last 7 days" were sums of
+  repeats. They are gone: it starts at "New postings stored". "Latest pass" still has every line, from the
+  listings seen. "unaccounted" is never negative now: postings stored by a board that then failed
+  count as listed. The note under the table said that your own cuts and rescues are not in
+  the figures; they always were.
+  - The setup checklist shows the latest pass, where the drops by your title lists are, and counts every
+    posting let through so far instead of the last 7 days'.
+  - **Upgrading: MCP `get_ats_overview` has another `intake_funnel`.** A saved prompt or script that reads
+    it needs these changes; the tool's description names the new fields. `open` is `kept` in both
+    parts. `latest_pass` has `started_at` where it had `since`, and no `passes` or `passes_without_intake`.
+    `last_7_days` has `stored`, and no `dropped` and `new` stages: find a stage by its name, not its place.
+    `get_setup_status.intake` is the same funnel with `in_progress` added. Reload an Activity page
+    that was open during the update.
+- **The figures above the Activity page come from the pass records (#452)**: "Triage cost, 7d" adds what
+  each pass of the last 7 days says it spent. It read the last attempt on each posting,
+  so a retry hid the cost of the attempt before it. What a pass spent before it was killed
+  or failed during triage is not recorded, so it is missing. "In progress" replaces "Waiting for triage" and counts every posting
+  in that state, also one the requirements stage has not judged; how many wait for
+  triage is in the triage line of the last pass. "Triage judged, 24h" and "Triage failures, 24h" are gone: each
+  pass's line has both.
+- **The Activity timeline is the list of what was changed (#451)**: one line for each change you
+  or your AI client made, newest first by when it was made, as far back as the record goes. Before, it mixed them
+  with the applications by date applied and stopped after 500 lines. Each line shows its
+  date and time in your zone; a new application and a status change also name the day they are for when
+  it is another one: "Acme - Engineer -> Interviewing (on 2026-11-10)". An application or a status from before
+  changes were recorded is no longer here; it is on the Applications page as before, and no data
+  is deleted. A rescue of your own cut reads "Took back the decision to cut", a cleared
+  override too, and a change whose record cannot be read shows its number instead of "undefined".
+- **A Workday board behind a bot wall says so, and is no longer retried (#400)**: most Workday
+  sites answer the worker with a Cloudflare challenge page sent as HTTP 429 or 403. It was read
+  as a rate limit: four requests and about 14 seconds of waiting per board on every pass, and
+  `http_429` as the board's health. It is now the category `bot_wall`, in the board's
+  `last_fetch_status`, in a posting's latest check, and as "blocked by a bot wall" in the web.
+  The worker does not try to get around it.
+  - One request per walled Workday site per pass, over the board fetch, the feed and the closure
+    re-check. The next pass asks again.
+  - The re-check's 50 postings per pass go to boards that answer. At most ten
+    requests that meet the wall come on top of them; with more walled sites than that, the
+    sites take turns over the passes. A walled board's postings keep their place in the queue,
+    show `bot_wall` as their latest check instead of an old `http_429`, and are never closed by
+    it. One company that is always challenged does not stop the others served from the same
+    host, as all of SmartRecruiters' are. The pass's Closures line counts them: "312
+    not re-checked, their site is behind a bot wall". The first pass after the upgrade
+    checks postings of other boards that have waited behind Workday's.
+  - A board that meets the wall part-way keeps the postings already read; a later pass adds the
+    rest.
+  - A real rate limit is retried as before. A block page and a site's own 403 stay `http_403`.
+  - A saved script that looks for `http_429` to find these boards needs `bot_wall`.
+- **A board whose detail pages are down stops after six failures (#397)**: on phenom, Workday
+  and SmartRecruiters each posting costs one detail request, and a board of 800 postings made
+  800 failing ones. After three failures in a row the worker tries three postings further down
+  the list; when those fail too the board stops for the pass, the log says so, and the board's
+  health is the new category `detail_breaker` ("detail pages failing, stopped early"), or
+  `http_429` when the last answer was a 429. What was read before is stored; the rest is not stored
+  and not taken for closed, and a later pass reads it, unless it is stopped at the same place.
+  On phenom and SmartRecruiters a rate limit gets up to three waits first (`Retry-After`, else
+  4, 8, then 16 seconds), so a short one does not stop the board; a longer one, or one that keeps coming back, does. A few bad postings, side by side or
+  scattered, or a posting that answers 404, stop nothing.
+  - The board's figures, and the pass's `listed`, count only what was read, so they drop on a
+    pass that stops a board.
+- **phenom uses the same request pacing as Workday (#398)**: its requests to one host are at
+  least half a second apart, so a large board that answered faster takes longer to read. The
+  waits, the retries and the 30-second cap on a rate limit are as before. A Cloudflare
+  challenge is named `bot_wall` there too, with no retry. On Workday a `Retry-After` of zero,
+  or a date already past, now waits 2, 4, then 8 seconds, as phenom did, not half a second.
 - **The profile form saves only the fields you edited (#436)**: a Settings tab opened before
   another tab or your AI client changed the profile no longer puts the older values back. After a
   save the form shows what is stored, and names the fields that changed since it last showed them,

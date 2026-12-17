@@ -36,7 +36,7 @@ try:
     import requests
     from ats_worker.feed.resolve import FIXED_HOSTS, SUBDOMAIN_HOSTS, resolve_board
     from ats_worker.fetch import board_has_listings
-    from ats_worker.source_check import verify_board
+    from ats_worker.source_check import check_board
 except ImportError as exc:
     sys.exit(f"probe.py needs the worker's dependencies (pip install -r apps/worker/requirements.txt): {exc}")
 
@@ -105,12 +105,12 @@ def workday_hosts(text: str) -> list[str]:
 
 def verify(boards, has_listings=board_has_listings):
     """Read each board's list through its adapter, the check an add runs too. Returns
-    (the boards that list a posting, [(source, slug, reason)] for the rest)."""
+    (the boards that list a posting, [(source, slug, reason, error category)] for the rest)."""
     hits, misses = [], []
     for source, slug in boards:
-        reason = verify_board(has_listings, source, slug, slug)
+        category, reason = check_board(has_listings, source, slug, slug)
         if reason:
-            misses.append((source, slug, reason))
+            misses.append((source, slug, reason, category))
         else:
             hits.append((source, slug))
     return hits, misses
@@ -157,13 +157,13 @@ def main():
     # may be an asset or login link, so it keeps the hint.
     read = {slug.rsplit("/", 1)[0] for source, slug, *_ in plat + ([own_miss] if own_miss else []) if source == "workday"}
     workday = next((w for w in workdays if w not in read), None)
-    # An embed that could not be checked (not an empty one) is still a lead.
-    unread = next((m for m in misses if m[2].startswith("could not verify")), None)
+    # An embed that could not be read (not an empty or missing one) is still a lead.
+    unread = next((m for m in misses if m[3] not in (None, "http_404")), None)
 
     print("\n## platform check")
     for source, slug in plat:
         print(f"  HIT  {source}  slug={slug}  (lists postings)")
-    for source, slug, reason in misses:
+    for source, slug, reason, _ in misses:
         print(f"  no   {source}  slug={slug}  ({reason})")
     if phenom:
         print("  MAYBE  phenom  (/api/pcsx/ seen; slug is {host}/{domain}, not checked here)")
@@ -186,14 +186,14 @@ def main():
     elif workday:
         print(f"VERDICT: platform=workday -> find or confirm the site for slug {workday}/{{site}}, then data row, NO recipe needed")
     elif own_miss:
-        source, slug, reason = own_miss
+        source, slug, reason, _ = own_miss
         print(f"VERDICT: platform? -> the URL is {source} slug={slug}, but {reason}")
     elif bot_walled:
         print("VERDICT: browser -> plain HTTP is blocked; write a `browser` recipe (render + CSS)")
     elif signals:
         print("VERDICT: plain-http -> write a `custom` recipe; start from the signal(s) above")
     elif unread:
-        source, slug, reason = unread
+        source, slug, reason, _ = unread
         print(f"VERDICT: platform? -> the page embeds {source} slug={slug}, but {reason}")
     elif r is None or status != 200:
         print("VERDICT: browser -> page not fetchable by plain HTTP; try a `browser` recipe")

@@ -12,7 +12,9 @@ import pytest
 import requests
 
 from ats_worker import db, fetch, pipeline
-from tests._helpers import FakeResponse, all_postings, bootstrap_db
+from ats_worker.fetch import _detail
+from tests._helpers import FakeResponse, all_postings, bootstrap_db, insert_boards
+from tests._walls import challenge
 from tests.test_browser import _FakePage, _install_fake_playwright
 from tests.test_capabilities import ONE_POSTING
 
@@ -167,14 +169,92 @@ def test_a_detail_call_that_failed_is_made_again_on_the_next_pass(board, detail)
     assert board.row()["description"] == TEXT
 
 
+WALLED = {"source_last_check_outcome": "inconclusive", "source_last_check_error_category": "bot_wall"}
+
+
+def _health(conn, slug):
+    return conn.execute("SELECT last_fetch_status FROM watchlist WHERE slug=?", (slug,)).fetchone()[0]
+
+
+@pytest.mark.parametrize("status", [403, 429])
+def test_a_bot_wall_is_named_and_the_next_pass_asks_again(board, status):
+    insert_boards(board.conn, [board.company])
+    board.override("kept")
+    before = board.row()
+    assert board.run(T2, lambda: challenge(status))[0] == 1
+    assert board.row() == {**before, "source_last_seen_at": T2, **WALLED}
+    assert _health(board.conn, board.company["slug"]) == "bot_wall"
+    assert board.run(T3, lambda: _answer(board.source, TEXT))[0] == 1
+    assert board.row()["description"] == TEXT
+
+
 @pytest.mark.parametrize("source", ["browser", "icims"])
-def test_a_challenge_page_is_no_answer(source, tmp_path, monkeypatch):
+def test_a_challenge_served_as_a_200_is_no_answer_and_no_description(source, tmp_path, monkeypatch):
     b = Board(tmp_path, source, monkeypatch)
     b.run(T1)
     b.override("kept")
+    # The marks sit where the board's description would be read from.
+    page = f'<div class="iCIMS_JobContent"><p>Enable JavaScript and cookies to continue</p></div>{CHALLENGE}'
     for now in (T2, T3):
-        assert b.run(now, lambda: FakeResponse(text=CHALLENGE))[0] == 1
-    assert b.row()["source_last_check_outcome"] == "not_checked"
+        assert b.run(now, lambda: FakeResponse(text=page))[0] == 1
+        assert {k: b.row()[k] for k in WALLED} == WALLED and b.row()["description"] == ""
+
+
+def test_a_challenge_rendered_in_the_browser_is_the_wall(tmp_path, monkeypatch):
+    b = Board(tmp_path, "browser", monkeypatch)
+    b.company["recipe"] = {**b.company["recipe"], "detail": {"url_field": "job_url", "fields": {"description": "p"}}}
+    b.run(T1)
+    b.override("kept")
+    list_url, job = "https://jobs.example.com/list", "https://jobs.example.com/job/1"
+    _install_fake_playwright(monkeypatch, _FakePage({list_url: str(b.session.listing), job: CHALLENGE}))
+    b.run(T2)
+    assert {k: b.row()[k] for k in WALLED} == WALLED
+    _install_fake_playwright(monkeypatch, _FakePage({list_url: str(b.session.listing), job: f"<p>{TEXT}</p>"}))
+    b.run(T3)
+    assert b.row()["description"] == TEXT
+
+
+def test_a_walled_host_gets_one_detail_call_in_a_pass_whatever_the_boards_and_postings(tmp_path, monkeypatch):
+    b = Board(tmp_path, "custom", monkeypatch)
+    other = {**b.company, "slug": "acme-interns"}
+    b.session.listing = [{"id": str(i), "t": "Engineer Intern"} for i in range(3)]
+    b.run(T1)
+    b.session.listing = [{"id": str(i), "t": "Engineer Intern"} for i in range(3, 6)]
+    first, b.company = b.company, other
+    b.run(T1)
+    b.conn.execute("INSERT INTO overrides (job_posting_id, decision, actor, created_at) "
+                   "SELECT id, 'kept', 'web', ? FROM job_postings", (RESCUED,))
+    b.conn.commit()
+    b.session.listing = [{"id": str(i), "t": "Engineer Intern"} for i in range(6)]
+    fetch_fn = functools.partial(fetch.fetch_company, session=b.session)
+
+    def one_pass(now, detail):
+        b.session.detail, b.session.details = detail, 0
+        pipeline.run_fetch(b.conn, [first, other], None, now=now, candidate=NO_INTERNS,
+                           profile_version=1, fetch_fn=fetch_fn)
+        return b.session.details
+
+    assert one_pass(T2, challenge) == 1
+    assert {r["source_last_check_error_category"] for r in all_postings(b.conn)} == {"bot_wall"}
+    # The re-check is the pass's last stage: it ends the memory, as the next pass's fetch does.
+    pipeline.run_expire(b.conn, now=T2, detail_fetch_fn=None)
+    doc = _detail.http_doc(b.session, timeout=5)
+    b.session.detail = lambda: _answer("custom", TEXT)
+    assert doc("https://jobs.example.com/job/1") == {"d": TEXT}
+    assert one_pass(T3, lambda: _answer("custom", TEXT)) == 6
+    assert {r["description"] for r in all_postings(b.conn)} == {TEXT}
+
+
+@pytest.mark.parametrize("source", ["custom", "icims", "phenom"])     # browser renders its list
+def test_a_board_whose_list_is_walled_names_the_wall_on_its_rescued_postings(source, tmp_path, monkeypatch):
+    board = Board(tmp_path, source, monkeypatch)
+    board.run(T1)
+    board.override("kept")
+    before = board.row()
+    board.session.get = lambda *a, **kw: challenge()
+    pipeline.run_fetch(board.conn, [board.company], None, now=T2, candidate=NO_INTERNS, profile_version=1,
+                       fetch_fn=functools.partial(fetch.fetch_company, session=board.session))
+    assert board.row() == {**before, **WALLED}
 
 
 def test_a_rescued_posting_after_the_breaker_is_left_for_the_next_pass(tmp_path, monkeypatch):

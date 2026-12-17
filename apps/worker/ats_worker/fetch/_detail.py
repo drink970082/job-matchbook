@@ -23,11 +23,13 @@ here — this module only routes between them.
 """
 from __future__ import annotations
 
+from urllib.parse import urlparse
+
 from bs4 import BeautifulSoup
 
+from ats_worker.fetch import _pacing
 from ats_worker.fetch._recipe import _css_description, _css_one, _description, dotted_get
-from ats_worker.util import (get_redirect_safe, is_challenge_page, is_safe_public_url,
-                             to_iso_date)
+from ats_worker.util import BotWall, has_challenge_text, is_safe_public_url, to_iso_date
 
 # Consecutive detail failures that stop a board. 3 is what browser.py used per-posting
 # before this module took the job over; kept, now that it means what it says.
@@ -38,13 +40,14 @@ def http_doc(http, *, timeout: int, headers: dict | None = None, html: bool = Fa
     """`fetch_doc` for a detail page reachable over plain HTTP — the transport both
     `custom` (JSON detail APIs) and `icims` (server-rendered detail pages) use.
 
-    `get_redirect_safe` re-validates every redirect hop, so a detail URL that 302s
-    into an internal target is refused mid-fetch and not merely at the caller's
-    `is_safe_public_url` check.
+    `get_redirect_safe`, which the pacer sends with, re-validates every redirect hop, so a
+    detail URL that 302s into an internal target is refused mid-fetch and not merely at the
+    caller's `is_safe_public_url` check. The pacer raises `BotWall` for a host behind the
+    wall, and sends it nothing more in the pass.
     """
     def _fetch(url):
-        resp = get_redirect_safe(http, url, method="get", timeout=timeout,
-                                 headers=headers or None)
+        resp = _pacing.PACER.request(http, "get", url, throttle=(), spaced=False,
+                                     timeout=timeout, headers=headers or None)
         resp.raise_for_status()
         return BeautifulSoup(resp.text, "html.parser") if html else resp.json()
     return _fetch
@@ -87,7 +90,7 @@ def apply_detail(posting: dict, doc, spec: dict) -> dict:
 
 def hydrate(postings, spec: dict, *, detail_url, fetch_doc,
             keep=None, breaker: int = DEFAULT_BREAKER, label: str = "",
-            textless: list | None = None):
+            textless: list | None = None, stopped: list | None = None):
     """Hydrate `postings` from their detail documents. Returns the kept postings.
 
     `detail_url(posting) -> str | None`   where this posting's detail lives. None or a
@@ -105,9 +108,14 @@ def hydrate(postings, spec: dict, *, detail_url, fetch_doc,
     title/location/url); only the description is lost. `breaker` consecutive such
     failures end the board, and say so.
 
+    One bot wall ends it too: every posting would meet it. `fetch_doc` raises `BotWall` for a
+    response; a page rendered in the browser has none, and one served as a 200 is not told by
+    its response, so an HTML document is also read for the challenge's text, before any field
+    is taken from it. The error goes to `stopped`, when given, for the board's health.
+
     `textless`, when given, receives the external_id of each posting whose detail was
     answered and left it with no description. A 404 or 410 is an answer. A call that failed
-    any other way is not, nor is a page that is a bot wall's challenge.
+    any other way is not, nor is a bot wall.
     """
     if not (spec or {}).get("fields"):
         return list(postings)
@@ -130,19 +138,28 @@ def hydrate(postings, spec: dict, *, detail_url, fetch_doc,
             continue              # missing or unsafe: keep the posting description-less
         try:
             doc = fetch_doc(url)
+            if doc is not None and not isinstance(doc, dict) and has_challenge_text(str(doc)):
+                raise BotWall(None, urlparse(url).hostname or "")
             answered = doc is not None
+        except BotWall as exc:
+            failures = breaker
+            if stopped is not None:
+                stopped.append(exc)
+            print(f"[fetch] {label or 'detail'}: bot wall, hydration STOPPED for this board "
+                  f"({exc}); remaining postings keep their list-call description")
+            continue
         except Exception as exc:  # noqa: BLE001 — one bad detail must not lose the board
             doc = None
             answered = getattr(getattr(exc, "response", None), "status_code", None) in (404, 410)
         before = len(posting.get("description") or "")
         if doc is not None:
             apply_detail(posting, doc, spec)
-        if (textless is not None and answered and not (posting.get("description") or "").strip()
-                and not (doc is not None and is_challenge_page(str(doc)))):
+        if textless is not None and answered and not (posting.get("description") or "").strip():
             textless.append(posting["external_id"])
         # "Did this call earn us more description?" is the honest health signal, and the
-        # only one that catches a bot wall: a Cloudflare interstitial is a HTTP 200 with
-        # a parseable body, so counting transport errors alone would never trip.
+        # only one that catches a page with no posting on it: an interstitial or an error page
+        # can be a HTTP 200 with a parseable body, so counting transport errors alone would
+        # never trip.
         failures = 0 if len(posting.get("description") or "") > before else failures + 1
         if failures == breaker:
             print(f"[fetch] {label or 'detail'}: {breaker} consecutive detail failures — "

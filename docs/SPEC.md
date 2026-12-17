@@ -414,23 +414,62 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     `fetch.REPORTS_TEXTLESS_SOURCES` (phenom, icims, custom, browser: the sources that honor
     `discard`) name through `textless` each posting whose detail was answered (a page read, a 404 or a 410) and
     has no text: that is stored as an inconclusive check (`incomplete_content`), and the posting
-    is asked for again only after a new rescue. A call that failed, met a bot wall or was not
-    reached stores nothing, so the next pass asks again. A posting its board no longer lists
-    stays without a description.
-  - **Throttling.** Every Workday request goes through one per-host pacer
-    (`fetch/_pacing.py`): requests to one tenant host are spaced, a 429 is retried a
-    bounded number of times honoring `Retry-After`, and a host still throttled is answered
-    429 locally for a cooldown, so one tenant costs a pass a bounded time. phenom retries
-    its search page the same way and reads a 403 past the first page as a throttle (a WAF
+    is asked for again only after a new rescue. One whose call failed or was not reached is
+    asked for again on the next pass; when its board met the bot wall, its latest check says
+    `bot_wall` until then. A posting its board no longer lists stays without a description.
+  - **Throttling.** Every Workday and phenom request goes through one per-host pacer
+    (`fetch/_pacing.py`), which spaces the requests to one host. A 429 on any Workday
+    request or on a phenom search page is retried a bounded number of times honoring
+    `Retry-After`, and a host still throttled is answered locally for a cooldown, so one
+    host costs a pass a bounded time. A `Retry-After` over 30 s, or one that cannot be
+    read, is not retried: retrying sooner than the server asked is not compliance with a
+    rate limit. phenom differs in two ways. Its search reads a 403 as a throttle too (a WAF
     tripping on the pass's request volume: the same offsets return 200 from a fresh
-    session); still throttled, it keeps the pages already walked and says the board was
-    cut short; on the first page it raises. On both, a `Retry-After` over 30 s, or one that
-    cannot be read, is not retried: the host (workday) or the board (phenom) stops for the
-    pass, since retrying sooner than the server asked is not compliance with a rate limit.
-    A phenom board stopped past its first page keeps the pages already walked and reports
-    the error through `stopped` (`fetch.REPORTS_STOP_SOURCES`): `run_fetch` stores those
-    postings, records the error's category as the board's health, and counts no absence
-    from the short list. The other adapters do not retry.
+    session). And past the first page it keeps the pages already walked and says the board
+    was cut short; when `Retry-After` was the reason it also reports the error through
+    `stopped` (`fetch.REPORTS_STOP_SOURCES`): `run_fetch` stores those postings, records the
+    error's category as the board's health, and counts no absence from the short list. On
+    the first page it raises. A phenom detail call is spaced but not retried. The other
+    adapters do not retry.
+  - **Bot wall.** Most Workday tenants answer this client with a Cloudflare challenge page,
+    as a 429 or a 403. It is not a rate limit, and the worker does not try to get around it
+    (principle 8): it says so. `util.is_bot_wall` takes a response for the wall only when
+    every fact holds: status 403 or 429, `Server: cloudflare`, `text/html`, no
+    `Retry-After`, and the challenge itself (the `cf-mitigated: challenge` header, or text
+    only that page carries). Cloudflare's own rate-limit (1015) and block (1020) pages share
+    all but the last, so anything short of it keeps its HTTP category, and a 429 its retries.
+    Any board's failure with such a response has the category `bot_wall`. On Workday and
+    phenom the pacer raises `BotWall` at once, with no wait and no retry, and sends that host
+    nothing more for the rest of the pass, in the board fetch, the feed and the re-check; the
+    next pass asks again (`run_fetch` starts that period and `run_expire` ends it, or
+    `run_once` when the pass dies first). A phenom,
+    workday or smartrecruiters board that meets the wall past its first list page stops
+    there, as the next item says. The detail pages icims, `custom` and `browser` read over
+    plain HTTP go through the pacer for this rule alone (neither spaced nor retried). On those
+    three the first walled detail ends the board's detail calls, the postings keep what the
+    list gave, and the wall goes through `stopped` to the board's health. A page rendered in
+    Chromium has no response to judge, and a page served as a 200 is not the wall by its
+    response, so `_detail.hydrate` also looks for the challenge's own text in an HTML detail,
+    before it reads a field. Such a wall ends only that board: the pacer does not remember it.
+  - **A paged board stops whole.** phenom, workday and smartrecruiters make one detail call
+    per posting (`fetch/_paged.py`). A bot wall ends the board for the pass, with a loud
+    line, and so does a detail endpoint that is down. Three failed detail calls in a row (the
+    number of the `_detail` breaker) raise the suspicion; the worker then reads up to three
+    postings spread over the rest of the list page (of the next page, when that one is
+    done). One answer, and the walk goes on, with no posting asked twice; three more
+    failures, and the board ends. So a dead endpoint costs a board six detail calls, and a
+    few bad neighbours cost only themselves. When the failures are a rate limit (429, on
+    phenom a 403 too), phenom and smartrecruiters wait before each of the three:
+    `Retry-After`, else 4, 8, then 16 seconds, and at most about two minutes a board; a
+    `Retry-After` above the pacer's cap ends the board at once. On Workday the pacer has
+    already waited. So a short rate limit costs a few descriptions; one that outlasts the three
+    waits, or comes back after the board's two minutes are spent, ends the board. A dropped posting makes no call and does not
+    break a row; a 404, a 410 or an answer without a posting (phenom's status 404, Workday's
+    null `jobPostingInfo`) is about one posting and does not count. The postings read are
+    stored, and the rest of the board is neither stored, counted nor taken for absent, so a
+    later pass reads it, unless that pass is stopped at the same place. The reason goes through `stopped` to the board's health:
+    `bot_wall`, `http_429` when the last failure was a 429, else `detail_breaker`. A
+    board too short to be cut that way gets the same health when no detail call was answered.
   - **Recipes.** `custom` (plain HTTP, `json` or `next-data`) and `browser` (headless
     Chromium and CSS selectors) fetch a board from a stored recipe with no per-site code;
     a board a recipe cannot express is a `browser` recipe, never a new adapter.
@@ -442,7 +481,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     teaser, through the shared detail stage (`fetch/_detail.py`). Its circuit breaker is
     per board: consecutive detail calls that win no new description stop the board, and
     "did this call earn more description" is the signal rather than the HTTP status,
-    because a Cloudflare interstitial is a 200. The `browser` path imports Playwright only
+    because a page with no posting on it can be a 200. The `browser` path imports Playwright only
     when a `browser` row runs, and those rows run only with browser sources on. With
     the optional `playwright-stealth` extra the context is patched at creation
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
@@ -627,7 +666,21 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     category and leaves it live, because wrongly closing a live posting costs the user a
     job while a missed dead link costs one stale row. So greenhouse, lever, ashby,
     pinpoint and workable close by absence, workday, smartrecruiters, oracle and jobvite by
-    a 404 or 410, and phenom, icims, custom and browser never close.
+    a 404 or 410, and phenom, icims, custom and browser never close. A bot wall is a fact
+    about the site, not the posting. A board whose posting met it is asked nothing more in
+    that pass. Its whole host (the adapter's `detail_host`; every smartrecruiters or jobvite
+    board shares one) is taken as walled when the pacer remembers the wall, or when three of
+    its boards met it and nothing on the host answered (any outcome but a wall is an answer, a
+    timeout too), so a company that is always
+    challenged does not stop the others. The postings passed over keep their place in the
+    queue and the time of their last attempt, and their latest check becomes inconclusive,
+    `bot_wall`; the one that was asked goes to the back. A host whose open postings all say
+    `bot_wall` is known to be walled: it is asked through one posting, of the board asked
+    longest ago, and one more wall confirms it. Such hosts take turns, the one asked longest
+    ago first, until a pass has met ten walls. The first ten walls come on top of the 50 and
+    any more count toward it, so the re-check sends at most 60 checks a pass, however many
+    hosts are walled; one the pacer remembers costs nothing. The pass record counts the
+    postings passed over (`walled`), and the Activity strip names them.
   - **`run_feed`** is specified in §9 "Feed ingestion". Its network calls run in a thread
     pool; every database read and write stays on the calling thread, as in `run_requirements`.
   - **`run_requirements`** and **`run_triage`**: the evaluation lifecycle in
@@ -646,7 +699,7 @@ record, the loopback write API, and the MCP server. It reads the shared database
 through Prisma and writes only through Server Actions.
 
 - **`lib/*-actions.ts` — every mutation and aggregation**, one `'use server'` file per
-  domain (`activity-`, `analytics-`, `application-`, `category-`, `csv-`, `job-`, `link-`,
+  domain (`activity-`, `analytics-`, `application-`, `audit-`, `category-`, `csv-`, `job-`, `link-`,
   `profile-`, `provider-`, `setup-`, `source-settings-`, `watchlist-actions.ts`). Shared helpers live in
   `action-helpers.ts`, which is not `'use server'` so they are not endpoints. Each write
   takes an `actor` (`web` or `mcp`) and writes its `audit_log` row in the same
@@ -764,8 +817,8 @@ through Prisma and writes only through Server Actions.
     page asks for the answer every 2 s while one is open, for five minutes at most and only
     while it is on screen.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
-    (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and one
-    timeline of applications, status changes and audited writes.
+    (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and the
+    timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed.
   - **Settings**: the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
     form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
@@ -820,7 +873,9 @@ through Prisma and writes only through Server Actions.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
     `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`):
     a default provider stored, a hard requirement set, triage set up (a target role), a board watched, a posting fetched, the profile confirmed. The
-    AI client step is the one optional step.
+    AI client step is the one optional step. Between the first fetch and the confirmation its last
+    step shows the funnel of the latest pass, with the drops by title and age to judge the
+    title lists by, and how many postings are in progress (`intake`, with `in_progress`).
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
     without a hard requirement, is refused when a version other than the one it sends is
     stored, and sets `confirmed_at` once. On Settings it sends the version the profile form
@@ -996,7 +1051,7 @@ to other adapters.
   per pass (and, on `unknown_charge`, an uncounted charge), shown as waiting. The pass
   record's triage tally names the skip or stop reason and `waiting`, the postings still
   in progress for triage after the stage (one owed a requirements recheck included, an
-  overridden one not); the Activity strip shows "Waiting for triage", and for
+  overridden one not); the Activity strip shows both in the pass's triage line, and for
   `no_profile` says to add a target role. A skip reason no version writes any more
   (`invalid_packs`) shows as stored. A committed pack that breaks its contract is a defect of
   the installed version: the pass fails (`crashed`) before any triage call, and its postings stay in
@@ -1005,6 +1060,17 @@ to other adapters.
 - **The audit log keeps what it stored.** Snapshots of the candidate profile written by
   earlier versions can hold a custom triage context. The Activity timeline shows a profile
   change as one line without its payload, and MCP and the worker read no profile snapshot.
+
+- **The timeline** (`getActivityTimeline`) reads `audit_log` alone, newest first by write time,
+  then by id. A page starts below the last row shown, so no row is skipped or repeated when many
+  share one time or others are written meanwhile; nothing limits how far back it goes. Every row is
+  one line made from its payload, and a payload that cannot be read or lacks a name gives the
+  row's id instead ("Edited application 12"). A posting is named by its stored row. Rows with a
+  table name or a decision word from an earlier version read as today's. The line shows the
+  time of the write in the viewer's zone; a status change or a new application also names the day it is
+  for when that is another one. A status change stamped when it was made, on the server's day, names
+  none: with no date asked for, that day can be the viewer's tomorrow. An application or a status change with no audit row (from before
+  they were audited) is on the Applications page only. No MCP tool reads the audit log.
 
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
   requirements stage (nothing the posting states failed a requirement) and triage did not cut
@@ -1187,7 +1253,7 @@ to other adapters.
   web's Sources page and MCP `add_source`/`remove_source` write it. An empty table
   fetches no board and is never refilled. Dedup on `(source, slug)`.
 - **Adds and removes are audited.** `addToWatchlist`/`removeFromWatchlist` write
-  an `audit_log` row (actor, full row as JSON) in the same transaction; the Activity tab
+  an `audit_log` row (actor, full row as JSON) in the same transaction; the timeline
   lists them, and the payload keeps what a re-add through MCP needs. The worker never
   reads `audit_log`.
 - **MCP never returns a recipe.** `list_sources`, `add_source` and `remove_source`
@@ -1198,7 +1264,7 @@ to other adapters.
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= stored= new= bodyless= detail_failed= desc_median=` line
   prints, or a failed fetch's closed error category with NULL counts, and the pass goes on
-  to the next board (PRINCIPLES 6). A board stopped early (phenom past its first page)
+  to the next board (PRINCIPLES 6). A board stopped early (phenom, workday or smartrecruiters, once its first list page was read)
   stores what it walked and records the stopping error's category with the figures; the
   web Sources tab shows it as `fetch_failed` (any status but `ok`), though its postings
   were stored. `fetched` is what the board listed (a stub-gate board: the stubs the gate
@@ -1571,7 +1637,13 @@ one (named by its `error_category`, even while a newer pass runs), a `running` r
 than the pass interval, no pass within the interval (the longer of the one the last pass ran
 on and the one stored in Settings) and an hour, or a last pass recorded in the future is shown
 as a problem. A killed
-pass still reads `running` until the next pass starts or the interval elapses. The
+pass still reads `running` until the next pass starts or the interval elapses. The strip, the
+Settings forms, the setup checklist and the browser-source warning read the last pass through one
+function (`latestPass`, `lib/latest-pass.ts`). The strip's figures: new postings of 24 hours and
+7 days; "In progress", every posting in that state (`getStateCounts`), also one the
+requirements stage could not judge; and "Triage cost, 7d", the sum of `spent_usd` over the passes
+started in the last 7 days, added as decimals, so a retry's earlier cost counts. A pass
+killed during triage, or stopped there by an error, has no triage tally, so what it spent is missing from the sum. The
 tallies use the glossary's words: the requirements gate's cuts at fetch are `cut` and
 `cut_by_reason` (per failed check), a feed's `cut`, triage's verdicts `kept` and `cut`;
 the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
@@ -1582,19 +1654,30 @@ No reader knows the keys from before #320 or #360.
 
 **Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page, MCP
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
-`worker/tests/fixtures/intake-funnel-cases.json`): for the latest pass and the passes
-started in the last 7 days, stages `dropped` (scope: `title`, `age`, `feed_gate` = the
-feed's own inactive/category gate), `new` (`already_stored`, `duplicate` in the feed, `unreadable`, `closed`, `unaccounted`), `in_progress` (`in_progress`), `cut` (`requirements`, `triage`, `human`, with `checks`: the
-requirements cuts' failed checks, a posting can fail several), `closed` (`closed`,
-`applied`), then `open`. Each stage has `input`, `reasons` and `output`; it takes the sum
-of its reasons, and its input is the previous stage's output. The first two come from the
-pass record; the rest are the current states (§9 "The posting state") of the postings
-those passes inserted (`created_at` = the pass's `started_at`): a `cut` is counted under its reason's `by`
-(`lib/posting-reason.ts`, as MCP reports it), `applied` is no state with an application,
-and `open` is the `kept` ones: for a single pass, the remaining set it stored. A pass counts once it
-recorded both `fetch` and `feed`; `passes_without_intake` counts the other finished ones.
-A stored listing is counted again by every pass that lists it. `unaccounted` is what a
-record leaves unexplained, and a posting whose verdict no code writes; records without the `already_stored` tally have one.
+`apps/web/src/__tests__/fixtures/intake-funnel-cases.json`): `latest_pass`, the newest pass with
+intake figures, and `last_7_days`, the passes started in that time. Each is a list of stages with
+`input`, `reasons` and `output`: a stage takes the sum of its reasons, its input is the previous
+stage's output, and the last output is `kept`. No figure is negative.
+
+- **`latest_pass`** (`started_at`, `stages`, `kept`) starts at the listings the pass saw. Its first two stages
+  come from the pass record: `dropped` (scope: `title`, `age`, `feed_gate` = the feed's own
+  inactive/category gate) and `new` (`already_stored`, `duplicate` in the feed, `unreadable`,
+  `closed`, `unaccounted`). Then the three stages below.
+- **`last_7_days`** (`passes`, `passes_without_intake`, `since`, `stored`, `stages`, `kept`) starts
+  at `stored`, the postings its passes stored: a listing counts again in every pass that lists
+  it, so a sum of listings over passes would be a sum of repeats.
+- **Where the postings are now**, in both: `in_progress` (`in_progress`), `cut` (`requirements`,
+  `triage`, `human`, with `checks`: the requirements cuts' failed checks, a posting can fail
+  several) and `closed` (`closed`, `applied`), then `kept`. They are the current states (§9 "The posting state",
+  overrides included) of the postings the passes inserted (`created_at` = the pass's
+  `started_at`): a `cut` is counted under its reason's `by` (`lib/posting-reason.ts`, as MCP
+  reports it), `applied` is no state with an application.
+- **A pass counts once it recorded both `fetch` and `feed`**; `passes_without_intake` counts the
+  other finished ones.
+- **`unaccounted`** is the listings the record does not explain, and a posting whose verdict no
+  code writes (which is not in `stored`). A board that fails after storing some postings is taken
+  out of the record while they stay stored: the first figure counts each of them as a listing. The two
+  are netted: in a pass that has both, such postings hide as many unexplained listings.
 
 ### Invariant → test traceability
 
@@ -1637,7 +1720,8 @@ changes it.
 | A pass on a schema the worker does not write fails before its first write | `apps/worker/tests/test_pass_records.py::test_a_pass_on_a_schema_it_does_not_write_writes_nothing` |
 | An oversized triage request keeps the posting at once with the reason | `apps/worker/tests/test_triage.py::test_an_oversized_request_is_kept_at_once_with_the_reason` |
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
-| The Activity strip counts the postings waiting for triage | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the postings waiting for triage (#317)` |
+| The Activity strip counts the postings in progress, whatever they wait for | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the new postings and the ones in progress, whatever they wait for` |
+| The 7-day triage cost is the sum of the pass records, and a record with no amount adds none | `apps/web/src/__tests__/activity.int.test.ts::the 7-day triage cost is the sum of what the passes of those days recorded` |
 | Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A profile edit re-queues no posting with a verdict | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
 | A requirement edit checks a waiting posting again before triage, whatever it waits for; an edit to other fields costs no call | `apps/worker/tests/test_recheck_waiting.py::test_a_requirement_edit_rechecks_the_waiting_posting_before_triage` |
@@ -1654,6 +1738,10 @@ changes it.
 | The preference question is sent the three preference lists by name, empty or not | `apps/worker/tests/test_profile.py::test_the_preference_question_reads_the_three_preference_lists_by_name_empty_or_not` |
 | An old profile snapshot's context or pack text reaches neither the Activity timeline nor MCP | `apps/web/src/__tests__/mcp.int.test.ts::an audited profile that held packs or a context shows as one line, never their text, on the web and MCP (#433)` |
 | The Activity strip says what to do without a target role, and still shows a skip reason no version writes | `apps/web/src/lib/__tests__/pass-record.test.ts::a skipped triage and what waits, a triage stopped early` |
+| The timeline has a line for every kind of audit row, earlier versions' included | `apps/web/src/__tests__/audit-timeline.int.test.ts::every kind of audit row reads as one line, the ones earlier versions wrote too` |
+| An audit row with an unreadable or empty payload still has its line | `apps/web/src/__tests__/audit-timeline.int.test.ts::a row whose payload cannot be read or names nothing still reads as a line, with its id` |
+| The timeline reads the audit log only | `apps/web/src/__tests__/audit-timeline.int.test.ts::only the audit log is read: an application or a status with no audit row has no line` |
+| A timeline page neither skips nor repeats a row | `apps/web/src/__tests__/audit-timeline.int.test.ts::pages neither skip nor repeat a row when many share one time and new ones are written between them` |
 | Stored triage answers reach neither MCP nor the web, whichever key holds them; the verdict and its reasons do | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
 | Triage cuts only on a weak preference or required years above the maximum | `apps/worker/tests/test_triage.py::test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum` |
 | The preference question states each rule: open to alone is not weak, not interested overrides, outside both lists is weak, the source is evidence | `apps/worker/tests/test_triage.py::test_the_preference_question_states_each_rule_of_what_is_cut` |
@@ -1682,6 +1770,17 @@ changes it.
 | An inconclusive check stores only a category of that list | `apps/worker/tests/test_source_enums_sync.py::test_every_inconclusive_check_stores_a_known_category` |
 | `source_lifecycle` returns a stored timestamp as it is | `apps/web/src/lib/__tests__/source-lifecycle.test.ts::returns a stored timestamp as it is, or null when none is stored` |
 | The third consecutive successful, non-empty list without an id closes it | `apps/worker/tests/test_closure.py::test_dropped_id_closes_after_third_successful_pass_not_second` |
+| A Cloudflare challenge is the bot wall; a rate limit, a block page or a 403 of the site's own is not | `apps/worker/tests/test_bot_wall.py::test_what_is_not_the_wall` |
+| A walled Workday host gets one request per pass, over the board fetch, the feed and the re-check | `apps/worker/tests/test_bot_wall.py::test_one_wall_costs_a_pass_one_request_over_its_three_stages` |
+| The re-check sends a bounded number of checks however many hosts are walled, and the walled ones take turns | `apps/worker/tests/test_bot_wall.py::test_the_re_check_asks_a_bounded_number_of_walled_hosts` |
+| A shared host that is wholly walled costs the re-check three requests, then one a pass | `apps/worker/tests/test_bot_wall.py::test_a_wholly_walled_shared_host_costs_three_requests_then_one_a_pass` |
+| A company that is always challenged does not stop the re-check of the others on its host | `apps/worker/tests/test_bot_wall.py::test_challenged_companies_do_not_stop_the_others_on_their_host` |
+| A pass that dies ends the memory of a wall | `apps/worker/tests/test_bot_wall.py::test_a_pass_that_dies_ends_the_memory_of_a_wall` |
+| A walled host's postings keep their place in the re-check queue and take none of its batch | `apps/worker/tests/test_bot_wall.py::test_the_batch_goes_to_the_boards_that_answer` |
+| A wall in the middle of a board closes nothing, and a later pass stores the rest | `apps/worker/tests/test_bot_wall.py::test_a_wall_in_the_middle_of_a_board_keeps_what_was_walked_and_a_later_pass_completes_it` |
+| A dead detail endpoint stops a paged board after six calls; the rest is not stored, and a later pass reads it whole | `apps/worker/tests/test_paged.py::test_a_dead_detail_endpoint_stops_the_board_and_a_later_pass_completes_it` |
+| A few neighbouring postings whose detail always fails hide nothing of their board | `apps/worker/tests/test_paged.py::test_a_few_bad_neighbours_hide_nothing_of_a_healthy_board` |
+| Scattered detail failures never stop a board | `apps/worker/tests/test_paged.py::test_scattered_detail_failures_do_not_stop_the_board` |
 | A failed or empty list never counts toward absence | `apps/worker/tests/test_closure.py::test_failed_and_empty_fetches_do_not_advance_the_count` |
 | A list from a board stopped early never counts toward absence | `apps/worker/tests/test_closure.py::test_a_board_stopped_early_counts_no_absence` |
 | A relisted posting reopens | `apps/worker/tests/test_closure.py::test_relisting_resets_the_count_and_reopens` |
@@ -1712,6 +1811,9 @@ changes it.
 | A stored description is never overwritten | `apps/worker/tests/test_rescued_description.py::test_a_stored_description_is_never_overwritten` |
 | A detail answered with no text is asked for once per rescue | `apps/worker/tests/test_rescued_description.py::test_a_detail_with_no_text_is_asked_for_once_per_rescue` |
 | A detail call that failed is made again on the next pass | `apps/worker/tests/test_rescued_description.py::test_a_detail_call_that_failed_is_made_again_on_the_next_pass` |
+| A rescued posting whose board met the bot wall says `bot_wall` and is asked for again on the next pass | `apps/worker/tests/test_rescued_description.py::test_a_bot_wall_is_named_and_the_next_pass_asks_again` |
+| A walled host gets one detail call in a pass, over the postings and boards of a source that asks over plain HTTP | `apps/worker/tests/test_rescued_description.py::test_a_walled_host_gets_one_detail_call_in_a_pass_whatever_the_boards_and_postings` |
+| The text of a challenge page served as a 200 is never stored as a description | `apps/worker/tests/test_rescued_description.py::test_a_challenge_served_as_a_200_is_no_answer_and_no_description` |
 | The dialog says when no description is stored, and what would fetch it | `apps/web/src/components/__tests__/JobDetailModal.test.tsx::says when no description is stored, and what would fetch it` |
 | MCP says when no description is stored | `apps/web/src/__tests__/mcp.int.test.ts::a posting with no stored description says so (#441)` |
 | Each row shows the profile version its verdict was judged under | `apps/web/src/__tests__/posting-state.int.test.ts::each row shows the profile version its verdict was judged under` |
@@ -1918,8 +2020,12 @@ changes it.
 | The overdue rule follows the longer of the stored interval and the last pass's | `apps/web/src/lib/__tests__/pass-record.test.ts::overdue follows the interval stored in Settings once it is the longer one` |
 | A last pass recorded in the future is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a last pass recorded in the future is a problem: the worker runs none until then` |
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |
-| Each funnel stage's input is the previous stage's output (shared case) | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel matches the shared case and every stage takes the previous stage's output` |
-| The funnel's `open` (web and MCP `get_ats_overview`) is the kept postings its passes stored, the part of the remaining set (web list, MCP `list_jobs`) those passes added; its cuts count by the reason MCP gives | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel's open is the kept postings its passes stored, and its cuts are counted by the reason MCP gives` |
+| Each funnel stage's input is the previous stage's output | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel matches its case and every stage takes the previous stage's output` |
+| The funnel's `kept` (web and MCP `get_ats_overview`) is the kept postings its passes stored, the part of the remaining set (web list, MCP `list_jobs`) those passes added; its cuts count by the reason MCP gives | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel's kept is the kept postings its passes stored, and its cuts are counted by the reason MCP gives` |
+| A listing several passes list counts once in the 7-day funnel | `apps/web/src/__tests__/intake-funnel.int.test.ts::a listing that several passes list counts once in the 7 days, as the posting one of them stored` |
+| A board that failed after storing postings makes no funnel figure negative | `apps/web/src/__tests__/intake-funnel.int.test.ts::postings of a board that failed after storing them count as listed, so nothing is negative` |
+| The funnel's latest pass is the newest one with intake figures, however old | `apps/web/src/__tests__/intake-funnel.int.test.ts::the latest pass is the newest one with intake figures, also when it is older than 7 days` |
+| Before the confirmation the checklist shows the latest pass, and counts every posting let through | `apps/web/src/components/__tests__/Views.test.tsx::after the first fetch the checklist shows the intake summary and confirms the profile (#227)` |
 | A recorded pass leaves nothing unaccounted | `apps/worker/tests/test_pass_records.py::test_run_fetch_counts_every_drop_by_cause` |
 | Every posting a pass inserts carries the pass's `started_at` | `apps/worker/tests/test_pass_records.py::test_every_posting_a_pass_inserts_carries_the_pass_started_at` |
 

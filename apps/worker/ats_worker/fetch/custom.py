@@ -27,6 +27,7 @@ CAPABILITIES = Capabilities(
     # A recipe may fetch one capped page (`limit=100`, page none) or page wrongly; a
     # recipe-level "complete list" opt-in could re-admit it.
     absence_closes=False,
+    reports_stop=True,       # a bot wall on a detail page
     reports_textless=True)
 
 
@@ -114,7 +115,8 @@ def _page_request(recipe: dict, page: dict, n: int):
 
 def fetch(slug: str, company_name: str, recipe: dict,
           session: requests.Session | None = None, timeout: int = 20,
-          keep=None, textless: list | None = None) -> list[dict]:
+          keep=None, textless: list | None = None,
+          stopped: list | None = None) -> list[dict]:
     if not is_safe_public_url(recipe.get("url")):
         raise ValueError(f"custom recipe url is not a safe public http(s) URL: {recipe.get('url')!r}")
     http = session or requests
@@ -157,7 +159,7 @@ def fetch(slug: str, company_name: str, recipe: dict,
     # are independent by design (see _detail.py).
     raw_of = {p["external_id"]: raw for p, raw in items}
     return _detail.hydrate(
-        out, detail, keep=keep, label=f"{SOURCE}/{slug}", textless=textless,
+        out, detail, keep=keep, label=f"{SOURCE}/{slug}", textless=textless, stopped=stopped,
         detail_url=lambda p: detail_url(detail, p, raw_of[p["external_id"]]),
         fetch_doc=_detail.http_doc(http, timeout=timeout,
                                    headers=detail.get("headers") or headers,

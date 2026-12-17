@@ -3,7 +3,7 @@ import time
 import pytest
 
 from ats_worker import run
-from ats_worker.fetch import _pacing, workday
+from ats_worker.fetch import _pacing
 from tests._helpers import bootstrap_db
 
 
@@ -51,10 +51,10 @@ def check_loops(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_real_pacing_sleep(monkeypatch):
-    """Workday's per-host pacer would really sleep between a test's fake requests;
+    """The per-host pacer would really sleep between a test's fake requests;
     give each test a fresh pacer whose sleep is a no-op. test_workday_pacing installs
     its own fake clock on top."""
-    monkeypatch.setattr(workday, "_PACER", _pacing.HostPacer(sleep=lambda s: None))
+    monkeypatch.setattr(_pacing, "PACER", _pacing.HostPacer(sleep=lambda s: None))
 
 
 @pytest.fixture

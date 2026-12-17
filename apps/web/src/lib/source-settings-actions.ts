@@ -1,7 +1,7 @@
 'use server'
 
 import { prisma } from '@/lib/db'
-import { parseObject } from '@/lib/pass-record'
+import { latestPass } from '@/lib/latest-pass'
 import { SOURCE_COLUMNS, type SourceRow, validateSourcesRow } from '@/lib/source-settings'
 
 // --- Settings, sources (#254): the web is the only writer -----------------------------
@@ -15,17 +15,15 @@ const SELECT = Object.fromEntries(SOURCE_COLUMNS.map((c) => [c, true])) as Recor
 export async function getSourceSettings() {
     const [row, pass] = await Promise.all([
         prisma.runtime_settings.findUnique({ where: { id: 1 }, select: SELECT }),
-        prisma.pass_records.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-            select: { started_at: true, config_json: true } }),
+        latestPass(),
     ])
-    const config = pass ? parseObject(pass.config_json) : null
     return {
         settings: row as SourceRow | null,
-        lastPass: pass && config ? {
-            started_at: pass.started_at,
-            browser_sources: config.browser_sources === true,
+        lastPass: pass ? {
+            started_at: pass.startedAt,
+            browser_sources: pass.config.browser_sources === true,
             // null: the pass did not check (browser sources were off, or a pass from before #254)
-            playwright: typeof config.playwright === 'boolean' ? config.playwright : null,
+            playwright: typeof pass.config.playwright === 'boolean' ? pass.config.playwright : null,
         } : null,
     }
 }

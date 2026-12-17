@@ -65,7 +65,7 @@ class Session:
 @pytest.fixture
 def clock(monkeypatch):
     c = Clock()
-    monkeypatch.setattr(workday, "_PACER", _pacing.HostPacer(clock=c.now, sleep=c.sleep))
+    monkeypatch.setattr(_pacing, "PACER", _pacing.HostPacer(clock=c.now, sleep=c.sleep))
     return c
 
 
@@ -95,6 +95,13 @@ def test_429_without_retry_after_backs_off_exponentially_and_bounded(clock):
     assert _one(A, sess) is not None
     gaps = [b - a for (a, _), (b, _) in zip(sess.sent, sess.sent[1:])]
     assert gaps == [_pacing.BACKOFF, 2 * _pacing.BACKOFF]
+
+
+@pytest.mark.parametrize("value", ["", "0", "-5"])
+def test_a_retry_after_that_states_no_wait_backs_off(clock, value):
+    sess = Session(clock, {"acme": [Resp(429, headers={"Retry-After": value}), Resp()]})
+    _one(A, sess)
+    assert clock.slept == [_pacing.BACKOFF]
 
 
 def test_retry_after_at_the_cap_is_still_waited_and_retried(clock):
@@ -147,7 +154,7 @@ def test_expire_records_a_throttled_tenant_inconclusive_and_still_checks_others(
     pipeline.run_expire(
         conn, now=LATER, counts=counts,
         detail_fetch_fn=lambda s, sl, e, n: workday.fetch_one(sl, e, n, session=sess))
-    assert counts == {"checked": 3, "closed": 0, "inconclusive": 2}
+    assert counts == {"checked": 3, "closed": 0, "inconclusive": 2, "walled": 0}
     cats = {r["external_id"]: (r["source_last_check_outcome"],
                                r["source_last_check_error_category"])
             for r in conn.execute("SELECT * FROM job_postings")}
@@ -194,7 +201,7 @@ _WALL = 1784851200.0
 
 
 def test_a_date_form_retry_after_within_the_cap_is_waited_and_retried(clock):
-    workday._PACER._wall = lambda: _WALL
+    _pacing.PACER._wall = lambda: _WALL
     sess = Session(clock, {"acme": [
         Resp(429, headers={"Retry-After": "Fri, 24 Jul 2026 00:00:07 GMT"}), Resp()]})
     assert _one(A, sess) is not None
@@ -203,7 +210,7 @@ def test_a_date_form_retry_after_within_the_cap_is_waited_and_retried(clock):
 
 
 def test_a_date_form_retry_after_over_the_cap_gives_up_and_cools(clock):
-    workday._PACER._wall = lambda: _WALL
+    _pacing.PACER._wall = lambda: _WALL
     sess = Session(clock, {"acme": [
         Resp(429, headers={"Retry-After": "Fri, 24 Jul 2026 00:10:00 GMT"}), Resp()]})
     with pytest.raises(requests.HTTPError):
@@ -228,7 +235,7 @@ def test_a_host_that_cools_while_a_request_waits_is_not_sent(clock):
             with pytest.raises(requests.HTTPError):
                 _one(A, other)
 
-    workday._PACER._sleep = sleep
+    _pacing.PACER._sleep = sleep
     _one(A, mine)                      # first send, no wait
     with pytest.raises(requests.HTTPError) as exc:
         _one(A, mine)                  # waits 0.5s; acme cools meanwhile
