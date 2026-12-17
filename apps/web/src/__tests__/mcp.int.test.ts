@@ -2,14 +2,16 @@
  * The MCP server inside the web app (#257): JSON-RPC over streamable HTTP against the
  * throwaway integration DB: the read tools, auth, errors and output bounding.
  */
+import { readFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { handleMcpRequest } from '@/lib/mcp/server'
 import { startMcpListener } from '@/lib/mcp/listen'
+import { run } from '@/lib/mcp/result'
 import { getActivityStatus } from '@/lib/activity-actions'
 import { getActivityTimeline } from '@/lib/audit-actions'
 import { getJobPostings } from '@/lib/job-actions'
 import { prisma, resetDb } from '@/test-utils/db'
-import { READ, RW, call, listTools, post, rpc } from '@/test-utils/mcp'
+import { READ, RW, call, instructions, listTools, post, rpc } from '@/test-utils/mcp'
 import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchlistRow } from '@/test-utils/factories'
 
 const READ_TOOLS = [
@@ -182,6 +184,23 @@ test('list_jobs lists the other states, pages, searches literally and refuses an
     }
 })
 
+test('list_jobs finds a word of the description only with search_descriptions, as literal text (#479)', async () => {
+    const posting = (external_id: string, description: string) => prisma.job_postings.create({ data: makeJobPosting({
+        external_id, job_title: external_id, verdict: 'kept', description }) })
+    await posting('golang', 'You will write Golang services. 100% remote.')
+    await posting('other', 'You will write services in Go. 100 remote days.')
+    const found = async (args: Record<string, unknown>) => titles((await call('list_jobs', args)).data.items)
+    expect(await found({ search: 'write golang' })).toEqual([])
+    expect(await found({ search: 'write golang', search_descriptions: false })).toEqual([])
+    expect(await found({ search: 'write golang', search_descriptions: true })).toEqual(['golang'])
+    expect(await found({ search: '100%', search_descriptions: true })).toEqual(['golang'])
+    // The other fields are still searched, and no description comes back.
+    const { data } = await call('list_jobs', { search: 'other', search_descriptions: true })
+    expect(titles(data.items)).toEqual(['other'])
+    expect(JSON.stringify(data)).not.toContain('write services')
+    expect((await call('list_jobs', { search: 'x', search_descriptions: 'yes' })).isError).toBe(true)
+})
+
 test('the hash a requirements result stores of its candidate reaches neither MCP nor the web (#470)', async () => {
     const started_at = new Date().toISOString()
     await prisma.pass_records.create({ data: { started_at, status: 'ok', config_json: '{}',
@@ -275,6 +294,18 @@ test('list_jobs says that a partial or failed read is not an empty one (#476)', 
     expect(tool.description).toContain('A read that failed or stopped early is reported as that, never as no jobs.')
 })
 
+test('kept is described as not known to be closed, never as open, to both keys (#481)', async () => {
+    const tool = (await listTools(READ)).find((t) => t.name === 'list_jobs')!
+    expect(tool.description).toContain('the remaining set: not known to be closed, not applied to, not cut')
+    expect(tool.description).toContain('check the job_url before recommending one with neither recently')
+    for (const key of [READ, RW]) {
+        const text = await instructions(key)
+        expect(text).toContain('kept is the remaining set: not known to be closed, not applied to, and not cut. '
+            + 'source_lifecycle.last_seen_at says when its source last listed it: check the job_url before recommending one not seen recently.')
+        expect(text + tool.description).not.toMatch(/remaining set: open|open at its source/)
+    }
+})
+
 test('a database failure reaches the caller as the fixed message, never driver text', async () => {
     const app = await prisma.applications.create({ data: makeApplication() })
     const boom = new Error('Invalid `prisma.findMany()` invocation: /data/applications.db Error code 14')
@@ -289,12 +320,52 @@ test('a database failure reaches the caller as the fixed message, never driver t
             expect(res.isError).toBe(true)
             expect(res.text).toBe('ATS read failed; check the server process and database configuration')
         }
-        expect(errors.mock.calls.flat().join(' ')).not.toContain('/data')
+        // The server log has the error itself.
+        expect(errors.mock.calls).toEqual([['MCP read failed:', boom], ['MCP read failed:', boom]])
     } finally {
         history.mockRestore()
         links.mockRestore()
         errors.mockRestore()
     }
+})
+
+test('the log of a refused database argument says what is wrong, without the values it was called with (#480)', async () => {
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+        const { isError, content } = await run(async () => {
+            await prisma.applications.create({ data: { notes: 'private note', job_title: 'private title' } as any })
+            return {}
+        }, 'write') as any
+        expect([isError, content[0].text]).toEqual([true, 'ATS write failed; check the server process and database configuration'])
+        const logged = errors.mock.calls.flat().map(String).join(' ')
+        expect(logged).toMatch(/MCP write failed: PrismaClientValidationError: Invalid .*invocation.* Argument `company_name` is missing\.\n\s+at /)
+        expect(logged).not.toContain('private')
+    } finally {
+        errors.mockRestore()
+    }
+})
+
+test('the server reports the version of package.json (#480)', async () => {
+    const res = await handleMcpRequest(post(rpc('initialize', {
+        protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'jest', version: '0' } }), READ))
+    expect((await res.json()).result.serverInfo.version).toBe(JSON.parse(readFileSync('package.json', 'utf8')).version)
+})
+
+test('a posting has exactly these fields in every tool that returns one (#480)', async () => {
+    const job = await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'kept', company_slug: 'acme' }) })
+    await prisma.applications.create({ data: makeApplication() })
+    const fields = ['application_id', 'applied_match', 'company_name', 'company_slug', 'created_at', 'description_chars',
+        'description_is_null', 'description_read_tool', 'external_id', 'id', 'job_title', 'job_url', 'location', 'posted_at',
+        'profile_version', 'reason', 'source', 'source_lifecycle', 'state', 'updated_at']
+    const posting = (await call('get_job', { job_id: job.id })).data
+    expect(Object.keys(posting).sort()).toEqual(fields)
+    expect(Object.keys((await call('list_jobs')).data.items[0]).sort()).toEqual(fields)
+    expect(Object.keys(posting.source_lifecycle).sort()).toEqual(['last_check_attempted_at', 'last_check_error_category',
+        'last_check_outcome', 'last_checked_at', 'last_seen_at', 'state'])
+    expect(Object.keys(posting.applied_match).sort()).toEqual(
+        ['application_url', 'company_name', 'date_applied', 'id', 'job_title', 'match', 'status'])
+    const [{ suggestions }] = (await call('suggest_application_links')).data.applications
+    expect(Object.keys(suggestions[0]).sort()).toEqual(['company_name', 'job_id', 'job_title', 'job_url', 'location', 'match', 'posted_at'])
 })
 
 test('errors are actionable and never carry the database path', async () => {

@@ -1,13 +1,11 @@
 import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { CopyBlock } from './CopyBlock'
 import { ConfirmProfileButton } from './ConfirmProfileButton'
 import { Funnel } from './IntakeFunnel'
-import type { getMcpTemplates, getSetupStatus } from '@/lib/setup-actions'
+import type { getSetupStatus } from '@/lib/setup-actions'
 
 type Setup = Awaited<ReturnType<typeof getSetupStatus>>
 type Steps = Setup['steps']
-type Templates = Awaited<ReturnType<typeof getMcpTemplates>>
 
 function Step({ done, title, children }: { done: boolean; title: React.ReactNode; children?: React.ReactNode }) {
     return (
@@ -25,42 +23,20 @@ function Step({ done, title, children }: { done: boolean; title: React.ReactNode
 
 // Setup checklist (#211), shown until the required steps are done. Every step but the
 // first can be done on the web alone; the first is recommended, not required.
-export function Onboarding({ steps, intake, wouldDiscard = null, profileVersion, templates }:
-    { steps: Steps; intake: Setup['intake']; wouldDiscard?: number | null; profileVersion: Setup['profileVersion']; templates: Templates }) {
+export function Onboarding({ steps, intake, wouldDiscard = null, profileVersion }:
+    { steps: Steps; intake: Setup['intake']; wouldDiscard?: number | null; profileVersion: Setup['profileVersion'] }) {
     return (
         <Card>
             <CardHeader className="pb-2"><CardTitle className="text-lg">Get set up</CardTitle></CardHeader>
             <CardContent>
                 <ol className="space-y-3">
-                    <Step done={steps.aiClient} title="Connect an AI client (recommended)">
+                    <Step done={steps.aiClient} title={<>Connect an AI client in <Link className="underline" href="/settings#ai-client">Settings</Link> (recommended)</>}>
                         <p>
-                            The intended way to set up and run this tool is an AI client (ChatGPT, Claude or Codex)
-                            driving its MCP server: it can interview you for your requirements, add boards, log
-                            applications and update statuses from your email. Everything below also works here
-                            without one.
+                            The intended way to set up and run this tool is an AI client (ChatGPT, Claude, Codex or
+                            Gemini CLI): it can interview you for your requirements, add boards, log applications and
+                            update statuses from your email. Settings has the commands that connect it and texts to
+                            give it. Everything below also works here without one.
                         </p>
-                        <details className="mt-2">
-                            <summary className="cursor-pointer text-foreground">Connection templates</summary>
-                            <div className="mt-2 space-y-3">
-                                <p>
-                                    This app serves MCP at <code>http://127.0.0.1:3001/mcp</code>. A client sends the
-                                    value of <code>ATS_API_KEY_READ_WRITE</code> from your <code>.env</code> as a Bearer
-                                    key, or <code>ATS_API_KEY_READ</code> for the read tools only.
-                                </p>
-                                <CopyBlock label="Claude Code" text={templates['claude-code.txt']} />
-                                <CopyBlock label="Claude Desktop (claude_desktop_config.json, bridged by npx mcp-remote)" text={templates['claude-desktop.json']} />
-                                <CopyBlock label="Codex CLI" text={templates['codex.txt']} />
-                                <CopyBlock label="ChatGPT (Secure MCP Tunnel)" text={templates['chatgpt.txt']} />
-                            </div>
-                        </details>
-                        <details className="mt-2">
-                            <summary className="cursor-pointer text-foreground">Starter prompts</summary>
-                            <div className="mt-2 space-y-3">
-                                <CopyBlock label="Set me up" text={templates['prompt-set-me-up.txt']} />
-                                <CopyBlock label="Log an application" text={templates['prompt-log-application.txt']} />
-                                <CopyBlock label="Update statuses from my email" text={templates['prompt-update-from-email.txt']} />
-                            </div>
-                        </details>
                     </Step>
                     <Step done={steps.provider} title={<>Choose the AI provider in <Link className="underline" href="/settings">Settings</Link></>}>
                         The default provider serves both the requirements stage and triage. Until it is set, a pass

@@ -87,3 +87,38 @@ test('an unknown key inside an education or experience entry is refused', async 
     expect((await put({ education: [{ degree: 'phd', school: 'X' }] })).error).toContain('takes only degree, field')
     expect((await put({ experience: [{ title: 'SWE', level: 'senior' }] })).error).toContain('takes only title, company, years')
 })
+
+describe('a save with the values it was edited from (the form, #436)', () => {
+    const save = async (patch: Record<string, unknown>, base: Record<string, unknown>) =>
+        (await setCandidateProfile(patch, 'web', base as any)) as any
+    const row = () => prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })
+
+    test('is refused whole when a sent field has another value now, and answers with the stored profile', async () => {
+        await put({ open_to: ['Data'], max_required_years: 6 })
+        await put({ open_to: ['Data', 'Infra'] })
+        const before = await row()
+        const res = await save({ open_to: ['Data', 'ML'], max_required_years: 4 }, { open_to: ['Data'], max_required_years: 6 })
+        expect(res).toMatchObject({ success: false, changed: ['open_to'], profile: { version: 2, open_to: ['Data', 'Infra'] } })
+        expect(await row()).toEqual(before)
+        expect(await prisma.audit_log.count()).toBe(2)
+    })
+
+    test('leaves the other fields as they are, whoever wrote them since', async () => {
+        await put({ locations: ['Canada'], max_required_years: 6 })
+        await put({ max_required_years: 2 })
+        expect(await save({ locations: ['Mexico'] }, { locations: ['Canada'] }))
+            .toMatchObject({ success: true, data: { version: 3, locations: ['Mexico'], max_required_years: 2 } })
+    })
+
+    test('is stored when the field already has the new value, and tells unset from 0', async () => {
+        await put({ locations: ['USA'], max_required_years: 0 })
+        expect(await save({ locations: ['USA'] }, { locations: ['Canada'] })).toMatchObject({ success: true, data: { unchanged: true } })
+        expect(await save({ max_required_years: 3 }, { max_required_years: null })).toMatchObject({ success: false, changed: ['max_required_years'] })
+    })
+
+    test('compares values, not the stored bytes, and a profile nobody set reads as blank', async () => {
+        expect(await save({ education: [{ degree: 'phd', field: '' }] }, { education: [] })).toMatchObject({ success: true, data: { version: 1 } })
+        await prisma.candidate_profile.update({ where: { id: 1 }, data: { locations: '[ "USA", "Canada" ]' } })
+        expect(await save({ locations: ['USA'] }, { locations: ['USA', 'Canada'] })).toMatchObject({ success: true, data: { locations: ['USA'] } })
+    })
+})

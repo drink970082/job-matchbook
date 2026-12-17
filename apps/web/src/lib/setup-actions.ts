@@ -1,7 +1,5 @@
 'use server'
 
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { prisma } from '@/lib/db'
 import { setupSteps } from '@/lib/candidate-profile'
 import { getIntakeFunnel } from '@/lib/activity-actions'
@@ -36,15 +34,4 @@ export async function getSetupStatus() {
     const wouldDiscard = Number.isInteger(preview?.would_discard) ? preview.would_discard as number : null
     // The version these steps were read from: the confirmation names it (#469).
     return { steps, complete, intake, wouldDiscard, profileVersion: row?.version ?? null }
-}
-
-// The copy-paste MCP templates under apps/web/templates/mcp (plain text, shared with
-// docs/SETUP.md). Read at request time; the Docker image copies the directory.
-const TEMPLATE_FILES = ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'chatgpt.txt',
-    'prompt-set-me-up.txt', 'prompt-log-application.txt', 'prompt-update-from-email.txt'] as const
-
-export async function getMcpTemplates() {
-    const dir = path.join(process.cwd(), 'templates', 'mcp')
-    return Object.fromEntries(TEMPLATE_FILES.map((f) => [f, readFileSync(path.join(dir, f), 'utf8')])) as
-        Record<(typeof TEMPLATE_FILES)[number], string>
 }

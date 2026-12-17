@@ -163,6 +163,7 @@ describe('Backend Actions', () => {
       // satisfies both overloads for mockImplementation. Explicit, not implicit.
       mockPrisma.$transaction.mockImplementation(async (callback: any) => await callback(mockPrisma))
       // Status is read back from the latest history row (#243).
+      mockPrisma.status_history.findMany.mockResolvedValue([])
       mockPrisma.status_history.findFirst.mockResolvedValue({ status: newStatus } as any)
       mockPrisma.applications.update.mockResolvedValue({ id: appId, status: newStatus } as any)
 

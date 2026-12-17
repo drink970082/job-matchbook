@@ -63,8 +63,9 @@ application is in no state.
 - **in progress**: evaluation has not finished.
   - **waiting**: an in-progress posting the requirements stage passed and triage has not
     judged yet. The pass record counts them after the triage stage.
-- **kept**: evaluation finished and nothing cut it, or the human rescued it. A posting
-  triage gave up on is kept with the reason `triage_given_up`.
+- **kept**: evaluation finished and nothing cut it, or the human rescued it, and it
+  is not known to be closed. That is less than open: a source can drop a posting before the
+  product learns of it. A posting triage gave up on is kept with the reason `triage_given_up`.
   - **given up**: triage's outcome on a posting it failed on for good: the request is too
     large, or three counted attempts failed. Never a provider outage.
 - **cut**: see above.
@@ -77,7 +78,8 @@ application is in no state.
   URL), `title` (same company and title) or `company` (same company, another title). A
   suggestion, except that a new application whose URL is exactly one stored posting's is
   linked to it.
-- **remaining set**: the kept postings. What the AI client reads.
+- **remaining set**: the kept postings: not known to be closed, not applied to, not cut. What
+  the AI client reads.
 
 ## Operation
 
@@ -85,6 +87,8 @@ application is in no state.
 - **pass record**: the stored counts of one pass.
 - **intake funnel**: listed, dropped, cut by reason, kept. The product's main view.
 - **board health**: what each board returned on its last pass.
+- **board check**: one read of a board's list outside a pass, to see whether it lists a posting:
+  before an add by an AI client, after an add in the web.
 - **AI client**: the user's assistant (Claude, ChatGPT). It reads the remaining set over
   MCP and analyzes it. It does not own elimination.
 

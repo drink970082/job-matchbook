@@ -52,8 +52,9 @@ ChatGPT Scheduled Task; the times are an example, pick your own.
     - Start with get_ats_overview. If it fails, report access as failed; never translate
       a tool error into zero jobs.
     - Call list_jobs with no state: its default, kept, is the remaining set, the postings
-      open at their source, not applied to and not cut by the requirements stage, triage
-      or the operator. Pass posted_since (YYYY-MM-DD, the day before the previous run)
+      not known to be closed, not applied to and not cut by the requirements stage, triage
+      or the operator. source_lifecycle.last_seen_at says when the source last listed one:
+      open the job_url before recommending one not seen recently. Pass posted_since (YYYY-MM-DD, the day before the previous run)
       to read only the newer ones. That window covers the board's posted date only: a
       posting that became kept after the previous run (triaged later, or rescued by the
       operator) or was collected with an older posted date is missed. Overlap the window

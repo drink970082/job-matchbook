@@ -4,7 +4,10 @@ import { prisma } from '@/lib/db'
 import type { Actor } from '@/lib/constants'
 import { checkedActor } from '@/lib/action-helpers'
 import { refused } from '@/lib/refusal'
-import { type ProfileField, profileView, requirementsConfigured, toColumn, validateProfilePatch } from '@/lib/candidate-profile'
+import {
+    BLANK_PROFILE, type ProfileField, type ProfileFields, profileView, requirementsConfigured, sameValue, toColumn,
+    validateProfilePatch,
+} from '@/lib/candidate-profile'
 
 // --- Candidate profile (#224): the one row every worker stage reads -----------------
 // A set merges the given fields over the stored ones; an actual change bumps `version`,
@@ -48,15 +51,26 @@ export async function confirmCandidateProfile(version: number) {
     return error ? { success: false, error } : { success: true }
 }
 
-export async function setCandidateProfile(input: Record<string, unknown>, actor: Actor = 'web') {
+// `base` is the form's (#436): the stored value each edit was made on. When a sent field has
+// another value now, whoever wrote it, nothing is saved, and the answer names those fields with
+// the profile stored now. A list is sent whole, so without this an edit made on an old list
+// would drop what was added to it since. Without `base` (MCP) the given fields just replace.
+export async function setCandidateProfile(
+    input: Record<string, unknown>, actor: Actor = 'web', base?: Partial<ProfileFields>,
+) {
     try {
         checkedActor(actor)
         const patch = validateProfilePatch(input)
         const columns = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, toColumn(k as ProfileField, v)]))
-        const data = await prisma.$transaction(async (tx) => {
+        const result = await prisma.$transaction(async (tx) => {
             const before = await tx.candidate_profile.findUnique({ where: { id: 1 } })
+            const profile = before ? profileView(before) : null
+            const stored: ProfileFields = profile ?? BLANK_PROFILE
+            const changed = base ? (Object.keys(patch) as ProfileField[]).filter((k) =>
+                !sameValue(stored[k], base[k]) && !sameValue(stored[k], patch[k])) : []
+            if (changed.length) return { changed, profile }
             if (before && Object.entries(columns).every(([k, v]) => (before as Record<string, unknown>)[k] === v)) {
-                return { ...profileView(before), unchanged: true }
+                return { data: { ...profileView(before), unchanged: true } }
             }
             const now = new Date().toISOString()
             const stamp = { ...columns, actor, changed_at: now, updated_at: now }
@@ -69,10 +83,13 @@ export async function setCandidateProfile(input: Record<string, unknown>, actor:
                 at: now, actor, action: before ? 'update' : 'add', entity: 'candidate_profile', entity_id: 1,
                 payload: JSON.stringify(before ? { before, after: row } : row),
             } })
-            return { ...profileView(row), unchanged: false }
+            return { data: { ...profileView(row), unchanged: false } }
         })
-        return { success: true as const, data }
+        if (result.changed) {
+            return { success: false as const, error: `Changed since it was read: ${result.changed.join(', ')}`, ...result }
+        }
+        return { success: true as const, data: result.data }
     } catch (error) {
-        return refused(error)
+        return { ...refused(error), changed: undefined }
     }
 }

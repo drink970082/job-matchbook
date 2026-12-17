@@ -577,14 +577,12 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
 })
 
-const TEMPLATES = Object.fromEntries(['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'chatgpt.txt',
-    'prompt-set-me-up.txt', 'prompt-log-application.txt', 'prompt-update-from-email.txt'].map((f) => [f, `template ${f}`])) as any
-
 test('onboarding ticks done steps and hides their help; open steps link to their page', () => {
-    render(<Onboarding templates={TEMPLATES} intake={null} profileVersion={1}
+    render(<Onboarding intake={null} profileVersion={1}
         steps={{ aiClient: false, provider: false, requirements: true, sources: false, triage: false, first_fetch: false, confirmed: false }} />)
-    expect(screen.getByText('template claude-code.txt')).toBeInTheDocument()
-    expect(screen.getByText('template prompt-set-me-up.txt')).toBeInTheDocument()
+    // The client's commands and texts are in Settings; the step links to them and holds no copy.
+    expect(screen.getAllByRole('link', { name: 'Settings' })[0]).toHaveAttribute('href', '/settings#ai-client')
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
     expect(screen.getAllByLabelText('done')).toHaveLength(1)
     expect(screen.queryByText(/cut for free/)).toBeNull()
     expect(screen.getByRole('link', { name: 'Sources' })).toHaveAttribute('href', '/sources')
@@ -604,12 +602,12 @@ test('after the first fetch the checklist shows the intake summary and confirms 
     // The count is of every posting in progress, not of the ones the latest pass stored.
     const intake = { latest_pass, in_progress: 1204, last_7_days: { passes: 2, passes_without_intake: 0, since: 'x', stored: 9, stages: [], kept: 0 } }
     // No requirement yet: no button, and the step says why.
-    const { unmount } = render(<Onboarding templates={TEMPLATES} intake={intake} profileVersion={3}
+    const { unmount } = render(<Onboarding intake={intake} profileVersion={3}
         steps={{ ...steps, requirements: false }} />)
     expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
     expect(screen.getByText('Set at least one hard requirement before you confirm.')).toBeInTheDocument()
     unmount()
-    render(<Onboarding templates={TEMPLATES} intake={intake} wouldDiscard={3} profileVersion={3} steps={steps} />,
+    render(<Onboarding intake={intake} wouldDiscard={3} profileVersion={3} steps={steps} />,
         { wrapper: ShownProfileProvider })
     // The latest pass has the drops by the title lists; the 7 days start after them.
     expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('title 30')

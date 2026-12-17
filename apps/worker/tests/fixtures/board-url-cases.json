@@ -163,6 +163,46 @@
       "url": "https://jobs.lever.co/a%20b",
       "source": null,
       "slug": null
+    },
+    {
+      "url": "https://careers.smartrecruiters.com/oneclick-ui/company/Hooli/publication/1",
+      "source": null,
+      "slug": null
+    },
+    {
+      "url": "https://careers.smartrecruiters.com/OneClick-UI",
+      "source": null,
+      "slug": null
+    },
+    {
+      "url": "https://job-boards.eu.greenhouse.io/embed",
+      "source": null,
+      "slug": null
+    },
+    {
+      "url": "https://boards.greenhouse.io/oneclick-ui",
+      "source": "greenhouse",
+      "slug": "oneclick-ui"
+    },
+    {
+      "url": "https://acme_co.wd5.myworkdayjobs.com/Ext",
+      "source": "workday",
+      "slug": "acme_co/wd5/Ext"
+    },
+    {
+      "url": "https://acme.wd5%21.myworkdayjobs.com/Ext",
+      "source": null,
+      "slug": null
+    },
+    {
+      "url": "https://acme.wd%35.myworkdayjobs.com/Ext",
+      "source": null,
+      "slug": null
+    },
+    {
+      "url": "https://acme.wd5\u00fc.myworkdayjobs.com/Ext",
+      "source": null,
+      "slug": null
     }
   ]
 }

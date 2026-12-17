@@ -7,6 +7,7 @@ import { checkedActor } from '@/lib/action-helpers'
 import { refused } from '@/lib/refusal'
 import { resolveBoardUrl, SLUG_OK } from '@/lib/board-url'
 import { recipeErrors } from '@/lib/recipe-schema'
+import { type BoardCheck, checkState } from '@/lib/board-check'
 import { boardHealth } from '@/lib/board-health'
 import { latestPass } from '@/lib/latest-pass'
 
@@ -42,6 +43,21 @@ export async function getWatchlist() {
     })), total }
 }
 
+// The board check of each board added in the Sources tab that no pass has fetched yet, by
+// watchlist id (#415). A check belongs to the add that made it: it carries that row's
+// `created_at`, so an older answer for a board removed and added again is not shown.
+export async function getBoardChecks(): Promise<Record<number, BoardCheck>> {
+    const rows = await prisma.watchlist.findMany({ where: { last_fetch_status: null }, orderBy: { created_at: 'asc' },
+        select: { id: true, source: true, slug: true, created_at: true } })
+    if (!rows.length) return {}
+    const checks = await prisma.board_checks.findMany({ where: { requested_at: { gte: rows[0].created_at } } })
+    const of = new Map(checks.map((c) => [JSON.stringify([c.source, c.slug, c.requested_at]), c]))
+    return Object.fromEntries(rows.flatMap((r) => {
+        const check = of.get(JSON.stringify([r.source, r.slug, r.created_at]))
+        return check ? [[r.id, checkState(check)]] : []
+    }))
+}
+
 // A browser-recipe board is fetched only while browser sources are on (Settings,
 // Sources); the web reads what the latest pass ran with from its record (#233). The
 // flag never refuses an add: the row is valid and waits for it.
@@ -56,8 +72,8 @@ async function browserWarning(source: string): Promise<string | null> {
 
 // A watchlist add by careers/job URL (resolved by lib/board-url.ts, for the web, MCP
 // and /api/v1/watchlist alike) or by explicit source + slug. The web cannot fetch a board, so a
-// web add is unverified: the row reads `never_fetched` until the next worker pass
-// records its health. `dryRun` runs every check and returns the resolved board without
+// web add is unverified. With `check` (the Sources tab) it asks the worker daemon to read the
+// board's list, after the add and without waiting; the add stands whatever comes of it. `dryRun` runs every check and returns the resolved board without
 // adding it: MCP add_source calls it, has the worker read that board's list through its
 // adapter (lib/board-check.ts), and adds only a board that lists postings (#231). A browser board carries a
 // `warning` in the returned data, dry run included, unless the flag is known to be on.
@@ -70,6 +86,7 @@ export async function addToWatchlist(input: {
     name: string
     recipe?: string
     dryRun?: boolean
+    check?: boolean
 }, actor: Actor = 'web') {
     try {
         checkedActor(actor)
@@ -135,6 +152,11 @@ export async function addToWatchlist(input: {
             await tx.audit_log.create({ data: watchlistAudit(actor, 'add', row) })
             return row
         })
+        // The worker checks no recipe board (verify_board): it would answer with a refusal.
+        if (input.check && !recipe) {
+            await prisma.board_checks.create({ data: { source, slug, name, requested_at: created.created_at } })
+                .catch((error) => console.error('board check not requested:', error))
+        }
         return { success: true, data: { ...created, ...warned } }
     } catch (error) {
         return refused(error)
