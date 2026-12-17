@@ -8,7 +8,7 @@ import {
 } from '@/lib/application-actions'
 import { markJobApplied } from '@/lib/job-actions'
 import { importApplicationsCSV } from '@/lib/csv-actions'
-import { getActivityTimeline } from '@/lib/activity-actions'
+import { getActivityTimeline } from '@/lib/audit-actions'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeApplication, makeJobPosting, makeStatusHistory } from '@/test-utils/factories'
 import { RW, call } from '@/test-utils/mcp'
@@ -127,7 +127,7 @@ test('a rejected write is not audited', async () => {
     expect(await prisma.audit_log.count()).toBe(0)
 })
 
-test('the activity timeline shows edits and deletes once, and creates/status changes are not duplicated', async () => {
+test('the activity timeline shows each application write once, newest first', async () => {
     const created = await addApplication({ company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-11-17' })
     const id = (created as any).data.id
     await updateApplicationStatus(id, 'Screening', '2026-11-18')
@@ -138,12 +138,14 @@ test('the activity timeline shows edits and deletes once, and creates/status cha
     await deleteApplication(id)
 
     const texts = (await getActivityTimeline()).items.map((i) => i.text)
-    expect(texts.slice(0, 3)).toEqual([
+    expect(texts).toEqual([
         'Deleted the application Acme - Engineer',
+        'Applied to Beta - Analyst',
         'Removed Rejected from the history of Acme - Engineer',
         'Edited Acme - Engineer',
+        'Acme - Engineer -> Screening',
+        'Applied to Acme - Engineer',
     ])
-    expect(texts.slice(3)).toEqual(['Applied to Beta - Analyst'])
     expect((kept as any).success).toBe(true)
 })
 

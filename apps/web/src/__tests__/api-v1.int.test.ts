@@ -5,7 +5,7 @@
  */
 import { POST as addWatch } from '@/app/api/v1/watchlist/route'
 import { addToWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
-import { getActivityTimeline } from '@/lib/activity-actions'
+import { getActivityTimeline } from '@/lib/audit-actions'
 import { prisma, resetDb } from '@/test-utils/db'
 
 const READ = 'read-key-0123456789'

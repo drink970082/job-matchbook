@@ -1,13 +1,12 @@
-// The intake funnel (#248): where every listing a pass saw went. The figures before a
-// posting is stored come from the pass record (`pass_records.counts_json`); the rest are
-// the states (lib/posting-state.mjs) of the postings that pass inserted (`created_at` =
-// the pass's `started_at`), each cut counted under its reason's `by`
-// (lib/posting-reason.ts), and `open` is the kept ones. Pinned by
-// worker/tests/fixtures/intake-funnel-cases.json. Pure: activity-actions reads the rows.
+// The intake funnel (#248): where the listings and postings of a pass went. The latest pass
+// starts at every listing it saw; its figures before a posting is stored come from the pass
+// record (`pass_records.counts_json`). The 7-day window starts at the postings its passes
+// stored, because a listing counts again in every pass that lists it. The rest are the states
+// (lib/posting-state.mjs) of the postings those passes inserted (`created_at` = the pass's
+// `started_at`), each cut counted under its reason's `by` (lib/posting-reason.ts). Pinned by
+// src/__tests__/fixtures/intake-funnel-cases.json. Pure: activity-actions reads the rows.
 
 import { failedChecks, postingReason, type ReasonEvidence } from '@/lib/posting-reason'
-
-export const FUNNEL_WINDOW_MS = 7 * 86_400_000
 
 export interface FunnelRun { started_at: string; status: string; counts: Record<string, any> }
 // `state` null: in no state (`applied`: an application).
@@ -18,78 +17,84 @@ export type FunnelPosting = Pick<ReasonEvidence, 'state' | 'requirements_result_
 export interface FunnelStage {
     stage: string; input: number; reasons: Record<string, number>; output: number; checks?: Record<string, number>
 }
-export interface FunnelWindow {
+// One pass: from its listings, stages dropped, new, in_progress, cut, closed.
+export interface PassFunnel { started_at: string; stages: FunnelStage[]; kept: number }
+// The passes of 7 days: from the postings they stored, stages in_progress, cut, closed.
+export interface WindowFunnel {
     passes: number
     passes_without_intake: number
     since: string | null
+    stored: number
     stages: FunnelStage[]
-    open: number
+    kept: number
 }
-export interface IntakeFunnel { latest_pass: FunnelWindow | null; last_7_days: FunnelWindow }
+export interface IntakeFunnel { latest_pass: PassFunnel | null; last_7_days: WindowFunnel }
 
 const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 const n = (tally: unknown, ...keys: string[]) => isObject(tally)
-    ? keys.reduce((sum, k) => sum + (Number.isInteger(tally[k]) ? tally[k] : 0), 0) : 0
+    ? keys.reduce((sum, k) => sum + (Number.isInteger(tally[k]) && tally[k] > 0 ? tally[k] : 0), 0) : 0
 
 // A pass counts once it recorded both fetch and feed: before that its postings have no
 // complete listing figures to reconcile with.
-const hasIntake = (c: Record<string, any>) => isObject(c.fetch) && isObject(c.feed)
+export const hasIntake = (c: Record<string, any>) => isObject(c.fetch) && isObject(c.feed)
 
-// The latest pass with intake figures, and the ones inside the window. `runs` is in
-// `started_at` order.
-function windows(runs: FunnelRun[], since: string) {
-    const done = runs.filter((r) => hasIntake(r.counts))
+// `latest` is the newest pass with intake figures; `week` every pass of the window, oldest
+// first; `postings` at least the ones those passes stored.
+export function intakeFunnel(latest: FunnelRun | null, week: FunnelRun[], postings: FunnelPosting[]): IntakeFunnel {
+    const counted = week.filter((r) => hasIntake(r.counts))
+    const stored = storedBy(counted, postings)
     return {
-        latest: done.slice(-1),
-        recent: done.filter((r) => r.started_at >= since),
-        missed: runs.filter((r) => r.started_at >= since && r.status !== 'running' && !hasIntake(r.counts)).length,
+        latest_pass: latest && passFunnel(latest, storedBy([latest], postings)),
+        last_7_days: {
+            passes: counted.length,
+            passes_without_intake: week.filter((r) => r.status !== 'running' && !hasIntake(r.counts)).length,
+            since: counted[0]?.started_at ?? null,
+            stored: stored.length,
+            ...stateStages(stored),
+        },
     }
 }
 
-// The `started_at` values whose postings `intakeFunnel` needs.
-export function funnelStarts(runs: FunnelRun[], now: number): string[] {
-    const { latest, recent } = windows(runs, new Date(now - FUNNEL_WINDOW_MS).toISOString())
-    return Array.from(new Set([...latest, ...recent].map((r) => r.started_at)))
+// A posting in no state without an application holds a verdict no code writes: it is left out
+// here, so the latest pass shows it as unaccounted.
+function storedBy(passes: FunnelRun[], postings: FunnelPosting[]): FunnelPosting[] {
+    const starts = new Set(passes.map((r) => r.started_at))
+    return postings.filter((p) => starts.has(p.created_at) && (p.state !== null || p.applied))
 }
 
-export function intakeFunnel(runs: FunnelRun[], postings: FunnelPosting[], now: number): IntakeFunnel {
-    const { latest, recent, missed } = windows(runs, new Date(now - FUNNEL_WINDOW_MS).toISOString())
-    return {
-        latest_pass: latest.length ? funnelWindow(latest, postings, 0) : null,
-        last_7_days: funnelWindow(recent, postings, missed),
+function passFunnel({ started_at, counts: { fetch, feed: feeds } }: FunnelRun, postings: FunnelPosting[]): PassFunnel {
+    let listed = n(fetch, 'listed')
+    const dropped = { title: n(fetch, 'dropped_title'), age: n(fetch, 'dropped_age'), feed_gate: 0 }
+    const notNew = { already_stored: n(fetch, 'already_stored'), duplicate: 0, unreadable: n(fetch, 'bodyless', 'detail_failed'),
+        closed: n(fetch, 'inactive'), unaccounted: 0 }
+    for (const feed of Object.values<any>(feeds)) {
+        listed += n(feed, 'listings')
+        dropped.title += n(feed, 'dropped_title')
+        dropped.age += n(feed, 'dropped_age', 'dropped_age_board')
+        dropped.feed_gate += n(feed, 'prefilter_dropped')
+        // A resolved posting that was neither too old nor inserted was stored already.
+        notNew.already_stored += n(feed, 'already_stored')
+            + Math.max(0, n(feed, 'resolved') - n(feed, 'dropped_age_board', 'inserted'))
+        notNew.duplicate += n(feed, 'duplicate')
+        const unresolved = feed?.unresolved_by_reason
+        notNew.unreadable += n(feed, 'no_url', 'not_on_board')
+            + (isObject(unresolved) ? n(unresolved, ...Object.keys(unresolved)) : 0)
     }
+    // What is left after these is the postings themselves, not the inserts the record claims.
+    // Listings the record cannot place are unaccounted. Postings it did not list come from a
+    // board that failed after storing some, which takes the board out of the record: each was
+    // listed, so the first figure counts it.
+    const placed = total(dropped) + total(notNew) + postings.length
+    notNew.unaccounted = Math.max(0, listed - placed)
+    const first = stages(Math.max(listed, placed), [['dropped', dropped], ['new', notNew]])
+    const { stages: later, kept } = stateStages(postings)
+    return { started_at, stages: [...first, ...later], kept }
 }
 
-function funnelWindow(passes: FunnelRun[], all: FunnelPosting[], missed: number): FunnelWindow {
-    let listed = 0
-    const filters = { title: 0, age: 0, feed_gate: 0 }
-    const notNew = { already_stored: 0, duplicate: 0, unreadable: 0, closed: 0, unaccounted: 0 }
-    for (const { counts: { fetch, feed: feeds } } of passes) {
-        listed += n(fetch, 'listed')
-        filters.title += n(fetch, 'dropped_title')
-        filters.age += n(fetch, 'dropped_age')
-        notNew.already_stored += n(fetch, 'already_stored')
-        notNew.unreadable += n(fetch, 'bodyless', 'detail_failed')
-        notNew.closed += n(fetch, 'inactive')
-        for (const feed of Object.values<any>(feeds)) {
-            listed += n(feed, 'listings')
-            filters.title += n(feed, 'dropped_title')
-            filters.age += n(feed, 'dropped_age', 'dropped_age_board')
-            filters.feed_gate += n(feed, 'prefilter_dropped')
-            // A resolved posting that was neither too old nor inserted was stored already.
-            notNew.already_stored += n(feed, 'already_stored', 'resolved') - n(feed, 'dropped_age_board', 'inserted')
-            notNew.duplicate += n(feed, 'duplicate')
-            const unresolved = feed?.unresolved_by_reason
-            notNew.unreadable += n(feed, 'no_url', 'not_on_board')
-                + (isObject(unresolved) ? n(unresolved, ...Object.keys(unresolved)) : 0)
-        }
-    }
-
-    const starts = passes.map((p) => p.started_at).sort()
-    // A posting in no state without an application holds a verdict no code writes: unaccounted.
-    const postings = all.filter((p) => starts.includes(p.created_at) && (p.state !== null || p.applied))
-    const inState = (v: string) => postings.filter((p) => p.state === v)
+// Where the postings are now. The last output is the kept ones.
+function stateStages(postings: FunnelPosting[]): { stages: FunnelStage[]; kept: number } {
+    const inState = (v: string | null) => postings.filter((p) => p.state === v)
     const cut = { requirements: 0, triage: 0, human: 0 }
     const checks: Record<string, number> = {}
     for (const p of inState('cut')) {
@@ -99,52 +104,20 @@ function funnelWindow(passes: FunnelRun[], all: FunnelPosting[], missed: number)
             for (const check of failedChecks(p.requirements_result_json)) checks[check] = (checks[check] ?? 0) + 1
         }
     }
-    // `new` is the postings themselves, so a record that claims more or fewer inserts
-    // than the store holds shows here too.
-    notNew.unaccounted = listed - total(filters) - total(notNew) - postings.length
+    return { stages: stages(postings.length, [['in_progress', { in_progress: inState('in_progress').length }], ['cut', cut, { checks }],
+        ['closed', { closed: inState('closed').length, applied: inState(null).length }]]), kept: inState('kept').length }
+}
 
-    const stages: FunnelStage[] = []
-    let left = listed
-    const stage = (name: string, reasons: Record<string, number>, extra: Partial<FunnelStage> = {}) => {
-        stages.push({ stage: name, input: left, reasons, output: left - total(reasons), ...extra })
-        left -= total(reasons)
-    }
-    stage('dropped', filters)
-    stage('new', notNew)
-    stage('in_progress', { in_progress: inState('in_progress').length })
-    stage('cut', cut, { checks })
-    stage('closed', { closed: inState('closed').length, applied: postings.filter((p) => p.state === null).length })
-    // What is left is the kept postings: the remaining set of these passes.
-    return { passes: passes.length, passes_without_intake: missed, since: starts[0] ?? null, stages,
-        open: inState('kept').length }
+// Each stage's input is the previous stage's output.
+function stages(input: number, list: [stage: string, reasons: Record<string, number>, extra?: Partial<FunnelStage>][]): FunnelStage[] {
+    return list.map(([stage, reasons, extra]) => {
+        const output = input - total(reasons)
+        const row = { stage, input, reasons, output, ...extra }
+        input = output
+        return row
+    })
 }
 
 function total(reasons: Record<string, number>): number {
     return Object.values(reasons).reduce((a, b) => a + b, 0)
-}
-
-// How the Activity page names the stages and reasons; a reason not named here (a
-// requirement check) is shown as recorded.
-export const STAGE_LABEL: Record<string, string> = {
-    dropped: 'Dropped by title, age or the feed gate',
-    new: 'Not a new posting',
-    in_progress: 'In progress',
-    cut: 'Cut',
-    closed: 'Closed or applied since',
-}
-const REASON_LABEL: Record<string, string> = {
-    feed_gate: 'feed gate (inactive, category)', already_stored: 'already stored', duplicate: 'listed twice in the feed', unreadable: 'could not be read',
-    closed: 'closed', applied: 'applied', unaccounted: 'unaccounted', in_progress: 'in progress',
-    requirements: 'by a requirement', triage: 'by triage', human: 'by you',
-}
-
-const listText = (counts: Record<string, number>, checks?: Record<string, number>): string =>
-    Object.entries(counts).filter(([, count]) => count !== 0)
-        .map(([reason, count]) => `${REASON_LABEL[reason] ?? reason} ${count.toLocaleString('en-US')}`
-            // A requirements cut's failed checks follow it in parentheses.
-            + (reason === 'requirements' && checks ? ` (${listText(checks)})` : ''))
-        .join(', ')
-
-export function reasonText(stage: FunnelStage): string {
-    return listText(stage.reasons, stage.checks)
 }

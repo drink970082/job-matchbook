@@ -3,7 +3,7 @@
  * write; a link is one explicit call, the same from web and MCP.
  */
 import { addApplication, deleteApplication, getApplications, updateApplicationDetails } from '@/lib/application-actions'
-import { getActivityTimeline } from '@/lib/activity-actions'
+import { getActivityTimeline } from '@/lib/audit-actions'
 import { getJobPosting, markJobApplied } from '@/lib/job-actions'
 import { getLinkSuggestions, linkApplication, unlinkApplication } from '@/lib/link-actions'
 import { importApplicationsCSV } from '@/lib/csv-actions'
