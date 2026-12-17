@@ -583,10 +583,9 @@ def test_run_once_dispatches_on_triage_backend(backend, stage, monkeypatch, tmp_
     _insert_profile(conn, confirmed_at=NOW, **STRUCTURED)
     conn.close()
     seen = {}
-    extract = object()
     monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_a, **_k: 0)
     monkeypatch.setattr(run.pipeline, "run_expire", lambda *_a, **_k: 0)
-    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: extract)
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: lambda *args: ("codex", *args))
     monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "capture_usage", lambda *_a: None)
     for name in ("_run_triage_extract", "_run_triage"):
@@ -594,7 +593,7 @@ def test_run_once_dispatches_on_triage_backend(backend, stage, monkeypatch, tmp_
     run_pass(dbfile, provider_backend="codex", triage_backend=backend)
     assert list(seen) == [stage]
     if backend is None:
-        assert seen[stage]["extract"] is extract
+        assert seen[stage]["extract"]("p", {}) == ("codex", "p", {})
         assert seen[stage]["model"] == "extract:jev-extract-v1:codex:gpt-5.6-luna:medium:jd16384"
 
 

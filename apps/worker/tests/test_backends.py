@@ -1,5 +1,6 @@
 """Provider backends: the `extract(prompt, schema) -> dict` adapters."""
 import json
+import subprocess
 import types
 
 import pytest
@@ -192,3 +193,25 @@ def test_claude_code_extract_removes_every_tool():
     # Parity with codex's --ephemeral: the JD is not saved as a session transcript.
     assert "--no-session-persistence" in cmd
     assert cmd[cmd.index("--model") + 1] == "sonnet"
+
+
+@pytest.mark.parametrize("stdout,stderr,category", [
+    # What claude 2.1.351 prints when it is logged out: the error on stdout, stderr empty.
+    ({"is_error": True, "api_error_status": None,
+      "result": "Not logged in \u00b7 Please run /login"}, "", "provider_auth"),
+    ({"is_error": True, "api_error_status": 401, "result": "x"}, "", "provider_auth"),
+    ({"is_error": True, "api_error_status": 429, "result": "x"}, "", "quota_exhausted"),
+    ({"is_error": True, "result": "OAuth token revoked"}, "", "provider_auth"),
+    ({"is_error": True, "api_error_status": 500, "result": "overloaded"}, "", None),
+    # Not an error envelope: model output, never read for a cause.
+    ({"is_error": False, "result": "not logged in"}, "", None),
+    ("not logged in", "", None), ("[" * 200_000, "", None), ([1], "", None), (None, "", None),
+    ("", "Please run /login", "provider_auth"),
+])
+def test_a_failed_claude_call_names_its_cause(stdout, stderr, category):
+    out = stdout if isinstance(stdout, (str, type(None))) else json.dumps(stdout)
+    extract = backends_requirements.make_claude_code_extract(
+        runner=lambda *_a, **_k: subprocess.CompletedProcess([], 1, out, stderr))
+    with pytest.raises(ModelResponseError) as exc:
+        extract("p", {})
+    assert exc.value.category == category

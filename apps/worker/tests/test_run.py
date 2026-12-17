@@ -5,12 +5,14 @@ import errno
 import os
 import sqlite3
 import time
+from contextlib import suppress
 
 import pytest
 
 from ats_worker import db as dbmod
 from ats_worker import run
 from ats_worker import requirements as requirements_mod
+from ats_worker.requirements.errors import ModelResponseError
 from tests._helpers import (
     bootstrap_confirmed_db, bootstrap_db, insert_boards, make_posting, run_pass,
     store_settings, write_profile)
@@ -81,7 +83,7 @@ def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
     monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_args, **kwargs:
                         captured.update(run_requirements=kwargs))
 
-    monkeypatch.setattr(run, "capture_usage", lambda path, backend:
+    monkeypatch.setattr(run, "capture_usage", lambda path, backend, logged_in:
                         captured.update(usage=(path, backend)) or True)
 
     run_pass(dbfile, provider_backend="codex")
@@ -119,13 +121,56 @@ def test_quota_is_captured_once_for_each_subscription_the_pass_used(
     for name in ("_run_triage", "_run_triage_extract"):
         monkeypatch.setattr(run, name, lambda *_a, **_k: seen.append("triage") or (
             {"skipped": "no_profile"} if skipped else {"attempted": 0}))
-    monkeypatch.setattr(run, "capture_usage", lambda path, b: seen.append((path, b)))
+    monkeypatch.setattr(run, "capture_usage", lambda path, b, _l: seen.append((path, b)))
     run_pass(dbfile, provider_backend=default, provider_model="m", triage_backend=triage_backend)
-    # Each after its own stage. A skipped triage stage used no provider.
+    # Each after the last stage that uses it. A skipped triage stage used no provider.
     quota = str(tmp_path / "quota.json")
+    shared = triage_backend is None
     first = [(quota, default)] if default in captured else []
-    second = [(quota, b) for b in captured if b != default]
-    assert seen == ["requirements", *first, "triage", *([] if skipped else second)]
+    second = [(quota, b) for b in captured if b != default and not skipped]
+    assert seen == (["requirements", "triage", *first] if shared else
+                    ["requirements", *first, "triage", *second])
+
+
+def _answered(*_a):
+    return {}
+
+
+def _refused(*_a):
+    raise ModelResponseError("x", category="provider_auth")
+
+
+def _down(*_a):
+    raise ModelResponseError("x", category="provider_unreachable")
+
+
+@pytest.mark.parametrize("backend", ["codex", "claude-code"])
+@pytest.mark.parametrize("stage", ["requirements", "triage"])
+@pytest.mark.parametrize("calls,logged_in", [
+    ([], None), ([_down], None), ([_answered], True), ([_refused], False),
+    ([_refused, _answered], True), ([_answered, _refused, _down], False),   # the last word
+])
+def test_the_capture_learns_what_the_calls_said_about_the_login(
+        backend, stage, calls, logged_in, monkeypatch, tmp_path):
+    # The stages are replaced by ones that make these calls through the extractor they get.
+    dbfile = bootstrap_confirmed_db(tmp_path / "q.db")
+    seen, left = [], list(calls)
+
+    def run_stage(extract):
+        while left:
+            with suppress(ModelResponseError):
+                extract("p", {})
+        return {"attempted": 0}
+    monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_a, **_k: 0)
+    monkeypatch.setattr(run.pipeline, "run_expire", lambda *_a, **_k: 0)
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: lambda *a: left.pop(0)(*a))
+    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_a, extract, **_k:
+                        run_stage(extract) if stage == "requirements" else {})
+    monkeypatch.setattr(run, "_run_triage_extract", lambda *_a, extract, **_k:
+                        run_stage(extract) if stage == "triage" else {"attempted": 0})
+    monkeypatch.setattr(run, "capture_usage", lambda _p, b, login: seen.append((b, login)))
+    run_pass(dbfile, provider_backend=backend, provider_model="m")
+    assert seen == [(backend, logged_in)]
 
 
 # --- watchlist bootstrap + feed wiring ------------------------------------
@@ -430,6 +475,18 @@ def test_run_once_empty_candidate_skips_requirements(monkeypatch, tmp_path):
 
 # --- which database main() opens ----------------------------------------------
 
+def test_a_database_that_is_not_there_is_refused_and_not_created(monkeypatch, tmp_path, capsys):
+    missing = tmp_path / "typo.db"
+    for name in ("run_once", "check_providers", "_run_scheduler", "pass_lock"):
+        monkeypatch.setattr(run, name, lambda *_a, **_k: pytest.fail("the worker went on"))
+    for mode in (["--once"], [], ["--run-now"], ["--test-connection"]):
+        for path in (missing, tmp_path):                        # a directory is no database
+            with pytest.raises(SystemExit) as exc:
+                run.main([*mode, "--db", str(path)])
+            assert exc.value.code == 2 and f"no database file at {path}" in capsys.readouterr().err
+    assert not missing.exists()
+
+
 def _database_opened(monkeypatch, argv) -> str:
     captured = {}
     monkeypatch.setattr(run, "run_once", lambda **kw: captured.update(kw))
@@ -441,6 +498,8 @@ def _database_opened(monkeypatch, argv) -> str:
 def test_the_flag_beats_the_environment_and_the_environment_the_env_file(monkeypatch, tmp_path):
     envfile = tmp_path / ".env"
     paths = {n: str(tmp_path / f"{n}.db") for n in ("file", "process", "flag")}
+    for path in paths.values():
+        open(path, "w").close()
     envfile.write_text(f"DB_PATH={paths['file']}\nOPENAI_API_KEY=secret\nTELEGRAM_CHAT_ID=c\n")
     argv = ["--env", str(envfile)]
     monkeypatch.setenv("DB_PATH", paths["process"])
@@ -684,6 +743,7 @@ def test_main_once_refuses_to_start_inside_another_pass(monkeypatch, tmp_path):
     # Hold the lock for the SAME db main() will resolve — that is what the lock is keyed
     # on, so a test naming a different db would contend with nothing and pass vacuously.
     db = str(tmp_path / "applications.db")
+    open(db, "w").close()
     with run.pass_lock(db_path=db):
         with pytest.raises(SystemExit) as exc:
             run.main(["--once", "--db", db, "--env", str(tmp_path / "none.env")])
@@ -716,6 +776,7 @@ def test_a_scheduled_pass_is_skipped_instead_of_dying(monkeypatch, tmp_path, cap
     monkeypatch.setattr(run.db, "latest_pass_failure", lambda conn: None)
 
     db = str(tmp_path / "applications.db")
+    open(db, "w").close()
     with run.pass_lock(db_path=db):
         run.main(["--db", db, "--env", str(tmp_path / "none.env")])
 
@@ -735,6 +796,7 @@ def test_main_once_takes_the_lock_and_gives_it_back(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "run_once", lambda **kw: calls.append(kw))
 
     db = str(tmp_path / "applications.db")
+    open(db, "w").close()
     run.main(["--once", "--db", db, "--env", str(tmp_path / "none.env")])
     assert len(calls) == 1
     with run.pass_lock(db_path=db):                # free again
@@ -931,6 +993,7 @@ def test_a_contended_run_now_logs_and_still_starts_the_scheduler(monkeypatch, tm
     # an operator's `--once` is running. Only a foreground `--once` exits.
     started, passes, order = _daemon_harness(monkeypatch)
     db = str(tmp_path / "applications.db")
+    open(db, "w").close()
     with run.pass_lock(db_path=db):
         run.main(["--run-now", "--db", db, "--env", str(tmp_path / "none.env")])
     assert passes == []                 # the startup pass was refused...

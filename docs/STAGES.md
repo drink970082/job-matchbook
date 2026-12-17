@@ -94,8 +94,8 @@ answers to kept or cut (section 4.3).
 ## 2. How a pass runs the stages
 
 `run.run_once` runs, in order: the candidate profile, fetch, feed, expire, the
-confirmation gate, the requirements stage, then the triage stage, with a quota capture after
-each stage that used a subscription provider (SPEC section 7.1). Both stages run on every confirmed pass. The stage rules:
+confirmation gate, the requirements stage, then the triage stage, with a quota capture for
+each subscription provider after the last stage that uses it (SPEC section 7.1). Both stages run on every confirmed pass. The stage rules:
 
 - **Every posting in progress, whatever its age.** Both stages take postings with verdict
   `in_progress`, no application, and not closed at the source (`source_state<>'closed'`). The scope's
@@ -460,8 +460,9 @@ makes no model call.
   CLI login failure), `quota_exhausted` (HTTP 429, or a CLI usage or rate-limit
   message), `provider_unreachable` (connection refused, such as a stopped Ollama),
   `timeout`, `executable_missing`, else `provider_error` / `requirements_error`. Only exception
-  types, status codes and CLI stderr markers are read, never stored. The CLI markers are
-  phrases matched against the last five stderr lines, and a bare 401 or 429 counts only
+  types, status codes and CLI error markers are read, never stored. The CLI markers are
+  phrases matched against the last five stderr lines, or for `claude-code` against the error in
+  its result envelope (`is_error`; it leaves stderr empty), and a bare 401 or 429 counts only
   next to an HTTP, status or error word, so echoed posting text ("401(k)", "sales
   quota") does not match; they are unverified against every CLI version. `run_requirements`
   stores the row as `provider_error` and retries it on a later pass, oldest attempt

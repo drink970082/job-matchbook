@@ -12,6 +12,16 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   in all, and the Activity page shows each with its own "as of" time, from the snapshot and no
   longer from the file's date. A logged-out `claude-code` shows the command that logs it in again,
   as `codex` did; the bar kept its old numbers.
+  - **What the CLI's own calls said in the pass decides**: calls that failed for the login show the
+    notice even when the stored files look fine (an expired token that can no longer be renewed),
+    and an answered call takes it back. `codex` logged in with an API key shows no notice: it has
+    no subscription usage.
+  - A `claude-code` call that fails for the login or the usage limit is now counted as
+    `provider_auth` or `quota_exhausted` on the Activity page and in the connection test; it was
+    `provider_error`, because that CLI prints its error on stdout.
+  - The `[quota]` log lines no longer quote an exception or an answer, which could hold the token
+    or the account's e-mail address: they name the exception's type and the answer's keys. **If you
+    shared a worker log, look for `[quota]` lines in it.**
   - A snapshot from before the update is not shown: the bar says "No Codex usage recorded yet"
     until the next pass replaces the file. Update the web before the worker, or both together
     (the Activity page of an older web cannot read the new file), and reload an Activity page
@@ -24,7 +34,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   verdicts and the stored model names are the same.
   - **`--db` has no default.** With neither `--db` nor `DB_PATH`, the worker exits with status 2 and
     names `DB_PATH` before it opens anything, `--test-connection` and the daemon included, and
-    `make doctor` fails its database row. It opened `apps/web/prisma/applications.db`, which no
+    `make doctor` fails its database row. A path with no file there is refused the same way; the
+    worker created an empty database. Without either it opened `apps/web/prisma/applications.db`, which no
     install step creates. **A native worker needs `DB_PATH=<path of the web's database>` in
     `apps/worker/.env`, or `--db` in its command line.** If the service unit passes `--db`, it
     starts as before; set `DB_PATH` too, for `make doctor` and passes run by hand. The Docker

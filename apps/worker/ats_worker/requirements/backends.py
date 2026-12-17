@@ -168,7 +168,30 @@ def make_api_extract(*, base_url: str, api_key: str | None, model: str, http,
 DEFAULT_CODEX_MODEL = PROVIDERS["codex"].default_model
 
 
-def _run_cli(runner, cmd, prompt, timeout, provider):
+def _stderr_category(proc) -> str | None:
+    return cli_failure_category(proc.stderr)
+
+
+def _claude_failure_category(proc) -> str | None:
+    """With `--output-format json` the claude CLI (seen on 2.1.351, logged out) leaves stderr
+    empty and prints its result envelope: `is_error`, the error in `result`, and an
+    `api_error_status`. Only an envelope that says `is_error` is read: any other stdout is
+    model output."""
+    try:
+        envelope = json.loads(proc.stdout)
+    except (TypeError, ValueError, RecursionError):
+        envelope = None
+    if not isinstance(envelope, dict) or envelope.get("is_error") is not True:
+        return _stderr_category(proc)
+    status = envelope.get("api_error_status")
+    if status in (401, 403):
+        return "provider_auth"
+    if status == 429:
+        return "quota_exhausted"
+    return cli_failure_category(str(envelope.get("result") or "")) or _stderr_category(proc)
+
+
+def _run_cli(runner, cmd, prompt, timeout, provider, category_of=_stderr_category):
     """Shared subprocess call for the CLI-shaped backends."""
     try:
         proc = runner(cmd, input=prompt, capture_output=True, text=True, timeout=timeout)
@@ -179,7 +202,7 @@ def _run_cli(runner, cmd, prompt, timeout, provider):
     if proc.returncode != 0:
         tail = (proc.stdout or proc.stderr or "").strip()[-400:]
         raise ModelResponseError(f"{provider} failed (exit {proc.returncode}): {tail}",
-                         category=cli_failure_category(proc.stderr))
+                         category=category_of(proc))
     return proc
 
 
@@ -260,7 +283,8 @@ def make_claude_code_extract(model: str | None = None, *, claude_bin: str = "cla
                "--output-format", "json"]
         if model:
             cmd += ["--model", model]
-        proc = _run_cli(runner, cmd, prompt, timeout, "claude-code extract")
+        proc = _run_cli(runner, cmd, prompt, timeout, "claude-code extract",
+                        _claude_failure_category)
         envelope = _parse(proc.stdout, "claude-code extract")
         return _parse(str(envelope.get("result", "")), "claude-code extract")
 

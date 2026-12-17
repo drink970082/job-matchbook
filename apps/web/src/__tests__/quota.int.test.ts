@@ -75,3 +75,11 @@ test('a missing file reads as no usage recorded', async () => {
     await use({ provider_backend: 'codex' })
     expect(await get()).toEqual([served({ backend: 'codex' })])
 })
+
+test('nothing but the fields of the bar is served, whatever the file holds', async () => {
+    const secrets = { access_token: 'sk-fake-token', email: 'person@example.com', account_id: 'acct-0123456789' }
+    await store(JSON.stringify({ ...secrets, codex: {
+        ...CODEX, ...secrets, login_mark: 5, limits: [{ ...CODEX.limits[0], ...secrets }] } }))
+    await use({ provider_backend: 'codex' })
+    expect(await get()).toEqual([served(CODEX)])
+})

@@ -68,7 +68,8 @@ _CLI_QUOTA = re.compile("|".join((
 _CLI_AUTH = re.compile("|".join((
     r"not logged in", r"please (?:log ?in|sign in)", r"login required", r"run `?\S+ login",
     r"unauthori[sz]ed", r"authentication (?:failed|required|error)",
-    r"token (?:has )?expired", _STATUS.format(401))))
+    r"token (?:has )?expired", r"token (?:was |has been )?revoked", r"please run /login",
+    r"log out and sign in again", _STATUS.format(401))))
 _CLI_TAIL_LINES = 5
 
 

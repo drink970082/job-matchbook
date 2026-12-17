@@ -254,7 +254,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   the candidate profile, the watchlist). There is no config file, and no default database:
   with neither `--db` nor `DB_PATH` (the environment's before `.env`'s; an empty one is not set)
   the worker exits with status 2 and names `DB_PATH`, in every mode, before it opens or creates a
-  file. Outputs: stored postings, stage results,
+  file; so it does for a path with no file, since only the web's schema step creates the database.
+  Outputs: stored postings, stage results,
   verdicts, and the pass record (§9 "Pass record"). Rules:
   - The daemon decides whether a pass is due at launch and at every hourly tick, on the hour,
     with one pure function (`pass_due`). The first line that applies decides:
@@ -543,7 +544,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question
   packs (one `choice` question each, the one that decides) and the native replies. The contract and the measured basis are
   [STAGES](STAGES.md) sections 2, 4 and 5.6.
-- **`usage.py` — quota telemetry (free).** `capture_usage(path, backend)`
+- **`usage.py` — quota telemetry (free).** `capture_usage(path, backend, logged_in)`
   GETs a subscription backend's own usage endpoint (up to four attempts, 2 / 8 / 20 s
   apart; a 401 and a 404 are not retried) and writes its snapshot to `quota.json` in the
   shared db dir: a map from backend, by its registry name (`codex`, `claude-code`), to
@@ -551,19 +552,26 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   A capture replaces its own entry and keeps the others: the read, the change and the atomic
   write (tmp + `os.replace`) hold a lock on the directory, so two captures at once both
   stay. A file that is missing, broken or of another shape is replaced by the map.
-  Best-effort: `capture_usage` never raises and prints the cause of every failure, and a
+  Best-effort: `capture_usage` never raises and prints the cause of every failure (the type of
+  an exception, the keys of an unexpected answer; never a token, an account detail or the text
+  of either), and a
   failed fetch leaves the stored entry, whose offset-aware `as_of` shows its age. The worker
   is the only writer. A
   pass captures each subscription provider it used (a registry row with `quota=True`: `codex`,
-  `claude-code`) once: the requirements stage's after that stage, and the triage stage's, when it
-  is another one, after triage unless the stage was skipped. An unconfirmed pass captures
-  nothing. A logged-out backend
-  (no stored token, or a 401) publishes `auth_required` plus a ready-to-paste
+  `claude-code`) once, after the last stage that uses it; one that only a skipped triage stage
+  would use is not captured. An unconfirmed pass captures nothing. A logged-out backend
+  publishes `auth_required` plus a ready-to-paste
   `login_command` (`codex login --device-auth`, `claude auth login`), prefixed with a
   non-default `CODEX_HOME` or `CLAUDE_CONFIG_DIR`; its last numbers stay with their own
-  `as_of`. Two claude cases are no logout and publish nothing: a refused access token that
-  has run out and can be renewed (the CLI does that at its next call), and no credentials file
-  where the CLI does not need one (macOS keychain, a token or key in the environment).
+  `as_of`. What the backend's own calls in the pass said last decides: `provider_auth` is a
+  logout, an answer is none. With neither (no call, or other failures), no stored token and a
+  401 are a logout, with three exceptions that publish nothing: a refused claude access token
+  that has run out and can be renewed (the CLI does that at its next call), no claude
+  credentials file where the CLI does not need one (macOS keychain, a token or key in the
+  environment), and codex logged in with an API key, which has no subscription usage. The
+  notice goes with the next reading, with an answered call, or when the stored login is newer
+  than the one it is about (`login_mark`: the claude token's expiry, the date of codex's
+  `auth.json`).
   Endpoints:
   - **codex** — `GET https://chatgpt.com/backend-api/codex/usage`, bearer token +
     `chatgpt-account-id` from `$CODEX_HOME/auth.json`. Yields `plan_type` and

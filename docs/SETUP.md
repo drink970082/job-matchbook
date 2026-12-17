@@ -141,7 +141,8 @@ python3 -m ats_worker.run
 ```
 
 The two `echo` lines point the web and the worker at the database the Docker web uses;
-without `DB_PATH` (or `--db`) the worker does not start, and says so.
+without `DB_PATH` (or `--db`), or with a path that has no file yet, the worker does not start,
+and says so. `make setup` creates the database.
 
 Set the watchlist (Sources page), the candidate profile and the sources (Settings) in the
 web first; there is no config file. `make setup` copies only `apps/worker/.env.example`

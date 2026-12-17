@@ -16,11 +16,12 @@ def _isolated_pass_lock(tmp_path, monkeypatch):
     keyed; this covers the paths that never name one. Tests that exercise the lock
     itself pass their own path explicitly."""
     monkeypatch.setattr(run, "_LOCK_PATH", tmp_path / "pass.lock")
-    # And redirect the DEFAULT --db, which `main` reads from the environment. A test that
-    # calls main() without naming one would otherwise resolve the operator's real
-    # ../web/prisma/applications.db and leave a lock file in the live db/ directory —
-    # observed, not hypothetical. Isolating it here covers every such test at once.
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "default-applications.db"))
+    # And name a database for `main`, whose --db takes DB_PATH from the environment, else from
+    # the --env file. A test that calls main() without --db would otherwise open the one the
+    # operator's environment or `.env` names.
+    default_db = tmp_path / "default-applications.db"
+    default_db.touch()                      # `main` refuses a file that is not there
+    monkeypatch.setenv("DB_PATH", str(default_db))
     # And the CLI homes the quota capture reads its tokens from: a test that reaches main()
     # must not find the operator's login and make a live request with it. With no token in
     # them, the capture ends before any request.

@@ -49,12 +49,31 @@ def capture_usage(*args, **kwargs):
 QUOTA_FILE = "quota.json"
 
 
-def _capture_quota(db_path, backend: str) -> None:
+def _watch_login(extract, backend: str, logins: dict):
+    """`extract`, with what its calls say about the login of a subscription CLI kept in
+    `logins[backend]`: True after an answer, False after a failure for the login. The last
+    word stands; any other failure says nothing. Any other provider's is returned as it is."""
+    if extract is None or not PROVIDERS[backend].quota:
+        return extract
+
+    def watched(*args, **kwargs):
+        try:
+            out = extract(*args, **kwargs)
+        except Exception as exc:
+            if provider_failure_category(exc) == "provider_auth":
+                logins[backend] = False
+            raise
+        logins[backend] = True
+        return out
+    return watched
+
+
+def _capture_quota(db_path, backend: str, logged_in: bool | None) -> None:
     """Refresh the quota bar (and its re-login notice) for a subscription the pass used:
     one free GET, best effort by contract. No-op for any other provider."""
     if backend in PROVIDERS and PROVIDERS[backend].quota:
         capture_usage(os.path.join(os.path.dirname(os.path.realpath(db_path)), QUOTA_FILE),
-                      backend)
+                      backend, logged_in)
 
 
 # The feed fetches concurrently (pipeline.run_feed uses a thread pool). requests'
@@ -254,9 +273,10 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
         # The provider keys, read here and only into this pass's per-stage env dicts,
         # never os.environ (the codex CLI inherits it) and never the pass record.
         secrets = _read_secrets(conn)
-        requirements_extract = make_extractor(
+        logins: dict[str, bool] = {}
+        requirements_extract = _watch_login(make_extractor(
             req.backend, env=settings_mod.stage_env(req, secrets), http=requests,
-            model=req.model, effort=req.effort)
+            model=req.model, effort=req.effort), req.backend, logins)
 
         def requirements_only_fn(posting):
             return evaluate_requirements(posting, extract=requirements_extract,
@@ -268,7 +288,11 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
             effort=req.effort, limit=st.requirements_call_cap,
             requirements_workers=st.requirements_workers, clock=_now,
             profile_version=version))
-        _capture_quota(db_path, req.backend)
+        # One capture for each subscription, after the last stage that calls it: only a call
+        # renews the claude token, and only calls tell a logout from a token that ran out.
+        shared = tri is not None and tri.backend == req.backend
+        if not shared:
+            _capture_quota(db_path, req.backend, logins.get(req.backend))
         # Triage runs on every confirmed pass (#317). When it cannot (nothing in the profile
         # to judge against, no key, a dead endpoint), the stage is skipped
         # with its reason, and the postings it would judge wait, counted.
@@ -282,17 +306,17 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
             triaged = _run_triage(conn, prof, key=key, limit=st.triage_limit,
                                max_usd=max_usd, now=now)
         else:
-            extract = requirements_extract if tri == req else make_extractor(
+            extract = requirements_extract if tri == req else _watch_login(make_extractor(
                 tri.backend, env=settings_mod.stage_env(tri, secrets), http=requests,
-                model=tri.model, effort=tri.effort)
+                model=tri.model, effort=tri.effort), tri.backend, logins)
             triaged = _run_triage_extract(
                 conn, prof, extract=extract, limit=st.triage_limit, now=now,
                 model=f"extract:{triage.EXTRACT_PROMPT_VERSION}:{tri.backend}:"
                       f"{tri.model}:{tri.effort}:jd{triage.MAX_DESCRIPTION_CHARS}")
         record("triage", _waiting(conn, triaged))
-        # A skipped stage used no provider, and one capture a pass is enough for a shared one.
-        if tri is not None and tri.backend != req.backend and "skipped" not in triaged:
-            _capture_quota(db_path, tri.backend)
+        # A skipped triage stage used no provider; the requirements stage did use a shared one.
+        if shared or (tri is not None and "skipped" not in triaged):
+            _capture_quota(db_path, tri.backend, logins.get(tri.backend))
         db.finish_pass(conn, run_id, now=_now(), counts=counts)
     except BaseException as exc:
         if run_id is not None:
@@ -988,6 +1012,10 @@ def main(argv=None) -> None:
         # Before anything is opened: SQLite creates a file that is not there.
         parser.error("no database is named: set DB_PATH in apps/worker/.env or the "
                      "environment, or pass --db, to the path of the database the web uses")
+    if not os.path.isfile(args.db):
+        # Only the web creates the database (Prisma owns the schema).
+        parser.error(f"there is no database file at {args.db}: name the one the web uses, or "
+                     "create it first (`make db-push`)")
     # `--run-now` forces the daemon's launch pass; `--once` runs a pass and exits. Asking
     # for both is asking for two different programs, and the likely intent (just run one
     # pass) is exactly `--once`. Fail rather than silently picking one.

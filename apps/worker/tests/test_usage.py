@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import socket
+import ssl
 import threading
 import urllib.error
 from datetime import datetime
@@ -420,3 +422,30 @@ def test_a_capture_that_cannot_get_the_lock_gives_up_and_says_so(bodies, tmp_pat
         assert usage.capture_usage(str(tmp_path / "quota.json"), "codex") is False
     assert "another capture holds" in capsys.readouterr().out
     assert usage.capture_usage(str(tmp_path / "quota.json"), "codex") is True
+
+
+@pytest.mark.parametrize("bad", ["NaN", "Infinity", "-Infinity", "1e999", "[" * 200_000])
+def test_json_the_web_could_not_read_back_is_refused(bad, bodies, tmp_path, monkeypatch, capsys):
+    # In the stored file it counts as broken; in an answer, as a failed request.
+    path = tmp_path / "quota.json"
+    path.write_text('{"claude-code": {"limits": [{"used_percent": %s}]}}' % bad)
+    assert usage.capture_usage(str(path), "codex") is True
+    assert list(_stored(path)) == ["codex"]
+    before = path.read_bytes()
+    monkeypatch.setattr(usage, "_ATTEMPTS", 1)
+    monkeypatch.setattr(usage.urllib.request, "urlopen", lambda *_a, **_k: _FakeResp(
+        '{"rate_limit": {"primary_window": {"used_percent": %s}}}' % bad))
+    assert usage.capture_usage(str(path), "codex") is False
+    assert path.read_bytes() == before and "failed: ValueError" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("exc,text", [
+    (OSError(28, "secret"), "OSError: No space left on device"),
+    (urllib.error.URLError(ConnectionRefusedError(111, "secret")),
+     "URLError (ConnectionRefusedError: Connection refused)"),
+    (urllib.error.URLError("secret"), "URLError"),
+    (ssl.SSLCertVerificationError(1, "secret"), "SSLCertVerificationError"),
+    (socket.gaierror(-2, "secret"), "gaierror"), (ValueError("secret"), "ValueError"),
+])
+def test_the_log_names_a_cause_without_its_message(exc, text):
+    assert usage._cause(exc) == text
