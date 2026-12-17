@@ -23,9 +23,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import db
-from .profile_vocabulary import DEGREE_RANK, VALID_WORK_AUTHORIZATION
+from .profile_vocabulary import DEGREE_RANK, VALID_SECURITY_CLEARANCE, VALID_WORK_AUTHORIZATION
 
-# Ranked lowest first; the vocabulary the web form offers (constants.ts DEGREES).
+# Ranked lowest first; the vocabulary the web form offers (candidate-profile.ts DEGREES).
 DEGREES = tuple(DEGREE_RANK[i] for i in sorted(DEGREE_RANK))
 
 PACKS_DIR = Path(__file__).resolve().parent / "triage_packs"
@@ -157,11 +157,19 @@ def _only_keys(entry: dict, field: str, keys: tuple[str, ...]) -> None:
                            f"(got {', '.join(extra)})")
 
 
+def _word(row: dict, name: str, words: tuple[str, ...]) -> str:
+    value = str(row.get(name) or "").strip().lower()
+    if value and value not in words:
+        raise ProfileError(f"candidate_profile.{name} {value!r} is not one of {words}")
+    return value
+
+
 def from_row(row: dict) -> CandidateProfile:
     """Parse and validate a stored row (a sqlite3.Row as dict). Raises ProfileError on a
-    malformed or off-vocabulary value: the requirements stage compares work authorization with
-    one value and the degree by rank, so a bad value must fail the pass, not disable a check.
-    Work authorization is trimmed and lowercased here, so every reader gets the exact word."""
+    malformed or off-vocabulary value: the requirements stage compares work authorization and
+    clearance with one value each and the degree by rank, so a bad value must fail the pass,
+    not disable a check. The two are trimmed and lowercased here, so every reader gets the
+    exact word."""
     lists = {k: _str_list(_json(row.get(k, "[]"), k), k) for k in LIST_FIELDS}
     education = []
     for e in _rows(_json(row.get("education", "[]"), "education"), "education"):
@@ -183,13 +191,10 @@ def from_row(row: dict) -> CandidateProfile:
                                   or not 0 <= max_years <= MAX_REQUIRED_YEARS):
         raise ProfileError("candidate_profile.max_required_years must be empty or a whole number "
                            f"from 0 to {MAX_REQUIRED_YEARS}")
-    auth = str(row.get("work_authorization") or "").strip().lower()
-    if auth and auth not in VALID_WORK_AUTHORIZATION:
-        raise ProfileError(f"candidate_profile.work_authorization {auth!r} is not one of "
-                           f"{VALID_WORK_AUTHORIZATION}")
     return CandidateProfile(
         **lists, max_age_days=int(row.get("max_age_days") or 0),
-        work_authorization=auth, security_clearance=str(row.get("security_clearance") or "").strip(),
+        work_authorization=_word(row, "work_authorization", VALID_WORK_AUTHORIZATION),
+        security_clearance=_word(row, "security_clearance", VALID_SECURITY_CLEARANCE),
         exclude_internships=bool(row.get("exclude_internships")),
         exclude_contract=bool(row.get("exclude_contract")),
         education=tuple(education), experience=tuple(experience),

@@ -1,4 +1,4 @@
-import { getStatusColor } from '@/lib/constants'
+import { getStatusColor } from '@/lib/application-status'
 
 describe('getStatusColor', () => {
     test.each([

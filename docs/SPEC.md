@@ -521,7 +521,12 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `set_candidate_profile` and by the worker when it reads the stored row. It is closed
   because the requirements stage checks sponsorship for `needs visa sponsorship` alone: an
   off-vocabulary `F-1 OPT` would switch the sponsorship check off.
-  `profile_vocabulary.py` holds both vocabularies and imports nothing from the package, so
+  `security_clearance` is closed the same way, at the same two places: `none` | `confidential` |
+  `secret` | `top secret` | `ts/sci`, case-insensitive; blank = do not check it. Only `none`
+  cuts, and only a posting that requires a clearance; any other value counts as enough, since
+  levels are not compared. A typo of `none` would switch the check off. Settings shows a stored
+  value outside either list marked as not accepted, and saves nothing until another is chosen.
+  `profile_vocabulary.py` holds these vocabularies and imports nothing from the package, so
   the profile and the requirements stage can both import it.
 - **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
   provider: `triage.py` builds the requests, decides keep or cut and holds the two
@@ -764,9 +769,7 @@ through Prisma and writes only through Server Actions.
     client configs from `apps/web/templates/mcp/`, each pointed at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, the Codex CLI and Claude Code by a one-time terminal command).
-- **`lib/constants.ts`** — `STATUSES`, `DEFAULT_CATEGORIES` (the seed of the editable
-  category list in `app_settings`), `VALID_SOURCES` (mirrors the worker, checked by
-  `test_source_enums_sync.py`). Extend statuses or sources here.
+- **The fixed word lists**, each in its owner's module: §8, "Enums".
 - **`lib/db.ts`** — the process-singleton Prisma client. It sets no pragma: Prisma 6's
   SQLite connector already defaults `busy_timeout` to 5000 ms, the worker's value
   (`db-pragma.int.test.ts`).
@@ -806,7 +809,15 @@ current positive source observation and its last-seen time from the last conclus
 exact-ID detail-check time; a newer inconclusive attempt shows its attempt time without
 assigning the older detail-check time to a possibly newer list-based source state.
 
-**Enums** (single source: `apps/web/src/lib/constants.ts`):
+**Enums** (one list each, in `apps/web/src/lib/`):
+
+| List | Module |
+|---|---|
+| `STATUSES`, `ACTORS` | `constants.ts` |
+| `WORK_AUTHORIZATIONS`, `SECURITY_CLEARANCES`, `DEGREES` (§7.1 `profile.py`) | `candidate-profile.ts` |
+| `VALID_SOURCES`, `RECIPE_SOURCES` (mirror the worker's `config.py`, checked by `test_source_enums_sync.py`) | `sources.ts` |
+| `CHART_STATUSES` (the statuses and `No reply recorded`, which is never stored) and the status colors | `application-status.ts` |
+| `DEFAULT_CATEGORIES` | `category-actions.ts` |
 
 Every status, verdict and state column is a plain `String`: the database checks no
 vocabulary, and the code that writes a value owns it. That the worker issues no DDL is
@@ -816,7 +827,7 @@ a convention held by review and by the schema-drift guard, not by the database.
   `Accepted`; terminals `Rejected`, `Withdrew`.
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
   in `app_settings` (key `categories`) and is edited in-app (the **Application categories**
-  section of `/settings`). `DEFAULT_CATEGORIES` in `constants.ts` (Software
+  section of `/settings`). `DEFAULT_CATEGORIES` (Software
   Engineering, Data & Analytics, Product, Design, Finance, Marketing, Operations, Sales,
   Others) is only the seed/fallback before the user chooses. Category values are free-form
   labels — nothing in the pipeline reads them.
@@ -1636,6 +1647,7 @@ changes it.
 | A launch just before a tick runs one pass, not two | `apps/worker/tests/test_schedule.py::test_a_launch_just_before_the_hour_runs_one_pass_not_two` |
 | Sponsorship: zero false disqualifications over the labeled corpus (`make eval-requirements`, manual) | (no test) |
 | Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
+| A stored clearance is read by value in any casing, only `none` cuts, and any other text is refused | `apps/worker/tests/test_profile.py::test_a_stored_clearance_reads_and_cuts_as_it_did_when_it_was_free_text` |
 | Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |
 | Location: the residual leak set is pinned exactly | `apps/worker/tests/test_location.py::test_the_leak_set_is_pinned_exactly` |

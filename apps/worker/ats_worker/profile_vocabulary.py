@@ -16,3 +16,9 @@ DEGREE_RANK = {0: "none", 1: "high school", 2: "associate", 3: "bachelor's",
 NEEDS_SPONSORSHIP = "needs visa sponsorship"
 VALID_WORK_AUTHORIZATION = ("citizen", "permanent resident",
                             "authorized-no-sponsorship", NEEDS_SPONSORSHIP)
+
+# The `security_clearance` values. CLOSED because NO_CLEARANCE alone turns the check on: a
+# typo of it would read as "holds one" and silently cut nothing. Every other value counts as
+# enough for any posting. Blank is "don't check this".
+NO_CLEARANCE = "none"
+VALID_SECURITY_CLEARANCE = (NO_CLEARANCE, "confidential", "secret", "top secret", "ts/sci")
