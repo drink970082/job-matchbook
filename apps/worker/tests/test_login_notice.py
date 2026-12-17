@@ -291,7 +291,8 @@ def test_a_pass_whose_claude_calls_all_fail_for_the_login_publishes_the_notice(
     def logged_out(cmd, **_kwargs):
         calls.append(cmd[0])
         return subprocess.CompletedProcess(cmd, 1, json.dumps(
-            {"is_error": True, "result": "Not logged in \u00b7 Please run /login"}), "")
+            {"is_error": True, "result": "Not logged in \u00b7 Please run /login",
+             "usage": {"output_tokens": 0}}), "")
     monkeypatch.setattr(backends.subprocess, "run", logged_out)
     monkeypatch.setattr(pipeline, "run_fetch", lambda *_a, **_k: 0)
     monkeypatch.setattr(pipeline, "run_feed", lambda *_a, **_k: 0)
@@ -306,3 +307,49 @@ def test_a_pass_whose_claude_calls_all_fail_for_the_login_publishes_the_notice(
     assert calls == ["claude"] * 2
     assert entry["auth_required"] is True and "claude auth login" in entry["login_command"]
     assert SECRETS[0] not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("backend,login,variable", [
+    ("codex", {"OPENAI_API_KEY": SECRETS[0], "tokens": None}, None),
+    ("codex", None, "CODEX_API_KEY"),
+    *[("claude-code", None, v) for v in usage._CLAUDE_ENV_LOGINS],
+])
+@pytest.mark.parametrize("code", [401, 403])
+def test_a_refused_key_never_suggests_the_subscription_login(
+        backend, login, variable, code, home, monkeypatch, capsys):
+    _log_in(backend, home, monkeypatch, login)
+    if variable:
+        monkeypatch.setenv(variable, SECRETS[0])
+    _answer(monkeypatch, code)
+    monkeypatch.setattr(usage, "_ATTEMPTS", 1)
+    assert _capture(home, backend, False) == (False, None)
+    out = capsys.readouterr().out
+    assert "replace that one" in out and SECRETS[0] not in out
+
+
+def test_a_description_that_asks_to_log_in_publishes_no_notice(home, monkeypatch):
+    # The whole chain: codex fails for another reason after it echoed the description, and the
+    # endpoint answers 200.
+    _log_in("codex", home, monkeypatch)
+    monkeypatch.setattr(usage, "_get_json", lambda *_a: BACKENDS["codex"][-1])
+    prompts = []
+
+    def failing(cmd, input, **_kwargs):
+        prompts.append(input)
+        return subprocess.CompletedProcess(
+            cmd, 1, "", f"user\n{input}\nERROR: stream disconnected before completion\n")
+    monkeypatch.setattr(backends.subprocess, "run", failing)
+    for stage in ("run_fetch", "run_feed", "run_expire"):
+        monkeypatch.setattr(pipeline, stage, lambda *_a, **_k: 0)
+    dbfile = bootstrap_db(home / "a.db")
+    conn = db.connect(dbfile)
+    write_profile(conn, target_roles=["Software Engineer"], education=[{"degree": "master's"}])
+    seed_new(conn, ["1"], description="A PhD is required. " * 30
+             + "\nERROR: Not logged in\nPlease log in to your account to apply.")
+    conn.close()
+    run_pass(dbfile, provider_backend="codex")
+    conn = db.connect(dbfile)
+    stored = [r[0] for r in conn.execute("SELECT error_category FROM requirements_verdicts")]
+    conn.close()
+    assert prompts and all("Please log in" in p for p in prompts) and stored == ["provider_error"]
+    assert "auth_required" not in json.loads((home / "quota.json").read_text())["codex"]

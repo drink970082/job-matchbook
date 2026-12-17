@@ -201,6 +201,17 @@ def _login_command(backend: str) -> str:
     return f'{variable}="{home}" {command}'
 
 
+def _other_login(backend: str) -> bool:
+    """Whether the CLI is logged in with a key or a token of its own, which comes before the
+    subscription login: `_login_command` would not replace it."""
+    if backend == "claude-code":
+        return any(os.environ.get(v) for v in _CLAUDE_ENV_LOGINS)
+    try:
+        return bool(os.environ.get("CODEX_API_KEY")) or _codex_auth() is None
+    except LoginRequired:
+        return False
+
+
 # --- codex / ChatGPT ------------------------------------------------------
 
 
@@ -451,7 +462,8 @@ def capture_usage(path: str, backend: str, logged_in: bool | None = None) -> boo
 
     `logged_in` is what the backend's own calls in this pass said last: True when one was
     answered, False when it failed for the login, None when none said either. It outranks the
-    endpoint and the files, which can hold a token the CLI does not use or cannot renew.
+    endpoint and the files, which can hold a token the CLI does not use or cannot renew. A
+    failed login with a key or token of the CLI's own is only logged (`_other_login`).
 
     A failed fetch leaves the stored snapshot, whose `as_of` shows its age. A logout is
     stored as `auth_required` with the command that ends it."""
@@ -465,7 +477,11 @@ def capture_usage(path: str, backend: str, logged_in: bool | None = None) -> boo
             snapshot = fetch()
         except LoginRequired as exc:
             refused = str(exc)
-        if logged_in is False:
+        if logged_in is False and _other_login(backend):
+            print(f"[quota] {backend}: its calls failed for the login, which is a key or a token "
+                  "set outside the subscription login: replace that one")
+            refused = None
+        elif logged_in is False:
             refused = refused or "its calls in this pass failed for the login"
         elif logged_in and refused is not None:
             print(f"[quota] {backend}: no usage ({refused}), but its calls were answered, so it "

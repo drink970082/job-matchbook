@@ -460,11 +460,14 @@ makes no model call.
   CLI login failure), `quota_exhausted` (HTTP 429, or a CLI usage or rate-limit
   message), `provider_unreachable` (connection refused, such as a stopped Ollama),
   `timeout`, `executable_missing`, else `provider_error` / `requirements_error`. Only exception
-  types, status codes and CLI error markers are read, never stored. The CLI markers are
-  phrases matched against the last five stderr lines, or for `claude-code` against the error in
-  its result envelope (`is_error`; it leaves stderr empty), and a bare 401 or 429 counts only
-  next to an HTTP, status or error word, so echoed posting text ("401(k)", "sales
-  quota") does not match; they are unverified against every CLI version. `run_requirements`
+  types, status codes and the CLI's own error message are read, never stored. For `codex` that is
+  its last `ERROR: ` line after the prompt, which it repeats word for word on stderr, and before
+  any text of the model; for `claude-code` the status in its result envelope (`is_error`; it
+  leaves stderr empty), or the envelope's text when there is no status and no output token. So
+  posting text never names a cause, also when it says "ERROR: Not logged in"
+  (`test_echoed_text_never_names_the_cause_of_a_codex_failure`). A status in the message decides
+  alone, else phrases do; they are unverified against every CLI version, and a message that
+  cannot be told from echoed text is a `provider_error`. `run_requirements`
   stores the row as `provider_error` and retries it on a later pass, oldest attempt
   first, after the fresh postings.
 - **The phrase floor does not run on a provider error.** It is deterministic but blunt,

@@ -52,7 +52,7 @@ QUOTA_FILE = "quota.json"
 def _watch_login(extract, backend: str, logins: dict):
     """`extract`, with what its calls say about the login of a subscription CLI kept in
     `logins[backend]`: True after an answer, False after a failure for the login. The last
-    word stands; any other failure says nothing. Any other provider's is returned as it is."""
+    word stands; any other failure says nothing, nor does a 403, which can be about the plan. Any other provider's is returned as it is."""
     if extract is None or not PROVIDERS[backend].quota:
         return extract
 
@@ -60,7 +60,8 @@ def _watch_login(extract, backend: str, logins: dict):
         try:
             out = extract(*args, **kwargs)
         except Exception as exc:
-            if provider_failure_category(exc) == "provider_auth":
+            if provider_failure_category(exc) == "provider_auth" \
+                    and not getattr(exc, "forbidden", False):
                 logins[backend] = False
             raise
         logins[backend] = True
@@ -130,7 +131,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
     only a posting still waiting for triage, when it changed a requirement (#470). A posting stays in progress until triage judges it or fails for good on it
     (#317); a pass on which triage cannot run leaves it waiting, counted in the pass record."""
     conn = db.connect(db_path)
-    run_id = None
+    run_id = uncaptured = None
     try:
         # Before the first write: never run against a schema this worker does not write.
         problem = db.schema_problem(conn)
@@ -291,7 +292,9 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
         # One capture for each subscription, after the last stage that calls it: only a call
         # renews the claude token, and only calls tell a logout from a token that ran out.
         shared = tri is not None and tri.backend == req.backend
-        if not shared:
+        if shared:
+            uncaptured = req.backend
+        else:
             _capture_quota(db_path, req.backend, logins.get(req.backend))
         # Triage runs on every confirmed pass (#317). When it cannot (nothing in the profile
         # to judge against, no key, a dead endpoint), the stage is skipped
@@ -315,6 +318,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
                       f"{tri.model}:{tri.effort}:jd{triage.MAX_DESCRIPTION_CHARS}")
         record("triage", _waiting(conn, triaged))
         # A skipped triage stage used no provider; the requirements stage did use a shared one.
+        uncaptured = None
         if shared or (tri is not None and "skipped" not in triaged):
             _capture_quota(db_path, tri.backend, logins.get(tri.backend))
         db.finish_pass(conn, run_id, now=_now(), counts=counts)
@@ -324,6 +328,8 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
                 db.fail_pass(conn, run_id, now=_now(), category=_pass_failure_category(exc))
             except Exception:  # noqa: BLE001 - the original error matters more
                 pass  # the row stays `running`; the next pass marks it abandoned
+        if uncaptured and isinstance(exc, Exception):       # triage raised; not on Ctrl-C
+            _capture_quota(db_path, uncaptured, logins.get(uncaptured))
         raise
     finally:
         conn.close()

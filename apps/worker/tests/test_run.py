@@ -140,6 +140,10 @@ def _refused(*_a):
     raise ModelResponseError("x", category="provider_auth")
 
 
+def _forbidden(*_a):
+    raise ModelResponseError("x", category="provider_auth", forbidden=True)
+
+
 def _down(*_a):
     raise ModelResponseError("x", category="provider_unreachable")
 
@@ -147,7 +151,7 @@ def _down(*_a):
 @pytest.mark.parametrize("backend", ["codex", "claude-code"])
 @pytest.mark.parametrize("stage", ["requirements", "triage"])
 @pytest.mark.parametrize("calls,logged_in", [
-    ([], None), ([_down], None), ([_answered], True), ([_refused], False),
+    ([], None), ([_down], None), ([_forbidden], None), ([_answered], True), ([_refused], False),
     ([_refused, _answered], True), ([_answered, _refused, _down], False),   # the last word
 ])
 def test_the_capture_learns_what_the_calls_said_about_the_login(
@@ -171,6 +175,28 @@ def test_the_capture_learns_what_the_calls_said_about_the_login(
     monkeypatch.setattr(run, "capture_usage", lambda _p, b, login: seen.append((b, login)))
     run_pass(dbfile, provider_backend=backend, provider_model="m")
     assert seen == [(backend, logged_in)]
+
+
+@pytest.mark.parametrize("triage_backend", [None, "ollama"])
+@pytest.mark.parametrize("error,captured", [(RuntimeError, True), (KeyboardInterrupt, False)])
+def test_a_pass_that_raises_in_triage_still_captures_a_shared_subscription(
+        triage_backend, error, captured, monkeypatch, tmp_path):
+    dbfile = bootstrap_confirmed_db(tmp_path / "q.db")
+    seen = []
+    monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_a, **_k: 0)
+    monkeypatch.setattr(run.pipeline, "run_expire", lambda *_a, **_k: 0)
+    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_a, extract, **_k:
+                        extract("p", {}) and {})
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: lambda *_a: {"a": 1})
+
+    def broken(*_a, **_k):
+        raise error("x")
+    monkeypatch.setattr(run, "_run_triage_extract", broken)
+    monkeypatch.setattr(run, "capture_usage", lambda _p, b, login: seen.append((b, login)))
+    with pytest.raises(error):
+        run_pass(dbfile, provider_backend="codex", triage_backend=triage_backend)
+    # With another triage provider, the capture ran before triage.
+    assert seen == ([("codex", True)] if captured or triage_backend else [])
 
 
 # --- watchlist bootstrap + feed wiring ------------------------------------

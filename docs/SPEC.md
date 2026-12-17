@@ -558,13 +558,15 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   failed fetch leaves the stored entry, whose offset-aware `as_of` shows its age. The worker
   is the only writer. A
   pass captures each subscription provider it used (a registry row with `quota=True`: `codex`,
-  `claude-code`) once, after the last stage that uses it; one that only a skipped triage stage
+  `claude-code`) once, after the last stage that uses it, also when triage raises; one that only a skipped triage stage
   would use is not captured. An unconfirmed pass captures nothing. A logged-out backend
   publishes `auth_required` plus a ready-to-paste
   `login_command` (`codex login --device-auth`, `claude auth login`), prefixed with a
   non-default `CODEX_HOME` or `CLAUDE_CONFIG_DIR`; its last numbers stay with their own
   `as_of`. What the backend's own calls in the pass said last decides: `provider_auth` is a
-  logout, an answer is none. With neither (no call, or other failures), no stored token and a
+  logout, an answer is none. A 403 says neither (it can be about the plan), and a refused key or
+  token of the CLI's own (an API-key login, an environment variable) is logged with no notice,
+  since the subscription login would not replace it. With neither (no call, or other failures), no stored token and a
   401 are a logout, with three exceptions that publish nothing: a refused claude access token
   that has run out and can be renewed (the CLI does that at its next call), no claude
   credentials file where the CLI does not need one (macOS keychain, a token or key in the

@@ -17,8 +17,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     and an answered call takes it back. `codex` logged in with an API key shows no notice: it has
     no subscription usage.
   - A `claude-code` call that fails for the login or the usage limit is now counted as
-    `provider_auth` or `quota_exhausted` on the Activity page and in the connection test; it was
-    `provider_error`, because that CLI prints its error on stdout.
+    `provider_auth` or `quota_exhausted` in the requirements stage and the connection test; it was
+    `provider_error`, because that CLI prints its error on stdout. Triage failures still show
+    `provider_unavailable`.
+  - A job description that says "please log in" or "usage limit" no longer names the cause of a
+    failed `codex` call, which repeats the description in its error output.
   - The `[quota]` log lines no longer quote an exception or an answer, which could hold the token
     or the account's e-mail address: they name the exception's type and the answer's keys. **If you
     shared a worker log, look for `[quota]` lines in it.**

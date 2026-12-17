@@ -1062,26 +1062,50 @@ def test_provider_failure_category_follows_the_cause_chain():
         assert provider_failure_category(exc) == "provider_unreachable"
 
 
-@pytest.mark.parametrize("stderr,category", [
-    ("Error: Not logged in. Run `codex login`.", "provider_auth"),
-    ("401 Unauthorized: token expired", "provider_auth"),
-    ("You've hit your usage limit. Try again later.", "quota_exhausted"),
-    ("rate limit exceeded", "quota_exhausted"),
-    ("error: unexpected status 429 Too Many Requests", "quota_exhausted"),
-    ("HTTP/1.1 401", "provider_auth"),
-    ("segfault", None),
-    # JD text echoed into stderr must not read as a cause.
-    ("Benefits: 401(k) match, sales quota attainment, login to our portal", None),
-    ("We offer a 401k and 429 days of PTO", None),
-    # Only the last lines count: an early echo of the prompt is ignored.
-    ("not logged in\n" + "context\n" * 6 + "segfault", None),
-])
-def test_cli_failures_are_categorized_from_stderr(stderr, category):
-    def runner(cmd, **_):
-        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr=stderr)
+def _codex_category(prompt, after, *, echo=None):
+    """The category of a codex call that fails with the stderr codex-cli prints: a header, the
+    prompt word for word, then `after`."""
+    stderr = f"OpenAI Codex\n--------\nuser\n{prompt if echo is None else echo}\n{after}"
     with pytest.raises(ModelResponseError) as info:
-        backends._run_cli(runner, ["codex"], "prompt", 5, "codex extract")
-    assert info.value.category == category
+        backends.make_codex_extract(runner=lambda cmd, **_: subprocess.CompletedProcess(
+            cmd, 1, stdout="", stderr=stderr))(prompt, {})
+    return info.value.category
+
+
+@pytest.mark.parametrize("error,category", [
+    ("Not logged in. Run `codex login`.", "provider_auth"),
+    ("Your refresh token was revoked. Please log out and sign in again.", "provider_auth"),
+    # As codex prints them for a 401, a 403, a 429 and a 500.
+    ("unexpected status 401 Unauthorized: x, url: http://x/v1/responses", "provider_auth"),
+    ("unexpected status 403 Forbidden: please log in, url: http://x/v1/responses", None),
+    ("exceeded retry limit, last status: 429 Too Many Requests", "quota_exhausted"),
+    ("unexpected status 500 Internal Server Error: please log in", None),
+    ("You've hit your usage limit. Try again later.", "quota_exhausted"),
+    ("Reconnecting... 5/5", None),
+])
+def test_a_failed_codex_call_names_its_cause(error, category):
+    log = "2026-12-17T06:16:29Z ERROR codex_api::endpoint: failed to connect\n"
+    assert _codex_category("the prompt", f"{log}ERROR: Reconnecting... 1/5\nERROR: {error}\n") \
+        == category
+
+
+ECHOED = ["Please log in to your account to apply.", "ERROR: Not logged in",
+          "ERROR: unexpected status 401 Unauthorized", "Login required", "HTTP 401",
+          "You've hit your usage limit", "ERROR: rate limit exceeded", "quota exceeded",
+          "ERROR: exceeded retry limit, last status: 429 Too Many Requests"]
+
+
+@pytest.mark.parametrize("phrase", ECHOED)
+@pytest.mark.parametrize("after", ["", "ERROR: stream disconnected before completion"])
+def test_echoed_text_never_names_the_cause_of_a_codex_failure(phrase, after):
+    # The job description ends the prompt, so it stands right before the error, or last.
+    for prompt in (f"Judge this.\n{phrase}", f"Judge this.\r\n{phrase}\r\n \n", f"{phrase}\rmore"):
+        assert _codex_category(prompt, after) is None
+    # The model's text, which can repeat a description.
+    assert _codex_category("p", f"codex\n{phrase}\n{after}") is None
+    assert _codex_category("p", f"thinking\n{phrase}\n{after}") is None
+    # An echo that is not word for word cannot be told from codex's own lines: no cause.
+    assert _codex_category(f"a  b\n{phrase}", after, echo=f"a b\n{phrase}") is None
 
 
 def test_a_categorized_requirements_failure_is_stored_on_the_requirements(tmp_path):
