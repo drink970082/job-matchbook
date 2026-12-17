@@ -52,7 +52,8 @@ QUOTA_FILE = "quota.json"
 def _watch_login(extract, backend: str, logins: dict):
     """`extract`, with what its calls say about the login of a subscription CLI kept in
     `logins[backend]`: True after an answer, False after a failure for the login. The last
-    word stands; any other failure says nothing, nor does a 403, which can be about the plan. Any other provider's is returned as it is."""
+    word stands; any other failure says nothing, nor does a 403, which can be about the plan.
+    Any other provider's is returned as it is."""
     if extract is None or not PROVIDERS[backend].quota:
         return extract
 
