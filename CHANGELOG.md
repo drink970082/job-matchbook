@@ -7,6 +7,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The Jobs search waits for you to stop typing (#456)**: it is sent 300 ms after the last
+  keystroke instead of at each one. The other filters apply at once, with the text typed so far.
 - **The Jobs page has one name and plainer words (#458)**: its title is "Jobs", as the tab says.
   The message after a cut is "Cut: not interested" (it said "Hidden"), and the stored reasons are
   "Not interested" and "Rescued", without "(web)", which repeated who decided; reasons already

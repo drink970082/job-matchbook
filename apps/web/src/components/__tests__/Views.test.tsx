@@ -383,6 +383,90 @@ test('overlapping inventory requests never show stale rows under newer filters',
     expect(screen.queryByText('Old page row')).not.toBeInTheDocument()
 })
 
+describe('the Jobs search', () => {
+    const asked = () => (jobActions.getJobPostings as jest.Mock).mock.calls.map(([q]) => q.search)
+    const typeSearch = (value: string) => fireEvent.change(screen.getByPlaceholderText(/companies, roles, or locations/i), { target: { value } })
+    const wait = (ms: number) => act(async () => { jest.advanceTimersByTime(ms) })
+    const found = (job_title: string) => ({ data: [makeInventoryPosting({ job_title })], total: 1 })
+    beforeEach(() => {
+        jest.useFakeTimers()
+        ;(jobActions.getJobPostings as jest.Mock).mockReset().mockImplementation(async (q: any) => found(`${q.search} result`))
+    })
+    afterEach(() => jest.useRealTimers())
+
+    test('is sent once, 300 ms after the last keystroke; the text shows and the old rows go at once', async () => {
+        const { unmount } = render(<JobsView {...jobProps} initialJobPostings={found('Old row').data} totalJobPostings={1} />)
+        for (const text of ['d', 'da', 'dat']) {
+            typeSearch(text)
+            expect(screen.getByPlaceholderText(/companies, roles, or locations/i)).toHaveValue(text)
+            expect(screen.queryByText('Old row')).not.toBeInTheDocument()
+            await wait(299)
+        }
+        expect(asked()).toEqual([])
+        await wait(1)
+        expect(asked()).toEqual(['dat'])
+        expect(screen.getByText('dat result')).toBeInTheDocument()
+        // Leaving the page drops a search that still waits.
+        typeSearch('data')
+        unmount()
+        await wait(1000)
+        expect(asked()).toEqual(['dat'])
+    })
+
+    test('any other filter applies at once and takes the typed text with it', async () => {
+        render(<JobsView {...jobProps} />)
+        const changes: Array<[() => void, object]> = [
+            [() => fireEvent.change(screen.getByLabelText('State'), { target: { value: 'cut' } }), { state: 'cut' }],
+            [() => fireEvent.change(screen.getByLabelText('Posted within'), { target: { value: '7' } }), { postedSince: expect.any(String) }],
+            [() => fireEvent.click(screen.getByLabelText('Search in JD')), { searchScope: 'all_text' }],
+        ]
+        for (const [i, [change, filter]] of changes.entries()) {
+            typeSearch(`text ${i}`)
+            await wait(100)
+            await act(async () => change())
+            expect(jobActions.getJobPostings).toHaveBeenCalledTimes(i + 1)
+            expect(jobActions.getJobPostings).toHaveBeenLastCalledWith(expect.objectContaining({ search: `text ${i}`, ...filter }))
+            await wait(1000)    // the waiting search was that one: it is not sent again
+            expect(jobActions.getJobPostings).toHaveBeenCalledTimes(i + 1)
+        }
+    })
+
+    test('slow and out-of-order answers: no row loaded for an older search shows under a newer one', async () => {
+        const answers: Record<string, ReturnType<typeof deferred<any>>> = { A: deferred(), B: deferred(), C: deferred() }
+        ;(jobActions.getJobPostings as jest.Mock).mockImplementation((q: any) => answers[q.search].promise)
+        render(<JobsView {...jobProps} />)
+        typeSearch('A')
+        await wait(300)
+        typeSearch('B')
+        // A answers while B still waits for the typing to end.
+        await act(async () => { answers.A.resolve(found('A result')) })
+        expect(screen.getByText('Loading jobs...')).toBeInTheDocument()
+        await wait(300)
+        typeSearch('C')
+        await wait(300)
+        expect(asked()).toEqual(['A', 'B', 'C'])
+        // C answers before B; B's late rows change nothing.
+        await act(async () => { answers.C.resolve(found('C result')) })
+        expect(screen.getByText('C result')).toBeInTheDocument()
+        await act(async () => { answers.B.resolve(found('B result')) })
+        expect(screen.getByText('C result')).toBeInTheDocument()
+        expect(screen.queryByText(/[AB] result/)).not.toBeInTheDocument()
+    })
+
+    test('a decision answered while a search waits reads the list for the typed text', async () => {
+        const write = deferred<any>()
+        ;(jobActions.setOverride as jest.Mock).mockReset().mockReturnValueOnce(write.promise)
+        render(<JobsView {...jobProps} initialJobPostings={[makeInventoryPosting({ job_title: 'Eng' })]} totalJobPostings={1} />)
+        fireEvent.click(screen.getByRole('button', { name: 'Not interested: Eng' }))
+        typeSearch('new')
+        await act(async () => { write.resolve({ success: true, state: 'cut', change: 1 }) })
+        expect(asked()).toEqual(['new'])
+        await wait(1000)
+        expect(asked()).toEqual(['new'])
+        expect(screen.getByText('new result')).toBeInTheDocument()
+    })
+})
+
 test('the Activity view: status strip, one timeline marking only MCP, Load more', async () => {
     // The shape a dying pass leaves: it is marked abandoned as the next one starts running.
     const lastPass = { startedAt: new Date().toISOString(), finishedAt: null, status: 'running', errorCategory: null,

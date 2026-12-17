@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getJobPostings, markJobApplied, rescueJob, setOverride, undoOverride } from '@/lib/job-actions'
 import type { InventoryPosting, PostingState } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
@@ -14,6 +14,8 @@ import { toast } from 'sonner'
 // Page size for the Jobs table (must match the /jobs page's initial load,
 // which calls getJobPostings with the action's default size).
 const JOB_PAGE_SIZE = 25
+// A search is sent this long after its last keystroke; every other filter at once.
+const SEARCH_WAIT_MS = 300
 const DEFAULT_JOB_FILTERS: JobTableFilters = { search: '', searchScope: 'metadata' }
 // A write action throws only when it fails unexpectedly (a refusal is {success:false}).
 const writeFailed = () => ({ success: false as const, error: 'The change could not be saved' })
@@ -46,12 +48,18 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
     const jobRequestVersion = useRef(0)
     const jobViewRef = useRef({ filters: DEFAULT_JOB_FILTERS, page: 0 })
 
-    const requestJobPostings = useCallback(async (filters: JobTableFilters, page: number) => {
+    // The newest call wins: it clears the rows at once, also while it waits for the typing to
+    // end, and an older call neither sends its request nor shows its answer.
+    const requestJobPostings = useCallback(async (filters: JobTableFilters, page: number, waitMs = 0) => {
         const version = ++jobRequestVersion.current
         setJobsLoading(true)
         setJobsError(false)
         setJobPostings([])
         setTotalJobs(0)
+        if (waitMs) {
+            await new Promise((resolve) => { setTimeout(resolve, waitMs) })
+            if (version !== jobRequestVersion.current) return
+        }
         try {
             const { data, total } = await getJobPostings({ ...filters, page, size: JOB_PAGE_SIZE })
             if (version !== jobRequestVersion.current) return
@@ -76,16 +84,19 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         }
     }, [])
 
+    useEffect(() => () => { jobRequestVersion.current++ }, []) // leaving the page drops a waiting search
+
     const refreshJobPostings = async (filters?: JobTableFilters, page?: number) => {
         const current = jobViewRef.current
         await requestJobPostings(filters ?? current.filters, page ?? current.page)
     }
 
     const handleJobFilterChange = useCallback((newFilters: JobTableFilters) => {
+        const typed = newFilters.search !== jobViewRef.current.filters.search
         jobViewRef.current = { filters: newFilters, page: 0 }
         setJobFilters(newFilters)
         setJobPage(0)
-        void requestJobPostings(newFilters, 0)
+        void requestJobPostings(newFilters, 0, typed ? SEARCH_WAIT_MS : 0)
     }, [requestJobPostings])
 
     const handleJobPageChange = (newPage: number) => {
