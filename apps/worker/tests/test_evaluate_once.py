@@ -110,7 +110,7 @@ def _last_counts(dbfile) -> dict:
     conn = db.connect(dbfile)
     try:
         return json.loads(conn.execute(
-            "SELECT counts_json FROM worker_runs ORDER BY id DESC LIMIT 1").fetchone()[0])
+            "SELECT counts_json FROM pass_records ORDER BY id DESC LIMIT 1").fetchone()[0])
     finally:
         conn.close()
 
@@ -152,7 +152,7 @@ def test_a_broken_committed_pack_fails_the_pass_and_decides_nothing(tmp_path, bo
     assert "triage" not in provider
     conn = db.connect(dbfile)
     assert conn.execute("SELECT count(*) FROM triage_verdicts").fetchone()[0] == 0
-    assert tuple(conn.execute("SELECT status, error_category FROM worker_runs").fetchone()) == ("failed", "crashed")
+    assert tuple(conn.execute("SELECT status, error_category FROM pass_records").fetchone()) == ("failed", "crashed")
     conn.close()
     _pass(dbfile)
     assert {v[0] for v in _state(dbfile).values()} == {"kept"}
@@ -208,7 +208,7 @@ def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provi
     assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
     conn = db.connect(dbfile)
     counts = json.loads(conn.execute(
-        "SELECT counts_json FROM worker_runs ORDER BY id DESC LIMIT 1").fetchone()[0])
+        "SELECT counts_json FROM pass_records ORDER BY id DESC LIMIT 1").fetchone()[0])
     assert counts["triage"] == {"skipped": "profile not confirmed"}
     assert counts["requirements"]["skipped"] == "profile not confirmed"
     conn.execute("UPDATE candidate_profile SET confirmed_at='2026-11-25T00:00:00.000Z'")
@@ -342,7 +342,7 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
     assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
     conn = db.connect(dbfile)
     tally = json.loads(conn.execute(
-        "SELECT counts_json FROM worker_runs ORDER BY id DESC LIMIT 1").fetchone()[0])["requirements"]
+        "SELECT counts_json FROM pass_records ORDER BY id DESC LIMIT 1").fetchone()[0])["requirements"]
     assert conn.execute("SELECT COUNT(*) FROM requirements_verdicts").fetchone()[0] == 0
     assert (tally["checked"], tally["would_discard"], tally["would_discard_by_reason"]) == (
         3, 1, {"internships": 1})

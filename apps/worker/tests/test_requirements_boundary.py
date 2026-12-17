@@ -84,7 +84,7 @@ def test_requirements_only_pass_avoids_legacy_imports_prompts_and_resume_reads()
             connection = sqlite3.connect(db)
             connection.executescript(schema)
             connection.execute(
-                "INSERT INTO watched_companies (source, slug, name, created_at) "
+                "INSERT INTO watchlist (source, slug, name, created_at) "
                 "VALUES ('greenhouse', 'synthetic', 'Synthetic', 'x')")
             connection.execute(
                 "INSERT INTO candidate_profile (id, education, actor, updated_at, confirmed_at) VALUES "

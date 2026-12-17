@@ -17,7 +17,7 @@ const SLUG_FIRST_HOSTS: Record<string, string> = {
 // Boards addressed by a subdomain: {slug}.pinpointhq.com, {slug}.icims.com.
 const SUBDOMAIN_HOSTS: Record<string, string> = { 'pinpointhq.com': 'pinpoint', 'icims.com': 'icims' }
 const LOCALE = /^[a-z]{2}(-[A-Za-z]{2})?$/
-// The watchlist's slug rule (addWatchedCompany). Ashby and SmartRecruiters name boards
+// The watchlist's slug rule (addToWatchlist). Ashby and SmartRecruiters name boards
 // by company name ("Rose Rocket"), which the worker puts in an API path, so single inner
 // spaces are allowed there only; no source allows a space at a host position.
 const SPACED_SOURCES = new Set(['ashby', 'smartrecruiters'])

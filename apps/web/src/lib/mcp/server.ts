@@ -9,7 +9,7 @@ import { getApplication, getApplicationHistory, getApplications } from '@/lib/ap
 import { getLinkSuggestions } from '@/lib/link-actions'
 import { getCandidateProfile } from '@/lib/profile-actions'
 import { getSetupStatus } from '@/lib/setup-actions'
-import { getWatchedCompanies } from '@/lib/watchlist-actions'
+import { getWatchlist } from '@/lib/watchlist-actions'
 import { getActivityStatus } from '@/lib/activity-actions'
 import { sanitizeUrl } from '@/lib/sanitize-url'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
@@ -261,12 +261,12 @@ function addReadTools(server: McpServer) {
     server.registerTool('list_sources', {
         description: 'The watchlist: every board the worker fetches each pass, with postings_30d ' +
             '(postings first stored in 30 days), has_recipe, its last pass (last_fetched_at, ' +
-            'last_fetch_status, last_fetched, last_kept, last_new, last_bodyless, ' +
+            'last_fetch_status, last_fetched, last_stored, last_new, last_bodyless, ' +
             'last_detail_failed, last_desc_median) and `health`: never_fetched, disabled, ' +
-            'fetch_failed, empty, details_failed, bodyless, kept_zero, teaser or ok.',
+            'fetch_failed, empty, details_failed, bodyless, stored_zero, teaser or ok.',
         annotations: READ_ONLY,
     }, () => run(async () => {
-        const { data: rows, total } = await getWatchedCompanies()
+        const { data: rows, total } = await getWatchlist()
         const sources = rows.map(({ recipe, ...row }) => ({ ...row, has_recipe: recipe !== null }))
         return { sources, total }
     }))
@@ -285,7 +285,7 @@ function addReadTools(server: McpServer) {
         const [states, statuses, sources, activity] = await Promise.all([
             getStateCounts(),
             prisma.applications.groupBy({ by: ['status'], _count: true, orderBy: { status: 'asc' } }),
-            prisma.watched_companies.count(),
+            prisma.watchlist.count(),
             getActivityStatus(),
         ])
         const { lastPass: pass, lastFailure: failure } = activity

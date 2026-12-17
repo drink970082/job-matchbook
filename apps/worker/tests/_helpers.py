@@ -55,7 +55,7 @@ def insert_boards(conn, boards) -> None:
     for b in boards:
         recipe = b.get("recipe")
         conn.execute(
-            "INSERT INTO watched_companies (source, slug, name, recipe, created_at) "
+            "INSERT INTO watchlist (source, slug, name, recipe, created_at) "
             "VALUES (?, ?, ?, ?, ?)",
             (b["source"], b["slug"], b["name"], json.dumps(recipe) if recipe else None,
              b.get("created_at", NOW)))

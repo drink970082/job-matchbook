@@ -85,19 +85,29 @@ hour when the clocks change.
   records it abandoned, so stop between passes. A hand-run pass that is stopped records
   itself failed.
 - **Test connection** is answered by the worker container.
-- **Upgrading**: `git pull`, then `docker compose up -d --build`. The `schema` service
-  brings the schema up to date, and refuses a change that would lose data (a dropped or
-  renamed column): then the worker does not start, the web runs on the old schema, and
-  `docker compose logs schema` names the change. To accept it, back up
-  `db/applications.db` (stop the stack first, or copy it with SQLite's `.backup`, so the
-  WAL sidecars are included), then run `docker compose run --rm schema --accept-data-loss`
-  and `docker compose up -d` again. **Never accept data loss on a database from before
-  v2.0.0** (it still has the tables `job_screenings`, `job_jev_assessments` and
-  `job_triage_overrides`): the push would drop them and every stored verdict with them.
-  Bring it to v2.0.0 first, as the [v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) say: the migration
-  scripts are in the `v2.0.0` tag, not in this version.
-  A database of v2.0.0 first needs the steps in the
-  [CHANGELOG](../CHANGELOG.md), "Upgrading past the never-evaluated postings".
+- **Upgrading**: before anything else, read the upgrade notes of the new version in the
+  [CHANGELOG](../CHANGELOG.md); a list of steps there replaces the two commands that
+  follow. Without one, `git pull`, then `docker compose up -d --build`. The `schema`
+  service brings the schema up to date, and refuses a change that would lose data: then
+  the worker does not start, the web runs on the old schema, and `docker compose logs
+  schema` names the change. **A refusal almost always means that a step of the upgrade
+  notes is not done**: to the push, a renamed table or column is one to drop, with
+  everything in it, and an empty new one.
+  - **A database from before v2.0.0** (it still has the tables `job_screenings`,
+    `job_jev_assessments` and `job_triage_overrides`): never accept data loss there,
+    the push would drop every stored verdict. Bring it to v2.0.0 first, as the
+    [v2.0.0 release
+    notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) say: the
+    migration scripts are in the `v2.0.0` tag, not in this version. Then do the list
+    above.
+  - **A database that still has a table `watched_companies` or `worker_runs`** (one of
+    v2.0.0, or of a version between it and this one) goes through the CHANGELOG list
+    "Upgrading past the never-evaluated postings" first. Never accept data loss there:
+    the push would empty the watchlist and the pass records.
+  - Pass the flag `--accept-data-loss` only when the upgrade notes of the version say so,
+    or when they name every table and column of the warning as deleted for good. Back
+    up `db/` first, with the stack stopped, so the WAL sidecars are included; then
+    `docker compose run --rm schema --accept-data-loss` and `docker compose up -d`.
 
 ## Path A — tracker only
 

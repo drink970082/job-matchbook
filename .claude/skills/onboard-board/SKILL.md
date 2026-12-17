@@ -203,7 +203,7 @@ instead (see below).
 
 ## Step 4 — add it (the watchlist is a DB, not a file)
 
-The watchlist lives in the DB table `watched_companies`, which the web **Sources tab**
+The watchlist lives in the DB table `watchlist`, which the web **Sources tab**
 shows and the Sources tab (add by careers URL, remove) and MCP `add_source`/`remove_source` tools write; a custom/browser recipe row is only added here. There is no config file. Add the board with the bundled helper, which
 goes through the web's write API (`POST /api/v1/watchlist`): the web validates it, refuses a
 duplicate `(source, slug)`, and audits the add. **Never insert the row into the database

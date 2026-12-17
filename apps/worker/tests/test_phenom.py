@@ -399,7 +399,7 @@ def test_a_retry_after_over_the_cap_on_the_first_page_still_raises():
 def test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error(db_path):
     conn = db.connect(db_path)
     for source, slug in (("phenom", SLUG), ("greenhouse", "fine")):
-        conn.execute("INSERT INTO watched_companies (source, slug, name, created_at) "
+        conn.execute("INSERT INTO watchlist (source, slug, name, created_at) "
                      "VALUES (?, ?, ?, ?)", (source, slug, slug, "2026-07-24T00:00:00Z"))
     conn.commit()
     sess = _ThrottledSearchSession(throttles=99, retry_after="3600")
@@ -415,9 +415,9 @@ def test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error(db_path
     pipeline.run_fetch(conn, [{"source": "phenom", "slug": SLUG, "name": "Microsoft"},
                               {"source": "greenhouse", "slug": "fine", "name": "Fine"}],
                        None, now="2026-07-24T00:00:00Z", fetch_fn=fetch_fn)
-    status = dict(conn.execute("SELECT source, last_fetch_status FROM watched_companies"))
+    status = dict(conn.execute("SELECT source, last_fetch_status FROM watchlist"))
     assert status == {"phenom": "http_429", "greenhouse": "ok"}
-    fetched = conn.execute("SELECT last_fetched FROM watched_companies "
+    fetched = conn.execute("SELECT last_fetched FROM watchlist "
                            "WHERE source='phenom'").fetchone()[0]
     assert fetched == len(SEARCH["data"]["positions"])
     stored = {r[0] for r in conn.execute("SELECT external_id FROM job_postings")}

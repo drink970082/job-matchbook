@@ -57,7 +57,7 @@ export const DEFAULT_CATEGORIES = [
 // Watchlist-capable board sources — must match the worker's config.VALID_SOURCES
 // (the per-board, enumerable subset of fetch.ADAPTERS). Feed-only per-listing
 // sources (oracle, jobvite) are intentionally absent: they can't be watch-listed.
-// addWatchedCompany validates against it.
+// addToWatchlist validates against it.
 export const VALID_SOURCES = [
   'greenhouse',
   'lever',

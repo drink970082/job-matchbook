@@ -126,7 +126,7 @@
   `flock`, SPEC §7.1) is ~15 lines against a per-row lease protocol. The lockfile is
   worth it because a duplicated provider call costs real quota or money.
   (c) *Per-stage `stage_runs` tables and per-gate metrics.* One record per pass is kept
-  in `worker_runs` (per-stage tallies) and board health on each watchlist row; with the
+  in `pass_records` (per-stage tallies) and board health on each watchlist row; with the
   per-stage log lines they answer the questions offered as motivation — why only 40
   postings today, which adapter went empty, when a provider started failing, whether the
   location gate suddenly widened. Build more tables when a real question survives those.

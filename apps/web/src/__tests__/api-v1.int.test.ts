@@ -1,10 +1,10 @@
 /**
  * The key-scoped loopback write API: POST /api/v1/watchlist, its one route. The handler is
- * called directly against the throwaway integration DB; it wraps addWatchedCompany, so these
+ * called directly against the throwaway integration DB; it wraps addToWatchlist, so these
  * tests pin the auth contract and that the API and the UI share one validation path.
  */
 import { POST as addWatch } from '@/app/api/v1/watchlist/route'
-import { addWatchedCompany, removeWatchedCompany } from '@/lib/watchlist-actions'
+import { addToWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
 import { getActivityTimeline } from '@/lib/activity-actions'
 import { prisma, resetDb } from '@/test-utils/db'
 
@@ -31,18 +31,18 @@ test('no key configured -> 503, the API is disabled rather than open', async () 
     process.env.ATS_API_KEY_READ_WRITE = ''
     const res = await addWatch(req(BOARD, RW))
     expect(res.status).toBe(503)
-    expect(await prisma.watched_companies.count()).toBe(0)
+    expect(await prisma.watchlist.count()).toBe(0)
 })
 
 test('missing or wrong bearer -> 401', async () => {
     expect((await addWatch(req(BOARD))).status).toBe(401)
     expect((await addWatch(req(BOARD, 'nope'))).status).toBe(401)
-    expect(await prisma.watched_companies.count()).toBe(0)
+    expect(await prisma.watchlist.count()).toBe(0)
 })
 
 test('read key on a write -> 403', async () => {
     expect((await addWatch(req(BOARD, READ))).status).toBe(403)
-    expect(await prisma.watched_companies.count()).toBe(0)
+    expect(await prisma.watchlist.count()).toBe(0)
 })
 
 test('a body that is not a JSON object -> 400', async () => {
@@ -57,13 +57,13 @@ test('a body that is not a JSON object -> 400', async () => {
 test('watchlist add and remove are audited with the full row and actor=mcp', async () => {
     const res = await addWatch(req(BOARD, RW))
     expect(res.status).toBe(200)
-    const row = await prisma.watched_companies.findFirstOrThrow()
-    expect(await removeWatchedCompany(row.id, 'mcp')).toEqual({ success: true, data: row })
-    expect(await prisma.watched_companies.count()).toBe(0)
+    const row = await prisma.watchlist.findFirstOrThrow()
+    expect(await removeFromWatchlist(row.id, 'mcp')).toEqual({ success: true, data: row })
+    expect(await prisma.watchlist.count()).toBe(0)
     const log = await prisma.audit_log.findMany({ orderBy: { id: 'asc' } })
     expect(log.map((l) => [l.actor, l.action, l.entity, l.entity_id])).toEqual([
-        ['mcp', 'add', 'watched_companies', row.id],
-        ['mcp', 'remove', 'watched_companies', row.id],
+        ['mcp', 'add', 'watchlist', row.id],
+        ['mcp', 'remove', 'watchlist', row.id],
     ])
     expect(JSON.parse(log[1].payload)).toEqual(row)
 })
@@ -79,34 +79,34 @@ test('a watchlist dry run returns the resolved board and adds nothing (#231)', a
     const res = await addWatch(req({ url: 'https://boards.greenhouse.io/acme', name: 'Acme', dry_run: true }, RW))
     expect(res.status).toBe(200)
     expect((await res.json()).data).toEqual({ source: 'greenhouse', slug: 'acme', name: 'Acme', recipe: null })
-    expect(await prisma.watched_companies.count()).toBe(0)
+    expect(await prisma.watchlist.count()).toBe(0)
     const bad = await addWatch(req({ source: 'greenhouse', slug: 'acme', name: 'Acme', dry_run: 'yes' }, RW))
     expect(bad.status).toBe(400)
-    expect(await prisma.watched_companies.count()).toBe(0)
+    expect(await prisma.watchlist.count()).toBe(0)
 })
 
 test('removing a missing watchlist row is refused and nothing is audited', async () => {
-    expect(await removeWatchedCompany(99, 'mcp')).toEqual({ success: false, error: 'Watchlist entry 99 not found' })
+    expect(await removeFromWatchlist(99, 'mcp')).toEqual({ success: false, error: 'Watchlist entry 99 not found' })
     expect(await prisma.audit_log.count()).toBe(0)
 })
 
 test('UI watchlist writes are audited as web, newest first in the activity list', async () => {
-    const added = await addWatchedCompany({ source: 'lever', slug: 'beta', name: 'Beta' })
+    const added = await addToWatchlist({ source: 'lever', slug: 'beta', name: 'Beta' })
     expect(added.success).toBe(true)
-    await removeWatchedCompany((added.data as { id: number }).id)
+    await removeFromWatchlist((added.data as { id: number }).id)
     const { items } = await getActivityTimeline()
     expect(items.map((a) => [a.actor, a.text])).toEqual([
         ['web', 'Removed board Beta'],
         ['web', 'Added board Beta'],
     ])
-    expect(await addWatchedCompany({ source: 'lever', slug: 'x', name: 'X' }, 'root' as any))
+    expect(await addToWatchlist({ source: 'lever', slug: 'x', name: 'X' }, 'root' as any))
         .toEqual({ success: false, error: 'Invalid actor' })
 })
 
 test('watchlist add by careers URL resolves through the shared resolver (#208)', async () => {
     const res = await addWatch(req({ url: 'https://relx.wd3.myworkdayjobs.com/en-US/relx/job/X_R1', name: 'RELX' }, RW))
     expect(res.status).toBe(200)
-    expect(await prisma.watched_companies.findFirstOrThrow()).toMatchObject({ source: 'workday', slug: 'relx/wd3/relx', name: 'RELX' })
+    expect(await prisma.watchlist.findFirstOrThrow()).toMatchObject({ source: 'workday', slug: 'relx/wd3/relx', name: 'RELX' })
     const custom = await addWatch(req({ url: 'https://www.acme.com/careers', name: 'Acme' }, RW))
     expect(custom.status).toBe(400)
     expect((await custom.json()).error).toMatch(/custom recipe .* onboard-board skill/)
@@ -120,7 +120,7 @@ test('adding a browser board warns unless the latest pass recorded browser sourc
     const add = async (slug: string, extra: object = {}) =>
         (await (await addWatch(req({ source: 'browser', slug, name: 'Acme', recipe, ...extra }, RW))).json()).data
     const pass = (started_at: string, config_json: string) =>
-        prisma.worker_runs.create({ data: { started_at, status: 'ok', config_json, counts_json: '{}' } })
+        prisma.pass_records.create({ data: { started_at, status: 'ok', config_json, counts_json: '{}' } })
 
     expect((await add('none')).warning).toMatch(/or none has run: the worker skips this board unless browser sources are on/)
     await pass('2026-11-02T00:00:00.000Z', '{"browser_sources":true}')
@@ -131,7 +131,7 @@ test('adding a browser board warns unless the latest pass recorded browser sourc
     await pass('2026-11-04T00:00:00.000Z', '{"browser_sources":false}')
     expect((await add('off', { dry_run: true })).warning).toMatch(/were off in the latest worker pass/)
     expect((await add('off')).warning).toMatch(/were off in the latest worker pass/)
-    expect(await prisma.watched_companies.count()).toBe(4)            // warned, never refused
+    expect(await prisma.watchlist.count()).toBe(4)            // warned, never refused
     // Every other source is fetched whatever the flag says; the audit row holds the row alone.
     const known = (await (await addWatch(req({ source: 'lever', slug: 'acme', name: 'Acme' }, RW))).json()).data
     expect(known).not.toHaveProperty('warning')
@@ -144,7 +144,7 @@ test('watchlist add validates a recipe against the recipe schema (#238)', async 
     const typo = await add({ ...recipe, item_path: undefined, item_pth: 'jobs' })
     expect(typo.status).toBe(400)
     expect((await typo.json()).error).toMatch(/invalid custom recipe: .*item_pth/)
-    expect(await prisma.watched_companies.count()).toBe(0)
+    expect(await prisma.watchlist.count()).toBe(0)
     expect((await add(recipe)).status).toBe(200)
 })
 
@@ -153,7 +153,7 @@ test('an unexpected failure is a 500 with a fixed message; the driver text stays
     const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
     try {
         for (const fail of [
-            () => jest.spyOn(prisma.watched_companies, 'findFirst').mockRejectedValueOnce(boom),
+            () => jest.spyOn(prisma.watchlist, 'findFirst').mockRejectedValueOnce(boom),
             () => jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(boom),
         ]) {
             const spy = fail()
@@ -169,5 +169,5 @@ test('an unexpected failure is a 500 with a fixed message; the driver text stays
     // A refusal the route makes on purpose keeps its 400 and its text.
     const bad = await addWatch(req({ ...BOARD, slug: 1 }, RW))
     expect([bad.status, (await bad.json()).error]).toEqual([400, 'slug must be a string'])
-    expect(await prisma.watched_companies.count()).toBe(0)
+    expect(await prisma.watchlist.count()).toBe(0)
 })

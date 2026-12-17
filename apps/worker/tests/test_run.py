@@ -59,7 +59,7 @@ def test_load_env_on_a_directory_returns_empty_not_crash(tmp_path):
 
 
 def _stub_pass_record(monkeypatch):
-    """For tests that run run_once over a FakeConn: the worker_runs writes are no-ops."""
+    """For tests that run run_once over a FakeConn: the pass_records writes are no-ops."""
     monkeypatch.setattr(run.db, "schema_problem", lambda conn: None)
     monkeypatch.setattr(run.db, "start_pass", lambda conn, **_: 1)
     monkeypatch.setattr(run.db, "update_pass_config", lambda *_a, **_k: None)
@@ -139,7 +139,7 @@ def test_a_config_yaml_beside_the_worker_seeds_nothing(monkeypatch, tmp_path, ca
     run.main(["--once", "--db", dbfile])
     conn = dbmod.connect(dbfile)
     assert seen == [[]]
-    assert conn.execute("SELECT COUNT(*) FROM watched_companies").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM watchlist").fetchone()[0] == 0
     assert dbmod.get_candidate_profile(conn) is None
     assert "[gate] no candidate profile is stored" in capsys.readouterr().out
 
@@ -172,7 +172,7 @@ def test_run_once_gates_browser_sources(monkeypatch, tmp_path):
     assert "browser" not in seen["sources"] and "greenhouse" in seen["sources"]
     # The skipped row says why it has no fetch record, rather than reading never fetched.
     row = dbmod.connect(str(dbfile)).execute(
-        "SELECT * FROM watched_companies WHERE source='browser'").fetchone()
+        "SELECT * FROM watchlist WHERE source='browser'").fetchone()
     assert row["last_fetch_status"] == "disabled"
 
     # browser sources stored on: they pass through
@@ -198,12 +198,12 @@ def test_browser_sources_on_without_playwright_are_reported(monkeypatch, tmp_pat
                           "recipe": {"url": "https://example.com/jobs"}}])
     run.run_once(db_path=dbfile, env=_ENV)
     assert "browser sources are on, but this worker has no Playwright" in capsys.readouterr().out
-    config = conn.execute("SELECT config_json FROM worker_runs ORDER BY id DESC").fetchone()[0]
+    config = conn.execute("SELECT config_json FROM pass_records ORDER BY id DESC").fetchone()[0]
     assert '"playwright":false' in config
     conn.execute("UPDATE runtime_settings SET browser_sources=0")
     conn.commit()
     run.run_once(db_path=dbfile, env=_ENV)
-    config = conn.execute("SELECT config_json FROM worker_runs ORDER BY id DESC").fetchone()[0]
+    config = conn.execute("SELECT config_json FROM pass_records ORDER BY id DESC").fetchone()[0]
     assert '"playwright":null' in config        # not checked while browser sources are off
     assert isinstance(run.playwright_available(), bool)
 

@@ -184,7 +184,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                       f"posting(s) with no description")
                 drop_ids = {id(p) for p in bodyless}
                 kept = [p for p in kept if id(p) not in drop_ids]
-            # For health a gate discard is not "kept": it is stored, but as a
+            # Health counts no gate discard as "stored": it is stored, but as a
             # requirements miss, and a stub-gate adapter returns it un-hydrated.
             hydrated = [p for p in kept if not p.get("requirements")]
             discards = [p for p in kept if p.get("requirements")]
@@ -260,12 +260,12 @@ def record_health(conn, company, *, now, status: str, figures: dict | None = Non
 
 def _board_health(listed: int, hydrated, bodyless, new: int, detail_failed: int) -> dict:
     """One board's figures for this pass (db.BOARD_HEALTH_FIGURES): what it listed, how
-    many postings were kept and stored with a description (gate discards and bodyless
+    many postings were stored with a description (gate discards and bodyless
     excluded), how many of those were new, how many came back with no description, how
-    many lost their detail call, and the kept postings' median description length (None
-    when none was kept: nothing measured)."""
+    many lost their detail call, and the stored postings' median description length (None
+    when none was stored: nothing measured)."""
     lengths = sorted(len(p.get("description") or "") for p in hydrated)
-    return {"fetched": listed, "kept": len(hydrated), "new": new, "bodyless": len(bodyless),
+    return {"fetched": listed, "stored": len(hydrated), "new": new, "bodyless": len(bodyless),
             "detail_failed": detail_failed,
             "desc_median": lengths[len(lengths) // 2] if lengths else None}
 
@@ -284,7 +284,7 @@ def _log_board_health(company, h: dict) -> None:
     teaser = median is not None and median < db.TEASER_MEDIAN_CHARS
     note = " TEASER? (board may need a detail step)" if teaser else ""
     print(f"[fetch] {company['source']}/{company['slug']}: fetched={h['fetched']} "
-          f"kept={h['kept']} new={h['new']} bodyless={h['bodyless']} "
+          f"stored={h['stored']} new={h['new']} bodyless={h['bodyless']} "
           f"detail_failed={h['detail_failed']} "
           f"desc_median={'-' if median is None else median}{note}")
 

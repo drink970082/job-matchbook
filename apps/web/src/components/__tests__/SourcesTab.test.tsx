@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { SourcesTab, type WatchedSource } from '@/components/SourcesTab'
-import { addWatchedCompany, removeWatchedCompany } from '@/lib/watchlist-actions'
+import { SourcesTab, type WatchlistRow } from '@/components/SourcesTab'
+import { addToWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
 import { toast } from 'sonner'
 
 const refresh = jest.fn()
@@ -9,8 +9,8 @@ jest.mock('@/lib/watchlist-actions')
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), warning: jest.fn(), error: jest.fn() } }))
 
 const OK = { health: 'ok', last_fetched_at: '2026-11-21T08:00:00.000Z', last_fetch_status: 'ok',
-    last_fetched: 30, last_kept: 6, last_new: 2, last_bodyless: 0, last_detail_failed: 0, last_desc_median: 2100 } as const
-const row = (id: number, over: Partial<WatchedSource> = {}): WatchedSource =>
+    last_fetched: 30, last_stored: 6, last_new: 2, last_bodyless: 0, last_detail_failed: 0, last_desc_median: 2100 } as const
+const row = (id: number, over: Partial<WatchlistRow> = {}): WatchlistRow =>
     ({ id, source: 'greenhouse', slug: `co${id}`, name: `Company ${String(id).padStart(2, '0')}`, postings_30d: id, ...OK, ...over })
 
 beforeEach(() => jest.clearAllMocks())
@@ -31,27 +31,28 @@ test('pages 25 at a time, searches and filters by source', () => {
     expect(screen.getByText('Lever Co')).toBeInTheDocument()
 })
 
-test('tells apart a failed fetch, filters keeping none, teasers and a board never fetched (#231)', () => {
+test('tells apart a failed fetch, nothing stored, teasers and a board never fetched (#231)', () => {
     const never = { health: 'never_fetched', last_fetched_at: null, last_fetch_status: null, last_fetched: null,
-        last_kept: null, last_new: null, last_bodyless: null, last_detail_failed: null, last_desc_median: null } as const
+        last_stored: null, last_new: null, last_bodyless: null, last_detail_failed: null, last_desc_median: null } as const
     render(<SourcesTab sources={[
         row(1, { name: 'Healthy Co' }),
-        row(2, { name: 'Moved Co', health: 'fetch_failed', last_fetch_status: 'http_404', last_fetched: null, last_kept: null }),
-        row(3, { name: 'Empty Co', health: 'empty', last_fetched: 0, last_kept: 0, last_new: 0 }),
-        row(4, { name: 'Filtered Co', health: 'kept_zero', last_fetched: 40, last_kept: 0, last_new: 0 }),
+        row(2, { name: 'Moved Co', health: 'fetch_failed', last_fetch_status: 'http_404', last_fetched: null, last_stored: null }),
+        row(3, { name: 'Empty Co', health: 'empty', last_fetched: 0, last_stored: 0, last_new: 0 }),
+        row(4, { name: 'Filtered Co', health: 'stored_zero', last_fetched: 40, last_stored: 0, last_new: 0 }),
         row(5, { name: 'Teaser Co', health: 'teaser', last_desc_median: 600 }),
         row(6, { name: 'Fresh Co', ...never }),
         row(11, { name: 'Fresh Headless Co', source: 'browser', ...never }),
         row(7, { name: 'Headless Co', source: 'browser', ...never, health: 'disabled', last_fetch_status: 'disabled' }),
-        row(8, { name: 'Broken Co', health: 'bodyless', last_fetched: 10, last_kept: 0, last_new: 0, last_bodyless: 6 }),
-        row(9, { name: 'Throttled Co', health: 'details_failed', last_fetched: 812, last_kept: 0, last_new: 0, last_detail_failed: 812 }),
-        row(10, { name: 'Partial Co', last_fetched: 10, last_kept: 8, last_new: 2, last_detail_failed: 2 }),
+        row(8, { name: 'Broken Co', health: 'bodyless', last_fetched: 10, last_stored: 0, last_new: 0, last_bodyless: 6 }),
+        row(9, { name: 'Throttled Co', health: 'details_failed', last_fetched: 812, last_stored: 0, last_new: 0, last_detail_failed: 812 }),
+        row(10, { name: 'Partial Co', last_fetched: 10, last_stored: 8, last_new: 2, last_detail_failed: 2 }),
     ]} />)
     const cell = (name: string) => screen.getByText(name).closest('tr')!
-    expect(cell('Healthy Co')).toHaveTextContent('30 listed, 6 kept, 2 new')
+    expect(cell('Healthy Co')).toHaveTextContent('30 listed, 6 stored, 2 new')
     expect(cell('Moved Co')).toHaveTextContent('Fetch failed: http_404')
     expect(cell('Empty Co')).toHaveTextContent('Board listed nothing')
-    expect(cell('Filtered Co')).toHaveTextContent('40 listed, filters kept 0')
+    expect(cell('Filtered Co')).toHaveTextContent('40 listed, 0 stored')
+    expect(screen.getByText('40 listed, 0 stored')).toHaveAttribute('title', expect.stringMatching(/title or age filters, cut by a requirement as it was fetched/))
     expect(cell('Teaser Co')).toHaveTextContent('Teaser descriptions (median 600 chars)')
     expect(cell('Fresh Co')).toHaveTextContent('Never fetched')
     const hover = (name: string) => cell(name).querySelector('td:nth-child(3) span')!.getAttribute('title')
@@ -61,7 +62,7 @@ test('tells apart a failed fetch, filters keeping none, teasers and a board neve
     expect(cell('Broken Co')).toHaveTextContent('Descriptions missing: 6 of 6')
     expect(cell('Throttled Co')).toHaveTextContent('Detail pages failing: 812 of 812')
     expect(screen.getByText(/Detail pages failing: 812/)).toHaveAttribute('title', expect.stringContaining('not a wrong slug'))
-    expect(cell('Partial Co')).toHaveTextContent('10 listed, 8 kept, 2 new (2 detail failed)')
+    expect(cell('Partial Co')).toHaveTextContent('10 listed, 8 stored, 2 new (2 detail failed)')
     fireEvent.change(screen.getByLabelText('Health'), { target: { value: 'fetch_failed' } })
     expect(screen.getAllByRole('row')).toHaveLength(2)
     expect(screen.getByText('Moved Co')).toBeInTheDocument()
@@ -80,7 +81,7 @@ test('sorts by postings', () => {
 })
 
 test('adds a board from a pasted URL, with the name prefilled and editable', async () => {
-    ;(addWatchedCompany as jest.Mock).mockResolvedValue({ success: true })
+    ;(addToWatchlist as jest.Mock).mockResolvedValue({ success: true })
     render(<SourcesTab sources={[]} />)
     fireEvent.change(screen.getByLabelText('Careers or job URL'), { target: { value: 'https://jobs.lever.co/acme-robotics' } })
     expect(screen.getByText('lever board "acme-robotics"')).toBeInTheDocument()
@@ -93,12 +94,12 @@ test('adds a board from a pasted URL, with the name prefilled and editable', asy
     fireEvent.change(screen.getByLabelText('Careers or job URL'), { target: { value: 'https://jobs.lever.co/acme-robotics/123' } })
     expect(screen.getByLabelText('Company name')).toHaveValue('Acme')          // same board keeps the edit
     fireEvent.click(screen.getByRole('button', { name: 'Add board' }))
-    await waitFor(() => expect(addWatchedCompany).toHaveBeenCalledWith({ url: 'https://jobs.lever.co/acme-robotics/123', name: 'Acme' }))
+    await waitFor(() => expect(addToWatchlist).toHaveBeenCalledWith({ url: 'https://jobs.lever.co/acme-robotics/123', name: 'Acme' }))
     await waitFor(() => expect(refresh).toHaveBeenCalled())
 })
 
 test('an add the worker would skip shows its warning instead of promising a fetch (#233)', async () => {
-    ;(addWatchedCompany as jest.Mock).mockResolvedValue({ success: true, data: { warning: 'Browser sources were off.' } })
+    ;(addToWatchlist as jest.Mock).mockResolvedValue({ success: true, data: { warning: 'Browser sources were off.' } })
     render(<SourcesTab sources={[]} />)
     fireEvent.change(screen.getByLabelText('Careers or job URL'), { target: { value: 'https://jobs.lever.co/acme' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add board' }))
@@ -114,12 +115,12 @@ test('an unresolvable URL points at the onboard-board skill and cannot be added'
 })
 
 test('remove asks first', async () => {
-    ;(removeWatchedCompany as jest.Mock).mockResolvedValue({ success: true })
+    ;(removeFromWatchlist as jest.Mock).mockResolvedValue({ success: true })
     const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     render(<SourcesTab sources={[row(1, { source: 'custom' })]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Remove Company 01' }))
-    expect(removeWatchedCompany).not.toHaveBeenCalled()
+    expect(removeFromWatchlist).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Remove Company 01' }))
-    await waitFor(() => expect(removeWatchedCompany).toHaveBeenCalledWith(1))
+    await waitFor(() => expect(removeFromWatchlist).toHaveBeenCalledWith(1))
     confirm.mockRestore()
 })

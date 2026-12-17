@@ -17,6 +17,20 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   `required_degree`, which the prompt no longer asks for, is now no answer on the degree.
 - **The Ollama adapter is in `requirements/backends.py` (#422)**, beside the other three. No
   behavior change.
+- **The watchlist and the pass record have their glossary names in the database, and board
+  health says stored, not kept (#389, #414)**: the table `watched_companies` is `watchlist`,
+  `worker_runs` is `pass_records`, and the column `last_kept` is `last_stored`. **Stop the
+  worker and the web, then run the rename of step 6 of "Upgrading past the never-evaluated
+  postings" before this version starts**: it does not run on the old names.
+  - **MCP `list_sources` changes**: the field `last_kept` is `last_stored`, and the health
+    `kept_zero` is `stored_zero`. `last_stored` is the same figure: the postings stored with a
+    description, so without the ones a requirement cut as they were fetched. A saved prompt or
+    script that reads the old names needs the new ones. No tool is renamed.
+  - The Sources page says "N stored" for "N kept" and "Stored 0" for "Filters kept 0". The hint
+    of a board that stored none names the causes: each posting was dropped by the title or age
+    filters, cut by a requirement as it was fetched, or already closed. The worker's `[fetch]`
+    line says `stored=` for `kept=`.
+  - What is fetched, stored, cut and counted is the same.
 - **Triage uses the glossary's words (#431)**: a new triage result stores the preference
   answer under `preference` instead of `policy_c`. Results stored before keep the old key;
   nothing reads it, and their verdicts and reasons show as before. A pass's triage line (Activity
@@ -36,7 +50,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     over the other two lists: one main duty in it can be enough, even if the rest matches.
     Settings and the MCP tool say so. Stored verdicts stay.
   - **If you stored packs or a context, save their text first and fill in the three lists**:
-    the upgrade deletes the two columns. Steps 4, 5 and 8 of "Upgrading past the never-evaluated
+    the upgrade deletes the two columns. Steps 4, 5 and 9 of "Upgrading past the never-evaluated
     postings" do it in that order.
   - **Without a target role triage does not run**: postings that pass the requirements wait in
     progress, nothing is cut or kept for it and no attempt is counted. The Activity page says
@@ -75,7 +89,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     past the never-evaluated postings" adds it.
   - **Set the number before the worker starts**: verdicts are never redone, so a pass that runs
     first judges everything that waits without an experience cut. Stop the worker before you
-    update, then follow steps 8 and 9 of the same list; `docker compose up -d --build` alone starts the
+    update, then follow steps 9 and 10 of the same list; `docker compose up -d --build` alone starts the
     web and the worker together.
 - **Triage asks and stores only the two answers that decide (#430)**: a question pack holds
   one `choice` question, `preference` or `required_yoe_for_candidate`. A pack with another
@@ -241,31 +255,34 @@ checkout of commit `95e0ab5` (later versions do not carry the script, #385):
 5. Rebuild and start the web, then start the worker.
 
 **Upgrading past the never-evaluated postings, the content hash, `feed_unresolved`,
-`--fetch-only` and custom packs (#384, #407, #412, #432, #433, #440)**: one list, in this order,
-for a database of v2.0.0 or later. A script deletes the postings stored before triage ran on
-every pass (verdict `not_evaluated`), with their verdict rows, and keeps the ones linked to an
-application as `in_progress`. Then three columns and one table go that nothing reads:
-`job_postings.source_content_hash`, `worker_runs.fetch_only`, `worker_runs.triage_enabled` and
-`feed_unresolved`, the links the feed and the boards could not give a posting for (the pass
-record keeps their number by reason). **Two columns go that can hold text you wrote**,
-`candidate_profile.custom_packs` and `candidate_profile.custom_triage_context` (#433): step 4
-saves it to a file, step 5 deletes it from the profile, and nothing puts it back. One empty
-column is added, `candidate_profile.max_required_years` (#432). Nothing else changes. A deleted
-posting that is still listed and inside the maximum posting age is collected again and evaluated
-like a new one, within the per-pass caps; lower the maximum posting age first if you do not want
-that.
+`--fetch-only`, custom packs and two table names (#384, #389, #407, #412, #414, #432, #433,
+#440)**: one list, in this order, for a database of v2.0.0 or later. A script deletes the
+postings stored before triage ran on every pass (verdict `not_evaluated`), with their verdict
+rows, and keeps the ones linked to an application as `in_progress`. Then three columns and one
+table go that nothing reads: `job_postings.source_content_hash`, `worker_runs.fetch_only`,
+`worker_runs.triage_enabled` and `feed_unresolved`, the links the feed and the boards could not
+give a posting for (the pass record keeps their number by reason). **Two columns go that can
+hold text you wrote**, `candidate_profile.custom_packs` and
+`candidate_profile.custom_triage_context` (#433): step 4 saves it to a file, step 5 deletes it
+from the profile, and nothing puts it back. One empty column is added,
+`candidate_profile.max_required_years` (#432). Last, a script renames the tables
+`watched_companies` and `worker_runs` to `watchlist` and `pass_records`, and the column
+`last_kept` to `last_stored` (#389, #414). Nothing else changes. A deleted posting that is still
+listed and inside the maximum posting age is collected again and evaluated like a new one,
+within the per-pass caps; lower the maximum posting age first if you do not want that.
 
-**If you ran an earlier version of this list**, do step 1, skip steps 2 and 3 (they say `REFUSED`,
-`unknown schema`) and go on at step 4.
+**If you ran an earlier version of this list**, do step 1, skip steps 2 and 3 (they say
+`REFUSED`, `unknown schema`) and go on at step 4. Steps 4 and 5 then print `Nothing to save` and
+`Nothing to do` if they were done before; step 6 is new.
 
-1. Stop the worker and the web, and keep them stopped until step 8: `docker compose stop web
+1. Stop the worker and the web, and keep them stopped until step 9: `docker compose stop web
    worker`, or for a native worker `systemctl --user stop ats-worker` and `docker compose stop
    web`. Back up the directory that holds `applications.db`, so the `-wal` and `-shm` sidecars
    come along: `cp -aL db db.backup`, with a name that does not exist yet (`-L` copies the files
    when `db` is a symlink). Update the checkout to this version. An install with its own compose
    project name (`-p`), compose files (`-f`) or database mount uses those in every `docker
    compose` command here, and its own directory in the backup and in `DB`. Then, in the root of
-   the checkout and in one shell for steps 2 to 5:
+   the checkout and in one shell for steps 2 to 6:
 
    ```bash
    DB="$PWD/db"     # the directory that holds applications.db, as an absolute path
@@ -339,7 +356,7 @@ that.
 
    **Go on only when it prints `Saved`, `Already saved` or `Nothing to save`.** Open the file and
    check that it holds your texts. Leave it there, unchanged, until step 5 is done; you need it in
-   step 8.
+   step 9.
 5. Drop the five columns and the table and add the new column, in one transaction. **This deletes
    the custom packs and the custom triage context from the profile.** It stops unless the file of
    step 4 holds exactly what is stored. After it they are in that file and in the backup of step 1;
@@ -372,7 +389,27 @@ that.
    defined` means a new shell: run the two lines of step 1 and then step 4 again; `ENOENT` or
    `no such table: job_postings` means that `DB` is not the directory of your database; `database
    is locked` means that something still writes to it (step 1).
-6. Build this version and push the schema, which must find nothing to change. Docker install:
+6. Rename the two tables and the column. The script also writes the new names into the audit
+   log's rows about the watchlist. The first command is a dry run: it opens the database
+   read-only, prints how many rows each table has and how many audit rows it rewrites, and ends
+   with `Nothing was written. --apply would go through.` or `Nothing to do`.
+
+   ```bash
+   node24 apps/web/prisma/rename-tables-389.mjs "$DB/applications.db"
+   node24 apps/web/prisma/rename-tables-389.mjs "$DB/applications.db" --apply
+   ```
+
+   The second is one transaction, and before it commits it compares every row of every table
+   with what it was. **Go on only when it prints `APPLIED` or `Nothing to do`, and the numbers
+   of boards (`watchlist`) and passes (`pass_records`) look right**; a second run prints
+   `Nothing to do` with the same two numbers. `0 rows` where you had boards or passes, on a line
+   that says `it has its new name`, means that a schema push with accepted data loss emptied the
+   tables: restore a backup from before that push and go on at step 1.
+
+   `REFUSED` changes nothing. With `unknown schema` it names what it does not know: an earlier
+   step is not done, or the checkout is another version. With a table and a row it names a
+   stored value that it cannot copy safely; no version of the app writes one.
+7. Build this version and push the schema, which must find nothing to change. Docker install:
 
    ```bash
    docker compose build
@@ -390,11 +427,11 @@ that.
    The push prints the path of the database and `The database is already in sync with the
    Prisma schema.` If it says `Your database is now in sync` instead, it changed something: the
    path is not your database (`DATABASE_URL` in `apps/web/.env`), or the checkout or the image is
-   an older version. If it warns of data loss, accept nothing: step 5 did not run on this
+   an older version. If it warns of data loss, accept nothing: step 5 or 6 did not run on this
    database.
-7. Remove `--fetch-only` from every command line of the worker, as "Upgrading past the settings
+8. Remove `--fetch-only` from every command line of the worker, as "Upgrading past the settings
    flags" says: a worker does not start with it.
-8. Start the web alone: `docker compose up -d web`, or a web run from the checkout the way you run
+9. Start the web alone: `docker compose up -d web`, or a web run from the checkout the way you run
    it. In Settings:
    - Fill in "Target roles", "Open to" and "Not interested" (or have your AI client do it). The
      file of step 4 says what your packs and context asked for. **Read the three lists even if
@@ -407,37 +444,44 @@ that.
    Save. **Do this before the worker starts**: its first pass can judge everything that waits, and
    verdicts are never redone. A change made later applies only to postings that have no verdict
    yet. Then move the file of step 4 to a private place, or delete it.
-9. Start the worker: `docker compose up -d`, and for a native worker also `systemctl --user start
-   ats-worker`. Delete the directory `upgrade-384`, if step 2 made one.
+10. Start the worker: `docker compose up -d`, and for a native worker also `systemctl --user start
+    ats-worker`. Delete the directory `upgrade-384`, if step 2 made one.
 
-**Out of order.** A second run of steps 2 to 5 is safe: step 4 never writes over a saved
-file, and after step 5 it says `Nothing to save`. After step 5, steps 2 and 3 say
-`REFUSED` (`unknown schema`) and change nothing. A `docker compose up --build` or a push before
-step 5 warns of data loss and changes nothing, and the Docker install then does not start the
-worker: go on at step 1. (After an earlier version of this list, with no packs or context
-stored, there is nothing to lose: it makes the change and starts the worker, before step 8.) Do
-not accept the data loss. An accepted push drops the same columns and the table without the check
-for the file of step 4: take packs and a context you did not save from the backup. And it
-builds `job_postings`, `worker_runs` and `candidate_profile` anew outside one transaction: if it
-stops half way or names a table `new_job_postings`, restore the backup and do not push again,
-because that table may hold the only copy of the postings. It also restarts the posting ids
-after the highest one left, so a new posting can get the id of a deleted one; step 5 keeps the
-counter. If a push was accepted before step 3, the old postings are in no state and the script
-refuses. Restore the backup, or add the column again, go back to step 3 and repeat steps 4 and 5:
+**Out of order.** A second run of steps 2 to 6 is safe: step 4 never writes over a saved file,
+and after step 5 it says `Nothing to save`. After step 5, steps 2 and 3 say `REFUSED` (`unknown
+schema`) and change nothing, and so does step 6 before step 5. A `docker compose up --build` or
+a push before step 6 warns of data loss and changes nothing, and the Docker install then does
+not start the worker: go on at step 1. **Do not accept the data loss**: an accepted push drops
+the watchlist and every pass record with the old tables and makes the new ones empty, and it
+drops what step 5 drops without the check for the file of step 4. It also builds `job_postings`
+and `candidate_profile` anew outside one transaction, so it can stop half way and leave the only
+copy of the postings in a table `new_job_postings`. If you accepted one, do not push again:
+restore a backup from before the push and go on at step 1.
+
+If you accepted a push of an earlier version before step 3, the tables have their old names and
+rows, but the old postings are in no state and the script of step 2 refuses. Restore the backup,
+or add the column again, go back to step 3 and repeat steps 4 to 6:
 
 ```bash
 node24 -e 'new (require("node:sqlite").DatabaseSync)(process.argv[1]).exec("ALTER TABLE job_postings ADD COLUMN source_content_hash TEXT")' "$DB/applications.db"
 ```
 
-**Versions.** This version does not run on the old schema: the worker stops with `it has no
-candidate_profile.max_required_years: run make db-push` (go on at step 1 instead), and the web
-fails wherever it reads the profile. An older worker does not start on the
-new one (`it has no worker_runs.triage_enabled: run make db-push`); one from after #440 does, and
-judges postings with the old questions. Update it and do not push
-from its checkout: that adds the columns and the table again, empty, and step 5 is due again.
-An older web fails on the new schema wherever it reads a whole posting, pass record or profile: for
-example the Jobs list, the Activity page, Settings, Mark Applied, unlinking an application, MCP
-`list_jobs` and `get_job`. Neither loses a row.
+**Versions.** No version runs on the other's table names, and none makes its own tables or
+writes to an empty copy: only a push makes tables.
+
+- **This version on the old names**: the worker stops with `it has no watchlist table: an older
+  version made it` before it writes anything; go on at step 1. Every page of the web fails, the
+  Applications page included, because each one reads the setup status. So do MCP
+  `get_ats_overview`, `get_setup_status`, `list_sources`, `add_source` and `remove_source`. The
+  push warns of data loss and changes nothing.
+- **An older version on the new names**: the worker stops with `it has no worker_runs table`,
+  before it writes anything. **Do not follow the rest of that message**: it says to run `make
+  db-push`, or to go to v2.0.0 first, and neither applies. Update the checkout instead. The
+  older web fails on the same pages and tools. A push from the older checkout, the `schema`
+  service included, warns that it would drop `watchlist` and `pass_records` and changes nothing
+  while either has a row; never accept it.
+- What reads neither table still works in both cases, for example MCP `list_applications` and
+  `record_application`, and a write there is kept.
 
 ### Added
 

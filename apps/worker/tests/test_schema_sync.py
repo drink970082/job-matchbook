@@ -91,9 +91,9 @@ def test_the_guard_fails_when_it_reads_nothing(prisma, sql):
 @pytest.mark.skipif(not PRISMA.exists(), reason="prisma schema not present")
 @pytest.mark.parametrize("extra,drift", [
     ("CREATE TABLE stray (id INTEGER NOT NULL);", ("column", "stray", "id", False)),
-    ("ALTER TABLE worker_runs ADD COLUMN stray TEXT;", ("column", "worker_runs", "stray", True)),
-    ("CREATE INDEX stray ON worker_runs(status);", ("index", "worker_runs", ("status",), False)),
-    ("DROP INDEX worker_runs_started_at_idx;", ("index", "worker_runs", ("started_at",), False)),
+    ("ALTER TABLE pass_records ADD COLUMN stray TEXT;", ("column", "pass_records", "stray", True)),
+    ("CREATE INDEX stray ON pass_records(status);", ("index", "pass_records", ("status",), False)),
+    ("DROP INDEX pass_records_started_at_idx;", ("index", "pass_records", ("started_at",), False)),
 ])
 def test_the_guard_sees_a_one_line_unquoted_table_and_an_index_on_one_side(extra, drift):
     sql = _sql_facts(SCHEMA_SQL.read_text() + extra)

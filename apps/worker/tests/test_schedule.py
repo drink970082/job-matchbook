@@ -96,7 +96,7 @@ def test_a_pass_that_may_have_done_work_waits_out_the_interval_whatever_became_o
         tmp_path, status, category):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     db.start_pass(conn, now=_ago(1), config={})
-    conn.execute("UPDATE worker_runs SET status=?, error_category=?", (status, category))
+    conn.execute("UPDATE pass_records SET status=?, error_category=?", (status, category))
     last = db.last_pass_started(conn)
     conn.close()
     assert not run.pass_due(NOW, 24, last_started=last)[0]
@@ -273,6 +273,6 @@ def test_the_daemon_itself_runs_one_pass_per_interval(monkeypatch, tmp_path):
         clock["now"] = NOW + hour * 3600 + rng.uniform(0, 20)
         ticks[0]()
     conn = db.connect(dbfile)
-    hours = [r[0][11:13] for r in conn.execute("SELECT started_at FROM worker_runs ORDER BY id")]
+    hours = [r[0][11:13] for r in conn.execute("SELECT started_at FROM pass_records ORDER BY id")]
     conn.close()
     assert hours == ["05", "11", "17", "23"] * 5

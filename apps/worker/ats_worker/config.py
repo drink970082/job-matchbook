@@ -1,6 +1,6 @@
 """The worker's source lists, two defaults and the `Feed` value type.
 
-There is no config file. The watchlist is DB-owned (`watched_companies`, read by
+There is no config file. The watchlist is DB-owned (`watchlist`, read by
 `db.get_watchlist`), the candidate profile is the `candidate_profile` row
 (ats_worker/profile.py), and the runtime settings are the `runtime_settings` row
 (ats_worker/settings.py). All three are set in the web.

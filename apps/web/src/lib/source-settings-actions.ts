@@ -15,7 +15,7 @@ const SELECT = Object.fromEntries(SOURCE_COLUMNS.map((c) => [c, true])) as Recor
 export async function getSourceSettings() {
     const [row, pass] = await Promise.all([
         prisma.runtime_settings.findUnique({ where: { id: 1 }, select: SELECT }),
-        prisma.worker_runs.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
+        prisma.pass_records.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
             select: { started_at: true, config_json: true } }),
     ])
     const config = pass ? parseObject(pass.config_json) : null

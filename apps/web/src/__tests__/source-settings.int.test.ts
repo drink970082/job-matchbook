@@ -39,7 +39,7 @@ test('a save is audited, a repeat is a no-op, and a refused row writes nothing',
 })
 
 test('the last pass tells the form whether the worker has Playwright', async () => {
-    await prisma.worker_runs.create({ data: { started_at: '2026-12-04T00:00:00.000Z', status: 'ok',
+    await prisma.pass_records.create({ data: { started_at: '2026-12-04T00:00:00.000Z', status: 'ok',
         config_json: JSON.stringify({ browser_sources: true, playwright: false }), counts_json: '{}' } })
     expect((await getSourceSettings()).lastPass).toEqual({
         started_at: '2026-12-04T00:00:00.000Z', browser_sources: true, playwright: false })

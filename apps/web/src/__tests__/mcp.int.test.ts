@@ -9,7 +9,7 @@ import { getActivityStatus, getActivityTimeline } from '@/lib/activity-actions'
 import { getJobPostings } from '@/lib/job-actions'
 import { prisma, resetDb } from '@/test-utils/db'
 import { READ, RW, call, listTools, post, rpc } from '@/test-utils/mcp'
-import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchedCompany } from '@/test-utils/factories'
+import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchlistRow } from '@/test-utils/factories'
 
 const READ_TOOLS = [
     'get_application', 'get_application_notes', 'get_ats_overview', 'get_candidate_profile', 'get_job', 'get_job_description',
@@ -183,7 +183,7 @@ test('list_jobs lists the other states, pages, searches literally and refuses an
 
 test('the hash a requirements result stores of its candidate reaches neither MCP nor the web (#470)', async () => {
     const started_at = new Date().toISOString()
-    await prisma.worker_runs.create({ data: { started_at, status: 'ok', config_json: '{}',
+    await prisma.pass_records.create({ data: { started_at, status: 'ok', config_json: '{}',
         counts_json: '{"fetch":{"listed":3},"feed":{},"requirements":{},"triage":{}}' } })
     const ids: number[] = []
     for (const verdict of ['in_progress', 'kept', 'cut']) {
@@ -376,8 +376,8 @@ test('applications: links, null and empty notes, redacted URLs, history', async 
 })
 
 test('sources, profile, setup status and link suggestions read through the web actions', async () => {
-    await prisma.watched_companies.create({ data: makeWatchedCompany() })
-    await prisma.watched_companies.create({ data: makeWatchedCompany({ source: 'custom', slug: 'beta', name: 'Beta',
+    await prisma.watchlist.create({ data: makeWatchlistRow() })
+    await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'custom', slug: 'beta', name: 'Beta',
         recipe: JSON.stringify({ url: 'https://beta.test/jobs?token=s3cret' }) }) })
     const sources = (await call('list_sources')).data
     expect(sources.total).toBe(2)
@@ -416,7 +416,7 @@ test('get_ats_overview counts postings by state, applications by status, and car
         created_at: '2026-11-01T00:00:00.000Z' } })
     await prisma.applications.create({ data: makeApplication() })
     await prisma.applications.create({ data: makeApplication({ company_name: 'B', status: 'Offer' }) })
-    await prisma.watched_companies.create({ data: makeWatchedCompany() })
+    await prisma.watchlist.create({ data: makeWatchlistRow() })
 
     const { isError, data } = await call('get_ats_overview')
     expect(isError).toBe(false)
