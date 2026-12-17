@@ -67,8 +67,8 @@ def check_board(has_listings, source: str, slug: str, name: str) -> tuple[str | 
         if category == "http_404":
             return category, "board not found (HTTP 404): check the slug, or the company moved ATS"
         if category == "bot_wall":
-            return category, ("the board's site answers the worker with a bot wall (a "
-                              "Cloudflare challenge): the worker cannot read it")
+            return category, ("could not verify the board: its site blocks the worker with a "
+                              "bot wall (a Cloudflare challenge). That is not a wrong slug")
         return category, f"could not verify the board ({category}); try again later"
     if not listed:
         return None, "board lists no postings: check the slug, or the company moved ATS"

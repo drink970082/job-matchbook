@@ -648,7 +648,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     about the site, not the posting. A board whose posting met it is asked nothing more in
     that pass. Its whole host (the adapter's `detail_host`; every smartrecruiters or jobvite
     board shares one) is taken as walled when the pacer remembers the wall, or when three of
-    its boards met it and nothing on the host answered, so a company that is always
+    its boards met it and nothing on the host answered (any outcome but a wall is an answer, a
+    timeout too), so a company that is always
     challenged does not stop the others. The postings passed over keep their place in the
     queue and the time of their last attempt, and their latest check becomes inconclusive,
     `bot_wall`; the one that was asked goes to the back. A host whose open postings all say

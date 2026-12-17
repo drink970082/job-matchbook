@@ -32,6 +32,12 @@ data before selecting it.
   so do the three read further down the same list page, for phenom a page of ten. What is
   listed after them is then never read. A 404, a 410 or an empty answer does not count. Not
   observed.
+- **Many always-challenged companies on one shared host slow the closures of the others:**
+  with several of them at the head of the queue, `run_expire` takes the whole host as walled
+  in some passes, so good and empty passes alternate. Simulated: of 20 companies with 10
+  challenged, a gone posting closes after 6 passes on average and 17 at most; of 300 with 200
+  challenged, almost none closes in 200 passes. Not observed. A possible fix, untested: ask
+  the board with the latest conclusive check first.
 - **A listed posting can close as absent on pinpoint and workable.** Both close by absence,
   and their `parse_jobs` skips a posting without a `url` (pinpoint) or `shortcode` (workable).
   A stored posting whose board stops giving that field for 3 lists closes while it is still

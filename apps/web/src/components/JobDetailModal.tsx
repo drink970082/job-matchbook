@@ -78,10 +78,14 @@ export function JobDetailModal({ onClose, job, onMarkApplied, onNotInterested, o
                         )}
                         <p className="text-xs text-muted-foreground">
                             {job.source_lifecycle.last_check_outcome === 'inconclusive'
-                                ? `Latest detail attempt inconclusive${job.source_lifecycle.last_check_error_category
-                                    ? ` (${errorCategoryLabel(job.source_lifecycle.last_check_error_category)})` : ''}` +
-                                    (job.source_lifecycle.last_check_attempted_at
-                                        ? ` · Attempted ${sourceDate(job.source_lifecycle.last_check_attempted_at)}` : '') +
+                                // Behind a bot wall the stored attempt can be an older one: most of a
+                                // walled board's postings are passed over, not asked.
+                                ? (job.source_lifecycle.last_check_error_category === 'bot_wall'
+                                    ? 'Not re-checked: blocked by a bot wall'
+                                    : `Latest detail attempt inconclusive${job.source_lifecycle.last_check_error_category
+                                        ? ` (${errorCategoryLabel(job.source_lifecycle.last_check_error_category)})` : ''}` +
+                                        (job.source_lifecycle.last_check_attempted_at
+                                            ? ` · Attempted ${sourceDate(job.source_lifecycle.last_check_attempted_at)}` : '')) +
                                     (job.source_lifecycle.last_checked_at
                                         ? ` · Last conclusive detail check ${sourceDate(job.source_lifecycle.last_checked_at)}`
                                         : ' · no prior conclusive detail check')

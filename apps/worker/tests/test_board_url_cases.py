@@ -163,7 +163,7 @@ def _listed(listing):
     ("https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Ext/jobs", "https://zed.wd1.myworkdayjobs.com/X", set(), "platform=workday -> find or confirm the site for slug acme/wd5/{site}"),
     ("https://acme.com/careers", "https://jobs.lever.co/down /wp-json/", set(), "plain-http ->"),
     ("https://acme.com/careers", "https://jobs.lever.co/down", set(), "platform? -> the page embeds lever slug=down, but could not verify"),
-    ("https://acme.com/careers", "https://careers-walled.icims.com/jobs", set(), "platform? -> the page embeds icims slug=careers-walled, but the board's site answers the worker with a bot wall"),
+    ("https://acme.com/careers", "https://careers-walled.icims.com/jobs", set(), "platform? -> the page embeds icims slug=careers-walled, but could not verify the board: its site blocks the worker with a bot wall"),
     ("https://acme.com/careers", "https://jobs.lever.co/gone", set(), "plain-http? ->"),   # a 404 is no lead
     ("https://acme.com/careers", "https://acme.wd5.myworkdayjobs.com/favicon.ico", set(), "platform=workday -> find or confirm the site for slug acme/wd5/{site}"),
     ("https://acme.com/careers", "https://jobs.lever.co/acme/1", set(), "plain-http? ->"),

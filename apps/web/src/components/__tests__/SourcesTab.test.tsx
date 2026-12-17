@@ -90,7 +90,7 @@ test('a board the worker stopped reading says so', () => {
 test('a board stopped by a rate limit is not blamed on its slug', () => {
     render(<SourcesTab sources={[row(1, { name: 'Busy Co', health: 'fetch_failed', last_fetch_status: 'http_429', last_fetched: 36 })]} />)
     const text = screen.getByText('Fetch failed: http_429')
-    expect(text).toHaveAttribute('title', expect.stringContaining('a later pass reads the rest'))
+    expect(text).toHaveAttribute('title', expect.stringContaining('A later pass asks again'))
     expect(text).not.toHaveAttribute('title', expect.stringContaining('A 404'))
 })
 

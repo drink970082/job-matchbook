@@ -2,10 +2,13 @@
 nothing about a posting. What looks like it, a rate limit above all, is not taken for it."""
 from __future__ import annotations
 
+import calendar
+import time
+
 import pytest
 import requests
 
-from ats_worker import db, pipeline
+from ats_worker import db, pipeline, run
 from ats_worker.fetch import (DETAIL_SOURCES, _pacing, board_has_listings, detail_host,
                               fetch_company, fetch_one_company, greenhouse, workday)
 from ats_worker.source_check import observation_error_category, verify_board
@@ -177,6 +180,29 @@ def test_a_pass_that_dies_ends_the_memory_of_a_wall(clock, db_path, monkeypatch)
         run_pass(db_path, provider_backend="ollama")
     clock.t += _pacing.COOLDOWN + 1
     assert workday.fetch_one(ACME, "/job/X/R1", "Acme", session=http)
+
+
+def test_a_board_added_in_the_web_behind_a_wall_is_answered_so_and_shares_the_pacer(clock, db_path):
+    """The daemon's check thread and a pass use one pacer: whichever met the wall first."""
+    http = Hosts(acme=[challenge()], beta=[challenge()])
+    conn = db.connect(db_path)
+
+    def check(slug):
+        conn.execute("INSERT INTO board_checks(source,slug,name,requested_at) VALUES('workday',?,'A',?)", (slug, PASSES[0]))
+        conn.commit()
+        now = calendar.timegm(time.strptime(PASSES[0], "%Y-%m-%dT%H:%M:%S.000Z"))
+        assert run.answer_board_checks(db_path, now=now, has_listings=lambda *a: board_has_listings(*a, session=http)) == 1
+        return conn.execute("SELECT reason FROM board_checks ORDER BY id DESC").fetchone()[0]
+    _pacing.PACER.pass_boundary(started=True)
+    with pytest.raises(BotWall):
+        workday.fetch(ACME, "Acme", session=http)
+    reason = check(ACME)
+    assert reason == ("could not verify the board: its site blocks the worker with a bot wall (a Cloudflare "
+                      "challenge). That is not a wrong slug")
+    assert check(BETA) == reason
+    with pytest.raises(BotWall) as err:                  # the pass comes to the board the check met
+        workday.fetch(BETA, "Beta", session=http)
+    assert err.value.remembered and [h for h, _ in http.sent] == ["acme", "beta"]
 
 
 def test_the_next_pass_does_not_forget_a_rate_limit(clock):
