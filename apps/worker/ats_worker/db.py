@@ -585,20 +585,23 @@ def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, max_attempts
         raise
 
 
-def get_recheck_candidates(conn: sqlite3.Connection, sources, limit: int) -> list[dict]:
+def get_recheck_candidates(conn: sqlite3.Connection, sources) -> list[dict]:
     """Open postings with no application from per-listing sources, least-recently
-    checked first — the expiry re-check queue (pipeline.run_expire). A live check
-    stamps source_last_check_attempted_at (`touch`), so the queue rotates itself
-    without touching updated_at, which orders the requirements and triage queues."""
+    checked first — the expiry re-check queue, whole: pipeline.run_expire takes its batch
+    from the head and passes over a walled host's rows, which it tells by their category. A
+    check stamps source_last_check_attempted_at, so the queue rotates itself without
+    touching updated_at, which orders the requirements and triage queues."""
     sources = list(sources)
-    if not sources or limit <= 0:
+    if not sources:
         return []
     placeholders = ",".join("?" for _ in sources)
     rows = conn.execute(
-        "SELECT * FROM job_postings WHERE application_id IS NULL "
+        "SELECT id,source,external_id,company_name,company_slug,job_url,"
+        "source_last_check_attempted_at,source_last_check_error_category FROM job_postings "
+        "WHERE application_id IS NULL "
         f"AND source_state<>'closed' AND source IN ({placeholders}) "
-        "ORDER BY COALESCE(source_last_check_attempted_at,updated_at,'') ASC, id ASC LIMIT ?",
-        [*sources, limit],
+        "ORDER BY COALESCE(source_last_check_attempted_at,updated_at,'') ASC, id ASC",
+        sources,
     ).fetchall()
     return [dict(row) for row in rows]
 
@@ -627,6 +630,16 @@ def record_check_inconclusive(conn, posting_id: int, *, now: str, category: str)
         "UPDATE job_postings SET source_last_check_attempted_at=?,"
         "source_last_check_outcome='inconclusive',source_last_check_error_category=? "
         "WHERE id=?", (now, category, posting_id))
+    conn.commit()
+
+
+def mark_walled(conn, posting_ids) -> None:
+    """The postings passed over because their site is behind the bot wall: their latest check
+    says so, in place of an older cause. None was asked, so the time of the last attempt
+    stays, and with it each one's place in the queue."""
+    conn.executemany(
+        "UPDATE job_postings SET source_last_check_outcome='inconclusive',"
+        "source_last_check_error_category='bot_wall' WHERE id=?", [(i,) for i in posting_ids])
     conn.commit()
 
 

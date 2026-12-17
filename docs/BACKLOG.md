@@ -18,12 +18,36 @@ data before selecting it.
 
 - **Three watchlist boards answer 404 on their list** (slug changed or board gone); board
   health names them as `http_404`.
-- **`run_expire` is nearly all inconclusive:** Workday's Cloudflare challenge served as
-  429, and smartrecruiters' `active: false` read as alive (oracle answers a closed
+- **Most Workday postings cannot be re-checked or closed:** their tenants answer with a
+  Cloudflare bot wall, not a rate limit. The operator accepts it; board health says
+  `bot_wall`. Reading those boards through the browser is
+  [#401](https://github.com/drink970082/job-matchbook/issues/401).
+- **`run_expire` reads smartrecruiters' `active: false` as alive** (oracle answers a closed
   requisition with a real 404, and jobvite's closed-job redirect reads as one, both
   checked live 2026-11-23). Measured, with a recommendation
   per board type, in [the closure note](specs/2026-12-05-closure-coverage-research.md)
   (#329).
+- **Six postings whose detail always fails can hide the rest of their board:** phenom,
+  workday and smartrecruiters stop a board (`detail_breaker`) when three in a row fail and
+  so do the three read further down the same list page, for phenom a page of ten. What is
+  listed after them is then never read. A 404, a 410 or an empty answer does not count. Not
+  observed.
+- **A rate limit on detail calls can hide the rest of a phenom or smartrecruiters board** when it
+  outlasts the three waits (28 seconds without a `Retry-After`), or keeps coming back until the
+  board's two minutes of waiting are spent. One that follows the number of requests stops the
+  board at the same place on every pass. Simulated: of 1,000 phenom postings with 40 seconds of 429
+  after every 200 details, a pass reads 200; skipping the failures would read 781. Not observed.
+- **The waits for a rate limit on detail calls are bounded per board, not per pass.** Every
+  smartrecruiters board is on one host, and no board knows that the one before it was refused:
+  30 boards whose details are all refused wait 14 minutes in all, 45 with `Retry-After: 30`.
+  Once a board's two minutes are spent, its next three probes go out sooner than a `Retry-After`
+  asked. Simulated, not observed. A possible fix, untested: remember the host for the pass.
+- **Many always-challenged companies on one shared host slow the closures of the others:**
+  with several of them at the head of the queue, `run_expire` takes the whole host as walled
+  in some passes, so good and empty passes alternate. Simulated: of 20 companies with 10
+  challenged, a gone posting closes after 6 passes on average and 17 at most; of 300 with 200
+  challenged, almost none closes in 200 passes. Not observed. A possible fix, untested: ask
+  the board with the latest conclusive check first.
 - **A listed posting can close as absent on pinpoint and workable.** Both close by absence,
   and their `parse_jobs` skips a posting without a `url` (pinpoint) or `shortcode` (workable).
   A stored posting whose board stops giving that field for 3 lists closes while it is still
@@ -32,7 +56,7 @@ data before selecting it.
   feed carries `externalPath`, the DB stores the GUID), so every feed-surfaced Workday
   listing costs one CXS GET per pass; Microsoft returns about 50 postings
   without a description per pass for positions already stored with full JDs. Both are cost only. Relatedly,
-  `detail_fetch_failed` cannot tell a 404 from a timeout or 429 (bare `except`).
+  `detail_fetch_failed` cannot tell a 404 from a timeout, a 429 or a bot wall (bare `except`).
 - **Feed age gate judges Simplify's `date_posted`**, not `date_updated`: about 10% of
   feed listings refused as stale were still being refreshed. Cheap fix if wanted:
   `max(date_posted, date_updated)`. `max_age_days` governs both watchlist and feed, with

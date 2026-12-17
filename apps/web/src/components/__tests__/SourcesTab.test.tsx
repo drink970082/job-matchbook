@@ -74,6 +74,26 @@ test('tells apart a failed fetch, nothing stored, teasers and a board never fetc
         expect.stringContaining('Moved Co'), expect.stringContaining('Teaser Co'), expect.stringContaining('Throttled Co')])
 })
 
+test('a board behind a bot wall is named so, and not as a wrong slug', () => {
+    render(<SourcesTab sources={[row(1, { name: 'Walled Co', health: 'fetch_failed', last_fetch_status: 'bot_wall', last_fetched: null })]} />)
+    const text = screen.getByText('Fetch failed: blocked by a bot wall')
+    expect(text).toHaveAttribute('title', expect.stringContaining('not a rate limit and not a wrong slug'))
+    expect(text).not.toHaveAttribute('title', expect.stringContaining('A 404'))
+})
+
+test('a board the worker stopped reading says so', () => {
+    render(<SourcesTab sources={[row(1, { name: 'Down Co', health: 'fetch_failed', last_fetch_status: 'detail_breaker', last_fetched: 3 })]} />)
+    expect(screen.getByText('Fetch failed: detail pages failing, stopped early'))
+        .toHaveAttribute('title', expect.stringContaining('a later pass reads the rest'))
+})
+
+test('a board stopped by a rate limit is not blamed on its slug', () => {
+    render(<SourcesTab sources={[row(1, { name: 'Busy Co', health: 'fetch_failed', last_fetch_status: 'http_429', last_fetched: 36 })]} />)
+    const text = screen.getByText('Fetch failed: http_429')
+    expect(text).toHaveAttribute('title', expect.stringContaining('A later pass asks again'))
+    expect(text).not.toHaveAttribute('title', expect.stringContaining('A 404'))
+})
+
 test('sorts by postings', () => {
     render(<SourcesTab sources={[row(1), row(2), row(3)]} />)
     fireEvent.click(screen.getByRole('button', { name: /Postings \(30d\)/ }))
