@@ -963,7 +963,7 @@ to other adapters.
   per pass (and, on `unknown_charge`, an uncounted charge), shown as waiting. The pass
   record's triage tally names the skip or stop reason and `waiting`, the postings still
   in progress for triage after the stage (one owed a requirements recheck included, an
-  overridden one not); the Activity strip shows "Waiting for triage", and for
+  overridden one not); the Activity strip shows both in the pass's triage line, and for
   `no_profile` says to add a target role. A skip reason no version writes any more
   (`invalid_packs`) shows as stored. A committed pack that breaks its contract is a defect of
   the installed version: the pass fails (`crashed`) before any triage call, and its postings stay in
@@ -1486,7 +1486,13 @@ one (named by its `error_category`, even while a newer pass runs), a `running` r
 than the pass interval, no pass within the interval (the longer of the one the last pass ran
 on and the one stored in Settings) and an hour, or a last pass recorded in the future is shown
 as a problem. A killed
-pass still reads `running` until the next pass starts or the interval elapses. The
+pass still reads `running` until the next pass starts or the interval elapses. The strip, the
+Settings forms, the setup checklist and the browser-source warning read the last pass through one
+function (`latestPass`, `lib/latest-pass.ts`). The strip's figures: new postings of 24 hours and
+7 days; "In progress", every posting in that state (`getStateCounts`), also one the
+requirements stage could not judge; and "Triage cost, 7d", the sum of `spent_usd` over the passes
+started in the last 7 days, added as decimals, so a retry's earlier cost counts. A pass
+killed during triage has no triage tally, so what it spent is missing from the sum. The
 tallies use the glossary's words: the requirements gate's cuts at fetch are `cut` and
 `cut_by_reason` (per failed check), a feed's `cut`, triage's verdicts `kept` and `cut`;
 the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
@@ -1549,7 +1555,8 @@ changes it.
 | A pass on a schema the worker does not write fails before its first write | `apps/worker/tests/test_pass_records.py::test_a_pass_on_a_schema_it_does_not_write_writes_nothing` |
 | An oversized triage request keeps the posting at once with the reason | `apps/worker/tests/test_triage.py::test_an_oversized_request_is_kept_at_once_with_the_reason` |
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
-| The Activity strip counts the postings waiting for triage | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the postings waiting for triage (#317)` |
+| The Activity strip counts the postings in progress, whatever they wait for | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the new postings and the ones in progress, whatever they wait for` |
+| The 7-day triage cost is the sum of the pass records, and a record with no amount adds none | `apps/web/src/__tests__/activity.int.test.ts::the 7-day triage cost is the sum of what the passes of those days recorded` |
 | Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A profile edit re-queues no posting with a verdict | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
 | A requirement edit checks a waiting posting again before triage, whatever it waits for; an edit to other fields costs no call | `apps/worker/tests/test_recheck_waiting.py::test_a_requirement_edit_rechecks_the_waiting_posting_before_triage` |

@@ -547,8 +547,8 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
         { stage: 'cut', input: 33, reasons: { requirements: 29, triage: 0, human: 1 } as Record<string, number>,
             checks: { authorization: 29, degree: 1 }, output: 3 },
     ] }
-    const status = { lastPass, lastFailure, passIntervalHours: 24, new24h: 3, new7d: 40, judged24h: 12, failures24h: 1, spend7dUsd: 0.0042,
-        waitingForTriage: 7, funnel: { latest_pass: funnelWindow, last_7_days: { ...funnelWindow, passes: 4, passes_without_intake: 1 } } }
+    const status = { lastPass, lastFailure, passIntervalHours: 24, new24h: 3, new7d: 40, inProgress: 7, spend7dUsd: 0.0042,
+        funnel: { latest_pass: funnelWindow, last_7_days: { ...funnelWindow, passes: 4, passes_without_intake: 1 } } }
     const initial = { items: [
         { id: 9, at: '2026-11-19T12:00:00Z', actor: 'web', text: 'Updated the candidate profile' },
         { id: 5, at: '2026-11-18T12:00:00Z', actor: 'mcp', text: 'Applied to Acme - Engineer', day: '2026-11-18' },
@@ -557,7 +557,7 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
         day: '2026-11-10T12:00:00.000Z' }], hasMore: false })
     render(<ActivityTab status={status} initial={initial} loadMore={loadMore} />)
     expect(screen.getByText('USD 0.0042')).toBeInTheDocument()
-    expect(screen.getByText('Waiting for triage').nextSibling).toHaveTextContent('7')
+    expect(screen.getByText('In progress', { exact: true }).nextSibling).toHaveTextContent('7')
     expect(screen.getByText(/^A pass failed since the last finished one, 24h 0m ago: abandoned/)).toBeInTheDocument()
     expect(screen.getByText(/^running for/)).toBeInTheDocument()
     expect(screen.getByText('Fetch: 5 boards, 1 failed; 2 new postings')).toBeInTheDocument()

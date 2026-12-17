@@ -21,12 +21,11 @@ export function ago(at: string | null, now = Date.now()): string {
     return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`
 }
 
-function Stat({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+function Stat({ label, value }: { label: string; value: string }) {
     return (
         <div className="rounded-md border px-3 py-2">
             <div className="text-xs text-muted-foreground">{label}</div>
-            {/* Relative times use the clock; the server and browser render a moment apart. */}
-            <div className={`text-sm font-medium ${warn ? 'text-amber-600' : ''}`} suppressHydrationWarning>{value}</div>
+            <div className="text-sm font-medium">{value}</div>
         </div>
     )
 }
@@ -121,13 +120,11 @@ export function ActivityTab({ status, initial, loadMore }: Props) {
                             </ul>
                         )}
                     </div>
-                    <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
+                    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                         <Stat label="New postings, 24h" value={String(status.new24h)} />
                         <Stat label="New postings, 7d" value={String(status.new7d)} />
-                        <Stat label="Triage judged, 24h" value={String(status.judged24h)} />
+                        <Stat label="In progress" value={String(status.inProgress)} />
                         <Stat label="Triage cost, 7d" value={`USD ${status.spend7dUsd.toFixed(status.spend7dUsd < 0.01 ? 4 : 2)}`} />
-                        <Stat label="Triage failures, 24h" value={String(status.failures24h)} warn={status.failures24h > 0} />
-                        <Stat label="Waiting for triage" value={String(status.waitingForTriage)} />
                     </div>
                     <QuotaBar />
                 </CardContent>

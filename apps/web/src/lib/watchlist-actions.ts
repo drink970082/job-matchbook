@@ -8,7 +8,7 @@ import { refused } from '@/lib/refusal'
 import { resolveBoardUrl, SLUG_OK } from '@/lib/board-url'
 import { recipeErrors } from '@/lib/recipe-schema'
 import { boardHealth } from '@/lib/board-health'
-import { parseObject } from '@/lib/pass-record'
+import { latestPass } from '@/lib/latest-pass'
 
 // --- Watchlist (DB-backed; the worker fetches these companies in full) ------
 // The watchlist is DB-owned. The Sources tab and
@@ -47,8 +47,7 @@ export async function getWatchlist() {
 // flag never refuses an add: the row is valid and waits for it.
 async function browserWarning(source: string): Promise<string | null> {
     if (source !== 'browser') return null
-    const run = await prisma.pass_records.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }], select: { config_json: true } })
-    const on = run ? parseObject(run.config_json).browser_sources : undefined
+    const on = (await latestPass())?.config.browser_sources
     if (on === true) return null
     return (on === false ? 'Browser sources were off in the latest worker pass'
         : 'The latest worker pass did not record whether browser sources are on, or none has run')

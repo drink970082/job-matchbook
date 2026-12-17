@@ -5,7 +5,7 @@ import path from 'node:path'
 import { prisma } from '@/lib/db'
 import { setupSteps } from '@/lib/candidate-profile'
 import { readIntakeFunnel } from '@/lib/activity-actions'
-import { parseObject } from '@/lib/pass-record'
+import { latestPass } from '@/lib/latest-pass'
 
 // Web counterpart of MCP get_setup_status: what a fresh install still needs, by the one
 // shared rule (candidate-profile.ts setupSteps). Until the profile is confirmed, the
@@ -29,9 +29,7 @@ export async function getSetupStatus() {
     const intake = !steps.confirmed && steps.first_fetch ? await readIntakeFunnel() : null
     // The latest gated pass's dry run (#227): what the current profile would discard
     // among the waiting postings once confirmed.
-    const pass = intake && await prisma.pass_records.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-        select: { counts_json: true } })
-    const preview = pass ? parseObject(pass.counts_json).requirements : null
+    const preview = intake && (await latestPass())?.counts.requirements
     const wouldDiscard = Number.isInteger(preview?.would_discard) ? preview.would_discard as number : null
     // The version these steps were read from: the confirmation names it (#469).
     return { steps, complete, intake, wouldDiscard, profileVersion: row?.version ?? null }

@@ -4,7 +4,9 @@ import { prisma } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { funnelStarts, intakeFunnel, type FunnelPosting, type IntakeFunnel } from '@/lib/intake-funnel'
 import { STATE_SQL } from '@/lib/posting-state.mjs'
-import { parseObject, type PassFailure, type PassRecord } from '@/lib/pass-record'
+import { getStateCounts } from '@/lib/job-actions'
+import { latestPass, NEWEST_FIRST } from '@/lib/latest-pass'
+import { parseObject, type PassFailure } from '@/lib/pass-record'
 import { DEFAULT_PASS_INTERVAL } from '@/lib/source-settings'
 
 // The Activity page's status strip (#210): what the worker's passes did. What the user and the
@@ -13,47 +15,40 @@ import { DEFAULT_PASS_INTERVAL } from '@/lib/source-settings'
 const DAY = 86_400_000
 const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
 
-// "Is it running, what did it cost": the latest pass record (`pass_records`, #249) plus
-// posting and triage counts from their own columns. `lib/pass-record.ts` turns the pass
+// What a pass spent on triage, as its record says it. None without a triage tally (the pass
+// was skipped, is running, or was killed in or before the stage) or with a value that is no amount.
+function spentUsd(counts: Record<string, any>): Prisma.Decimal {
+    const spent = String(counts.triage?.spent_usd ?? 0)
+    return new Prisma.Decimal(/^\d+(\.\d+)?(e[+-]?\d+)?$/i.test(spent) ? spent : 0)
+}
+
+// "Is it running, what did it cost": the latest pass record (`pass_records`, #249), what the
+// passes of the last 7 days spent, and posting counts. `lib/pass-record.ts` turns the pass
 // into the strip's lines.
 export async function getActivityStatus() {
-    const [run, settings, new24h, new7d, judged24h, failures24h, spend, waitingForTriage] = await Promise.all([
-        prisma.pass_records.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }] }),
+    const [lastPass, settings, new24h, new7d, states, week] = await Promise.all([
+        latestPass(),
         prisma.runtime_settings.findUnique({ where: { id: 1 }, select: { pass_interval_hours: true } }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(DAY) } } }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(7 * DAY) } } }),
-        prisma.triage_verdicts.count({ where: { state: 'complete', last_attempted_at: { gte: iso(DAY) } } }),
-        prisma.triage_verdicts.count({ where: { state: 'provider_error', last_attempted_at: { gte: iso(DAY) } } }),
-        prisma.triage_verdicts.findMany({ where: { last_attempted_at: { gte: iso(7 * DAY) }, cost_usd: { not: null } },
-            select: { cost_usd: true } }),
-        // Passed the requirements stage, still in progress: triage has not judged them yet
-        // (#317). The pass record's triage line says why. One the human overrode is kept or
-        // cut, not waiting. The worker's db.count_waiting also requires the result to be readable
-        // JSON that is not disqualified; the worker stores no other complete result in progress.
-        prisma.job_postings.count({ where: { application_id: null, verdict: 'in_progress', source_state: { not: 'closed' },
-            requirements_verdict: { is: { state: 'complete' } }, override: { is: null } } }),
+        getStateCounts(),
+        prisma.pass_records.findMany({ where: { started_at: { gte: iso(7 * DAY) } }, select: { counts_json: true } }),
     ])
-    const spend7d = spend.reduce((n, r) => n + (Number(r.cost_usd) || 0), 0)
+    const spend7d = week.reduce((sum, r) => sum.plus(spentUsd(parseObject(r.counts_json))), new Prisma.Decimal(0))
     // A dead pass is marked failed only as the next one starts running, so the latest
     // row hides it: read the failures since the last ok pass separately.
-    const lastOk = await prisma.pass_records.findFirst({ where: { status: 'ok' }, orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-        select: { started_at: true } })
+    const lastOk = await prisma.pass_records.findFirst({ where: { status: 'ok' }, orderBy: NEWEST_FIRST, select: { started_at: true } })
     const failedSince = { status: 'failed', ...(lastOk ? { started_at: { gt: lastOk.started_at } } : {}) }
     const [failed, failedCount] = await Promise.all([
-        prisma.pass_records.findFirst({ where: failedSince, orderBy: [{ started_at: 'desc' }, { id: 'desc' }] }),
+        prisma.pass_records.findFirst({ where: failedSince, orderBy: NEWEST_FIRST }),
         prisma.pass_records.count({ where: failedSince }),
     ])
     const funnel = await readIntakeFunnel()
     const lastFailure: PassFailure | null = failed
         && { startedAt: failed.started_at, errorCategory: failed.error_category, since: failedCount }
-    const lastPass: PassRecord | null = run && {
-        startedAt: run.started_at, finishedAt: run.finished_at, status: run.status, errorCategory: run.error_category,
-        config: parseObject(run.config_json),
-        counts: parseObject(run.counts_json),
-    }
     return {
-        lastPass, lastFailure, passIntervalHours: settings?.pass_interval_hours ?? DEFAULT_PASS_INTERVAL, new24h, new7d, judged24h, failures24h,
-        spend7dUsd: Math.round(spend7d * 10_000) / 10_000, waitingForTriage, funnel,
+        lastPass, lastFailure, passIntervalHours: settings?.pass_interval_hours ?? DEFAULT_PASS_INTERVAL, new24h, new7d,
+        inProgress: states.in_progress, spend7dUsd: spend7d.toDecimalPlaces(4).toNumber(), funnel,
     }
 }
 

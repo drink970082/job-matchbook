@@ -5,35 +5,43 @@ import { makeJobPosting } from '@/test-utils/factories'
 beforeEach(resetDb)
 afterAll(() => prisma.$disconnect())
 
-test('the status strip counts postings, triage work, failures and spend', async () => {
+const DAY = 86_400_000
+const pass = (msAgo: number, counts: unknown, status = 'ok') => prisma.pass_records.create({ data: {
+    started_at: new Date(Date.now() - msAgo).toISOString(), status, config_json: '{}',
+    counts_json: typeof counts === 'string' ? counts : JSON.stringify(counts) } })
+
+test('the status strip counts the new postings and the ones in progress, whatever they wait for', async () => {
     const now = new Date().toISOString()
-    const p1 = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'a', created_at: now }) })
-    const p2 = await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'b', created_at: '2026-01-01T00:00:00.000Z' }) })
-    const triageRow = (id: number, state: string, cost: string | null) => prisma.triage_verdicts.create({ data: {
-        job_posting_id: id, state, cost_usd: cost, last_attempted_at: now, created_at: now } })
-    await triageRow(p1.id, 'complete', '0.0003')
-    await triageRow(p2.id, 'provider_error', '0.0001')
-    expect(await getActivityStatus()).toEqual({ lastPass: null, lastFailure: null, passIntervalHours: 24, new24h: 1, new7d: 1, judged24h: 1, failures24h: 1,
-        spend7dUsd: 0.0004, waitingForTriage: 0, funnel: expect.objectContaining({ latest_pass: null }) })
+    const posting = (external_id: string, over: object = {}) => prisma.job_postings.create({ data: makeJobPosting({ external_id, created_at: now, ...over }) })
+    await posting('unchecked')                                // the requirements stage has not run yet, or failed
+    const passed = await posting('waits', { created_at: '2026-01-01T00:00:00.000Z' })
+    await prisma.requirements_verdicts.create({ data: { job_posting_id: passed.id, state: 'complete', result_json: '{"requirements":{}}',
+        backend: 'codex', evaluator_version: 'requirements-v1', last_attempted_at: now, created_at: now } })
+    const rescued = await posting('rescued')                  // the human decided it
+    await prisma.overrides.create({ data: { job_posting_id: rescued.id, decision: 'kept', actor: 'web', created_at: now } })
+    await posting('closed', { source_state: 'closed' })
+    await posting('kept', { verdict: 'kept', verdict_at: now })
+    expect(await getActivityStatus()).toEqual({ lastPass: null, lastFailure: null, passIntervalHours: 24, new24h: 4, new7d: 4,
+        inProgress: 2, spend7dUsd: 0, funnel: expect.objectContaining({ latest_pass: null }) })
 })
 
-test('the status strip counts the postings waiting for triage (#317)', async () => {
-    const now = new Date().toISOString()
-    const posting = (external_id: string, over: object = {}) => prisma.job_postings.create({ data: makeJobPosting({
-        external_id, created_at: now, ...over }) })
-    const passed = async (external_id: string, over: object = {}) => {
-        const p = await posting(external_id, over)
-        await prisma.requirements_verdicts.create({ data: { job_posting_id: p.id, state: 'complete', result_json: '{"requirements":{}}',
-            backend: 'codex', evaluator_version: 'requirements-v1', last_attempted_at: now, created_at: now } })
-        return p
-    }
-    const rescued = await passed('rescued')                   // the human decided it: not waiting
-    await prisma.overrides.create({ data: { job_posting_id: rescued.id, decision: 'kept', actor: 'web', created_at: now } })
-    await passed('waits')                                     // passed, triage has not judged it
-    await passed('closed', { source_state: 'closed' })       // closed at the source: not waiting
-    await passed('kept', { verdict: 'kept', verdict_at: now })
-    await posting('unchecked')                                // the requirements stage has not run yet
-    expect(await getActivityStatus()).toMatchObject({ waitingForTriage: 1 })
+test('the 7-day triage cost is the sum of what the passes of those days recorded', async () => {
+    await pass(8 * DAY, { triage: { spent_usd: '5' } })                          // before the window
+    await pass(6 * DAY, { triage: { spent_usd: '0.1' } })
+    await pass(5 * DAY, { triage: { spent_usd: '0.2' } }, 'failed')              // crashed after triage: spent all the same
+    await pass(4 * DAY, { triage: { spent_usd: 0.0003 } })
+    await pass(3 * DAY, { triage: { spent_usd: '1E-4' } })
+    // None of these says an amount: skipped, killed in triage, unreadable, odd.
+    await pass(2 * DAY, { triage: { skipped: 'no_api_key' } })
+    await pass(2 * DAY, { fetch: {}, requirements: {} }, 'failed')
+    for (const odd of ['abc', '', '-1', 'NaN', 'Infinity', null, [], {}, true]) await pass(DAY, { triage: { spent_usd: odd } })
+    for (const counts of ['not json', '[]', { triage: null }, { triage: 'x' }]) await pass(DAY, counts)
+    await pass(1000, {}, 'running')
+    // A retry replaced the verdict row's own cost: it is not read.
+    const p = await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'kept' }) })
+    await prisma.triage_verdicts.create({ data: { job_posting_id: p.id, state: 'complete', cost_usd: '9',
+        last_attempted_at: new Date().toISOString(), created_at: 'x' } })
+    expect((await getActivityStatus()).spend7dUsd).toBe(0.3004)
 })
 
 test('the status strip reads the latest pass record, not the newest posting', async () => {

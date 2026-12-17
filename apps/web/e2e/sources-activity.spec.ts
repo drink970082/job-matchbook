@@ -28,6 +28,6 @@ test('Sources adds a board from a careers URL and removes one after a confirm', 
     // Seeded with no audit row: on the Applications page only.
     await expect(page.getByText(/Wayne Enterprises/)).toHaveCount(0)
     await expect(page.getByText('Last pass', { exact: true })).toBeVisible()
-    await expect(page.getByText('Waiting for triage')).toBeVisible()
+    await expect(page.getByText('In progress', { exact: true })).toBeVisible()
     await expect(page.getByText('Intake funnel')).toBeVisible()
 })
