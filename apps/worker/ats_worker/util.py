@@ -7,7 +7,12 @@ import ipaddress
 import re
 import socket
 from datetime import date, datetime, timezone
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin
+
+import idna
+from requests.cookies import RequestsCookieJar, extract_cookies_to_jar
+from requests.sessions import SessionRedirectMixin
+from requests.structures import CaseInsensitiveDict
 
 # Canonical fields every adapter must produce. Aligned with the Prisma
 # job_postings model (worker writes a subset; scoring fills the rest).
@@ -121,41 +126,62 @@ def html_to_text(value: str | None) -> str:
     return text.strip()
 
 
-def is_safe_public_url(url: str | None) -> bool:
-    """True only for an http(s) URL whose host is a public target. Pure (no DNS):
-    blocks the SSRF vectors a scraped URL can carry — non-http(s) schemes, `localhost`,
-    and private/loopback/link-local/reserved IP literals (incl. 169.254.169.254), incl.
-    legacy IPv4 notations (decimal/octal/hex/short) that the OS resolver accepts with NO
-    DNS query. Also normalizes a trailing dot (`localhost.`) before the `localhost` check
-    and rejects an IPv6 zone-id suffix (`%`, e.g. `fe80::1%eth0`). A plain DNS name is
-    allowed as-is (rebinding is out of scope; see PROGRESS)."""
-    try:
-        p = urlparse(url or "")
-    except ValueError:
-        return False
-    if p.scheme not in ("http", "https"):
-        return False
-    host = (p.hostname or "").strip().lower().rstrip(".")
-    if not host or host == "localhost" or host.endswith(".localhost") or "%" in host:
-        return False
-    try:
-        return ipaddress.ip_address(host).is_global
-    except ValueError:
-        pass
-    # Legacy IPv4 notations (decimal "2130706433", octal "0177.0.0.1", short "127.1",
-    # hex) are parsed by the OS resolver via inet_aton with NO DNS query, so
-    # ip_address() alone is bypassable. inet_aton is pure parsing — if it accepts
-    # the host, judge the decoded address; only a genuine DNS name falls through.
-    try:
-        packed = socket.inet_aton(host)
-    except OSError:
-        return True   # a real DNS name (rebinding out of scope; see PROGRESS)
-    return ipaddress.ip_address(socket.inet_ntoa(packed)).is_global
-
-
 # A host as the parsers of every HTTP client read it: dot-joined labels, nothing that ends
 # or re-splits the authority ('/', '\\', '?', '#', '@', ':', '%', whitespace, non-ASCII).
 _PLAIN_HOST_RE = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
+# The start of a URL, up to the end of its authority: an IPv6 literal (group 1) or a host
+# (group 2), then at most a port. No user info.
+_AUTHORITY_RE = re.compile(
+    r"[ \t\r\n]*https?://(?:\[([0-9A-Fa-f:.]+)\]|([^\s/\\?#@:%\[\]]+))(?::[0-9]*)?(?:[/?#]|\Z)",
+    re.IGNORECASE | re.ASCII)
+# A host whose last label is a number. A browser reads it as an IPv4 address or refuses it;
+# no DNS name ends so.
+_NUMERIC_HOST_RE = re.compile(r"(?:.*\.)?(?:[0-9]+|0x[0-9a-f]*)")
+
+# The only IPv6 range that holds public unicast addresses. Outside it are the forms that
+# carry an IPv4 address (NAT64, mapped, translated, compatible), site-local and multicast,
+# some of which `is_global` calls global.
+_IPV6_UNICAST = ipaddress.ip_network("2000::/3")
+
+
+def _is_public_unicast(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Whether `ip` is the address of one public host. 6to4 is refused too: it carries an
+    IPv4 address, and Python versions disagree on whether it is global."""
+    if ip.version == 6 and (ip not in _IPV6_UNICAST or ip.sixtofour):
+        return False
+    return ip.is_global and not ip.is_multicast
+
+
+def is_safe_public_url(url: str | None) -> bool:
+    """True only for an http(s) URL whose host is a public target. Pure (no DNS).
+
+    The host must be one that `urllib`, `requests` and a browser read the same way, since
+    the one that makes the request is not the one that judges it here: the authority is
+    matched on the raw text, and anything but a plain host or an IPv6 literal, with an
+    optional port, is refused. A host outside ASCII is judged in the IDNA form `requests`
+    sends; one that needs mapping first (full-width digits, other dots) is refused.
+
+    Then it blocks `localhost` and every IP literal that is not a public unicast address,
+    with the legacy IPv4 notations (decimal, octal, hex, short) that the OS resolver and
+    browsers accept without a DNS query. A DNS name is allowed as it is (rebinding is out of
+    scope; see SPEC section 11)."""
+    m = _AUTHORITY_RE.match(url) if isinstance(url, str) else None
+    if m is None:
+        return False
+    ipv6, host = m.groups()
+    try:
+        if ipv6:
+            return _is_public_unicast(ipaddress.IPv6Address(ipv6))
+        host = host.lower().removesuffix(".")
+        if not host.isascii():
+            host = idna.encode(host, strict=True, std3_rules=True).decode("ascii")
+        if not _PLAIN_HOST_RE.fullmatch(host):
+            return False
+        if _NUMERIC_HOST_RE.fullmatch(host):
+            return _is_public_unicast(ipaddress.IPv4Address(socket.inet_aton(host)))
+    except (ValueError, OSError):   # idna.IDNAError is a ValueError
+        return False
+    return host != "localhost" and not host.endswith(".localhost")
 
 
 def slug_url(template: str, **parts: str) -> str:
@@ -174,6 +200,9 @@ def slug_url(template: str, **parts: str) -> str:
     return url
 
 
+_REQUESTS_RULES = SessionRedirectMixin()   # how `requests` reads a redirect; holds no state
+
+
 def get_redirect_safe(http, url, *, timeout, method="get", max_redirects=5, **kwargs):
     """GET/POST `url` via `http` (a `requests.Session` or the `requests` module),
     following redirects MANUALLY so every hop — the initial URL and each 3xx
@@ -183,26 +212,43 @@ def get_redirect_safe(http, url, *, timeout, method="get", max_redirects=5, **kw
     passes the initial guard can still 302 into an internal target; this is
     what closes that gap for the plain-HTTP fetch paths.
 
-    A redirect hop is always re-issued as a GET with headers only — params/
-    body are dropped, since the Location is the full next target (this mirrors
-    browser 302-to-GET behavior and is sufficient for these scrapers).
+    Otherwise a hop is what `requests` would send:
+    - `Location` is read as UTF-8, and `params` are not added to it again;
+    - 307 and 308 repeat the method and body; any other status becomes a GET without the
+      body and the headers that describe it;
+    - of `headers`, `Cookie` and `Proxy-Authorization` are never repeated, and
+      `Authorization` only where `requests` keeps it (the same host, scheme and port, or
+      http to https on the default ports). Credentials set on a `Session` itself are not
+      covered: no caller sets any;
+    - cookies set on the way are sent on and deleted ones are not, also when `http` is the
+      `requests` module, which keeps none between two calls.
 
     Returns the final non-redirect `requests.Response`. Raises `ValueError` if
     any hop (initial or via a `Location`) fails `is_safe_public_url`, or if
     more than `max_redirects` hops are followed.
     """
     kwargs["allow_redirects"] = False
+    cookies = RequestsCookieJar()
     m = method.lower()
     for _ in range(max_redirects + 1):
         if not is_safe_public_url(url):
             raise ValueError(f"unsafe url (initial or via redirect): {url!r}")
         resp = getattr(http, m)(url, timeout=timeout, **kwargs)
-        if resp.is_redirect and resp.headers.get("location"):
-            url = urljoin(url, resp.headers["location"])
-            # ponytail: every hop is re-issued as GET, dropping params/body —
-            # 307/308's strict method+body preservation is intentionally not
-            # modeled (these scrapers never see 307/308 in practice).
-            m, kwargs = "get", {"allow_redirects": False, "headers": kwargs.get("headers")}
-            continue
-        return resp
+        location = _REQUESTS_RULES.get_redirect_target(resp)
+        if not location:
+            return resp
+        previous, url = url, urljoin(url, location)
+        headers = CaseInsensitiveDict(kwargs.get("headers") or {})
+        dropped = ["Cookie", "Proxy-Authorization"]
+        if _REQUESTS_RULES.should_strip_auth(previous, url):
+            dropped.append("Authorization")
+        if resp.status_code in (307, 308):
+            kwargs.pop("params", None)
+        else:
+            m, kwargs = "get", {"allow_redirects": False}
+            dropped += ["Content-Length", "Content-Type", "Transfer-Encoding"]
+        for name in dropped:
+            headers.pop(name, None)
+        extract_cookies_to_jar(cookies, resp.request, resp.raw)
+        kwargs.update(headers=headers, cookies=cookies)
     raise ValueError(f"too many redirects (> {max_redirects})")

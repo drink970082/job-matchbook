@@ -432,9 +432,14 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
     under-patches and is not used.
   - **SSRF.** A URL taken from third-party HTML (a detail link, a pagination link, an
-    embedded-board page) is checked with `util.is_safe_public_url` before it is fetched;
-    `util.get_redirect_safe` re-checks every redirect hop on the feed and `custom` paths,
-    and the `browser` path checks each navigation and the post-redirect `page.url` (§11).
+    embedded-board page) is checked with `util.is_safe_public_url` before it is fetched. It
+    accepts only an authority that every HTTP client reads the same way: a plain or
+    internationalized host name or a public unicast IP literal, and a port; no user info.
+    `util.get_redirect_safe` re-checks every redirect hop on the `custom` path, the feed's
+    embedded-board lookup, and every adapter whose slug reaches the request host (§11);
+    for the rest a hop is the request `requests` would send, so credentials stay on their host.
+    The `browser` path checks each navigation and the post-redirect `page.url`. The other
+    adapters and the feed's list request a fixed host and follow its redirects unchecked.
 
   **Source coverage matrix.** *Adapter* = can fetch a JD; *feed router* = `resolve_url`
   maps the host; *watchlist* = enumerable per-board source (in `VALID_SOURCES`).
@@ -499,7 +504,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   and no experience question; 0 = any required years are too many; never derived from the
   experience rows), rendered into that question; and the committed question packs
   (`ats_worker/triage_packs/`), the same for every install. The preference question cuts work in
-  `not_interested` and work in neither `target_roles` nor `open_to`. Without a target role,
+  neither `target_roles` nor `open_to`, and one primary duty in `not_interested` can be enough
+  for a cut, even if the rest matches. Without a target role,
   whatever the other lists hold, triage has nothing to judge and is skipped with a log line
   (`no_profile`), so an empty profile cuts nothing. `DEGREES` (`none`, `high school`, `associate`, `bachelor's`,
   `master's`, `phd`) is the requirements stage's own `DEGREE_RANK`; the web derives the highest degree with
@@ -697,9 +703,8 @@ through Prisma and writes only through Server Actions.
     select, experience rows; the derived highest degree shown), the
     preferences (target roles / open to / not interested), the most years of experience a posting may
     require (blank = no experience cut, told apart from 0); it says that work in neither
-    target roles nor open to can be cut, that
-    triage waits for a target role and that neither triage question is measured as it is asked
-    now. One Save sends every field through `setCandidateProfile` (actor
+    target roles nor open to, or one main duty in not interested, can be cut, and that
+    triage waits for a target role. One Save sends every field through `setCandidateProfile` (actor
     `web`); it loads with `getCandidateProfile`. The whole form is
     read-only while a load, a save or a confirmation runs. "Discard changes" drops the edits
     and shows what is stored; a form that could not load offers a retry.
@@ -1456,7 +1461,7 @@ changes it.
 | Stored triage answers reach neither MCP nor the web, whichever key holds them; the verdict and its reasons do | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
 | Triage cuts only on a weak preference or required years above the maximum | `apps/worker/tests/test_triage.py::test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum` |
 | The preference question states each rule: open to alone is not weak, not interested overrides, outside both lists is weak, the source is evidence | `apps/worker/tests/test_triage.py::test_the_preference_question_states_each_rule_of_what_is_cut` |
-| The profile form says that work in neither target roles nor open to can be cut | `apps/web/src/components/__tests__/SettingsPanel.test.tsx::the form says that work left out of both lists can be cut` |
+| The profile form says that work in neither target roles nor open to, or one main duty in not interested, can be cut | `apps/web/src/components/__tests__/SettingsPanel.test.tsx::the form says that work left out of both lists, or one main duty in Not interested, can be cut` |
 | Without a maximum the experience question is not asked, and the preference answer alone settles the posting | `apps/worker/tests/test_triage.py::test_without_a_maximum_one_question_is_asked_and_settles_the_posting` |
 | The experience question carries the highest degree, the rule for floors per degree and the maximum | `apps/worker/tests/test_triage.py::test_a_posting_with_a_floor_per_degree_is_asked_with_the_degree_the_rule_and_the_maximum` |
 | An unset maximum and 0 are two values in the worker | `apps/worker/tests/test_profile.py::test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero` |
@@ -1779,8 +1784,8 @@ changes it.
     (public at check time, internal at fetch), (c) a hostname that statically
     resolves internal (e.g. `metadata.google.internal`). Accepted for a single-user
     worker fetching a curated board list with `browser` sources gated off by
-    default; the feed/custom paths re-validate every redirect hop before it is
-    requested (`util.get_redirect_safe`, §7.1).
+    default; plain-HTTP requests to a host that data chose re-validate every redirect
+    hop before it is requested (`util.get_redirect_safe`, §7.1).
   - **JD prompt-injection can skew a requirements or triage verdict.** A hostile JD can
     talk the model into a wrong answer, and code decides the verdict from it; a triage
     verdict is final. Whether it can reach

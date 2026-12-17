@@ -15,7 +15,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from ats_worker.fetch import _detail
-from ats_worker.util import html_to_text, slug_url
+from ats_worker.util import get_redirect_safe, html_to_text, slug_url
 
 SOURCE = "icims"
 SEARCH = "https://{slug}.icims.com/jobs/search"
@@ -82,8 +82,8 @@ def has_listings(slug: str, session: requests.Session | None = None,
                  timeout: int = 20) -> bool:
     """Whether the board lists any posting, from its first search page (verify-on-add,
     #231): `fetch` walks every page before its stub gate runs."""
-    resp = (session or requests).get(slug_url(SEARCH, slug=slug),
-                                     params={"in_iframe": 1, "pr": 0}, timeout=timeout)
+    resp = get_redirect_safe(session or requests, slug_url(SEARCH, slug=slug),
+                             params={"in_iframe": 1, "pr": 0}, timeout=timeout)
     resp.raise_for_status()
     return bool(parse_jobs(resp.text, ""))
 
@@ -102,7 +102,8 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
     seen: set[str] = set()
     page = 0
     while True:
-        resp = http.get(
+        resp = get_redirect_safe(
+            http,
             search_url,
             params={"in_iframe": 1, "pr": page},
             timeout=timeout,

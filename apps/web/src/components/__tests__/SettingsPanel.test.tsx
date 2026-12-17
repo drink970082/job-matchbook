@@ -76,11 +76,12 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, open_to: ['Data'] }))
     })
 
-    it('the form says that work left out of both lists can be cut', async () => {
+    it('the form says that work left out of both lists, or one main duty in Not interested, can be cut', async () => {
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         await screen.findByLabelText('Open to')
-        expect(screen.getByText(/in neither Target roles nor Open to.*list every kind of work you would accept/)).toBeInTheDocument()
+        expect(screen.getByText(/One main duty that is in Not interested can be enough.*in neither Target roles nor Open to, so list every kind of work you would accept/)).toBeInTheDocument()
         expect(screen.getByText('Other work you would accept. Work in neither list can be cut.')).toBeInTheDocument()
+        expect(screen.getByText('One main duty in this list can be enough for a cut, even if the rest matches.')).toBeInTheDocument()
     })
 
     it('education and experience are labelled groups', async () => {

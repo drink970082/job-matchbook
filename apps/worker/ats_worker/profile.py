@@ -113,7 +113,7 @@ class CandidateProfile:
 
 
 def committed_packs(max_required_years: int | None) -> dict:
-    """The question packs, the same for every install (unmeasured as they are sent now: #182).
+    """The question packs, the same for every install (STAGES section 4.1).
     The experience pack holds the user's maximum, and is None without one."""
     def text(name):
         return (PACKS_DIR / name).read_text(encoding="utf-8")

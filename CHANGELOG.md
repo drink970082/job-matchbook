@@ -18,11 +18,13 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   form's JSON editor and the parameters `custom_profile_text`, `custom_yoe_context`,
   `clear_custom_triage_context` and `clear_custom_packs` of MCP `set_candidate_profile`.
   `get_candidate_profile` no longer returns `packs` or `custom_triage_context`. Triage judges
-  against target roles, open to, not interested, education and experience.
+  against target roles, open to and not interested, and reads education and experience as
+  background.
   - **The preference question cuts more than the default one did**: work in neither "Target
     roles" nor "Open to" is cut now, not only what "Not interested" lists. List every kind of
-    work you would accept. Work only in "Open to" is kept, and "Not interested" wins over the
-    other two lists. Settings, the setup checklist and the MCP tool say so. Stored verdicts stay.
+    work you would accept. Work only in "Open to" is no reason for a cut. "Not interested" wins
+    over the other two lists: one main duty in it can be enough, even if the rest matches.
+    Settings and the MCP tool say so. Stored verdicts stay.
   - **If you stored packs or a context, save their text first and fill in the three lists**:
     the upgrade deletes the two columns. Steps 4, 5 and 8 of "Upgrading past the never-evaluated
     postings" do it in that order.
@@ -36,8 +38,17 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     with it. The other tools still ignore an unknown parameter.
   - Verdicts, pass records and audit rows stay as they are. The audit log can hold an old copy
     of the context, and of packs from before they were masked; no page or tool shows it.
-  - The preference question is not measured as it is asked now: Settings says so.
+  - The figures in STAGES section 5.6 are for an earlier text, another context and other questions
+    asked beside it. Both questions as they are asked now were checked on a private sample before
+    release, on the native backend.
   - The three lists stack on a narrow screen, where their boxes showed two letters.
+- **The worker validates the host before a request and re-checks redirect targets**: the check on
+  outgoing URLs accepts only a host that every HTTP client reads the same way, so a URL with user
+  info or a malformed host is refused, and so is an IP literal that is not public unicast.
+  Phenom, iCIMS, Pinpoint, Workday and Oracle boards now check each redirect before following
+  it, at most 5, as recipe boards did. A `Cookie` or `Proxy-Authorization` header of a recipe
+  is dropped on every redirect, and `Authorization` when the host changes. `idna`, which
+  `requests` already installs, is a direct dependency.
 - **You set the years of experience a posting may require (#432)**: a new profile field, "Most
   years of experience a posting may require" (`max_required_years`, a whole number from 0 to
   60), in Settings and MCP `set_candidate_profile`. Triage cuts a posting that requires more,
@@ -59,8 +70,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **Triage asks and stores only the two answers that decide (#430)**: a question pack holds
   one `choice` question, `preference` or `required_yoe_for_candidate`. A pack with another
   question, or a `noul` question (a number from 0 to 1), is refused. The committed
-  packs already had that shape, so their requests, verdicts and reasons are unchanged. Results
-  stored before stay as they are.
+  packs already had that shape; their wording, and so what they cut, changes with #432 and #433
+  above. Results stored before stay as they are.
 - **`--fetch-only` is gone (#440)**: a daemon started with it stored postings and never
   evaluated them. It is an unknown flag now and stops the worker at start, in a service unit too.
   Every pass runs both stages once the profile is confirmed; before that it still collects and
@@ -258,20 +269,28 @@ that.
    node24() { docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$DB:$DB" -w /repo node:24 node --no-warnings "$@"; }
    ```
 
-2. Dry run. It opens the database read-only, prints how many rows it keeps and deletes, and
+2. Take the script, which this version no longer carries, from git with the one module it
+   imports. A shallow clone needs `git fetch --unshallow` first.
+
+   ```bash
+   mkdir -p upgrade-384
+   git archive 4a26771 apps/web/prisma/delete-never-evaluated-384.mjs apps/web/src/lib/application-match.ts | tar -x -C upgrade-384
+   ```
+
+   Dry run. It opens the database read-only, prints how many rows it keeps and deletes, and
    ends with `Nothing was written. --apply would go through.` or `Nothing to do`. `REFUSED`
    gives the reason: an application with no posting matches one of the rows by URL (start the
    web, link them, stop it again), or a row has an override.
 
    ```bash
-   node24 apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db"
+   node24 upgrade-384/apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db"
    ```
 
 3. Apply, in one transaction that is checked before it commits. **Go on only when it prints
    `APPLIED` or `Nothing to do`**; a second run prints the second.
 
    ```bash
-   node24 apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db" --apply
+   node24 upgrade-384/apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db" --apply
    ```
 
 4. Save the custom packs and the custom triage context, if any are stored. They describe you, so
@@ -379,7 +398,7 @@ that.
    verdicts are never redone. A change made later applies only to postings that have no verdict
    yet. Then move the file of step 4 to a private place, or delete it.
 9. Start the worker: `docker compose up -d`, and for a native worker also `systemctl --user start
-   ats-worker`.
+   ats-worker`. Delete the directory `upgrade-384`, if step 2 made one.
 
 **Out of order.** A second run of steps 2 to 5 is safe: step 4 never writes over a saved
 file, and after step 5 it says `Nothing to save`. After step 5, steps 2 and 3 say
