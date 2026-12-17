@@ -162,8 +162,9 @@ def _only_keys(entry: dict, field: str, keys: tuple[str, ...]) -> None:
 
 def from_row(row: dict) -> CandidateProfile:
     """Parse and validate a stored row (a sqlite3.Row as dict). Raises ProfileError on a
-    malformed or off-vocabulary value: the requirements stage reads work authorization by substring
-    and the degree by rank, so a bad value must fail the pass, not disable a check."""
+    malformed or off-vocabulary value: the requirements stage compares work authorization with
+    one value and the degree by rank, so a bad value must fail the pass, not disable a check.
+    Work authorization is trimmed and lowercased here, so every reader gets the exact word."""
     lists = {k: _str_list(_json(row.get(k, "[]"), k), k) for k in LIST_FIELDS}
     education = []
     for e in _rows(_json(row.get("education", "[]"), "education"), "education"):

@@ -29,11 +29,12 @@ DEFAULT_SCHEDULE_HOURS = 24
 DEFAULT_FEED_CATEGORIES = ("Software", "AI/ML/Data", "Quant")
 
 # The `work_authorization` vocabulary of the candidate profile. It is a CLOSED set
-# because the requirements stage reads the value by substring ("sponsor"): an off-vocabulary string
-# like "F-1 OPT" reads as "does not need sponsorship" and silently disables the whole
-# authorization check. Blank stays legal — that means "don't check this".
+# because the requirements stage checks sponsorship for NEEDS_SPONSORSHIP alone: an
+# off-vocabulary string like "F-1 OPT" would silently disable the whole authorization
+# check. Blank stays legal — that means "don't check this".
+NEEDS_SPONSORSHIP = "needs visa sponsorship"
 VALID_WORK_AUTHORIZATION = ("citizen", "permanent resident",
-                            "authorized-no-sponsorship", "needs visa sponsorship")
+                            "authorized-no-sponsorship", NEEDS_SPONSORSHIP)
 
 
 @dataclass(frozen=True)

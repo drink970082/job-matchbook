@@ -14,7 +14,7 @@ export const ACTORS = ['web', 'mcp'] as const
 export type Actor = (typeof ACTORS)[number]
 
 // candidate.work_authorization's closed vocabulary; must match the worker's
-// config.VALID_WORK_AUTHORIZATION (the requirements stage reads the value by substring).
+// config.VALID_WORK_AUTHORIZATION (the requirements stage compares the exact value).
 export const WORK_AUTHORIZATIONS = ['citizen', 'permanent resident', 'authorized-no-sponsorship', 'needs visa sponsorship'] as const
 
 // candidate_profile education degrees, ranked lowest first; must match the worker's

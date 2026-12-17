@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 
+from ..config import NEEDS_SPONSORSHIP
 from .errors import ModelResponseError
 from .errors import provider_failure_category
 
@@ -487,7 +488,7 @@ def _check_authorization(cand_auth, description: str = "",
     without sponsorship, we encourage you to apply"* — an invitation). The floor can only
     ever ADD a disqualification, never veto a model pass.
     """
-    if not _needs_sponsorship(cand_auth):
+    if cand_auth != NEEDS_SPONSORSHIP:
         return True, ""
     snippets = list(snippets or [])
     raw = (entry or {}).get("sponsorship_labels")
@@ -604,15 +605,6 @@ def _as_str_list(value) -> list[str]:
         else:
             out.append(str(v))
     return out
-
-def _needs_sponsorship(value) -> bool:
-    """True if the candidate's work_authorization indicates they need sponsorship."""
-    t = _norm_simple(value)
-    if "sponsor" not in t:
-        return False  # citizen / permanent resident / authorized
-    if any(x in t for x in ("no sponsor", "without sponsor", "not need", "dont need", "no visa")):
-        return False
-    return True
 
 def _flag(value) -> bool:
     """Truthy for real bools, 1/0, and the strings true/yes/1/required."""

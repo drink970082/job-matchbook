@@ -339,9 +339,9 @@ lower. It cuts when that rank is above the candidate's, with the note `requires 
 
 #### 3.7.2 Authorization: retrieve, then classify
 
-Runs only when the candidate needs sponsorship (`_needs_sponsorship` reads
-`work_authorization` by substring, which is why that field is a closed vocabulary: an
-off-vocabulary `F-1 OPT` would read as "needs none" and switch the check off).
+Runs only when the candidate's `work_authorization` is `needs visa sponsorship`. The field
+is a closed vocabulary, because an off-vocabulary `F-1 OPT` would switch the check off; the
+profile's parser fails the pass on one.
 
 1. **Code retrieves.** `sponsorship_snippets` splits the description into sentences
    (`_ABBREVS` cannot end one) and returns one snippet per sentence naming `sponsor`,

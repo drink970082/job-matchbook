@@ -40,10 +40,17 @@ def test_degree_vocabulary_is_the_requirements_ranking():
 ])
 def test_load_accepts_each_work_authorization_value_case_insensitively(tmp_path, stored, loaded):
     # The closed vocabulary's accept side: every value loads, in any case, as its
-    # canonical lowercase form (the requirements stage matches it by substring).
+    # canonical lowercase form (the requirements stage compares the exact word).
     conn = db.connect(bootstrap_db(tmp_path / "applications.db"))
     write_profile(conn, work_authorization=stored)
     assert profile.load(conn).work_authorization == loaded
+
+
+@pytest.mark.parametrize("stored", ["needs  visa sponsorship", "needs-visa-sponsorship",
+                                    "requires sponsorship", "F-1 OPT"])
+def test_a_near_miss_of_a_work_authorization_value_fails_loud(stored):
+    with pytest.raises(profile.ProfileError, match="work_authorization"):
+        profile.from_row({"work_authorization": stored})
 
 
 def test_requirements_candidate_is_none_until_a_requirement_is_set():

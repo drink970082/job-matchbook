@@ -517,8 +517,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `authorized-no-sponsorship` | `needs visa sponsorship`, case-insensitive; blank = do
   not check it), validated by the web API on
   `set_candidate_profile` and by the worker when it reads the stored row. It is closed
-  because the requirements stage reads it by substring: an off-vocabulary `F-1 OPT`
-  would read as "needs no sponsorship" and switch the sponsorship check off.
+  because the requirements stage checks sponsorship for `needs visa sponsorship` alone: an
+  off-vocabulary `F-1 OPT` would switch the sponsorship check off.
 - **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
   provider: `triage.py` builds the requests, decides keep or cut and holds the two
   transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question

@@ -9,7 +9,7 @@ import pytest
 import requests
 from ats_worker.requirements import engine as requirements_engine
 from ats_worker.requirements import prompts as requirements_prompts
-from ats_worker import requirements
+from ats_worker import profile, requirements
 from ats_worker.requirements.errors import ModelResponseError
 
 
@@ -165,7 +165,7 @@ def test_a_blind_response_is_a_provider_error_not_a_verdict(blind):
           "We build low-latency trading systems.")
     out = requirements_engine.evaluate_requirements({**POSTING, "description": jd},
                                extract=lambda p, s: blind,
-                               candidate={"work_authorization": "requires H-1B sponsorship"})
+                               candidate={"work_authorization": "needs visa sponsorship"})
     assert out["provider_error"] is True
     assert out["disqualified"] is False
     assert "authorization" not in out["requirements"]
@@ -223,7 +223,7 @@ def test_an_empty_requirements_object_is_a_verdict_and_keeps_the_floor():
     jd = "We will not sponsor employment visas for this position."
     out = requirements_engine.evaluate_requirements({**POSTING, "description": jd},
                                extract=lambda p, s: {"screen": {}},
-                               candidate={"work_authorization": "requires H-1B sponsorship"})
+                               candidate={"work_authorization": "needs visa sponsorship"})
     assert "provider_error" not in out
     assert out["disqualified"] is True
 
@@ -275,7 +275,7 @@ def test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor():
     jd = ("If you are eligible to work without sponsorship, we encourage you to apply. "
           "We build low-latency trading systems.")
     out = requirements_engine.evaluate_requirements({**POSTING, "description": jd}, extract=extract,
-                               candidate={"work_authorization": "requires H-1B sponsorship"})
+                               candidate={"work_authorization": "needs visa sponsorship"})
     assert out["provider_error"] is True
     assert out["disqualified"] is False
     # The key stays ABSENT rather than recording a pass: the row is left `new`, so
@@ -289,7 +289,7 @@ def test_provider_backend_none_still_records_the_authorization_floor_verdict():
     # the only sponsorship signal the provider `none` has.
     jd = "We will not sponsor employment visas for this position."
     out = requirements_engine.evaluate_requirements({**POSTING, "description": jd}, extract=None,
-                               candidate={"work_authorization": "requires H-1B sponsorship"})
+                               candidate={"work_authorization": "needs visa sponsorship"})
     assert "provider_error" not in out
     assert out["disqualified"] is True
     assert out["requirements"]["authorization"]["pass"] is False
@@ -490,7 +490,7 @@ def test_no_sponsorship_disqualifies_when_jd_says_so():
 def test_citizen_never_fails_authorization():
     http = FakeHttp(_requirements_resp({"authorization": {"no_sponsorship_quote": "We do not sponsor."}}))
     out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
-                               candidate={"work_authorization": "US citizen"})
+                               candidate={"work_authorization": "citizen"})
     assert out["disqualified"] is False
 
 
@@ -707,7 +707,7 @@ def test_candidate_not_needing_sponsorship_passes_even_if_jd_says_no():
     http = FakeHttp(_requirements_resp(
         {"authorization": {"no_sponsorship_quote": "We do not offer visa sponsorship."}}))
     out = requirements_engine.evaluate_requirements(posting, extract=_ollama(http),
-                               candidate={"work_authorization": "no sponsorship needed"})
+                               candidate={"work_authorization": "authorized-no-sponsorship"})
     assert out["disqualified"] is False
 
 
@@ -906,7 +906,7 @@ def test_an_empty_label_array_with_nothing_retrieved_still_reaches_the_floor():
     # the floor silently. Called directly because this check is not re-exported.
     jd = "We will not sponsor employment visas for this position."
     entry = {"sponsorship_labels": []}
-    assert requirements_engine._check_authorization("requires H-1B sponsorship", jd, entry, []) \
+    assert requirements_engine._check_authorization("needs visa sponsorship", jd, entry, []) \
         == (False, "no visa sponsorship offered")
 
 
@@ -1080,16 +1080,16 @@ def test_degree_rank_ladder(text, rank):
     assert requirements_engine._degree_rank(text) == rank
 
 
-@pytest.mark.parametrize("auth,needs", [
-    ("needs visa sponsorship", True),
-    ("requires sponsorship", True),
-    ("no sponsorship needed", False),
-    ("without sponsorship", False),
-    ("US citizen", False),
-    ("permanent resident", False),
+@pytest.mark.parametrize("stored,cut", [
+    ("", False), ("citizen", False), ("permanent resident", False),
+    ("authorized-no-sponsorship", False), ("needs visa sponsorship", True),
+    ("  Needs Visa Sponsorship ", True),
 ])
-def test_needs_sponsorship(auth, needs):
-    assert requirements_engine._needs_sponsorship(auth) is needs
+def test_only_the_value_that_needs_sponsorship_is_checked_for_it(stored, cut):
+    candidate = profile.from_row({"work_authorization": stored}).requirements_candidate()
+    out = requirements_engine.evaluate_requirements(
+        {**POSTING, "description": "We do not sponsor work visas."}, candidate=candidate)
+    assert out["disqualified"] is cut
 
 
 def test_truncate_boundary_and_disabled():
