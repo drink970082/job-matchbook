@@ -91,6 +91,20 @@ async function firstAppliedRow(tx: Prisma.TransactionClient, app: { id: number; 
     return matches.length === 1 ? matches[0] : null
 }
 
+// The application's history row with this status on this day, or undefined. A row stands for the
+// day its history shows (historyDay) and for the day it was recorded for. The two differ when that
+// day had not begun in UTC, so the row was stamped now: the audit row of a status change keeps the
+// day (none does from before #478), and a creation's rows stand for date_applied.
+export async function rowOfDay(tx: Prisma.TransactionClient, app: { id: number; date_applied: string }, status: string, day: string, timeZone?: string) {
+    const rows = await tx.status_history.findMany({ where: { application_id: app.id, status }, orderBy: { id: 'asc' } })
+    const shown = rows.find((row) => historyDay(row.timestamp, timeZone) === day)
+    if (shown || !rows.length) return shown
+    const writes = await tx.audit_log.findMany({ where: { entity: 'applications', entity_id: app.id, action: 'status' } })
+    const recorded = new Set(writes.map((w) => JSON.parse(w.payload)).filter((p) => p.day === day).map((p) => p.history.id))
+    const first = app.date_applied === day ? await firstAppliedRow(tx, app) : null
+    return rows.find((row) => recorded.has(row.id) || row.timestamp === first?.timestamp)
+}
+
 // Server Actions take arbitrary arguments: a zone this machine does not know counts as none.
 export function knownZone(timeZone: string | undefined): string | undefined {
     try {
@@ -126,7 +140,8 @@ export async function moveFirstApplied(tx: Prisma.TransactionClient, app: { id: 
 
 // One audit_log row for an application write (#242). Actions: add | update | status |
 // remove_history | remove | link | unlink. The payload is the row as added/removed, or {before, after};
-// an update that moved the first history row adds `moved`, that row's {before, after}.
+// an update that moved the first history row adds `moved`, that row's {before, after}; a status
+// adds `history`, its row, and `day`, the day it was recorded for (rowOfDay).
 export function applicationAudit(actor: Actor, action: string, entityId: number, payload: unknown) {
     return {
         at: new Date().toISOString(), actor, action,

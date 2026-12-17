@@ -6,7 +6,8 @@ and experience, the most years of experience a posting may require, and the role
 am open to, and do not want. Do not assume anything about me; leave a field out if I do
 not give one. Show me the profile, and save it with set_candidate_profile once I agree.
 Then ask which companies I want watched, and add the boards I confirm with add_source,
-unless list_sources already has them.
+unless list_sources already has them. Adding a board needs the worker running: if
+no worker answers, tell me to start it, and try again after that.
 End by calling get_setup_status again, and tell me in plain words what is left. Two steps
 are mine, in the web, and you cannot do them for me: choosing the AI provider in Settings
 (without one, every pass fails before it fetches anything), and confirming the profile in

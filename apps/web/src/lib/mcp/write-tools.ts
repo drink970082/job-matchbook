@@ -83,13 +83,13 @@ export function addWriteTools(server: McpServer) {
     })))
 
     server.registerTool('update_application_status', {
-        description: 'Record a status change as a status_history row. date is when it happened ' +
+        description: 'Record a status change as a status_history row. date is when it happened, for an email its date ' +
             "(defaults to now; the web server's today, or any future date, is stamped now). The current " +
             'status is the latest row by date, so a backdated change is recorded but stays behind a later ' +
             'one: `status` is the current status after the write, `recorded` the one requested. Fails if ' +
             'the application is already in that status, or if its history already has that status on that ' +
-            'day (the error names the row): that change is recorded, so go on to the next. Record several changes ' +
-            'oldest first.',
+            'day: nothing is added, and the error names the row and the current status. If that status is not the ' +
+            'expected one, tell the operator, who can correct the history in the web. Record several changes oldest first.',
         inputSchema: { application_id: id, status, date: date.optional() },
         annotations: WRITE,
     }, ({ application_id, status: next, date: day }) => write(async () => {

@@ -340,8 +340,10 @@ test("the refusal names the day the reader's dialog shows", async () => {
 
 const recorded = async (id: number, status: string, day: string) => {
     const row = await prisma.status_history.findFirstOrThrow({ where: { application_id: id, status }, orderBy: { id: 'asc' } })
+    const current = (await appOf(id)).status
     return { success: false, error: `${status} on ${day} is already recorded (history row ${row.id}), so nothing was added. `
-        + "If a later status is wrong, delete it in the application's history on the Applications page." }
+        + `The current status is ${current}. If that is not right, correct the history on the Applications page: `
+        + 'delete a status that is wrong, or delete this one and add it again to put it last on its day.' }
 }
 
 test('a status is recorded once per day: the same change sent again writes nothing, another day does (#478)', async () => {
@@ -371,6 +373,45 @@ test("the day of a status stamped when it was made is the asker's (#478)", async
     expect(await again('2026-11-20', 'Asia/Taipei')).toEqual(await recorded(id, 'Screening', '2026-11-20'))
     expect(await again('2026-11-19', 'America/New_York')).toEqual(await recorded(id, 'Screening', '2026-11-19'))
     expect((await again('2026-11-19', 'Asia/Taipei')).success).toBe(true)
+})
+
+// The server's clock and nothing else: Prisma's engine needs its timers.
+const at = (now: string) => jest.useFakeTimers({ now: new Date(now), doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask',
+    'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+
+test('a date that had not begun on the server is that date when it is sent again (#478)', async () => {
+    const send = (id: number, status: string, date: string) => call('update_application_status', { application_id: id, status, date }, RW)
+    try {
+        at(EARLY)                                                       // Nov 20 in Taipei, Nov 19 on the server
+        const { data } = await addApplication({ company_name: 'Acme', job_title: 'Engineer', date_applied: '2026-11-20' })
+        const id = data!.id
+        expect((await send(id, 'Screening', '2026-11-20')).data).toMatchObject({ status: 'Screening' })
+        at('2026-11-19T23:30:00.000Z')
+        expect((await send(id, 'Rejected', '2026-11-20')).data).toMatchObject({ status: 'Rejected' })
+        const before = await snapshot()
+        // Read again the same evening, and two days later.
+        for (const now of ['2026-11-19T23:45:00.000Z', '2026-11-22T15:00:00.000Z']) {
+            at(now)
+            for (const status of ['Applied', 'Screening']) {
+                expect([now, (await send(id, status, '2026-11-20')).text]).toEqual([now, (await recorded(id, status, '2026-11-20')).error])
+            }
+        }
+        expect(await snapshot()).toBe(before)
+        expect((await appOf(id)).status).toBe('Rejected')
+        expect((await send(id, 'Screening', '2026-11-21')).isError).toBe(false)
+    } finally {
+        jest.useRealTimers()
+    }
+})
+
+test('the refusal names the current status when it is not the one sent, and how to correct it works (#478)', async () => {
+    const id = await add('2026-11-01')
+    await updateApplicationStatus(id, 'Rejected', '2026-11-10')
+    await updateApplicationStatus(id, 'Interviewing', '2026-11-10')
+    const { error } = await updateApplicationStatus(id, 'Rejected', '2026-11-10')
+    expect(error).toContain('The current status is Interviewing.')
+    await deleteHistoryItem((await prisma.status_history.findFirstOrThrow({ where: { status: 'Rejected' } })).id)
+    expect((await updateApplicationStatus(id, 'Rejected', '2026-11-10')).data).toEqual({ status: 'Rejected', recorded: 'Rejected' })
 })
 
 test('without a date, today is the day compared, in the zone of whoever asks (#478)', async () => {

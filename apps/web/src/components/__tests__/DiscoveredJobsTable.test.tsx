@@ -58,7 +58,7 @@ test('a kept posting neither seen nor conclusively checked in 7 days says when i
   expect(lines({}, { last_seen_at: ago(8) })).toBe('Last seen 8d ago')
   // A conclusive check counts only while it is recent; an attempt that proved nothing never does.
   expect(lines({}, { last_seen_at: ago(12), last_checked_at: ago(2), last_check_outcome: 'found' })).toBeNull()
-  expect(lines({}, { last_seen_at: ago(12), last_checked_at: ago(9), last_check_outcome: 'found' })).toBe('Last seen 12d ago')
+  expect(lines({}, { last_seen_at: ago(12), last_checked_at: ago(9), last_check_outcome: 'found' })).toBe('Last seen 9d ago')
   expect(lines({}, { last_seen_at: ago(12), last_check_attempted_at: ago(1), last_check_outcome: 'inconclusive' })).toBe('Last seen 12d ago')
   // No sighting recorded: the last one known is when it was stored. An unreadable time says nothing.
   expect(lines({ created_at: ago(30) })).toBe('Last seen 30d ago')

@@ -10,4 +10,4 @@
 #     | cut -d= -f2- > ~/.config/ats-mcp/api-key && chmod 600 ~/.config/ats-mcp/api-key
 gemini mcp add --scope user --transport http \
   --header "Authorization: Bearer $(cat ~/.config/ats-mcp/api-key)" ats http://127.0.0.1:3001/mcp
-# Check it with: gemini mcp list (a folder you have not trusted shows it as Disconnected)
+# Check it with: gemini mcp list (with folder trust on, only a trusted folder uses MCP servers)

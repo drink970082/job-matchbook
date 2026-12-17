@@ -6,7 +6,7 @@ import { type Actor, STATUSES } from '@/lib/constants'
 import { historyDay } from '@/lib/utils'
 import { Refusal, refused } from '@/lib/refusal'
 import { duplicateKey } from '@/lib/application-match'
-import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, isBlank, knownZone, linkPosting, moveFirstApplied, postingsByUrl, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, isBlank, knownZone, linkPosting, moveFirstApplied, postingsByUrl, rowOfDay, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 
 // Header sort on the Applications table (#205): one column, server-side (paginated).
 export type ApplicationSort = { sort: 'company' | 'date' | 'status'; dir: 'asc' | 'desc' }
@@ -245,13 +245,14 @@ export async function updateApplicationStatus(id: number, status: string, date?:
             if (!app) return { refused: 'Application not found' }
             if (app.status === status) return { refused: `Application is already in '${status}' status` }
             // The same status on the same day is the same change sent again: its answer was
-            // lost, or a client read the same mail twice. The days are the ones the history shows.
-            const day = historyDay(timestamp, zone)
-            const same = (await tx.status_history.findMany({ where: { application_id: id, status }, orderBy: { id: 'asc' } }))
-                .find((row) => historyDay(row.timestamp, zone) === day)
+            // lost, or a client read the same mail twice. A date asked for is that day, also when
+            // it was stamped now because it has not begun here.
+            const day = date || historyDay(timestamp, zone)
+            const same = await rowOfDay(tx, app, status, day, zone)
             if (same) {
                 return { refused: `${status} on ${day} is already recorded (history row ${same.id}), so nothing was added. `
-                    + `If a later status is wrong, delete it in the application's history on the Applications page.` }
+                    + `The current status is ${app.status}. If that is not right, correct the history on the Applications page: `
+                    + `delete a status that is wrong, or delete this one and add it again to put it last on its day.` }
             }
 
             const history = await tx.status_history.create({
@@ -263,7 +264,7 @@ export async function updateApplicationStatus(id: number, status: string, date?:
                 },
             })
             const after = await syncStatusFromHistory(tx, id, { last_updated: new Date().toISOString() })
-            await tx.audit_log.create({ data: applicationAudit(actor, 'status', id, { before: app, after, history }) })
+            await tx.audit_log.create({ data: applicationAudit(actor, 'status', id, { before: app, after, history, day }) })
             return { current: after.status }
         })
         if (result.refused) return { success: false, error: result.refused }

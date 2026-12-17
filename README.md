@@ -10,7 +10,7 @@ self-hosted SQLite database. Every pass then runs two stages on each stored post
 requirements stage cuts a posting that fails a fact you cannot change (location, work
 authorization and sponsorship, degree, clearance), and the triage stage keeps or cuts it
 against your preferences and the most years of experience you set. A cut always carries its reason, and you can rescue it.
-What is kept is the remaining set: your AI client (ChatGPT, Claude, Codex) reads it over
+What is kept is the remaining set: your AI client (ChatGPT, Claude, Codex, Gemini CLI) reads it over
 MCP and helps you decide. You apply by hand and track the application here. It never
 scores or ranks a posting.
 
@@ -73,7 +73,7 @@ migrations; follow the [v2.0.0 release notes](https://github.com/drink970082/job
 **Tracker only** (applications, no worker or model; needs Node 24): [SETUP Path A](docs/SETUP.md#path-a--tracker-only).
 
 **Connect your AI client:** [SETUP Path D](docs/SETUP.md#path-d--ai-assistant-access-mcp)
-connects Claude Code, Codex, Claude Desktop or ChatGPT to the web app's MCP endpoint.
+connects Claude Code, Codex, Gemini CLI, Claude Desktop or ChatGPT to the web app's MCP endpoint.
 
 ## Sources and components
 

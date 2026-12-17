@@ -75,13 +75,15 @@ const DAY_MS = 86_400_000
 const UNSEEN_DAYS = 7
 
 // How many days ago a kept posting was last seen, when it was neither seen at its source nor
-// conclusively checked in the last 7: it may be closed. Null when there is nothing to say. With
+// conclusively checked in the last 7: it may be closed. Null when there is nothing to say. A
+// conclusive check of a posting that is not closed found it, so the later of the two counts; with
 // no sighting recorded, the last one known is when it was stored.
 export function unseenDays(job: InventoryPosting, now: number): number | null {
     if (job.state !== 'kept') return null
-    const age = (at: string | null | undefined) => (now - Date.parse(at ?? '')) / DAY_MS
-    const seen = age(job.source_lifecycle?.last_seen_at ?? job.created_at)
-    return seen > UNSEEN_DAYS && !(age(job.source_lifecycle?.last_checked_at) <= UNSEEN_DAYS) ? Math.floor(seen) : null
+    const { last_seen_at, last_checked_at } = job.source_lifecycle
+    const times = [last_seen_at ?? job.created_at, last_checked_at].map((at) => Date.parse(at ?? '')).filter((t) => !Number.isNaN(t))
+    const days = (now - Math.max(...times)) / DAY_MS
+    return times.length && days > UNSEEN_DAYS ? Math.floor(days) : null
 }
 
 // The viewer's local date N days ago: the same days postedAgo counts, so the filter

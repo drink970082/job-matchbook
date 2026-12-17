@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { z } from 'zod'
-import { version } from '../../../package.json'
+import packageJson from '../../../package.json'
 import { prisma } from '@/lib/db'
 import { keyScope, type Scope } from '@/lib/api-v1'
 import { getJobPosting, getJobPostings, getStateCounts } from '@/lib/job-actions'
@@ -340,7 +340,7 @@ function addReadTools(server: McpServer) {
 
 export function createMcpServer(scope: Scope): McpServer {
     const writes = scope === 'read_write'
-    const server = new McpServer({ name: writes ? 'Job Matchbook' : 'Job Matchbook (read-only)', version }, {
+    const server = new McpServer({ name: writes ? 'Job Matchbook' : 'Job Matchbook (read-only)', version: packageJson.version }, {
         instructions: writes
             ? "Read and write access to this operator's Job Matchbook. " + INSTRUCTIONS + WRITE_NOTE
             : "Read access to this operator's Job Matchbook. " + INSTRUCTIONS + READ_ONLY_NOTE,

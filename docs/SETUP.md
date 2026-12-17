@@ -264,7 +264,7 @@ gemini mcp add --scope user --transport http \
 key included, in plain text in `~/.claude.json`; Codex reads the key from the
 environment at start and stores only the variable's name. [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/)
 stores the header, key included, in plain text in `~/.gemini/settings.json`, and
-`gemini mcp list` shows the server as connected only in a folder it trusts. Since June 18, 2026
+with its folder trust on it uses MCP servers [only in a trusted folder](https://geminicli.com/docs/cli/trusted-folders/). Since June 18, 2026
 Google serves it only to
 [paid API keys and Gemini Code Assist Standard and Enterprise licenses](https://developers.googleblog.com/en/an-important-update-transitioning-gemini-cli-to-antigravity-cli/).
 
@@ -304,7 +304,8 @@ under a service manager.
 
 **3. Verify.** Ask the assistant to call `get_ats_overview`, then `get_job` on a posting
 and read its description to the last chunk with `get_job_description`. A connection
-counts as working only after you see a completed tool call. `list_jobs` lists the
+counts as working only after you see a completed tool call. Set `TZ` in `.env` to your zone:
+a change your client records without a date gets the server's day (UTC when unset). `list_jobs` lists the
 remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 
 ## Where settings live
