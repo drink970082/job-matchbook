@@ -96,3 +96,33 @@ test('a save that a navigation drops gives the form back with its edits', async 
     await expect(page.getByText(/Version 2, last set by web/)).toBeVisible()
     await expect(confirm).toBeEnabled()
 })
+
+test('a tab opened earlier keeps what others saved since, and asks before it replaces the same field', async ({ page, context }) => {
+    const years = 'Most years of experience a posting may require'
+    const other = await context.newPage()
+    await other.goto('/settings')
+    await other.getByLabel(years).fill('2')
+    await other.getByRole('button', { name: 'Save profile' }).click()
+    await expect(other.getByText(/Version 2, last set by web/)).toBeVisible()
+    await editProfile({ open_to: '["Infra"]', version: 3, actor: 'mcp' }) // an AI client's edit
+
+    const locations = page.getByLabel('Locations (one per line)')
+    await expect(page.getByLabel(years)).toHaveValue('')
+    await locations.fill('Mexico')
+    await page.getByRole('button', { name: 'Save profile' }).click()
+    await expect(page.getByText(/Version 4, last set by web/)).toBeVisible()
+    await expect(page.getByLabel(years)).toHaveValue('2')
+    await expect(page.getByRole('button', { name: 'Remove Infra' })).toBeVisible()
+    await expect(page.getByText(new RegExp(`Changed since the form last showed the profile: "${years}", "Open to"`)).first()).toBeVisible()
+    expect(await readProfile()).toMatchObject({ locations: '["Mexico"]', max_required_years: 2, open_to: '["Infra"]', version: 4 })
+
+    await editProfile({ locations: '["USA"]', version: 5, actor: 'mcp' })
+    await locations.fill('Mexico\nPeru')
+    await page.getByRole('button', { name: 'Save profile' }).click()
+    await expect(page.getByText(/Not saved: the stored profile changed.*"Locations" is now: USA\./)).toBeVisible()
+    expect((await readProfile()).locations).toBe('["USA"]')
+    await expect(locations).toHaveValue('Mexico\nPeru')
+    await page.getByRole('button', { name: 'Save profile' }).click()
+    await expect(page.getByText(/Version 6, last set by web/)).toBeVisible()
+    expect((await readProfile()).locations).toBe('["Mexico","Peru"]')
+})

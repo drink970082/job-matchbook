@@ -579,19 +579,22 @@ BOARD_CHECK_WINDOW_S = 40
 
 
 def answer_board_checks(db_path, *, has_listings=None, now=None) -> int:
-    """Answer the web MCP add_source's pending board checks (#231, #257): read each
-    board's list once through its adapter (`source_check.verify_board`, no detail
-    call) and store why it must not be added, None when it lists a posting. Returns how
-    many were answered. Each is claimed before its fetch, so an answer that cannot be
-    written is not fetched again; checks older than a day are deleted."""
-    now = time.time() if now is None else now
+    """Answer the pending board checks of the web's MCP add_source and Sources tab (#231,
+    #257, #415): read each board's list once through its adapter
+    (`source_check.verify_board`, no detail call) and store why it must not be added, None
+    when it lists a posting. Returns how many were answered. Each is claimed before its
+    fetch, so an answer that cannot be written is not fetched again; checks older than a
+    day are deleted. The queue is read again after each answer: add_source may be waiting
+    on a request that came meanwhile."""
+    clock = time.time if now is None else lambda: now
     stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))  # noqa: E731
     has_listings = has_listings or board_has_listings
     conn = db.connect(db_path)
     try:
-        db.prune_board_checks(conn, before=stamp(now - CHECK_KEEP_S))
+        db.prune_board_checks(conn, before=stamp(clock() - CHECK_KEEP_S))
         answered = 0
-        for row in db.pending_board_checks(conn, since=stamp(now - BOARD_CHECK_WINDOW_S)):
+        while rows := db.pending_board_checks(conn, since=stamp(clock() - BOARD_CHECK_WINDOW_S)):
+            row = rows[0]
             if not db.claim_board_check(conn, row["id"], now=_now()):
                 continue
             reason = verify_board(has_listings, row["source"], row["slug"], row["name"])
@@ -1095,7 +1098,7 @@ def main(argv=None) -> None:
     finally:
         conn.close()
 
-    # The web's "Test connection" requests and MCP add_source's board checks are answered
+    # The web's "Test connection" requests and its board checks are answered
     # within seconds, beside the pass schedule (a pass need not be running), each on its
     # own thread so a slow board never holds a connection test.
     _start_check_loop(lambda: answer_connection_tests(args.db))

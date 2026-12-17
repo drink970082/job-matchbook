@@ -21,24 +21,23 @@ const PROFILE = {
     version: 2, actor: 'mcp', changed_at: null, confirmed_at: null,
 }
 const LOADED = { profile: PROFILE }
-const FIELDS = {
-    title_include: ['engineer'], title_exclude: [], max_age_days: 0, locations: ['remote', 'Boston'],
-    work_authorization: 'citizen', security_clearance: '', exclude_internships: true, exclude_contract: false,
-    education: [{ degree: "master's", field: 'CS' }], experience: [{ title: 'SWE', company: 'Acme', years: 2 }],
-    max_required_years: 2, target_roles: ['Backend'], open_to: [], not_interested: [],
-}
+// One save sent these fields, each with the stored value it was edited from, and nothing else.
+const sent = (patch: Record<string, unknown>, stored: Record<string, unknown> = PROFILE) =>
+    waitFor(() => expect(jest.mocked(setCandidateProfile).mock.calls).toEqual([
+        [patch, 'web', Object.fromEntries(Object.keys(patch).map((k) => [k, stored[k]]))]]))
 const YEARS = 'Most years of experience a posting may require'
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
 
 beforeEach(() => {
     jest.clearAllMocks()
     jest.mocked(getCandidateProfile).mockResolvedValue(LOADED as any)
-    jest.mocked(setCandidateProfile).mockResolvedValue({ success: true, data: { unchanged: false } } as any)
+    jest.mocked(setCandidateProfile).mockImplementation(async (patch) =>
+        ({ success: true, data: { ...PROFILE, ...patch, version: 3, unchanged: false } }) as any)
 })
 afterEach(() => jest.restoreAllMocks())  // the window.confirm spies
 
 describe('SettingsPanel (the one candidate profile form)', () => {
-    it('loads every section and saves them in one write, without a cost prompt', async () => {
+    it('loads every section and saves the edited fields in one write, without a cost prompt', async () => {
         const confirm = jest.spyOn(window, 'confirm')
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByLabelText('Title must contain one of (one per line)')).toHaveValue('engineer')
@@ -51,20 +50,45 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         fireEvent.change(screen.getByLabelText('Drop postings older than (days)'), { target: { value: '30' } })
         fireEvent.click(screen.getByLabelText('Exclude contract / part-time / temporary'))
         save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({
-            ...FIELDS, locations: ['Boston', 'Austin', 'remote'], security_clearance: 'none', max_age_days: 30,
-            exclude_contract: true,
-        }))
+        await sent({ max_age_days: 30, locations: ['Boston', 'Austin', 'remote'], security_clearance: 'none',
+            exclude_contract: true })
         expect(confirm).not.toHaveBeenCalled()
         confirm.mockRestore()
     })
 
-    it('a no-edit save restates the stored locations as stored (order and case)', async () => {
-        jest.mocked(getCandidateProfile).mockResolvedValue({ ...LOADED, profile: { ...PROFILE, locations: ['Remote', 'USA'] } } as any)
+    it.each([
+        ['no edit', () => {}],
+        ['an edit put back', () => {
+            for (const value of ['USA\nPeru', 'USA']) fireEvent.change(screen.getByLabelText('Locations (one per line)'), { target: { value } })
+            for (const value of ['5', '2']) fireEvent.change(screen.getByLabelText(YEARS), { target: { value } })
+            fireEvent.click(screen.getByLabelText('Include remote-eligible postings'))
+            fireEvent.click(screen.getByLabelText('Include remote-eligible postings'))
+        }],
+        ['only a blank line and an empty experience row', () => {
+            fireEvent.change(screen.getByLabelText('Locations (one per line)'), { target: { value: 'USA\n' } })
+            fireEvent.click(screen.getByRole('button', { name: 'Add experience' }))
+        }],
+    ])('a save with %s writes nothing and shows what is stored now', async (_name, edit) => {
+        const stored = { ...PROFILE, locations: ['Remote', 'USA'] }
+        jest.mocked(getCandidateProfile).mockResolvedValue({ profile: stored } as any)
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByLabelText('Locations (one per line)')).toHaveValue('USA')
+        edit()
+        jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...stored, version: 3, open_to: ['Infra'] } } as any)
         save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, locations: ['Remote', 'USA'] }))
+        expect(await screen.findByText(/Version 3/)).toBeInTheDocument()
+        expect(screen.getByText(/Changed since the form last showed the profile: "Open to"\./)).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Remove Infra' })).toBeInTheDocument()
+        expect(screen.queryByLabelText('Title 2')).toBeNull()
+        expect(toast.success).toHaveBeenCalledWith('Candidate profile: nothing changed')
+        expect(setCandidateProfile).not.toHaveBeenCalled()
+    })
+
+    it('a stored entry the form cannot show as typed is not an edit', async () => {
+        jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, title_exclude: ['a\nb'] } } as any)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
+        await screen.findByLabelText(YEARS)
+        expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull()
     })
 
     it('text typed into a list but not added is added when the box is left for Save', async () => {
@@ -73,7 +97,7 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         fireEvent.change(box, { target: { value: 'Data' } })
         fireEvent.blur(box)
         save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, open_to: ['Data'] }))
+        await sent({ open_to: ['Data'] })
     })
 
     it('the form says that work left out of both lists, or one main duty in Not interested, can be cut', async () => {
@@ -110,12 +134,9 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Add to Target roles' }))
         expect(screen.getByLabelText(YEARS)).toHaveValue('')   // never derived from the experience rows
         save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({
-            title_include: [], title_exclude: [], max_age_days: 0, locations: [], work_authorization: '',
-            security_clearance: '', exclude_internships: false, exclude_contract: false,
-            education: [{ degree: 'phd', field: '' }], experience: [{ title: '', company: '', years: 1.5 }], max_required_years: null,
-            target_roles: ['Backend'], open_to: [], not_interested: [],
-        }))
+        // The fields nobody filled in are not written: the row's defaults are the blanks.
+        await sent({ education: [{ degree: 'phd', field: '' }], experience: [{ title: '', company: '', years: 1.5 }],
+            target_roles: ['Backend'] }, { education: [], experience: [], target_roles: [] })
     })
 
     it.each([['', null], ['  ', null], ['0', 0], [' 3 ', 3]])('a maximum of %j years is saved as %j', async (typed, stored) => {
@@ -124,7 +145,7 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         expect(box).toHaveValue('2')
         fireEvent.change(box, { target: { value: typed } })
         save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, max_required_years: stored }))
+        await sent({ max_required_years: stored })
     })
 
     it.each(['-1', '61', '1.5', 'two', '1e1', '0x2'])('a maximum of %j years is refused before anything is sent', async (typed) => {
@@ -136,6 +157,15 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         expect(screen.getByLabelText(YEARS)).toHaveValue(typed)
     })
 
+    it('text that is no number is refused also where no maximum is stored', async () => {
+        jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, max_required_years: null } } as any)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
+        fireEvent.change(await screen.findByLabelText(YEARS), { target: { value: 'two' } })
+        expect(screen.getByRole('button', { name: 'Discard changes' })).toBeInTheDocument()
+        save()
+        expect(toast.error).toHaveBeenCalledWith(`"${YEARS}" must be empty or a whole number from 0 to 60`)
+    })
+
     it('a refused maximum age is named as the form labels it', async () => {
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         fireEvent.change(await screen.findByLabelText('Drop postings older than (days)'), { target: { value: '1.5' } })
@@ -143,15 +173,14 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         expect(toast.error).toHaveBeenCalledWith('"Drop postings older than (days)" must be a whole number from 0 to 3650')
     })
 
-    it.each([['Top Secret', 'top secret', 'Top Secret'], [' None ', 'none', 'I have none (skip postings that require one)'],
-        ['confidential', 'confidential', 'Confidential'], ['  ', '', '(do not check)']])(
-        'a stored clearance %j shows its option and is saved as %j', async (clearance, saved, label) => {
+    it.each([['Top Secret', 'Top Secret'], [' None ', 'I have none (skip postings that require one)'],
+        ['confidential', 'Confidential'], ['  ', '(do not check)']])(
+        'a stored clearance %j shows its option and is no edit', async (clearance, label) => {
         jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, security_clearance: clearance } } as any)
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByLabelText('Security clearance')).toHaveDisplayValue(label)
         expect(screen.queryByText(/not accepted/)).not.toBeInTheDocument()
-        save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, security_clearance: saved }))
+        expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull()
     })
 
     it('a stored clearance outside the list is shown, marked, and refused by name until another is chosen', async () => {
@@ -159,12 +188,13 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         const select = await screen.findByLabelText('Security clearance')
         expect(select).toHaveDisplayValue('noen (not accepted: choose another)')
+        fireEvent.change(screen.getByLabelText(YEARS), { target: { value: '4' } })
         save()
         expect(toast.error).toHaveBeenCalledWith('"Security clearance" must be blank or one of: none, confidential, secret, top secret, ts/sci')
         expect(setCandidateProfile).not.toHaveBeenCalled()
         fireEvent.change(select, { target: { value: 'none' } })
         save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, security_clearance: 'none' }))
+        await sent({ security_clearance: 'none', max_required_years: 4 }, { ...PROFILE, security_clearance: 'noen' })
     })
 
     it('a stored 0 shows as 0', async () => {
@@ -179,7 +209,7 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         fireEvent.change(await screen.findByLabelText('Open to'), { target: { value: 'Data' } })
         fireEvent.click(screen.getByRole('button', { name: 'Add to Open to' }))
         save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, open_to: ['Data'] }))
+        await sent({ open_to: ['Data'] })
         expect(confirm).not.toHaveBeenCalled()
         expect(screen.getByText(/checks each posting still waiting for triage again: up to one model call each/)).toBeInTheDocument()
     })

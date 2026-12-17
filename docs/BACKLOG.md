@@ -99,6 +99,9 @@ data before selecting it.
   is unbuilt.
 ## Web, docs and skills
 
+- **The AI provider and Sources forms in Settings send all their fields:** a tab opened
+  before another one saved puts the older values back, as the profile form did. Only the web writes
+  these settings, so it takes two tabs.
 - `deleteApplication`, `deleteHistoryItem`, `exportApplicationsCSV`,
   `importApplicationsCSV`, `getCategories` and `setCategories` are covered only by the
   excluded integration suite (`*.int.test.ts`); `getApplicationHistory` has no test.

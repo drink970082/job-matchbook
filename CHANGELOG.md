@@ -26,6 +26,25 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - The posting's dialog says that no description is stored, and what would fetch it. MCP `get_job`,
     `list_jobs` and `get_job_description` have `has_description`.
   - Postings rescued before are asked for too, on the first pass after the upgrade.
+- **The profile form saves only the fields you edited (#436)**: a Settings tab opened before
+  another tab or your AI client changed the profile no longer puts the older values back. After a
+  save the form shows what is stored, and names the fields that changed since it last showed them,
+  also beside the Confirm button. If a field you edited was changed in the meantime, nothing is
+  saved: the form shows the value stored now, and a second Save replaces it. MCP
+  `set_candidate_profile` works as before.
+  - A save with no edit writes nothing. On a new install it stored an empty profile.
+  - A confirmation that gets no answer within 10 seconds says that it may not have happened,
+    and the page is read again.
+- **The web reads a board URL by the worker's rule (#413)**: the Sources form and MCP
+  `add_source` took `careers.smartrecruiters.com/oneclick-ui`, a page of the platform, for a
+  company, and a Workday host written with a percent-encoded or non-ASCII character. Boards already
+  on the watchlist are not touched.
+- **A board added in Sources is checked at once (#415)**: the add is immediate as before, and
+  the worker then reads the board's list. The row says "Checking the board", then "Lists
+  postings" or why the check failed, with a button to remove the board. A wrong address
+  read "Never fetched" until the next pass, up to a day later. The board is never refused or removed for
+  its check. Without a running worker daemon the row reads "Not checked". Restart the worker
+  with this version: an older one answers only within 40 seconds of the add.
 - **Settings has "Connect an AI client" (#477)**: the connection commands and the texts to give
   your client are there for good. They were only in the setup checklist, which goes away when
   setup is complete; its step now links to the section.

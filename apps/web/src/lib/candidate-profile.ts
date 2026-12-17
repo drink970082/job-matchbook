@@ -186,6 +186,12 @@ export function profileView(row: Row) {
 }
 export type ProfileView = ReturnType<typeof profileView>
 
+// The fields while nobody has set a profile.
+export const BLANK_PROFILE: ProfileFields = profileView({})
+
+// Whether two values of one field, as profileView returns them, are the same.
+export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
 // The requirements stage has something to check: same rule as the worker's
 // CandidateProfile.requirements_candidate().
 export const requirementsConfigured = (p: Pick<ProfileView, 'education' | 'work_authorization' |
