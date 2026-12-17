@@ -6,7 +6,8 @@ import { type Actor, STATUSES } from '@/lib/constants'
 import { historyDay } from '@/lib/utils'
 import { Refusal, refused } from '@/lib/refusal'
 import { duplicateKey } from '@/lib/application-match'
-import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, isBlank, knownZone, linkPosting, moveFirstApplied, postingsByUrl, rowOfDay, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { checkedActor } from '@/lib/action-helpers'
+import { applicationAudit, applicationSearchClause, checkedDate, createApplication, duplicateError, findDuplicate, isBlank, knownZone, moveFirstApplied, postingsByUrl, rowOfDay, syncStatusFromHistory, CATEGORY_FALLBACK } from '@/lib/application-rules'
 
 // Header sort on the Applications table (#205): one column, server-side (paginated).
 export type ApplicationSort = { sort: 'company' | 'date' | 'status'; dir: 'asc' | 'desc' }
@@ -102,22 +103,15 @@ export async function addApplication(data: {
             const existing = await findDuplicate(tx, data, jobId !== null)
             if (existing) throw duplicateError(existing)
 
-            const row = await tx.applications.create({
-                data: {
-                    company_name: data.company_name,
-                    job_title: data.job_title,
-                    date_applied: data.date_applied,
-                    category,
-                    status,
-                    application_url: data.application_url || '',
-                    notes: data.notes || '',
-                    last_updated: new Date().toISOString(),
-                    actor,
-                },
-            })
-            await writeInitialHistory(tx, row)
-            await tx.audit_log.create({ data: applicationAudit(actor, 'add', row.id, row) })
-            if (jobId !== null) await linkPosting(tx, row.id, jobId, actor)
+            const row = await createApplication(tx, {
+                company_name: data.company_name,
+                job_title: data.job_title,
+                date_applied: data.date_applied,
+                category,
+                status,
+                application_url: data.application_url || '',
+                notes: data.notes || '',
+            }, actor, jobId)
             return { ...row, linked_job_id: jobId }
         })
 

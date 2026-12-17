@@ -6,7 +6,8 @@ import { type Actor } from '@/lib/constants'
 import { todayISO } from '@/lib/utils'
 import { Refusal, refused } from '@/lib/refusal'
 import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
-import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, likeLiteral, unlinkedApplications, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { checkedActor, likeLiteral } from '@/lib/action-helpers'
+import { checkedDate, createApplication, duplicateError, findDuplicate, unlinkedApplications, CATEGORY_FALLBACK } from '@/lib/application-rules'
 import { bestApplication } from '@/lib/application-match'
 import { POSTING_STATES, STATE_SQL } from '@/lib/posting-state.mjs'
 import { postingReason } from '@/lib/posting-reason'
@@ -244,30 +245,15 @@ export async function markJobApplied(id: number, category: string | undefined, a
             const dup = opts.createNew ? null : await findDuplicate(tx, posting, true)
             if (dup) throw duplicateError(dup)
 
-            const newApp = await tx.applications.create({
-                data: {
-                    company_name: posting.company_name,
-                    job_title: posting.job_title,
-                    application_url: posting.job_url || '',
-                    date_applied: date,
-                    category: cat,
-                    status: 'Applied',
-                    notes: '',
-                    last_updated: new Date().toISOString(),
-                    actor,
-                },
-            })
-            await writeInitialHistory(tx, newApp)
-            await tx.audit_log.create({ data: applicationAudit(actor, 'add', newApp.id, newApp) })
-
-            const updated = await tx.job_postings.updateMany({
-                where: { id, application_id: null },
-                data: {
-                    application_id: newApp.id,
-                    updated_at: new Date().toISOString(),
-                },
-            })
-            if (updated.count !== 1) throw new Refusal('Job is not eligible to mark applied')
+            const newApp = await createApplication(tx, {
+                company_name: posting.company_name,
+                job_title: posting.job_title,
+                application_url: posting.job_url || '',
+                date_applied: date,
+                category: cat,
+                status: 'Applied',
+                notes: '',
+            }, actor, id)
 
             return { success: true, data: newApp }
         })

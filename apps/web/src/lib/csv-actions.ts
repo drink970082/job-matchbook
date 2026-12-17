@@ -3,8 +3,7 @@
 import { prisma } from '@/lib/db'
 import { STATUSES } from '@/lib/constants'
 import { duplicateKey, urlIdentity } from '@/lib/application-match'
-import { applicationAudit, isDay, linkPosting, postingsByUrl, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
-import { Refusal } from '@/lib/refusal'
+import { createApplication, isDay, postingsByUrl, CATEGORY_FALLBACK } from '@/lib/application-rules'
 
 const CSV_COLUMNS = [
     'company_name',
@@ -199,35 +198,20 @@ export async function importApplicationsCSV(csvText: string) {
                     // the CSV supplies, defaulting only when blank.
                     const category = (get('category') || '').trim() || CATEGORY_FALLBACK
 
-                    const created = await tx.applications.create({
-                        data: {
-                            company_name,
-                            job_title,
-                            date_applied,
-                            category,
-                            status,
-                            application_url: get('application_url') || '',
-                            notes: get('notes') || '',
-                            last_updated: new Date().toISOString(),
-                        },
-                    })
-                    await writeInitialHistory(tx, created)
-                    await tx.audit_log.create({ data: applicationAudit('web', 'add', created.id, created) })
-                    a++
-                    const url = urlIdentity(created.application_url)
-                    const jobId = url === null ? undefined : byUrl.get(url)
-                    if (jobId !== undefined) {
+                    const application_url = get('application_url')
+                    const url = urlIdentity(application_url)
+                    let jobId = (url !== null && byUrl.get(url)) || null
+                    if (jobId !== null) {
                         byUrl.delete(url!)
-                        // The lookup predates this chunk: a posting linked since stays with
-                        // its application and the row is added unlinked. linkPosting refuses
-                        // before it writes, so the chunk goes on.
-                        try {
-                            await linkPosting(tx, created.id, jobId, 'web')
-                            l++
-                        } catch (error) {
-                            if (!(error instanceof Refusal)) throw error
-                        }
+                        // The lookup predates this chunk: a posting linked or gone since is
+                        // not linked, and the row is added without it.
+                        if (!await tx.job_postings.count({ where: { id: jobId, application_id: null } })) jobId = null
                     }
+                    await createApplication(tx, {
+                        company_name, job_title, date_applied, category, status, application_url, notes: get('notes'),
+                    }, 'web', jobId)
+                    a++
+                    if (jobId !== null) l++
                 }
 
                 return { a, s, l, e, w }
