@@ -14,8 +14,6 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- `feat/posted-date-and-rescued-description`: #472 (no posted date says first seen) and #441
-  (a rescued posting with no description is fetched), in one PR.
 
 ## Do next — the pick order
 
