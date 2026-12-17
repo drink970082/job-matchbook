@@ -7,6 +7,13 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The worker validates the host before a request and re-checks redirect targets**: the check on
+  outgoing URLs accepts only a host that every HTTP client reads the same way, so a URL with user
+  info or a malformed host is refused, and so is an IP literal that is not public unicast.
+  Phenom, iCIMS, Pinpoint, Workday and Oracle boards now check each redirect before following
+  it, at most 5, as recipe boards did. A `Cookie` or `Proxy-Authorization` header of a recipe
+  is dropped on every redirect, and `Authorization` when the host changes. `idna`, which
+  `requests` already installs, is a direct dependency.
 - **You set the years of experience a posting may require (#432)**: a new profile field, "Most
   years of experience a posting may require" (`max_required_years`, a whole number from 0 to
   60), in Settings and MCP `set_candidate_profile`. Triage cuts a posting that requires more,

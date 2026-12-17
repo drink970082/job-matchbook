@@ -21,7 +21,7 @@ import requests
 
 from ats_worker.fetch._pacing import retry_after
 from ats_worker.fetch._paged import paged_details
-from ats_worker.util import html_to_text, slug_url, to_iso_date
+from ats_worker.util import get_redirect_safe, html_to_text, slug_url, to_iso_date
 
 SOURCE = "phenom"
 
@@ -131,8 +131,8 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
         wait = RETRY_BASE_WAIT
         resp = None
         for attempt in range(RETRY_ATTEMPTS + 1):
-            resp = http.get(search_url, params={"domain": domain, "start": start},
-                            timeout=timeout)
+            resp = get_redirect_safe(http, search_url, timeout=timeout,
+                                     params={"domain": domain, "start": start})
             if getattr(resp, "status_code", None) not in THROTTLE_STATUSES:
                 return resp, False
             asked = retry_after(resp, now_fn())
@@ -198,8 +198,8 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
                 return stub       # stored un-hydrated, no detail call
         description = ""
         try:
-            detail = http.get(detail_url,
-                              params={"domain": domain, "position_id": pid}, timeout=timeout)
+            detail = get_redirect_safe(http, detail_url, timeout=timeout,
+                                       params={"domain": domain, "position_id": pid})
             detail.raise_for_status()
             description = _require_ok(detail.json()).get("jobDescription") or ""
         except Exception:

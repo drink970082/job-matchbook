@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import requests
 
-from ats_worker.util import html_to_text, slug_url
+from ats_worker.util import get_redirect_safe, html_to_text, slug_url
 
 SOURCE = "pinpoint"
 API = "https://{slug}.pinpointhq.com/postings.json"
@@ -46,6 +46,6 @@ def parse_jobs(payload: dict, company_name: str) -> list[dict]:
 def fetch(slug: str, company_name: str, session: requests.Session | None = None,
           timeout: int = 20) -> list[dict]:
     http = session or requests
-    resp = http.get(slug_url(API, slug=slug), timeout=timeout)
+    resp = get_redirect_safe(http, slug_url(API, slug=slug), timeout=timeout)
     resp.raise_for_status()
     return parse_jobs(resp.json(), company_name)

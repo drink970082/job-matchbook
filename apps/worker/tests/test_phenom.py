@@ -21,6 +21,8 @@ class _Resp:
     """Mimics requests' contract: raise_for_status() raises for a >=400 status_code
     (with the response attached), and headers are readable off the response."""
 
+    is_redirect = False
+
     def __init__(self, data, *, raise_exc=None, status_code=None, headers=None):
         self._data = data
         self._raise_exc = raise_exc
@@ -46,7 +48,7 @@ class _FakeSession:
         self._bad = {str(i) for i in bad_ids}
         self.gets: list[tuple] = []
 
-    def get(self, url, params=None, timeout=None):
+    def get(self, url, params=None, timeout=None, **_kw):
         self.gets.append((url, params))
         params = params or {}
         if url.endswith("/search"):
@@ -150,7 +152,7 @@ class _GateSession:
     def __init__(self):
         self.detail_ids: list[str] = []
 
-    def get(self, url, params=None, timeout=None):
+    def get(self, url, params=None, timeout=None, **_kw):
         params = params or {}
         if url.endswith("/search"):
             if params.get("start", 0) == 0:
@@ -226,7 +228,7 @@ def test_fetch_builds_absolute_job_url_from_slug_host():
 
 def test_fetch_keeps_an_already_absolute_public_url_unchanged():
     class _AbsSession:
-        def get(self, url, params=None, timeout=None):
+        def get(self, url, params=None, timeout=None, **_kw):
             params = params or {}
             if url.endswith("/search"):
                 if params.get("start", 0) == 0:
@@ -277,7 +279,7 @@ class _ThrottledSearchSession:
         headers = {} if self._retry_after is None else {"Retry-After": self._retry_after}
         return _Resp(None, status_code=self._status, headers=headers)
 
-    def get(self, url, params=None, timeout=None):
+    def get(self, url, params=None, timeout=None, **_kw):
         params = params or {}
         if not url.endswith("/search"):
             return _Resp(DETAIL)
@@ -495,7 +497,7 @@ def test_non_429_search_error_is_not_retried():
         def __init__(self):
             self.calls = 0
 
-        def get(self, url, params=None, timeout=None):
+        def get(self, url, params=None, timeout=None, **_kw):
             self.calls += 1
             return _Resp(None, status_code=500)
 
