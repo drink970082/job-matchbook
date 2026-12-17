@@ -2,12 +2,10 @@
 
 import { useEffect, useState } from 'react'
 
-// Subscription quota bar, fed by /api/quota (the snapshot the worker captures once
-// per requirements pass from the provider's own usage endpoint). Reflects the
-// LAST pass — a budget indicator, not a live meter. Polls the local route while
-// mounted (free — reads a local file, never calls a provider). The snapshot names the
-// backend it describes, so switching backends relabels the bar on the next capture
-// rather than silently showing the other provider's numbers. See docs/SPEC.md §7.2.
+// Subscription quota bar, fed by /api/quota: one block per subscription the stored settings
+// use, from the snapshot the worker took at its last pass on that subscription. A budget
+// indicator, not a live meter. Polls the local route while mounted (free: it reads a local
+// file and never calls a provider). See docs/SPEC.md section 7.2.
 
 export interface UsageLimit {
     key: string
@@ -16,19 +14,17 @@ export interface UsageLimit {
     resets_at: number | null // epoch seconds
 }
 export interface Usage {
-    auth_required?: boolean
-    login_command?: string // ready-to-paste re-login command, set with auth_required
-    backend: string | null
+    backend: string
     plan_type: string | null
     limits: UsageLimit[]
     as_of: string | null // ISO
+    auth_required: boolean
+    login_command: string | null // ready-to-paste re-login command, set with auth_required
 }
 
-// Which subscription the numbers describe. A null/unknown backend predates the backend
-// field (or is a hand-written file).
-const BACKEND_LABELS: Record<string, string> = { codex: 'Codex', claude: 'Claude Code' }
-export function backendLabel(backend: string | null): string {
-    return (backend && BACKEND_LABELS[backend]) || 'Subscription'
+const BACKEND_LABELS: Record<string, string> = { codex: 'Codex', 'claude-code': 'Claude Code' }
+export function backendLabel(backend: string): string {
+    return BACKEND_LABELS[backend] ?? 'Subscription'
 }
 
 // codex reports window_minutes, not a name — map the common ones to a friendly label.
@@ -56,45 +52,23 @@ export function formatResetsIn(resetsAt: number | null, nowSec = Date.now() / 10
     return d > 0 ? `resets in ${d}d ${h}h` : `resets in ${h}h`
 }
 
-export function QuotaBar({ pollMs = 60000 }: { pollMs?: number }) {
-    const [usage, setUsage] = useState<Usage | null>(null)
-
-    useEffect(() => {
-        let alive = true
-        const load = () => {
-            // try/catch guards a missing `fetch` (SSR / test env) — that throws
-            // synchronously, before the promise chain's .catch can see it.
-            try {
-                fetch('/api/quota')
-                    .then((r) => r.json())
-                    .then((d: Usage) => { if (alive) setUsage(d) })
-                    .catch(() => { /* transient: keep the last-good snapshot */ })
-            } catch { /* no fetch available — stay in the empty state */ }
-        }
-        load()
-        const t = setInterval(load, pollMs)
-        return () => { alive = false; clearInterval(t) }
-    }, [pollMs])
-
-    if (usage?.auth_required) {
+function Snapshot({ usage }: { usage: Usage }) {
+    const who = backendLabel(usage.backend)
+    if (usage.auth_required) {
         return (
-            <div role="status" className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-                <p>{backendLabel(usage.backend)} login needs attention. Re-login to resume ATS evaluation:</p>
+            <div role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                <p>{who} login needs attention. Re-login to resume ATS evaluation:</p>
                 {usage.login_command && (
                     <code className="mt-2 block overflow-x-auto text-xs">{usage.login_command}</code>
                 )}
             </div>
         )
     }
-
-    if (!usage || usage.limits.length === 0) {
-        return <div className="text-xs text-muted-foreground">No subscription usage recorded yet.</div>
+    if (usage.limits.length === 0) {
+        return <div className="text-xs text-muted-foreground">No {who} usage recorded yet.</div>
     }
-
-    const asOf = usage.as_of ? new Date(usage.as_of).toLocaleString() : ''
-    const who = backendLabel(usage.backend)
     return (
-        <div className="space-y-2 mb-4">
+        <div className="space-y-2">
             {usage.limits.map((l) => {
                 const pct = Math.min(100, Math.max(0, l.used_percent))
                 return (
@@ -109,7 +83,37 @@ export function QuotaBar({ pollMs = 60000 }: { pollMs?: number }) {
                     </div>
                 )
             })}
-            {asOf && <div className="text-[10px] text-muted-foreground">as of {asOf}</div>}
+            {usage.as_of && <div className="text-[10px] text-muted-foreground">as of {new Date(usage.as_of).toLocaleString()}</div>}
+        </div>
+    )
+}
+
+export function QuotaBar({ pollMs = 60000 }: { pollMs?: number }) {
+    const [snapshots, setSnapshots] = useState<Usage[]>([])
+
+    useEffect(() => {
+        let alive = true
+        const load = () => {
+            // try/catch guards a missing `fetch` (SSR / test env) — that throws
+            // synchronously, before the promise chain's .catch can see it.
+            try {
+                fetch('/api/quota')
+                    .then((r) => r.json())
+                    .then((d: { snapshots: Usage[] }) => { if (alive && Array.isArray(d.snapshots)) setSnapshots(d.snapshots) })
+                    .catch(() => { /* transient: keep the last-good snapshots */ })
+            } catch { /* no fetch available — stay in the empty state */ }
+        }
+        load()
+        const t = setInterval(load, pollMs)
+        return () => { alive = false; clearInterval(t) }
+    }, [pollMs])
+
+    if (snapshots.length === 0) {
+        return <div className="text-xs text-muted-foreground">No subscription usage recorded yet.</div>
+    }
+    return (
+        <div className="space-y-4 mb-4">
+            {snapshots.map((u) => <Snapshot key={u.backend} usage={u} />)}
         </div>
     )
 }

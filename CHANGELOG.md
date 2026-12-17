@@ -7,6 +7,50 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The quota bar shows every subscription the settings use, and a logged-out Claude Code says
+  so (#419)**: `quota.json` holds one entry per provider (`codex`, `claude-code`) instead of one
+  in all, and the Activity page shows each with its own "as of" time, from the snapshot and no
+  longer from the file's date. A logged-out `claude-code` shows the command that logs it in again,
+  as `codex` did; the bar kept its old numbers.
+  - **What the CLI's own calls said in the pass decides**: calls that failed for the login show the
+    notice even when the stored files look fine (an expired token that can no longer be renewed),
+    and an answered call takes it back. `codex` logged in with an API key shows no notice: it has
+    no subscription usage.
+  - A `claude-code` call that fails for the login or the usage limit is now counted as
+    `provider_auth` or `quota_exhausted` in the requirements stage and the connection test; it was
+    `provider_error`, because that CLI prints its error on stdout. Triage failures still show
+    `provider_unavailable`.
+  - A job description that says "please log in" or "usage limit" no longer names the cause of a
+    failed `codex` call, which repeats the description in its error output.
+  - The `[quota]` log lines no longer quote an exception or an answer, which could hold the token
+    or the account's e-mail address: they name the exception's type and the answer's keys. **If you
+    shared a worker log, look for `[quota]` lines in it.**
+  - A snapshot from before the update is not shown: the bar says "No Codex usage recorded yet"
+    until the next pass replaces the file. Update the web before the worker, or both together
+    (the Activity page of an older web cannot read the new file), and reload an Activity page
+    that was open.
+  - A script that reads `quota.json` or `/api/quota` finds the snapshot under its provider's name, or
+    in `snapshots`. The name `claude` is `claude-code`, and the field `codex_home` is gone:
+    `login_command` holds it.
+- **The worker has no default database, reads no Ollama variable, and shows the quota of each
+  subscription a pass used (#443)**. The provider wiring moved out of `run.py`; requests,
+  verdicts and the stored model names are the same.
+  - **`--db` has no default.** With neither `--db` nor `DB_PATH`, the worker exits with status 2 and
+    names `DB_PATH` before it opens anything, `--test-connection` and the daemon included, and
+    `make doctor` fails its database row. A path with no file there is refused the same way; the
+    worker created an empty database. Without either it opened `apps/web/prisma/applications.db`, which no
+    install step creates. **A native worker needs `DB_PATH=<path of the web's database>` in
+    `apps/worker/.env`, or `--db` in its command line.** If the service unit passes `--db`, it
+    starts as before; set `DB_PATH` too, for `make doctor` and passes run by hand. The Docker
+    install sets it and needs nothing.
+  - **`OLLAMA_NUM_CTX` is no longer read** from `.env` or the environment: the context window asked
+    of Ollama is 8192 tokens, and each stage sends at most 16384 characters of a description to
+    any provider (only `openrouter-native` gets all of it), the values without the variable.
+    Delete the line from `apps/worker/.env`; a worker that ran with another value now runs with
+    these, and its new verdicts store `jd16384` in their model name.
+  - **The quota is read for the triage stage's subscription too**, when it is not the requirements
+    stage's: `codex` for one and `claude-code` for the other show two bars. One more free request
+    per pass; a triage stage that was skipped sends none. Nothing to do.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description

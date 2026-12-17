@@ -1,86 +1,57 @@
-"""Subscription quota telemetry: read the operator's remaining budget from the
-provider's own usage endpoint and persist a small snapshot (`quota.json`) for the
-web UI's bar.
+"""Subscription quota telemetry: after a stage ran on a subscription CLI, read what is left
+of that subscription from the provider's own usage endpoint and store it in `quota.json`,
+which the web's quota bar shows.
 
-One HTTP GET per requirements pass against the subscription backend that ran (a
-`providers` row with `quota=True`: codex, claude-code), retried
-on a retryable failure (see `_ATTEMPTS`). Both
-providers answer with the same three facts — a plan name, a percent used, and when
-the window resets — so `_snapshot` folds them into one shape and the web bar renders
-either without branching.
+`quota.json` maps a backend, by its `providers` name (`codex`, `claude-code`), to its snapshot:
+`{backend, plan_type, limits: [{key, used_percent, window_minutes, resets_at}], as_of}`. A
+logged-out backend also has `auth_required`, a ready-to-paste `login_command`, which the web
+shows with no branch per backend, and `login_mark` (see `_login_mark`). A capture replaces its
+own entry and keeps the others.
 
-WHY not the codex session rollout (the pre-2026-07-29 approach): `codex exec --json`
-streams only thread/turn/item events and never carries `rate_limits`, so the figures
-were scraped out of the session rollout — which meant dropping `--ephemeral` on every
-codex call, leaving the full résumé+profile+JD prompt on disk until it was reaped,
-and guessing which rollout was "ours" by mtime. `GET /backend-api/codex/usage` returns
-the same accounting directly, so codex calls are `--ephemeral` again and nothing is
-written to disk to be cleaned up.
+No line printed here holds a token, an account detail or the text of an answer: an exception is
+named by its type, an unexpected answer by its keys.
 
-**Which budget this describes.** For codex it is the ChatGPT subscription that
-`codex login` authenticated — the same budget the codex provider spends. For claude it
-is the **Claude Code subscription** the `claude-code` provider spends. The metered `api`
-backend has no percent-of-quota endpoint and writes no snapshot. The snapshot records
-`backend` and the web labels the bar with it.
+Each snapshot describes the budget its provider spends: the ChatGPT subscription for `codex`,
+the Claude subscription for `claude-code`. The metered `api` backend has no percent-of-quota
+endpoint, so it has no snapshot.
 
-A logged-out backend publishes `auth_required` plus a ready-to-paste
-`login_command`; the web shows it as-is, with no per-backend branching.
+`codex exec --json` never reports `rate_limits`; reading them from a session rollout would
+leave the whole prompt on disk. So codex calls stay `--ephemeral` and the endpoint is asked.
 """
 from __future__ import annotations
 
+import fcntl
 import http.client
 import json
+import math
 import os
+import ssl
+import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager, suppress
 from datetime import datetime
 
 _TIMEOUT = 10
-# WHAT IS MEASURED: the 12:00 pass on 2026-07-31 made 26 fit calls and the usage fetch
-# returned HTTP 403 (named by the diagnostics #60 shipped that morning). Hand-calling the
-# same endpoint straight after gave 403, then 200, then 403 inside forty seconds.
-#
-# WHAT THE LOCAL EVIDENCE DOES NOT SETTLE: whether this is a WAF blip or a rate limit.
-# Cloudflare rate-limiting rules commonly answer **403** rather than 429, and a limiter
-# near its threshold produces exactly the alternation above, so the observation alone is
-# consistent with both. The hand calls also came from a different client than the in-pass
-# failure and may not sample the same thing.
-#
-# WHAT UPSTREAM SAYS, which is stronger evidence than either: openai/codex#18688 is an
-# open report of **Cloudflare 403ing the CLI while a browser works on the same account
-# and network**, attributed to the rustls TLS fingerprint reading as non-browser traffic;
-# #18686, #18681, #9271 and #8516 are the same 403 on `/responses` and
-# `/responses/compact`. So a 403 here is a known, account-independent, intermittent
-# edge behaviour rather than a quota signal — which is what a retry is for. Note our
-# client is Python `urllib`, a different fingerprint again, so treat the upstream reports
-# as corroborating the MECHANISM, not as measurements of this exact caller.
-#
-# So the schedule is deliberately AGNOSTIC: spacing that grows past the only interval at
-# which the state was ever observed to change (20s), which covers a transient blip on the
-# early attempt and a short-lived limiter on the late one. A flat 2s schedule would fit
-# three attempts inside four seconds — shorter than the single sampling interval any
-# transition was seen at, so its attempts would be far more correlated than the
-# alternation that motivated them.
-#
-# Read at CALL time, not bound as a default, so a test can shorten them (see `_get_json`).
+# The codex endpoint answers 403 intermittently: the same request gets a 403 and a 200 within
+# a minute (Cloudflare, which also refuses the codex CLI itself at times: openai/codex#18688).
+# A 403 is therefore no verdict on the login or the quota. The growing gaps cover a short blip
+# and a short-lived rate limit. Both are read at call time, so a test can shorten them.
 _ATTEMPTS = 4
 _RETRY_SLEEPS = (2.0, 8.0, 20.0)
 
 CODEX_USAGE_URL = "https://chatgpt.com/backend-api/codex/usage"
 CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 
-# chatgpt.com sits behind Cloudflare, which 403s urllib's default
-# `Python-urllib/3.x` — and 403s a browser-looking `Mozilla/5.0` too. Any honest
-# client name passes, so send one rather than impersonating a browser. (Verified
-# 2026-07-29: default -> 403, "ats-worker/1.0" -> 200.)
+# chatgpt.com refuses (403) urllib's default `Python-urllib/3.x` and a browser-looking
+# `Mozilla/5.0`; an honest client name passes.
 _USER_AGENT = "ats-worker/1.0"
 
 # Claude names its windows; codex reports raw seconds. The `limits[]` rows carry a
-# `group` ("session" / "weekly") that maps cleanly to a duration; the legacy flat
-# buckets are keyed by name. An unmapped name yields None and the bar falls back to a
-# generic label rather than inventing a duration.
+# `group` ("session" / "weekly") that maps to a duration; the flat buckets are keyed by
+# name. An unmapped name yields None and the bar shows a generic label.
 _CLAUDE_GROUP_MINUTES = {"session": 300, "weekly": 10080}
 _CLAUDE_BUCKET_MINUTES = {
     "five_hour": 300,
@@ -89,30 +60,73 @@ _CLAUDE_BUCKET_MINUTES = {
     "seven_day_opus": 10080,
 }
 
+# Per backend: the variable that moves the CLI's home, its default under $HOME, and the
+# command that logs in again.
+_CLI_LOGIN = {
+    "codex": ("CODEX_HOME", ".codex", "codex login --device-auth"),
+    "claude-code": ("CLAUDE_CONFIG_DIR", ".claude", "claude auth login"),
+}
+# A claude CLI with one of these set uses it and needs no credentials file.
+_CLAUDE_ENV_LOGINS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
 
-def _read_json(path: str):
-    """Parse a JSON file, or None if it's missing/unreadable/malformed."""
+
+class LoginRequired(Exception):
+    """The backend's CLI is logged out: it stored no usable token, or the endpoint answered
+    401 to the one it stored."""
+
+
+def _finite(text: str) -> float:
+    """A JSON number; ValueError for `NaN`, `Infinity` and one too large for a float, which
+    the web could not read back."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("not a finite number")
+    return value
+
+
+def _loads(text: str):
+    """Parse JSON; ValueError for anything that is none, nested too deep for the parser
+    included."""
+    try:
+        return json.loads(text, parse_constant=_finite, parse_float=_finite)
+    except RecursionError:
+        raise ValueError("nested too deep") from None
+
+
+def _cause(exc: BaseException) -> str:
+    """An exception for the log: its type and the system's words for an error number. Never
+    its message, which can quote a header with the token in it."""
+    text = type(exc).__name__
+    reason = getattr(exc, "reason", None)
+    if isinstance(reason, BaseException):           # URLError wraps the one that says why
+        return f"{text} ({_cause(reason)})"
+    number = getattr(exc, "errno", None)
+    if not isinstance(number, int) or number <= 0 or isinstance(exc, ssl.SSLError):
+        return text                 # a resolver's or OpenSSL's number is no system error
+    return f"{text}: {os.strerror(number)}"
+
+
+def _keys(data: dict) -> str:
+    return f"its keys are {sorted(data)}"[:160]
+
+
+def _read_object(path: str) -> dict:
+    """The JSON object in a file; empty when the file is missing, unreadable, cut off or
+    holds anything else."""
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
-    except (OSError, json.JSONDecodeError):
-        return None
+            data = _loads(fh.read())
+    except (OSError, ValueError):       # ValueError: malformed JSON, or bytes that are no text
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _get_json(url: str, headers: dict, *, attempts: int | None = None, sleep=None):
-    """GET with bounded retries — the diagnostics live in `_get_json_once`.
+    """GET `url` and parse the JSON body, up to `_ATTEMPTS` times; None when no attempt
+    answered. Raises `LoginRequired` on a 401.
 
-    Only *transport-ish* failures are retried. A 401 (not logged in) and a 404 are
-    verdicts rather than blips, and retrying them only delays the same answer.
-
-    `attempts`/`sleep` default to the module constants **read at call time**, so a test
-    can shorten the schedule by passing them. Do not re-bind them as parameter defaults:
-    a default is evaluated at def time, which silently ignores both a monkeypatched
-    `time.sleep` and a monkeypatched `_ATTEMPTS`.
-
-    Worst case this costs `attempts * _TIMEOUT + sum(_RETRY_SLEEPS)` = **70s**, once per
-    pass, inside `pass_lock`. That bound is hit by a hanging endpoint, not by the 403
-    this targets, and a pass runs ~55 minutes.
+    A 401 and a 404 are not retried: they would be answered the same. At worst (an endpoint
+    that hangs) this takes `attempts * _TIMEOUT + sum(_RETRY_SLEEPS)`, 70 s, inside the pass.
     """
     attempts = _ATTEMPTS if attempts is None else attempts
     sleep = time.sleep if sleep is None else sleep
@@ -128,65 +142,31 @@ def _get_json(url: str, headers: dict, *, attempts: int | None = None, sleep=Non
 
 
 def _get_json_once(url: str, headers: dict):
-    """GET `url` and parse the JSON body -> `(data, retryable)`.
+    """One GET -> `(data, retryable)`; `data` is None on a failure, whose cause is printed.
 
-    `data` is None on the failures a provider actually produces — a timeout, a refused
-    connection, a non-200, a malformed body. Quota telemetry is best-effort: none of
-    those may colour a scoring pass. `retryable` says whether another attempt could
-    plausibly answer differently.
-
-    It is deliberately NOT a bare `except Exception`. The no-raise guarantee the pass
-    depends on lives one level up in `capture_usage`, which wraps everything; keeping
-    this catch narrow means a genuinely unanticipated failure still surfaces in a test
-    run instead of being silently indistinguishable from a 403.
-
-    It does SAY WHY, though, and that is the point of the shape. The 2026-07-30
-    investigation had nothing but a `False` to go on, so an HTTP 403, an expired token, a
-    DNS blip and a malformed body were indistinguishable; it was closed as "the passes
-    had stopped fit-scoring, so the guarded call never ran", which was true of that
-    window and NOT the whole story. On 2026-07-31 the 08:00 pass made 34 fit calls and
-    still wrote no snapshot, while the same call from a shell 20 seconds later returned
-    200 — real, intermittent, undiagnosed. One line naming the cause is what closed it,
-    and a diagnostic on the failure path costs nothing on the happy one.
-
-    **The cause was NAMED 2026-07-31 12:48 by that line, on the first failing pass after
-    it shipped:** `HTTP 403 (Forbidden)`. What produces the 403 is still open — see
-    `_ATTEMPTS` for what the follow-up does and does not establish.
-    """
+    Only the failures a provider produces are caught. `capture_usage` catches the rest, so a
+    pass never fails on telemetry."""
     req = urllib.request.Request(url, headers=headers, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
-            if resp.status != 200:
-                # NOT dead code: urlopen raises for 4xx/5xx, but a 201/202/204/206 is a
-                # success to urllib and a failure to us, and lands here.
+            if resp.status != 200:      # urlopen raises on 4xx and 5xx, not on a 204
                 print(f"[quota] {url} returned HTTP {resp.status}")
                 return None, False
-            return json.loads(resp.read().decode("utf-8")), False
+            return _loads(resp.read().decode("utf-8")), False
     except urllib.error.HTTPError as exc:
-        # The status IS the diagnosis: 401/403 is auth or a WAF, 429 is throttling —
-        # plausible immediately after a burst of paid calls on the same account, which
-        # is exactly when this runs — and 5xx is theirs. `urlopen` RAISES for these
-        # rather than returning them, so the `resp.status` check above never sees one.
-        print(f"[quota] {url} returned HTTP {exc.code} ({exc.reason})")
-        # 401/404 are verdicts, not blips — retrying "not logged in" only delays the same
-        # answer while a pass waits. Everything else (403, 429, 5xx) gets another go on
-        # the growing schedule above, which is sized for a short-lived limiter as much as
-        # for a transient blip precisely because the two are not distinguishable here.
-        if url == CODEX_USAGE_URL and exc.code == 401:
-            return {"auth_required": True}, False
-        return None, exc.code not in (401, 404)
+        print(f"[quota] {url} returned HTTP {exc.code}")
+        if exc.code == 401:
+            raise LoginRequired("the endpoint refused the stored token") from None
+        return None, exc.code != 404
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
-        # http.client.HTTPException is in the tuple deliberately: IncompleteRead and
-        # BadStatusLine subclass NEITHER OSError nor ValueError, and a truncated body
-        # behind a CDN is exactly the intermittent shape being hunted here. Without it
-        # they escape to `capture_usage`'s blanket catch and print nothing at all.
-        print(f"[quota] {url} failed: {type(exc).__name__}: {exc}")
+        # HTTPException is named because a truncated body (IncompleteRead) is neither an
+        # OSError nor a ValueError.
+        print(f"[quota] {url} failed: {_cause(exc)}")
         return None, True
 
 
 def _epoch(value):
-    """Normalise a reset timestamp to epoch seconds. Codex sends an int; Claude sends
-    an ISO-8601 string (sometimes Z-suffixed, which fromisoformat rejects before 3.11)."""
+    """A reset time as epoch seconds: codex sends an int, Claude an ISO-8601 string."""
     if isinstance(value, (int, float)):
         return int(value)
     if isinstance(value, str) and value.strip():
@@ -198,64 +178,66 @@ def _epoch(value):
 
 
 def _snapshot(backend: str, plan_type, limits: list) -> dict:
-    """The persisted shape the web reads: {backend, plan_type, limits:[...]}. `limits`
-    entries are already normalised `{key, used_percent, window_minutes, resets_at}`.
-    `as_of` is stamped at write time by `capture_usage`, not here — the fetchers stay
-    pure so a test can compare their output verbatim."""
+    """A snapshot without its `as_of`, which `capture_usage` adds when it stores it."""
     return {"backend": backend, "plan_type": plan_type, "limits": limits}
+
+
+def _cli_home(backend: str) -> str:
+    """The directory a CLI keeps its login in: its own variable (with `~` expanded, since
+    systemd does not expand it), else its default."""
+    variable, default, _ = _CLI_LOGIN[backend]
+    return os.path.abspath(os.path.expanduser(os.environ.get(variable) or f"~/{default}"))
+
+
+def _login_command(backend: str) -> str:
+    """The command that logs the CLI in again, in the directory the worker reads. That
+    directory is written `$HOME`-relative, so the web never shows a username."""
+    variable, default, command = _CLI_LOGIN[backend]
+    home, user = _cli_home(backend), os.path.abspath(os.path.expanduser("~"))
+    if home == os.path.join(user, default):
+        return command
+    if home.startswith(user + os.sep):
+        home = "$HOME" + home[len(user):]
+    return f'{variable}="{home}" {command}'
+
+
+def _other_login(backend: str) -> bool:
+    """Whether the CLI is logged in with a key or a token of its own, which comes before the
+    subscription login: `_login_command` would not replace it."""
+    if backend == "claude-code":
+        return any(os.environ.get(v) for v in _CLAUDE_ENV_LOGINS)
+    try:
+        return bool(os.environ.get("CODEX_API_KEY")) or _codex_auth() is None
+    except LoginRequired:
+        return False
 
 
 # --- codex / ChatGPT ------------------------------------------------------
 
 
-def _codex_home() -> str:
-    """The codex home the worker reads: `CODEX_HOME` (with `~` expanded, since systemd
-    does not expand it) or `~/.codex`. One resolver, so the auth read and the re-login
-    hint can never point at different directories."""
-    return os.path.abspath(os.path.expanduser(
-        os.environ.get("CODEX_HOME") or "~/.codex"))
-
-
-def _codex_login_required() -> dict:
-    """The codex auth-required snapshot. `codex_home` is set only when the worker runs
-    against a non-default `CODEX_HOME`, so the web can show the matching re-login
-    command; it is written `$HOME`-relative so the UI never prints a username."""
-    out = {**_snapshot("codex", None, []), "auth_required": True}
-    if os.environ.get("CODEX_HOME"):
-        real = _codex_home()
-        user = os.path.normpath(os.path.expanduser("~"))
-        if real != os.path.join(user, ".codex"):
-            out["codex_home"] = ("$HOME" + real[len(user):]
-                                 if real.startswith(user + os.sep) else real)
-    out["login_command"] = (f'CODEX_HOME="{out["codex_home"]}" codex login --device-auth'
-                            if "codex_home" in out else "codex login --device-auth")
-    return out
-
-
 def _codex_auth() -> tuple[str, str] | None:
-    """`(access_token, account_id)` from the codex login state, or None if not logged
-    in. `CODEX_HOME` is codex's own override, honoured here so a non-default install
-    still resolves."""
-    home = _codex_home()
-    data = _read_json(os.path.join(home, "auth.json"))
-    tokens = (data or {}).get("tokens")
-    if not isinstance(tokens, dict):
-        return None
+    """`(access_token, account_id)` from the codex login, or None for a login with an API
+    key, which has no subscription. Raises `LoginRequired`."""
+    path = os.path.join(_cli_home("codex"), "auth.json")
+    auth = _read_object(path)
+    tokens = auth.get("tokens")
+    tokens = tokens if isinstance(tokens, dict) else {}
     token, account = tokens.get("access_token"), tokens.get("account_id")
     if not token or not account:
-        return None
+        if auth.get("OPENAI_API_KEY") or os.environ.get("CODEX_API_KEY"):
+            return None
+        raise LoginRequired(f"no readable tokens in {path}")
     return str(token), str(account)
 
 
 def fetch_codex_usage() -> dict | None:
-    """Codex quota as a snapshot, or None if unavailable. Reads the SAME accounting
-    `codex /status` shows: `rate_limit.primary_window` / `secondary_window`, each
-    carrying `used_percent`, `limit_window_seconds` and `reset_at` (epoch)."""
+    """The codex snapshot, or None when the endpoint gave none. Raises `LoginRequired`.
+    Reads the same accounting `codex /status` shows: `rate_limit.primary_window` /
+    `secondary_window`, each with `used_percent`, `limit_window_seconds` and `reset_at`."""
     auth = _codex_auth()
-    if not auth:
-        home = _codex_home()
-        print(f"[quota] codex: not logged in (no readable tokens in {home}/auth.json)")
-        return _codex_login_required()
+    if auth is None:
+        print("[quota] codex: logged in with an API key, so there is no subscription usage to show")
+        return None
     token, account = auth
     data = _get_json(CODEX_USAGE_URL, {
         "Authorization": f"Bearer {token}",
@@ -267,11 +249,9 @@ def fetch_codex_usage() -> dict | None:
         if data is not None:            # _get_json already spoke for a None
             print(f"[quota] codex: 200 but body is {type(data).__name__}, not an object")
         return None
-    if data.get("auth_required") is True:
-        return _codex_login_required()
     rate = data.get("rate_limit")
     if not isinstance(rate, dict):
-        print(f"[quota] codex: 200 but no rate_limit object: {str(data)[:160]}")
+        print(f"[quota] codex: 200 but no rate_limit object; {_keys(data)}")
         return None
     limits = []
     for key in ("primary", "secondary"):
@@ -286,33 +266,27 @@ def fetch_codex_usage() -> dict | None:
             "resets_at": _epoch(window.get("reset_at")),
         })
     if not limits:
-        # The suspect path with no status code to show for it: a 200 whose windows carry
-        # a null used_percent. Print the payload or the next hunt starts from zero again.
-        print(f"[quota] codex: 200 but no usable window: {str(rate)[:160]}")
+        print(f"[quota] codex: 200 but no usable window; {_keys(rate)}")
         return None
     return _snapshot("codex", data.get("plan_type"), limits)
 
 
-# --- claude / Claude Code -------------------------------------------------
+# --- claude-code / Claude -------------------------------------------------
 
 
-def _claude_token() -> str | None:
-    """The Claude Code OAuth access token, or None if not logged in. `CLAUDE_CONFIG_DIR`
-    is Claude Code's own override."""
-    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
-    data = _read_json(os.path.join(home, ".credentials.json"))
-    token = ((data or {}).get("claudeAiOauth") or {}).get("accessToken")
-    return str(token) if token else None
+def _claude_login() -> dict:
+    """The claude CLI's stored login (`accessToken`, `refreshToken`, `expiresAt` in ms);
+    empty when there is none."""
+    data = _read_object(os.path.join(_cli_home("claude-code"), ".credentials.json"))
+    login = data.get("claudeAiOauth")
+    return login if isinstance(login, dict) else {}
 
 
 def _claude_limits(data: dict) -> list:
-    """Normalise either response shape. The response carries BOTH today, but the
-    `limits[]` array is the richer one: each row has a `group` ("session"/"weekly")
-    that maps to a duration, and a `weekly_scoped` row names the model it is scoped to
-    (`scope.model.display_name`) — which is the difference between "72% of the weekly
-    pool" and "2% of the Fable slice". Fall back to the flat named buckets
-    (`five_hour`, `seven_day`, ... each `{utilization, resets_at}`) so an account on
-    either side of that migration still renders."""
+    """The windows of either response shape. `limits[]` is the richer one: each row has a
+    `group` that maps to a duration, and a `weekly_scoped` row names its model, which tells
+    "72% of the weekly pool" from "2% of one model's part". An account without it has the
+    flat named buckets (`five_hour`, `seven_day`, each `{utilization, resets_at}`)."""
     rows = data.get("limits")
     if isinstance(rows, list):
         out = []
@@ -344,81 +318,185 @@ def _claude_limits(data: dict) -> list:
 
 
 def fetch_claude_usage() -> dict | None:
-    """Claude Code subscription quota as a snapshot, or None if unavailable.
-
-    Read the module docstring before wiring this to a spend decision: this is the
-    **subscription** budget the `claude-code` provider spends."""
-    token = _claude_token()
+    """The Claude subscription's snapshot, or None when the endpoint gave none. Raises
+    `LoginRequired`."""
+    login = _claude_login()
+    token = login.get("accessToken")
     if not token:
-        print("[quota] claude: not logged in (no readable credentials)")
-        return None
-    data = _get_json(CLAUDE_USAGE_URL, {
-        "Authorization": f"Bearer {token}",
-        "anthropic-beta": "oauth-2025-04-20",
-        "Accept": "application/json",
-        "User-Agent": _USER_AGENT,
-    })
+        if sys.platform == "darwin" or any(os.environ.get(v) for v in _CLAUDE_ENV_LOGINS):
+            # The CLI keeps its login in the macOS keychain, or takes it from the variable:
+            # no file is no logout there.
+            print("[quota] claude-code: no credentials file to read the usage with; the CLI "
+                  "may be logged in without one")
+            return None
+        raise LoginRequired(f"no readable token in {_cli_home('claude-code')}/.credentials.json")
+    try:
+        data = _get_json(CLAUDE_USAGE_URL, {
+            "Authorization": f"Bearer {token}",
+            "anthropic-beta": "oauth-2025-04-20",
+            "Accept": "application/json",
+            "User-Agent": _USER_AGENT,
+        })
+    except LoginRequired:
+        # The access token lasts hours and only the CLI renews it, so one that ran out is
+        # refused after a pass that made no claude call. That alone is no logout; calls that
+        # failed for the login are (`capture_usage`).
+        expires = login.get("expiresAt")
+        if login.get("refreshToken") and isinstance(expires, (int, float)) \
+                and expires <= time.time() * 1000:
+            print("[quota] claude-code: the access token ran out; the claude CLI renews it at "
+                  "its next call")
+            return None
+        raise
     if not isinstance(data, dict):
         if data is not None:
-            print(f"[quota] claude: 200 but body is {type(data).__name__}, not an object")
+            print(f"[quota] claude-code: 200 but body is {type(data).__name__}, not an object")
         return None
     limits = _claude_limits(data)
     if not limits:
-        print(f"[quota] claude: 200 but no usable limit rows: {str(data)[:160]}")
+        print(f"[quota] claude-code: 200 but no usable limit rows; {_keys(data)}")
         return None
-    return _snapshot("claude", data.get("plan_type") or data.get("subscription_type"),
+    return _snapshot("claude-code", data.get("plan_type") or data.get("subscription_type"),
                      limits)
 
 
 # --- persistence ----------------------------------------------------------
 
-# Keyed on backend names; a `providers` row with `quota=True` must have an
-# entry (test_providers pins it). The metered `api` backend has no subscription
-# window, so it is absent and gets no capture call.
+# Every `providers` row with `quota=True` has an entry (test_providers pins it).
 _FETCHERS = {"codex": fetch_codex_usage, "claude-code": fetch_claude_usage}
 
+# How long a capture waits for another one's write, which takes milliseconds.
+_LOCK_WAIT = 5.0
 
-def capture_usage(path: str, backend: str) -> bool:
-    """Best-effort: fetch `backend`'s quota and atomically write the snapshot to
-    `path`. Returns whether a snapshot was written. Never raises — telemetry must not
-    fail a requirements pass, and a stale snapshot beats an aborted run.
 
-    A transient failed fetch leaves the PREVIOUS snapshot in place. Missing Codex
-    credentials or a 401 publish auth_required while retaining previous quota values.
-    A transient 429 should dim the bar's freshness (the web reads
-    the file mtime as `as_of`), not blank it. That is exactly why the write stamps
-    `as_of` INTO the snapshot as well: a stale reading and a fresh one are otherwise
-    indistinguishable to anyone reading the file (a `cat`, a CLI, an agent), and a
-    silently stale reading has already made one spend decision come out ~17 points
-    optimistic. Callers announce a `False` return.
+@contextmanager
+def _locked(directory: str):
+    """Hold the directory's flock: two captures that read, change and replace the file at the
+    same time would lose one entry. The kernel releases it with the process."""
+    fd = os.open(directory or ".", os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        deadline = time.monotonic() + _LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    print("[quota] another capture holds the directory of the file")
+                    raise TimeoutError from None
+                time.sleep(0.02)
+        yield
+    finally:
+        os.close(fd)
 
-    The web reads `path` across the container boundary, so the write is atomic
-    (tmp + os.replace); the tmp filename is per-call-unique (pid + thread id) so two
-    passes writing at once can never share one tmp file and clobber each other."""
+
+def _login_mark(backend: str) -> float:
+    """A number that grows when the CLI's stored login is replaced; 0 when there is none. A
+    notice keeps the mark of the login it is about, so a later login is told from it.
+
+    claude keeps other things in its file too, so its mark is the token's expiry, not the
+    file's date; a token stored without one has no mark."""
+    if backend == "claude-code":
+        login = _claude_login()
+        expires = login.get("expiresAt")
+        return expires if login.get("accessToken") and isinstance(expires, (int, float)) else 0
+    try:
+        _codex_auth()
+        return os.stat(os.path.join(_cli_home("codex"), "auth.json")).st_mtime
+    except (LoginRequired, OSError):
+        return 0
+
+
+def _update(path: str, backend: str, change) -> None:
+    """Put `change(entry)` in the place of one backend's entry (`{}`: none) and keep the other
+    backends' entries. What is no entry (a file that is broken or of another shape) is dropped.
+
+    The write is atomic (a temporary file, then `os.replace`), so a reader or a write that is
+    cut off never sees or leaves half a file."""
+    with _locked(os.path.dirname(path)):
+        stored = {name: entry for name, entry in _read_object(path).items()
+                  if name in _FETCHERS and isinstance(entry, dict)}
+        previous = stored.pop(backend, {})
+        entry = change(previous)
+        if entry == previous:
+            return
+        if entry:
+            stored[backend] = entry
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(stored, fh)
+            os.replace(tmp, path)
+        except BaseException:
+            with suppress(OSError):
+                os.unlink(tmp)
+            raise
+
+
+def _store(path: str, snapshot: dict) -> None:
+    """Store a snapshot or a logout notice."""
+    def change(previous):
+        if snapshot.get("auth_required") and not snapshot["limits"] and previous.get("limits"):
+            # A logout says nothing about the quota: the last numbers stay, with their own age.
+            return {**snapshot, **{k: previous.get(k) for k in ("plan_type", "limits", "as_of")}}
+        return snapshot
+    _update(path, snapshot["backend"], change)
+
+
+def _clear_notice(path: str, backend: str, *, logged_in: bool | None, mark: float) -> None:
+    """Take back a logout notice when there is a login again: the backend answered a call, or
+    its stored login is newer than the one the notice is about. The numbers stay."""
+    def change(previous):
+        if not previous.get("auth_required") or not (
+                logged_in or mark > (previous.get("login_mark") or 0)):
+            return previous
+        print(f"[quota] {backend}: logged in again")
+        return {k: previous.get(k) for k in ("backend", "plan_type", "limits", "as_of")} \
+            if previous.get("limits") else {}
+    _update(path, backend, change)
+
+
+def capture_usage(path: str, backend: str, logged_in: bool | None = None) -> bool:
+    """Fetch `backend`'s quota and store it in `path`; returns whether it was stored. Best
+    effort: it never raises, and it prints the cause of every failure.
+
+    `logged_in` is what the backend's own calls in this pass said last: True when one was
+    answered, False when it failed for the login, None when none said either. It outranks the
+    endpoint and the files, which can hold a token the CLI does not use or cannot renew. A
+    failed login with a key or token of the CLI's own is only logged (`_other_login`).
+
+    A failed fetch leaves the stored snapshot, whose `as_of` shows its age. A logout is
+    stored as `auth_required` with the command that ends it."""
     try:
         fetch = _FETCHERS.get(backend)
         if fetch is None:
             print(f"[quota] no usage fetcher for backend {backend!r}")
             return False
-        snapshot = fetch()
-        if not snapshot:
-            return False                 # the fetcher already said why
-        if snapshot.get("auth_required"):
-            previous = _read_json(path)
-            if isinstance(previous, dict) and previous.get("backend") == snapshot.get("backend"):
-                hints = ("auth_required", "codex_home", "login_command")
-                snapshot = {**{k: v for k, v in previous.items() if k not in hints},
-                            **{k: snapshot[k] for k in hints if k in snapshot}}
-        snapshot["as_of"] = datetime.now().astimezone().isoformat(timespec="seconds")
-        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(snapshot, fh)
-        os.replace(tmp, path)
+        mark, snapshot, refused = _login_mark(backend), None, None
+        try:
+            snapshot = fetch()
+        except LoginRequired as exc:
+            refused = str(exc)
+        if logged_in is False and _other_login(backend):
+            print(f"[quota] {backend}: its calls failed for the login, which is a key or a token "
+                  "set outside the subscription login: replace that one")
+            refused = None
+        elif logged_in is False:
+            refused = refused or "its calls in this pass failed for the login"
+        elif logged_in and refused is not None:
+            print(f"[quota] {backend}: no usage ({refused}), but its calls were answered, so it "
+                  "is logged in")
+            refused = None
+        if refused is not None:
+            print(f"[quota] {backend}: not logged in ({refused})")
+            snapshot = {**(snapshot or _snapshot(backend, None, [])), "auth_required": True,
+                        "login_command": _login_command(backend), "login_mark": mark}
+        if snapshot is None:             # the cause is printed
+            _clear_notice(path, backend, logged_in=logged_in, mark=mark)
+            return False
+        _store(path, {**snapshot,
+                      "as_of": datetime.now().astimezone().isoformat(timespec="seconds")})
         return True
-    except Exception as exc:  # noqa: BLE001 — best-effort; a pass must not fail on it
-        # This catch is the reason `_get_json` may stay narrow, and it must therefore
-        # SPEAK. Silence here is what made the 2026-07-30/31 hunt cost two days: the
-        # write half (permissions, a full disk, a bad path) and any exception type the
-        # fetchers do not anticipate both landed here and produced nothing at all.
-        print(f"[quota] capture failed: {type(exc).__name__}: {exc}")
+    except Exception as exc:  # noqa: BLE001 - a pass must not fail on telemetry
+        print(f"[quota] capture failed: {_cause(exc)}")
         return False

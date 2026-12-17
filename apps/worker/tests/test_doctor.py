@@ -241,3 +241,24 @@ def test_doctor_opens_the_database_the_worker_would(tmp_path, monkeypatch, capsy
     monkeypatch.setenv("DB_PATH", str(tmp_path / "process.db"))
     assert doctor.main() == 0
     assert "process.db" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("env_file, process, opened", [
+    (None, None, None), ("", None, None), (None, "", None),
+    ("file", "", "file")])      # set to nothing is not set, as in run.main
+def test_doctor_has_no_default_database_and_names_the_variable(
+        env_file, process, opened, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    if opened:
+        _make_db(str(tmp_path / "file.db"))
+    if env_file is not None:
+        (tmp_path / ".env").write_text(f"DB_PATH={env_file and tmp_path / 'file.db'}\n")
+    monkeypatch.delenv("DB_PATH", raising=False)
+    if process is not None:
+        monkeypatch.setenv("DB_PATH", process)
+    files = sorted(tmp_path.iterdir())
+    assert doctor.main() == (0 if opened else 1)
+    out = capsys.readouterr().out
+    assert ("DB_PATH is not set" in out) is (opened is None)
+    assert ("[no] settings" in out) is (opened is None)
+    assert sorted(tmp_path.iterdir()) == files

@@ -17,6 +17,14 @@ export const TRIAGE_BACKENDS = [...PROVIDER_BACKENDS, 'openrouter-native'] as co
 // The subscription CLIs: they need the CLI and its login on the worker's host.
 export const SUBSCRIPTION_BACKENDS = ['codex', 'claude-code']
 const URL_BACKENDS = ['api', 'ollama']
+
+// The subscriptions the stored row runs the stages on: a stage without its own provider uses
+// the default one.
+type StageBackends = { provider_backend: string | null; requirements_backend: string | null; triage_backend: string | null }
+export function subscriptionBackends(row: StageBackends | null): string[] {
+    const used = [row?.requirements_backend ?? row?.provider_backend, row?.triage_backend ?? row?.provider_backend]
+    return SUBSCRIPTION_BACKENDS.filter((b) => used.includes(b))
+}
 const KNOWN = new Set<string>([...TRIAGE_BACKENDS, 'none'])
 
 // The form's initial caps for a new install, not worker defaults: a cleared field stores
