@@ -18,6 +18,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **A location cut's note says "located in India", not "on-site in India" (#428)**: the old words
   were false for "Remote - India" or a hybrid posting. The same postings are cut; a cut stored
   before this keeps its words.
+- **The requirements stage stops calling a provider that dies in the middle of a pass (#442)**:
+  after five failed calls in a row, as triage does. It stopped only when nothing had succeeded
+  before, so a provider that died after one answer was called once for every posting left. The
+  postings not called stay in progress for the next pass, and the Activity page says
+  "stopped: breaker" ("stopped: limit" for the call cap).
+  - `provider_error` now always means a provider failure that names no cause, and
+    `requirements_error` a failure of the stage's own code. Failures already stored keep their word
+    and are retried as before.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description

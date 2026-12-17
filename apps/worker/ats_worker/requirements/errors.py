@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import re
 
-# Every category a requirements-stage provider failure can be stored or counted as. Names the
-# cause so an expired login or a stopped Ollama reads as such, never as raw text.
+# Every category a requirements-stage failure can be stored or counted as. Names the cause so
+# an expired login or a stopped Ollama reads as such, never as raw text. `provider_error` is a
+# provider failure that names no cause; `requirements_error` is the stage's own failure (its
+# code raised or returned no result object), never the provider's.
 PROVIDER_ERROR_CATEGORIES = frozenset({
     "provider_error", "timeout", "executable_missing", "requirements_error",
     "provider_auth", "provider_unreachable", "quota_exhausted",

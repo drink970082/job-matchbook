@@ -462,7 +462,10 @@ makes no model call.
   (`requirements.errors.PROVIDER_ERROR_CATEGORIES`): `provider_auth` (HTTP 401/403, or a
   CLI login failure), `quota_exhausted` (HTTP 429, or a CLI usage or rate-limit
   message), `provider_unreachable` (connection refused, such as a stopped Ollama),
-  `timeout`, `executable_missing`, else `provider_error` / `requirements_error`. Only exception
+  `timeout`, `executable_missing`, else `provider_error` (no cause named, a blind answer
+  included). `requirements_error` is the stage's own failure, never the provider's: its code
+  raised, whatever the exception, or returned no object. A row stored before #442 can hold it
+  for a provider failure; both are retried alike. Only exception
   types, status codes and CLI stderr markers are read, never stored. The CLI markers are
   phrases matched against the last five stderr lines, and a bare 401 or 429 counts only
   next to an HTTP, status or error word, so echoed posting text ("401(k)", "sales
@@ -473,12 +476,17 @@ makes no model call.
   and on a dead backend nothing overrules it, so an outage would cut exactly the
   postings this design keeps. `authorization` is left absent instead.
 - **The deterministic gates' cut stands** on a provider error (they ran first).
-- **The circuit breaker** (`pipeline._BackendBreaker`) trips once the stage has
-  `_BREAKER_LIMIT` (5) failures and zero successes in the pass, the signature of a dead
-  backend rather than a bad item; one success disarms it for the pass. It watches the
-  `provider_error` flag, not exceptions, since `evaluate_requirements` keeps the posting and
-  raises nothing on a provider failure. The triage stage has its own breaker of the same
-  shape. `extract=None` (`none`) is not a provider error.
+- **The circuit breaker** (`pipeline._Breaker`) is one rule for both stages: `_BREAKER_LIMIT`
+  (5) consecutive failed calls stop the stage's calls for the rest of the pass, whatever
+  succeeded earlier. Here every provider call that ends without a result is a failure, of any
+  category, and every result is a success; a check that made no call counts as neither. With several
+  workers the calls count in the order they complete; those under way when it trips finish and
+  are stored, and do not reopen it. The postings not called keep what they have and their
+  place in the queue, with no attempt stored; a check that needs no call still runs. The
+  tally counts them as `uncalled`, and `stopped` says what first held one back: `breaker` or
+  `limit` (the call cap). Failures are retried oldest attempt first, so five postings that always
+  fail cost a pass five calls and take turns with the others. `extract=None` (`none`) is not a provider error.
+  Which failures count as an attempt is triage's own rule (section 2).
 - **Caps.** The call cap (Settings, AI provider;
   must be positive; unset = no cap) caps provider calls per pass; results that need no
   provider call do not spend it and are processed after the cap. Without a cap the
@@ -491,8 +499,8 @@ makes no model call.
   ([#471](https://github.com/drink970082/job-matchbook/issues/471)).
 - **Concurrency.** Read-serial, network-parallel, write-serial: every database call stays
   on the calling thread (SQLite connections are not thread-safe); only provider calls
-  run in a thread pool (Concurrent calls in Settings; unset = 1). Results are persisted in
-  submission order, so writes stay deterministic and correctly associated.
+  run in a thread pool (Concurrent calls in Settings; unset = 1). Each result is persisted
+  with its own posting as its call completes.
 
 ### 3.9 The open design fork
 

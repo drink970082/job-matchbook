@@ -1338,8 +1338,10 @@ worker natively never gets a second one from `docker compose up`. Every service 
   category, and the posting stays pending: it is retried oldest-attempt-first on a later
   pass, with no attempt limit (triage's attempt limit is "Triage outcomes" above). A
   **deterministic** gate (location, intern, contract) that disqualified the posting still
-  stands. A `_BackendBreaker` (`_BREAKER_LIMIT` provider errors with zero successes)
-  stops the requirements stage's provider calls for the pass; one success disarms it. **A backend that fails by answering blindly counts the
+  stands. One breaker rule stops a stage's calls for the rest of the pass, in both stages:
+  `_BREAKER_LIMIT` (five) consecutive failed calls, in the order they complete, whatever
+  succeeded earlier. A posting not called keeps what it has, with no attempt stored, and is
+  counted (`uncalled`; `stopped` is `breaker`, or `limit` when the call cap came first). **A backend that fails by answering blindly counts the
   same as one that raises** — a non-dict, or a dict with no `screen` object, is a
   provider error ([STAGES](STAGES.md) section 3.6). `extract=None` (backend `none`) is **not** a provider
   error — there is no provider, and the deterministic gates run alone. (PRINCIPLES
@@ -1411,7 +1413,8 @@ tallies use the glossary's words: the requirements gate's cuts at fetch are `cut
 `cut_by_reason` (per failed check), a feed's `cut`, triage's verdicts `kept` and `cut`;
 the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
 `requirements`, as its checks do in `requirements_verdicts.result_json` (evaluator version
-`requirements-v1`, fallback error category `requirements_error`).
+`requirements-v1`; error category `provider_error` for a provider failure that names no
+cause, `requirements_error` for a failure of the stage's own code).
 No reader knows the keys from before #320 or #360.
 
 **Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page, MCP
@@ -1623,6 +1626,11 @@ changes it.
 | A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
 | An authorization cut's note says whether the labels or the phrase list made it; the check key is the same | `apps/worker/tests/test_requirements.py::test_an_authorization_cut_says_whether_the_labels_or_the_phrase_list_made_it` |
 | A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_requirements.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
+| Each failure kind of the requirements stage has one category and counts to the breaker | `apps/worker/tests/test_requirements_pipeline.py::test_each_failure_kind_has_one_word_and_counts_to_the_breaker` |
+| A provider that dies after a success is not called for every posting left; those keep their place with no attempt | `apps/worker/tests/test_requirements_pipeline.py::test_a_provider_that_dies_after_a_success_is_not_called_for_every_posting_left` |
+| With several workers failures are consecutive in completion order | `apps/worker/tests/test_requirements_pipeline.py::test_failures_are_consecutive_in_the_order_the_calls_complete` |
+| Postings that always fail stop no other | `apps/worker/tests/test_requirements_pipeline.py::test_postings_that_always_fail_stop_no_other_and_take_turns` |
+| A stored failure of any category is retried, one from before #442 included | `apps/worker/tests/test_requirements_pipeline.py::test_a_stored_failure_of_any_category_is_retried` |
 | A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
 | MCP sets and clears an override | `apps/web/src/__tests__/mcp-write.int.test.ts::override_job sets and clears through the action` |
 | MCP `list_jobs` with no argument is the remaining set: kept, open, no application | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs with no argument is the remaining set: kept, open, not applied, newest posted first` |

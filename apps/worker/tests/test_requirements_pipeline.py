@@ -2,8 +2,13 @@ from __future__ import annotations
 
 import json
 
+import threading
+
+import pytest
+
 from ats_worker import db, pipeline
 from ats_worker.requirements import engine as requirements_engine
+from ats_worker.requirements.errors import PROVIDER_ERROR_CATEGORIES, ModelResponseError
 from tests._helpers import NOW, bootstrap_db, make_posting
 
 
@@ -15,11 +20,12 @@ def _requirements_result(*, disqualified=False):
     }
 
 
-def _run(conn, requirements_fn, *, now=NOW, candidate=None, limit=40, extract=object(), clock=None):
+def _run(conn, requirements_fn, *, now=NOW, candidate=None, limit=40, extract=object(), clock=None,
+         workers=1):
     return pipeline.run_requirements(
         conn, now=now, requirements_fn=requirements_fn, extract=extract, candidate=candidate,
         backend="codex", model="gpt-5.6-luna", effort="medium", limit=limit,
-        requirements_workers=1, clock=clock,
+        requirements_workers=workers, clock=clock,
     )
 
 
@@ -244,7 +250,7 @@ def test_provider_exception_text_is_not_persisted(tmp_path):
         stored = tuple(conn.execute(
             "SELECT error_category, error_message, result_json FROM requirements_verdicts"
         ).fetchone())
-        assert stored == ("requirements_error", "The requirements provider failed; retry is pending.", None)
+        assert stored == ("requirements_error", "The requirements check failed; retry is pending.", None)
     finally:
         conn.close()
 
@@ -318,3 +324,166 @@ def test_unlimited_requirements_retains_dead_provider_breaker(db_path):
         assert conn.execute("SELECT COUNT(*) FROM requirements_verdicts WHERE state='complete'").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+# --- failure words and the breaker (#442) ------------------------------------
+
+DEGREE = {"highest_degree": "bachelor"}
+
+
+class _HTTPError(Exception):
+    def __init__(self, status):
+        self.response = type("R", (), {"status_code": status})()
+
+
+def _raiser(exc):
+    def extract(_prompt, _schema):
+        raise exc
+    return extract
+
+
+def _engine(extract):
+    return lambda p: requirements_engine.evaluate_requirements(p, extract=extract, candidate=DEGREE)
+
+
+def _stage_raises(_posting):
+    raise TimeoutError("the stage's own code, whatever the exception's type")
+
+
+FAILURES = [
+    ("no cause named", _engine(_raiser(RuntimeError("x"))), "provider_error"),
+    ("HTTP 500", _engine(_raiser(_HTTPError(500))), "provider_error"),
+    ("a blind answer", _engine(lambda _p, _s: {"other": 1}), "provider_error"),
+    ("no category on the flag", lambda _p: {"provider_error": True}, "provider_error"),
+    ("login", _engine(_raiser(_HTTPError(401))), "provider_auth"),
+    ("quota", _engine(_raiser(_HTTPError(429))), "quota_exhausted"),
+    ("CLI quota", _engine(_raiser(ModelResponseError("x", category="quota_exhausted"))), "quota_exhausted"),
+    ("unreachable", _engine(_raiser(ConnectionRefusedError())), "provider_unreachable"),
+    ("timeout", _engine(_raiser(TimeoutError())), "timeout"),
+    ("no executable", _engine(_raiser(FileNotFoundError())), "executable_missing"),
+    ("the stage raises", _stage_raises, "requirements_error"),
+    ("the stage returns no object", lambda _p: None, "requirements_error"),
+]
+
+
+@pytest.mark.parametrize("fail,category", [f[1:] for f in FAILURES], ids=[f[0] for f in FAILURES])
+def test_each_failure_kind_has_one_word_and_counts_to_the_breaker(db_path, fail, category):
+    conn = db.connect(db_path)
+    db.upsert_postings(conn, [make_posting(str(i)) for i in range(8)], now=NOW)
+    tally = _run(conn, fail, candidate=DEGREE)
+    assert (tally["attempted"], tally["errors"], tally["uncalled"], tally["stopped"]) == (5, 5, 3, "breaker")
+    assert tally["errors_by_category"] == {category: 5}
+    assert [tuple(r) for r in conn.execute("SELECT DISTINCT state,error_category,result_json "
+                                           "FROM requirements_verdicts")] == [("provider_error", category, None)]
+    conn.close()
+
+
+def test_a_preflight_failure_is_the_stages_own_and_no_failed_call(db_path, monkeypatch):
+    conn = db.connect(db_path)
+    db.upsert_postings(conn, [make_posting(str(i)) for i in range(8)], now=NOW)
+
+    def broken(*_a, **_k):
+        raise ConnectionError("not the provider's")
+    monkeypatch.setattr(pipeline.requirements, "requirements_need_provider", broken)
+    tally = _run(conn, _stage_raises, candidate=DEGREE)
+    assert (tally["attempted"], tally["errors_by_category"], tally["stopped"]) == (
+        0, {"requirements_error": 8}, None)
+    conn.close()
+
+
+def _failing(*bad):
+    """A check that fails for `bad`, with the calls it got."""
+    calls = []
+
+    def fn(posting):
+        calls.append(posting["external_id"])
+        return {"provider_error": True} if posting["external_id"] in bad else _requirements_result()
+    return fn, calls
+
+
+def test_a_provider_that_dies_after_a_success_is_not_called_for_every_posting_left(db_path):
+    conn = db.connect(db_path)
+    ids = [f"{i:02d}" for i in range(20)]
+    db.upsert_postings(conn, [make_posting(i) for i in ids], now=NOW)   # newest first: 19, 18, ...
+    fn, calls = _failing(*ids[:19])
+    tally = _run(conn, fn, candidate=DEGREE)
+    assert calls == ["19", "18", "17", "16", "15", "14"]
+    assert (tally["passed"], tally["errors"], tally["uncalled"], tally["stopped"]) == (1, 5, 14, "breaker")
+    # The postings not called stay in the queue, first in line, with no attempt stored.
+    assert conn.execute("SELECT COUNT(*) FROM requirements_verdicts").fetchone()[0] == 6
+    fn, calls = _failing()
+    assert _run(conn, fn, candidate=DEGREE)["stopped"] is None
+    assert calls[:14] == ids[13::-1] and len(calls) == 19
+    conn.close()
+
+
+def test_a_success_ends_the_run_of_failures(db_path):
+    conn = db.connect(db_path)
+    db.upsert_postings(conn, [make_posting(f"{i:02d}") for i in range(15)], now=NOW)
+    fn, calls = _failing(*[f"{i:02d}" for i in range(15) if i % 5])      # runs of four
+    tally = _run(conn, fn, candidate=DEGREE)
+    assert (len(calls), tally["errors"], tally["uncalled"], tally["stopped"]) == (15, 12, 0, None)
+    conn.close()
+
+
+def test_failures_are_consecutive_in_the_order_the_calls_complete(db_path):
+    """With two workers one call succeeds only after five others failed. The breaker has
+    tripped by then and stays tripped; the late result is stored."""
+    conn = db.connect(db_path)
+    db.upsert_postings(conn, [make_posting(str(i)) for i in range(9)], now=NOW)   # 8 is called first
+    five_saved = threading.Event()
+    saves = []
+
+    def fn(posting):
+        if posting["external_id"] == "7":
+            assert five_saved.wait(20)
+            return _requirements_result()
+        return {"provider_error": True}
+
+    def clock():
+        saves.append(True)
+        if len(saves) == 5:
+            five_saved.set()
+        return NOW
+    tally = _run(conn, fn, candidate=DEGREE, workers=2, clock=clock)
+    assert (tally["attempted"], tally["errors"], tally["passed"]) == (6, 5, 1)
+    assert (tally["uncalled"], tally["stopped"]) == (3, "breaker")
+    conn.close()
+
+
+def test_postings_that_always_fail_stop_no_other_and_take_turns(db_path):
+    conn = db.connect(db_path)
+    bad = [f"bad{i}" for i in range(7)]
+    db.upsert_postings(conn, [make_posting(i) for i in (*bad, "good1", "good2")], now=NOW)
+    seen = set()
+    for day in range(1, 4):
+        fn, calls = _failing(*bad)
+        _run(conn, fn, candidate=DEGREE, now=f"2026-07-0{day}T10:00:00.000Z")
+        seen.update(calls)
+    assert seen == {*bad, "good1", "good2"}
+    assert {r[0] for r in conn.execute("SELECT external_id FROM job_postings p JOIN requirements_verdicts s "
+                                       "ON s.job_posting_id=p.id WHERE s.state='complete'")} == {"good1", "good2"}
+    conn.close()
+
+
+def test_a_stop_names_what_first_held_a_posting_back(db_path):
+    conn = db.connect(db_path)
+    db.upsert_postings(conn, [make_posting(str(i)) for i in range(8)], now=NOW)
+    tally = _run(conn, _failing()[0], candidate=DEGREE, limit=3)
+    assert (tally["attempted"], tally["uncalled"], tally["stopped"]) == (3, 5, "limit")
+    conn.close()
+
+
+@pytest.mark.parametrize("category", sorted(PROVIDER_ERROR_CATEGORIES))
+def test_a_stored_failure_of_any_category_is_retried(db_path, category):
+    """Rows stored before #442 use `requirements_error` for a provider failure too."""
+    conn = db.connect(db_path)
+    db.upsert_postings(conn, [make_posting("a")], now=NOW)
+    conn.execute("INSERT INTO requirements_verdicts (job_posting_id,state,error_category,backend,"
+                 "evaluator_version,last_attempted_at,created_at,updated_at) "
+                 "VALUES (1,'provider_error',?,'codex','v',?,?,?)", (category, NOW, NOW, NOW))
+    conn.commit()
+    assert _run(conn, _failing()[0], candidate=DEGREE)["passed"] == 1
+    assert tuple(conn.execute("SELECT state,error_category,error_message FROM requirements_verdicts"
+                              ).fetchone()) == ("complete", None, None)
+    conn.close()

@@ -180,8 +180,8 @@ the policy:
   at startup (a silently ignored setting is a filter the operator thinks is on), `db.save_requirements` refusing to cache a provider error as a
   completed result, and the JEV client raising `unknown_charge` on any response whose
   cost it cannot read — which stops the whole pass, because spend that cannot be counted
-  must not keep spending. CIRCUIT BREAK is `pipeline._BackendBreaker` (5 failures, zero
-  successes) on both the requirements and triage stages. Each carries its own local comment; this
+  must not keep spending. CIRCUIT BREAK is `pipeline._Breaker` (5 consecutive failed
+  calls, whatever succeeded earlier) on both the requirements and triage stages. Each carries its own local comment; this
   table is the general rule behind them.
 - *Why it earns a section:* every defect found probing the pipeline end to end was one
   cell treated as another — systemic configuration handled per-item (a dead backend
