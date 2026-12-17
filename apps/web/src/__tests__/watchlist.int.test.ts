@@ -5,7 +5,8 @@
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { addToWatchlist, getWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
+import { addToWatchlist, getBoardChecks, getWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
+import { CHECKING_MS } from '@/lib/board-check'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeJobPosting, makeWatchlistRow } from '@/test-utils/factories'
 
@@ -39,6 +40,15 @@ test('the same slug on a different source is allowed', async () => {
     const other = await addToWatchlist({ source: 'lever', slug: 'acme', name: 'Acme Lever' })
     expect(other.success).toBe(true)
     expect((await getWatchlist()).total).toBe(2)
+})
+
+
+// #413: the URL rule judges what is pasted, never what is stored.
+test('a board stored under an older URL rule is still listed and can be removed', async () => {
+    const { id } = await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'smartrecruiters', slug: 'oneclick-ui' }) })
+    expect(await addToWatchlist({ url: 'https://careers.smartrecruiters.com/oneclick-ui', name: 'X' })).toMatchObject({ success: false })
+    expect((await getWatchlist()).data).toMatchObject([{ id, source: 'smartrecruiters', slug: 'oneclick-ui' }])
+    expect((await removeFromWatchlist(id)).success).toBe(true)
 })
 
 
@@ -98,4 +108,73 @@ test('a dry run validates and resolves without adding', async () => {
     await addToWatchlist({ source: 'lever', slug: 'acme', name: 'Acme' })
     const dup = await addToWatchlist({ source: 'lever', slug: 'acme', name: 'Acme', dryRun: true })
     expect(dup).toEqual({ success: false, error: 'lever/acme is already on the watchlist' })
+})
+
+describe('the board check of a web add (#415)', () => {
+    const add = async (slug = 'acme') => (await addToWatchlist({ url: `https://jobs.lever.co/${slug}`, name: slug, check: true }) as any).data.id as number
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+    // Move an add and its check into the past.
+    const age = async (id: number, ms: number) => {
+        const { created_at } = await prisma.watchlist.findUniqueOrThrow({ where: { id } })
+        await prisma.watchlist.update({ where: { id }, data: { created_at: ago(ms) } })
+        await prisma.board_checks.updateMany({ where: { requested_at: created_at }, data: { requested_at: ago(ms) } })
+    }
+    beforeEach(() => jest.useFakeTimers({ now: new Date('2026-06-01T00:00:00.000Z'), doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance'] }))
+    afterEach(() => jest.useRealTimers())
+
+    test('reads checking, then what the worker answered, until a pass fetched the board', async () => {
+        const id = await add()
+        expect(await getBoardChecks()).toEqual({ [id]: { state: 'checking' } })
+        const at = new Date().toISOString()
+        await prisma.board_checks.updateMany({ data: { claimed_at: at, finished_at: at } })
+        expect(await getBoardChecks()).toEqual({ [id]: { state: 'lists_postings' } })
+        await prisma.board_checks.updateMany({ data: { reason: 'board lists no postings' } })
+        expect(await getBoardChecks()).toEqual({ [id]: { state: 'refused', reason: 'board lists no postings' } })
+        expect((await getWatchlist()).total).toBe(1)
+        await prisma.watchlist.update({ where: { id }, data: { last_fetch_status: 'ok' } })
+        expect(await getBoardChecks()).toEqual({})
+    })
+
+    test('no answer reads as not checked, and a check the worker took gets the time again', async () => {
+        const id = await add()
+        await age(id, CHECKING_MS - 1000)
+        expect(await getBoardChecks()).toEqual({ [id]: { state: 'checking' } })
+        await age(id, CHECKING_MS + 1000)
+        expect(await getBoardChecks()).toEqual({ [id]: { state: 'not_checked' } })
+        await prisma.board_checks.updateMany({ data: { claimed_at: ago(1000) } })
+        expect(await getBoardChecks()).toEqual({ [id]: { state: 'checking' } })
+        await prisma.board_checks.updateMany({ data: { claimed_at: ago(CHECKING_MS + 1000) } })
+        expect(await getBoardChecks()).toEqual({ [id]: { state: 'not_checked' } })
+    })
+
+    test('a board removed and added again does not show the older answer', async () => {
+        const first = await add()
+        await prisma.board_checks.updateMany({ data: { finished_at: ago(0), reason: 'old' } })
+        await removeFromWatchlist(first)
+        expect(await getBoardChecks()).toEqual({})
+        jest.advanceTimersByTime(1)
+        const second = await add()
+        expect(await getBoardChecks()).toEqual({ [second]: { state: 'checking' } })
+    })
+
+    test('only a web add of a board the worker can check asks for one', async () => {
+        const recipe = JSON.stringify({ url: 'https://boards.example.com/api/jobs', item_path: 'jobs', fields: { title: 'title', external_id: 'id' } })
+        expect((await addToWatchlist({ source: 'custom', slug: 'acme', name: 'Acme', recipe, check: true })).success).toBe(true)
+        await addToWatchlist({ source: 'lever', slug: 'beta', name: 'Beta' }, 'mcp')
+        expect(await prisma.board_checks.count()).toBe(0)
+        expect(await getBoardChecks()).toEqual({})
+    })
+
+    test('the add stands when the check cannot be asked for', async () => {
+        const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+        await prisma.$executeRawUnsafe('CREATE TRIGGER no_checks BEFORE INSERT ON board_checks BEGIN SELECT RAISE(ABORT, \'no\'); END')
+        try {
+            await add()
+            expect(log).toHaveBeenCalledWith('board check not requested:', expect.anything())
+        } finally {
+            await prisma.$executeRawUnsafe('DROP TRIGGER no_checks')
+            log.mockRestore()
+        }
+        expect((await getWatchlist()).data).toMatchObject([{ slug: 'acme', health: 'never_fetched' }])
+    })
 })

@@ -10,6 +10,15 @@ test.each(CASES.map((c) => [c.url, c] as const))('%s', (_url, c) => {
     expect(resolveBoardUrl(c.url)).toEqual(c.source ? { source: c.source, slug: c.slug } : null)
 })
 
+test.each(['https://acme.wd%35.myworkdayjobs.com/Ext?x=acme.wd5.myworkdayjobs.com', 'https:/jobs.lever.co/acme',
+    'https:\\\\jobs.lever.co\\acme'])('%s: the host is judged as written, not the rest of the URL', (url) => {
+    expect(resolveBoardUrl(url)).toBeNull()
+})
+
+test.each(['https://me@jobs.lever.co/acme', 'HTTPS://Jobs.Lever.co:443/acme'])('%s still names its board', (url) => {
+    expect(resolveBoardUrl(url)).toEqual({ source: 'lever', slug: 'acme' })
+})
+
 test('nameFromSlug', () => {
     expect(nameFromSlug('acme-robotics')).toBe('Acme Robotics')
     expect(nameFromSlug('nvidia/wd5/site')).toBe('Nvidia')

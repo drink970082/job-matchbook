@@ -160,7 +160,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
 | Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1/watchlist` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with that key or the read-only `ATS_API_KEY_READ` (§7.2 `lib/mcp/`) |
-| fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python3 -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter when triage runs on `openrouter-native` |
+| fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python3 -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web's board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter when triage runs on `openrouter-native` |
 | schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | Ollama | **host** (GPU) — not containerized | — |
 | SQLite db | `./db` directory, bind-mounted into the `web`, `schema` and `worker` containers | — |
@@ -358,8 +358,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     `settings.resolve` and names the providers, or the invalid setting, and reads `no` when
     a provider that needs a key has none stored; its `ollama` row asks the stored base URL.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
-    web MCP `add_source`'s `board_checks` rows younger than 40 s: one read of the
-    board's list (`source_check.verify_board` over `fetch.board_has_listings`, no
+    web's `board_checks` rows: MCP `add_source`'s while they are younger than 40 s, then those of
+    boards added in the Sources tab (#415), up to a day old, unless the board is off the list or a pass
+    has fetched it. The queue is read again after each answer, so `add_source` waits for one board
+    at most. An answer is one read of the board's list (`source_check.verify_board` over `fetch.board_has_listings`, no
     detail call), storing the refusal reason or NULL when the board lists a posting. Each
     row is claimed before its fetch, so an answer that cannot be written is not fetched
     again; rows older than a day are deleted.
@@ -746,8 +748,10 @@ through Prisma and writes only through Server Actions.
     after the last keystroke; the state, the date and "Search in JD" apply at once, with the
     text typed so far. The rows of the older filters go at the first keystroke.
   - **Sources** (`SourcesTab`): the watchlist with each board's health; add by pasting a
-    careers URL (resolved by `lib/board-url.ts`), remove after a confirm. A web add is not
-    fetched: the row reads "Never fetched" until the next pass.
+    careers URL (resolved by `lib/board-url.ts`), remove after a confirm. The row of a
+    board just added shows the worker's board check (§9) until a pass fetches the board; the
+    page asks for the answer every 2 s while one is open, for five minutes at most and only
+    while it is on screen.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and one
     timeline of applications, status changes and audited writes.
@@ -761,15 +765,16 @@ through Prisma and writes only through Server Actions.
     preferences (target roles / open to / not interested), the most years of experience a posting may
     require (blank = no experience cut, told apart from 0); it says that work in neither
     target roles nor open to, or one main duty in not interested, can be cut, and that
-    triage waits for a target role. One Save sends every field through `setCandidateProfile` (actor
-    `web`); it loads with `getCandidateProfile`. The whole form is
+    triage waits for a target role. One Save sends the fields the user edited
+    through `setCandidateProfile` (actor `web`; §9 "A profile save"); it loads with
+    `getCandidateProfile`. The whole form is
     read-only while a load, a save or a confirmation runs. "Discard changes" drops the edits
     and shows what is stored; a form that could not load offers a retry.
     Each of these server actions is given 10 seconds (`answer`, `lib/answer.ts`): Next runs a page's
     actions one at a time and a navigation drops the queued ones, which then never answer.
-    After that the form opens again and a late answer is ignored. A save that threw or got no
+    After that the form opens again and a late answer is ignored. A save that got no
     answer keeps the edits, says it may not have happened, and holds Confirm back until the
-    stored profile is read again.
+    stored profile is read again. A confirmation that got none says the same and re-reads the page.
   - **AI provider** (`ProviderSettings`, `lib/provider-actions.ts`, the rules in
     `lib/provider-settings.ts`): the web is the only writer of `runtime_settings`'
     provider columns and of `runtime_secrets`. One default provider (backend, model, base
@@ -1035,6 +1040,22 @@ to other adapters.
   stamped just before its transaction commits: a pass that starts and reads the profile
   between the two, in a later second than the stamp, gets no catch-up pass, and its
   postings wait for the next pass.
+- **A profile save writes only what the user edited (#436).** The form compares each field
+  with the stored one it showed and sends those that differ (an edit that was put back is
+  none), each with the value it was edited from (`base`). When a sent field holds a third value
+  by then, whoever wrote it, nothing is saved: the form keeps the edits, takes over the
+  other stored fields and names the value stored now, and the next Save replaces it. So a
+  list edited in two places is never merged and never silently cut short. A save with no
+  edit writes nothing. After any read or save the form shows the stored value of every
+  other field and names the ones that changed since it last showed the profile, beside the Confirm
+  button too. After a save with no answer the next one first reads the profile: the values
+  that save sent count as the form's own, and a field put back since is sent again. That ends
+  when the form has shown the stored profile again (a discard or a save): a lost value found
+  later is a change like any other, kept and named. If nothing was written by the time the
+  profile is read, the form says that the save can still arrive. A refused save names the
+  fields it was refused for, and the fields that keep an edit are not named as shown. The whole form
+  is validated, so a stored clearance outside the list blocks a save until it is replaced. MCP
+  `set_candidate_profile` sends no `base`: the fields it gives replace the stored ones.
 - **The stub gate decides which detail calls a pass makes.**
   For `fetch.STUB_GATE_SOURCES` (§7.1 `fetch/`) `run_fetch` hands the adapter a `keep`
   predicate that judges each list stub before its detail call: a title or age miss is
@@ -1178,6 +1199,12 @@ to other adapters.
   `list_sources`), pinned by `worker/tests/fixtures/board-health-cases.json`. The worker
   stores the figures and reads no state from them; its health line flags a teaser by the
   same threshold.
+- **One rule reads a board from a URL (#413).** The web (`lib/board-url.ts`), the worker's
+  `resolve_board` and the onboard-board probe run the same cases
+  (`board-url-cases.json`). A first path segment that is a route on the source's hosts (`embed`,
+  `j`, `oneclick-ui`) names no board on any of them, and the two Workday host labels are plain
+  host labels as written. The rule reads pasted URLs only: a stored row is fetched by its
+  source and slug, listed and removable whatever today's rule says of its URL.
 - **Adds are verified where a fetch can run.** MCP `add_source` and onboard-board's
   `add_watched.py` read a known-ATS board's list once and add it only if it lists a
   posting, never making a per-posting detail call. `add_watched.py` runs on the host,
@@ -1191,8 +1218,17 @@ to other adapters.
   result, and one the worker would drop counts as 0. Board text is printed escaped, and detail
   addresses quoted for a shell. MCP
   `add_source` has the worker daemon read the board (`board_checks`, §7.1) and refuses
-  when no answer comes within 40 s. The Sources
-  tab's add is not fetched, so its row reads `never_fetched` until the next pass records it.
+  when no answer comes within 40 s.
+- **A web add is checked after it is made, and stands whatever the check says (#415).** The
+  Sources tab adds the board, then inserts a `board_checks` row with the watchlist row's
+  `created_at` as `requested_at`: that ties the answer to this add, so a board removed and added
+  again never shows the older one. The row reads "Checking the board" for two minutes from
+  the request, and for two more from the moment the worker takes it; then "Lists postings", the
+  refusal reason with a Remove button (which asks first) and a place under "Needs attention", or "Not
+  checked" when no answer came: no daemon runs, or it is busy. A later answer, up to a day after the add, shows when the page is loaded again.
+  Once a pass has recorded the board, its health shows instead. `health` stays `never_fetched`
+  until then, and MCP `list_sources` does not carry the check. Recipe boards are not checked, and an add
+  through MCP or `/api/v1/watchlist` asks for none: the caller has checked it.
 - **A browser board added while browser sources are off is warned about, not refused
   (#233).** `addToWatchlist` (Sources tab, `/api/v1/watchlist`, dry run included) reads
   the flag from the latest pass record (`pass_records.config_json.browser_sources`) and
@@ -1553,6 +1589,8 @@ changes it.
 | A watchlist miss and a feed miss of one posting are stored identically | `apps/worker/tests/test_feed_pipeline.py::test_a_watchlist_and_a_feed_location_miss_are_stored_identically` |
 | The profile form is read-only while a save or a confirmation runs | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::the preference lists take no typing during a save, so none is lost after it` |
 | A save that never answers gives the form back with its edits, and nothing is confirmed until a re-read | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a save opens the form again with the edits, says so, and confirms nothing until a re-read` |
+| A profile save refuses a field that changed since it was read, and saves nothing | `apps/web/src/__tests__/candidate-profile.int.test.ts::is refused whole when a sent field has another value now, and answers with the stored profile` |
+| A form older than the stored profile keeps the fields it did not edit, and names them | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a save keeps the fields it did not edit, shows them, and names them before they are confirmed` |
 | Confirm confirms only the version the profile form on its page shows, and nothing while that form holds unsaved edits | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a refresh from another form does not let the button confirm a version the profile form does not show` |
 | Before confirmation a fetched requirements miss is stored in progress and counted in the dry run; the first confirmed pass cuts it with no provider call | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress` |
 | Before confirmation the stub gate drops on scope only | `apps/worker/tests/test_evaluate_once.py::test_the_stub_gate_judges_requirements_only_once_confirmed` |
@@ -1673,6 +1711,8 @@ changes it.
 | Secret URL query values are redacted in a URL that parses and in one that does not, percent-encoded keys included | `apps/web/src/lib/__tests__/sanitize-url.test.ts::sanitizeUrl redacts secret query values in a URL that parses and in one that does not, percent-encoded keys included` |
 | A failing board records its category and the pass goes on | `apps/worker/tests/test_pipeline.py::test_a_failing_board_records_its_error_category_and_the_pass_goes_on` |
 | A board stopped early keeps what it walked and records the stopping error's category | `apps/worker/tests/test_phenom.py::test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error` |
+| The web, the worker and the probe read the same board from a URL | `apps/worker/tests/test_board_url_cases.py::test_resolve_board_matches_the_shared_board_cases` |
+| A board stored under an older URL rule stays listed and removable | `apps/web/src/__tests__/watchlist.int.test.ts::a board stored under an older URL rule is still listed and can be removed` |
 | Each board's last-pass record reads as one health state | `apps/web/src/__tests__/watchlist.int.test.ts::getWatchlist returns the last-pass health of each board, as MCP does` |
 | The worker's and the web's teaser thresholds are the same | `apps/worker/tests/test_source_enums_sync.py::test_teaser_threshold_matches_web` |
 | The web's MCP `add_source` refuses a board the worker's check cannot verify, or that no worker answers | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source refuses, adding nothing, when no worker answers the board check` |
@@ -1682,6 +1722,10 @@ changes it.
 | Board text cannot print a line in the recipe check's output | `apps/worker/tests/test_check_recipe.py::test_board_text_cannot_print_a_line_of_its_own` |
 | The recipe check's estimate is what `custom.fetch` returns on the same responses | `apps/worker/tests/test_check_recipe.py::test_the_estimate_is_what_the_worker_stores_on_generated_boards` |
 | The recipe check measures a `detail` block on the saved detail responses | `apps/worker/tests/test_check_recipe.py::test_a_detail_block_is_measured_on_the_saved_detail_responses` |
+| A web add shows its own board check, and an older answer for the same board never | `apps/web/src/__tests__/watchlist.int.test.ts::a board removed and added again does not show the older answer` |
+| A web add stands when its check cannot be asked for | `apps/web/src/__tests__/watchlist.int.test.ts::the add stands when the check cannot be asked for` |
+| The Sources page stops asking for a check when it is answered or the page is left | `apps/web/src/components/__tests__/SourcesTab.test.tsx::leaving the page stops the polling, also while a request is out` |
+| The worker answers a web add's check up to a day late, and `add_source`'s first | `apps/worker/tests/test_board_check.py::test_a_request_add_source_waits_on_goes_before_the_web_adds` |
 | A web add is not fetched until the next pass | `apps/web/src/__tests__/watchlist.int.test.ts::a board just added is never fetched until a worker pass records it` |
 | A browser board add warns unless the latest pass had browser sources on | `apps/web/src/__tests__/api-v1.int.test.ts::adding a browser board warns unless the latest pass recorded browser sources on (#233)` |
 | Mark Applied creates the application and the back-link together | `apps/web/src/__tests__/actions.int.test.ts::markJobApplied creates the application and links the posting` |

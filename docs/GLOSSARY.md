@@ -87,6 +87,8 @@ application is in no state.
 - **pass record**: the stored counts of one pass.
 - **intake funnel**: listed, dropped, cut by reason, kept. The product's main view.
 - **board health**: what each board returned on its last pass.
+- **board check**: one read of a board's list outside a pass, to see whether it lists a posting:
+  before an add by an AI client, after an add in the web.
 - **AI client**: the user's assistant (Claude, ChatGPT). It reads the remaining set over
   MCP and analyzes it. It does not own elimination.
 

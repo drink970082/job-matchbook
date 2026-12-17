@@ -1,6 +1,7 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { SourcesTab, type WatchlistRow } from '@/components/SourcesTab'
-import { addToWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
+import { addToWatchlist, getBoardChecks, removeFromWatchlist } from '@/lib/watchlist-actions'
+import type { BoardCheck } from '@/lib/board-check'
 import { toast } from 'sonner'
 
 const refresh = jest.fn()
@@ -94,7 +95,7 @@ test('adds a board from a pasted URL, with the name prefilled and editable', asy
     fireEvent.change(screen.getByLabelText('Careers or job URL'), { target: { value: 'https://jobs.lever.co/acme-robotics/123' } })
     expect(screen.getByLabelText('Company name')).toHaveValue('Acme')          // same board keeps the edit
     fireEvent.click(screen.getByRole('button', { name: 'Add board' }))
-    await waitFor(() => expect(addToWatchlist).toHaveBeenCalledWith({ url: 'https://jobs.lever.co/acme-robotics/123', name: 'Acme' }))
+    await waitFor(() => expect(addToWatchlist).toHaveBeenCalledWith({ url: 'https://jobs.lever.co/acme-robotics/123', name: 'Acme', check: true }))
     await waitFor(() => expect(refresh).toHaveBeenCalled())
 })
 
@@ -123,4 +124,86 @@ test('remove asks first', async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove Company 01' }))
     await waitFor(() => expect(removeFromWatchlist).toHaveBeenCalledWith(1))
     confirm.mockRestore()
+})
+
+describe('the board check of a web add (#415)', () => {
+    const NEVER = { health: 'never_fetched', last_fetched_at: null, last_fetch_status: null } as const
+    const boards = [row(1, { name: 'New Co', ...NEVER }), row(2, { name: 'Old Co' })]
+    const cell = () => screen.getByText('New Co').closest('tr')!
+    const turn = (ms = 2000) => act(async () => { await jest.advanceTimersByTimeAsync(ms) })
+    const server = (check: BoardCheck | null) => (getBoardChecks as jest.Mock).mockResolvedValue(check ? { 1: check } : {})
+    const open = { 1: { state: 'checking' } } as const
+    beforeEach(() => { jest.useFakeTimers(); server({ state: 'checking' }) })
+    afterEach(() => { jest.useRealTimers() })
+
+    test('asks until there is an answer, then shows it and stops', async () => {
+        const { rerender } = render(<SourcesTab sources={boards} checks={open} />)
+        expect(cell()).toHaveTextContent('Checking the board...')
+        await turn(6000)
+        expect(getBoardChecks).toHaveBeenCalledTimes(3)
+        expect(refresh).not.toHaveBeenCalled()
+        server({ state: 'lists_postings' })
+        await turn()
+        expect(refresh).toHaveBeenCalledTimes(1)
+        rerender(<SourcesTab sources={boards} checks={{ 1: { state: 'lists_postings' } }} />)
+        expect(cell()).toHaveTextContent('Lists postings')
+        expect(screen.queryByRole('button', { name: 'Remove board' })).toBeNull()
+        await turn(60_000)
+        expect(getBoardChecks).toHaveBeenCalledTimes(4)
+    })
+
+    test('a refusal shows its reason and a remove that asks first, and needs attention', async () => {
+        const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+        ;(removeFromWatchlist as jest.Mock).mockResolvedValue({ success: true })
+        render(<SourcesTab sources={boards} checks={{ 1: { state: 'refused', reason: 'board not found (HTTP 404): check the slug' } }} />)
+        expect(cell()).toHaveTextContent('Board check: board not found (HTTP 404): check the slug.')
+        expect(cell()).toHaveTextContent('It stays on the list')
+        fireEvent.change(screen.getByLabelText('Health'), { target: { value: 'attention' } })
+        expect(screen.getAllByRole('row')).toHaveLength(2)
+        fireEvent.click(screen.getByRole('button', { name: 'Remove board' }))
+        expect(removeFromWatchlist).not.toHaveBeenCalled()
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove board' })) })
+        expect(confirm).toHaveBeenCalledTimes(2)
+        expect(removeFromWatchlist).toHaveBeenCalledWith(1)
+        expect(getBoardChecks).not.toHaveBeenCalled()
+        confirm.mockRestore()
+    })
+
+    test('no answer is not checked, never a failure', () => {
+        render(<SourcesTab sources={boards} checks={{ 1: { state: 'not_checked' } }} />)
+        expect(cell()).toHaveTextContent('Not checked: no answer from the worker yet')
+        fireEvent.change(screen.getByLabelText('Health'), { target: { value: 'attention' } })
+        expect(screen.queryByText('New Co')).toBeNull()
+    })
+
+    test('a board removed in another tab, or fetched by a pass meanwhile, re-reads the page', async () => {
+        render(<SourcesTab sources={boards} checks={open} />)
+        server(null)
+        await turn()
+        expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
+    test('a server that does not answer is asked again, and after five minutes no more', async () => {
+        ;(getBoardChecks as jest.Mock).mockRejectedValue(new Error('offline'))
+        render(<SourcesTab sources={boards} checks={open} />)
+        await turn(400_000)
+        expect(cell()).toHaveTextContent('Not checked')
+        const asked = (getBoardChecks as jest.Mock).mock.calls.length
+        expect(asked).toBeGreaterThan(100)
+        await turn(60_000)
+        expect(getBoardChecks).toHaveBeenCalledTimes(asked)
+        expect(refresh).not.toHaveBeenCalled()
+    })
+
+    test('leaving the page stops the polling, also while a request is out', async () => {
+        const { unmount } = render(<SourcesTab sources={boards} checks={open} />)
+        let late!: (v: unknown) => void
+        ;(getBoardChecks as jest.Mock).mockReturnValueOnce(new Promise((r) => { late = r }))
+        await turn()
+        unmount()
+        await act(async () => late({}))
+        await turn(60_000)
+        expect(getBoardChecks).toHaveBeenCalledTimes(1)
+        expect(refresh).not.toHaveBeenCalled()
+    })
 })
