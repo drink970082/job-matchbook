@@ -10,7 +10,7 @@ import { run } from '@/lib/mcp/result'
 import { getActivityStatus, getActivityTimeline } from '@/lib/activity-actions'
 import { getJobPostings } from '@/lib/job-actions'
 import { prisma, resetDb } from '@/test-utils/db'
-import { READ, RW, call, listTools, post, rpc } from '@/test-utils/mcp'
+import { READ, RW, call, instructions, listTools, post, rpc } from '@/test-utils/mcp'
 import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchlistRow } from '@/test-utils/factories'
 
 const READ_TOOLS = [
@@ -291,6 +291,18 @@ test('list_jobs says that a partial or failed read is not an empty one (#476)', 
     const tool = (await listTools(READ)).find((t) => t.name === 'list_jobs')!
     expect(tool.description).toContain('To report on the whole set, read every page until has_more is false.')
     expect(tool.description).toContain('A read that failed or stopped early is reported as that, never as no jobs.')
+})
+
+test('kept is described as not known to be closed, never as open, to both keys (#481)', async () => {
+    const tool = (await listTools(READ)).find((t) => t.name === 'list_jobs')!
+    expect(tool.description).toContain('the remaining set: not known to be closed, not applied to, not cut')
+    expect(tool.description).toContain('check the job_url before recommending one with neither recently')
+    for (const key of [READ, RW]) {
+        const text = await instructions(key)
+        expect(text).toContain('kept is the remaining set: not known to be closed, not applied to, and not cut. '
+            + 'source_lifecycle.last_seen_at says when its source last listed it: check the job_url before recommending one not seen recently.')
+        expect(text + tool.description).not.toMatch(/remaining set: open|open at its source/)
+    }
 })
 
 test('a database failure reaches the caller as the fixed message, never driver text', async () => {

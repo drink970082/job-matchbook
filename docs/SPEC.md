@@ -671,7 +671,7 @@ through Prisma and writes only through Server Actions.
   new column is not returned until it is added there: its `state` and `reason` (§9
   "The posting state"), `profile_version`, the redacted `job_url` (the apply URL),
   `applied_match`; never the stored `verdict` or `verdict_at`, and none of the web's
-  display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set;
+  display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set: not known to be closed;
   an applied posting is in no state, so in no list), a literal `search` in title,
   company and location (and in the description with `search_descriptions`, off by default) and
   `posted_since`, newest posted first. `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and their searches
@@ -687,6 +687,9 @@ through Prisma and writes only through Server Actions.
   write only when the operator asks, to check for a duplicate before recording an application, never to
   guess when none or several match, and to propose each change read from email and wait
   for the go-ahead. `list_jobs` says that a read that failed or stopped early is never "no jobs".
+  Both the instructions and `list_jobs` say that kept is not known to be closed, that
+  `source_lifecycle.last_seen_at` is when the source last listed the posting, and to check the
+  `job_url` before recommending one not seen recently.
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table
@@ -950,7 +953,12 @@ to other adapters.
 
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
   requirements stage (nothing the posting states failed a requirement) and triage did not cut
-  it, or the human rescued it. MCP says so and leaves fit beyond that to the client. A posting kept
+  it, or the human rescued it. It is not known to be closed, which is less than open: some
+  boards' postings are never closed, or only after three lists without them (§7.1 `run_expire`).
+  MCP says so and leaves fit beyond that to the client. A kept row neither seen at its source
+  (`source_last_seen_at`; with none recorded, `created_at`, when it was stored) nor conclusively
+  checked (`source_last_checked_at`) in the last 7 days reads "Last seen 12d ago" in the table, also
+  when its board left the watchlist; that is no state, no filter and no change of order. A posting kept
   because triage failed for good on it is listed with the reason `triage_given_up`;
   `getJobsMode` (triage configured in the profile: a target role) only picks the line above the list. The Jobs nav badge counts this
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
@@ -1643,7 +1651,9 @@ changes it.
 | A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_requirements.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
 | A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
 | MCP sets and clears an override | `apps/web/src/__tests__/mcp-write.int.test.ts::override_job sets and clears through the action` |
-| MCP `list_jobs` with no argument is the remaining set: kept, open, no application | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs with no argument is the remaining set: kept, open, not applied, newest posted first` |
+| MCP says that kept is not known to be closed, never that it is open | `apps/web/src/__tests__/mcp.int.test.ts::kept is described as not known to be closed, never as open, to both keys (#481)` |
+| A kept row says when it was last seen, after 7 days with no sighting and no conclusive check | `apps/web/src/components/__tests__/DiscoveredJobsTable.test.tsx::a kept posting neither seen nor conclusively checked in 7 days says when it was last seen` |
+| MCP `list_jobs` with no argument is the remaining set: kept, not closed, no application | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs with no argument is the remaining set: kept, open, not applied, newest posted first` |
 | MCP `list_jobs` searches description text only when asked | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs finds a word of the description only with search_descriptions, as literal text (#479)` |
 | MCP returns exactly the named fields of a posting | `apps/web/src/__tests__/mcp.int.test.ts::a posting has exactly these fields in every tool that returns one (#480)` |
 | An unexpected MCP failure is logged on the server; the client gets the fixed message | `apps/web/src/__tests__/mcp.int.test.ts::a database failure reaches the caller as the fixed message, never driver text` |

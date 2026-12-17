@@ -30,6 +30,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - **`list_jobs` and `get_job` no longer return `source_absent_count`**, an internal count that was
     never meant to be there. The other fields are the same, and a new column no longer appears by itself.
   - The server reports the version of `package.json`, and the web page describes itself as what it is.
+- **Kept means not known to be closed (#481)**: MCP told your AI client that kept postings are "open
+  at their source", which the product does not know. It now says what is known, where to read when
+  the source last listed a posting, and to check its page before recommending an old one.
+  - On the Jobs page a kept posting says "Last seen 12d ago" when it was neither seen at its source
+    nor confirmed by a check in the last 7 days. What is listed, and its order, is the same.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description

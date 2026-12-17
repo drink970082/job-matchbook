@@ -45,6 +45,34 @@ test('postedAgo renders a relative age in local days, matching the filter cutoff
   expect(postedAgo(null, now)).toBe('')
 })
 
+// #481. The clock is the table's own: each time is counted back from now.
+test('a kept posting neither seen nor conclusively checked in 7 days says when it was last seen', () => {
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000 - 60_000).toISOString()
+  const lines = (over: any, lifecycle: any = {}) => {
+    const { unmount } = render(<DiscoveredJobsTable data={[{ ...mockJobs[0], ...over, source_lifecycle: { state: 'available',
+      last_seen_at: null, last_check_attempted_at: null, last_checked_at: null, last_check_outcome: 'not_checked',
+      last_check_error_category: null, ...lifecycle } }]} total={1} page={0} size={25} filters={BASE} loading={false} loadError={false}
+      onPageChange={jest.fn()} onFilterChange={jest.fn()} onMarkApplied={jest.fn()} onViewJD={jest.fn()}
+      onNotInterested={jest.fn()} onRescue={jest.fn()} />)
+    const shown = screen.queryByText(/Last seen/)?.textContent ?? null
+    unmount()
+    return shown
+  }
+  expect(lines({}, { last_seen_at: ago(6) })).toBeNull()
+  expect(lines({}, { last_seen_at: ago(8) })).toBe('Last seen 8d ago')
+  // A conclusive check counts only while it is recent; an attempt that proved nothing never does.
+  expect(lines({}, { last_seen_at: ago(12), last_checked_at: ago(2), last_check_outcome: 'found' })).toBeNull()
+  expect(lines({}, { last_seen_at: ago(12), last_checked_at: ago(9), last_check_outcome: 'found' })).toBe('Last seen 12d ago')
+  expect(lines({}, { last_seen_at: ago(12), last_check_attempted_at: ago(1), last_check_outcome: 'inconclusive' })).toBe('Last seen 12d ago')
+  // No sighting recorded: the last one known is when it was stored. An unreadable time says nothing.
+  expect(lines({ created_at: ago(30) })).toBe('Last seen 30d ago')
+  expect(lines({ created_at: ago(1) })).toBeNull()
+  expect(lines({ created_at: null })).toBeNull()
+  expect(lines({}, { last_seen_at: 'x' })).toBeNull()
+  // The other states make no claim that it is open.
+  for (const state of ['in_progress', 'cut', 'closed']) expect(lines({ state }, { last_seen_at: ago(12) })).toBeNull()
+})
+
 test('a row is a job-board row: title link, company, location, Apply via safeHref', () => {
   renderTable()
   expect(screen.getByRole('link', { name: 'Backend Engineer' })).toHaveAttribute('href', 'https://acme.example/jobs/1')
