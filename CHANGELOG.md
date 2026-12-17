@@ -7,6 +7,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **`db.py` reads and writes rows; the rules are with their areas (#386)**: how many failed
+  attempts end triage, and the reason stored then, are in `triage.py`; which failed passes do not
+  count, and whether a board is owed its first fetch, are in `run.py`. The unused `upsert_setting`
+  is deleted. No behavior change.
 - **The watchlist and the pass record have their glossary names in the database, and board
   health says stored, not kept (#389, #414)**: the table `watched_companies` is `watchlist`,
   `worker_runs` is `pass_records`, and the column `last_kept` is `last_stored`. **Stop the

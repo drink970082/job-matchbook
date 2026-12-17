@@ -288,12 +288,12 @@ def test_a_daemon_startup_failure_is_not_recorded_while_a_pass_holds_the_lock(
 
 def test_the_launch_rule_reads_the_newest_start_whatever_its_status(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
-    assert db.last_pass_started(conn) is None
+    assert run.last_counted_start(conn) is None
     old = db.start_pass(conn, now="2026-12-03T05:00:00.000Z", config={})
     db.finish_pass(conn, old, now="2026-12-03T05:10:00.000Z", counts={})
     new = db.start_pass(conn, now="2026-12-04T05:00:00.000Z", config={})
     db.fail_pass(conn, new, now="2026-12-04T05:00:01.000Z")
-    assert db.last_pass_started(conn) == "2026-12-04T05:00:00.000Z"
+    assert run.last_counted_start(conn) == "2026-12-04T05:00:00.000Z"
     conn.close()
 
 
@@ -304,7 +304,7 @@ def test_a_pass_that_failed_before_any_work_is_not_counted(tmp_path, category):
     db.finish_pass(conn, ok, now="2026-12-03T05:10:00.000Z", counts={})
     bad = db.start_pass(conn, now="2026-12-04T05:00:00.000Z", config={})
     db.fail_pass(conn, bad, now="2026-12-04T05:00:00.000Z", category=category)
-    assert db.last_pass_started(conn) == "2026-12-03T05:00:00.000Z"
+    assert run.last_counted_start(conn) == "2026-12-03T05:00:00.000Z"
     conn.close()
 
 
@@ -378,9 +378,9 @@ def test_a_board_added_after_the_first_pass_is_fetched_at_the_next_tick(
 def test_a_stored_posting_ends_the_first_fetch_rule(tmp_path):
     # Past the first fetch, a newly added board waits for the interval like any other.
     conn = db.connect(_boot(tmp_path / "a.db", profile=False))
-    assert db.first_fetch_owed(conn) is True
+    assert run.first_fetch_owed(conn) is True
     db.upsert_postings(conn, [make_posting("1")], now=NOW)
-    assert db.first_fetch_owed(conn) is False
+    assert run.first_fetch_owed(conn) is False
     conn.close()
 
 
