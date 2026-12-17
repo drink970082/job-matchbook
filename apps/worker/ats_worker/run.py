@@ -364,7 +364,7 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
         profile_version=prof.version if prof else None,
         candidate=prof.requirements_candidate() if prof else None,
         triage_fn=lambda posting: triage.judge(posting, inputs=inputs, post=client.post,
-                                          resolved_model=resolved))
+                                               resolved_model=resolved))
     return {**tally, "model": resolved}
 
 
@@ -385,7 +385,7 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
         profile_version=prof.version if prof else None,
         candidate=prof.requirements_candidate() if prof else None,
         triage_fn=lambda posting: triage.judge_extract(posting, inputs=inputs, extract=extract,
-                                                  max_description_chars=max_description_chars))
+                                                       max_description_chars=max_description_chars))
     return {**tally, "model": model}
 
 

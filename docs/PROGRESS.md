@@ -16,13 +16,11 @@ before changing them. No older research authorization schedules new provider cal
 
 - [#432](https://github.com/drink970082/job-matchbook/issues/432), branch
   `feat/432-max-years`, stacked on #430's branch
-  (`refactor/430-triage-deciding-answers-only`): the maximum required years. Waits for the
-  operator's approved question text; the one in `triage_packs/yoe-pack.json` is an unmeasured
-  placeholder and must not be merged. Deploys only together with #430 and #433.
+  (`refactor/430-triage-deciding-answers-only`): the maximum required years.
+  Deploys only together with #430 and #433.
 - [#433](https://github.com/drink970082/job-matchbook/issues/433), branch
   `refactor/433-delete-custom-packs`, stacked on #432's branch: custom packs and the custom
-  triage context go. Waits for the operator's approved `preference` question; the one in
-  `triage_packs/preference-pack.json` is an unmeasured placeholder and must not be merged.
+  triage context go. The preference question is not yet measured as it is asked now.
   Deploys only together with #430 and #432.
 - [#431](https://github.com/drink970082/job-matchbook/issues/431), branch
   `refactor/431-triage-words`, stacked on #433's branch: triage uses the glossary's words.

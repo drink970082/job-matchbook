@@ -75,9 +75,11 @@ export function Onboarding({ steps, intake, wouldDiscard = null, profileVersion,
                     </Step>
                     <Step done={steps.sources} title={<>Add at least one company board in <Link className="underline" href="/sources">Sources</Link></>} />
                     <Step done={steps.triage} title={<>Set up triage in <Link className="underline" href="/settings">Settings</Link></>}>
-                        Add target roles to your profile and, if you want an experience cut, the most years of experience a
-                        posting may require; triage then reads each posting that passed your hard requirements
-                        against them and keeps or cuts it. Until then, those postings wait, in progress.
+                        Add target roles to your profile, and to Open to all other work you would accept: a posting
+                        whose main work is in neither list can be cut. If you want an experience cut, set the most years
+                        of experience a posting may require. Triage then reads each posting that passed your hard
+                        requirements against them and keeps or cuts it. Without a target role, those postings wait,
+                        in progress.
                     </Step>
                     <Step done={steps.first_fetch} title="Wait for the first fetch">
                         The worker fetches your boards on its next pass; postings then show under Jobs.

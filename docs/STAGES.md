@@ -520,14 +520,22 @@ The four inputs (`triage.INPUT_TEXTS`) come from the candidate profile's `triage
 - `profile_text`: the preference context sent as the preference question's
   `candidate_context`: a JSON document of `target_roles`, `open_to`, `not_interested`,
   `education` and `experience`. The question's text may name the first three: each is sent
-  when it is empty too, and `target_roles` is never empty, since triage does not run without one.
-- `preference_pack`: the preference pack. It holds one `choice` question, `preference`, with a
-  `weak` criterion.
+  when it is empty too, and `target_roles` is never empty, since triage does not run without one
+  (an empty profile would otherwise put every posting outside the lists).
+- `preference_pack`: the preference pack. It holds one `choice` question, `preference`, which compares
+  the posting's primary duties with the three lists. Its answers are `strong` (in
+  `target_roles`), `plausible` (in `open_to`, or mixed), `weak` (in `not_interested`, which
+  overrides the other two, or outside both `target_roles` and `open_to`) and `unknown`. Being
+  only in `open_to` is not `weak`.
 - `yoe_pack`: the required-experience pack. It holds one `choice` question,
   `required_yoe_for_candidate`, rendered with the profile's `max_required_years`: each
-  `{max_years}` in `yoe-pack.json` becomes the number. Its answers are `above_max`,
-  `within_max`, `not_stated` and `unclear`. Without a maximum it is None and the question is
-  not asked.
+  `{max_years}` in `yoe-pack.json` becomes the number. It asks for the minimum years the
+  posting mandatorily requires of this candidate: the route that matches the highest degree,
+  the lowest one the candidate qualifies for, the lower bound of a range, and a required
+  skill-specific floor counts. Caps, preferred years, experience that substitutes for a degree,
+  and years guessed from the title, level or duties do not. Its answers are `above_max`
+  (every route that applies requires more), `within_max`, `not_stated` and `unclear`. Without a
+  maximum it is None and the question is not asked.
 - `degree_text`: the highest degree, sent with the experience question. A posting often gives
   a floor per degree ("BS + 5 years or MS + 3 years"), and the route that matches decides.
   The years in the experience rows are not sent with this question.
@@ -781,13 +789,12 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   real applications cut; an experience question that cut at three or more required years,
   sent with the candidate's education and experience facts, agreed with a blind review on 50
   of 52; together they leave about a quarter of checked postings. Seven applications is a
-  small recall sample. The measured preference question is not the one sent now, in three ways: it read a
-  context written for one candidate, not the one rendered from the profile's fields
-  (section 4.1); its text also cut work outside the acceptable targets, where the committed
-  text cuts only what the profile excludes; and its request held other questions beside it.
+  small recall sample. The preference question was not measured as it is sent now: the measured
+  one read a context written for one candidate, not the one rendered from the profile's fields
+  (section 4.1), and its request held other questions beside it.
   So the cut rate and the recall above do not carry over. The experience
   question is not measured as it is sent now either, at any maximum: it names the user's number and carries only the
-  highest degree (section 4.1). Ordering within `keep` was measured and tied publication-time
+  highest degree (section 4.1). Ordering within the kept postings was measured and tied publication-time
   order.
 
 ### 5.7 What a small model can and cannot do here

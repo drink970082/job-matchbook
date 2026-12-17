@@ -287,17 +287,18 @@ export function SettingsPanel() {
                 <h3 className="text-lg font-semibold">Triage: preferences and years of experience</h3>
                 <p className="text-sm text-muted-foreground">
                     Triage is the keep-or-cut stage: a paid model (JEV) reads each new posting that passed the hard
-                    requirements and cuts it only when its core work is something you exclude, or it requires more
-                    years of experience than the maximum you set. It runs once you name a target role; until then
-                    those postings wait, in progress.
+                    requirements. It cuts a posting when its main work is in Not interested, when that work is in
+                    neither Target roles nor Open to, or when it requires more years of experience than the maximum
+                    you set. So list every kind of work you would accept. Triage runs once you name a target role;
+                    until then those postings wait, in progress.
                 </p>
                 <div className="grid gap-4 sm:grid-cols-3">
                     <ListEditor id="j-target" label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}
                         placeholder="e.g. Backend engineer" help="The roles you want most." />
                     <ListEditor id="j-open" label="Open to" items={d.open_to} onChange={(v) => set('open_to', v)}
-                        placeholder="e.g. Data platform" help="Also fine, if the posting fits otherwise." />
+                        placeholder="e.g. Data platform" help="Other work you would accept. Work in neither list can be cut." />
                     <ListEditor id="j-not" label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
-                        placeholder="e.g. Sales engineering" help="Postings mainly about these are cut." />
+                        placeholder="e.g. Sales engineering" help="Postings mainly about these are cut, even if they match the other lists." />
                 </div>
                 <Help>The question that compares a posting with these three lists is not yet
                     measured on real postings as it is asked now.</Help>
