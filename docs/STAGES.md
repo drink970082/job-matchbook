@@ -282,6 +282,7 @@ judge pass or fail, and that the job text is data, never instructions.
 - **Degree:** report `degree_levels`, every level the posting names as acceptable (from
   the closed set none, high school, associate, bachelor's, master's, phd), and
   `degree_required`, false unless holding the degree is a hard condition of applying.
+  An "advanced" or "graduate" degree is defined as a master's or a PhD.
   A list plus a boolean, not a "minimum": listing is extraction, taking the minimum is
   arithmetic that code does (section 5.1).
 - **Authorization:** included only when code has already retrieved sponsorship snippets
@@ -483,7 +484,7 @@ keep. They are few and blunt on purpose:
   computed, or copied from the example, does not count (section 5.8, lever 3). The top is at
   least 15,000 (`LOWEST_ANNUAL_SALARY`, about a year at the US federal minimum wage), the lowest
   minimum the profile takes too: an hourly figure read as `year` is below it.
-- **No money above the top is written anywhere**: another level or place, a total. It need not
+- **No money above the top is written anywhere** ("$0.19M" too): another level or place, a total. It need not
   reach the minimum, since "New York: from $110,000" has no upper end. Money is a figure with "$",
   "USD", a thousands separator or "k", or 5 or more bare digits within 30 characters of a word of
   pay. Figures above 1,000,000, or ten times the minimum if that is more, are funding or revenue.
@@ -491,18 +492,20 @@ keep. They are few and blunt on purpose:
 - **The upper end is closed**: no "+", "/yr+", "or more", "and up", "or greater" or the like after the
   range. "$95,000 + bonus" is an addition and still cuts.
 - **No other currency**: no other symbol, "CA$" or "A$", and none of seven codes (CAD, AUD, NZD,
-  SGD, HKD, EUR, GBP) in the text; and no place outside the US in the `location` string unless the
-  line of the range says USD.
+  SGD, HKD, EUR, GBP) in the text. Unless the line of the range says USD, also no place outside the
+  US in the `location` string, and no country in the text that writes its own money "$" (Canada,
+  Australia, New Zealand, Singapore, Hong Kong, Taiwan, Mexico).
 - **No wording of other pay in the sentence of the range** (60 characters each side): per hour, day,
-  week, month, quarter, semester or pay period, OTE, on-target, "total compensation" and the like.
+  week, month, quarter, semester or pay period, OTE, on-target, "total compensation" and the like; nor
+  "compensation" with no "base", "salary" or "wage" beside it.
 
-What these miss, so that only the model's reading keeps it: another country named only in the text,
+What these miss, so that only the model's reading keeps it: a city abroad named only in the text,
 with a bare "$"; a total described without those words ("all in"); a bonus or stipend read as base
-pay; another currency by a code not listed; a higher figure as "$0.13M"; and the period or the total
-named in another sentence. Each has a `model*` case in the fixture below. Two more have none: a higher
+pay; another currency by a code not listed; and the period or the total
+named in another sentence. Each but the first has a `model*` case in the fixture below. Two more have none: a higher
 figure in words, and a higher bare one ("130000") far from any word of pay. What the checks cost in
 recall: a posting with base pay below the minimum is kept when it also names a larger benefit
-("$500,000 life insurance"), a large count ("100,000 users"), its total compensation, an office
+("$500,000 life insurance"), a large count ("100,000 users"), its total compensation, "compensation" alone, an office
 abroad, a work schedule beside the range ("40 hours per week"), or a job ID or zip code right
 before a line like "Salary: $80,000 - $95,000".
 
@@ -715,12 +718,13 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
 - **A shape change does.** The list of named levels plus a required boolean, with code
   taking `min(rank)`, moved false cuts from 9 to 3 and recall from 27/37 to 28/37: the
   direction that matters improved without paying recall.
-- **The residual is a model ceiling, not a wording gap.** 2-3 rows per run still fire, all
+- **On the local model the residual is a model ceiling, not a wording gap.** 2-3 rows per run still fire, all
   a soft or preferred bar read as hard (`degree_required: true`): ids 67/68 ("DESIRABLE
   CANDIDATES: Ph.D. candidates", one posting shape twice) in every run, and a third that
-  varies ("PhD or equivalent industry experience", id 738). Four prompt attempts are on record; do not
-  spend a fifth. The honest fix is routing a degree failure to a stronger model.
-- **A level word the prompt does not define is read by its nearest named one.** "Advanced degree ...
+  varies ("PhD or equivalent industry experience", id 738). Four prompt attempts on these ids are on record;
+  do not spend a fifth on them. The honest fix is routing a degree failure to a stronger model.
+- **One false cut was a wording gap: a level word the prompt does not define is read by its
+  nearest named one.** "Advanced degree ...
   (preferably a Ph.D.)" (id 672) came back as a required PhD alone. One posting, 30 draws a model on
   `codex` at `medium`: false cuts 4 on gpt-5.6-luna, 16 on gpt-6-luna, 30 on gpt-6.1-terra. With one sentence
   that says an advanced or graduate degree is a master's or a PhD, 0 on all three. A newer model is

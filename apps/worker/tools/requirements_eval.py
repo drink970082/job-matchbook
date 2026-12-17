@@ -334,6 +334,9 @@ def run_live() -> int:
         print("REQUIREMENTS_EVAL_BACKEND=none makes no LLM call — there is nothing to gate.",
               file=sys.stderr)
         return 2
+    if backend not in PROVIDERS:
+        print(f"REQUIREMENTS_EVAL_BACKEND must be one of {', '.join(PROVIDERS)}", file=sys.stderr)
+        return 2
     try:
         minimum = salary_minimum(os.environ.get("REQUIREMENTS_EVAL_MIN_SALARY"))
     except ValueError as exc:   # ProfileError is one

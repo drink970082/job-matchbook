@@ -15,8 +15,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - Every other posting is kept: one with no salary, with a single figure ("from $95,000", "up to
     $95,000"), with hourly pay, total compensation or another currency, and one whose range reaches
     the minimum. So is one that names more money than the range's top anywhere, such as another
-    level, a total or a large benefit, that says "or more" after the range, or whose "$" may be another
-    country's. Nothing is ordered by salary.
+    level, a total or a large benefit, that says "or more" after the range or only "compensation" beside
+    it, or whose "$" may be another country's. Nothing is ordered by salary.
   - The question goes into the call a posting already gets. If the minimum is your only
     requirement the model has to read, each new posting now costs one call.
   - The number applies to postings with no verdict yet. Those waiting for triage are checked again, at most
@@ -25,11 +25,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - The database gets one column, `candidate_profile.min_base_salary`, and the worker does not start
     without it: run `make db-push` (the compose `schema` service does it). On a database that still needs
     "Upgrading past the never-evaluated postings", do not push: step 5 of that list adds it.
-  - A posting that asks for an "advanced degree (preferably a Ph.D.)" was sometimes cut for a user
-    with a master's: the model read it as a required PhD. The question now says what the words mean. `make
-    eval-requirements` runs `codex` at the worker's effort, `medium`, not at the CLI's own.
   - The model's answer wraps its facts in `requirements`, not `screen`. It is never stored. New results
     carry the evaluator version `requirements-v2`; stored ones are not checked again for it.
+- **An "advanced degree" is not read as a required PhD**: a posting that asks for an "advanced degree
+  (preferably a Ph.D.)" was sometimes cut for a user with a master's. The question to the model now
+  says what the words mean. Stored verdicts do not change. `make eval-requirements` runs `codex` at the
+  worker's effort, `medium`, not at the CLI's own.
 - **A posting with no posted date says when it was first seen (#472)**: the day the worker stored
   it was shown as its posted date, so an old posting found today read "today". Such a posting now
   reads "first seen today" on the Jobs page and "first seen 2026-06-01" in the link dialog. The

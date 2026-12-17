@@ -70,8 +70,9 @@ proposing or spending on a run. Never repair ID-only labels by fuzzy title remap
 
 - **Requirements facts:** 103 real-JD excerpts with fixed candidate facts. A K=3 comparison
   has local qwen3.5:4b at 7 false disqualifications (recall 31/37) and Codex
-  gpt-5.6-luna at 0 (recall 30/37, flip 3); its effort is unrecorded ([STAGES](STAGES.md)
-  section 5.5). One passing run is insufficient; use repeated draws.
+  gpt-5.6-luna, at effort `medium` with no minimum salary, at 0 (recall 29/37, flip 2; [STAGES](STAGES.md)
+  section 5). The candidate holds a master's, so what a degree clause costs a user with a
+  bachelor's is not measured. One passing run is insufficient; use repeated draws.
   Its conventions are load-bearing for every row added:
   - The clearance half can fail only because 14 golden-`false` rows carry a clearance
     token in a non-security sense (customs/import clearance, permits, trading

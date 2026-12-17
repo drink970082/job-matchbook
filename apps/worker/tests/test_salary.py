@@ -129,6 +129,31 @@ def test_other_pay_wording_in_the_ranges_sentence_keeps(text):
     assert _cut(text) is False
 
 
+@pytest.mark.parametrize("text,cut", [
+    (f"Open to people in Canada. {RANGE}", False), (f"{RANGE}. Our Australian office", False),
+    (f"Offices in Singapore. {RANGE}", False), (f"Offices in Mexico. {RANGE}", False),
+    (f"Open to people in Canada. {RANGE} USD", True), (f"Santa Fe, New Mexico. {RANGE}", True),
+    (f"Offices in London and Paris. {RANGE}", True)])   # their money is not written "$"
+def test_a_dollar_country_in_the_text_keeps_unless_the_range_says_usd(text, cut):
+    assert _cut(text) is cut
+
+
+@pytest.mark.parametrize("text,cut", [
+    ("The compensation range is $80,000 - $95,000.", False), ("Compensation\n$80,000 - $95,000", False),
+    ("Compensation: $80,000 - $95,000 per year", False),
+    ("Compensation: base of $80,000 - $95,000", True), ("Compensation\nSalary: $80,000 - $95,000", True),
+    (f"{RANGE}. Compensation is reviewed each year.", True)])
+def test_compensation_alone_does_not_say_base_pay(text, cut):
+    assert _cut(text) is cut
+
+
+@pytest.mark.parametrize("text,cut", [
+    ("up to $0.13M", False), ("up to $.13 million", False), ("USD 0.13MM", False),
+    ("a $0.05M budget", True), ("we raised $1.5M", True), ("0.5 million users", True)])
+def test_part_of_a_million_above_the_top_keeps(text, cut):
+    assert _cut(f"{RANGE}. Staff: {text}.") is cut
+
+
 def test_both_ends_have_to_be_written():
     assert _cut("Salary: up to $95,000") is False              # the lower one made up
     assert _cut("$40 - $45.67 per hour, $95,000", 83200, 95000) is False

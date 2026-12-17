@@ -28,7 +28,13 @@ _MONEY_WORD = re.compile(r"\$|\bUSD\b|salary|\bpay\b|wage|compensation", re.IGNO
 
 # Another country's money: a symbol that is no "$" is found by its Unicode class.
 _FOREIGN = re.compile(r"(?<![A-Za-z])(?!USD?\$)[A-Z]{1,3}\$|\b(?:CAD|AUD|NZD|SGD|HKD|EUR|GBP)\b")
+# Countries whose own money is written with a bare "$" too.
+_DOLLAR_COUNTRY = re.compile(
+    r"\b(?:Canad(?:a|ian)|Australian?|New Zealand|Singapore|Hong Kong|Taiwan|(?<!New )Mexico)\b", re.IGNORECASE)
 _SAYS_USD = re.compile(r"\bUSD\b|\bUS\s?\$|\bU\.?S\.? dollars", re.IGNORECASE)
+
+# A part of a million as pay: "$0.19M". From a whole million up it is funding or revenue.
+_MILLIONS = re.compile(r"(?:\bUSD|\$)\s*(0?\.\d{1,6})\s?(?:M|MM|mil|million)\b", re.IGNORECASE)
 
 # Pay that is not a year's base pay.
 _OTHER_PAY = re.compile(
@@ -36,6 +42,9 @@ _OTHER_PAY = re.compile(
     r"|\ban? (?:hour|day|week|month|quarter|semester)\b|\b(?:hour|dai|(?:bi|semi)?(?:week|month))ly\b"
     r"|\bOTE\b|\bon[- ]target|\btotal (?:\w+ )?(?:comp|compensation|pay|cash|earnings|rewards)\b",
     re.IGNORECASE)
+# "Compensation" alone does not say base or total.
+_COMPENSATION = re.compile(r"\bcompensation\b", re.IGNORECASE)
+_SAYS_BASE = re.compile(r"\bbase\b|\bsalar(?:y|ies)\b|\bwages?\b", re.IGNORECASE)
 # No upper end, right after a figure: "+", "/yr+", "or more", "and up". A "+" that stands apart with a
 # word after it adds something else ("$95,000 + bonus").
 _OPEN_END = re.compile(
@@ -104,14 +113,19 @@ def check_salary(entry: dict, minimum: int, text: str = "", location=None) -> tu
     cap = max(1_000_000, 10 * minimum)
     if any(top < value <= cap and _is_money(m, text) for value, m in figures):
         return None
+    if any(float(m[1]) * 1_000_000 > top for m in _MILLIONS.finditer(text)):
+        return None
     if any(_OPEN_END.match(text, m.end()) for m in ends):
         return None
     if _FOREIGN.search(text) or any(unicodedata.category(c) == "Sc" and c != "$" for c in text):
         return None
     # USD counts on the range's own line only: "We raised USD 50 million" says nothing of the pay.
-    if (names_a_place_outside_the_us(location)
+    if ((names_a_place_outside_the_us(location) or _DOLLAR_COUNTRY.search(text))
             and not any(_SAYS_USD.search(_around(text, m).split("\n")[-1]) for m in ends)):
         return None
-    if any(_OTHER_PAY.search(_around(text, m)) for m in ends):
+    around = [_around(text, m) for m in ends]
+    if any(_OTHER_PAY.search(a) for a in around):
+        return None
+    if any(_COMPENSATION.search(a) for a in around) and not any(_SAYS_BASE.search(a) for a in around):
         return None
     return False, f"stated maximum USD {top:,} is below {minimum:,}"
