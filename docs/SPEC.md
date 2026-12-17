@@ -497,15 +497,17 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   requirements plus the **derived** highest degree (`profile.highest_degree`, the
   highest `DEGREES` value over the education rows, `''` with none, so degree is then not
   checked); `None` when nothing is set (no gate, no requirements call). Triage reads
-  `triage_texts()`: the background and preferences rendered as the context (the #206
-  form's exact bytes: a JSON document of target roles, open to, not interested, education
-  and experience) and the highest degree for the experience question, or
-  `custom_triage_context` verbatim when set; `max_required_years`, the most years of
+  `triage_texts()`: the preferences and the background rendered as one JSON document
+  (`target_roles`, `open_to`, `not_interested`, `education`, `experience`, each present when
+  empty too); the highest degree for the experience question; `max_required_years`, the most years of
   experience a posting may require (a whole number from 0 to 60; NULL = no experience cut
   and no experience question; 0 = any required years are too many; never derived from the
-  experience rows), rendered into that question; the committed default packs (`ats_worker/triage_packs/`) unless `custom_packs` is
-  set. Triage has nothing to judge, and is skipped with a log line, without a target role
-  or a custom context. `DEGREES` (`none`, `high school`, `associate`, `bachelor's`,
+  experience rows), rendered into that question; and the committed question packs
+  (`ats_worker/triage_packs/`), the same for every install. The preference question cuts work in
+  neither `target_roles` nor `open_to`, and one primary duty in `not_interested` can be enough
+  for a cut, even if the rest matches. Without a target role,
+  whatever the other lists hold, triage has nothing to judge and is skipped with a log line
+  (`no_profile`), so an empty profile cuts nothing. `DEGREES` (`none`, `high school`, `associate`, `bachelor's`,
   `master's`, `phd`) is the requirements stage's own `DEGREE_RANK`; the web derives the highest degree with
   the same rule, and both sides run `tests/fixtures/candidate-profile-cases.json`. A
   malformed or off-vocabulary stored row raises (`profile.ProfileError`) and fails the
@@ -633,7 +635,8 @@ through Prisma and writes only through Server Actions.
   nine write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
   `update_application_status`, `update_application_notes` (appends after a blank line, reading and
   writing the notes in one transaction, `appendApplicationNotes`), `override_job`,
-  `set_candidate_profile`, `add_source`, `remove_source`. No prompt is served:
+  `set_candidate_profile` (refuses an unknown parameter by name; the other tools ignore one),
+  `add_source`, `remove_source`. No prompt is served:
   whether a user sees one depends on the client, so every rule is in the server instructions or
   in the tool it concerns. Each write calls the action the web writes
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
@@ -699,11 +702,9 @@ through Prisma and writes only through Server Actions.
     search scope, the hard requirements, the background (education rows with a degree
     select, experience rows; the derived highest degree shown), the
     preferences (target roles / open to / not interested), the most years of experience a posting may
-    require (blank = no experience cut, told apart from 0) and triage (default or custom
-    packs, with "use the default packs", which deletes the stored text and says so; a stored custom context is edited as the JSON it
-    is: one input per string/number, nested objects and lists, `{id, text}` entries as
-    one row, list entries added or removed, with the raw text under Advanced; an unedited
-    context keeps its stored bytes, an edit keeps compact JSON compact). One Save sends every field through `setCandidateProfile` (actor
+    require (blank = no experience cut, told apart from 0); it says that work in neither
+    target roles nor open to, or one main duty in not interested, can be cut, and that
+    triage waits for a target role. One Save sends every field through `setCandidateProfile` (actor
     `web`); it loads with `getCandidateProfile`. The whole form is
     read-only while a load, a save or a confirmation runs. "Discard changes" drops the edits
     and shows what is stored; a form that could not load offers a retry.
@@ -745,8 +746,7 @@ through Prisma and writes only through Server Actions.
     boards themselves are on the Sources page.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
     `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`):
-    a default provider stored, a hard requirement set, triage set up (a target role or a
-    custom triage context), a board watched, a posting fetched, the profile confirmed. The
+    a default provider stored, a hard requirement set, triage set up (a target role), a board watched, a posting fetched, the profile confirmed. The
     AI client step is the one optional step.
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
     without a hard requirement, is refused when a version other than the one it sends is
@@ -883,7 +883,7 @@ to other adapters.
   | On a pass | Posting verdict | `triage_verdicts` |
   |---|---|---|
   | (a) triage answers | `kept` or `cut` | `complete`, the reasons |
-  | (b) triage cannot run: no provider, no target role and no custom context, invalid packs, a profile too large for any request (`context_too_large`), no key, model metadata unavailable, `provider_unavailable`, the breaker, the triage limit or spend cap, `unknown_charge` | `in_progress` | unchanged, or `provider_error`; `failed_attempts` unchanged |
+  | (b) triage cannot run: no provider, no target role (`no_profile`), a profile too large for any request (`context_too_large`), no key, model metadata unavailable, `provider_unavailable`, the breaker, the triage limit or spend cap, `unknown_charge` | `in_progress` | unchanged, or `provider_error`; `failed_attempts` unchanged |
   | (c) `request_too_large` (deterministic) | `kept` at once | `given_up`, `error_category`, reasons `["triage_given_up"]` |
   | (c) `provider_error` or `invalid_response` with a later verdict in the same pass | `in_progress`; at the third counted attempt `kept` | `provider_error`, `failed_attempts` + 1; at 3 `given_up` as above |
 
@@ -902,14 +902,20 @@ to other adapters.
   record's triage tally names the skip or stop reason and `waiting`, the postings still
   in progress for triage after the stage (one owed a requirements recheck included, an
   overridden one not); the Activity strip shows "Waiting for triage", and for
-  `invalid_packs` says how to clear the custom packs.
+  `no_profile` says to add a target role. A skip reason no version writes any more
+  (`invalid_packs`) shows as stored. A committed pack that breaks its contract is a defect of
+  the installed version: the pass fails (`crashed`) before any triage call, and its postings stay in
+  progress.
+
+- **The audit log keeps what it stored.** Snapshots of the candidate profile written by
+  earlier versions can hold a custom triage context. The Activity timeline shows a profile
+  change as one line without its payload, and MCP and the worker read no profile snapshot.
 
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
   requirements stage (nothing the posting states failed a requirement) and triage did not cut
   it, or the human rescued it. MCP says so and leaves fit beyond that to the client. A posting kept
   because triage failed for good on it is listed with the reason `triage_given_up`;
-  `getJobsMode` (triage configured in the profile: a target role or a custom triage
-  context) only picks the line above the list. The Jobs nav badge counts this
+  `getJobsMode` (triage configured in the profile: a target role) only picks the line above the list. The Jobs nav badge counts this
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
   sort is newest posted.
 
@@ -1410,7 +1416,7 @@ changes it.
 |---|---|
 | A fetch-time gate miss is stored as a cut with its requirements result and makes no model call | `apps/worker/tests/test_pipeline.py::test_run_fetch_stores_a_location_miss_as_a_requirements_discard` |
 | A watchlist miss and a feed miss of one posting are stored identically | `apps/worker/tests/test_feed_pipeline.py::test_a_watchlist_and_a_feed_location_miss_are_stored_identically` |
-| The profile form is read-only while a save or a confirmation runs | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a first custom context takes no typing during its save, so none is lost after it` |
+| The profile form is read-only while a save or a confirmation runs | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::the preference lists take no typing during a save, so none is lost after it` |
 | A save that never answers gives the form back with its edits, and nothing is confirmed until a re-read | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a save opens the form again with the edits, says so, and confirms nothing until a re-read` |
 | Confirm confirms only the version the profile form on its page shows, and nothing while that form holds unsaved edits | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a refresh from another form does not let the button confirm a version the profile form does not show` |
 | Before confirmation a fetched requirements miss is stored in progress and counted in the dry run; the first confirmed pass cuts it with no provider call | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress` |
@@ -1447,15 +1453,19 @@ changes it.
 | The candidate hash reaches neither MCP nor the web | `apps/web/src/__tests__/mcp.int.test.ts::the hash a requirements result stores of its candidate reaches neither MCP nor the web (#470)` |
 | A completed triage `kept` or `cut` is the verdict and touches nothing else | `apps/worker/tests/test_triage.py::test_run_triage_persists_verdicts_and_leaves_lifecycle_alone` |
 | A triage pack holds only the `choice` question that decides | `apps/worker/tests/test_triage.py::test_a_pack_holds_only_the_choice_question_that_decides` |
-| A stored pack with another question is refused before any triage call; its postings wait until the packs are cleared | `apps/worker/tests/test_triage.py::test_a_stored_pack_with_an_extra_question_is_refused_before_any_call` |
-| The Activity strip says how to clear invalid packs | `apps/web/src/lib/__tests__/pass-record.test.ts::a skipped triage and what waits, a triage stopped early` |
+| A broken committed pack fails the pass before any triage call and decides nothing | `apps/worker/tests/test_evaluate_once.py::test_a_broken_committed_pack_fails_the_pass_and_decides_nothing` |
+| Without a target role triage runs no call and stores no attempt, and the postings wait | `apps/worker/tests/test_evaluate_once.py::test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait` |
+| The preference question is sent the three preference lists by name, empty or not | `apps/worker/tests/test_profile.py::test_the_preference_question_reads_the_three_preference_lists_by_name_empty_or_not` |
+| An old profile snapshot's context or pack text reaches neither the Activity timeline nor MCP | `apps/web/src/__tests__/mcp.int.test.ts::an audited profile that held packs or a context shows as one line, never their text, on the web and MCP (#433)` |
+| The Activity strip says what to do without a target role, and still shows a skip reason no version writes | `apps/web/src/lib/__tests__/pass-record.test.ts::a skipped triage and what waits, a triage stopped early` |
 | Stored answers that decided nothing reach neither MCP nor the web | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
 | Triage cuts only on a weak preference or required years above the maximum | `apps/worker/tests/test_triage.py::test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum` |
+| The preference question states each rule: open to alone is not weak, not interested overrides, outside both lists is weak, the source is evidence | `apps/worker/tests/test_triage.py::test_the_preference_question_states_each_rule_of_what_is_cut` |
+| The profile form says that work in neither target roles nor open to, or one main duty in not interested, can be cut | `apps/web/src/components/__tests__/SettingsPanel.test.tsx::the form says that work left out of both lists, or one main duty in Not interested, can be cut` |
 | Without a maximum the experience question is not asked, and the preference answer alone settles the posting | `apps/worker/tests/test_triage.py::test_without_a_maximum_one_question_is_asked_and_settles_the_posting` |
 | The experience question carries the highest degree, the rule for floors per degree and the maximum | `apps/worker/tests/test_triage.py::test_a_posting_with_a_floor_per_degree_is_asked_with_the_degree_the_rule_and_the_maximum` |
 | An unset maximum and 0 are two values in the worker | `apps/worker/tests/test_profile.py::test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero` |
 | An unset maximum and 0 are two values in the web and MCP; null clears it | `apps/web/src/__tests__/candidate-profile.int.test.ts::the maximum required years is set, kept by other edits, 0 and unset apart, and cleared with null` |
-| A stored custom pack is asked as stored, whatever the maximum | `apps/worker/tests/test_triage.py::test_a_stored_custom_pack_still_cuts_with_its_own_criterion` |
 | A result is saved only while its posting is still in progress with no application | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
 | Concurrent requirements calls write on the calling thread | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_saves_sample_clock_after_each_result_on_the_db_thread` |
 | `now` is injected per run | (no test) |

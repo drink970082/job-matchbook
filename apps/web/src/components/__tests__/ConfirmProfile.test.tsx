@@ -19,14 +19,13 @@ jest.mock('@/lib/profile-actions')
 jest.mock('@/lib/provider-actions')
 
 const CHANGED = 'The profile changed since this page loaded.'
-interface Stored { version: number; locations: string[]; confirmed: boolean; context: null | { profile_text: string; yoe_context: string } }
+interface Stored { version: number; locations: string[]; confirmed: boolean; openTo: string[] }
 let stored: Stored
 const edit = (locations: string[]) => { stored = { ...stored, version: stored.version + 1, locations } }
-const goal = (text: string) => ({ profile_text: JSON.stringify({ goal: text }), yoe_context: 'MS.' })
 const read = () => ({ profile: stored.version === 0 ? null : {
     title_include: [], title_exclude: [], max_age_days: 0, locations: stored.locations, work_authorization: '',
     security_clearance: '', exclude_internships: false, exclude_contract: false, education: [], experience: [],
-    target_roles: ['Backend'], open_to: [], not_interested: [], custom_triage_context: stored.context, packs: 'default',
+    target_roles: ['Backend'], open_to: stored.openTo, not_interested: [],
     version: stored.version, actor: 'mcp', confirmed_at: null } }) as any
 
 const page = async (form: boolean) => AppShell({ active: form ? '/settings' : '/jobs',
@@ -44,7 +43,7 @@ function hold(action: unknown) {
     ;(action as jest.Mock).mockImplementationOnce(async (...args: unknown[]) => { await gate; return real(...args) })
     return () => act(async () => { release() })
 }
-// Every field, list, checkbox and button of the form, the JSON editors included.
+// Every field, list, checkbox and button of the form.
 const controls = () => Array.from(screen.getByRole('button', { name: 'Save profile' }).closest('fieldset')!
     .querySelectorAll('input, textarea, select, button'))
 const button = () => screen.getByRole('button', { name: 'Confirm profile and start evaluating' })
@@ -58,7 +57,7 @@ const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save prof
 
 beforeEach(() => {
     jest.resetAllMocks()
-    stored = { version: 1, locations: ['Canada'], confirmed: false, context: null }
+    stored = { version: 1, locations: ['Canada'], confirmed: false, openTo: [] }
     jest.mocked(getMcpTemplates).mockResolvedValue({} as any)
     jest.mocked(getSetupStatus).mockImplementation(async () => ({ complete: stored.confirmed, intake: null, wouldDiscard: null,
         profileVersion: stored.version || null, steps: { aiClient: true, provider: true, requirements: stored.version > 0, sources: true,
@@ -66,7 +65,7 @@ beforeEach(() => {
     jest.mocked(getCandidateProfile).mockImplementation(async () => read())
     jest.mocked(setCandidateProfile).mockImplementation(async (p) => {
         edit(p.locations as string[])
-        if (p.custom_triage_context !== undefined) stored.context = p.custom_triage_context as Stored['context']
+        stored.openTo = p.open_to as string[]
         return { success: true, data: { unchanged: false } } as any })
     jest.mocked(confirmCandidateProfile).mockImplementation(async (version) => {
         if (version !== stored.version) return { success: false, error: CHANGED }
@@ -124,7 +123,7 @@ it('unsaved edits hold the confirmation back until they are saved or discarded',
 
 describe('while a save or a confirmation runs', () => {
     it.each(['saved', 'refused', 'thrown'])('the form is read-only and the button off until the save is %s', async (how) => {
-        stored.context = goal('backend')
+        stored.openTo = ['Data']
         await open()
         await waitFor(() => expect(button()).toBeEnabled())
         type('Mexico')
@@ -157,33 +156,32 @@ describe('while a save or a confirmation runs', () => {
     })
 
     it('after a save, going back to the text from before it is an edit', async () => {
-        stored.context = goal('backend')
         await open()
-        const box = () => screen.getByLabelText('goal')
-        fill(box(), 'sales')
+        type('Mexico')
         const release = hold(setCandidateProfile)
         save()
-        type('Mexico')
+        type('Peru')
+        expect(locations()).toHaveValue('Mexico')
         await release()
         await screen.findByText(/Version 2/)
         type('Canada')
-        fill(box(), 'backend')
         expect(button()).toBeDisabled()
         save()
-        await waitFor(() => expect(stored.context).toEqual(goal('backend')))
+        await waitFor(() => expect(stored.locations).toEqual(['Canada']))
     })
 
-    it('a first custom context takes no typing during its save, so none is lost after it', async () => {
+    it('the preference lists take no typing during a save, so none is lost after it', async () => {
         await open()
-        const box = screen.getByLabelText('Profile (a JSON object, sent as written)')
-        fill(box, '{"goal":"a"}')
-        fill(screen.getByLabelText('Education and experience'), 'MS.')
+        const box = screen.getByLabelText('Open to')
+        fill(box, 'Data')
+        fireEvent.click(screen.getByRole('button', { name: 'Add to Open to' }))
         const release = hold(setCandidateProfile)
         save()
-        fill(box, '{"goal":"ab"}')
-        expect(box).toHaveValue('{"goal":"a"}')
+        fill(box, 'Infra')
+        expect(box).toHaveValue('')
         await release()
-        expect(await screen.findByLabelText('goal')).toHaveValue('a')
+        expect(await screen.findByRole('button', { name: 'Remove Data' })).toBeEnabled()
+        expect(stored.openTo).toEqual(['Data'])
         expect(button()).toBeEnabled()
     })
 })
@@ -307,20 +305,22 @@ describe('a call that never answers (Next drops queued actions on a navigation)'
         expect(confirmCandidateProfile).toHaveBeenCalledWith(2)
     })
 
-    it('after an unanswered save that did happen, going back to the old custom context is saved', async () => {
-        stored.context = goal('backend')
+    it('after an unanswered save that did happen, going back to the old list is saved', async () => {
+        stored.openTo = ['Data']
         await open()
-        fill(screen.getByLabelText('goal'), 'sales')
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Data' }))
         jest.mocked(setCandidateProfile).mockImplementationOnce((p) => {
             edit(p.locations as string[])
-            stored.context = p.custom_triage_context as Stored['context']
+            stored.openTo = p.open_to as string[]
             return never()
         })
         save()
         await giveUp()
-        fill(screen.getByLabelText('goal'), 'backend')
+        expect(stored.openTo).toEqual([])
+        fill(screen.getByLabelText('Open to'), 'Data')
+        fireEvent.click(screen.getByRole('button', { name: 'Add to Open to' }))
         await act(async () => save())
-        expect(stored.context).toEqual(goal('backend'))
+        expect(stored.openTo).toEqual(['Data'])
         expect(button()).toBeEnabled()
     })
 

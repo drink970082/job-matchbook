@@ -7,6 +7,9 @@ db.bak*/
 *.db-*
 *.db.*
 *.sqlite*
+# The custom triage texts the upgrade saves beside the database (CHANGELOG, #433), and the
+# `.part` it writes first. `db/` covers the usual place; this covers any other.
+custom-triage-texts.txt*
 
 # Coverage data. `apps/worker/.gitignore` already covers the normal case (`make
 # test-coverage` runs pytest from apps/worker, so the file lands there), but a

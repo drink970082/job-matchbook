@@ -148,8 +148,6 @@ CREATE TABLE "candidate_profile" (
     "target_roles" TEXT NOT NULL DEFAULT '[]',
     "open_to" TEXT NOT NULL DEFAULT '[]',
     "not_interested" TEXT NOT NULL DEFAULT '[]',
-    "custom_packs" TEXT,
-    "custom_triage_context" TEXT,
     "version" INTEGER NOT NULL DEFAULT 1,
     "actor" TEXT NOT NULL,
     "changed_at" TEXT,

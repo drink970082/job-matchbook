@@ -70,10 +70,10 @@ function checkedSearch(value: string | undefined): string {
 const PROFILE_VERSION_SQL = `CASE WHEN j.state='complete' THEN j.profile_version ELSE s.profile_version END`
 
 // Which line the list shows above the kept list: triage is configured in the profile (a
-// target role or a custom context).
+// target role).
 export async function getJobsMode(): Promise<'triage' | 'requirements'> {
     const profile = await prisma.candidate_profile.findUnique({
-        where: { id: 1 }, select: { target_roles: true, custom_triage_context: true },
+        where: { id: 1 }, select: { target_roles: true },
     })
     let roles: unknown = []
     try {
@@ -81,8 +81,7 @@ export async function getJobsMode(): Promise<'triage' | 'requirements'> {
     } catch {
         roles = []
     }
-    return profile && ((Array.isArray(roles) && roles.length > 0) || profile.custom_triage_context != null)
-        ? 'triage' : 'requirements'
+    return Array.isArray(roles) && roles.length > 0 ? 'triage' : 'requirements'
 }
 
 // The job_postings columns the inventory returns. Named, never `p.*`: a database keeps a

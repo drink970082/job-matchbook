@@ -17,8 +17,7 @@ const PROFILE = {
     exclude_internships: true, exclude_contract: false,
     education: [{ degree: "master's", field: 'CS' }], experience: [{ title: 'SWE', company: 'Acme', years: 2 }],
     target_roles: ['Backend'], open_to: [], not_interested: [],
-    custom_triage_context: null as null | { profile_text: string; yoe_context: string },
-    max_required_years: 2 as number | null, packs: 'default', highest_degree: "master's", triage_configured: true,
+    max_required_years: 2 as number | null, highest_degree: "master's", triage_configured: true,
     version: 2, actor: 'mcp', changed_at: null, confirmed_at: null,
 }
 const LOADED = { profile: PROFILE }
@@ -28,8 +27,6 @@ const FIELDS = {
     education: [{ degree: "master's", field: 'CS' }], experience: [{ title: 'SWE', company: 'Acme', years: 2 }],
     max_required_years: 2, target_roles: ['Backend'], open_to: [], not_interested: [],
 }
-const withContext = (profile_text: string, yoe_context = 'MS.') =>
-    ({ ...LOADED, profile: { ...PROFILE, custom_triage_context: { profile_text, yoe_context }, packs: 'custom' } })
 const YEARS = 'Most years of experience a posting may require'
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
 
@@ -79,19 +76,18 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, open_to: ['Data'] }))
     })
 
+    it('the form says that work left out of both lists, or one main duty in Not interested, can be cut', async () => {
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
+        await screen.findByLabelText('Open to')
+        expect(screen.getByText(/One main duty that is in Not interested can be enough.*in neither Target roles nor Open to, so list every kind of work you would accept/)).toBeInTheDocument()
+        expect(screen.getByText('Other work you would accept. Work in neither list can be cut.')).toBeInTheDocument()
+        expect(screen.getByText('One main duty in this list can be enough for a cut, even if the rest matches.')).toBeInTheDocument()
+    })
+
     it('education and experience are labelled groups', async () => {
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByRole('group', { name: 'Education' })).toBeInTheDocument()
         expect(screen.getByRole('group', { name: 'Experience' })).toBeInTheDocument()
-    })
-
-    it('a non-JSON stored context still saves a yoe_context-only edit', async () => {
-        jest.mocked(getCandidateProfile).mockResolvedValue(withContext('free text, not JSON') as any)
-        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
-        fireEvent.change(await screen.findByLabelText('Education and experience (sent as written)'), { target: { value: 'MS, 2 years.' } })
-        save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS,
-            custom_triage_context: { profile_text: 'free text, not JSON', yoe_context: 'MS, 2 years.' } }))
     })
 
     it('blank locations read as open to anywhere and the remote box is off', async () => {
@@ -147,13 +143,10 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         expect(toast.error).toHaveBeenCalledWith('"Drop postings older than (days)" must be a whole number from 0 to 3650')
     })
 
-    it('a stored 0 shows as 0, and the form says when custom packs ignore the maximum', async () => {
-        jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, max_required_years: 0, packs: 'custom' } } as any)
+    it('a stored 0 shows as 0', async () => {
+        jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, max_required_years: 0 } } as any)
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByLabelText(YEARS)).toHaveValue('0')
-        expect(screen.getByText(/Not used while your custom packs are stored/)).toBeInTheDocument()
-        fireEvent.click(screen.getByLabelText('Use the committed default packs instead'))
-        expect(screen.queryByText(/Not used while your custom packs are stored/)).not.toBeInTheDocument()
     })
 
     it('a change to what triage reads saves without a cost prompt, and the form says what a change costs', async () => {
@@ -165,67 +158,5 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, open_to: ['Data'] }))
         expect(confirm).not.toHaveBeenCalled()
         expect(screen.getByText(/checks each posting still waiting for triage again: up to one model call each/)).toBeInTheDocument()
-    })
-
-    it('custom packs can be swapped for the committed defaults', async () => {
-        jest.mocked(getCandidateProfile).mockResolvedValue({ ...LOADED, profile: { ...PROFILE, packs: 'custom' } } as any)
-        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
-        expect(await screen.findByText('Question packs: your custom packs.')).toBeInTheDocument()
-        expect(screen.getByText(/deletes the stored packs; no copy of their text is kept/)).toBeInTheDocument()
-        fireEvent.click(screen.getByLabelText('Use the committed default packs instead'))
-        save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, custom_packs: null }))
-    })
-})
-
-describe('SettingsPanel custom triage context (a migrated free-text profile)', () => {
-    it('unedited it is not resent; an entry edit saves compact in, compact out', async () => {
-        const profile_text = '{"profile":{"background":[{"id":"edu","text":"MS"}],"as_of":"2026-11"}}'
-        jest.mocked(getCandidateProfile).mockResolvedValue(withContext(profile_text) as any)
-        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
-        expect(await screen.findByLabelText('Profile (JSON)')).toHaveValue(JSON.stringify(JSON.parse(profile_text), null, 2))
-        save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenLastCalledWith(FIELDS))  // indenting alone is not a change
-        await waitFor(() => expect(getCandidateProfile).toHaveBeenCalledTimes(2))        // the form reloads after a save
-        fireEvent.change(screen.getByLabelText('edu text'), { target: { value: 'MEng' } })
-        fireEvent.click(screen.getByRole('button', { name: 'Add to background' }))
-        save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenLastCalledWith({ ...FIELDS, custom_triage_context: {
-            profile_text: '{"profile":{"background":[{"id":"edu","text":"MEng"},{"id":"","text":""}],"as_of":"2026-11"}}',
-            yoe_context: 'MS.' } }))
-    })
-
-    it('a CRLF-only difference keeps the stored bytes', async () => {
-        jest.mocked(getCandidateProfile).mockResolvedValue(withContext('{\r\n"profile":{}}') as any)
-        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
-        fireEvent.change(await screen.findByLabelText('Profile (JSON)'), { target: { value: '{\n"profile":{}}' } })
-        save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith(FIELDS))
-    })
-
-    it('the structured view and Advanced edit one profile, and a list keeps its last entry', async () => {
-        jest.mocked(getCandidateProfile).mockResolvedValue(withContext('{"profile":{"background":[{"id":"edu","text":"MS"}]}}') as any)
-        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
-        fireEvent.change(await screen.findByLabelText('edu text'), { target: { value: 'MEng' } })
-        expect(JSON.parse((screen.getByLabelText('Profile (JSON)') as HTMLTextAreaElement).value).profile.background[0].text).toBe('MEng')
-        fireEvent.change(screen.getByLabelText('Profile (JSON)'), { target: { value: '{"profile":{"background":[{"id":"edu","text":"PhD"}]}}' } })
-        expect(screen.getByLabelText('edu text')).toHaveValue('PhD')
-        expect(screen.queryByRole('button', { name: 'Remove edu' })).toBeNull()  // the shape Add copies
-    })
-
-    it('a context that is not a JSON object is edited only as raw text', async () => {
-        jest.mocked(getCandidateProfile).mockResolvedValue(withContext('plain text') as any)
-        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
-        expect(await screen.findByText(/not a JSON object/)).toBeInTheDocument()
-        expect(screen.getByLabelText('Profile (JSON)')).toHaveValue('plain text')
-    })
-
-    it('stopping the custom context sends the fields instead', async () => {
-        jest.mocked(getCandidateProfile).mockResolvedValue(withContext('{"a":1}') as any)
-        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
-        fireEvent.click(await screen.findByLabelText('Stop using the custom context; send the fields above instead'))
-        expect(screen.queryByLabelText('Profile (JSON)')).toBeNull()
-        save()
-        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, custom_triage_context: null }))
     })
 })

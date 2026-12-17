@@ -179,10 +179,6 @@ def test_triage_skip_reasons_follow_the_profile(monkeypatch):
     no_role = profile.CandidateProfile()
     assert run._run_triage(None, no_role, key="k", limit=1,
                         max_usd=Decimal("1"), now="x") == {"skipped": "no_profile"}
-    bad = profile.CandidateProfile(target_roles=("SWE",),
-                                   custom_packs={"preference_pack": "{}", "yoe_pack": "{}"})
-    assert run._run_triage_extract(None, bad, extract=None, limit=1, model="m", now="x") == {
-        "skipped": "invalid_packs"}
 
 
 def test_start_pass_abandons_only_running_rows(tmp_path):

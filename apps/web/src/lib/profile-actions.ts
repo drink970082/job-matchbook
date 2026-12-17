@@ -19,9 +19,6 @@ export async function getCandidateProfile() {
     return { profile: row ? profileView(row) : null }
 }
 
-// The audit snapshot: the custom pack texts are private and long, so only their presence.
-const snapshot = (row: Record<string, unknown>) => ({ ...row, custom_packs: row.custom_packs ? '(custom)' : null })
-
 // The confirmation gate (#227): no requirements stage or triage call runs until the operator confirms
 // the profile here, after reading the intake summary. No /api/v1 route and no MCP tool:
 // the human who pays confirms. It needs a hard requirement, as setup completion does;
@@ -54,10 +51,7 @@ export async function confirmCandidateProfile(version: number) {
 export async function setCandidateProfile(input: Record<string, unknown>, actor: Actor = 'web') {
     try {
         checkedActor(actor)
-        const current = await prisma.candidate_profile.findUnique({ where: { id: 1 }, select: { custom_triage_context: true } })
-        const storedText = current?.custom_triage_context
-            ? (JSON.parse(current.custom_triage_context) as { profile_text: string }).profile_text : undefined
-        const patch = validateProfilePatch(input, storedText)
+        const patch = validateProfilePatch(input)
         const columns = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, toColumn(k as ProfileField, v)]))
         const data = await prisma.$transaction(async (tx) => {
             const before = await tx.candidate_profile.findUnique({ where: { id: 1 } })
@@ -73,7 +67,7 @@ export async function setCandidateProfile(input: Record<string, unknown>, actor:
             })
             await tx.audit_log.create({ data: {
                 at: now, actor, action: before ? 'update' : 'add', entity: 'candidate_profile', entity_id: 1,
-                payload: JSON.stringify(before ? { before: snapshot(before), after: snapshot(row) } : snapshot(row)),
+                payload: JSON.stringify(before ? { before, after: row } : row),
             } })
             return { ...profileView(row), unchanged: false }
         })

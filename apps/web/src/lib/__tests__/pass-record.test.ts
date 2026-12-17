@@ -127,11 +127,13 @@ test('a skipped triage and what waits, a triage stopped early', () => {
     // Triage that cannot run leaves its postings in progress (#317): the line counts them.
     const skipped = describePass(pass({ counts: { triage: { skipped: 'no_api_key', waiting: 14 } } }), at(1))
     expect(skipped.lines.at(-1)).toEqual({ stage: 'triage', text: 'Triage: skipped (no_api_key); 14 waiting', warn: true })
-    // Invalid packs wait for the user, so the line says how to clear them (#430).
+    // Nothing to judge against waits for the user, so the line says what to set.
+    const noRole = describePass(pass({ counts: { triage: { skipped: 'no_profile', waiting: 14 } } }), at(1))
+    expect(noRole.lines.at(-1)).toEqual({ stage: 'triage', warn: true,
+        text: 'Triage: skipped (no_profile: the profile has no target role to judge against; add one in Settings); 14 waiting' })
+    // A reason only an earlier version recorded (#433) still reads.
     const packs = describePass(pass({ counts: { triage: { skipped: 'invalid_packs', waiting: 14 } } }), at(1))
-    expect(packs.lines.at(-1)).toEqual({ stage: 'triage', warn: true,
-        text: 'Triage: skipped (invalid_packs: the stored custom question packs cannot be used; tick "Use the committed '
-            + 'default packs instead" in Settings, or have the AI client call set_candidate_profile with clear_custom_packs); 14 waiting' })
+    expect(packs.lines.at(-1)).toEqual({ stage: 'triage', text: 'Triage: skipped (invalid_packs); 14 waiting', warn: true })
     // The confirmation gate (#227) records the requirements stage as skipped, not as zero checked.
     const gated = describePass(pass({ counts: { requirements: { skipped: 'profile not confirmed' } } }), at(1))
     expect(gated.lines.find((l) => l.stage === 'requirements')).toEqual(

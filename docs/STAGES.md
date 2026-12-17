@@ -120,8 +120,7 @@ stages run on every confirmed pass. The stage rules:
   applied posting is left alone, and so is an overridden one whose result completed (a
   provider error under an override is still retried); it is checked if it is in progress again.
 - **When triage cannot run, the posting waits** (DEC-2 (b)). No triage provider (the
-  default provider `none`), nothing in the profile to judge against (no target role and
-  no custom triage context), invalid stored custom packs, a profile too large for any
+  default provider `none`), nothing in the profile to judge against (no target role), a profile too large for any
   request (`context_too_large`, sized with an empty posting before the first call), no
   OpenRouter key, the model metadata unreachable, `provider_unavailable` (a 429, 5xx, 401,
   402 or 403, a connect timeout, any `extract` exception), the breaker (five consecutive
@@ -519,10 +518,16 @@ The four inputs (`triage.INPUT_TEXTS`) come from the candidate profile's `triage
 (SPEC section 7.1 `profile.py`):
 
 - `profile_text`: the preference context sent as the preference question's
-  `candidate_context` (the rendered target roles, open to, not interested, education and
-  experience; or `custom_triage_context` verbatim).
-- `c_pack`: the preference pack. It holds one `choice` question, `preference`, with a
-  `weak` criterion.
+  `candidate_context`: a JSON document of `target_roles`, `open_to`, `not_interested`,
+  `education` and `experience`. The question's text may name the first three: each is sent
+  when it is empty too, and `target_roles` is never empty, since triage does not run without one
+  (an empty profile would otherwise put every posting outside the lists).
+- `c_pack`: the preference pack. It holds one `choice` question, `preference`, which compares
+  the posting's primary duties with the three lists. Its answers are `strong` (in
+  `target_roles`), `plausible` (in `open_to`, or mixed), `weak` (outside both `target_roles`
+  and `open_to`, or in `not_interested`) and `unknown`. `not_interested` overrides the other
+  two: one primary duty listed there can be enough for `weak`, even if the rest matches. Being
+  only in `open_to` is not `weak`.
 - `yoe_pack`: the required-experience pack. It holds one `choice` question,
   `required_yoe_for_candidate`, rendered with the profile's `max_required_years`: each
   `{max_years}` in `yoe-pack.json` becomes the number. It asks for the minimum years the
@@ -530,24 +535,19 @@ The four inputs (`triage.INPUT_TEXTS`) come from the candidate profile's `triage
   the lowest one the candidate qualifies for, the lower bound of a range, and a required
   skill-specific floor counts. Caps, preferred years, experience that substitutes for a degree,
   and years guessed from the title, level or duties do not. Its answers are `above_max`
-  (every route that applies requires more), `within_max`, `not_stated` and `unclear`. Without a maximum it is None and the question is
-  not asked.
+  (every route that applies requires more), `within_max`, `not_stated` and `unclear`. Without a
+  maximum it is None and the question is not asked.
 - `degree_text`: the highest degree, sent with the experience question. A posting often gives
   a floor per degree ("BS + 5 years or MS + 3 years"), and the route that matches decides.
-  The years in the experience rows are not sent with this question. A stored custom
-  context's `yoe_context` text goes instead, verbatim.
+  The years in the experience rows are not sent with this question.
 
-The packs are the committed defaults (`ats_worker/triage_packs/preference-pack.json`,
-`yoe-pack.json`) unless `custom_packs` is set. `triage._pack` refuses a pack without its
-required question and skip key, since such a pack would keep everything, and a pack with
-any other question. Invalid stored custom packs skip triage before any call; the log and
-the Activity strip say to clear them (Settings, or MCP `clear_custom_packs`), which falls
-back to the defaults, and the postings wait until then (section 2). The
-default preference pack is unmeasured (#182); for the experience question see section 5.6.
-
-A stored custom experience pack is asked as stored and ignores `max_required_years`. It may
-cut on `three_plus` or `above_candidate`, and without a custom context it reads the education
-and experience rows instead of `degree_text`.
+The packs are committed (`ats_worker/triage_packs/preference-pack.json`, `yoe-pack.json`) and
+the same for every install: a user changes what triage judges against through the profile's
+fields, never through a question. `triage._pack` checks them each time they load and refuses
+a pack without its required question and cut key, since such a pack would keep everything, and
+a pack with any other question. A refused pack is a defect of the installed version, so the
+pass fails (`crashed`) before any triage call instead of skipping the stage. Section 5.6 says
+what was measured.
 
 ### 4.2 Pack format
 
@@ -561,12 +561,12 @@ answers; rows written under packs with more questions may hold more of them.
 ### 4.3 The decision
 
 `triage.decide`: `cut` when the preference answer is `weak`, or the experience answer is
-`above_max` (`triage.YOE_CUT`). Everything else is `kept`,
+`above_max`. Everything else is `kept`,
 including `unknown`, `not_stated` and `unclear`, and a question that was not asked cuts
 nothing. The reasons are stored (`preference_weak`, `required_yoe_above_max`). No reason
 carries the number: the verdict's `profile_version` names the profile it ran under. Stored
 cuts may hold two other codes, `required_yoe_3_plus` and `required_yoe_above_candidate`,
-from custom packs and earlier question texts; the web and MCP show a code as stored.
+which no question writes any more; the web and MCP show a code as stored.
 
 ### 4.4 `openrouter-native`
 
@@ -789,12 +789,11 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   real applications skipped; an experience question that cut at three or more required years,
   sent with the candidate's education and experience facts, agreed with a blind review on 50
   of 52; together they leave about a quarter of checked postings. Seven applications is a
-  small recall sample. The measured preference request held other questions beside that
-  one; the request that asks it alone (section 4.2) is not measured. The figure for the
-  experience question is for an earlier text. The text in use, which names the user's number
-  and is sent with only the highest degree (section 4.1), was checked on a private sample
-  before release. Ordering within `keep` was measured and tied publication-time
-  order.
+  small recall sample. These figures are for an earlier text, another context (written for one
+  candidate, where the questions now read the profile's fields, section 4.1) and other questions
+  asked beside it, so they do not carry over. Both questions as they are asked now were checked on
+  a private sample before release, on the native backend. Ordering within `keep` was measured and
+  tied publication-time order.
 
 ### 5.7 What a small model can and cannot do here
 
@@ -835,7 +834,7 @@ a false positive deletes a job.
 
 Open: sponsorship snippet windows on bullet lists; the local model's preferred-versus-
 required degree errors (section 5.1); the blind-but-live fork (section 3.9); the
-`claude-code` flags (section 3.4); the `extract` triage backend and the default packs
-(section 4). Take one up only when changing that capability; a model change needs a new
+`claude-code` flags (section 3.4); the `extract` triage backend (section 4).
+Take one up only when changing that capability; a model change needs a new
 scoped question and representative evidence, not a repeat of an old passing run.
 [PROGRESS](PROGRESS.md) and [EVALUATION](EVALUATION.md) govern selection and acceptance.

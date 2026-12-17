@@ -5,3 +5,5 @@
 !worker/ats_worker
 !web/src/lib/recipe.schema.json
 **/__pycache__
+# The custom triage texts the upgrade saves beside the database (CHANGELOG, #433).
+**/custom-triage-texts.txt*
