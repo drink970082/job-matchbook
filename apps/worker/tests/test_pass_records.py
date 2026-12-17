@@ -805,7 +805,7 @@ def test_run_fetch_counts_id_less_stubs_and_lost_details(tmp_path):
              {"job_title": "Sales Manager", "location": "Remote"},
              {"job_title": "Account Executive", "location": "Remote"}]
 
-    def fetch_fn(source, slug, name, *, keep, now):
+    def fetch_fn(source, slug, name, *, keep, now, stopped):
         passed = [s for s in stubs if keep(s) != "drop"]
         return [make_posting("w1")] if passed else []   # the second detail GET failed
 
@@ -993,7 +993,7 @@ def test_run_expire_counts_checked_and_closed(tmp_path):
 
     counts: dict = {}
     assert pipeline.run_expire(conn, now=NOW, detail_fetch_fn=detail, counts=counts) == 1
-    assert counts == {"checked": 2, "closed": 1, "inconclusive": 0}
+    assert counts == {"checked": 2, "closed": 1, "inconclusive": 0, "walled": 0}
 
 
 def test_run_requirements_counts_disqualifications_by_check(tmp_path):

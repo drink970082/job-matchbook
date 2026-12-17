@@ -10,6 +10,7 @@ from datetime import date, datetime, timezone
 from urllib.parse import urljoin
 
 import idna
+from requests import HTTPError
 from requests.cookies import RequestsCookieJar, extract_cookies_to_jar
 from requests.sessions import SessionRedirectMixin
 from requests.structures import CaseInsensitiveDict
@@ -252,3 +253,51 @@ def get_redirect_safe(http, url, *, timeout, method="get", max_redirects=5, **kw
         extract_cookies_to_jar(cookies, resp.request, resp.raw)
         kwargs.update(headers=headers, cookies=cookies)
     raise ValueError(f"too many redirects (> {max_redirects})")
+
+
+# --- the bot wall ---------------------------------------------------------
+
+# Text only a Cloudflare challenge page carries: its script's options, and what it tells a
+# client that runs no script. Not `/cdn-cgi/challenge-platform/`: Cloudflare adds that script
+# to ordinary pages too.
+_CHALLENGE_MARKS = ("_cf_chl_opt", "enable javascript and cookies to continue")
+
+
+def is_bot_wall(resp) -> bool:
+    """Whether `resp` is a Cloudflare challenge: a page that asks the client to prove it is a
+    browser. It is not a rate limit, though it can carry a 429: waiting does not answer it.
+
+    Every fact must hold: status 403 or 429, sent by Cloudflare, as HTML, with no
+    `Retry-After` (a stated wait is a rate limit, and is kept), and the challenge itself:
+    the `cf-mitigated: challenge` header or a mark of the page. The last one tells it from
+    Cloudflare's own rate-limit and block pages, which share all the others. A wall missed
+    here costs a bounded retry; a rate limit taken for a wall would not be retried at all."""
+    if getattr(resp, "status_code", None) not in (403, 429):
+        return False
+    headers = CaseInsensitiveDict(getattr(resp, "headers", None) or {})
+    if (str(headers.get("Server", "")).strip().lower() != "cloudflare"
+            or not str(headers.get("Content-Type", "")).strip().lower().startswith("text/html")
+            or str(headers.get("Retry-After") or "").strip()):
+        return False
+    if str(headers.get("cf-mitigated", "")).strip().lower() == "challenge":
+        return True
+    body = str(getattr(resp, "text", None) or "").lower()
+    return any(mark in body for mark in _CHALLENGE_MARKS)
+
+
+class DetailBreakerTripped(RuntimeError):
+    """A board's detail calls failed, so the rest of the board was left unread. `response`:
+    the last failure's, when that was a rate limit, so the board's health names it."""
+    response = None
+
+
+class BotWall(HTTPError):
+    """A host answered with the bot wall. `remembered`: the host did so earlier in this pass,
+    and no request was sent this time."""
+
+    def __init__(self, resp, host: str, *, remembered: bool = False):
+        super().__init__(
+            f"bot wall: {host} answers HTTP {resp.status_code} with a Cloudflare challenge "
+            f"(not a rate limit, not retried{', not asked again this pass' if remembered else ''})",
+            response=resp)
+        self.remembered = remembered

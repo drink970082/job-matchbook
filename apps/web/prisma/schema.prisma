@@ -151,7 +151,7 @@ model watchlist {
   // is the closed error category (source_check.observation_error_category) and the
   // counts are NULL.
   last_fetched_at   String?
-  last_fetch_status String? // ok | disabled (browser row skipped: browser sources off) | http_403 | http_404 | http_410 | http_429 | http_5xx | http_error | timeout | connection_error | malformed_response | refresh_error
+  last_fetch_status String? // ok | disabled (browser row skipped: browser sources off) | http_403 | http_404 | http_410 | http_429 | http_5xx | http_error | bot_wall | detail_breaker | timeout | connection_error | malformed_response | refresh_error
   last_fetched      Int? // postings the board listed
   last_stored       Int? // stored with a description: passed the title/age filters, not a gate discard, not bodyless
   last_new          Int? // of those, newly inserted

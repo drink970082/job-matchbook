@@ -13,6 +13,9 @@ it, or list it under "Not yet renamed" with the issue that will.
 - **capability**: something an adapter can do that not every adapter can. The adapter
   declares its own, once.
 - **recipe**: stored fetch instructions for a board that has no adapter.
+- **bot wall**: a page a host sends instead of the answer, asking the client to prove it is a
+  browser (a Cloudflare challenge). Not a rate limit: waiting does not answer it. Stored as
+  the category `bot_wall`.
 - **feed**: a public listing stream. Each entry is resolved back to its board, and the
   posting is fetched from the board.
 - **posting**: one job on one board. A **stored posting** was in scope when it was fetched.

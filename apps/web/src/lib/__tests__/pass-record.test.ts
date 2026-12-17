@@ -108,6 +108,13 @@ test('a last pass recorded in the future is a problem: the worker runs none unti
     expect(failed('profile_invalid')).toMatch(/^Last pass failed: profile_invalid/)
 })
 
+test('postings passed over behind a bot wall are named beside the re-checked ones', () => {
+    const line = (walled: number, checked = 0) => describePass(pass({ counts: { expire: { checked, closed: 0, inconclusive: checked, walled } } }), at(1)).lines[0]
+    expect(line(312)).toEqual({ stage: 'expire', warn: false,
+        text: 'Closures: 0 closed of 0 re-checked, 0 inconclusive; 312 not re-checked, their site is behind a bot wall' })
+    expect(line(0, 4).text).toBe('Closures: 0 closed of 4 re-checked, 4 inconclusive')
+})
+
 test('a pass before the profile is confirmed names what it would run with and why both stages were skipped', () => {
     const d = describePass(pass({ counts: { fetch: COUNTS.fetch, feed: {}, expire: COUNTS.expire,
         requirements: { skipped: 'profile not confirmed', checked: 9, would_discard: 4, would_discard_by_reason: { location: 4 } },
