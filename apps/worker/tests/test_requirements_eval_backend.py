@@ -23,7 +23,7 @@ def test_the_tool_takes_its_own_provider_model_and_key_from_its_environment(monk
     def stop(backend, **kw):
         seen.update(kw, backend=backend)
         raise InterruptedError
-    monkeypatch.setattr(requirements_eval.run, "make_extractor", stop)
+    monkeypatch.setattr(requirements_eval, "make_extractor", stop)
     for name, value in {"REQUIREMENTS_EVAL_BACKEND": "api", "REQUIREMENTS_EVAL_MODEL": "m",
                         "REQUIREMENTS_EVAL_OLLAMA_MODEL": "q:1", "PROVIDER_API_KEY": "k"}.items():
         monkeypatch.setenv(name, value)

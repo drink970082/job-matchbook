@@ -162,7 +162,7 @@ def test_a_pass_on_the_provider_none_still_collects_and_leaves_triage_waiting(
         tmp_path, board, provider):
     dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z")
-    run.run_once(db_path=dbfile, env={}, settings=replace(
+    run.run_once(db_path=dbfile, settings=replace(
         settings.resolve({"provider_backend": "codex"}, requirements=True, triage=True),
         requirements=settings.StageProvider("none", None, None, None), triage=None))
     assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}

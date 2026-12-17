@@ -76,11 +76,11 @@ def test_a_pass_runs_on_the_row_stored_when_it_starts(tmp_path, offline, extract
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _store(dbfile, provider_backend="codex", requirements_call_cap=3, triage_limit=5)
-    run.run_once(db_path=dbfile, env={})
+    run.run_once(db_path=dbfile)
     # The same process, the row changed between passes: no restart. A cleared cap is no
     # cap, as the form says of an empty field.
     _store(dbfile, provider_backend="ollama", requirements_call_cap=None)
-    run.run_once(db_path=dbfile, env={})
+    run.run_once(db_path=dbfile)
     first, second = (json.loads(r["config_json"]) for r in _runs(dbfile))
     assert first["requirements"] == {"backend": "codex", "model": "gpt-5.6-luna",
                                      "effort": "medium", "limit": 3, "workers": 1}
@@ -151,7 +151,7 @@ def test_the_connection_test_uses_no_key_from_the_environment(tmp_path, monkeypa
     _store(dbfile, provider_backend="codex", triage_backend="openrouter-native")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-ENV")
     monkeypatch.setattr(run.triage, "OpenRouterClient", lambda *_a: pytest.fail("called OpenRouter"))
-    rows = run.check_providers(dbfile, env=OLD_ENV, build=lambda *_a, **_k: lambda *_x: {"ok": True})
+    rows = run.check_providers(dbfile, build=lambda *_a, **_k: lambda *_x: {"ok": True})
     assert [(r["stage"], r["category"]) for r in rows] == [
         ("requirements", None), ("triage", "provider_auth")]
 
@@ -164,7 +164,7 @@ def test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call(
     _confirm_profile(dbfile)
     _store(dbfile, **stored)
     with pytest.raises(settings.SettingsInvalid):
-        run.run_once(db_path=dbfile, env={})
+        run.run_once(db_path=dbfile)
     [row] = _runs(dbfile)
     assert (row["status"], row["error_category"]) == ("failed", "settings_invalid")
     assert offline == [] and extractor == []
@@ -208,7 +208,7 @@ def test_a_database_without_the_tables_has_no_provider(tmp_path, offline, extrac
     _exec(dbfile, "DROP TABLE runtime_settings")
     _exec(dbfile, "DROP TABLE runtime_secrets")
     with pytest.raises(settings.SettingsInvalid):
-        run.run_once(db_path=dbfile, env={})
+        run.run_once(db_path=dbfile)
     assert offline == [] and extractor == []
 
 
@@ -235,7 +235,7 @@ def test_both_stages_on_one_provider_read_the_one_stored_key_and_never_os_enviro
     monkeypatch.setattr(run, "make_extractor", make)
     monkeypatch.setattr(run, "_run_triage", lambda conn, prof, *, key, **_k: (
         seen.update(triage_key=key) or {"skipped": "no_api_key"}))
-    run.run_once(db_path=dbfile, env={})
+    run.run_once(db_path=dbfile)
     assert seen == {"requirements_key": SENTINEL, "in_os_environ": False, "triage_key": SENTINEL}
     assert SENTINEL not in json.dumps(_runs(dbfile))
 
@@ -252,7 +252,7 @@ def test_a_stage_on_another_provider_reads_that_providers_key(tmp_path, offline,
         requirements_key=env.get("PROVIDER_API_KEY")))
     monkeypatch.setattr(run, "_run_triage", lambda conn, prof, *, key, **_k: (
         seen.update(triage_key=key) or {"skipped": "no_api_key"}))
-    run.run_once(db_path=dbfile, env={})
+    run.run_once(db_path=dbfile)
     assert seen == {"requirements_key": "sk-openai", "triage_key": "sk-or"}
 
 
@@ -262,7 +262,7 @@ def test_a_triage_provider_of_its_own_gets_its_own_extractor(tmp_path, offline, 
     # One backend for both, so only the model and the effort tell the stages apart.
     _store(dbfile, provider_backend="codex", provider_model="m-default", provider_effort="low",
            triage_backend="codex", triage_model="m-triage", triage_effort="high")
-    run.run_once(db_path=dbfile, env={})
+    run.run_once(db_path=dbfile)
     assert [(b, kw["model"], kw["effort"]) for b, kw in extractor] == [
         ("codex", "m-default", "low"), ("codex", "m-triage", "high")]
 
@@ -274,10 +274,10 @@ def test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded(
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _store(dbfile, provider_backend="api", provider_model="m")
-    run.run_once(db_path=dbfile, env={})
+    run.run_once(db_path=dbfile)
     _store(dbfile, provider_backend="api", provider_model="m", requirements_call_cap=40,
            triage_limit=300)
-    run.run_once(db_path=dbfile, env={})
+    run.run_once(db_path=dbfile)
     out = capsys.readouterr().out
     assert out.count("[settings] WARNING requirements_call_cap is unset") == 1
     first, second = (json.loads(r["config_json"]) for r in _runs(dbfile))
@@ -298,7 +298,7 @@ def test_a_stored_key_appears_in_no_pass_or_audit_row(
     _store_key(dbfile, "openrouter", SENTINEL, settings.OPENROUTER_BASE_URL)
     _exec(dbfile, "INSERT INTO app_settings (key, value) VALUES ('categories', '[\"x\"]')")
     monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: None)
-    run.run_once(db_path=dbfile, env={})
+    run.run_once(db_path=dbfile)
     out = capsys.readouterr()
     assert SENTINEL not in out.out + out.err
 
