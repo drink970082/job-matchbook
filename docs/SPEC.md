@@ -1442,8 +1442,10 @@ worker natively never gets a second one from `docker compose up`. Every service 
   category, and the posting stays pending: it is retried oldest-attempt-first on a later
   pass, with no attempt limit (triage's attempt limit is "Triage outcomes" above). A
   **deterministic** gate (location, intern, contract) that disqualified the posting still
-  stands. A `_BackendBreaker` (`_BREAKER_LIMIT` provider errors with zero successes)
-  stops the requirements stage's provider calls for the pass; one success disarms it. **A backend that fails by answering blindly counts the
+  stands. One breaker rule stops a stage's calls for the rest of the pass, in both stages:
+  `_BREAKER_LIMIT` (five) consecutive failed calls, in the order they complete, whatever
+  succeeded earlier. A posting not called keeps what it has, with no attempt stored, and is
+  counted (`uncalled`; `stopped` is `breaker`, or `limit` when the call cap came first). **A backend that fails by answering blindly counts the
   same as one that raises** — a non-dict, or a dict with no `screen` object, is a
   provider error ([STAGES](STAGES.md) section 3.6). `extract=None` (backend `none`) is **not** a provider
   error — there is no provider, and the deterministic gates run alone. (PRINCIPLES
@@ -1475,7 +1477,8 @@ guarantee:
 - **Hard-constraint checks** ([STAGES](STAGES.md) sections 3.7.2 and 3.7.3). Work
   authorization is retrieve-then-classify (**D1**) and gated by hand
   (`make eval-requirements`: 0 false disqualifications over 21 labeled live rows,
-  2026-07-28; [EVALUATION](EVALUATION.md) has the current corpus); clearance is floored on JD evidence (`CLEARANCE_TOKENS`).
+  2026-07-28; [EVALUATION](EVALUATION.md) has the current corpus), and the note of a cut
+  says whether the model's labels or the phrase list made it; clearance is floored on JD evidence (`CLEARANCE_TOKENS`).
   What stays unenforced is **recall**: a sponsorship or clearance bar phrased in none of
   the retrieved words is a miss that keeps the posting. A wrong discard carries its
   `disqualification_reason` and is rescued by an override.
@@ -1483,7 +1486,9 @@ guarantee:
   in CI by `test_location.py` (0 false discards over the 1,611 distinct live location
   strings, labelled by an independent oracle). What stays
   unenforced is the pinned *residual leak* (a city whose largest namesake is foreign,
-  "Manchester" → GB, still discards; an unresolvable string still keeps).
+  "Manchester" → GB, still discards; an unresolvable string still keeps). A string that
+  gives no evidence leaves no `location` entry: the absence means "not checked", never a
+  failure, and is no reason to check a stored posting again.
 
 **Runtime settings** (§7.1 `run.py`): read at the start of every pass, so a change
 needs no restart. The stored row and the defaults are the only source of a provider, model,
@@ -1512,7 +1517,8 @@ tallies use the glossary's words: the requirements gate's cuts at fetch are `cut
 `cut_by_reason` (per failed check), a feed's `cut`, triage's verdicts `kept` and `cut`;
 the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
 `requirements`, as its checks do in `requirements_verdicts.result_json` (evaluator version
-`requirements-v1`, fallback error category `requirements_error`).
+`requirements-v1`; error category `provider_error` for a provider failure that names no
+cause, `requirements_error` for a failure of the stage's own code).
 No reader knows the keys from before #320 or #360.
 
 **Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page, MCP
@@ -1747,7 +1753,14 @@ changes it.
 | The worker issues no DDL | (no test) |
 | A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
 | A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
+| An authorization cut's note says whether the labels or the phrase list made it; the check key is the same | `apps/worker/tests/test_requirements.py::test_an_authorization_cut_says_whether_the_labels_or_the_phrase_list_made_it` |
 | A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_requirements.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
+| Each failure kind of the requirements stage has one category and counts to the breaker | `apps/worker/tests/test_requirements_pipeline.py::test_each_failure_kind_has_one_word_and_counts_to_the_breaker` |
+| An exception in the stage's own check after a good answer is not the provider's failure | `apps/worker/tests/test_requirements_pipeline.py::test_an_exception_in_a_check_after_a_good_answer_is_the_stages_own` |
+| A provider that dies after a success is not called for every posting left; those keep their place with no attempt | `apps/worker/tests/test_requirements_pipeline.py::test_a_provider_that_dies_after_a_success_is_not_called_for_every_posting_left` |
+| With several workers failures are consecutive in completion order | `apps/worker/tests/test_requirements_pipeline.py::test_failures_are_consecutive_in_the_order_the_calls_complete` |
+| Postings that always fail stop no other | `apps/worker/tests/test_requirements_pipeline.py::test_postings_that_always_fail_stop_no_other_and_take_turns` |
+| A stored failure of any category is retried, one from before #442 included | `apps/worker/tests/test_requirements_pipeline.py::test_a_stored_failure_of_any_category_is_retried` |
 | A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
 | MCP sets and clears an override, and answers with the resulting state | `apps/web/src/__tests__/mcp-write.int.test.ts::override_job sets and clears through the action` |
 | MCP says that kept is not known to be closed, never that it is open | `apps/web/src/__tests__/mcp.int.test.ts::kept is described as not known to be closed, never as open, to both keys (#481)` |
@@ -1791,6 +1804,9 @@ changes it.
 | A stored clearance is read by value in any casing, only `none` cuts, and any other text is refused | `apps/worker/tests/test_profile.py::test_a_stored_clearance_reads_and_cuts_as_it_did_when_it_was_free_text` |
 | Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |
+| Location: a string with no evidence keeps the posting and leaves no `location` entry | `apps/worker/tests/test_requirements.py::test_an_unresolved_location_keeps_and_leaves_no_location_entry` |
+| Location: a cut's note names the country its first place is in | `apps/worker/tests/test_location.py::test_a_cut_names_the_country_the_first_place_is_in` |
+| Location: an entry present or absent makes no recheck and stops no triage | `apps/worker/tests/test_recheck_waiting.py::test_a_location_entry_present_or_absent_makes_no_recheck_and_stops_no_triage` |
 | Location: the residual leak set is pinned exactly | `apps/worker/tests/test_location.py::test_the_leak_set_is_pinned_exactly` |
 | One row per pass, written under the pass lock; a killed pass is abandoned | `apps/worker/tests/test_pass_records.py::test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass` |
 | A provider backend that fails every call still finishes `ok` | `apps/worker/tests/test_pass_records.py::test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted` |

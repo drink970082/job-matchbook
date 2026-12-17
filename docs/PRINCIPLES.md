@@ -29,7 +29,7 @@ triage stage, stored as a verdict with its reasons; the AI client analyzes the r
 set over MCP and does not own elimination. Neither is a deterministic source fact.
 - *Why:* a rule is testable, free, and never mode-collapses; small models especially
   are unreliable judges.
-- *In this repo:* the location gate is `resolve_location` + pycountry off the board
+- *In this repo:* the location gate is `location_verdict` + pycountry off the board
   field, not the 4B; the requirements stage has the LLM extract JOB facts while code applies the
   candidate's constraints; the internship gate is a title word-match, no LLM at all.
 - *Smell:* a prompt that asks a model for a pass/fail verdict where a code check could
@@ -180,8 +180,8 @@ the policy:
   at startup (a silently ignored setting is a filter the operator thinks is on), `db.save_requirements` refusing to cache a provider error as a
   completed result, and the JEV client raising `unknown_charge` on any response whose
   cost it cannot read — which stops the whole pass, because spend that cannot be counted
-  must not keep spending. CIRCUIT BREAK is `pipeline._BackendBreaker` (5 failures, zero
-  successes) on both the requirements and triage stages. Each carries its own local comment; this
+  must not keep spending. CIRCUIT BREAK is `pipeline._Breaker` (5 consecutive failed
+  calls, whatever succeeded earlier) on both the requirements and triage stages. Each carries its own local comment; this
   table is the general rule behind them.
 - *Why it earns a section:* every defect found probing the pipeline end to end was one
   cell treated as another — systemic configuration handled per-item (a dead backend
