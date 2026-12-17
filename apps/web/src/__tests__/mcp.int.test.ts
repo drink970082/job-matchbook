@@ -365,7 +365,7 @@ test('a posting has exactly these fields in every tool that returns one (#480)',
     const job = await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'kept', company_slug: 'acme' }) })
     await prisma.applications.create({ data: makeApplication() })
     const fields = ['application_id', 'applied_match', 'company_name', 'company_slug', 'created_at', 'description_chars',
-        'description_is_null', 'description_read_tool', 'external_id', 'id', 'job_title', 'job_url', 'location', 'posted_at',
+        'description_is_null', 'description_read_tool', 'external_id', 'has_description', 'id', 'job_title', 'job_url', 'location', 'posted_at',
         'profile_version', 'reason', 'source', 'source_lifecycle', 'state', 'updated_at']
     const posting = (await call('get_job', { job_id: job.id })).data
     expect(Object.keys(posting).sort()).toEqual(fields)
@@ -420,6 +420,14 @@ test('text chunks reassemble exactly, distinguish null from empty and validate b
     const past = await call('get_application_notes', { application_id: app.id, offset: 6 })
     expect(past.isError).toBe(true)
     expect(past.text).toContain('past the end')
+})
+
+test('a posting with no stored description says so (#441)', async () => {
+    for (const [i, description, has_description] of [[1, '', false], [2, ' \n', false], [3, 'text', true]] as const) {
+        const job = await prisma.job_postings.create({ data: makeJobPosting({ external_id: `d${i}`, description, verdict: 'kept' }) })
+        expect((await call('get_job', { job_id: job.id })).data).toMatchObject({ has_description })
+        expect((await call('get_job_description', { job_id: job.id })).data).toMatchObject({ has_description, text: description })
+    }
 })
 
 test('applications: links, null and empty notes, redacted URLs, history', async () => {

@@ -26,7 +26,8 @@ from __future__ import annotations
 from bs4 import BeautifulSoup
 
 from ats_worker.fetch._recipe import _css_description, _css_one, _description, dotted_get
-from ats_worker.util import get_redirect_safe, is_safe_public_url, to_iso_date
+from ats_worker.util import (get_redirect_safe, is_challenge_page, is_safe_public_url,
+                             to_iso_date)
 
 # Consecutive detail failures that stop a board. 3 is what browser.py used per-posting
 # before this module took the job over; kept, now that it means what it says.
@@ -85,7 +86,8 @@ def apply_detail(posting: dict, doc, spec: dict) -> dict:
 
 
 def hydrate(postings, spec: dict, *, detail_url, fetch_doc,
-            keep=None, breaker: int = DEFAULT_BREAKER, label: str = ""):
+            keep=None, breaker: int = DEFAULT_BREAKER, label: str = "",
+            textless: list | None = None):
     """Hydrate `postings` from their detail documents. Returns the kept postings.
 
     `detail_url(posting) -> str | None`   where this posting's detail lives. None or a
@@ -102,6 +104,10 @@ def hydrate(postings, spec: dict, *, detail_url, fetch_doc,
     A posting whose detail fetch raises is kept as-is (the list call already gave us
     title/location/url); only the description is lost. `breaker` consecutive such
     failures end the board, and say so.
+
+    `textless`, when given, receives the external_id of each posting whose detail was
+    answered and left it with no description. A 404 or 410 is an answer. A call that failed
+    any other way is not, nor is a page that is a bot wall's challenge.
     """
     if not (spec or {}).get("fields"):
         return list(postings)
@@ -124,11 +130,16 @@ def hydrate(postings, spec: dict, *, detail_url, fetch_doc,
             continue              # missing or unsafe: keep the posting description-less
         try:
             doc = fetch_doc(url)
-        except Exception:         # noqa: BLE001 — one bad detail must not lose the board
+            answered = doc is not None
+        except Exception as exc:  # noqa: BLE001 — one bad detail must not lose the board
             doc = None
+            answered = getattr(getattr(exc, "response", None), "status_code", None) in (404, 410)
         before = len(posting.get("description") or "")
         if doc is not None:
             apply_detail(posting, doc, spec)
+        if (textless is not None and answered and not (posting.get("description") or "").strip()
+                and not (doc is not None and is_challenge_page(str(doc)))):
+            textless.append(posting["external_id"])
         # "Did this call earn us more description?" is the honest health signal, and the
         # only one that catches a bot wall: a Cloudflare interstitial is a HTTP 200 with
         # a parseable body, so counting transport errors alone would never trip.

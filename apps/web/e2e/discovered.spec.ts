@@ -159,6 +159,15 @@ test('a second cut from a stale tab keeps the first, and Rescue takes it back', 
     await expect(acme(stale)).toBeVisible()
 })
 
+test('the dialog of a rescued posting with no stored description says so (#441)', async ({ page }) => {
+    await setDescription('Initech Cloud', '')
+    await addOverride('Initech Cloud', 'kept')
+    await page.goto('/jobs')
+    await page.locator('tr', { hasText: 'Initech Cloud' }).getByTitle('View JD').click()
+    await expect(page.getByRole('dialog')).toContainText(
+        'No description is stored for this posting. The next pass asks its source for the text, if it is still listed there.')
+})
+
 test('a toast is clickable over an open dialog, which closes only when its own posting moved', async ({ page }) => {
     await page.goto('/jobs')
     await page.locator('tr', { hasText: 'Acme Robotics' }).getByRole('button', { name: /^Not interested/ }).click()

@@ -32,6 +32,15 @@ function sourceDate(value: string | null): string | null {
     return value ? value.slice(0, 10) : null
 }
 
+// A posting cut from what its board's list says is stored with no description; once rescued,
+// the next pass that finds it listed asks its board for the text, once (#441).
+function noDescription(job: InventoryPosting): string {
+    const none = 'No description is stored for this posting.'
+    if (job.source_lifecycle.last_check_error_category === 'incomplete_content') return `${none} Its source was asked and gave none.`
+    if (job.state === 'cut') return `${none} It was cut before its text was read. If you rescue it, the next pass asks its source for the text.`
+    return job.override?.decision === 'kept' ? `${none} The next pass asks its source for the text, if it is still listed there.` : none
+}
+
 export function JobDetailModal({ onClose, job, onMarkApplied, onNotInterested, onRescue, onCloseAutoFocus }: JobDetailModalProps) {
     const offered = offeredDecision(job.state)
     return (
@@ -95,11 +104,7 @@ export function JobDetailModal({ onClose, job, onMarkApplied, onNotInterested, o
                     <div className="space-y-2">
                         <h3 className="font-medium text-sm">Job Description</h3>
                         <p className="text-sm text-muted-foreground whitespace-pre-wrap break-words">
-                            {job.description == null
-                                ? 'Description unavailable.'
-                                : job.description.length === 0
-                                    ? 'Description is empty.'
-                                    : job.description}
+                            {job.description?.trim() ? job.description : noDescription(job)}
                         </p>
                     </div>
                 </div>

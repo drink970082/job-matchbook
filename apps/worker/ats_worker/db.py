@@ -310,6 +310,33 @@ def existing_external_ids(conn: sqlite3.Connection, source: str, ids) -> set[str
     return {r["external_id"] for r in rows}
 
 
+# --- a rescued posting with no description --------------------------------
+# The stub gate cuts a posting from its board's list and stores it with no description; a
+# rescue then keeps a posting nobody can read (#441).
+
+def rescued_without_description(conn: sqlite3.Connection, source: str, slug: str) -> dict[str, int]:
+    """The board's rescued postings with no description, for fetch to ask for: external_id -> id.
+    One whose detail was answered with no text since it was rescued is not asked for again.
+
+    It reads `overrides`, and no stage decides from that: what is fetched fills an empty
+    description, never a verdict."""
+    return {r["external_id"]: r["id"] for r in conn.execute(
+        "SELECT p.external_id, p.id FROM job_postings p JOIN overrides o ON o.job_posting_id=p.id "
+        "WHERE p.source=? AND p.company_slug=? AND o.decision='kept' AND trim(p.description)='' "
+        "AND NOT (p.source_last_check_outcome='inconclusive' "
+        "AND COALESCE(p.source_last_check_error_category,'')='incomplete_content' "
+        "AND COALESCE(p.source_last_check_attempted_at,'')>=o.created_at)", (source, slug))}
+
+
+def fill_description(conn: sqlite3.Connection, posting_id: int, description: str) -> bool:
+    """Store the description of a posting that has none. A stored one is never replaced, and
+    the verdict and updated_at, which orders the stages' queues, are left alone."""
+    filled = conn.execute("UPDATE job_postings SET description=? WHERE id=? AND trim(description)=''",
+                          (description, posting_id)).rowcount
+    conn.commit()
+    return filled == 1
+
+
 # --- queries --------------------------------------------------------------
 
 # What this worker needs of the schema; it refuses a database without it.

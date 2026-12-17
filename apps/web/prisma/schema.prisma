@@ -38,7 +38,7 @@ model job_postings {
   job_title       String
   location        String?
   job_url         String
-  description     String // full JD text (fed to the LLM)
+  description     String // full JD text (fed to the LLM); empty when the posting was cut from its board's list. Fetch fills an empty one once the posting is rescued, and never replaces a stored one
   verdict         String        @default("in_progress") // in_progress|kept|cut: the product's verdict (#225), written once by the worker: cut by the requirements stage (at fetch or in the stage) or by triage, kept by triage, kept when triage failed for good on it (triage_verdicts.state given_up); in_progress until then; never changes after. The posting's state is derived from it (lib/posting-state.mjs); the human's decision is `overrides`
   verdict_at      String? // when the verdict left in_progress
   application_id  Int?          @unique // the application, once marked applied or linked; one application has at most one posting. A posting with one is in no state

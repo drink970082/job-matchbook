@@ -252,3 +252,18 @@ def get_redirect_safe(http, url, *, timeout, method="get", max_redirects=5, **kw
         extract_cookies_to_jar(cookies, resp.request, resp.raw)
         kwargs.update(headers=headers, cookies=cookies)
     raise ValueError(f"too many redirects (> {max_redirects})")
+
+
+# --- the bot wall ---------------------------------------------------------
+
+# Text only a Cloudflare challenge page carries: its script's options, and what it tells a
+# client that runs no script. Not `/cdn-cgi/challenge-platform/`: Cloudflare adds that script
+# to ordinary pages too.
+_CHALLENGE_MARKS = ("_cf_chl_opt", "enable javascript and cookies to continue")
+
+
+def is_challenge_page(text: str) -> bool:
+    """Whether a page's text is a Cloudflare challenge, whatever status it came with: a
+    rendered page has none to read."""
+    body = text.lower()
+    return any(mark in body for mark in _CHALLENGE_MARKS)

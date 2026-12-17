@@ -30,8 +30,8 @@ from queue import SimpleQueue
 from . import db, requirements
 from .triage import TRIAGE_ATTEMPTS, TRIAGE_GIVEN_UP, TriageError
 from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SOURCES,
-                    REPORTS_STOP_SOURCES, STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES,
-                    STUB_OBSERVES_SOURCES, recheck_id)
+                    REPORTS_STOP_SOURCES, REPORTS_TEXTLESS_SOURCES, STUB_GATE_NOW_SOURCES,
+                    STUB_GATE_SOURCES, STUB_OBSERVES_SOURCES, recheck_id)
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
 from .scope import prefilter_postings
@@ -61,6 +61,10 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     one absence; a raising fetch records nothing, and an empty list counts nothing.
     A board that reports it stopped early (`REPORTS_STOP_SOURCES`) is ingested as
     listed, counts no absence, and records the stopping error's category as its health.
+
+    A stored posting a human rescued that has no description, because the stub gate cut it
+    from the list, is let through the gate whatever the filters say, so the adapter makes
+    its detail call; the text is stored on the row and changes nothing else (#441).
 
     `counts`, when given, is filled with this pass's tallies for the pass record:
     listings by drop cause, gate cuts by failed check (`cut`, `cut_by_reason`),
@@ -122,13 +126,24 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             stopped: list[Exception] = []  # the error that ended the board early, if any
             if c["source"] in REPORTS_STOP_SOURCES:
                 kw["stopped"] = stopped
+            rescued = (db.rescued_without_description(conn, c["source"], c["slug"])
+                       if c["source"] in REPORTS_TEXTLESS_SOURCES else {})
+            textless: list[str] = []  # listed ids whose detail answered with no text
+            if rescued:
+                kw["textless"] = textless
             if c["source"] in STUB_GATE_SOURCES:
                 observes = c["source"] in STUB_OBSERVES_SOURCES
 
-                def _observed_keep(stub, _gated=gated, _v=verdicts, _obs=observes):
-                    if _obs and stub.get("external_id"):
-                        _gated.add(str(stub["external_id"]))
-                    verdict = _keep(stub)
+                def _observed_keep(stub, _gated=gated, _v=verdicts, _obs=observes,
+                                   _ask=set(rescued)):
+                    ext = str(stub.get("external_id") or "")
+                    if _obs and ext:
+                        _gated.add(ext)
+                    if ext in _ask:
+                        _ask.remove(ext)     # one detail call, however often it is listed
+                        verdict = "hydrate"
+                    else:
+                        verdict = _keep(stub)
                     _v["calls"] += 1
                     _v["drop"] += verdict == "drop"
                     return verdict
@@ -161,6 +176,8 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             if closed:
                 print(f"[fetch] {c['source']}/{c['slug']}: closed {closed} posting(s) "
                       f"absent from {db.ABSENT_LISTS_TO_CLOSE} consecutive lists")
+            if rescued:
+                _store_rescued(conn, c, rescued, postings, textless, now=now)
             kept = _coarse(postings)
             for p in kept:
                 p["company_slug"] = c["slug"]
@@ -208,6 +225,19 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             record_health(conn, c, now=now, status=observation_error_category(exc))
             continue
     return tally["inserted"]
+
+
+def _store_rescued(conn, company, rescued: dict[str, int], postings, textless, *, now) -> None:
+    """Store what the board answered for its rescued postings with no description: the text,
+    or that it has none, which ends the asking. A detail call that failed leaves no mark, so
+    the next pass asks again."""
+    filled = sum(db.fill_description(conn, rescued[p["external_id"]], p["description"])
+                 for p in postings
+                 if p.get("external_id") in rescued and (p.get("description") or "").strip())
+    for ext in rescued.keys() & set(textless):
+        db.record_check_inconclusive(conn, rescued[ext], now=now, category="incomplete_content")
+    print(f"[fetch] {company['source']}/{company['slug']}: {len(rescued)} rescued posting(s) with "
+          f"no description, {filled} filled")
 
 
 def _gate_discard(posting: dict, candidate, profile_version: int | None) -> bool:

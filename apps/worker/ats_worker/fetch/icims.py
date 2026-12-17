@@ -23,7 +23,8 @@ CAPABILITIES = Capabilities(
     stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
     # Pagination ends on the first page with no parsed cards (a 200 interstitial reads as
     # the end of the board).
-    absence_closes=False)
+    absence_closes=False,
+    reports_textless=True)
 SEARCH = "https://{slug}.icims.com/jobs/search"
 _ID_RE = re.compile(r"/jobs/(\d+)/")
 
@@ -95,12 +96,13 @@ def has_listings(slug: str, session: requests.Session | None = None,
 
 
 def fetch(slug: str, company_name: str, session: requests.Session | None = None,
-          timeout: int = 20, keep=None) -> list[dict]:
+          timeout: int = 20, keep=None, textless: list | None = None) -> list[dict]:
     """List an iCIMS board and hydrate each posting from its detail page.
 
     `keep` is the stub-gate predicate the two-step adapters take (see `phenom.fetch`):
     the search card already carries title and location, which is everything the
-    deterministic gates read, so a rejected posting can skip its detail GET.
+    deterministic gates read, so a rejected posting can skip its detail GET. `textless`: see
+    `_detail.hydrate`.
     """
     search_url = slug_url(SEARCH, slug=slug)
     http = session or requests
@@ -126,6 +128,6 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
         page += 1
 
     return _detail.hydrate(
-        out, DETAIL_SPEC, keep=keep, label=f"{SOURCE}/{slug}",
+        out, DETAIL_SPEC, keep=keep, label=f"{SOURCE}/{slug}", textless=textless,
         detail_url=_detail_url,
         fetch_doc=_detail.http_doc(http, timeout=timeout, html=True))

@@ -65,10 +65,6 @@ data before selecting it.
 - **Boards awaiting an `onboard-board` run:** Uber, Netflix, Morgan Stanley, Brevan Howard
   and Campbell, whose list JSON carries no body (a `custom` recipe's `detail:` call
   fetches it per posting).
-- **Un-hydrated stub discards have no way back:** a stub-gate discard is stored with an
-  empty description, and `upsert_postings` never re-hydrates, so a later
-  `candidate.locations` edit cannot reclaim it. `run_fetch` already drops bodyless rows
-  to keep them re-fetchable; doing the same (or a re-fetch marker) would fix it.
 - **A recipe's stub gate judges list values its detail would overwrite:** for `custom`
   and `browser`, `_detail.apply_detail` lets `detail.fields` set `job_title`, `location`
   or `posted_at`, but the stub gate drops or discards on the list stub's values and a

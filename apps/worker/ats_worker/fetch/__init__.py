@@ -40,6 +40,7 @@ STUB_OBSERVES_SOURCES = _sources(lambda c: c.stub_gate and c.stub_gate.observes)
 STUB_GATE_NOW_SOURCES = _sources(lambda c: c.stub_gate and c.stub_gate.needs_now)  # `now`
 REPORTS_INACTIVE_SOURCES = _sources(lambda c: c.reports_inactive)  # takes `inactive`
 REPORTS_STOP_SOURCES = _sources(lambda c: c.reports_stop)        # takes `stopped`
+REPORTS_TEXTLESS_SOURCES = _sources(lambda c: c.reports_textless)  # takes `textless`
 ABSENCE_CLOSURE_SOURCES = _sources(lambda c: c.absence_closes)
 
 # Sources fetched ONE job at a time (no public board-list endpoint), via
@@ -127,7 +128,7 @@ def recheck_id(row) -> str | None:
 
 __all__ = [
     "ADAPTERS", "ABSENCE_CLOSURE_SOURCES", "DETAIL_SOURCES", "REPORTS_INACTIVE_SOURCES",
-    "REPORTS_STOP_SOURCES",
+    "REPORTS_STOP_SOURCES", "REPORTS_TEXTLESS_SOURCES",
     "STUB_GATE_SOURCES", "STUB_GATE_NOW_SOURCES", "STUB_OBSERVES_SOURCES",
     "board_has_listings", "fetch_company", "fetch_one_company", "recheck_id",
     "ashby", "greenhouse", "lever", "workday", "pinpoint", "smartrecruiters",

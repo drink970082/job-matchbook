@@ -28,6 +28,7 @@ SOURCE = "phenom"
 CAPABILITIES = Capabilities(
     stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
     reports_stop=True,
+    reports_textless=True,
     # A throttled board is salvaged as its first pages.
     absence_closes=False)
 
@@ -103,7 +104,7 @@ def parse_position(pos: dict, company_name: str, description: str = "",
 
 def fetch(slug: str, company_name: str, session: requests.Session | None = None,
           timeout: int = 20, keep=None, sleep=None, clock=None,
-          stopped: list | None = None) -> list[dict]:
+          stopped: list | None = None, textless: list | None = None) -> list[dict]:
     """List a phenom board. `keep(stub) -> 'drop' | 'discard' | 'hydrate'` is an
     OPTIONAL fetch-cost optimization: the search stub already carries the title and
     location, which is everything the deterministic gates read, so a rejected
@@ -120,7 +121,10 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
 
     `stopped`, when given, receives the HTTPError of a search page past the first whose
     Retry-After asks for more than RETRY_MAX_WAIT, and the postings walked before it are
-    returned. Without it that error raises."""
+    returned. Without it that error raises.
+
+    `textless`, when given, receives the id of each position whose detail was answered, a 404
+    included, and has no description."""
     base_url, domain = _parts(slug)
     search_url = f"{base_url}/api/pcsx/search"
     detail_url = f"{base_url}/api/pcsx/position_details"
@@ -202,14 +206,21 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
                 return None       # never stored, no detail call
             if verdict == "discard":
                 return stub       # stored un-hydrated, no detail call
-        description = ""
+        description, answered = "", False
         try:
             detail = get_redirect_safe(http, detail_url, timeout=timeout,
                                        params={"domain": domain, "position_id": pid})
+            answered = detail.status_code in (404, 410)
             detail.raise_for_status()
-            description = _require_ok(detail.json()).get("jobDescription") or ""
+            env = detail.json()
+            answered = isinstance(env, dict) and env.get("status") == 404
+            description = _require_ok(env).get("jobDescription") or ""
+            answered = True
         except Exception:
             pass  # one bad detail: keep the posting (search has title/loc/url), no desc
-        return parse_position(pos, company_name, description, base_url=base_url)
+        posting = parse_position(pos, company_name, description, base_url=base_url)
+        if textless is not None and answered and not posting["description"]:
+            textless.append(pid)
+        return posting
 
     return paged_details(session, fetch_page=_page, build_row=_row)

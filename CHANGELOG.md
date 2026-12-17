@@ -18,6 +18,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     that maps none. `max_age_days` keeps a posting with no date, as before.
   - Postings stored before keep the day they were stored as their posted date until you run
     the script of "Upgrading past the stored posted date" below.
+- **A rescued posting gets its description (#441)**: on iCIMS, Phenom and recipe boards a posting
+  that fails a location, internship or contract requirement is cut from the board's list, before
+  its text is read. Rescued, it stayed a kept posting with nothing to read. The next fetch of its
+  board now asks for the text, once, and stores it. The stored verdict does not change, and a
+  stored description is never replaced. A posting the board no longer lists stays without one.
+  - The posting's dialog says that no description is stored, and what would fetch it. MCP `get_job`,
+    `list_jobs` and `get_job_description` have `has_description`.
+  - Postings rescued before are asked for too, on the first pass after the upgrade.
 - **Settings has "Connect an AI client" (#477)**: the connection commands and the texts to give
   your client are there for good. They were only in the setup checklist, which goes away when
   setup is complete; its step now links to the section.
