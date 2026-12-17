@@ -333,11 +333,16 @@ def rescued_without_description(conn: sqlite3.Connection, source: str, slug: str
         "AND COALESCE(p.source_last_check_attempted_at,'')>=o.created_at)", (source, slug))}
 
 
-def fill_description(conn: sqlite3.Connection, posting_id: int, description: str) -> bool:
+def fill_description(conn: sqlite3.Connection, posting_id: int, description: str, *, now: str) -> bool:
     """Store the description of a posting that has none. A stored one is never replaced, and
-    the verdict and updated_at, which orders the stages' queues, are left alone."""
-    filled = conn.execute("UPDATE job_postings SET description=? WHERE id=? AND trim(description)=''",
-                          (description, posting_id)).rowcount
+    the verdict and updated_at, which orders the stages' queues, are left alone. The source
+    served the posting, so that is its latest check, in place of a failed one: nothing else
+    checks these sources again."""
+    filled = conn.execute(
+        "UPDATE job_postings SET description=?,source_last_check_attempted_at=?,"
+        "source_last_checked_at=?,source_last_check_outcome='found',"
+        "source_last_check_error_category=NULL WHERE id=? AND trim(description)=''",
+        (description, now, now, posting_id)).rowcount
     conn.commit()
     return filled == 1
 

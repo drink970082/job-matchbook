@@ -34,12 +34,14 @@ function sourceDate(value: string | null): string | null {
 }
 
 // A posting cut from what its board's list says is stored with no description; once rescued,
-// the next pass that finds it listed asks its board for the text, once (#441).
+// a pass that finds it listed can ask for the text (#441). Whether one will is not known here:
+// the board may have left the watchlist, or its recipe may read no job page.
 function noDescription(job: InventoryPosting): string {
     const none = 'No description is stored for this posting.'
     if (job.source_lifecycle.last_check_error_category === 'incomplete_content') return `${none} Its source was asked and gave none.`
-    if (job.state === 'cut') return `${none} It was cut before its text was read. If you rescue it, the next pass asks its source for the text.`
-    return job.override?.decision === 'kept' ? `${none} The next pass asks its source for the text, if it is still listed there.` : none
+    const can = 'can ask for the text, if a board on your watchlist still lists the posting and has a page for it.'
+    if (job.state === 'cut') return `${none} If you rescue it, a later pass ${can}`
+    return job.override?.decision === 'kept' ? `${none} A later pass ${can}` : none
 }
 
 export function JobDetailModal({ onClose, job, onMarkApplied, onNotInterested, onRescue, onCloseAutoFocus }: JobDetailModalProps) {

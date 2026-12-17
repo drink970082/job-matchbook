@@ -196,7 +196,7 @@ function addReadTools(server: McpServer) {
     server.registerTool('get_job_description', {
         description: 'Read a bounded chunk of a posting description. has_description false: no description is stored, so ' +
             'nothing is known of what the posting says. That is a posting cut from what its board\'s list says; ' +
-            'once it is rescued (override_job kept), the next pass whose board still lists it asks for the text, once.',
+            'once it is rescued (override_job kept), a later pass can ask for the text, if a board on the watchlist still lists it and has a page for it.',
         inputSchema: { job_id: id, ...chunkArgs },
         annotations: READ_ONLY,
     }, ({ job_id, offset, limit }) => run(async () => {

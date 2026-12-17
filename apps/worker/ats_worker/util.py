@@ -263,14 +263,6 @@ def get_redirect_safe(http, url, *, timeout, method="get", max_redirects=5, **kw
 _CHALLENGE_MARKS = ("_cf_chl_opt", "enable javascript and cookies to continue")
 
 
-def has_challenge_text(text: str) -> bool:
-    """Whether a page's text is a Cloudflare challenge's. `is_bot_wall` asks this of a response.
-    On its own it is for a page that has no response to ask: one rendered in the browser, or
-    one served as a 200 (`_detail.hydrate`)."""
-    body = text.lower()
-    return any(mark in body for mark in _CHALLENGE_MARKS)
-
-
 def is_bot_wall(resp) -> bool:
     """Whether `resp` is a Cloudflare challenge: a page that asks the client to prove it is a
     browser. It is not a rate limit, though it can carry a 429: waiting does not answer it.
@@ -289,7 +281,8 @@ def is_bot_wall(resp) -> bool:
         return False
     if str(headers.get("cf-mitigated", "")).strip().lower() == "challenge":
         return True
-    return has_challenge_text(str(getattr(resp, "text", None) or ""))
+    body = str(getattr(resp, "text", None) or "").lower()
+    return any(mark in body for mark in _CHALLENGE_MARKS)
 
 
 class DetailBreakerTripped(RuntimeError):
@@ -300,11 +293,11 @@ class DetailBreakerTripped(RuntimeError):
 
 class BotWall(HTTPError):
     """A host answered with the bot wall. `remembered`: the host did so earlier in this pass,
-    and no request was sent this time. `resp` is None for a page known only by its text."""
+    and no request was sent this time."""
 
     def __init__(self, resp, host: str, *, remembered: bool = False):
         super().__init__(
-            f"bot wall: {host} answers {'' if resp is None else f'HTTP {resp.status_code} '}with a Cloudflare challenge "
+            f"bot wall: {host} answers HTTP {resp.status_code} with a Cloudflare challenge "
             f"(not a rate limit, not retried{', not asked again this pass' if remembered else ''})",
             response=resp)
         self.remembered = remembered

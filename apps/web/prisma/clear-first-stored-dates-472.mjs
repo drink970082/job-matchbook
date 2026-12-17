@@ -11,10 +11,11 @@
 // Needs Node 24 (node:sqlite), run from a checkout: no npm install. Back up the database first,
 // and stop the worker and the web.
 //
-// - A date is cleared only when both hold: the source never gives one, and the date is the day
-//   the posting was first stored. The source never gives one when its adapter has no date
-//   (NO_DATE_SOURCES), or when the posting's board is on the watchlist with a recipe that maps
-//   no posted_at, in its list or its detail.
+// - A date is cleared only when it is the day the posting was first stored, and its source gives
+//   none today: its adapter has no date and never had (NO_DATE_SOURCES), or its board is on the
+//   watchlist with a recipe that maps no posted_at, in its list or its detail. Only the recipe
+//   stored now is read: a date an earlier recipe of that board did map is cleared too when it
+//   is that same day. The posting then says first seen that day.
 // - Everything else stays: a source or recipe that can give a date, a recipe board that is no
 //   longer on the watchlist or that the row does not name. Which of those dates are the stored
 //   day for want of another cannot be recovered.

@@ -23,12 +23,13 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   its text is read. Rescued, it stayed a kept posting with nothing to read. The next fetch of its
   board now asks for the text, once, and stores it. The stored verdict does not change, and a
   stored description is never replaced. A posting the board no longer lists stays without one.
-  - The posting's dialog says that no description is stored, and what would fetch it. MCP `get_job`,
+  It is asked for after the board's other postings, so one that keeps failing holds none of them back.
+  - The posting's dialog says that no description is stored, and what could fetch it. MCP `get_job`,
     `list_jobs` and `get_job_description` have `has_description`.
   - Postings rescued before are asked for too, on the first pass after the upgrade.
   - On iCIMS and recipe boards the first detail page behind a bot wall now ends the detail calls of
     the board for the pass, where three did, and the board's health is `bot_wall`, where it was `ok`. The
-    text of the challenge page is never stored as a description.
+    text of a challenge page is not stored as a description.
 - **The 7-day intake funnel starts at the new postings, and its last figure is "kept" (#450)**:
   a listing counted again in every pass that listed it, so the first lines of "Last 7 days" were sums of
   repeats. They are gone: it starts at "New postings stored". "Latest pass" still has every line, from the
@@ -475,7 +476,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   path, runtime settings) are gone.
 
 **Upgrading past the stored posted date (#472)**: a script clears the posted date of the
-postings whose source never gives one, where it is the day the posting was first stored. No
+postings whose source gives none, where it is the day the posting was first stored. No
 schema change, and nothing depends on it: without it those postings go on showing that day as
 their posted date. If you also follow "Upgrading past the never-evaluated postings", run this
 after its step 6, while the worker and the web are stopped.
@@ -490,7 +491,7 @@ after its step 6, while the worker and the web are stopped.
    ```
 
    It clears the date of iCIMS, Oracle, Pinpoint, SmartRecruiters and Workable postings, and of
-   recipe boards on the watchlist whose recipe maps no date. The second number it prints is the
+   recipe boards on the watchlist whose recipe maps no date now. The second number it prints is the
    postings of other sources whose date is also the day they were stored: those may be real,
    which cannot be told, so they stay. `REFUSED` with `unknown schema` means step 6 of
    that list is not done. A second run prints `Nothing to do`.

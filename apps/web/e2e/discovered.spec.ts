@@ -165,7 +165,7 @@ test('the dialog of a rescued posting with no stored description says so (#441)'
     await page.goto('/jobs')
     await page.locator('tr', { hasText: 'Initech Cloud' }).getByTitle('View JD').click()
     await expect(page.getByRole('dialog')).toContainText(
-        'No description is stored for this posting. The next pass asks its source for the text, if it is still listed there.')
+        'No description is stored for this posting. A later pass can ask for the text, if a board on your watchlist still lists the posting and has a page for it.')
 })
 
 test('a toast is clickable over an open dialog, which closes only when its own posting moved', async ({ page }) => {

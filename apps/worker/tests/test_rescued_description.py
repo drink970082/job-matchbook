@@ -60,6 +60,11 @@ class _Session:
         return FakeResponse(self.listing, text=str(self.listing))
 
 
+def _found(now):
+    return {"source_last_check_attempted_at": now, "source_last_checked_at": now,
+            "source_last_check_outcome": "found", "source_last_check_error_category": None}
+
+
 class Board:
     def __init__(self, tmp_path, source, monkeypatch):
         slug, recipe, listing = ONE_POSTING[source]
@@ -111,7 +116,7 @@ def test_a_rescued_posting_gets_its_description_on_the_next_fetch_and_nothing_el
     before, verdicts = board.row(), board.verdicts()
     calls, counts = board.run(T2, lambda: _answer(board.source, TEXT))
     assert (calls, counts["already_stored"], counts["inserted"]) == (1, 1, 0)
-    assert board.row() == {**before, "description": TEXT, "source_last_seen_at": T2}
+    assert board.row() == {**before, "description": TEXT, "source_last_seen_at": T2, **_found(T2)}
     assert board.verdicts() == verdicts
     assert board.run(T3)[0] == 0                 # it has one now: cut from the list again
 
@@ -139,7 +144,7 @@ def test_a_stored_description_is_never_overwritten(board):
     # Nor when the detail is read anyway, as of any posting the gate passes.
     board.run(T3, lambda: _answer(board.source, TEXT), candidate=None)
     assert board.row()["description"] == "stored before"
-    assert db.fill_description(board.conn, 1, TEXT) is False
+    assert db.fill_description(board.conn, 1, TEXT, now=T3) is False
     assert board.row()["description"] == "stored before"
 
 
@@ -185,7 +190,8 @@ def test_a_bot_wall_is_named_and_the_next_pass_asks_again(board, status):
     assert board.row() == {**before, "source_last_seen_at": T2, **WALLED}
     assert _health(board.conn, board.company["slug"]) == "bot_wall"
     assert board.run(T3, lambda: _answer(board.source, TEXT))[0] == 1
-    assert board.row()["description"] == TEXT
+    # The check of the pass that got the text takes the wall's place: nothing else would.
+    assert board.row() == {**before, "source_last_seen_at": T3, "description": TEXT, **_found(T3)}
 
 
 @pytest.mark.parametrize("source", ["browser", "icims"])
@@ -193,25 +199,112 @@ def test_a_challenge_served_as_a_200_is_no_answer_and_no_description(source, tmp
     b = Board(tmp_path, source, monkeypatch)
     b.run(T1)
     b.override("kept")
-    # The marks sit where the board's description would be read from.
+    before = b.row()
+    # The sentence sits where the board's description would be read from.
     page = f'<div class="iCIMS_JobContent"><p>Enable JavaScript and cookies to continue</p></div>{CHALLENGE}'
     for now in (T2, T3):
         assert b.run(now, lambda: FakeResponse(text=page))[0] == 1
-        assert {k: b.row()[k] for k in WALLED} == WALLED and b.row()["description"] == ""
+        assert b.row() == {**before, "source_last_seen_at": now}
 
 
-def test_a_challenge_rendered_in_the_browser_is_the_wall(tmp_path, monkeypatch):
+SENTENCE = "Enable JavaScript and cookies to continue"
+
+
+@pytest.mark.parametrize("page", [
+    f"<div class='iCIMS_JobContent'>You will debug '{SENTENCE}' pages.</div>",
+    f"<noscript>{SENTENCE}</noscript><div class='iCIMS_JobContent'>A real job.</div>",
+    "<script>a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'</script><div class='iCIMS_JobContent'>A real job.</div>",
+    "<div class='iCIMS_JobContent'>You will set window._cf_chl_opt = {} by hand.</div>",
+    '<script type="application/ld+json">{"description": "window._cf_chl_opt = {}"}</script>'
+    "<div class='iCIMS_JobContent'>A real job.</div>",
+])
+def test_a_page_that_quotes_the_challenge_is_an_ordinary_page(page, tmp_path, monkeypatch):
+    b = Board(tmp_path, "icims", monkeypatch)
+    b.session.listing = "".join(
+        f'<li class="iCIMS_JobCardItem"><div class="title"><a href="https://careers-acme.icims.com/jobs/{i}/x/job">'
+        "Engineer</a></div></li>" for i in range(4))
+    insert_boards(b.conn, [b.company])
+    assert b.run(T1, lambda: FakeResponse(text=page))[0] == 4
+    assert len(all_postings(b.conn)) == 4 and _health(b.conn, b.company["slug"]) == "ok"
+
+
+LIST_URL, JOB = "https://jobs.example.com/list", "https://jobs.example.com/job/"
+
+
+def _rendered(tmp_path, monkeypatch):
+    """A browser board whose job pages are rendered too."""
     b = Board(tmp_path, "browser", monkeypatch)
     b.company["recipe"] = {**b.company["recipe"], "detail": {"url_field": "job_url", "fields": {"description": "p"}}}
+
+    def serve(pages, **kw):
+        _install_fake_playwright(monkeypatch, _FakePage({LIST_URL: str(b.session.listing), **pages}, **kw))
+    return b, serve
+
+
+def test_a_challenged_render_is_one_failure_and_the_board_goes_on(tmp_path, monkeypatch):
+    b, serve = _rendered(tmp_path, monkeypatch)
+    insert_boards(b.conn, [b.company])
+    b.session.listing = "".join(f'<a href="/job/{i}">Engineer</a>' for i in (1, 2, 3))
+    serve({JOB + "1": f"<p>{SENTENCE}</p>{CHALLENGE}", JOB + "2": "<p>Two</p>", JOB + "3": "<p>Three</p>"})
+    b.run(T1, candidate=None)
+    assert [r["description"] for r in all_postings(b.conn)] == ["Two", "Three"]
+    assert _health(b.conn, b.company["slug"]) == "ok"
+
+
+@pytest.mark.parametrize("pages, redirects", [
+    ({JOB + "1": "<div id=root>Loading...</div>"}, {}),             # the wait for the text ran out
+    ({JOB + "1": CHALLENGE}, {}),
+    ({"http://127.0.0.1/": "<p>internal</p>"}, {JOB + "1": "http://127.0.0.1/"}),
+])
+def test_a_render_that_did_not_finish_is_no_answer(pages, redirects, tmp_path, monkeypatch):
+    b, serve = _rendered(tmp_path, monkeypatch)
     b.run(T1)
     b.override("kept")
-    list_url, job = "https://jobs.example.com/list", "https://jobs.example.com/job/1"
-    _install_fake_playwright(monkeypatch, _FakePage({list_url: str(b.session.listing), job: CHALLENGE}))
+    before = b.row()
+    serve(pages, final_url_map=redirects)
     b.run(T2)
-    assert {k: b.row()[k] for k in WALLED} == WALLED
-    _install_fake_playwright(monkeypatch, _FakePage({list_url: str(b.session.listing), job: f"<p>{TEXT}</p>"}))
+    assert b.row() == {**before, "source_last_seen_at": T2}
+    serve({JOB + "1": f"<p>{TEXT}</p>"})
     b.run(T3)
     assert b.row()["description"] == TEXT
+
+
+def test_a_render_with_an_empty_description_is_an_answer(tmp_path, monkeypatch):
+    b, serve = _rendered(tmp_path, monkeypatch)
+    b.run(T1)
+    b.override("kept")
+    serve({JOB + "1": "<p></p>"})
+    b.run(T2)
+    assert b.row()["source_last_check_error_category"] == "incomplete_content"
+
+
+@pytest.mark.parametrize("source", ["custom", "phenom"])
+def test_rescued_postings_that_always_fail_keep_no_new_posting_out(source, tmp_path, monkeypatch):
+    b = Board(tmp_path, source, monkeypatch)
+
+    def listing(*rows):
+        if source == "custom":
+            b.session.listing = [{"id": i, "t": title} for i, title in rows]
+        else:
+            b.session.listing["data"] = {"count": len(rows), "positions": [{"id": i, "name": title} for i, title in rows]}
+    interns = [(str(i), "Engineer Intern") for i in range(7)]
+    listing(*interns)
+    b.run(T1)
+    b.conn.execute("INSERT INTO overrides (job_posting_id, decision, actor, created_at) "
+                   "SELECT id, 'kept', 'web', ? FROM job_postings", (RESCUED,))
+    b.conn.commit()
+    listing(*interns, ("9", "Engineer"))
+    asked, get = [], b.session.get
+
+    def only_9_answers(url, params=None, **kw):
+        if url.endswith(("/search", "/list")):
+            return get(url, params, **kw)
+        asked.append(str((params or {}).get("position_id") or url.rpartition("/")[2]))
+        return _answer(source, TEXT) if asked[-1] == "9" else _failed(500)
+    b.session.get = only_9_answers
+    b.run(T2)
+    assert {r["external_id"]: r["description"] for r in all_postings(b.conn)}["9"] == TEXT
+    assert asked == ["9", "0", "1", "2"]         # then the breaker ends the rescued ones
 
 
 def test_a_walled_host_gets_one_detail_call_in_a_pass_whatever_the_boards_and_postings(tmp_path, monkeypatch):
@@ -245,16 +338,16 @@ def test_a_walled_host_gets_one_detail_call_in_a_pass_whatever_the_boards_and_po
     assert {r["description"] for r in all_postings(b.conn)} == {TEXT}
 
 
-@pytest.mark.parametrize("source", ["custom", "icims", "phenom"])     # browser renders its list
-def test_a_board_whose_list_is_walled_names_the_wall_on_its_rescued_postings(source, tmp_path, monkeypatch):
-    board = Board(tmp_path, source, monkeypatch)
-    board.run(T1)
-    board.override("kept")
-    before = board.row()
-    board.session.get = lambda *a, **kw: challenge()
-    pipeline.run_fetch(board.conn, [board.company], None, now=T2, candidate=NO_INTERNS, profile_version=1,
-                       fetch_fn=functools.partial(fetch.fetch_company, session=board.session))
-    assert board.row() == {**before, **WALLED}
+def test_the_wall_is_recorded_only_on_postings_the_board_listed(tmp_path, monkeypatch):
+    b = Board(tmp_path, "custom", monkeypatch)
+    b.session.listing = [{"id": str(i), "t": "Engineer Intern"} for i in range(2)]
+    b.run(T1)
+    b.conn.execute("INSERT INTO overrides (job_posting_id, decision, actor, created_at) "
+                   "SELECT id, 'kept', 'web', ? FROM job_postings", (RESCUED,))
+    b.conn.commit()
+    b.session.listing = b.session.listing[:1]
+    b.run(T2, challenge)
+    assert [r["source_last_check_outcome"] for r in all_postings(b.conn)] == ["inconclusive", "not_checked"]
 
 
 def test_a_rescued_posting_after_the_breaker_is_left_for_the_next_pass(tmp_path, monkeypatch):

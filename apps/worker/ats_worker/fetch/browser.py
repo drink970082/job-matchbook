@@ -199,7 +199,8 @@ def fetch(slug: str, company_name: str, recipe: dict,
         # GET. Google is the case in point: 817 rows, SSR'd detail pages.
         if url_field:
             mode = detail.get("mode")
-            if mode in ("http-html", "http-json"):
+            plain = mode in ("http-html", "http-json")
+            if plain:
                 fetch_doc = _detail.http_doc(session or requests, timeout=timeout,
                                              html=mode == "http-html")
             else:
@@ -207,6 +208,7 @@ def fetch(slug: str, company_name: str, recipe: dict,
                     return BeautifulSoup(render(url, detail_wait), "html.parser")
             postings = _detail.hydrate(
                 postings, detail, keep=keep, label=f"{SOURCE}/{slug}", textless=textless, stopped=stopped,
+                rendered=not plain,
                 detail_url=lambda p: p.get(url_field), fetch_doc=fetch_doc)
         browser.close()
     return postings

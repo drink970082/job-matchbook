@@ -65,7 +65,8 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
 
     A stored posting a human rescued that has no description, because the stub gate cut it
     from the list, is let through the gate whatever the filters say, so the adapter makes
-    its detail call; the text is stored on the row and changes nothing else (#441).
+    its detail call, after those of all other postings: a rescued one that fails on every
+    pass must not keep a new one out. The text is stored on the row (#441).
 
     `counts`, when given, is filled with this pass's tallies for the pass record:
     listings by drop cause, gate cuts by failed check (`cut`, `cut_by_reason`),
@@ -114,7 +115,6 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     for c in companies:
         tally["boards_attempted"] += 1
         before = {**tally, "cut_by_reason": dict(tally["cut_by_reason"])}
-        rescued: dict[str, int] = {}   # its rescued postings with no description
         try:
             # Pass recipe only for recipe-driven rows so a plain 3-arg fetch_fn
             # (and every non-recipe adapter) is called exactly as before.
@@ -129,8 +129,8 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             stopped: list[Exception] = []  # the error that ended the board early, if any
             if c["source"] in REPORTS_STOP_SOURCES:
                 kw["stopped"] = stopped
-            if c["source"] in REPORTS_TEXTLESS_SOURCES:
-                rescued = db.rescued_without_description(conn, c["source"], c["slug"])
+            rescued = (db.rescued_without_description(conn, c["source"], c["slug"])
+                       if c["source"] in REPORTS_TEXTLESS_SOURCES else {})
             textless: list[str] = []  # listed ids whose detail answered with no text
             if rescued:
                 kw["textless"] = textless
@@ -144,7 +144,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                         _gated.add(ext)
                     if ext in _ask:
                         _ask.remove(ext)     # one detail call, however often it is listed
-                        verdict = "hydrate"
+                        verdict = "last"
                     else:
                         verdict = _keep(stub)
                     _v["calls"] += 1
@@ -182,7 +182,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             status = observation_error_category(stopped[0]) if stopped else "ok"
             if rescued:
                 _store_rescued(conn, c, rescued, postings, textless, now=now,
-                               walled=status == "bot_wall")
+                               walled=gated | returned if status == "bot_wall" else set())
             kept = _coarse(postings)
             for p in kept:
                 p["company_slug"] = c["slug"]
@@ -226,30 +226,24 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             tally.update({**before, "closed_by_absence": tally["closed_by_absence"],
                           "boards_failed": before["boards_failed"] + 1})
             print(f"[fetch] {c.get('source')}/{c.get('slug')}: skipped after error: {exc}")
-            status = observation_error_category(exc)
-            record_health(conn, c, now=now, status=status)
-            if status == "bot_wall" and rescued:
-                try:
-                    db.mark_walled(conn, rescued.values())
-                except Exception as exc:  # noqa: BLE001 - diagnostics, as in record_health
-                    print(f"[fetch] {c.get('source')}/{c.get('slug')}: wall not recorded: {exc}")
+            record_health(conn, c, now=now, status=observation_error_category(exc))
             continue
     return tally["inserted"]
 
 
 def _store_rescued(conn, company, rescued: dict[str, int], postings, textless, *, now,
-                   walled: bool) -> None:
+                   walled: set[str]) -> None:
     """Store what the board answered for its rescued postings with no description: the text,
     or that it has none, which ends the asking. Any other is asked for again on the next pass;
-    when the board met the bot wall (`walled`), its latest check says so."""
+    `walled`, the ids a board listed before it met the bot wall, have that as their latest
+    check. One the board no longer lists is left alone."""
     filled = {p["external_id"] for p in postings
               if p.get("external_id") in rescued and (p.get("description") or "").strip()
-              and db.fill_description(conn, rescued[p["external_id"]], p["description"])}
+              and db.fill_description(conn, rescued[p["external_id"]], p["description"], now=now)}
     none = rescued.keys() & set(textless)
     for ext in none:
         db.record_check_inconclusive(conn, rescued[ext], now=now, category="incomplete_content")
-    if walled:
-        db.mark_walled(conn, [i for ext, i in rescued.items() if ext not in filled | none])
+    db.mark_walled(conn, [rescued[ext] for ext in (rescued.keys() & walled) - filled - none])
     print(f"[fetch] {company['source']}/{company['slug']}: {len(rescued)} rescued posting(s) with "
           f"no description, {len(filled)} filled")
 
