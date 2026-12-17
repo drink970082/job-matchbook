@@ -26,6 +26,7 @@ from bs4 import BeautifulSoup
 from ats_worker.fetch import _detail
 from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._recipe import apply_css_fields
+from ats_worker.stealth import stealth_class
 from ats_worker.util import BROWSER_UA, BotWall, is_safe_public_url
 
 SOURCE = "browser"
@@ -33,7 +34,7 @@ CAPABILITIES = Capabilities(
     stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
     # Pagination ends on a render that timed out or was walled.
     absence_closes=False,
-    reports_stop=True,       # a bot wall on a detail page
+    reports_stop=True,       # a bot wall on the first list page or on a detail page
     reports_textless=True)
 
 _INSTALL_HINT = (
@@ -105,21 +106,20 @@ def _stealth_context(sync_playwright):
     `enable_stealth=True` is this same library and nothing else, so it buys nothing a
     208 KB dependency does not.
 
-    Absent, the un-patched context is returned and one line a pass says so: the extra
-    stays optional and the core install, CI, and the no-network test gate stay
-    Chromium-free.
+    Absent (`stealth_class`), the un-patched context is returned and one line a pass says
+    so: the extra stays optional and the core install, CI, and the no-network test gate
+    stay Chromium-free.
     """
     global _unpatched_said
-    try:
-        from playwright_stealth import Stealth
-    except ImportError:
+    stealth = stealth_class()
+    if stealth is None:
         if not _unpatched_said:
             _unpatched_said = True
-            print("[browser] playwright-stealth is not installed: browser-source boards are "
-                  "rendered without it, and a site behind a bot wall may not answer "
+            print("[browser] playwright-stealth is missing or too old: browser-source boards "
+                  "are rendered without it, and a site behind a bot wall may not answer "
                   "(pip install -r requirements-browser.txt)")
         return sync_playwright()
-    return Stealth().use_sync(sync_playwright())
+    return stealth().use_sync(sync_playwright())
 
 
 def fetch(slug: str, company_name: str, recipe: dict,
@@ -180,17 +180,11 @@ def fetch(slug: str, company_name: str, recipe: dict,
             page.wait_for_timeout(500)
             return page.content()
 
-        challenged = False
-
-        def listing(url: str) -> list[dict]:
-            nonlocal challenged
-            html = render(url, item_sel)
-            found = parse_jobs([html], recipe, company_name)
-            if not found and _detail._is_challenge(BeautifulSoup(html, "html.parser")):
-                challenged = True
-            return found
-
-        postings = listing(recipe["url"])
+        first = render(recipe["url"], item_sel)
+        postings = parse_jobs([first], recipe, company_name)
+        # The first page alone says whether the recipe saw the board: a real page it matches
+        # nothing on stays an empty list, whatever the page after it is.
+        walled = not postings and _detail._is_challenge(BeautifulSoup(first, "html.parser"))
         seen = {p["external_id"] for p in postings}
         if ptype == "url":
             template, n = page_cfg["template"], page_cfg.get("start", 2)
@@ -203,7 +197,9 @@ def fetch(slug: str, company_name: str, recipe: dict,
                     # and permanently drop pages 2+ on a broken template.
                     raise ValueError(
                         f"browser recipe pagination url is not a safe public http(s) URL: {page_url!r}")
-                fresh = [p for p in listing(page_url) if p["external_id"] not in seen]
+                fresh = [p for p in parse_jobs([render(page_url, item_sel)],
+                                               recipe, company_name)
+                         if p["external_id"] not in seen]
                 if not fresh:
                     break  # empty page or all-seen -> past the end
                 seen.update(p["external_id"] for p in fresh)
@@ -211,9 +207,12 @@ def fetch(slug: str, company_name: str, recipe: dict,
                 n += 1
         elif ptype != "none":
             raise ValueError(f"browser recipe: unsupported page type {ptype!r}")
-        if challenged and not postings:
-            # Not an empty list: the recipe never saw the board's page.
-            raise BotWall(None, urlsplit(recipe["url"]).hostname)
+        if walled:
+            wall = BotWall(None, urlsplit(recipe["url"]).hostname)
+            if not postings:
+                raise wall
+            if stopped is not None:     # later pages cleared it: what they list is kept
+                stopped.append(wall)
 
         # Hydration through the shared stage, which owns the board-level breaker, the
         # stub gate and the SSRF re-check. A bot wall clears once for the listing but

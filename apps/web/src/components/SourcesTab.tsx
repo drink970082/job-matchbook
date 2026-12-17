@@ -14,6 +14,7 @@ import { nameFromSlug, resolveBoardUrl } from '@/lib/board-url'
 import { toast } from 'sonner'
 import { Trash2 } from 'lucide-react'
 import { errorCategoryLabel } from '@/lib/source-lifecycle'
+import { RECIPE_SOURCES } from '@/lib/sources'
 import { BOARD_HEALTH, type BoardHealth, reachedHydration } from '@/lib/board-health'
 
 export interface WatchlistRow {
@@ -66,9 +67,11 @@ function LastFetch({ s }: { s: WatchlistRow }) {
         fetch_failed: [`Fetch failed: ${errorCategoryLabel(s.last_fetch_status)}`, 'text-red-600',
             `${at}. ${FAILED_HINT[s.last_fetch_status ?? ''] ?? 'A 404 is usually a wrong slug, or the company moved platforms'}`],
         stopped_listing: ['Listed nothing, and has stored postings', 'text-red-600',
-            `${at}. It listed postings before. The site may have changed so that the recipe matches nothing, the page may not have loaded, ` +
-            'or no job is open now. If its careers page shows jobs, remove the board and set it up again from your AI client with the onboard-board skill'],
-        empty: ['Board listed nothing', 'text-amber-600', `${at}. Usually a wrong slug, or the company moved platforms`],
+            `${at}. Postings of a board with the same slug are stored, so it listed some before. The site may have changed so that the recipe matches nothing, the page may not have loaded, ` +
+            'or no job is open now. If its careers page shows jobs, remove the board and set it up again with the same slug from your AI client, with the onboard-board skill'],
+        empty: ['Board listed nothing', 'text-amber-600', `${at}. ${(RECIPE_SOURCES as readonly string[]).includes(s.source)
+            ? 'No posting of this board is stored either: its recipe may match nothing, or no job is open now'
+            : 'Usually a wrong slug, or the company moved platforms'}`],
         details_failed: [`Detail pages failing: ${s.last_detail_failed} of ${reached}`, 'text-red-600',
             `${at}. The board listed ${s.last_fetched}, but their detail requests returned nothing: throttled or down, not a wrong slug`],
         bodyless: [`Descriptions missing: ${s.last_bodyless} of ${reached}`, 'text-amber-600',

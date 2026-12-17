@@ -86,8 +86,17 @@ test('a recipe board that stopped listing is not named empty, and needs attentio
     fireEvent.change(screen.getByLabelText('Health'), { target: { value: 'attention' } })
     expect(screen.getAllByRole('row')).toHaveLength(2)
     expect(screen.getByText('Listed nothing, and has stored postings'))
-        .toHaveAttribute('title', expect.stringContaining('the recipe matches nothing'))
+        .toHaveAttribute('title', expect.stringMatching(/same slug are stored.*the recipe matches nothing/))
     expect(screen.queryByText('Board listed nothing', { selector: 'span' })).not.toBeInTheDocument()
+})
+
+test('an empty recipe board is not blamed on its slug', () => {
+    const empty = { health: 'empty', last_fetched: 0, last_stored: 0, last_new: 0 } as const
+    render(<SourcesTab sources={[row(1, { name: 'Recipe Co', source: 'custom', ...empty }), row(2, { name: 'Slug Co', source: 'lever', ...empty })]} />)
+    const hint = (name: string) => screen.getByText(name).closest('tr')!.querySelector('td:nth-child(3) span')!.getAttribute('title')
+    expect(hint('Recipe Co')).toContain('its recipe may match nothing')
+    expect(hint('Recipe Co')).not.toContain('slug')
+    expect(hint('Slug Co')).toContain('Usually a wrong slug')
 })
 
 test('a board the worker stopped reading says so', () => {

@@ -13,8 +13,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   nothing, and has stored postings" on the Sources page, is under "Needs attention", and has the health
   `stopped_listing` in MCP `list_sources`. The worker cannot tell a changed site from a page that did not
   load or a board with no open job: look at its careers page.
-  - A browser board whose list is a Cloudflare challenge page has the status `bot_wall`, and counts as
-    a failed board. It read as an empty board.
+  - A browser board whose first list page is a Cloudflare challenge has the status `bot_wall`, where it
+    read as an empty board, or as healthy when its later pages listed postings. Those are stored; with
+    none, it counts as a failed board.
+  - A recipe board added again under another slug does not know its old postings, and reads "Board
+    listed nothing".
   - A worker that renders browser boards without `playwright-stealth` says so once per pass, and `make
     doctor` has a "browser extra" row while browser sources are on. The `worker-browser` image and
     `requirements-browser.txt` include it.

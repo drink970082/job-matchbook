@@ -669,29 +669,32 @@ def test_the_stub_gate_skips_detail_renders_for_doomed_postings(monkeypatch):
 
 # --- a render that lists nothing, and a missing stealth extra (#402) --------
 
-_STEALTH_LINE = "playwright-stealth is not installed"
+_STEALTH_LINE = "playwright-stealth is missing"
 _PAGED = {**_GUARD_RECIPE_BASE, "page": {"type": "url", "template": "https://example.com/careers/{n}"}}
 _EMPTY, _ONE_JOB = "<div>No card here</div>", '<a class="job" href="https://example.com/job/1">One</a>'
 
 
-@pytest.mark.parametrize("first, second", [(CHALLENGE_HTML, ""), (_EMPTY, CHALLENGE_HTML)])
-def test_a_listing_that_is_a_challenge_is_the_bot_wall_not_an_empty_list(first, second, monkeypatch):
+@pytest.mark.parametrize("second", ["", CHALLENGE_HTML])
+def test_a_listing_that_is_a_challenge_is_the_bot_wall_not_an_empty_list(second, monkeypatch):
     _install_fake_playwright(monkeypatch, _FakePage({
-        "https://example.com/careers": first, "https://example.com/careers/2": second}))
+        "https://example.com/careers": CHALLENGE_HTML, "https://example.com/careers/2": second}))
     with pytest.raises(BotWall, match="example.com answers the browser with a Cloudflare challenge") as err:
         browser.fetch("slug", "Acme", _PAGED)
     assert observation_error_category(err.value) == "bot_wall"
 
 
-@pytest.mark.parametrize("first, second, listed", [
-    (_EMPTY, "", 0),                      # the recipe matches nothing: an answer, with no posting
-    (_ONE_JOB, CHALLENGE_HTML, 1),        # a wall past the first page ends the list, as before
-    (CHALLENGE_HTML, _ONE_JOB, 1),
-    (_ONE_JOB + CHALLENGE_HTML, "", 1)])
-def test_any_other_listing_is_returned(first, second, listed, monkeypatch):
+@pytest.mark.parametrize("first, second, listed, reported", [
+    (_EMPTY, "", 0, []),                  # the recipe matches nothing: an answer, with no posting
+    (_EMPTY, CHALLENGE_HTML, 0, []),      # also when the page after it is walled
+    (_ONE_JOB, CHALLENGE_HTML, 1, []),
+    (CHALLENGE_HTML, _ONE_JOB, 1, ["bot_wall"]),    # the first page's postings are missing
+    (_ONE_JOB + CHALLENGE_HTML, "", 1, [])])
+def test_any_other_listing_is_returned(first, second, listed, reported, monkeypatch):
     _install_fake_playwright(monkeypatch, _FakePage({
         "https://example.com/careers": first, "https://example.com/careers/2": second}))
-    assert len(browser.fetch("slug", "Acme", _PAGED)) == listed
+    stopped: list = []
+    assert len(browser.fetch("slug", "Acme", _PAGED, stopped=stopped)) == listed
+    assert [observation_error_category(e) for e in stopped] == reported
 
 
 def test_a_missing_stealth_extra_is_said_once_a_pass(monkeypatch, tmp_path, capsys):

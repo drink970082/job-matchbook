@@ -21,6 +21,7 @@ from collections import namedtuple
 
 from .providers import (  # stdlib-only
     DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS)
+from .stealth import stealth_class  # stdlib-only
 
 Check = namedtuple("Check", "label ok detail core")
 
@@ -106,18 +107,18 @@ def _daemon_dep_row(find_spec) -> Check:
                       "(pip install -r requirements.txt)", core=False)
 
 
-def _browser_row(find_spec) -> Check:
-    """The optional browser extra, reported only while browser sources are on."""
-    missing = [name for module, name in (("playwright", "playwright"),
-                                         ("playwright_stealth", "playwright-stealth"))
-               if not _has(find_spec, module)]
-    return Check("browser extra", not missing,
-                 "playwright and playwright-stealth present" if not missing
-                 else f"browser sources are on, and {', '.join(missing)} MISSING — "
-                      + ("every browser-source board fails" if "playwright" in missing
-                         else "browser-source boards are rendered without it, and a site behind "
-                              "a bot wall may not answer")
-                      + " (pip install -r requirements-browser.txt)", core=False)
+def _browser_row(find_spec, stealth) -> Check:
+    """The optional browser extra, reported only while browser sources are on. `stealth` is
+    the check the browser executor makes; it needs playwright, so that is named first."""
+    if not _has(find_spec, "playwright"):
+        problem = "playwright MISSING — every browser-source board fails"
+    elif stealth() is None:
+        problem = ("playwright-stealth MISSING or too old — browser-source boards are rendered "
+                   "without it, and a site behind a bot wall may not answer")
+    else:
+        return Check("browser extra", True, "playwright and playwright-stealth present", core=False)
+    return Check("browser extra", False, f"browser sources are on, and {problem} "
+                 "(pip install -r requirements-browser.txt)", core=False)
 
 
 def _daemon_row(run_cmd) -> Check:
@@ -199,7 +200,8 @@ def _settings_row(db_path: str | None, connect) -> tuple[Check, tuple, bool]:
         (st.requirements, st.triage), browser_sources
 
 
-def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd) -> list[Check]:
+def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd,
+               stealth=stealth_class) -> list[Check]:
     """Pure check core — all I/O is injected, so tests pass fakes and the real
     main() wires importlib / shutil / requests / sqlite3 / subprocess."""
     settings_row, stages, browser_sources = _settings_row(db_path, connect)
@@ -211,7 +213,7 @@ def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd) ->
         _db_row(db_path, connect),
         _backend_row(),
         settings_row,
-        *([_browser_row(find_spec)] if browser_sources else []),
+        *([_browser_row(find_spec, stealth)] if browser_sources else []),
         *(_ollama_row(host, http_get) for host in ollama_hosts),
         _which_row("codex CLI", "codex", which),
         _which_row("claude CLI", "claude", which),

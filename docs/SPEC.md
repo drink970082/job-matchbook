@@ -357,8 +357,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     a failure. `make doctor`'s `settings` row resolves the stored row with
     `settings.resolve` and names the providers, or the invalid setting, and reads `no` when
     a provider that needs a key has none stored; its `ollama` row asks the stored base URL.
-    While browser sources are on, its `browser extra` row names a missing `playwright` or
-    `playwright-stealth`.
+    While browser sources are on, its `browser extra` row names a missing `playwright`, else a
+    missing `playwright-stealth`.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
     web's `board_checks` rows: MCP `add_source`'s while they are younger than 40 s, then those of
     boards added in the Sources tab (#415), up to a day old, unless the board is off the list or a pass
@@ -458,8 +458,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     refusing response, rendered in Chromium or served as a 200, is not the wall: `_detail.hydrate` throws the
     page away and counts one failure for its breaker, since the next page may be clear. It is
     told by the challenge's running script alone (`_cf_chl_opt =`), never by its English
-    sentence, which a job description or a `<noscript>` can hold. A `browser` board whose
-    list gave no posting and met such a page is `bot_wall`: the recipe never saw the list.
+    sentence, which a job description or a `<noscript>` can hold. On a `browser`
+    board's first list page it is `bot_wall`, since the recipe never saw the list: a failed
+    fetch when the later pages list nothing either, else what they list is stored and the wall
+    goes through `stopped`. On a later list page it only ends the list.
   - **A paged board stops whole.** phenom, workday and smartrecruiters make one detail call
     per posting (`fetch/_paged.py`). A bot wall ends the board for the pass, with a loud
     line, and so does a detail endpoint that is down. Three failed detail calls in a row (the
@@ -495,7 +497,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     the optional `playwright-stealth` extra the context is patched at creation
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
     under-patches and is not used. Without the extra the context is not patched, and the
-    executor says so once per pass.
+    executor says so once in a pass that renders a browser board. It and `make doctor` look
+    for the extra the same way (`stealth.py`): one too old to have `Stealth` is missing.
   - **SSRF.** A URL taken from third-party HTML (a detail link, a pagination link, an
     embedded-board page) is checked with `util.is_safe_public_url` before it is fetched. It
     accepts only an authority that every HTTP client reads the same way: a plain or
@@ -1292,7 +1295,8 @@ to other adapters.
   `disabled`. One rule reads them as `health`, first match: `never_fetched` (status NULL),
   `disabled`, `fetch_failed`, `stopped_listing` (a `custom` or `browser` board with a stored
   posting listed 0: its recipe may match nothing any more, the page may not have loaded, or
-  no job is open, and the worker cannot tell which), `empty` (any other board that listed 0);
+  no job is open, and the worker cannot tell which; stored postings are found by source and
+  slug, so a board added again under another slug reads `empty`), `empty` (any other board that listed 0);
   with `stored` 0, `details_failed` if any
   detail failed, else `bodyless` if any came back bodyless, else `stored_zero` (each
   posting was dropped by the title or age filter, cut by the gate, or reported closed by

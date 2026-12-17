@@ -1,9 +1,12 @@
 """Preflight (`ats_worker.doctor`): status-line report, core-hard exit semantics."""
 import sqlite3
+import sys
+import types
 
 import pytest
 
 from ats_worker import doctor
+from ats_worker.fetch import browser
 
 
 def _find_all(name):      # every dep present
@@ -48,7 +51,7 @@ def _make_db(path, *, with_table=True, provider="codex", triage="openrouter-nati
 def _run(**over):
     kw = dict(env={}, find_spec=_find_all, which=lambda c: f"/usr/bin/{c}",
               http_get=_http_ok, connect=sqlite3.connect, db_path=":memory:",
-              run_cmd=lambda argv: (0, "active\n"))
+              run_cmd=lambda argv: (0, "active\n"), stealth=object)
     kw.update(over)
     # :memory: has no job_postings table, so default db_row is a miss unless overridden
     return doctor.run_checks(**kw)
@@ -168,16 +171,33 @@ def test_the_daemon_dep_row_flags_apscheduler_before_the_unit_crash_loops():
     assert row.ok is True
 
 
-@pytest.mark.parametrize("absent, ok, says", [
-    ((), True, "present"),
-    (("playwright_stealth",), False, "playwright-stealth MISSING"),
-    (("playwright", "playwright_stealth"), False, "every browser-source board fails")])
-def test_the_browser_extra_row_names_what_is_missing(tmp_path, absent, ok, says):
+@pytest.mark.parametrize("absent, stealth, ok, says", [
+    ((), object, True, "present"),
+    ((), lambda: None, False, "playwright-stealth MISSING"),
+    (("playwright",), lambda: None, False, "every browser-source board fails")])
+def test_the_browser_extra_row_names_what_is_missing(tmp_path, absent, stealth, ok, says):
     path = tmp_path / "applications.db"
     _make_db(str(path), browser_sources=1)
-    row = _by_label(_run(db_path=str(path), find_spec=lambda n: None if n in absent else object()))["browser extra"]
+    row = _by_label(_run(db_path=str(path), stealth=stealth,
+                         find_spec=lambda n: None if n in absent else object()))["browser extra"]
     assert (row.ok, row.core) == (ok, False) and says in row.detail
     assert ("requirements-browser.txt" in row.detail) is not ok
+
+
+def test_doctor_and_a_pass_agree_on_an_old_stealth_extra(tmp_path, monkeypatch, capsys):
+    # 1.x is found by find_spec and has no `Stealth`, so a pass renders without it.
+    monkeypatch.setitem(sys.modules, "playwright_stealth", types.ModuleType("playwright_stealth"))
+    path = tmp_path / "applications.db"
+    _make_db(str(path), browser_sources=1)
+    assert not _by_label(_run(db_path=str(path), stealth=doctor.stealth_class))["browser extra"].ok
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DB_PATH", str(path))
+    monkeypatch.setattr(doctor.importlib.util, "find_spec", _find_all)
+    doctor.main()
+    assert "playwright-stealth MISSING or too old" in capsys.readouterr().out
+    browser.pass_boundary()
+    assert browser._stealth_context(lambda: "unpatched") == "unpatched"
+    assert "playwright-stealth is missing or too old" in capsys.readouterr().out
 
 
 def test_the_browser_extra_is_checked_only_while_browser_sources_are_on(tmp_path):
