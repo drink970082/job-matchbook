@@ -15,10 +15,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   The worker does not try to get around it.
   - One request per walled Workday site per pass, over the board fetch, the feed and the closure
     re-check. The next pass asks again.
-  - The re-check's 50 postings per pass go to boards that answer. It asks at most ten walled
-    sites on top of them; with more, the sites take turns over the passes. A walled board's
-    postings keep their place in the queue, show `bot_wall` as their latest check instead of
-    an old `http_429`, and are never closed by it. The pass's Closures line counts them: "312
+  - The re-check's 50 postings per pass go to boards that answer. At most ten
+    requests that meet the wall come on top of them; with more walled sites than that, the
+    sites take turns over the passes. A walled board's postings keep their place in the queue,
+    show `bot_wall` as their latest check instead of an old `http_429`, and are never closed by
+    it. One company that is always challenged does not stop the others served from the same
+    host, as all of SmartRecruiters' are. The pass's Closures line counts them: "312
     not re-checked, their site is behind a bot wall". The first pass after the upgrade
     checks postings of other boards that have waited behind Workday's.
   - A board that meets the wall part-way keeps the postings already read; a later pass adds the
