@@ -819,12 +819,14 @@ a convention held by review and by the schema-drift guard, not by the database.
 
 **Schema changes.** The schema is applied with `prisma db push` (`make db-push`, or the
 compose `schema` service under the `worker` profile), so there is **no migration
-history**. The push refuses a change that would lose data; under compose the worker then stays
-down until `docker compose run --rm schema --accept-data-loss` after a backup (SETUP), while the
-web runs on the old schema (its dependency on `schema` is optional, `required: false`). A
-destructive change (dropping or renaming a column) can lose `applications` /
-`status_history` data with no rollback: back up `db/applications.db` first. A lost `./db` source gets a new empty schema from the push,
-not the health probe's 503 (§6).
+history**. The push refuses a change that would lose data; under compose the worker then
+stays down, while the web runs on the old schema (its dependency on `schema` is optional,
+`required: false`), until the CHANGELOG's upgrade steps are done (SETUP, "Upgrading"). To
+the push a renamed table or column is one to drop, so `--accept-data-loss` is for a
+deletion the upgrade notes name, after a backup, and never for a database that still has
+`watched_companies` or `worker_runs`: it would empty the watchlist and the pass records. A
+destructive change can lose `applications` / `status_history` data with no rollback. A
+lost `./db` source gets a new empty schema from the push, not the health probe's 503 (§6).
 
 ---
 

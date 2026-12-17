@@ -115,6 +115,7 @@ test('--apply renames, rewrites the audit rows and changes nothing else; a secon
 
     const again = script(['--apply'])
     expect([again.status, again.stderr]).toEqual([0, ''])
+    expect(again.stdout).toContain('Table watchlist (it has its new name): 2 rows\nTable pass_records (it has its new name): 3 rows\n')
     expect(again.stdout).toContain('Nothing to do')
     expect(dump()).toEqual(after)
 
@@ -122,6 +123,14 @@ test('--apply renames, rewrites the audit rows and changes nothing else; a secon
         cwd: WEB, env: { ...process.env, DATABASE_URL: `file:${path}` }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
     expect(push).toContain('The database is already in sync with the Prisma schema.')
     expect(dump()).toEqual(after)
+})
+
+// An accepted push drops the old tables and makes the new ones: the numbers show it.
+test('tables that an accepted push emptied are shown as empty', () => {
+    sql((db) => db.exec(NEW_SCHEMA))
+    const out = script()
+    expect(out.stdout).toContain('Table watchlist (it has its new name): 0 rows\nTable pass_records (it has its new name): 0 rows\n')
+    expect(out.stdout).toContain('Nothing to do')
 })
 
 // A push on an install with no board and no pass makes the new tables itself.
@@ -156,6 +165,31 @@ test.each([
         expect(out.stderr).toContain(why)
     }
     expect(dump()).toEqual(before)
+})
+
+const json = (tail: string) => `CAST('{"last_kept":1,"name":"' || ${tail} || '"}' AS TEXT)`
+test.each([
+    ['a NUL byte in a payload', `UPDATE audit_log SET payload = ${json('char(0)')} WHERE id = 2`, 'audit_log, row 2: payload is not clean text'],
+    ['invalid UTF-8 in a payload', `UPDATE audit_log SET payload = ${json("x'ff'")} WHERE id = 3`, 'audit_log, row 3: payload is not clean text'],
+    ['a BLOB as a payload', 'UPDATE audit_log SET payload = CAST(payload AS BLOB) WHERE id = 4', 'audit_log, row 4: payload is not clean text'],
+    ['a NUL byte in an entity', "UPDATE audit_log SET entity = 'watched_companies' || char(0) || 'x' WHERE id = 1", 'audit_log, row 1: entity is not clean text'],
+    ['an integer above 2^53', 'UPDATE watched_companies SET last_new = 9007199254740993 WHERE id = 2', 'watched_companies, row 2: last_new is an integer beyond 2^53'],
+    ['an id above 2^53', 'UPDATE worker_runs SET id = 9007199254740993 WHERE id = 3', 'worker_runs, row 9007199254740993: id is an integer beyond 2^53'],
+])('refuses %s, names the row and changes nothing', (_what, ddl, why) => {
+    seed()
+    // Compared inside SQLite: these are the values that JavaScript does not read as they are.
+    const bytes = () => sql((db) => ['audit_log', 'watched_companies', 'worker_runs'].map((t) => {
+        const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(t).map((c: any) => `typeof("${c.name}") || hex("${c.name}")`)
+        return db.prepare(`SELECT ${columns.join(" || ' ' || ")} AS row FROM ${t} ORDER BY rowid`).all().map((r: any) => r.row)
+    }))
+    sql((db) => db.exec(ddl))
+    const before = bytes()
+    for (const args of [[], ['--apply']]) {
+        const out = script(args)
+        expect(out.status).toBe(1)
+        expect(out.stderr).toContain(`REFUSED, nothing was changed: ${why}`)
+    }
+    expect(bytes()).toEqual(before)
 })
 
 // The check before the commit: another value changes while the rename runs.

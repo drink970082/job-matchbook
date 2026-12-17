@@ -18,6 +18,8 @@
 //   refuse, and why; 2: bad arguments.
 // - It refuses a schema it does not know: every table and column must be the ones of
 //   prisma/schema.prisma, under the old names or the new ones, never a mix.
+// - It refuses a stored value that JavaScript would not give back as it is: an audit cell that is
+//   no clean text (a BLOB, a NUL byte, invalid UTF-8) and an integer beyond 2^53.
 // - --apply is one transaction. Before COMMIT every row of every table is compared with what it
 //   was, apart from the audit cells above; so are the other tables' definitions and the id
 //   counters. Any difference or error rolls all of it back.
@@ -101,6 +103,28 @@ function checkSchema(db) {
     return old
 }
 
+// node:sqlite cuts a text at a NUL byte, replaces invalid UTF-8 and throws on a large integer:
+// such a value would be written back changed, or compared wrongly. Name its row instead.
+function checkValues(db) {
+    const refuse = (table, ids, why) => {
+        if (ids.length) throw new Refusal(`${table}, row ${ids.join(', ')}: ${why}`)
+    }
+    for (const table of tableNames(db)) {
+        for (const { name } of all(db, 'SELECT name FROM pragma_table_info(?)', table)) {
+            refuse(table, all(db, `SELECT CAST(rowid AS TEXT) AS id FROM "${table}" WHERE typeof("${name}") = 'integer'
+                AND "${name}" NOT BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER} ORDER BY rowid LIMIT 5`).map((r) => r.id),
+            `${name} is an integer beyond 2^53`)
+        }
+    }
+    for (const column of ['entity', 'payload']) {
+        const ids = []
+        for (const r of db.prepare(`SELECT id, typeof(${column}) AS type, hex(${column}) AS bytes, ${column} AS value FROM audit_log ORDER BY id`).iterate()) {
+            if (r.type !== 'text' || Buffer.from(r.value).toString('hex') !== r.bytes.toLowerCase()) ids.push(r.id)
+        }
+        refuse('audit_log', ids.slice(0, 5), `${column} is not clean text (a BLOB, a NUL byte or invalid UTF-8)`)
+    }
+}
+
 // One audit row as it must be afterwards. A key in JSON text has `{` or `,` before its quote;
 // inside a JSON string the quote would be escaped, so no value can look like one. Only the key
 // changes, the rest of the payload keeps its bytes.
@@ -140,7 +164,7 @@ function shape(db) {
         columns: tableNames(db).map((t) => [newTable(t), all(db, `PRAGMA table_info("${t}")`)
             .map((c) => [c.cid, newColumn(t, c.name), c.type, c.notnull, c.dflt_value, c.pk])]).sort(),
         others: all(db, 'SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name').filter((o) => !two.has(o.tbl_name)),
-        counters: all(db, 'SELECT name, seq FROM sqlite_sequence').map((s) => [newTable(s.name), s.seq]).sort(),
+        counters: all(db, 'SELECT name, CAST(seq AS TEXT) AS seq FROM sqlite_sequence').map((s) => [newTable(s.name), s.seq]).sort(),
     })
 }
 
@@ -179,12 +203,16 @@ function run(path, apply) {
         db.exec(apply ? 'BEGIN IMMEDIATE' : 'BEGIN')
         try {
             const old = checkSchema(db)
+            checkValues(db)
             const plan = read(db, rewritten)
             const { entity, payload } = plan.changes
             const nothing = !old && !entity && !payload
             if (old) {
                 for (const [from, to] of Object.entries(TABLES)) console.log(`Table ${from} -> ${to}: ${plan.rows[to].split(' ')[0]} rows`)
                 console.log('Column watched_companies.last_kept -> watchlist.last_stored, and the index of each table')
+            } else {
+                // Zero where there were boards or passes: an accepted schema push made the tables anew.
+                for (const to of Object.values(TABLES)) console.log(`Table ${to} (it has its new name): ${plan.rows[to].split(' ')[0]} rows`)
             }
             if (!nothing) console.log(`Audit rows to rewrite: ${entity} with an old table name, ${payload} with the key last_kept`)
             const left = Object.entries(plan.left).map(([where, n]) => `${where} (${n})`).join(', ')

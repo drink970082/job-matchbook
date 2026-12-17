@@ -389,10 +389,16 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    node24 apps/web/prisma/rename-tables-389.mjs "$DB/applications.db" --apply
    ```
 
-   The second is one transaction, and before it commits it compares every row of every table with what it
-   was. **Go on only when it prints `APPLIED` or `Nothing to do`**; a second run prints the
-   second. `REFUSED` with `unknown schema` names what it does not know, and changes nothing: an
-   earlier step is not done, or the checkout is another version.
+   The second is one transaction, and before it commits it compares every row of every table
+   with what it was. **Go on only when it prints `APPLIED` or `Nothing to do`, and the numbers
+   of boards (`watchlist`) and passes (`pass_records`) look right**; a second run prints
+   `Nothing to do` with the same two numbers. `Nothing to do` with 0 boards or 0 passes where
+   you had some means that a schema push with accepted data loss emptied them: restore a backup
+   from before that push and go on at step 1.
+
+   `REFUSED` changes nothing. With `unknown schema` it names what it does not know: an earlier
+   step is not done, or the checkout is another version. With a table and a row it names a
+   stored value that it cannot copy safely; no version of the app writes one.
 7. Build this version and push the schema, which must find nothing to change. Docker install:
 
    ```bash
@@ -440,7 +446,7 @@ the watchlist and every pass record with the old tables and makes the new ones e
 drops what step 5 drops without the check for the file of step 4. It also builds `job_postings`
 and `candidate_profile` anew outside one transaction, so it can stop half way and leave the only
 copy of the postings in a table `new_job_postings`. If you accepted one, do not push again:
-restore the backup and go on at step 1.
+restore a backup from before the push and go on at step 1.
 
 If you accepted a push of an earlier version before step 3, the tables have their old names and
 rows, but the old postings are in no state and the script of step 2 refuses. Restore the backup,
@@ -454,18 +460,18 @@ node24 -e 'new (require("node:sqlite").DatabaseSync)(process.argv[1]).exec("ALTE
 writes to an empty copy: only a push makes tables.
 
 - **This version on the old names**: the worker stops with `it has no watchlist table: an older
-  version made it` before it writes anything; go on at step 1. The web answers with an error on
-  the Jobs, Activity, Sources and Settings pages and in MCP `get_ats_overview`,
-  `get_setup_status`, `list_sources`, `add_source` and `remove_source`. The push warns of data
-  loss and changes nothing.
+  version made it` before it writes anything; go on at step 1. Every page of the web fails, the
+  Applications page included, because each one reads the setup status. So do MCP
+  `get_ats_overview`, `get_setup_status`, `list_sources`, `add_source` and `remove_source`. The
+  push warns of data loss and changes nothing.
 - **An older version on the new names**: the worker stops with `it has no worker_runs table`,
   before it writes anything. **Do not follow the rest of that message**: it says to run `make
   db-push`, or to go to v2.0.0 first, and neither applies. Update the checkout instead. The
   older web fails on the same pages and tools. A push from the older checkout, the `schema`
   service included, warns that it would drop `watchlist` and `pass_records` and changes nothing
   while either has a row; never accept it.
-- What reads neither table still works in both cases, for example the Applications page, and a
-  write there is kept.
+- What reads neither table still works in both cases, for example MCP `list_applications` and
+  `record_application`, and a write there is kept.
 
 ### Added
 
