@@ -69,21 +69,6 @@ function checkedSearch(value: string | undefined): string {
 // the requirements stage's.
 const PROFILE_VERSION_SQL = `CASE WHEN j.state='complete' THEN j.profile_version ELSE s.profile_version END`
 
-// Which line the list shows above the kept list: triage is configured in the profile (a
-// target role).
-export async function getJobsMode(): Promise<'triage' | 'requirements'> {
-    const profile = await prisma.candidate_profile.findUnique({
-        where: { id: 1 }, select: { target_roles: true },
-    })
-    let roles: unknown = []
-    try {
-        roles = JSON.parse(profile?.target_roles ?? '[]')
-    } catch {
-        roles = []
-    }
-    return Array.isArray(roles) && roles.length > 0 ? 'triage' : 'requirements'
-}
-
 // The job_postings columns the inventory returns. Named, never `p.*`: a database keeps a
 // column the schema has dropped until its operator pushes the schema, and an unnamed column
 // would reach the client.
@@ -294,33 +279,51 @@ export async function markJobApplied(id: number, category: string | undefined, a
 // --- Override (#155): the human's kept or cut over the product's verdict ------------
 // One row per posting, any verdict (`kept` rescues a requirements cut); it holds until
 // cleared, whatever changes in the posting. Every set/replace/clear is audited, and a
-// replace or clear keeps the row it overwrote.
+// replace or clear keeps the row it overwrote. Each answer carries the `state` the posting
+// is in after the write, read in the same transaction: a closed or applied posting keeps its
+// place whatever its override says (null: it has an application). `change` is the write's
+// audit row, which undoOverride takes back.
 
 const MAX_OVERRIDE_REASON = 500
 
+async function postingState(tx: Prisma.TransactionClient, jobId: number): Promise<PostingState | null> {
+    const [row] = await tx.$queryRaw<Array<{ state: PostingState | null }>>(Prisma.sql`
+        SELECT (${Prisma.raw(STATE_SQL)}) AS state ${Prisma.raw(FROM_SQL)} WHERE p.id = ${jobId}
+    `)
+    return row?.state ?? null
+}
+
+type OverrideRow = Prisma.overridesGetPayload<{}>
+type OverrideValue = Pick<OverrideRow, 'decision' | 'reason' | 'actor'> & { created_at?: string }
+
+// Put `next` (null: no override) in the place of `before`, audited as written by `actor`.
+async function writeOverride(tx: Prisma.TransactionClient, jobId: number, before: OverrideRow | null,
+    next: OverrideValue | null, actor: Actor) {
+    const at = new Date().toISOString()
+    const where = { job_posting_id: jobId }
+    const fields = next && { decision: next.decision, reason: next.reason ?? null, actor: next.actor, created_at: next.created_at ?? at }
+    const row = fields
+        ? await tx.overrides.upsert({ where, create: { ...where, ...fields }, update: fields })
+        : await tx.overrides.delete({ where })
+    const { id: change } = await tx.audit_log.create({ data: {
+        at, actor, action: !fields ? 'remove' : before ? 'update' : 'add',
+        entity: 'overrides', entity_id: jobId,
+        payload: JSON.stringify(fields && before ? { before, after: row } : row),
+    } })
+    return { success: true as const, data: row, state: await postingState(tx, jobId), change }
+}
+
 export async function setOverride(jobId: number, decision: string, reason: string | undefined, actor: Actor = 'web') {
-    if (decision !== 'kept' && decision !== 'cut') return { success: false, error: 'decision must be kept or cut' }
+    if (decision !== 'kept' && decision !== 'cut') return { success: false as const, error: 'decision must be kept or cut' }
     const why = reason?.trim() || null
-    if (why && why.length > MAX_OVERRIDE_REASON) return { success: false, error: `reason is over ${MAX_OVERRIDE_REASON} characters` }
+    if (why && why.length > MAX_OVERRIDE_REASON) return { success: false as const, error: `reason is over ${MAX_OVERRIDE_REASON} characters` }
     try {
         checkedActor(actor)
-        const data = await prisma.$transaction(async (tx) => {
-            const job = await tx.job_postings.findUnique({ where: { id: jobId }, select: { id: true } })
-            if (!job) return null
-            const before = await tx.overrides.findUnique({ where: { job_posting_id: jobId } })
-            const fields = { decision, reason: why, actor, created_at: new Date().toISOString() }
-            const row = await tx.overrides.upsert({
-                where: { job_posting_id: jobId }, create: { job_posting_id: jobId, ...fields }, update: fields,
-            })
-            await tx.audit_log.create({ data: {
-                at: fields.created_at, actor, action: before ? 'update' : 'add',
-                entity: 'overrides', entity_id: jobId,
-                payload: JSON.stringify(before ? { before, after: row } : row),
-            } })
-            return row
+        return await prisma.$transaction(async (tx) => {
+            const job = await tx.job_postings.findUnique({ where: { id: jobId }, select: { override: true } })
+            if (!job) throw new Refusal(`Job ${jobId} not found`)
+            return writeOverride(tx, jobId, job.override, { decision, reason: why, actor }, actor)
         })
-        if (!data) return { success: false, error: `Job ${jobId} not found` }
-        return { success: true, data }
     } catch (error) {
         return refused(error)
     }
@@ -329,19 +332,72 @@ export async function setOverride(jobId: number, decision: string, reason: strin
 export async function clearOverride(jobId: number, actor: Actor = 'web') {
     try {
         checkedActor(actor)
-        const removed = await prisma.$transaction(async (tx) => {
-            const row = await tx.overrides.findUnique({ where: { job_posting_id: jobId } })
-            if (!row) return null
-            await tx.overrides.delete({ where: { id: row.id } })
-            await tx.audit_log.create({ data: {
-                at: new Date().toISOString(), actor, action: 'remove',
-                entity: 'overrides', entity_id: jobId, payload: JSON.stringify(row),
-            } })
-            return row
+        return await prisma.$transaction(async (tx) => {
+            const before = await tx.overrides.findUnique({ where: { job_posting_id: jobId } })
+            if (!before) throw new Refusal(`Job ${jobId} has no override`)
+            return writeOverride(tx, jobId, before, null, actor)
         })
-        if (!removed) return { success: false, error: `Job ${jobId} has no override` }
-        return { success: true, data: removed }
     } catch (error) {
         return refused(error)
     }
+}
+
+// The web's two decisions. Both are made on what is stored now, not on the row the page
+// loaded: `next` gives the override to store (null: none), or undefined to leave the posting
+// as it is, answered with `change` null.
+async function decideJob(jobId: number, next: (job: { verdict: string; override: OverrideRow | null }) => OverrideValue | null | undefined) {
+    try {
+        return await prisma.$transaction(async (tx) => {
+            const job = await tx.job_postings.findUnique({ where: { id: jobId }, select: { verdict: true, override: true } })
+            if (!job) throw new Refusal(`Job ${jobId} not found`)
+            const value = next(job)
+            if (value === undefined) return { success: true as const, state: await postingState(tx, jobId), change: null }
+            return writeOverride(tx, jobId, job.override, value, 'web')
+        })
+    } catch (error) {
+        return refused(error)
+    }
+}
+
+// Not interested: a `cut` override. A cut already stored, by the web or over MCP, stays as it
+// is, with its reason and actor: replacing it would make Undo restore that same cut.
+export async function cutJob(jobId: number) {
+    return decideJob(jobId, ({ override }) => (override?.decision === 'cut' ? undefined
+        : { decision: 'cut', reason: 'Not interested', actor: 'web' }))
+}
+
+// Rescue: take a posting out of the cuts. A cut the human made over any other verdict is
+// cleared, so an unjudged posting goes back to waiting for its verdict; a cut verdict gets a
+// `kept` override. A posting that is not cut any more stays as it is.
+export async function rescueJob(jobId: number) {
+    return decideJob(jobId, ({ verdict, override }) => ((override?.decision ?? verdict) !== 'cut' ? undefined
+        : verdict === 'cut' ? { decision: 'kept', reason: 'Rescued', actor: 'web' } : null))
+}
+
+// What an override write replaced, from its audit row: an override, null for none, or
+// undefined when the row does not say.
+function replacedOverride(write: { action: string; payload: string }): OverrideValue | null | undefined {
+    if (write.action === 'add') return null
+    let row: any
+    try { row = JSON.parse(write.payload) } catch { return undefined }
+    if (write.action === 'update') row = row?.before
+    else if (write.action !== 'remove') return undefined
+    return (row?.decision === 'kept' || row?.decision === 'cut') && typeof row.actor === 'string' ? row : undefined
+}
+
+// The web's Undo of one override write, named by its audit row: the override that write
+// replaced comes back as it was (reason, actor and time), else none. Refused once anything
+// else was decided on the posting, in another tab or over MCP, so Undo never takes back a
+// newer decision, and when the audit row does not say what was replaced. A refusal carries
+// the state too.
+export async function undoOverride(jobId: number, change: number) {
+    return prisma.$transaction(async (tx) => {
+        const refuse = async (error: string) => ({ success: false as const, error, state: await postingState(tx, jobId) })
+        const last = await tx.audit_log.findFirst({ where: { entity: 'overrides', entity_id: jobId }, orderBy: { id: 'desc' } })
+        if (!last || last.id !== change) return refuse('the decision has changed since')
+        const earlier = replacedOverride(last)
+        if (earlier === undefined) return refuse('what it replaced is not recorded')
+        const now = await tx.overrides.findUnique({ where: { job_posting_id: jobId } })
+        return writeOverride(tx, jobId, now, earlier, 'web')
+    })
 }

@@ -13,6 +13,7 @@ import * as linkActions from '@/lib/link-actions'
 import * as watchlistActions from '@/lib/watchlist-actions'
 import * as activityActions from '@/lib/activity-actions'
 import { ANSWER_MS } from '@/lib/answer'
+import { makeInventoryPosting } from '@/test-utils/factories'
 import { toast } from 'sonner'
 
 // Smoke tests of the per-route views (#211): each page renders its own view.
@@ -52,7 +53,7 @@ const appProps = {
     initialTimeline: [],
     categoryOptions: ['SWE', 'Others'],
 }
-const jobProps = { initialJobPostings: [], totalJobPostings: 0, categoryOptions: ['SWE', 'Others'], mode: 'triage' as const }
+const jobProps = { initialJobPostings: [], totalJobPostings: 0, categoryOptions: ['SWE', 'Others'] }
 
 function deferred<T>() {
     let resolve!: (value: T) => void
@@ -103,43 +104,169 @@ test('a CSV import that stopped part-way shows what was stored and refreshes the
     await waitFor(() => expect(analyticsActions.getKPIs).toHaveBeenCalled())
 })
 
-test('the Jobs view states its mode and what waits, and has no stage tabs', () => {
-    const { unmount } = render(<JobsView {...jobProps} />)
+test('the Jobs view is titled Jobs, says what waits, and has no stage tabs', () => {
+    render(<JobsView {...jobProps} />)
+    expect(screen.getByText('Jobs')).toBeInTheDocument()
     expect(screen.getByText(/A posting still waiting for triage is in progress/)).toBeInTheDocument()
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
-    unmount()
-    render(<JobsView {...jobProps} mode="requirements" />)
-    expect(screen.getByText(/Triage is not set up: add target roles in Settings/)).toBeInTheDocument()
 })
 
-test('Not interested writes a cut override and offers Undo', async () => {
-    const row = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7' }
-    ;(jobActions.setOverride as jest.Mock).mockResolvedValue({ success: true })
+test('Not interested writes a cut override and offers Undo of that write', async () => {
+    const row = makeInventoryPosting({ id: 7, job_title: 'Eng', job_url: 'https://x.test/7', state: 'kept' })
+    ;(jobActions.cutJob as jest.Mock).mockReset().mockResolvedValue({ success: true, state: 'cut', change: 31 })
+    ;(jobActions.undoOverride as jest.Mock).mockReset().mockResolvedValue({ success: true, state: 'in_progress', change: 32 })
     render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
     fireEvent.click(screen.getByRole('button', { name: 'Not interested: Eng' }))
     fireEvent.click(screen.getByRole('button', { name: 'Not interested: Eng' }))    // double click: one write
-    await waitFor(() => expect(jobActions.getJobPostings).toHaveBeenCalled())
-    expect(jobActions.setOverride).toHaveBeenCalledTimes(1)
-    expect(jobActions.setOverride).toHaveBeenCalledWith(7, 'cut', 'Not interested (web)')
+    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('Cut: not interested', expect.anything()))
+    expect(jobActions.cutJob).toHaveBeenCalledTimes(1)
+    expect(jobActions.cutJob).toHaveBeenCalledWith(7)
+    await act(async () => { (toast.success as jest.Mock).mock.calls.at(-1)[1].action.onClick() })
+    expect(jobActions.undoOverride).toHaveBeenCalledWith(7, 31)
+    expect(toast.success).toHaveBeenLastCalledWith('Undone: it is in progress, not judged yet')
 })
 
-test('Rescue writes a kept override; Undo restores the cut override it replaced, with its actor', async () => {
-    const row = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7', state: 'cut',
-        reason: { by: 'human', codes: [], text: 'Not interested (web)' },
-        override: { decision: 'cut', reason: 'Not interested (web)', actor: 'mcp', set_at: 'x' } }
-    ;(jobActions.setOverride as jest.Mock).mockReset().mockResolvedValue({ success: true })
-    ;(jobActions.getJobPostings as jest.Mock).mockResolvedValue({ data: [], total: 0 })
+// Each answer of the action -> the message. `change` null: nothing was written, so no Undo.
+test('the message after a decision names the state the action answered with', async () => {
+    for (const [button, state, change, message] of [
+        ['Rescue', 'kept', 5, 'Rescued: it is in the kept list'],
+        ['Rescue', 'in_progress', 5, 'Rescued: it is in progress, not judged yet'],
+        ['Rescue', 'closed', 5, 'Rescued: it is closed at its source'],
+        ['Rescue', null, 5, 'Rescued: it is under Applications'],
+        ['Rescue', 'in_progress', null, 'Nothing to rescue: it is in progress, not judged yet'],
+        ['Not interested', 'closed', 5, 'Not interested: it is closed at its source'],
+        ['Not interested', null, 5, 'Not interested: it is under Applications'],
+    ] as const) {
+        const row = makeInventoryPosting({ id: 7, job_title: 'Eng', job_url: 'https://x.test/7',
+            state: button === 'Rescue' ? 'cut' : 'kept' })
+        const action = (button === 'Rescue' ? jobActions.rescueJob : jobActions.cutJob) as jest.Mock
+        action.mockReset().mockResolvedValue({ success: true, state, change })
+        const { unmount } = render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
+        fireEvent.click(screen.getByRole('button', { name: `${button}: Eng` }))
+        await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith(...(change == null ? [message] : [message, expect.anything()])))
+        expect(action).toHaveBeenCalledTimes(1)
+        unmount()
+    }
+})
+
+test('an Undo refused because the decision changed, and a decision with no answer, say so and read the list again', async () => {
+    const row = makeInventoryPosting({ id: 7, job_title: 'Eng', job_url: 'https://x.test/7', state: 'cut' })
+    ;(jobActions.rescueJob as jest.Mock).mockReset().mockResolvedValue({ success: true, state: 'kept', change: 5 })
+    ;(jobActions.undoOverride as jest.Mock).mockReset().mockResolvedValue({ success: false, error: 'the decision has changed since', state: 'cut' })
+    ;(jobActions.getJobPostings as jest.Mock).mockClear().mockResolvedValue({ data: [row], total: 1 })
     render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
     fireEvent.click(screen.getByRole('button', { name: 'Rescue: Eng' }))
-    await waitFor(() => expect(jobActions.setOverride).toHaveBeenCalledWith(7, 'kept', 'Rescued (web)'))
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Rescued: back in the kept list', expect.anything()))
+    await waitFor(() => expect(jobActions.getJobPostings).toHaveBeenCalledTimes(1))
     await act(async () => { (toast.success as jest.Mock).mock.calls.at(-1)[1].action.onClick() })
-    await waitFor(() => expect(jobActions.setOverride).toHaveBeenLastCalledWith(7, 'cut', 'Not interested (web)', 'mcp'))
-    expect(jobActions.clearOverride).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenLastCalledWith('Not undone, the decision has changed since: it is cut')
+    expect(jobActions.getJobPostings).toHaveBeenCalledTimes(2)
+    ;(jobActions.rescueJob as jest.Mock).mockRejectedValueOnce(new Error('lost'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Rescue: Eng' }))
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith(expect.stringContaining('may not have been saved'), expect.anything()))
+    await waitFor(() => expect(jobActions.getJobPostings).toHaveBeenCalledTimes(3))
 })
 
-const MATCH = { id: 9, match: 'title' as const, company_name: 'ACME', job_title: 'eng', date_applied: '2026-11-02' }
-const applyRow = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7' }
+test('a decision in the detail dialog is the row\'s: the dialog closes, the list takes the focus, Undo is offered', async () => {
+    const row = makeInventoryPosting({ id: 7, job_title: 'Eng', job_url: 'https://x.test/7', state: 'in_progress' })
+    ;(jobActions.cutJob as jest.Mock).mockReset()
+        .mockResolvedValueOnce({ success: false, error: 'Job 7 not found' }).mockResolvedValueOnce({ success: true, state: 'cut', change: 4 })
+    ;(jobActions.getJobPostings as jest.Mock).mockReset().mockResolvedValueOnce({ data: [row], total: 1 }).mockResolvedValue({ data: [], total: 0 })
+    render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
+    fireEvent.click(screen.getByRole('button', { name: 'View JD: Eng' }))
+    // Refused: the dialog stays, with what was read.
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Not interested' }))
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith('Job 7 not found'))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await act(async () => {})
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Not interested' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(jobActions.cutJob).toHaveBeenLastCalledWith(7)
+    expect(toast.success).toHaveBeenLastCalledWith('Cut: not interested', expect.objectContaining({ action: expect.anything() }))
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Jobs list' })).toHaveFocus())
+})
+
+test('closing the detail dialog, or Mark Applied opened from it, returns the focus to the row', async () => {
+    const row = makeInventoryPosting({ id: 7, job_title: 'Eng', job_url: 'https://x.test/7', state: 'kept' })
+    render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
+    const view = screen.getByRole('button', { name: 'View JD: Eng' })
+    view.focus()
+    fireEvent.click(view)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(view).toHaveFocus())
+    fireEvent.click(view)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Mark Applied' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(view).toHaveFocus())
+})
+
+test('Not interested on a posting already cut offers Rescue, not an Undo that would leave it cut', async () => {
+    const row = makeInventoryPosting({ id: 7, job_title: 'Eng', state: 'kept' })
+    ;(jobActions.cutJob as jest.Mock).mockReset().mockResolvedValueOnce({ success: true, state: 'cut', change: null })
+        .mockResolvedValueOnce({ success: true, state: 'closed', change: null })
+    ;(jobActions.rescueJob as jest.Mock).mockReset().mockResolvedValue({ success: true, state: 'kept', change: 9 })
+    ;(jobActions.getJobPostings as jest.Mock).mockReset().mockResolvedValue({ data: [row], total: 1 })
+    render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Not interested: Eng' }))
+    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('Already cut', { action: expect.objectContaining({ label: 'Rescue' }) }))
+    await act(async () => { (toast.success as jest.Mock).mock.calls.at(-1)[1].action.onClick() })
+    expect(jobActions.rescueJob).toHaveBeenCalledWith(7)
+    expect(toast.success).toHaveBeenLastCalledWith('Rescued: it is in the kept list', { action: expect.objectContaining({ label: 'Undo' }) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Not interested: Eng' }))
+    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('Already cut: it is closed at its source'))
+})
+
+test('the dialog closes when its decision may have been stored, or was undone; a rolled-back one leaves it open', async () => {
+    const row = makeInventoryPosting({ id: 7, job_title: 'Eng', state: 'cut' })
+    ;(jobActions.getJobPostings as jest.Mock).mockReset().mockResolvedValue({ data: [row], total: 1 })
+    ;(jobActions.rescueJob as jest.Mock).mockReset()
+        .mockRejectedValueOnce(Object.assign(new Error('db'), { digest: '1' }))   // the server failed: rolled back
+        .mockRejectedValueOnce(new Error('connection lost'))                      // no answer: may be stored
+        .mockResolvedValueOnce({ success: true, state: 'kept', change: 5 })
+    ;(jobActions.undoOverride as jest.Mock).mockReset().mockResolvedValue({ success: true, state: 'cut', change: 6 })
+    render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
+    const rescueInDialog = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Rescue' }))
+    const view = async () => fireEvent.click(await screen.findByRole('button', { name: 'View JD: Eng' }))
+    await view()
+    rescueInDialog()
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith('The change could not be saved'))
+    await act(async () => {})
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    rescueInDialog()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(toast.error).toHaveBeenLastCalledWith(expect.stringContaining('may not have been saved'), expect.anything())
+    // Undo from the toast while the dialog shows the same posting again.
+    await view()
+    rescueInDialog()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await view()
+    await act(async () => { (toast.success as jest.Mock).mock.calls.at(-1)[1].action.onClick() })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('an Undo pressed after leaving the page and coming back reads the list now shown', async () => {
+    const row = makeInventoryPosting({ id: 7, job_title: 'Eng' })
+    ;(jobActions.cutJob as jest.Mock).mockReset().mockResolvedValue({ success: true, state: 'cut', change: 5 })
+    ;(jobActions.undoOverride as jest.Mock).mockReset().mockResolvedValue({ success: true, state: 'kept', change: 6 })
+    ;(jobActions.getJobPostings as jest.Mock).mockReset().mockResolvedValue({ data: [], total: 0 })
+    const first = render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Not interested: Eng' }))
+    await waitFor(() => expect(jobActions.getJobPostings).toHaveBeenCalledTimes(1))
+    first.unmount()
+    const undo = (toast.success as jest.Mock).mock.calls.at(-1)[1].action.onClick
+    const second = render(<JobsView {...jobProps} />)
+    ;(jobActions.getJobPostings as jest.Mock).mockResolvedValue({ data: [row], total: 1 })
+    await act(async () => { undo() })
+    expect(await screen.findByRole('button', { name: 'Not interested: Eng' })).toBeInTheDocument()
+    expect(jobActions.getJobPostings).toHaveBeenCalledTimes(2)
+    // With no Jobs page on screen there is no list to read.
+    second.unmount()
+    await act(async () => { undo() })
+    expect(jobActions.getJobPostings).toHaveBeenCalledTimes(2)
+})
+
+const MATCH = { id: 9, match: 'title' as const, company_name: 'ACME', job_title: 'eng', application_url: null,
+    date_applied: '2026-11-02', status: 'Applied' }
+const applyRow = makeInventoryPosting({ id: 7, job_title: 'Eng', job_url: 'https://x.test/7' })
 
 test('a posting that matches an application says so and offers to link it', async () => {
     ;(linkActions.linkApplication as jest.Mock).mockResolvedValue({ success: true })
@@ -297,10 +424,7 @@ test('overlapping inventory requests never show stale rows under newer filters',
     ;(jobActions.getJobPostings as jest.Mock).mockImplementation((query: any) =>
         query.search === 'A' ? first.promise : second.promise,
     )
-    const initialRow = {
-        id: 1, source: 'synthetic', company_name: 'Old', job_title: 'Old page row', job_url: 'https://example.test/old',
-        description: 'Old synthetic description', created_at: '2026-10-22T10:00:00Z',
-    }
+    const initialRow = makeInventoryPosting({ company_name: 'Old', job_title: 'Old page row' })
     render(<JobsView {...jobProps} initialJobPostings={[initialRow]} totalJobPostings={1} />)
     expect(screen.getByText('Old page row')).toBeInTheDocument()
 
@@ -322,6 +446,90 @@ test('overlapping inventory requests never show stale rows under newer filters',
     await waitFor(() => expect(screen.getByText('B result')).toBeInTheDocument())
     expect(screen.queryByText('A result')).not.toBeInTheDocument()
     expect(screen.queryByText('Old page row')).not.toBeInTheDocument()
+})
+
+describe('the Jobs search', () => {
+    const asked = () => (jobActions.getJobPostings as jest.Mock).mock.calls.map(([q]) => q.search)
+    const typeSearch = (value: string) => fireEvent.change(screen.getByPlaceholderText(/companies, roles, or locations/i), { target: { value } })
+    const wait = (ms: number) => act(async () => { jest.advanceTimersByTime(ms) })
+    const found = (job_title: string) => ({ data: [makeInventoryPosting({ job_title })], total: 1 })
+    beforeEach(() => {
+        jest.useFakeTimers()
+        ;(jobActions.getJobPostings as jest.Mock).mockReset().mockImplementation(async (q: any) => found(`${q.search} result`))
+    })
+    afterEach(() => jest.useRealTimers())
+
+    test('is sent once, 300 ms after the last keystroke; the text shows and the old rows go at once', async () => {
+        const { unmount } = render(<JobsView {...jobProps} initialJobPostings={found('Old row').data} totalJobPostings={1} />)
+        for (const text of ['d', 'da', 'dat']) {
+            typeSearch(text)
+            expect(screen.getByPlaceholderText(/companies, roles, or locations/i)).toHaveValue(text)
+            expect(screen.queryByText('Old row')).not.toBeInTheDocument()
+            await wait(299)
+        }
+        expect(asked()).toEqual([])
+        await wait(1)
+        expect(asked()).toEqual(['dat'])
+        expect(screen.getByText('dat result')).toBeInTheDocument()
+        // Leaving the page drops a search that still waits.
+        typeSearch('data')
+        unmount()
+        await wait(1000)
+        expect(asked()).toEqual(['dat'])
+    })
+
+    test('any other filter applies at once and takes the typed text with it', async () => {
+        render(<JobsView {...jobProps} />)
+        const changes: Array<[() => void, object]> = [
+            [() => fireEvent.change(screen.getByLabelText('State'), { target: { value: 'cut' } }), { state: 'cut' }],
+            [() => fireEvent.change(screen.getByLabelText('Posted within'), { target: { value: '7' } }), { postedSince: expect.any(String) }],
+            [() => fireEvent.click(screen.getByLabelText('Search in JD')), { searchScope: 'all_text' }],
+        ]
+        for (const [i, [change, filter]] of changes.entries()) {
+            typeSearch(`text ${i}`)
+            await wait(100)
+            await act(async () => change())
+            expect(jobActions.getJobPostings).toHaveBeenCalledTimes(i + 1)
+            expect(jobActions.getJobPostings).toHaveBeenLastCalledWith(expect.objectContaining({ search: `text ${i}`, ...filter }))
+            await wait(1000)    // the waiting search was that one: it is not sent again
+            expect(jobActions.getJobPostings).toHaveBeenCalledTimes(i + 1)
+        }
+    })
+
+    test('slow and out-of-order answers: no row loaded for an older search shows under a newer one', async () => {
+        const answers: Record<string, ReturnType<typeof deferred<any>>> = { A: deferred(), B: deferred(), C: deferred() }
+        ;(jobActions.getJobPostings as jest.Mock).mockImplementation((q: any) => answers[q.search].promise)
+        render(<JobsView {...jobProps} />)
+        typeSearch('A')
+        await wait(300)
+        typeSearch('B')
+        // A answers while B still waits for the typing to end.
+        await act(async () => { answers.A.resolve(found('A result')) })
+        expect(screen.getByText('Loading jobs...')).toBeInTheDocument()
+        await wait(300)
+        typeSearch('C')
+        await wait(300)
+        expect(asked()).toEqual(['A', 'B', 'C'])
+        // C answers before B; B's late rows change nothing.
+        await act(async () => { answers.C.resolve(found('C result')) })
+        expect(screen.getByText('C result')).toBeInTheDocument()
+        await act(async () => { answers.B.resolve(found('B result')) })
+        expect(screen.getByText('C result')).toBeInTheDocument()
+        expect(screen.queryByText(/[AB] result/)).not.toBeInTheDocument()
+    })
+
+    test('a decision answered while a search waits reads the list for the typed text', async () => {
+        const write = deferred<any>()
+        ;(jobActions.cutJob as jest.Mock).mockReset().mockReturnValueOnce(write.promise)
+        render(<JobsView {...jobProps} initialJobPostings={[makeInventoryPosting({ job_title: 'Eng' })]} totalJobPostings={1} />)
+        fireEvent.click(screen.getByRole('button', { name: 'Not interested: Eng' }))
+        typeSearch('new')
+        await act(async () => { write.resolve({ success: true, state: 'cut', change: 1 }) })
+        expect(asked()).toEqual(['new'])
+        await wait(1000)
+        expect(asked()).toEqual(['new'])
+        expect(screen.getByText('new result')).toBeInTheDocument()
+    })
 })
 
 test('the Activity view: status strip, one timeline marking only MCP, Load more', async () => {

@@ -39,8 +39,8 @@ test('triage codes count only once triage settled, and a malformed list reads as
 
 test("the human's override decides when it matches the state, whatever the stored result", () => {
     const disqualifying = '{"requirements":{"degree":{"pass":false}},"disqualified":true}'
-    expect(postingReason(cut(disqualifying, { override_decision: 'cut', override_reason: 'Not interested (web)' })))
-        .toEqual({ by: 'human', codes: [], text: 'Not interested (web)' })
+    expect(postingReason(cut(disqualifying, { override_decision: 'cut', override_reason: 'Not interested' })))
+        .toEqual({ by: 'human', codes: [], text: 'Not interested' })
     expect(postingReason(cut(disqualifying, { state: 'kept', override_decision: 'kept', override_reason: null })))
         .toEqual({ by: 'human', codes: [], text: null })
     // A kept posting with a disqualifying result and no override is triage's keep.
