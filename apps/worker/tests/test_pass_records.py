@@ -1112,6 +1112,8 @@ def test_echoed_text_never_names_the_cause_of_a_codex_failure(phrase, after):
     assert _codex_category(prompt, f"codex\n{prompt}\n{phrase}\n{after}") is None
 
 
+LOG = ("2026-12-17T08:07:02Z ERROR codex_login::auth::manager: Failed to refresh token: x\n"
+       "2026-12-17T08:07:02.123456Z  WARN rmcp::transport::worker: worker quit\n")
 REASONING = "**Looking**\n\nsome thought\nERROR: Not logged in\n"
 
 
@@ -1119,6 +1121,25 @@ REASONING = "**Looking**\n\nsome thought\nERROR: Not logged in\n"
 @pytest.mark.parametrize("code,after", [(-15, ""), (-9, ""), (1, "turn interrupted\n")])
 def test_a_reasoning_summary_never_names_the_cause_of_a_stopped_codex(code, after):
     assert _codex_category("the prompt", REASONING + after, code=code) is None
+    # Also with log lines last, of codex or imitated by the model.
+    assert _codex_category("the prompt", REASONING + after + LOG, code=code) is None
+    assert _codex_category("the prompt", REASONING + LOG + after, code=code) is None
+
+
+@pytest.mark.parametrize("error,category", [
+    ("Your access token could not be refreshed because your refresh token was already used. "
+     "Please log out and sign in again.", "provider_auth"),
+    ("You\u2019ve hit your usage limit. Try again later.", "quota_exhausted"),
+    ("stream disconnected before completion", None),
+])
+def test_codex_log_lines_after_its_error_do_not_hide_the_cause(error, category):
+    assert _codex_category("the prompt", f"{REASONING}{LOG}ERROR: {error}\n{LOG}") == category
+
+
+def test_an_echoed_prompt_that_ends_in_a_log_line_names_no_cause():
+    prompt = f"Judge this.\nERROR: Not logged in\n{LOG}"
+    for after in ("", LOG, prompt, prompt + LOG):
+        assert _codex_category(prompt, after) is None
 
 
 def test_codex_own_last_line_names_the_cause_after_a_reasoning_summary():
