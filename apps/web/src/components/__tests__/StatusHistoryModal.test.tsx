@@ -231,6 +231,39 @@ describe('StatusHistoryModal', () => {
         expect(screen.getByPlaceholderText('Notes...')).toHaveValue('newer')
     })
 
+    it('after a save with no answer, Cancel and Edit on a row read since start from that row alone', async () => {
+        const user = userEvent.setup()
+        const props = { ...makeProps(), onEditApplication: jest.fn().mockResolvedValueOnce('unknown').mockResolvedValue('saved') }
+        const { rerender } = render(<StatusHistoryModal {...props} application={{ ...mockApplication, notes: 'old' }} />)
+        await user.click(screen.getByRole('button', { name: /^edit$/i }))
+        await user.type(screen.getByPlaceholderText('Notes...'), ' mine')
+        await user.click(screen.getByRole('button', { name: /^save$/i }))
+        rerender(<StatusHistoryModal {...props} application={{ ...mockApplication, notes: 'theirs' }} />)
+        await user.click(screen.getByRole('button', { name: /^cancel$/i }))
+        await user.click(screen.getByRole('button', { name: /^edit$/i }))
+        await user.type(screen.getByPlaceholderText('Notes...'), '!')
+        await user.click(screen.getByRole('button', { name: /^save$/i }))
+        // Not 'old mine' as well: the row read since says what is stored, so a save over it is refused.
+        expect(props.onEditApplication.mock.calls).toEqual([
+            [1, { notes: 'old mine', notes_from: 'old' }], [1, { notes: 'theirs!', notes_from: 'theirs' }]])
+    })
+
+    it('after several saves with no answer, the next one names every text that may be stored', async () => {
+        const user = userEvent.setup()
+        const props = { ...makeProps(), onEditApplication: jest.fn().mockResolvedValueOnce('unknown')
+            .mockResolvedValueOnce('unknown').mockResolvedValue('saved') }
+        render(<StatusHistoryModal {...props} application={{ ...mockApplication, notes: 'old' }} />)
+        await user.click(screen.getByRole('button', { name: /^edit$/i }))
+        for (const typed of ['1', '2', '3']) {
+            await user.type(screen.getByPlaceholderText('Notes...'), typed)
+            await user.click(screen.getByRole('button', { name: /^save$/i }))
+        }
+        expect(props.onEditApplication.mock.calls).toEqual([
+            [1, { notes: 'old1', notes_from: 'old' }],
+            [1, { notes: 'old12', notes_from: ['old', 'old1'] }],
+            [1, { notes: 'old123', notes_from: ['old', 'old1', 'old12'] }]])
+    })
+
     const options = () => screen.getAllByRole('option').map((o) => o.textContent).filter((o) => !(STATUSES as readonly string[]).includes(o!))
 
     it('shows a category that is not configured, or none, as it is, and a save of another field leaves it alone', async () => {

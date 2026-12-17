@@ -221,6 +221,7 @@ describe('Backend Actions', () => {
       mockPrisma.applications.findMany.mockResolvedValue([])
       mockPrisma.applications.create.mockResolvedValue({ id: 42, company_name: 'Acme', job_title: 'Backend Engineer',
         date_applied: '2026-01-05', status: 'Applied', actor: 'web' } as any)
+      mockPrisma.applications.findUnique.mockResolvedValue({ id: 42, job_posting: null } as any)
       mockPrisma.job_postings.updateMany.mockResolvedValue({ count: 1 } as any)
 
       const result = await markJobApplied(7, undefined)
@@ -255,6 +256,7 @@ describe('Backend Actions', () => {
       mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma))
       mockPrisma.applications.findMany.mockResolvedValue([])
       mockPrisma.applications.create.mockResolvedValue({ id: 42 } as any)
+      mockPrisma.applications.findUnique.mockResolvedValue({ id: 42, job_posting: null } as any)
       mockPrisma.job_postings.updateMany.mockResolvedValue({ count: 1 } as any)
 
       await markJobApplied(7, 'MLE')

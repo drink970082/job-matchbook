@@ -3,7 +3,8 @@
 import { prisma } from '@/lib/db'
 import { type Actor } from '@/lib/constants'
 import { Refusal, refused } from '@/lib/refusal'
-import { applicationAudit, checkedActor, linkPosting, unlinkedApplications } from '@/lib/action-helpers'
+import { checkedActor } from '@/lib/action-helpers'
+import { applicationAudit, linkPosting, unlinkedApplications } from '@/lib/application-rules'
 import { byMatch, rankPostings, type Match } from '@/lib/application-match'
 
 // Linking an application to the posting it was made for (#241). Suggestions are read

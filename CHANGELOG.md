@@ -401,6 +401,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   and propose a change read from email and wait for the go-ahead. `list_jobs` says that a read that
   failed or stopped early is never "no jobs". The [example brief](./docs/examples/daily-brief.md) and
   the setup checklist's starter texts stay. No tool's input or output changed.
+- **Activity says that Mark Applied linked the posting (#463)**: it wrote no audit row for the
+  link, so the record did not say which posting an application was for. An application is now
+  created and linked by the same code from Mark Applied, the add form, MCP and a CSV import.
+  Applications marked before this version get no such row.
 - **Mark Applied works whatever became of the posting (#453)**: on the Jobs page, a posting that
   closed, was cut or got its verdict after the list loaded was refused as outside the view it was
   listed in, so the application was not recorded. It is recorded now. A posting that has an
