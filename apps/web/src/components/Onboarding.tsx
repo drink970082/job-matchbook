@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ConfirmProfileButton } from './ConfirmProfileButton'
-import { Funnel } from './IntakeFunnel'
+import { Funnel, latestPassTitle } from './IntakeFunnel'
 import type { getSetupStatus } from '@/lib/setup-actions'
 
 type Setup = Awaited<ReturnType<typeof getSetupStatus>>
@@ -72,7 +72,7 @@ export function Onboarding({ steps, intake, wouldDiscard = null, profileVersion 
                                     through so far; they are evaluated after you confirm, a capped number per pass.
                                     {wouldDiscard ? ` Your current requirements would cut ${wouldDiscard.toLocaleString('en-US')} of them for free first.` : ''}
                                 </p>
-                                <Funnel title="Latest pass" funnel={intake.latest_pass} />
+                                <Funnel title={latestPassTitle(intake.latest_pass)} funnel={intake.latest_pass} />
                             </div>
                         ) : null}
                         {steps.first_fetch && !steps.requirements && <p>Set at least one hard requirement before you confirm.</p>}

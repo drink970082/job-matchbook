@@ -1,6 +1,7 @@
 /** The Activity timeline (lib/audit-actions.ts): the audit log alone, newest first, a line for every kind of row. */
 import { getActivityTimeline } from '@/lib/audit-actions'
 import { cutJob, rescueJob, undoOverride } from '@/lib/job-actions'
+import { historyDay } from '@/lib/utils'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeApplication, makeJobPosting, makeStatusHistory } from '@/test-utils/factories'
 
@@ -18,6 +19,10 @@ const KINDS: [entity: string, action: string, payload: unknown, text: string, da
     ['applications', 'status', { ...changed(APP), history: { status: 'Offer', timestamp: '2026-11-20T12:00:00.000Z' } }, 'Acme - Engineer -> Offer', '2026-11-20T12:00:00.000Z'],
     // The day the change was recorded for (#478) wins over the stamp.
     ['applications', 'status', { ...changed(APP), history: { status: 'Offer', timestamp: AT }, day: '2026-12-02' }, 'Acme - Engineer -> Offer', '2026-12-02'],
+    // With no date asked for, the day is the server's, which the reader's zone may not share: the instant stands.
+    ['applications', 'status', { ...changed(APP), history: { status: 'Offer', timestamp: AT }, day: historyDay(AT) }, 'Acme - Engineer -> Offer', AT],
+    // A chosen day stays, also when it is the day of the write here.
+    ['applications', 'status', { ...changed(APP), history: { status: 'Offer', timestamp: '2026-12-01T12:00:00.000Z' }, day: '2026-12-01' }, 'Acme - Engineer -> Offer', '2026-12-01'],
     ['applications', 'update', changed(APP), 'Edited Acme - Engineer'],
     ['applications', 'remove', { ...APP, status_history: [] }, 'Deleted the application Acme - Engineer'],
     ['applications', 'link', { ...APP, job_posting: { id: 1 } }, 'Linked Acme - Engineer to its posting'],

@@ -2,6 +2,7 @@
 
 import { prisma } from '@/lib/db'
 import { parseObject } from '@/lib/pass-record'
+import { historyDay } from '@/lib/utils'
 
 // The Activity page's timeline: what the user and the AI client changed, one line per
 // `audit_log` row (docs/SPEC.md section 9 "The timeline"). What a pass did is activity-actions.ts.
@@ -59,7 +60,12 @@ function describe(r: { entity: string; action: string; entity_id: number; payloa
                 case 'status': {
                     const history = object(p.history)
                     const status = text(history.status)
-                    return { text: status ? `${app} -> ${status}` : `Changed the status of ${app}`, ...dated(p.day ?? history.timestamp) }
+                    // A change stamped when it was made, on this server's day: sent with no date (an AI
+                    // client's), and that day can be the reader's tomorrow. The stamp names it in any zone.
+                    const stamp = text(history.timestamp)
+                    const undated = stamp && !/T(00|12):00:00\.000Z$/.test(stamp) && historyDay(stamp) === p.day
+                    const day = undated ? stamp : p.day ?? stamp
+                    return { text: status ? `${app} -> ${status}` : `Changed the status of ${app}`, ...dated(day) }
                 }
                 case 'remove': return line(names ? `Deleted the application ${app}` : `Deleted ${app}`)
                 case 'link': return line(`Linked ${app} to its posting`)

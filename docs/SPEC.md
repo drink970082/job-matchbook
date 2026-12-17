@@ -1567,7 +1567,7 @@ function (`latestPass`, `lib/latest-pass.ts`). The strip's figures: new postings
 7 days; "In progress", every posting in that state (`getStateCounts`), also one the
 requirements stage could not judge; and "Triage cost, 7d", the sum of `spent_usd` over the passes
 started in the last 7 days, added as decimals, so a retry's earlier cost counts. A pass
-killed during triage has no triage tally, so what it spent is missing from the sum. The
+killed during triage, or stopped there by an error, has no triage tally, so what it spent is missing from the sum. The
 tallies use the glossary's words: the requirements gate's cuts at fetch are `cut` and
 `cut_by_reason` (per failed check), a feed's `cut`, triage's verdicts `kept` and `cut`;
 the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
@@ -1600,7 +1600,8 @@ stage's output, and the last output is `kept`. No figure is negative.
   other finished ones.
 - **`unaccounted`** is the listings the record does not explain, and a posting whose verdict no
   code writes (which is not in `stored`). A board that fails after storing some postings is taken
-  out of the record while they stay stored: the first figure counts each of them as a listing.
+  out of the record while they stay stored: the first figure counts each of them as a listing. The two
+  are netted: in a pass that has both, such postings hide as many unexplained listings.
 
 ### Invariant → test traceability
 

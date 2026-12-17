@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Funnel } from './IntakeFunnel'
+import { Funnel, latestPassTitle } from './IntakeFunnel'
 import { QuotaBar } from './QuotaBar'
 import type { getActivityStatus } from '@/lib/activity-actions'
 import type { AuditItem, AuditPage } from '@/lib/audit-actions'
@@ -111,7 +111,7 @@ export function ActivityTab({ status, initial, loadMore }: Props) {
                 <CardContent className="space-y-3">
                     {!status.funnel.latest_pass ? <p className="text-sm text-muted-foreground">No pass has recorded its intake yet.</p> : (
                         <div className="grid items-start gap-6 md:grid-cols-2">
-                            <Funnel title="Latest pass" funnel={status.funnel.latest_pass} />
+                            <Funnel title={latestPassTitle(status.funnel.latest_pass)} funnel={status.funnel.latest_pass} />
                             <Funnel title={`Last 7 days, passes: ${status.funnel.last_7_days.passes}`} funnel={status.funnel.last_7_days} />
                         </div>
                     )}

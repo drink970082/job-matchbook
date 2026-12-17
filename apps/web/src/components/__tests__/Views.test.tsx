@@ -562,8 +562,8 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     expect(screen.getByText('Fetch: 5 boards, 1 failed; 2 new postings')).toBeInTheDocument()
     expect(screen.getByText('Requirements: not yet')).toBeInTheDocument()
     expect(screen.getByText(/every 24h/)).toBeInTheDocument()
-    expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Listings seen1,070')
-    expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Cutby a requirement 29 (authorization 29, degree 1), by you 1-30')
+    expect(screen.getByRole('table', { name: /^Latest pass, started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/ })).toHaveTextContent('Listings seen1,070')
+    expect(screen.getByRole('table', { name: /^Latest pass, started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/ })).toHaveTextContent('Cutby a requirement 29 (authorization 29, degree 1), by you 1-30')
     expect(screen.getByRole('table', { name: 'Last 7 days, passes: 4' })).toHaveTextContent(/^Last 7 days, passes: 4New postings stored33Cut.*Kept3$/)
     expect(screen.getByText(/stopped before recording their intake: 1/)).toBeInTheDocument()
     expect(screen.getAllByText('via MCP')).toHaveLength(1)
@@ -594,7 +594,7 @@ test('after the first fetch the checklist shows the intake summary and confirms 
     const profileActions = jest.requireMock('@/lib/profile-actions')
     profileActions.confirmCandidateProfile.mockResolvedValueOnce({ success: false, error: 'The profile changed' })
         .mockResolvedValueOnce({ success: true })
-    const latest_pass: PassFunnel = { started_at: 'x', kept: 1, stages: [
+    const latest_pass: PassFunnel = { started_at: '2026-11-24T05:00:00.000Z', kept: 1, stages: [
         { stage: 'dropped', input: 40, reasons: { title: 30 }, output: 10 },
         { stage: 'in_progress', input: 10, reasons: { in_progress: 4 }, output: 6 },
         { stage: 'cut', input: 6, reasons: { requirements: 5, triage: 0, human: 0 }, checks: { location: 5 }, output: 1 }] }
@@ -610,7 +610,7 @@ test('after the first fetch the checklist shows the intake summary and confirms 
     render(<Onboarding intake={intake} wouldDiscard={3} profileVersion={3} steps={steps} />,
         { wrapper: ShownProfileProvider })
     // The latest pass has the drops by the title lists; the 7 days start after them.
-    expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('title 30')
+    expect(screen.getByRole('table', { name: /^Latest pass, started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/ })).toHaveTextContent('title 30')
     expect(screen.queryByText(/Last 7 days/)).toBeNull()
     expect(screen.getByText('by a requirement 5 (location 5)')).toBeInTheDocument()
     expect(screen.getByText(/let 1,204 posting\(s\) through so far/)).toHaveTextContent(

@@ -24,7 +24,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **The figures above the Activity page come from the pass records (#452)**: "Triage cost, 7d" adds what
   each pass of the last 7 days says it spent. It read the last attempt on each posting,
   so a retry hid the cost of the attempt before it. What a pass spent before it was killed
-  during triage is not recorded, so it is missing. "In progress" replaces "Waiting for triage" and counts every posting
+  or failed during triage is not recorded, so it is missing. "In progress" replaces "Waiting for triage" and counts every posting
   in that state, also one the requirements stage has not judged; how many wait for
   triage is in the triage line of the last pass. "Triage judged, 24h" and "Triage failures, 24h" are gone: each
   pass's line has both.
