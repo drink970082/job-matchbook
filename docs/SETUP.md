@@ -179,7 +179,9 @@ run `python3 -m ats_worker.run --test-connection` in `apps/worker`.
 
 Triage reads the candidate profile (education, experience, at least one target role)
 and asks the committed questions (`apps/worker/ats_worker/triage_packs/`), the same for every
-install. Without a target role it does not run, and the postings wait in progress.
+install. It cuts a posting whose main work is in "Not interested", or in neither "Target roles"
+nor "Open to": list every kind of work you would accept. Without a target role it does not run,
+and the postings wait in progress.
 `openrouter-native` needs an OpenRouter key and is capped by the triage spend cap; any other
 provider (`extract`) answers the same packs (it receives your profile), unvalidated, with the
 triage limit as its only cap: on a metered `api` provider that is up to two uncapped calls per

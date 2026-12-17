@@ -13,6 +13,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   `clear_custom_triage_context` and `clear_custom_packs` of MCP `set_candidate_profile`.
   `get_candidate_profile` no longer returns `packs` or `custom_triage_context`. Triage judges
   against target roles, open to, not interested, education and experience.
+  - **The preference question cuts more than the default one did**: work in neither "Target
+    roles" nor "Open to" is cut now, not only what "Not interested" lists. List every kind of
+    work you would accept. Work only in "Open to" is kept, and "Not interested" wins over the
+    other two lists. Settings, the setup checklist and the MCP tool say so. Stored verdicts stay.
   - **If you stored packs or a context, save their text first and fill in the three lists**:
     the upgrade deletes the two columns. Steps 4, 5 and 8 of "Upgrading past the never-evaluated
     postings" do it in that order.
@@ -360,6 +364,7 @@ that.
    - Fill in "Target roles", "Open to" and "Not interested" (or have your AI client do it). The
      file of step 4 says what your packs and context asked for. **Read the three lists even if
      they are filled in**: a custom context was sent instead of them, so they may be out of date.
+     List every kind of work you would accept: work in neither "Target roles" nor "Open to" is cut.
      Without a target role triage does not run and the postings wait in progress.
    - Set "Most years of experience a posting may require", or leave it blank for no experience
      cut.
