@@ -16,10 +16,17 @@ import requests
 from bs4 import BeautifulSoup
 
 from ats_worker.fetch import _detail
+from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._recipe import apply_fields, dotted_get, interpolate
 from ats_worker.util import BROWSER_UA, get_redirect_safe, is_safe_public_url
 
 SOURCE = "custom"
+CAPABILITIES = Capabilities(
+    # For a recipe with no `detail` block `keep` is inert.
+    stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
+    # A recipe may fetch one capped page (`limit=100`, page none) or page wrongly; a
+    # recipe-level "complete list" opt-in could re-admit it.
+    absence_closes=False)
 
 
 def _extract_next_data(html: str) -> dict:

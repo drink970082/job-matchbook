@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import requests
 
+from ats_worker.fetch._capabilities import Capabilities
 from ats_worker.util import html_to_text, to_iso_date
 
 SOURCE = "ashby"
+# One call returns the whole board or raises, so an id missing from it is absent.
+CAPABILITIES = Capabilities(absence_closes=True)
 API = "https://api.ashbyhq.com/posting-api/job-board/{slug}"
 
 

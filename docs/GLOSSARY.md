@@ -10,6 +10,8 @@ it, or list it under "Not yet renamed" with the issue that will.
 - **watchlist**: the boards the user chose. One board per row.
 - **board**: one company's job listing on one platform.
 - **adapter**: the code that reads one platform.
+- **capability**: something an adapter can do that not every adapter can. The adapter
+  declares its own, once.
 - **recipe**: stored fetch instructions for a board that has no adapter.
 - **feed**: a public listing stream. Each entry is resolved back to its board, and the
   posting is fetched from the board.
