@@ -1587,8 +1587,9 @@ guarantee:
   `disqualification_reason` and is rescued by an override.
 - **Minimum salary** ([STAGES](STAGES.md) section 3.7.6). Only a stated annual base pay range in
   USD whose top is below the minimum cuts. Code compares the figures, and keeps the posting unless
-  both ends are written in it, with no money above the top, no sign of another currency and no
-  wording of hourly, weekly, monthly or total pay beside the range. That the model reads pay type, period and currency right is gated by hand
+  both ends are written in it, with no money above the top, no open upper end, no sign of another currency and no
+  wording of hourly, weekly, monthly or total pay beside the range. That the model reads pay type,
+  period and currency right is gated by hand
   (`make eval-requirements` with a minimum set) and not measured yet.
 - **Location** (`location_verdict`, **D2**, [STAGES](STAGES.md) section 3.7.4) is gated
   in CI by `test_location.py` (0 false discards over the 1,611 distinct live location
@@ -1962,9 +1963,10 @@ changes it.
 | Minimum salary: no salary, hourly, total compensation, another currency or one figure keeps, with no entry | `apps/worker/tests/test_requirements.py::test_what_is_no_annual_base_range_in_usd_keeps_and_leaves_no_salary_entry` |
 | Minimum salary: money above the range's top, written anywhere in the posting, keeps it whatever the model read | `apps/worker/tests/test_salary.py::test_more_money_than_the_top_anywhere_in_the_text_keeps` |
 | Minimum salary: a plain range below it cuts beside funding, revenue and job IDs | `apps/worker/tests/test_salary.py::test_a_plain_range_below_the_minimum_is_cut` |
+| Minimum salary: an open upper end ("$95,000+", "or more", "and up") keeps | `apps/worker/tests/test_salary.py::test_an_open_upper_end_keeps` |
 | Minimum salary: a figure the posting does not write keeps | `apps/worker/tests/test_salary.py::test_both_ends_have_to_be_written` |
 | Minimum salary: another currency in the text keeps | `apps/worker/tests/test_salary.py::test_a_foreign_currency_in_the_text_keeps` |
-| Minimum salary: a bare "$" at a place outside the US keeps, unless the text says USD | `apps/worker/tests/test_salary.py::test_a_bare_dollar_sign_outside_the_us_keeps_and_a_named_usd_does_not` |
+| Minimum salary: a bare "$" at a place outside the US keeps, unless the line of the range says USD | `apps/worker/tests/test_salary.py::test_a_bare_dollar_sign_outside_the_us_keeps_and_a_named_usd_does_not` |
 | Minimum salary: hourly, weekly, monthly, OTE or total wording beside the range keeps | `apps/worker/tests/test_salary.py::test_other_pay_wording_in_the_ranges_sentence_keeps` |
 | Minimum salary: unset asks nothing about pay; set, it goes into the call the posting already gets | `apps/worker/tests/test_requirements.py::test_pay_is_asked_about_only_with_a_minimum_and_in_the_call_the_posting_already_gets` |
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |

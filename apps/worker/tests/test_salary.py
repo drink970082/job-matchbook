@@ -71,6 +71,10 @@ def test_more_money_than_the_top_keeps_also_below_the_minimum():
     f"{RANGE}. We raised $25,000,000 and make $2,500,000,000 a year.",
     f"{RANGE}. Our team works on the billing platform. Job 123456, posted 2026, 401(k) match.",
     f"{RANGE}. Pay code 000120000771.",
+    *(f"{RANGE}. Benefits: {plan} match, dental." for plan in ("401k", "401K", "401 k", "401(k)")),
+    f"{RANGE} - 401k, dental",
+    # An addition, not an open end.
+    f"{RANGE} + bonus", f"{RANGE}, and up to $5,000 for moving",
     # Other pay in another sentence is not the range's.
     f"{RANGE}. Total rewards include a bonus. We meet weekly.", f"{RANGE}; OTE is discussed later.",
 ])
@@ -95,6 +99,16 @@ def test_a_bare_dollar_sign_outside_the_us_keeps_and_a_named_usd_does_not(locati
     assert _cut(f"{RANGE} USD", location=location) is True
 
 
+@pytest.mark.parametrize("text,cut", [
+    ("We raised USD 50 million. Salary: $80,000 - $95,000", False),
+    ("We raised USD 50 million\nSalary: $80,000 - $95,000", False),
+    ("Salary: USD 80,000 - 95,000", True), ("Salary: US$80,000-95,000", True),
+    ("Minimum: USD 80,000\nMaximum: USD 95,000", True),
+    ("Salary in US dollars: $80,000 - $95,000", True)])
+def test_usd_tells_the_currency_only_beside_the_range(text, cut):
+    assert _cut(text, location="Toronto, Canada") is cut
+
+
 @pytest.mark.parametrize("location,outside", [
     ("Toronto, CA", True), ("Hyderabad, IN", True), ("Paris, TX", False), ("Dublin, CA", False),
     ("Cambridge, MA", False), ("Ontario, CA", False), ("Charlotte", False), ("Remote, Americas", False),
@@ -105,6 +119,8 @@ def test_a_place_outside_the_us_is_told_from_its_us_namesake(location, outside):
 
 @pytest.mark.parametrize("text", [
     "$80,000 - $95,000 per month", "$80,000 - $95,000 / month", "$80,000 - $95,000 every six months",
+    "$80,000 - $95,000 biweekly", "$80,000 - $95,000 bi-weekly", "$80,000 - $95,000 semimonthly",
+    "$80,000 - $95,000 per quarter", "$80,000 - $95,000 per semester", "$80,000 - $95,000 a semester",
     "$80,000 - $95,000 a week", "Monthly pay: $80,000 - $95,000", "Weekly rate $80,000 - $95,000",
     "OTE: $80,000 - $95,000", "$80,000 - $95,000 OTE", "On-target earnings of $80,000 - $95,000",
     "Total compensation\n$80,000 - $95,000", "Total cash compensation: $80,000 - $95,000",
@@ -118,8 +134,12 @@ def test_both_ends_have_to_be_written():
     assert _cut("$40 - $45.67 per hour, $95,000", 83200, 95000) is False
 
 
-def test_an_open_upper_end_keeps():
-    assert _cut("Base salary: $80,000 - $95,000+") is False
+@pytest.mark.parametrize("end", [
+    "+", " +", "/yr+", " per year +", " USD or more", " or more", ", or more", " and up", " and above",
+    " annually and up", " a year or higher"])
+def test_an_open_upper_end_keeps(end):
+    assert _cut(f"{RANGE}{end}") is False
+    assert _cut(f"{RANGE}{end}, depending on experience.") is False
 
 
 def test_a_figure_too_small_for_a_year_keeps():

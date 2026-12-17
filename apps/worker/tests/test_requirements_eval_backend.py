@@ -79,8 +79,16 @@ def test_with_a_minimum_the_synthetic_rows_run_too_and_the_report_counts_what_co
     assert (code, len(prompts)) == (0, 6) and all("- salary:" in p for p in prompts)
     assert "2 rows could be cut on salary, 2 were; 0 may not be, 0 were; 0 misread" in report
     assert "salary 2/2" in report
-    _, report, _ = live("20000", label=95000)     # a minimum that tests nothing shows it
+
+
+def test_a_run_that_cut_nothing_on_salary_is_never_a_pass(live):
+    code, report, _ = live("20000", label=95000)
+    assert code == 2 and report.startswith("# requirements eval \u2014 NOT MEASURED")
     assert "0 rows could be cut on salary, 0 were; 2 may not be" in report
+    assert "- salary not measured: no row could be cut on salary at this minimum" in report
+    code, report, _ = live("100000", label=95000, top=None)     # a provider that never sees pay
+    assert code == 2 and report.startswith("# requirements eval \u2014 NOT MEASURED")
+    assert "- salary not measured: none of the rows that could be cut on salary was" in report
 
 
 def test_a_row_keeps_its_own_location_and_is_remote_without_one(live):
@@ -100,13 +108,20 @@ def test_a_row_that_names_pay_without_a_label_is_never_a_pass(live):
     assert "- 1: stated maximum USD 95,000 is below 100,000" in report
     code, report, _ = live("90000")               # no cut: the missing label still counts
     assert code == 2 and "- 1\n" in report
-    assert live("90000", excerpt="We need Python.")[0] == 0   # names no pay: needs none
+    assert live("100000", excerpt="We need Python. 401k match.")[0] == 0   # names no pay: needs none
     assert live("100000", case_top=None)[0] == 1  # a false cut outranks it
+
+
+@pytest.mark.parametrize("excerpt", ["Salary 80,000 to 95,000", "Pay: 80-95K", "Salary: 80000 to 95000",
+                                     "\u20ac80", "USD"])
+def test_pay_without_a_currency_sign_needs_a_label_too(excerpt, live):
+    code, report, _ = live("100000", excerpt=excerpt, top=None)
+    assert code == 2 and "\n- 1\n" in report
 
 
 def test_a_misread_is_reported_also_where_the_text_kept_the_posting(live):
     code, report, _ = live("100000", label=95000, top=99000)
-    assert code == 0 and "0 were; 0 may not be, 0 were; 2 misread" in report
+    assert code == 2 and "0 were; 0 may not be, 0 were; 2 misread" in report
     assert "| cut01 | 95000 | 99000, 99000, 99000 |" in report
 
 

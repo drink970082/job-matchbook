@@ -50,17 +50,16 @@ names the model actually used.
 
 `REQUIREMENTS_EVAL_MIN_SALARY` sets the candidate's minimum salary. A change of the salary
 clause or check owes a run without it and one with it, K=3 calls per row: 309 calls over the 103
-corpus rows, and 405 with a minimum, which adds the 32 synthetic postings of
+corpus rows, and 426 with a minimum, which adds the 39 synthetic postings of
 `tests/fixtures/salary_cases.jsonl`. Without it the prompt is the one a profile with no minimum gets,
 and corpus rows drawn for `salary` are skipped. With it every row is asked about pay.
 
 - **Use 160000.** The synthetic cases are made for it, and corpus ranges lie on both sides of it.
   The number is not in the prompt, so another one measures the same extraction.
-- **A run with a minimum is `NOT MEASURED` (exit 2), never a pass**, while a corpus row names pay,
-  or was cut on salary, with no `salary_top` label. The report lists those rows for a person to read
-  and label. A false cut is still `FAIL` (exit 1).
-- The report counts the rows that could be cut on salary and were, so a run that tests nothing shows
-  it, and lists every range the model misread, also where code kept the posting anyway.
+- **A run with a minimum is `NOT MEASURED` (exit 2), never a pass**, when no row could be cut on salary
+  or none of those was, and while a corpus row names pay, or was cut on salary, with no `salary_top`
+  label. The report gives the reason and lists those rows for a person to read and label. A false cut is still `FAIL` (exit 1).
+- The report counts the rows that could be cut on salary and were, and lists every range the model misread, also where code kept the posting anyway.
 - A row's own `location`, if it has one, goes to the stage; the others are `Remote`.
 
 ## Corpus inventory and interpretation

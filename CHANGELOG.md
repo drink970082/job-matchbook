@@ -15,7 +15,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - Every other posting is kept: one with no salary, with a single figure ("from $95,000", "up to
     $95,000"), with hourly pay, total compensation or another currency, and one whose range reaches
     the minimum. So is one that names more money than the range's top anywhere, such as another
-    level, a total or a large benefit, or whose "$" may be another country's. Nothing is ordered by
+    level, a total or a large benefit, that says "or more" after it, or whose "$" may be another country's. Nothing is ordered by
     salary.
   - The question goes into the call a posting already gets. If the minimum is your only
     requirement the model has to read, each new posting now costs one call.

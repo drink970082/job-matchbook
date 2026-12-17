@@ -13,15 +13,16 @@ from ..profile_vocabulary import LOWEST_ANNUAL_SALARY
 from .location import names_a_place_outside_the_us
 
 # A number as postings write one: "95,000", "95,000.00", "95 000", "95.000", "95000", "95K",
-# and the 80 of "80-95K". At most 15 digits, so an endless run of them is no number.
+# and the 80 of "80-95K". At most 15 digits, so an endless run of them is no number. "401k" is the
+# pension plan, never a figure.
 _FIGURE = re.compile(r"""
     (?P<dollar>(?:\bUSD|\$)\s*)?
-    (?<!\d)(?:
+    (?<!\d)(?!401\s?k\b)(?:
         (?P<grouped>\d{1,3}(?P<sep>[,.' \u00a0\u202f])\d{3}(?:(?P=sep)\d{3}){0,3})
             (?:\.\d{1,2})?(?![,.']?\d)
       | (?P<plain>\d{1,9}(?:\.\d+)?)(?!\d)
     )
-    (?P<k>\s?k\b|(?=\s?[-\u2010-\u2015\u2212]\s?\$?\d+(?:\.\d+)?\s?k\b))?
+    (?P<k>\s?k\b|(?=\s?[-\u2010-\u2015\u2212]\s?\$?(?!401\s?k\b)\d+(?:\.\d+)?\s?k\b))?
     """, re.VERBOSE | re.IGNORECASE)
 _MONEY_WORD = re.compile(r"\$|\bUSD\b|salary|\bpay\b|wage|compensation", re.IGNORECASE)
 
@@ -31,9 +32,15 @@ _SAYS_USD = re.compile(r"\bUSD\b|\bUS\s?\$|\bU\.?S\.? dollars", re.IGNORECASE)
 
 # Pay that is not a year's base pay.
 _OTHER_PAY = re.compile(
-    r"(?:\bper|\bevery|\beach|/)\s*(?:\w+\s+)?(?:hour|hr|day|week|wk|month|mo)s?\b"
-    r"|\ban? (?:hour|day|week|month)\b|\b(?:hour|dai|week|month)ly\b"
+    r"(?:\bper|\bevery|\beach|/)\s*(?:\w+\s+)?(?:hour|hr|day|week|wk|month|mo|quarter|semester)s?\b"
+    r"|\ban? (?:hour|day|week|month|quarter|semester)\b|\b(?:hour|dai|(?:bi|semi)?(?:week|month))ly\b"
     r"|\bOTE\b|\bon[- ]target|\btotal (?:\w+ )?(?:comp|compensation|pay|cash|earnings|rewards)\b",
+    re.IGNORECASE)
+# No upper end, right after a figure: "+", "/yr+", "or more", "and up". A "+" that stands apart with a
+# word after it adds something else ("$95,000 + bonus").
+_OPEN_END = re.compile(
+    r"(?:\s*USD\b)?(?:\s*(?:/|per|an?\b)\s*(?:yr|year|annum)\b|\s*(?:annually|yearly)\b)?"
+    r"(?:\+|\s+\+(?![^\S\n]*\w)|[\s,(]+(?:or|and)\s+(?:more|up(?!\s+to\b)|above|over|higher)\b)",
     re.IGNORECASE)
 _SENTENCE_END = re.compile(r"[.;!?]\s|\n")
 
@@ -57,10 +64,10 @@ def _is_money(m: re.Match, text: str) -> bool:
 
 
 def _around(text: str, m: re.Match) -> str:
-    """Up to 60 characters on each side, within the sentence (a heading may stand on the line
-    before)."""
+    """The figure with up to 60 characters on each side, within the sentence (a heading may stand
+    on the line before)."""
     before = re.split(r"[.;!?]\s", text[max(0, m.start() - 60):m.start()])[-1]
-    return f"{before} {_SENTENCE_END.split(text[m.end():m.end() + 60])[0]}"
+    return f"{before}{m[0]}{_SENTENCE_END.split(text[m.end():m.end() + 60])[0]}"
 
 
 def stated_range(entry: dict) -> tuple[int, int] | None:
@@ -97,11 +104,13 @@ def check_salary(entry: dict, minimum: int, text: str = "", location=None) -> tu
     cap = max(1_000_000, 10 * minimum)
     if any(top < value <= cap and _is_money(m, text) for value, m in figures):
         return None
-    if any(text[m.end():m.end() + 1] == "+" for m in ends):   # "$95,000+" is no upper end
+    if any(_OPEN_END.match(text, m.end()) for m in ends):
         return None
     if _FOREIGN.search(text) or any(unicodedata.category(c) == "Sc" and c != "$" for c in text):
         return None
-    if not _SAYS_USD.search(text) and names_a_place_outside_the_us(location):
+    # USD counts on the range's own line only: "We raised USD 50 million" says nothing of the pay.
+    if (names_a_place_outside_the_us(location)
+            and not any(_SAYS_USD.search(_around(text, m).split("\n")[-1]) for m in ends)):
         return None
     if any(_OTHER_PAY.search(_around(text, m)) for m in ends):
         return None

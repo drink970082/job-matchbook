@@ -487,23 +487,27 @@ keep. They are few and blunt on purpose:
   reach the minimum, since "New York: from $110,000" has no upper end. Money is a figure with "$",
   "USD", a thousands separator or "k", or 5 or more bare digits within 30 characters of a word of
   pay. Figures above 1,000,000, or ten times the minimum if that is more, are funding or revenue.
-- **The top has no "+" after it.**
+  "401k" is the pension plan, never a figure.
+- **The upper end is closed**: no "+", "/yr+", "or more", "and up", "and above" or the like after the
+  range. "$95,000 + bonus" is an addition and still cuts.
 - **No other currency**: no other symbol, "CA$" or "A$", and none of seven codes (CAD, AUD, NZD,
   SGD, HKD, EUR, GBP) in the text; and no place outside the US in the `location` string unless the
-  text says USD.
+  line of the range says USD.
 - **No wording of other pay in the sentence of the range** (60 characters each side): per hour, day,
-  week or month, OTE, on-target, "total compensation" and the like.
+  week, month, quarter or semester, OTE, on-target, "total compensation" and the like.
 
 What these miss, so that only the model's reading keeps it: another country named only in the text,
 with a bare "$"; a total described without those words ("all in"); a bonus or stipend read as base
-pay; another currency by a code not listed; a higher figure in words or as "$0.13M"; and the period
-or the total named in another sentence. What they cost in recall: a posting with base pay below
-the minimum is kept when it also names a larger benefit ("$500,000 life insurance"), a large count
-("100,000 users"), its total compensation, or an office abroad.
+pay; another currency by a code not listed; a higher figure as "$0.13M"; and the period or the total
+named in another sentence. Each has a `model*` case in the fixture below. Two more have none: a higher
+figure in words, and a higher bare one ("130000") far from any word of pay. What the checks cost in
+recall: a posting with base pay below the minimum is kept when it also names a larger benefit
+("$500,000 life insurance"), a large count ("100,000 users"), its total compensation or an office
+abroad, or a work schedule beside the range ("40 hours per week").
 
 Unmeasured with a provider. The requirements corpus states no range with a top below 100,000;
-`apps/worker/tests/fixtures/salary_cases.jsonl` holds synthetic postings of every shape above
-([EVALUATION](EVALUATION.md)).
+`apps/worker/tests/fixtures/salary_cases.jsonl` holds synthetic postings for the main shapes, and
+`tests/test_salary.py` the rest of the wordings ([EVALUATION](EVALUATION.md)).
 
 ### 3.8 Failures, caps and concurrency
 

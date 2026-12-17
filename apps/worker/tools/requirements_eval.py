@@ -35,8 +35,8 @@ null when it states none that may cut (no salary, one figure, an open upper end,
 total compensation, another currency). The synthetic rows of tests/fixtures/salary_cases.jsonl
 run beside the corpus, through the same provider.
 
-A run with a minimum is NOT MEASURED (exit 2), never a pass, while a corpus row names pay or
-was cut on salary and has no such label. The report says how many rows could have been cut on
+A run with a minimum is NOT MEASURED (exit 2), never a pass, when no row could be cut on salary or
+none of those was, and while a corpus row names pay or was cut on salary and has no such label. The report says how many rows could have been cut on
 salary and were, and lists each range the model misread, also where the code's checks of the
 text kept the posting anyway.
 
@@ -67,7 +67,7 @@ from ats_worker.requirements import salary  # noqa: E402
 K = 3
 GOLDEN = ROOT / "apps/worker/eval/screen_golden.jsonl"
 SALARY_CASES = ROOT / "apps/worker/tests/fixtures/salary_cases.jsonl"
-_NAMES_PAY = re.compile(r"[$\u20ac\u00a3]\s?\d|\bUSD\b")
+_CURRENCY = re.compile(r"[$\u20ac\u00a3]\s?\d|\bUSD\b")
 # Overridable so two backends can be A/B'd CONCURRENTLY. They otherwise race on one file:
 # on 2026-07-31 two runs of this tool overwrote each other's report, and a third process
 # read the survivor as its own result. A backend comparison is the normal use of this
@@ -169,6 +169,14 @@ def measured_bar(out: dict, drawn_for: str) -> bool:
     return not entry["pass"]
 
 
+def names_pay(text: str) -> bool:
+    """Whether a row needs a `salary_top` label: a currency sign with a figure, or a figure the size
+    of a year's pay written as money ("Salary 80,000 to 95,000", "80-95K")."""
+    return bool(_CURRENCY.search(text)) or any(
+        salary.LOWEST_ANNUAL_SALARY <= value <= 1_000_000 and salary._is_money(m, text)
+        for value, m in salary._figures(text))
+
+
 def posting_of(row: dict) -> dict:
     return {"job_title": row["title"], "company_name": row["company"],
             "description": row["excerpt"], "location": row.get("location") or LOCATION}
@@ -209,15 +217,31 @@ def summarize(results: list[dict]) -> dict:
         "salary_kept": [r for r in salary_rows if not r["golden"]],
         "recall_n": len(hit), "recall_d": len(bars), "recall_by": recall_by,
         "flips": [r for r in results if r["flipped"]],
+        "salary_cut": sum(r["majority"] for r in salary_rows if r["golden"]),
         "passed": not false_disq,
     }
 
 
 # --- report ----------------------------------------------------------------
 
+def not_measured(summary: dict, meta: dict) -> list[str]:
+    """Why a run with a minimum proves nothing about salary: no false cut is no result when nothing
+    was cut that should be, or when a row has no label to judge it by."""
+    if meta.get("minimum") is None:
+        return []
+    why = []
+    if not summary["salary_bars"]:
+        why.append("no row could be cut on salary at this minimum")
+    elif not summary["salary_cut"]:
+        why.append("none of the rows that could be cut on salary was")
+    if meta.get("unlabelled"):
+        why.append("rows with pay and no `salary_top` label, listed below")
+    return why
+
+
 def render(results: list[dict], summary: dict, meta: dict) -> str:
-    verdict = ("FAIL" if not summary["passed"] else
-               "NOT MEASURED" if meta.get("unlabelled") else "PASS")
+    why = not_measured(summary, meta)
+    verdict = "FAIL" if not summary["passed"] else "NOT MEASURED" if why else "PASS"
     recall = (f"{summary['recall_n']}/{summary['recall_d']} "
               f"({100 * summary['recall_n'] / summary['recall_d']:.0f}%)"
               if summary["recall_d"] else "n/a")
@@ -226,11 +250,12 @@ def render(results: list[dict], summary: dict, meta: dict) -> str:
         "",
         f"- backend `{meta['backend']}` model `{meta['model']}`, K={K}",
         (f"- minimum salary {meta['minimum']:,}: {len(summary['salary_bars'])} rows could be cut on "
-         f"salary, {sum(r['majority'] for r in summary['salary_bars'])} were; "
+         f"salary, {summary['salary_cut']} were; "
          f"{len(summary['salary_kept'])} may not be, {sum(any(r['draws']) for r in summary['salary_kept'])} "
          f"were; {len(meta['misreads'])} misread by the model"
          if meta.get("minimum") is not None else
          f"- no minimum salary: pay is not asked about, {meta.get('skipped', 0)} salary rows skipped"),
+        *(f"- salary not measured: {reason}" for reason in why),
         f"- {summary['rows']} results, {summary['gated']} gate-eligible",
         f"- **false disqualification: {len(summary['false_disq'])} — this is the gate**",
         f"- recall (reported, NOT gated): {recall}" + "".join(
@@ -248,7 +273,7 @@ def render(results: list[dict], summary: dict, meta: dict) -> str:
                          f"| no bar | {r['note'][:60]} |")
         lines.append("")
     if meta.get("unlabelled"):
-        lines += ["## Not measured: rows that name pay, or were cut on salary, with no `salary_top` "
+        lines += ["## Rows that name pay, or were cut on salary, with no `salary_top` "
                   "label", ""]
         lines += [f"- {row_id}{': ' + note if note else ''}" for row_id, note in meta["unlabelled"]]
         lines.append("")
@@ -356,7 +381,7 @@ def run_live() -> int:
         if minimum is None:
             pass
         elif "salary_top" not in row["facts"]:
-            if any(salary_draws) or _NAMES_PAY.search(row["excerpt"]):
+            if any(salary_draws) or names_pay(row["excerpt"]):
                 unlabelled.append((row["id"], salary_note))
         elif any(top != row["facts"]["salary_top"] for top in tops):
             misreads.append((row["id"], row["facts"]["salary_top"], tops))
@@ -367,9 +392,9 @@ def run_live() -> int:
     print(file=sys.stderr)
 
     summary = summarize(results)
-    report = render(results, summary, {
-        "backend": backend, "model": model, "minimum": minimum, "skipped": len(corpus) - len(rows),
-        "misreads": misreads, "unlabelled": unlabelled})
+    meta = {"backend": backend, "model": model, "minimum": minimum, "skipped": len(corpus) - len(rows),
+            "misreads": misreads, "unlabelled": unlabelled}
+    report = render(results, summary, meta)
     print(report)
     # Write AFTER printing and tolerate an out-of-repo / missing-parent OUT: the path is
     # operator-supplied now, and relative_to() raises ValueError outside ROOT while
@@ -382,7 +407,7 @@ def run_live() -> int:
     except ValueError:
         shown = OUT
     print(f"(report written to {shown})")
-    return 1 if not summary["passed"] else 2 if unlabelled else 0
+    return 1 if not summary["passed"] else 2 if not_measured(summary, meta) else 0
 
 
 # --- selftest: free, hermetic, no Ollama and no network --------------------
