@@ -395,9 +395,10 @@ which reaches the human.
 
 #### 3.7.4 Location: no model
 
-`location_verdict` (with `resolve_location` as its two-value view) matches the board's
-location string against the candidate's `locations`. No model is involved, and it may
-cut on its own.
+`location_verdict` matches the board's location string against the candidate's `locations`.
+No model is involved, and it may cut on its own. A cut's note is "located in India": the
+first foreign country the string names, and nothing about the work arrangement, since `Remote -
+India` is cut too. Rows stored before #428 say "on-site in".
 
 - **Tier A:** a token that names a country (including aliases resolved through
   `_COUNTRY_ALIASES`: `UK`, `England`, `Scotland`, `LDN`, `UAE`) or a US state decides
@@ -411,10 +412,9 @@ cut on its own.
   could denote; the supporting-token count decides (`Toronto, Ontario` reads Canada 2-1;
   a bare `Charlotte` ties and keeps its US reading). Tier B cuts only when corroborated:
   every token resolved, or two agree, which keeps `London, ON`.
-- **Neither:** `location_verdict` reports `resolved: False` (and `ask_llm` when a token
-  named nothing the gazetteer knows), but `deterministic_requirements` reads the two-value view
-  and stores a passing `location` entry; no caller reads `resolved` or `ask_llm`
-  ([BACKLOG](BACKLOG.md) carries the gap).
+- **Neither** (`EMEA`, `London, ON`): no verdict. The posting keeps and the result holds no
+  `location` entry, since nothing was checked; a result stored before #428 holds a passing one.
+  A posting with no location at all passes the check, with an entry.
 
 Order is load-bearing in three places. The remote hint runs after Tier A, so `Remote -
 India` cuts while `Remote - US` keeps. The literal `remote` allow-entry is excluded from
@@ -735,14 +735,14 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   non-US, against a clean cut side.
 - **Tiers with corroboration fixed it:** 416 rows moved keep to cut, 0 the other way, 0
   US-eligible strings cut. The residual leak is pinned at 6 strings / 14 rows, and
-  unresolved rows are 1.0% (`tests/fixtures/location_corpus.jsonl`).
+  1.9% of rows get no verdict (`tests/fixtures/location_corpus.jsonl`).
 - **Most unresolved strings were gazetteer gaps, not judgment:** 197 of 296. A model tier
   would have paid per posting for a lookup table.
 - **Short aliases collide with facility codes** (`MOD` made an Indian row read as
   US-eligible), hence the million-person floor on 3-4 character aliases.
 - **A population floor cannot separate region acronyms:** `Apac` is a Ugandan town of
-  67,700 against `Zug` at 30,542, and it made `APAC - India - Pune` cut as "on-site in
-  Uganda".
+  67,700 against `Zug` at 30,542, and it made `APAC - India - Pune` cut as located in
+  Uganda.
 - **The remote hint must run after Tier A:** before it, `Remote - India` kept (85 rows).
 - **Exempting unambiguous city names from corroboration is rejected:** it gained 26 rows
   and cut a US university building as Tanzania (via "Coast") and an Israeli site as

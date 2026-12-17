@@ -11,6 +11,13 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   read the posting's sentence as a refusal, "no visa sponsorship offered (matched by phrase)" when
   the fixed phrase list did because the model gave no label. The same postings are cut, under the
   same code `authorization`. A cut stored before this keeps its note, which names neither.
+- **A location that cannot be read is not a passed check (#428)**: "EMEA" or "London, ON" names no
+  country for certain, so the posting is kept, as before, but its stored requirements result no
+  longer holds a passing `location` entry. A posting for which no other check reached an answer
+  counts as `unknown` in the pass record, not as `passed`. Nothing stored is checked again.
+- **A location cut's note says "located in India", not "on-site in India" (#428)**: the old words
+  were false for "Remote - India" or a hybrid posting. The same postings are cut; a cut stored
+  before this keeps its words.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description

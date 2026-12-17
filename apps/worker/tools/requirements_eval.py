@@ -68,7 +68,7 @@ CANDIDATE = {
     "security_clearance": "none",
 }
 # Every synthetic posting is Remote so the deterministic location gate always passes.
-# Without this the gate would measure `resolve_location`, which has its own tests.
+# Without this the gate would measure `location_verdict`, which has its own tests.
 LOCATION = "Remote"
 
 

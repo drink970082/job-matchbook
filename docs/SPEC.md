@@ -1380,7 +1380,9 @@ guarantee:
   in CI by `test_location.py` (0 false discards over the 1,611 distinct live location
   strings, labelled by an independent oracle). What stays
   unenforced is the pinned *residual leak* (a city whose largest namesake is foreign,
-  "Manchester" → GB, still discards; an unresolvable string still keeps).
+  "Manchester" → GB, still discards; an unresolvable string still keeps). A string that
+  gives no evidence leaves no `location` entry: the absence means "not checked", never a
+  failure, and is no reason to check a stored posting again.
 
 **Runtime settings** (§7.1 `run.py`): read at the start of every pass, so a change
 needs no restart. The stored row and the defaults are the only source of a provider, model,
@@ -1658,6 +1660,8 @@ changes it.
 | A stored clearance is read by value in any casing, only `none` cuts, and any other text is refused | `apps/worker/tests/test_profile.py::test_a_stored_clearance_reads_and_cuts_as_it_did_when_it_was_free_text` |
 | Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |
+| Location: a string with no evidence keeps the posting and leaves no `location` entry | `apps/worker/tests/test_requirements.py::test_an_unresolved_location_keeps_and_leaves_no_location_entry` |
+| Location: an entry present or absent makes no recheck and stops no triage | `apps/worker/tests/test_recheck_waiting.py::test_a_location_entry_present_or_absent_makes_no_recheck_and_stops_no_triage` |
 | Location: the residual leak set is pinned exactly | `apps/worker/tests/test_location.py::test_the_leak_set_is_pinned_exactly` |
 | One row per pass, written under the pass lock; a killed pass is abandoned | `apps/worker/tests/test_pass_records.py::test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass` |
 | A provider backend that fails every call still finishes `ok` | `apps/worker/tests/test_pass_records.py::test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted` |

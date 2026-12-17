@@ -29,7 +29,7 @@ triage stage, stored as a verdict with its reasons; the AI client analyzes the r
 set over MCP and does not own elimination. Neither is a deterministic source fact.
 - *Why:* a rule is testable, free, and never mode-collapses; small models especially
   are unreliable judges.
-- *In this repo:* the location gate is `resolve_location` + pycountry off the board
+- *In this repo:* the location gate is `location_verdict` + pycountry off the board
   field, not the 4B; the requirements stage has the LLM extract JOB facts while code applies the
   candidate's constraints; the internship gate is a title word-match, no LLM at all.
 - *Smell:* a prompt that asks a model for a pass/fail verdict where a code check could

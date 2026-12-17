@@ -306,7 +306,7 @@ def test_requirements_request_sends_deterministic_options():
 
 
 def test_structured_candidate_renders_extraction_clauses_in_requirements_call():
-    # locations is deliberately omitted: it's a code gate now (resolve_location off
+    # locations is deliberately omitted: it's a code gate now (location_verdict off
     # posting["location"]), so it renders no extraction clause in the requirements prompt.
     http = FakeHttp(json.dumps({"screen": {}}))
     # The authorization clause only renders when CODE retrieved something to classify,
@@ -354,7 +354,7 @@ def test_foreign_location_disqualifies_from_board_string():
     out = requirements_engine.evaluate_requirements(posting, extract=_ollama(FakeHttp()),
                                candidate={"locations": ["remote", "USA"]})
     assert out["disqualified"] is True
-    assert out["disqualification_reason"] == "location: on-site in China"
+    assert out["disqualification_reason"] == "location: located in China"
     assert out["requirements"]["location"]["pass"] is False
 
 
@@ -364,6 +364,17 @@ def test_us_state_only_location_kept():
                                candidate={"locations": ["remote", "USA"]})
     assert out["disqualified"] is False
     assert out["requirements"]["location"]["pass"] is True
+
+
+def test_an_unresolved_location_keeps_and_leaves_no_location_entry():
+    posting = {**POSTING, "location": "London, ON"}
+    candidate = {"locations": ["remote", "USA"], "highest_degree": "Master's"}
+    http = FakeHttp(_requirements_resp({"degree": {"degree_levels": ["phd"], "degree_required": False}}))
+    out = requirements_engine.evaluate_requirements(posting, extract=_ollama(http), candidate=candidate)
+    assert out == {"requirements": {"degree": {"pass": True, "note": ""}},
+                   "disqualified": False, "disqualification_reason": ""}
+    # The fetch-time gate reads no entry the same way.
+    assert requirements_engine.deterministic_requirements({}, posting, candidate) == {}
 
 
 def test_locations_only_candidate_makes_no_ollama_call():
@@ -391,7 +402,7 @@ def test_deterministic_requirements_flags_intern_and_location():
     assert out["requirements"]["internships"]["pass"] is False
     assert out["requirements"]["location"]["pass"] is False
     assert "internship/co-op role" in out["disqualification_reason"]
-    assert "location: on-site in China" in out["disqualification_reason"]
+    assert "location: located in China" in out["disqualification_reason"]
 
 
 def test_deterministic_requirements_passes_clean_row():
@@ -1067,7 +1078,7 @@ def test_a_deterministic_gate_short_circuits_the_model_reason():
                                candidate={"highest_degree": "Master's",
                                           "locations": ["USA"]})
     assert out["disqualified"] is True
-    assert out["disqualification_reason"] == "location: on-site in Singapore"
+    assert out["disqualification_reason"] == "location: located in Singapore"
     assert http.calls == []          # no GPU call bought for an already-dead row
 
 
