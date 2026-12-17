@@ -1,2 +1,7 @@
-I just applied to <company> for <job title> (<job posting URL>). Log the application
-and confirm what you wrote.
+I applied to <company> for <job title> on <date> (<job posting URL>). Record it in Job
+Matchbook.
+First search my applications for the company. If one has the same job title, however it is
+spelled, do not record a second one: tell me what you found and wait for my answer. If it
+is a posting in Job Matchbook, mark that posting applied. If you are not sure which
+posting or application I mean, list the ones it could be and ask me: never guess.
+Then tell me exactly what you wrote.
