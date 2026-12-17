@@ -16,7 +16,7 @@ from tests._helpers import (NOW, bootstrap_db, insert_boards, link_application, 
 
 CANDIDATE = {"highest_degree": "master's", "work_authorization": "", "security_clearance": "",
              "locations": ["Canada", "USA"], "exclude_internships": False,
-             "exclude_contract": False}
+             "exclude_contract": False, "min_base_salary": None}
 USA_ONLY = {**CANDIDATE, "locations": ["USA"]}
 WIDER = {**CANDIDATE, "locations": ["Canada", "USA", "Japan"]}
 
@@ -75,10 +75,10 @@ def world(monkeypatch, tmp_path):
     picks = {"preference": "strong", "required_yoe_for_candidate": "within_max"}
 
     def extract(prompt, schema):
-        stage = "requirements" if "screen" in schema["properties"] else "triage"
+        stage = "requirements" if "requirements" in schema["properties"] else "triage"
         w.calls.append((stage, "wait" if "Waiting Engineer" in prompt else "next"))
         if stage == "requirements":
-            return {"screen": {"degree": {"degree_levels": ["bachelor's"], "degree_required": True}}}
+            return {"requirements": {"degree": {"degree_levels": ["bachelor's"], "degree_required": True}}}
         if w.triage_down:
             raise ConnectionError("down")
         return {k: picks.get(k, next(iter(v.get("enum", [0])))) for k, v in schema["properties"].items()}
@@ -109,6 +109,7 @@ def _first_pass(world, reason):
     (dict(locations=["USA"]), 0, "cut"),
     (dict(locations=["Canada", "USA", "Japan"]), 1, "kept"),       # loosened
     (dict(security_clearance="none"), 1, "kept"),                  # a requirement added
+    (dict(min_base_salary=100000), 1, "kept"),                     # a minimum salary: no pay stated
     (dict(locations=[]), 1, "kept"),                               # one removed, degree left
     (dict(locations=[], education=[]), 0, "kept"),                 # all removed: no call
     # Only fields no requirement reads (the degree's subject is one): the result stands.
@@ -156,7 +157,7 @@ def test_a_capped_recheck_waits_is_counted_and_is_served_first_on_the_next_pass(
 def test_the_candidate_hash_is_pinned_and_ignores_order():
     # A literal, so a change of the function (or a value that varies by process) shows here:
     # every waiting posting would be checked again.
-    assert requirements.candidate_hash(CANDIDATE) == "31bfdd3712a4cb5fa9656fcedf7ad2564f0bc6ee4d09ed2daba6807e473ecede"
+    assert requirements.candidate_hash(CANDIDATE) == "fc3d3b1f54cc9d21a0182447662e968d219d57f5fd63d46600fe4bb3e5fca6bd"
     assert requirements.candidate_hash(None) == "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
     shuffled = dict(reversed(CANDIDATE.items()), locations=["USA", "Canada", "USA"])
     assert requirements.candidate_hash(shuffled) == requirements.candidate_hash(CANDIDATE)
@@ -169,7 +170,7 @@ BASE = profile.CandidateProfile(locations=("Canada", "USA"),
 @pytest.mark.parametrize("field,value,changes", [
     ("locations", ("USA",), True), ("work_authorization", "citizen", True),
     ("security_clearance", "none", True), ("exclude_internships", True, True),
-    ("exclude_contract", True, True), ("education", ({"degree": "phd", "field": "CS"},), True),
+    ("min_base_salary", 100000, True), ("exclude_contract", True, True), ("education", ({"degree": "phd", "field": "CS"},), True),
     ("education", ({"degree": "master's", "field": "Art"}, {"degree": "none", "field": ""}), False),
     ("title_include", ("x",), False), ("title_exclude", ("x",), False), ("max_age_days", 3, False),
     ("experience", ({"title": "x", "company": "", "years": 9},), False),
@@ -191,7 +192,7 @@ def test_the_hash_covers_every_key_of_the_candidate(key):
 
 # --- the two stages alone --------------------------------------------------------
 
-DEGREE_OK = {"screen": {"degree": {"degree_levels": ["bachelor's"], "degree_required": True}}}
+DEGREE_OK = {"requirements": {"degree": {"degree_levels": ["bachelor's"], "degree_required": True}}}
 
 
 def _seed(conn, *ids, **over):

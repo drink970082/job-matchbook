@@ -142,6 +142,7 @@ CREATE TABLE "candidate_profile" (
     "security_clearance" TEXT NOT NULL DEFAULT '',
     "exclude_internships" BOOLEAN NOT NULL DEFAULT false,
     "exclude_contract" BOOLEAN NOT NULL DEFAULT false,
+    "min_base_salary" INTEGER,
     "education" TEXT NOT NULL DEFAULT '[]',
     "experience" TEXT NOT NULL DEFAULT '[]',
     "max_required_years" INTEGER,

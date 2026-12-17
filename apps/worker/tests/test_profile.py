@@ -63,7 +63,7 @@ def test_a_stored_clearance_reads_and_cuts_as_it_did_when_it_was_free_text(tmp_p
 
     def extract(prompt, _schema):
         calls.append(prompt)
-        return {"screen": {"clearance": {"requires_clearance": True}}}
+        return {"requirements": {"clearance": {"requires_clearance": True}}}
     out = requirements.evaluate_requirements(
         {"job_title": "Engineer", "description": "An active TS/SCI clearance is required."},
         extract=extract, candidate=loaded.requirements_candidate())
@@ -85,12 +85,14 @@ def test_requirements_candidate_is_none_until_a_requirement_is_set():
     assert profile.CandidateProfile(target_roles=("x",), title_include=("eng",)).requirements_candidate() is None
     cand = profile.from_row({"education": '[{"degree":"master\'s","field":""}]'}).requirements_candidate()
     assert cand == {"highest_degree": "master's", "work_authorization": "", "security_clearance": "",
-                    "locations": [], "exclude_internships": False, "exclude_contract": False}
+                    "locations": [], "exclude_internships": False, "exclude_contract": False,
+                    "min_base_salary": None}
 
 
 @pytest.mark.parametrize("field,value", [
     ("highest_degree", "none"), ("work_authorization", "citizen"), ("security_clearance", "Secret"),
-    ("locations", ["remote"]), ("exclude_internships", True), ("exclude_contract", True)])
+    ("locations", ["remote"]), ("exclude_internships", True), ("exclude_contract", True),
+    ("min_base_salary", 100000)])
 def test_any_one_requirement_is_enough_for_a_candidate(field, value):
     kwargs = ({"education": ({"degree": value, "field": ""},)} if field == "highest_degree"
               else {field: tuple(value) if isinstance(value, list) else value})
@@ -126,6 +128,13 @@ def test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero(tmp_pa
     loaded = profile.load(conn)
     assert loaded.max_required_years == stored and (loaded.max_required_years is None) == (stored is None)
     assert (loaded.triage_texts()["yoe_pack"] is None) == (stored is None)
+
+
+@pytest.mark.parametrize("stored", CASES["min_base_salary"])
+def test_the_minimum_salary_loads_as_stored(tmp_path, stored):
+    conn = db.connect(bootstrap_db(tmp_path / "applications.db"))
+    write_profile(conn, min_base_salary=stored)
+    assert profile.load(conn).min_base_salary == stored
 
 
 def test_no_committed_pack_sends_an_unfilled_slot():

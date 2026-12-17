@@ -10,7 +10,8 @@ from .errors import ModelResponseError
 from .errors import provider_failure_category
 
 from .location import location_verdict
-from .prompts import REQUIREMENTS_HEADER, REQUIREMENTS_SCHEMA, candidate_block, job_block
+from .prompts import candidate_block, header_and_schema, job_block
+from .salary import check_salary
 
 NO_SPONSOR_PHRASES = (
     "will not sponsor", "does not sponsor", "do not sponsor", "cannot sponsor",
@@ -119,7 +120,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     (no résumé, no profile). Combines three signals into one verdict:
 
       1. The LLM extraction call (`extract`) reports structured JOB facts (required
-         degree, sponsorship, clearance) for whatever the candidate configured; CODE
+         degree, sponsorship, clearance, pay) for whatever the candidate configured; CODE
          (`_requirements_verdict`) applies the candidate's constraint. Skipped entirely when
          no candidate constraints are configured OR when `extract` is None
          (the provider `none`). A failure errs toward KEEP, never toward discard.
@@ -160,7 +161,8 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     provider_error_category = None
     if checklist and extract is not None:
         try:
-            data = extract(REQUIREMENTS_HEADER + checklist + "\n" + job, REQUIREMENTS_SCHEMA)
+            header, schema = header_and_schema(candidate)
+            data = extract(header + checklist + "\n" + job, schema)
             # A BLIND response is a provider failure, not a verdict. The adapters only check
             # that a dict came back, so a wrong model tag or a non-instruct model returns
             # valid JSON carrying nothing. Degree and clearance then self-suppress on absent data and the
@@ -171,10 +173,10 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
             # `verdict_block` decides what counts as an answer, and the SAME function
             # supplies `_requirements_verdict`'s reader — they cannot drift apart. It accepts the
             # flat shape the 4B emits about 1 call in 100, which is a real verdict and must
-            # not be discarded as silence. An empty `screen` dict, `sponsorship_labels:
+            # not be discarded as silence. An empty `requirements` dict, `sponsorship_labels:
             # null` and `[]` are answers too and stay on the floor, so a JD that literally
             # says "we do not sponsor work visas" is still caught with no model data (the
-            # four tests pinning the floor hand back a well-formed `screen` dict, and a
+            # four tests pinning the floor hand back a well-formed `requirements` dict, and a
             # broader check would contradict them).
             if verdict_block(data) is None:
                 raise ModelResponseError(f"blind response, no usable verdict: {data!r:.200}")
@@ -185,7 +187,8 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
         else:
             # Outside the `try`: what our own checks raise is not the provider's failure.
             result = _requirements_verdict(data, candidate or {}, description,
-                                     str(posting.get("job_title") or ""), snippets)
+                                     str(posting.get("job_title") or ""), snippets,
+                                     posting.get("location"))
 
     # Deterministic CODE gates (intern title + location string), hoisted into a
     # shared helper so the fetch-time pre-filter applies the SAME verdict. No LLM.
@@ -256,35 +259,35 @@ def _degree_stated(value) -> bool:
             or any(k in t for k in ("phd", "ph d", "doctora", "master", "bachelor",
                                     "associate", "high school", "diploma", "ged")))
 
-_REQUIREMENT_KEYS = ("degree", "authorization", "clearance")
+_REQUIREMENT_KEYS = ("degree", "authorization", "clearance", "salary")
 
 def verdict_block(data) -> dict | None:
     """The requirement dict inside a requirements response, or None if there isn't one.
 
     Accepts BOTH shapes, and the second one is not hypothetical: the local 4B drops the
-    `screen` wrapper on roughly 1 call in 100 and returns the requirement keys at the top
+    `requirements` wrapper on roughly 1 call in 100 and returns the requirement keys at the top
     level, carrying a complete and correct verdict. Treating that as no-answer threw a good
     verdict away and — once a blind response became a `provider_error` — aborted
     `make eval-requirements` outright on the first occurrence.
 
-      {"screen": {"degree": {...}, ...}}   the schema shape
+      {"requirements": {"degree": {...}, ...}}   the schema shape
       {"degree": {...}, "clearance": {...}}  the flat shape, same content
 
     None means genuinely nothing usable came back: not a dict, or a dict carrying neither a
-    `screen` object nor any requirement key. An EMPTY `screen` dict is an answer (the model
+    `requirements` object nor any requirement key. An EMPTY `requirements` dict is an answer (the model
     said nothing about anything), so it returns `{}` — falsy, but not None. Callers that
     care about the difference must test `is None`.
     """
     if not isinstance(data, dict):
         return None
-    if isinstance(data.get("screen"), dict):
-        return data["screen"]
+    if isinstance(data.get("requirements"), dict):
+        return data["requirements"]
     if any(isinstance(data.get(k), dict) for k in _REQUIREMENT_KEYS):
         return data
     return None
 
 def _requirements_verdict(data: dict, candidate: dict, description: str = "",
-                    title: str = "", snippets: list[str] | None = None) -> dict:
+                    title: str = "", snippets: list[str] | None = None, location=None) -> dict:
     """Decide disqualification from the requirements call's extracted JOB facts.
 
     For each configured structured requirement the LLM only EXTRACTED a fact about
@@ -335,6 +338,12 @@ def _requirements_verdict(data: dict, candidate: dict, description: str = "",
          and isinstance(entry("clearance").get("requires_clearance"), bool),
          *_check_clearance(entry("clearance"), candidate.get("security_clearance"),
                            f"{description}\n{title}"))
+
+    minimum = candidate.get("min_base_salary")
+    salary = (None if minimum is None else
+              check_salary(entry("salary"), minimum, f"{description}\n{title}", location))
+    if salary is not None:   # else the posting keeps, with no entry
+        gate("salary", True, *salary)
 
     return {
         "requirements": clean,
@@ -522,7 +531,7 @@ def _check_authorization(cand_auth, description: str = "",
         return True, ""
     # NOTE, and it is an OPEN DESIGN FORK rather than an oversight (PROGRESS, requirements stage):
     # a live-but-blind response — `sponsorship_labels: null`, the key missing, or no
-    # `screen` object at all — reaches this floor and can discard, and it is NOT flagged
+    # `requirements` object at all — reaches this floor and can discard, and it is NOT flagged
     # `provider_error`. Four tests pin that on purpose: the floor is meant to be an
     # INDEPENDENT deterministic signal, like the location gate, so a JD that literally
     # says "we do not sponsor work visas" is still caught with no model data. The

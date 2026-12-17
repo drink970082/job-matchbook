@@ -522,6 +522,24 @@ def _tokenize(location_str) -> list[str]:
             if t.strip()]
 
 
+def names_a_place_outside_the_us(location_str) -> bool:
+    """Whether a board's location string names any place outside the US, beside US ones too.
+    The minimum-salary check asks it before it takes a bare "$" for US dollars, so a guess
+    falls on "outside": a lone "Toronto" counts, "Paris, TX" does not, and "Toronto, CA" does,
+    since the state code is also the country the city is in."""
+    tokens = _expand_unresolved([(t, *_classify_token(t)) for t in _tokenize(location_str or "")])
+    for i, (token, kind, code) in enumerate(tokens):
+        if kind == "country" and code != "US":
+            return True
+        if kind in ("city", "subdivision"):
+            readings = _weak_readings(token)
+            after, after_kind, _code = tokens[i + 1] if i + 1 < len(tokens) else ("", "", None)
+            in_a_state = after_kind == "us_state" and _country_code(after) not in readings
+            if "US" not in readings and not in_a_state:
+                return True
+    return any(code != "US" for _, code in _phrase_countries(location_str or ""))
+
+
 def location_verdict(location_str, allowed_locations) -> tuple[bool, str] | None:
     """Decide keep/discard for a posting's board `location` string against the candidate's
     `allowed_locations`, in CODE (no LLM). Returns `(keep, note)`, the note being "remote",

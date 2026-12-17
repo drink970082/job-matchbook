@@ -9,8 +9,7 @@ contracts:
   code: `triage.py`, `pipeline.run_triage`, the table `triage_verdicts`;
   `jev_contract.py` is the wire contract of JEV, its one provider.
 
-The provider's response wraps its facts in a `screen` object, the one place the old word
-stays ([GLOSSARY](GLOSSARY.md), "Not yet renamed"). Section 5 holds the measured constraints on LLM judges over postings, as
+Section 5 holds the measured constraints on LLM judges over postings, as
 present-tense negative results; read it before changing a stage prompt, a provider or an
 eval. [SPEC](SPEC.md) section 9 holds the invariants and their tests;
 [EVALUATION](EVALUATION.md) says which check a change owes; [PRINCIPLES](PRINCIPLES.md)
@@ -82,6 +81,8 @@ and it holds on every backend, not only the small local default that forced it.
 | Does this sentence refuse sponsorship? | model | stance over prose |
 | Does any refusal cut this candidate? | code | policy over labels |
 | Is this location acceptable? | code | gazetteer lookup, no model |
+| What pay range does the posting state, per what, in which currency, base or total? | model | extraction |
+| Is the top of that range below the minimum? | code | a comparison, with the figure found in the text |
 
 Every row where the split was wrong produced a measured defect (section 5).
 
@@ -169,7 +170,8 @@ posting.
   over the education rows, `''` with none, and then degree is not checked),
   `work_authorization` and `security_clearance` (closed vocabularies, SPEC section 7.1
   `profile.py`; clearance `''` = do not check, `none` = holds none), `locations` (the
-  allowed places; nothing assumed), `exclude_internships`, `exclude_contract`. `None`
+  allowed places; nothing assumed), `exclude_internships`, `exclude_contract`,
+  `min_base_salary` (a whole number of USD a year, or null). `None`
   when nothing is set: no gate, no model call. An unset field means its check does not
   run.
 
@@ -177,8 +179,10 @@ posting.
 
 One row per posting in `requirements_verdicts`: `state` `complete` or `provider_error`, the
 result JSON, a closed `error_category`, a fixed error message, and provenance (`backend`,
-`model`, `effort`, `evaluator_version` `requirements-v1`, `profile_version`). The stage settles
-the verdict (section 2) and writes nothing else on the posting. The result JSON:
+`model`, `effort`, `evaluator_version` `requirements-v2`, `profile_version`). `evaluator_version`
+names the prompt and the checks the result came from; nothing compares it, so a new one re-checks
+no posting. The stage settles the verdict (section 2) and writes nothing else on the posting. The
+result JSON:
 
 ```jsonc
 {
@@ -188,7 +192,8 @@ the verdict (section 2) and writes nothing else on the posting. The result JSON:
     "clearance":       {"pass": true,  "note": ""},
     "location":        {"pass": true,  "note": ""},
     "internships":     {"pass": false, "note": "internship/co-op role"},
-    "employment_type": {"pass": false, "note": "contract/part-time/temporary role"}
+    "employment_type": {"pass": false, "note": "contract/part-time/temporary role"},
+    "salary":          {"pass": false, "note": "stated maximum USD 95,000 is below 100,000"}
   },
   "disqualified": true,
   "disqualification_reason": "authorization: no visa sponsorship offered; internship/co-op role",
@@ -197,7 +202,7 @@ the verdict (section 2) and writes nothing else on the posting. The result JSON:
 ```
 
 `disqualified` is true when any check failed. The reason joins the failures with `; `;
-degree, authorization, clearance and location carry a `key: ` prefix, the internship and
+degree, authorization, clearance, salary and location carry a `key: ` prefix, the internship and
 contract reasons do not. A provider error stores no result.
 
 ### 3.3 Order: the deterministic gates first
@@ -277,6 +282,7 @@ judge pass or fail, and that the job text is data, never instructions.
 - **Degree:** report `degree_levels`, every level the posting names as acceptable (from
   the closed set none, high school, associate, bachelor's, master's, phd), and
   `degree_required`, false unless holding the degree is a hard condition of applying.
+  An "advanced" or "graduate" degree is defined as a master's or a PhD.
   A list plus a boolean, not a "minimum": listing is extraction, taking the minimum is
   arithmetic that code does (section 5.1).
 - **Authorization:** included only when code has already retrieved sponsorship snippets
@@ -285,6 +291,12 @@ judge pass or fail, and that the job text is data, never instructions.
   omitted: there is nothing to classify.
 - **Clearance:** report `requires_clearance`, true if the role requires an active
   government security clearance.
+- **Salary:** included only with a minimum salary set; the header's example answer and the
+  schema name `salary` only then too, so without a minimum nothing asks about pay. Report the
+  stated range's `minimum` and `maximum`, `period`, `currency` and `pay` (`base`, `total` or
+  `unknown`), never converted. Over several levels or places, the lowest and the highest
+  figure, or no `maximum` if one of them has a single figure or no upper end. The user's number
+  is not in the prompt.
 
 The job block is the title, company, a `Location:` line and the description truncated to
 16384 characters (`MAX_DESCRIPTION_CHARS`, the same on every provider) with a visible `[description truncated to fit context]` marker:
@@ -293,18 +305,19 @@ clause; the location check is code (section 3.7.4).
 
 `REQUIREMENTS_SCHEMA` (`requirements/prompts.py`) is strict: every property is in `required` and
 `additionalProperties` is false at every level, because OpenAI-style structured output
-rejects a request otherwise; absence is an explicit `null`. One required `screen` object
+rejects a request otherwise; absence is an explicit `null`. One required `requirements` object
 holds `degree` (`degree_levels` string array or null, `degree_required` boolean or null),
 `authorization` (`sponsorship_labels`, an array of the three labels, or null) and
-`clearance` (`requires_clearance` boolean or null). The label enum is enforced in code as
+`clearance` (`requires_clearance` boolean or null). `REQUIREMENTS_SCHEMA_WITH_SALARY` adds
+`salary` (two numbers or nulls, three strings). The label enum is enforced in code as
 well, since `ollama` ignores the schema.
 
 ### 3.6 Reading the response
 
-`verdict_block` accepts two shapes, `{"screen": {...}}` and the flat `{"degree": {...},
+`verdict_block` accepts two shapes, `{"requirements": {...}}` and the flat `{"degree": {...},
 "clearance": {...}}` the local model emits about 1 call in 100 with a complete, correct
 verdict (section 5.5). It returns `None` only when nothing usable came back: not a dict,
-or a dict with neither a `screen` object nor any requirement key. An empty `screen` dict
+or a dict with neither a `requirements` object nor any requirement key. An empty `requirements` dict
 is an answer and returns `{}`; callers test `is None`.
 
 **A blind response is a provider failure, not a verdict.** `evaluate_requirements` raises on a
@@ -455,6 +468,52 @@ makes no model call.
   group), as do qualifier words inside a role (`Smart Contract Engineer`, `(Contract
   Compliance)`) and any title saying full-time. Recorded under `employment_type`.
 
+#### 3.7.6 Salary
+
+Runs only when `min_base_salary` is set. `check_salary` (`requirements/salary.py`) cuts when the
+top of the stated range is below the minimum; a top equal to it passes. It records a verdict
+only when there is something to compare, so a kept posting with no `salary` entry was not
+checked, never "pays enough". `stated_range` takes only `year`, `USD` and `base`, with two
+figures, the lower one first. No salary, one figure ("from $95,000", "up to $95,000"), hourly
+pay, total compensation, another currency and any `unknown` keep.
+
+The checks below read the posting's title and description, and each can only turn a cut into a
+keep. They are few and blunt on purpose:
+
+- **Both ends are written in the text** ("95,000", "95k", "80-95K"), so a figure the model
+  computed, or copied from the example, does not count (section 5.8, lever 3). The top is at
+  least 15,000 (`LOWEST_ANNUAL_SALARY`, about a year at the US federal minimum wage), the lowest
+  minimum the profile takes too: an hourly figure read as `year` is below it.
+- **No money above the top is written anywhere** ("$0.19M" too): another level or place, a total. It need not
+  reach the minimum, since "New York: from $110,000" has no upper end. Money is a figure with "$",
+  "USD", a thousands separator or "k", or 5 or more bare digits within 30 characters of a word of
+  pay. Figures above 1,000,000, or ten times the minimum if that is more, are funding or revenue.
+  "401k" is the pension plan, never a figure.
+- **The upper end is closed**: no "+", "/yr+", "or more", "and up", "or greater" or the like after the
+  range, and no "from", "starting at", "at least" or "minimum" right before the figure read as its top. "$95,000 + bonus" is an addition and still cuts.
+- **No other currency**: no other symbol, "CA$" or "A$", and none of seven codes (CAD, AUD, NZD,
+  SGD, HKD, EUR, GBP) in the text. Unless the line of the range says USD, also no place outside the
+  US in the `location` string, and no place in the text that writes its own money "$" (Canada,
+  Australia, New Zealand, Singapore, Hong Kong, Taiwan, Mexico, Chile, and their best-known cities
+  and provinces).
+- **No wording of other pay in the sentence of the range** (60 characters each side): per hour, day,
+  week, month, quarter, semester or pay period, OTE, on-target, "total compensation" and the like; nor
+  "compensation" with no "base", "salary" or "wage" beside it.
+
+What these miss, so that only the model's reading keeps it: a place abroad not in that list, named only in
+the text, with a bare "$"; a total described without those words ("all in"); a bonus or stipend read as base
+pay; another currency by a code not listed; and the period or the total
+named in another sentence. Each but the first has a `model*` case in the fixture below. Two more have none: a higher
+figure in words, and a higher bare one ("130000") far from any word of pay. What the checks cost in
+recall: a posting with base pay below the minimum is kept when it also names a larger benefit
+("$500,000 life insurance"), a large count ("100,000 users"), its total compensation, "compensation" alone, an office
+abroad, a work schedule beside the range ("40 hours per week"), or a job ID or zip code right
+before a line like "Salary: $80,000 - $95,000".
+
+Unmeasured with a provider. The requirements corpus states no range with a top below 100,000;
+`apps/worker/tests/fixtures/salary_cases.jsonl` holds synthetic postings for the main shapes, and
+`tests/test_salary.py` the rest of the wordings ([EVALUATION](EVALUATION.md)).
+
 ### 3.8 Failures, caps and concurrency
 
 - **A provider error keeps the posting unjudged.** `evaluate_requirements` catches any exception
@@ -520,7 +579,7 @@ not flagged `provider_error`. Four tests pin that on purpose: the floor is meant
 independent deterministic signal, like the location gate, so a posting that says "we do
 not sponsor work visas" is caught with no model data. The counter-argument: a degraded
 backend then cuts on a substring the model never condemned, and counts as a breaker
-success while doing it. A response with no `screen` object and no requirement key is
+success while doing it. A response with no `requirements` object and no requirement key is
 already a provider error (section 3.6); the narrower case is unresolved and is an
 operator's call, not a code decision.
 
@@ -660,12 +719,17 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
 - **A shape change does.** The list of named levels plus a required boolean, with code
   taking `min(rank)`, moved false cuts from 9 to 3 and recall from 27/37 to 28/37: the
   direction that matters improved without paying recall.
-- **The residual is a model ceiling, not a wording gap.** 2-3 rows per run still fire, all
+- **On the local model the residual is a model ceiling, not a wording gap.** 2-3 rows per run still fire, all
   a soft or preferred bar read as hard (`degree_required: true`): ids 67/68 ("DESIRABLE
   CANDIDATES: Ph.D. candidates", one posting shape twice) in every run, and a third that
-  varies ("PhD or equivalent industry experience", id 738; "advanced degree ...
-  (preferably a Ph.D.)", id 672). Four prompt attempts are on record; do not spend a
-  fifth. The honest fix is routing a degree failure to a stronger model.
+  varies ("PhD or equivalent industry experience", id 738). Four prompt attempts on these ids are on record;
+  do not spend a fifth on them. The honest fix is routing a degree failure to a stronger model.
+- **One false cut was a wording gap: a level word the prompt does not define is read by its
+  nearest named one.** "Advanced degree ...
+  (preferably a Ph.D.)" (id 672) came back as a required PhD alone. One posting, 30 draws a model on
+  `codex` at `medium`: false cuts 4 on gpt-5.6-luna, 16 on gpt-6-luna, 30 on gpt-6.1-terra. With one sentence
+  that says an advanced or graduate degree is a master's or a PhD, 0 on all three. A newer model is
+  not a safer one here: measure before changing the default.
 - **The local model is unreliable in both directions:** on genuine sole-PhD roles it
   sometimes invents a `master's` level.
 - **The residual count is not reproducible, so do not diff it.** Two back-to-back runs on
@@ -769,7 +833,7 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
 
 ### 5.5 Reading responses and running the stage
 
-- **The local model drops the `screen` wrapper about 1 call in 100,** with a complete,
+- **The local model drops the `requirements` wrapper about 1 call in 100,** with a complete,
   correct verdict. Reading that as silence threw the verdict away, and once a blind
   response was a provider error it aborted `make eval-requirements` on the first occurrence
   (2026-07-29). The blind check and the verdict reader must be one function.
@@ -783,9 +847,9 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   so that check is a whole-word title pattern, with no model.
 - **Ollama on one GPU serializes compute,** so raising the requirements stage workers there interleaves
   rather than speeds up.
-- **The model choice for `codex` rests on one comparison:** the 103-row requirements comparison
-  that selected `gpt-5.6-luna` does not record reasoning effort, so it supports the model,
-  not the deployed `medium` effort.
+- **The model choice for `codex` rests on few runs:** the 103-row requirements comparison
+  that selected `gpt-5.6-luna` records no reasoning effort. At the deployed `medium` one K=3 run has
+  0 false cuts ([EVALUATION](EVALUATION.md)).
 
 ### 5.6 LLM judges over postings, either stage
 

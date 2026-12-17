@@ -46,8 +46,8 @@ def _api(http, **kw):
 
 
 def test_api_extract_sends_strict_schema_and_parses():
-    http = _FakeHttp(_ok('{"screen": {}}'))
-    assert _api(http)("the prompt", {"type": "object"}) == {"screen": {}}
+    http = _FakeHttp(_ok('{"requirements": {}}'))
+    assert _api(http)("the prompt", {"type": "object"}) == {"requirements": {}}
     call = http.calls[0]
     assert call["url"] == "https://api.openai.com/v1/chat/completions"
     assert call["headers"]["Authorization"] == "Bearer sk-x"
@@ -126,9 +126,9 @@ def _fake_runner(stdout="", returncode=0, writes=None):
 
 
 def test_codex_extract_reads_the_output_file():
-    runner = _fake_runner(writes={"--output-last-message": '{"screen": {}}'})
+    runner = _fake_runner(writes={"--output-last-message": '{"requirements": {}}'})
     extract = backends_requirements.make_codex_extract(runner=runner)
-    assert extract("the prompt", {"type": "object"}) == {"screen": {}}
+    assert extract("the prompt", {"type": "object"}) == {"requirements": {}}
     cmd = runner.calls[0]["cmd"]
     # Tool-less is a SECURITY boundary, not a tuning choice: a JD is untrusted text
     # and codex exec is natively an agent holding a shell.
@@ -140,10 +140,10 @@ def test_codex_extract_reads_the_output_file():
 
 
 def test_codex_extract_pins_reasoning_effort_only_when_selected():
-    runner = _fake_runner(writes={"--output-last-message": '{"screen": {}}'})
+    runner = _fake_runner(writes={"--output-last-message": '{"requirements": {}}'})
     extract = backends_requirements.make_codex_extract(
         "gpt-5.6-luna", reasoning_effort="medium", runner=runner)
-    assert extract("the prompt", {"type": "object"}) == {"screen": {}}
+    assert extract("the prompt", {"type": "object"}) == {"requirements": {}}
     cmd = runner.calls[0]["cmd"]
     assert cmd[cmd.index("-c") + 1] == 'web_search="disabled"'
     effort_idx = cmd.index("model_reasoning_effort=medium")
@@ -166,9 +166,9 @@ def test_codex_extract_raises_when_no_output_written():
 
 
 def test_claude_code_extract_parses_stdout_json():
-    runner = _fake_runner(stdout=json.dumps({"result": '{"screen": {}}'}))
+    runner = _fake_runner(stdout=json.dumps({"result": '{"requirements": {}}'}))
     extract = backends_requirements.make_claude_code_extract(runner=runner)
-    assert extract("the prompt", {"type": "object"}) == {"screen": {}}
+    assert extract("the prompt", {"type": "object"}) == {"requirements": {}}
     cmd = runner.calls[0]["cmd"]
     assert "--print" in cmd
     assert "--json-schema" in cmd
@@ -184,7 +184,7 @@ def test_claude_code_extract_removes_every_tool():
     # A security boundary, as for codex: `claude --print` otherwise keeps its default
     # tool set (file reads in the working directory need no approval, the operator's
     # allow rules apply) and connects the MCP servers it finds in config.
-    runner = _fake_runner(stdout=json.dumps({"result": '{"screen": {}}'}))
+    runner = _fake_runner(stdout=json.dumps({"result": '{"requirements": {}}'}))
     backends_requirements.make_claude_code_extract("sonnet", runner=runner)("p", {})
     cmd = runner.calls[0]["cmd"]
     assert cmd[cmd.index("--tools") + 1] == ""

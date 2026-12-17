@@ -42,10 +42,10 @@ def provider(monkeypatch):
     picks = {"preference": "strong", "required_yoe_for_candidate": "within_max"}
 
     def extract(prompt, schema):
-        stage = "screen" if "screen" in schema["properties"] else "triage"
+        stage = "requirements" if "requirements" in schema["properties"] else "triage"
         calls.append(stage)
-        if stage == "screen":
-            return {"screen": {}}
+        if stage == "requirements":
+            return {"requirements": {}}
         return {k: picks.get(k, next(iter(v.get("enum", [0])))) for k, v in schema["properties"].items()}
     monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: extract)
     return calls
@@ -216,7 +216,7 @@ def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provi
     conn.close()
 
     _pass(dbfile)
-    assert provider.count("screen") == 2 and "triage" in provider
+    assert provider.count("requirements") == 2 and "triage" in provider
     assert {v[0] for v in _state(dbfile).values()} <= {"kept", "cut"}
     spent = len(provider)
     _pass(dbfile)

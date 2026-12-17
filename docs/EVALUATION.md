@@ -41,12 +41,26 @@ Ordering the kept postings is not a product goal.
 
 Tool paths are relative to `apps/worker/tools`. The eval corpora are gitignored, so a
 fresh clone can run neither `eval-requirements` nor `--selftest`, and CI runs neither. The tool
-builds the requirements stage with the production `make_extractor` and `evaluate_requirements`, but passes no
-reasoning effort: a `codex` run uses the CLI's default effort, not the deployed `medium`. It takes its
+builds the requirements stage with the production `make_extractor` and `evaluate_requirements`, and
+on `codex` with the worker's default effort (`medium`), or `REQUIREMENTS_EVAL_EFFORT`, never the CLI's own. It takes its
 provider from its own environment, never from the stored settings:
 `REQUIREMENTS_EVAL_OLLAMA_MODEL` / `REQUIREMENTS_EVAL_MODEL` (unset is the backend's default, as
 in a pass), `PROVIDER_API_BASE_URL` / `PROVIDER_API_KEY` for `api`, and `OLLAMA_HOST`. The report header
-names the model actually used.
+names the model and effort actually used.
+
+`REQUIREMENTS_EVAL_MIN_SALARY` sets the candidate's minimum salary. A change of the salary
+clause or check owes a run without it and one with it, K=3 calls per row: 309 calls over the 103
+corpus rows, and 426 with a minimum, which adds the 39 synthetic postings of
+`tests/fixtures/salary_cases.jsonl`. Without it the prompt is the one a profile with no minimum gets,
+and corpus rows drawn for `salary` are skipped. With it every row is asked about pay.
+
+- **Use 160000.** The synthetic cases are made for it, and corpus ranges lie on both sides of it.
+  The number is not in the prompt, so another one measures the same extraction.
+- **A run with a minimum is `NOT MEASURED` (exit 2), never a pass**, when no row could be cut on salary
+  or none of those was, and while a corpus row names pay, or was cut on salary, with no `salary_top`
+  label. The report gives the reason and lists those rows for a person to read and label. A false cut is still `FAIL` (exit 1).
+- The report counts the rows that could be cut on salary and were, and lists every range the model misread, also where code kept the posting anyway.
+- A row's own `location`, if it has one, goes to the stage; the others are `Remote`.
 
 ## Corpus inventory and interpretation
 
@@ -56,8 +70,9 @@ proposing or spending on a run. Never repair ID-only labels by fuzzy title remap
 
 - **Requirements facts:** 103 real-JD excerpts with fixed candidate facts. A K=3 comparison
   has local qwen3.5:4b at 7 false disqualifications (recall 31/37) and Codex
-  gpt-5.6-luna at 0 (recall 30/37, flip 3); its effort is unrecorded ([STAGES](STAGES.md)
-  section 5.5). One passing run is insufficient; use repeated draws.
+  gpt-5.6-luna, at effort `medium` with no minimum salary, at 0 (recall 29/37, flip 2; [STAGES](STAGES.md)
+  section 5). The candidate holds a master's, so what a degree clause costs a user with a
+  bachelor's is not measured. One passing run is insufficient; use repeated draws.
   Its conventions are load-bearing for every row added:
   - The clearance half can fail only because 14 golden-`false` rows carry a clearance
     token in a non-security sense (customs/import clearance, permits, trading
@@ -75,6 +90,13 @@ proposing or spending on a run. Never repair ID-only labels by fuzzy title remap
   - A row labelled as a bar must carry that requirement's vocabulary in its own
     excerpt+title (`--selftest`'s `unsupportable_bars`); rebuild a truncated excerpt from
     a +/-780-character window on the match, not from `sponsorship_snippets`.
+  - The salary label is `salary_top` in `facts`, on a row drawn for any requirement: the top of
+    the annual base pay in USD the excerpt states, the highest one over all levels and places, or
+    null when nothing in it may cut: no salary, one figure, an open upper end, hourly, weekly or
+    monthly pay, total compensation, another currency. 15 rows name pay (six a range per year, six
+    one figure, two hourly, one weekly), and no range has a top below 100,000. The synthetic cases
+    cover what the corpus lacks. A pass on them shows the shapes are read, not how often real
+    postings take them.
 - **Machine-labelled frames and seniority sets:** corpora of the retired fit scorer;
   no tool reads them.
 

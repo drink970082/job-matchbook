@@ -602,7 +602,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   cuts, and only a posting that requires a clearance; any other value counts as enough, since
   levels are not compared. A typo of `none` would switch the check off. Settings shows a stored
   value outside either list marked as not accepted, and saves nothing until another is chosen.
-  `profile_vocabulary.py` holds these vocabularies and imports nothing from the package, so
+  `min_base_salary`, the minimum salary, is the lowest annual base salary in USD the user accepts: a
+  whole number from 15,000 to 10,000,000, NULL = no salary check and no question about pay. Both
+  sides refuse any other value, so "100" for 100,000 is an error, not a check that never cuts.
+  `profile_vocabulary.py` holds these vocabularies and that lower bound, and imports nothing from the package, so
   the profile and the requirements stage can both import it.
 - **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
   provider: `triage.py` builds the requests, decides keep or cut and holds the two
@@ -841,7 +844,7 @@ through Prisma and writes only through Server Actions.
     form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
     makes no model call and asks no cost confirmation; a line beside it says what a changed
     requirement costs (§9 "A posting waiting for triage"). The profile form holds the
-    search scope, the hard requirements, the background (education rows with a degree
+    search scope, the hard requirements (the minimum salary among them), the background (education rows with a degree
     select, experience rows; the derived highest degree shown), the
     preferences (target roles / open to / not interested), the most years of experience a posting may
     require (blank = no experience cut, told apart from 0); it says that work in neither
@@ -1594,7 +1597,7 @@ worker natively never gets a second one from `docker compose up`. Every service 
   `_BREAKER_LIMIT` (five) consecutive failed calls, in the order they complete, whatever
   succeeded earlier. A posting not called keeps what it has, with no attempt stored, and is
   counted (`uncalled`; `stopped` is `breaker`, or `limit` when the call cap came first). **A backend that fails by answering blindly counts the
-  same as one that raises** — a non-dict, or a dict with no `screen` object, is a
+  same as one that raises** — a non-dict, or a dict with no `requirements` object, is a
   provider error ([STAGES](STAGES.md) section 3.6). `extract=None` (backend `none`) is **not** a provider
   error — there is no provider, and the deterministic gates run alone. (PRINCIPLES
   "the four kinds of uncertainty" — circuit break.)
@@ -1630,6 +1633,12 @@ guarantee:
   What stays unenforced is **recall**: a sponsorship or clearance bar phrased in none of
   the retrieved words is a miss that keeps the posting. A wrong discard carries its
   `disqualification_reason` and is rescued by an override.
+- **Minimum salary** ([STAGES](STAGES.md) section 3.7.6). Only a stated annual base pay range in
+  USD whose top is below the minimum cuts. Code compares the figures, and keeps the posting unless
+  both ends are written in it, with no money above the top, no open upper end, no sign of another currency and no
+  wording of hourly, weekly, monthly or total pay beside the range. That the model reads pay type,
+  period and currency right is gated by hand
+  (`make eval-requirements` with a minimum set) and not measured yet.
 - **Location** (`location_verdict`, **D2**, [STAGES](STAGES.md) section 3.7.4) is gated
   in CI by `test_location.py` (0 false discards over the 1,611 distinct live location
   strings, labelled by an independent oracle). What stays
@@ -1684,7 +1693,7 @@ requirements gate's cuts at fetch and the requirements stage's, a feed has `cut`
 tally is `closures`;
 the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
 `requirements`, as its checks do in `requirements_verdicts.result_json` (evaluator version
-`requirements-v1`; error category `provider_error` for a provider failure that names no
+`requirements-v2`; error category `provider_error` for a provider failure that names no
 cause, `requirements_error` for a failure of the stage's own code).
 `apps/worker/tests/fixtures/pass-record-cases.json` holds one whole record per case (both
 stages ran, not confirmed, triage skipped): the worker's test runs a real pass and compares the whole
@@ -2054,6 +2063,17 @@ changes it.
 | Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
 | A stored clearance is read by value in any casing, only `none` cuts, and any other text is refused | `apps/worker/tests/test_profile.py::test_a_stored_clearance_reads_and_cuts_as_it_did_when_it_was_free_text` |
 | Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
+| Minimum salary: a stated annual base range in USD whose top is below it cuts, with both numbers in the note | `apps/worker/tests/test_requirements.py::test_a_stated_range_below_the_minimum_cuts_with_both_numbers_in_the_note` |
+| Minimum salary: a range that reaches it passes, an equal maximum included | `apps/worker/tests/test_requirements.py::test_a_stated_range_that_reaches_the_minimum_passes` |
+| Minimum salary: no salary, hourly, total compensation, another currency or one figure keeps, with no entry | `apps/worker/tests/test_requirements.py::test_what_is_no_annual_base_range_in_usd_keeps_and_leaves_no_salary_entry` |
+| Minimum salary: money above the range's top, written anywhere in the posting, keeps it whatever the model read | `apps/worker/tests/test_salary.py::test_more_money_than_the_top_anywhere_in_the_text_keeps` |
+| Minimum salary: a plain range below it cuts beside funding, revenue and job IDs | `apps/worker/tests/test_salary.py::test_a_plain_range_below_the_minimum_is_cut` |
+| Minimum salary: an open upper end ("$95,000+", "or more", "and up") keeps | `apps/worker/tests/test_salary.py::test_an_open_upper_end_keeps` |
+| Minimum salary: a figure the posting does not write keeps | `apps/worker/tests/test_salary.py::test_both_ends_have_to_be_written` |
+| Minimum salary: another currency in the text keeps | `apps/worker/tests/test_salary.py::test_a_foreign_currency_in_the_text_keeps` |
+| Minimum salary: a bare "$" at a place outside the US keeps, unless the line of the range says USD | `apps/worker/tests/test_salary.py::test_a_bare_dollar_sign_outside_the_us_keeps_and_a_named_usd_does_not` |
+| Minimum salary: hourly, weekly, monthly, OTE or total wording beside the range keeps | `apps/worker/tests/test_salary.py::test_other_pay_wording_in_the_ranges_sentence_keeps` |
+| Minimum salary: unset asks nothing about pay; set, it goes into the call the posting already gets | `apps/worker/tests/test_requirements.py::test_pay_is_asked_about_only_with_a_minimum_and_in_the_call_the_posting_already_gets` |
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |
 | Location: a string with no evidence keeps the posting and leaves no `location` entry | `apps/worker/tests/test_requirements.py::test_an_unresolved_location_keeps_and_leaves_no_location_entry` |
 | Location: a cut's note names the country its first place is in | `apps/worker/tests/test_location.py::test_a_cut_names_the_country_the_first_place_is_in` |

@@ -31,8 +31,8 @@ it, or list it under "Not yet renamed" with the issue that will.
 - **candidate profile**: the one stored description of the user: scope, requirements,
   preferences.
 - **requirement**: a fact the candidate cannot change: location, work authorization and
-  sponsorship, degree, clearance, years of experience. The requirements stage checks all but
-  the last: the triage stage cuts on years of experience.
+  sponsorship, degree, clearance, years of experience; or a limit the user sets: the minimum
+  salary. The requirements stage checks all but the years: the triage stage cuts on those.
 - **preference**: what the candidate wants: target roles, what they are open to, what they
   are not interested in.
 - **requirements stage**: cuts a stored posting that fails a requirement. Facts are
@@ -42,6 +42,9 @@ it, or list it under "Not yet renamed" with the issue that will.
 - **maximum required years**: the most years of experience a posting may require, as the user
   states it (`max_required_years`). Unset is no experience cut; 0 cuts every posting that
   requires any.
+- **minimum salary**: the lowest annual base salary in USD the user accepts (`min_base_salary`).
+  Unset is no salary check. It cuts only a posting that states an annual base pay range in USD
+  whose top is below it.
 - **provider**: the model service a stage calls. JEV is a triage provider.
 - **default provider**: the provider both stages use unless a stage has its own.
 - **call cap**: the most provider calls the requirements stage makes in one pass. Unset is
@@ -127,8 +130,4 @@ with it. As plain words they are everywhere, so the check does not look for them
 
 Deleted by the issue named. While a row
 is here, the code word stands for the glossary word beside it; the row says where it means
-more.
-
-| In code today | Glossary word | Removed by |
-|---|---|---|
-| the `screen` object the requirements provider answers in (`REQUIREMENTS_SCHEMA`, `prompts/requirements_stage.txt`); never stored | requirements stage | no issue yet: a prompt change, so it owes `make eval-requirements` ([EVALUATION](EVALUATION.md)) |
+more. Nothing is listed now.

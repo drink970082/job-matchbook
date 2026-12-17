@@ -773,7 +773,9 @@ class _Breaker:
             self._run = []
 
 
-REQUIREMENTS_EVALUATOR_VERSION = "requirements-v1"
+# Names the prompt and the checks a stored result came from. Provenance only: nothing compares it,
+# so a new value re-checks nothing. v2: the minimum salary, and the answer's `requirements` key (#491).
+REQUIREMENTS_EVALUATOR_VERSION = "requirements-v2"
 
 
 def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_usd,

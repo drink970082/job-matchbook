@@ -72,7 +72,7 @@ RESUME = "Experienced Python and Django developer."
 
 
 def test_evaluate_requirements_disqualifies_on_a_clearance_requirement():
-    http = FakeHttp(json.dumps({"screen": {"clearance": {"requires_clearance": True}}}))
+    http = FakeHttp(json.dumps({"requirements": {"clearance": {"requires_clearance": True}}}))
     out = requirements_engine.evaluate_requirements(CLEARED_POSTING, extract=_ollama(http),
                                candidate={"security_clearance": "none"})
     assert out["disqualified"] is True
@@ -100,7 +100,7 @@ def test_evaluate_requirements_uses_injected_extract():
 
     def extract(prompt, schema):
         seen["prompt"] = prompt
-        return {"screen": {"clearance": {"requires_clearance": True}}}
+        return {"requirements": {"clearance": {"requires_clearance": True}}}
 
     out = requirements_engine.evaluate_requirements(CLEARED_POSTING, extract=extract,
                                candidate={"security_clearance": "none"})
@@ -143,17 +143,17 @@ def test_extract_failure_is_flagged_provider_error():
 
 
 def test_working_extract_sets_no_provider_error():
-    out = requirements_engine.evaluate_requirements(POSTING, extract=lambda p, s: {"screen": {}},
+    out = requirements_engine.evaluate_requirements(POSTING, extract=lambda p, s: {"requirements": {}},
                                candidate={"highest_degree": "Master's"})
     assert "provider_error" not in out
 
 
 @pytest.mark.parametrize("blind", [
     {"nonsense": 1},                    # valid JSON, no verdict anywhere
-    {"screen": "pass"},                 # `screen` present but not an object
-    {"screen": None},                   # the schema-legal way to say nothing
-    ["screen"],                         # not even a dict
-    "screen",
+    {"requirements": "pass"},                 # `requirements` present but not an object
+    {"requirements": None},                   # the schema-legal way to say nothing
+    ["requirements"],                         # not even a dict
+    "requirements",
 ])
 def test_a_blind_response_is_a_provider_error_not_a_verdict(blind):
     # A backend that answers with no usable verdict looks HEALTHY: degree and clearance
@@ -173,7 +173,7 @@ def test_a_blind_response_is_a_provider_error_not_a_verdict(blind):
 
 def test_the_flat_shape_is_a_verdict_and_is_honoured():
     # OBSERVED, not hypothetical: `make eval-requirements` hit this on a live qwen3.5:4b run
-    # (2026-07-29), roughly 1 call in 100 -- the model drops the `screen` wrapper and
+    # (2026-07-29), roughly 1 call in 100 -- the model drops the `requirements` wrapper and
     # returns the requirement keys at the top level, carrying a COMPLETE and correct
     # verdict. Reading it as silence threw that verdict away, and once a blind response
     # became a provider_error it aborted the eval outright on the first occurrence.
@@ -210,19 +210,19 @@ def test_the_flat_shape_and_the_schema_shape_agree():
     inner = {"degree": {"degree_levels": ["phd"], "degree_required": True}}
     candidate = {"highest_degree": "Master's"}
     flat = requirements_engine.evaluate_requirements(POSTING, extract=lambda p, s: inner, candidate=candidate)
-    nested = requirements_engine.evaluate_requirements(POSTING, extract=lambda p, s: {"screen": inner},
+    nested = requirements_engine.evaluate_requirements(POSTING, extract=lambda p, s: {"requirements": inner},
                                  candidate=candidate)
     assert flat == nested
 
 
 def test_an_empty_requirements_object_is_a_verdict_and_keeps_the_floor():
     # The deliberate residual, and the line the narrow scope is drawn on: a well-formed
-    # but empty `screen` dict is a backend that ANSWERED. The floor still runs, so a JD
+    # but empty `requirements` dict is a backend that ANSWERED. The floor still runs, so a JD
     # that says so outright is caught with no model data. Widening the blind check to
     # cover this would contradict the four tests that pin the floor.
     jd = "We will not sponsor employment visas for this position."
     out = requirements_engine.evaluate_requirements({**POSTING, "description": jd},
-                               extract=lambda p, s: {"screen": {}},
+                               extract=lambda p, s: {"requirements": {}},
                                candidate={"work_authorization": "needs visa sponsorship"})
     assert "provider_error" not in out
     assert out["disqualified"] is True
@@ -308,7 +308,7 @@ def test_requirements_request_sends_deterministic_options():
 def test_structured_candidate_renders_extraction_clauses_in_requirements_call():
     # locations is deliberately omitted: it's a code gate now (location_verdict off
     # posting["location"]), so it renders no extraction clause in the requirements prompt.
-    http = FakeHttp(json.dumps({"screen": {}}))
+    http = FakeHttp(json.dumps({"requirements": {}}))
     # The authorization clause only renders when CODE retrieved something to classify,
     # so the JD has to mention sponsorship for all three clauses to appear.
     posting = dict(POSTING, description="We need Python. We cannot sponsor visas.")
@@ -328,7 +328,7 @@ def test_structured_candidate_renders_extraction_clauses_in_requirements_call():
     assert "degree_required" in prompt
     assert "sponsorship_labels" in prompt
     assert "requires_clearance" in prompt
-    assert '"screen"' in prompt
+    assert '"requirements"' in prompt
     assert RESUME not in prompt                               # no résumé in the requirements call
 
 
@@ -345,7 +345,7 @@ def test_empty_candidate_fields_render_no_requirements_call():
 
 
 def _requirements_resp(checks):
-    return json.dumps({"screen": checks})
+    return json.dumps({"requirements": checks})
 
 
 # location: gated in CODE off posting["location"] (pycountry), not the LLM call
@@ -477,11 +477,11 @@ def test_blind_degree_levels_leave_a_gap_for_the_fallback():
                   {"degree_levels": [], "degree_required": True},
                   {"degree_levels": ["unclear"], "degree_required": True},
                   {"required_degree": "phd"}):           # a key the prompt does not ask for
-        out = requirements_engine._requirements_verdict({"screen": {"degree": entry}}, cand, "JD")
+        out = requirements_engine._requirements_verdict({"requirements": {"degree": entry}}, cand, "JD")
         assert "degree" not in out["requirements"], entry
     # "no degree required" needs no levels — it is a real answer, not a gap.
     out = requirements_engine._requirements_verdict(
-        {"screen": {"degree": {"degree_levels": [], "degree_required": False}}}, cand, "JD")
+        {"requirements": {"degree": {"degree_levels": [], "degree_required": False}}}, cand, "JD")
     assert out["requirements"]["degree"]["pass"] is True
 
 
@@ -736,7 +736,7 @@ _NEEDS_VISA = {"work_authorization": "needs visa sponsorship"}
 
 def _requirements_labels(labels, description):
     """Check `description` with the model returning `labels`, one per retrieved snippet."""
-    http = FakeHttp(json.dumps({"screen": {"authorization": {"sponsorship_labels": labels}}}))
+    http = FakeHttp(json.dumps({"requirements": {"authorization": {"sponsorship_labels": labels}}}))
     posting = dict(POSTING, description=description)
     return requirements_engine.evaluate_requirements(posting, extract=_ollama(http), candidate=_NEEDS_VISA)
 
@@ -959,7 +959,7 @@ def test_a_silent_jd_is_kept():
 
 def test_candidate_not_needing_sponsorship_is_never_gated():
     http = FakeHttp(json.dumps(
-        {"screen": {"authorization": {"sponsorship_labels": ["refuses"]}}}))
+        {"requirements": {"authorization": {"sponsorship_labels": ["refuses"]}}}))
     posting = dict(POSTING, description="We will not sponsor.")
     out = requirements_engine.evaluate_requirements(posting, extract=_ollama(http),
                                candidate={"work_authorization": "citizen"})
@@ -1158,7 +1158,7 @@ def test_blind_requirements_entry_still_leaves_a_gap_for_the_fallback():
         for spelling in ("", "   ", "unknown", "not specified", "N/A", "N.A.", "not stated",
                          "not mentioned", "unclear", "TBD", "varies", "?")]
     for blank in blanks:
-        data = {"screen": {"degree": blank, "clearance": {"requires_clearance": None}}}
+        data = {"requirements": {"degree": blank, "clearance": {"requires_clearance": None}}}
         out = requirements_engine._requirements_verdict(data, cand, "JD text")
         assert "degree" not in out["requirements"], f"blind degree materialized for {blank!r}"
         assert "clearance" not in out["requirements"]
@@ -1166,7 +1166,7 @@ def test_blind_requirements_entry_still_leaves_a_gap_for_the_fallback():
 
     # A real answer still materializes -- including `False`, which is a fact, not a gap.
     out = requirements_engine._requirements_verdict(
-        {"screen": {"degree": {"degree_levels": ["phd"], "degree_required": True},
+        {"requirements": {"degree": {"degree_levels": ["phd"], "degree_required": True},
                     "clearance": {"requires_clearance": False}}}, cand, "JD text")
     assert out["requirements"]["clearance"]["pass"] is True
     assert out["requirements"]["degree"]["pass"] is False   # bachelors < phd
@@ -1178,7 +1178,7 @@ def test_authorization_still_ruled_when_the_model_returns_no_entry():
     # (NO_SPONSOR_PHRASES over the JD), so it produces a real verdict with no model
     # data and must keep writing its key.
     posting = dict(POSTING, description="We do not sponsor work visas.")
-    out = requirements_engine.evaluate_requirements(posting, extract=lambda p, s: {"screen": {}},
+    out = requirements_engine.evaluate_requirements(posting, extract=lambda p, s: {"requirements": {}},
                                candidate={"work_authorization": "needs visa sponsorship"})
     assert out["requirements"]["authorization"]["pass"] is False
     assert out["disqualified"] is True
@@ -1208,8 +1208,108 @@ def _strict_mode_violations(node, path="$"):
 def test_requirements_schema_is_strict_mode_valid():
     # REQUIREMENTS_SCHEMA reaches `codex exec --output-schema` and the api backend's
     # strict json_schema; a missing `required` key 400s every call on those backends.
-    bad = list(_strict_mode_violations(requirements_prompts.REQUIREMENTS_SCHEMA, "REQUIREMENTS_SCHEMA"))
-    assert not bad, "strict-mode violations:\n" + "\n".join(bad)
+    for name in ("REQUIREMENTS_SCHEMA", "REQUIREMENTS_SCHEMA_WITH_SALARY"):
+        bad = list(_strict_mode_violations(getattr(requirements_prompts, name), name))
+        assert not bad, "strict-mode violations:\n" + "\n".join(bad)
+
+
+# --- the minimum salary (#491) --------------------------------------------------
+
+PAY = {"minimum": 80000, "maximum": 95000, "period": "year", "currency": "USD", "pay": "base"}
+PAY_TEXT = "We need Python. Base salary: $80,000 - $95,000 per year."
+
+
+def _salary(text=PAY_TEXT, **answer):
+    return requirements_engine.evaluate_requirements(
+        {**POSTING, "description": text}, candidate={"min_base_salary": 100000},
+        extract=lambda _p, _s: {"requirements": {"salary": {**PAY, **answer}}})
+
+
+def test_a_stated_range_below_the_minimum_cuts_with_both_numbers_in_the_note():
+    out = _salary()
+    note = "stated maximum USD 95,000 is below 100,000"
+    assert out == {"requirements": {"salary": {"pass": False, "note": note}},
+                   "disqualified": True, "disqualification_reason": f"salary: {note}"}
+
+
+@pytest.mark.parametrize("text,low,top", [
+    ("Salary: $90,000 - $120,000", 90000, 120000),       # across
+    ("Salary: $150,000 - $200,000", 150000, 200000),     # above
+    ("Salary: $80,000 - $100,000", 80000, 100000),       # a maximum equal to the minimum
+    ("Salary: $80-100K", 80000, 100000.0),
+])
+def test_a_stated_range_that_reaches_the_minimum_passes(text, low, top):
+    out = _salary(text, minimum=low, maximum=top)
+    assert out["requirements"]["salary"] == {"pass": True, "note": ""}
+    assert out["disqualified"] is False
+
+
+@pytest.mark.parametrize("text", ["$80,000.00 to $95,000.00", "80k-95k", "$80 - 95K a year", "USD 80000 - 95000"])
+def test_the_written_forms_of_a_figure_count_as_stated(text):
+    assert _salary(text)["disqualified"] is True
+
+
+@pytest.mark.parametrize("why,text,answer", [
+    ("no salary", "We need Python.", dict(minimum=None, maximum=None, period="unknown", currency="unknown", pay="unknown")),
+    ("hourly", "Pay: $38 - $45 per hour", dict(minimum=38, maximum=45, period="hour")),
+    ("hourly, read as a year", "Pay: $38 - $45 per hour", dict(minimum=38, maximum=45)),
+    ("monthly, read as a year", "Pay: $7,000 - $8,000 monthly", dict(minimum=7000, maximum=8000)),
+    ("total compensation", PAY_TEXT, dict(pay="total")),
+    ("maybe total compensation", PAY_TEXT, dict(pay="unknown")),
+    ("another currency", "Salary: CAD 80,000 - 95,000", dict(currency="CAD")),
+    ("currency not stated", PAY_TEXT, dict(currency="unknown")),
+    ("period not stated", PAY_TEXT, dict(period="unknown")),
+    ("only a bottom", "From $95,000", dict(minimum=95000, maximum=None)),
+    ("only a top", "Up to $95,000", dict(minimum=None)),
+    ("one figure twice", "Salary: $95,000", dict(minimum=95000)),
+    ("ends swapped", PAY_TEXT, dict(minimum=95000, maximum=80000)),
+    ("a figure the posting does not state", "Pay: $38 - $45 per hour", {}),
+    ("an off-shape figure", PAY_TEXT, dict(maximum="95,000")),
+    ("a bool for a figure", PAY_TEXT, dict(maximum=True)),
+    ("no number", PAY_TEXT, dict(maximum=float("nan"))),
+    ("an endless number", PAY_TEXT, dict(maximum=float("inf"))),
+])
+def test_what_is_no_annual_base_range_in_usd_keeps_and_leaves_no_salary_entry(why, text, answer):
+    out = _salary(text, **answer)
+    assert out["disqualified"] is False and "salary" not in out["requirements"], why
+
+
+@pytest.mark.parametrize("answer", [{}, {"salary": None}, {"salary": "95,000"}, {"salary": {}}])
+def test_a_missing_salary_answer_keeps(answer):
+    out = requirements_engine.evaluate_requirements(
+        {**POSTING, "description": PAY_TEXT}, candidate={"min_base_salary": 100000},
+        extract=lambda _p, _s: {"requirements": answer})
+    assert out == {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
+
+
+def test_pay_is_asked_about_only_with_a_minimum_and_in_the_call_the_posting_already_gets():
+    calls = []
+
+    def extract(prompt, schema):
+        calls.append((prompt, schema["properties"]["requirements"]))
+        return {"requirements": {"salary": PAY}}
+
+    posting = {**POSTING, "description": "We need Python."}
+    for candidate in ({"security_clearance": "none"}, {"security_clearance": "none", "min_base_salary": None}):
+        out = requirements_engine.evaluate_requirements(posting, extract=extract, candidate=candidate)
+        prompt, facts = calls.pop()
+        assert calls == [] and "salary" not in prompt.lower()
+        assert "salary" not in facts["properties"] and "salary" not in facts["required"]
+        assert "salary" not in out["requirements"]   # an answer nobody asked for is ignored
+
+    both = {"security_clearance": "none", "min_base_salary": 100000}
+    requirements_engine.evaluate_requirements(posting, extract=extract, candidate=both)
+    [(prompt, facts)] = calls
+    assert "- clearance:" in prompt and "- salary:" in prompt and "100000" not in prompt
+    example = next(line for line in prompt.splitlines() if line.startswith('{"requirements"'))
+    assert set(json.loads(example)["requirements"]) == set(facts["properties"]) == set(facts["required"])
+
+
+def test_a_minimum_alone_needs_the_provider_unless_code_cut_the_posting():
+    need = requirements_engine.requirements_need_provider
+    assert need(POSTING, extract=print, candidate={"min_base_salary": 100000}) is True
+    assert need({**POSTING, "job_title": "Intern"}, extract=print,
+                candidate={"min_base_salary": 100000, "exclude_internships": True}) is False
 
 
 # #206: contract / part-time / temporary, decided from the title like internships.
@@ -1276,6 +1376,6 @@ def test_exclude_contract_disqualifies_without_a_requirements_call():
 
 def test_contract_title_kept_without_the_flag():
     out = requirements_engine.deterministic_requirements(
-        {"screen": {}, "disqualified": False, "disqualification_reason": ""},
+        {"requirements": {}, "disqualified": False, "disqualification_reason": ""},
         {**POSTING, "job_title": "Engineer (Contract)"}, {"exclude_internships": True})
     assert out["disqualified"] is False

@@ -34,6 +34,7 @@ export interface ProfileFields {
     security_clearance: string
     exclude_internships: boolean
     exclude_contract: boolean
+    min_base_salary: number | null // the lowest annual base salary to accept, USD; null = no salary check
     education: Education[]
     experience: Experience[]
     max_required_years: number | null // the most a posting may require; null = no experience cut, 0 is a real value
@@ -49,8 +50,11 @@ const MAX_ROWS = 30
 const MAX_TEXT = 200
 const MAX_AGE_DAYS = 3650
 const MAX_YEARS = 60
+// The worker's profile_vocabulary.LOWEST_ANNUAL_SALARY and profile.MAX_BASE_SALARY.
+export const MIN_SALARY = 15_000
+export const MAX_SALARY = 10_000_000
 export const PROFILE_FIELDS: readonly ProfileField[] = ['title_include', 'title_exclude', 'max_age_days', 'locations',
-    'work_authorization', 'security_clearance', 'exclude_internships', 'exclude_contract',
+    'work_authorization', 'security_clearance', 'exclude_internships', 'exclude_contract', 'min_base_salary',
     'education', 'experience', 'max_required_years', 'target_roles', 'open_to', 'not_interested']
 
 const text = (v: unknown, what: string, max: number) => {
@@ -131,6 +135,13 @@ export function validateProfilePatch(input: unknown): Partial<ProfileFields> {
         if (typeof o[key] !== 'boolean') throw new Refusal(`${key} must be true or false`)
         out[key] = o[key] as boolean
     }
+    if (o.min_base_salary !== undefined) {
+        const n = o.min_base_salary
+        if (n !== null && (typeof n !== 'number' || !Number.isInteger(n) || n < MIN_SALARY || n > MAX_SALARY)) {
+            throw new Refusal(`min_base_salary must be empty or a whole number from ${MIN_SALARY} to ${MAX_SALARY}`)
+        }
+        out.min_base_salary = n
+    }
     if (o.education !== undefined) out.education = education(o.education)
     if (o.experience !== undefined) out.experience = experience(o.experience)
     if (o.max_required_years !== undefined) {
@@ -175,6 +186,7 @@ export function profileView(row: Row) {
         security_clearance: String(row.security_clearance ?? ''),
         exclude_internships: Boolean(row.exclude_internships),
         exclude_contract: Boolean(row.exclude_contract),
+        min_base_salary: (row.min_base_salary as number | null | undefined) ?? null,
         max_required_years: (row.max_required_years as number | null | undefined) ?? null,
         highest_degree: highestDegree(fields.education),
         triage_configured: fields.target_roles.length > 0,
@@ -195,9 +207,9 @@ export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.
 // The requirements stage has something to check: same rule as the worker's
 // CandidateProfile.requirements_candidate().
 export const requirementsConfigured = (p: Pick<ProfileView, 'education' | 'work_authorization' |
-    'security_clearance' | 'locations' | 'exclude_internships' | 'exclude_contract'>) =>
+    'security_clearance' | 'locations' | 'exclude_internships' | 'exclude_contract' | 'min_base_salary'>) =>
     p.education.length > 0 || !!p.work_authorization.trim() || !!p.security_clearance.trim()
-    || p.locations.length > 0 || p.exclude_internships || p.exclude_contract
+    || p.locations.length > 0 || p.exclude_internships || p.exclude_contract || p.min_base_salary !== null
 
 // The one setup rule (#227) over the stored row (or null), pinned by the `setup` cases of
 // worker/tests/fixtures/candidate-profile-cases.json. `confirmed` gates every model stage.

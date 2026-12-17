@@ -295,6 +295,15 @@ test('set_candidate_profile writes only the given fields', async () => {
         expect((await write('set_candidate_profile', { max_required_years })).isError).toBe(true)
     }
 
+    // The minimum salary (#491): set, kept by another edit, cleared with null, and bounded.
+    for (const [given, stored] of [[{ min_base_salary: 100000 }, 100000], [{ open_to: ['y'] }, 100000], [{ min_base_salary: null }, null]] as const) {
+        const set = await write('set_candidate_profile', given)
+        expect([set.isError, set.data.candidate_profile.min_base_salary]).toEqual([false, stored])
+    }
+    for (const min_base_salary of [0, 100, 14999, 10000001, 100000.5, '100000']) {
+        expect((await write('set_candidate_profile', { min_base_salary })).isError).toBe(true)
+    }
+
     // A parameter that is gone (#433) or unknown is refused by name, alone or beside a field, and nothing is written.
     const before = await prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })
     for (const gone of ['custom_profile_text', 'custom_yoe_context', 'clear_custom_triage_context', 'clear_custom_packs', 'taget_roles']) {

@@ -63,7 +63,7 @@ def test_requirements_only_pass_avoids_legacy_imports_prompts_and_resume_reads()
             assert backend == "codex"
             def extract(prompt, schema):
                 calls.append((prompt, schema))
-                return {"screen": {"degree": {
+                return {"requirements": {"degree": {
                     "degree_levels": ["bachelor's"], "degree_required": False}}}
             return extract
         run.make_extractor = fake_make_extractor

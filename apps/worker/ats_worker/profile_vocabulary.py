@@ -22,3 +22,8 @@ VALID_WORK_AUTHORIZATION = ("citizen", "permanent resident",
 # enough for any posting. Blank is "don't check this".
 NO_CLEARANCE = "none"
 VALID_SECURITY_CLEARANCE = (NO_CLEARANCE, "confidential", "secret", "top secret", "ts/sci")
+
+# About a year of full-time work at the US federal minimum wage. The profile refuses a
+# `min_base_salary` below it ("100" for 100,000 would check nothing), and the requirements
+# stage reads no stated figure below it as a year's pay.
+LOWEST_ANNUAL_SALARY = 15_000

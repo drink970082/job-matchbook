@@ -26,7 +26,7 @@ let stored: Stored
 const edit = (locations: string[]) => { stored = { ...stored, version: stored.version + 1, locations } }
 const read = () => ({ profile: stored.version === 0 ? null : {
     title_include: [], title_exclude: [], max_age_days: 0, locations: stored.locations, work_authorization: '',
-    security_clearance: '', exclude_internships: false, exclude_contract: false, education: [], experience: [],
+    security_clearance: '', exclude_internships: false, exclude_contract: false, min_base_salary: null, education: [], experience: [],
     target_roles: ['Backend'], open_to: stored.openTo, not_interested: [], max_required_years: stored.years,
     version: stored.version, actor: 'mcp', confirmed_at: null } }) as any
 

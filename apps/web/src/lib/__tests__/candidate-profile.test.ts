@@ -52,6 +52,12 @@ test('the maximum required years: unset and 0 are two values', () => {
     }
 })
 
+test.each<[number | null]>(CASES.min_base_salary.map((n: any) => [n]))('a minimum salary of %j is taken like the worker takes it', (n) => {
+    expect(validateProfilePatch({ min_base_salary: n })).toEqual({ min_base_salary: n })
+    expect(profileView({ min_base_salary: n }).min_base_salary).toBe(n)
+    expect(requirementsConfigured(profileView({ min_base_salary: n }))).toBe(n !== null)
+})
+
 test('limits and types', () => {
     expect(() => validateProfilePatch({ locations: Array(51).fill('x') })).toThrow('over 50 entries')
     expect(() => validateProfilePatch({ target_roles: ['x'.repeat(201)] })).toThrow('over 200 characters')
