@@ -22,10 +22,15 @@ import requests
 from bs4 import BeautifulSoup
 
 from ats_worker.fetch import _detail
+from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._recipe import apply_css_fields
 from ats_worker.util import BROWSER_UA, is_safe_public_url
 
 SOURCE = "browser"
+CAPABILITIES = Capabilities(
+    stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
+    # Pagination ends on a render that timed out or was walled.
+    absence_closes=False)
 
 _INSTALL_HINT = (
     "source 'browser' needs Playwright: "

@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import requests
 
+from ats_worker.fetch._capabilities import Capabilities
 from ats_worker.util import html_to_text, join_present
 
 SOURCE = "workable"
+# One call returns the whole board or raises, so an id missing from it is absent.
+CAPABILITIES = Capabilities(absence_closes=True)
 API = "https://apply.workable.com/api/v1/widget/accounts/{slug}"
 
 

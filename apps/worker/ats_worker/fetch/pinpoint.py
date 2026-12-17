@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import requests
 
+from ats_worker.fetch._capabilities import Capabilities
 from ats_worker.util import get_redirect_safe, html_to_text, slug_url
 
 SOURCE = "pinpoint"
+# One call returns the whole board or raises, so an id missing from it is absent.
+CAPABILITIES = Capabilities(absence_closes=True)
 API = "https://{slug}.pinpointhq.com/postings.json"
 
 # JD sections to merge, in reading order (benefits/perks are boilerplate, skipped).

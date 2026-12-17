@@ -375,6 +375,12 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `posted_at`). A per-board adapter (`fetch`) lists a whole board and can be watch-listed;
   a per-listing adapter (`fetch_one`, `fetch.DETAIL_SOURCES`) fetches one posting by id and
   serves the feed and the dead-link check. Rules:
+  - **Capabilities.** Each adapter declares what it can do once, in its `CAPABILITIES`
+    (`fetch/_capabilities.py`): its stub gate (the verdicts it honors, whether a stub counts
+    as seen on the board, whether it needs the pass's `now`), whether it reports inactive
+    postings or an early stop, and whether absence from its list closes a posting. The
+    `fetch.*_SOURCES` sets below are derived from it (`DETAIL_SOURCES` from `fetch_one`), and
+    the pipeline selects by set, never by a board's name.
   - **Postings without a date.** icims, smartrecruiters, pinpoint, workable and oracle
     return no posting date, and `custom` and `browser` return one only when the recipe
     maps `posted_at`. Every other board date, a recipe's included, and the feed's are read by
@@ -572,7 +578,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     pinpoint, workable: one call that returns the whole board or raises) a stored posting
     missing from 3 consecutive successful, non-empty lists becomes `source_state='closed'`.
     The other sources are left out because their list can be short without raising; the
-    reason for each is beside the constant.
+    reason for each is in its adapter's `CAPABILITIES`.
   - **`run_expire`** re-checks up to 50 live postings per pass from the per-listing
     sources (workday, smartrecruiters, oracle, jobvite), least recently attempted first.
     Only a 404 or 410 closes one; every other outcome records `inconclusive` with a fixed

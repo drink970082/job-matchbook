@@ -81,21 +81,19 @@
   socket bind — the only compose knob touching bind resolution; it would make a poisoned
   host path fail the start instead of being mkdir'd. Untested here (legacy `Binds` path).
 
-- **Fetch capability registry (`AdapterSpec`) — rejected · do not re-derive.** The proposal was to replace the collections in
-  `fetch/__init__.py` (`ADAPTERS` · `STUB_GATE_SOURCES` · `DETAIL_SOURCES`) and
-  `config.RECIPE_SOURCES` with one frozen dataclass of explicit capability booleans, so an
-  agent adding a source can't forget a `frozenset`. **Rejected on two counts.**
-  (1) *The failure it prevents is already loud or already harmless*: forgetting
-  `VALID_SOURCES` raises `ConfigError` at startup; forgetting `RECIPE_SOURCES` reds
+- **A central source registry (`AdapterSpec`) — rejected · do not re-derive.** The proposal was one table that
+  holds every fact about a source: the adapter, its capabilities, watchlist and recipe
+  membership, and feed routability. Capabilities are declared, by each adapter in its own file
+  (`fetch/_capabilities.py`); the rest is turned down on two counts.
+  (1) *The failure it prevents is already loud*: forgetting
+  `VALID_SOURCES` refuses the board when it is added; forgetting `RECIPE_SOURCES` reds
   `test_recipe_sources_match_web`; `DETAIL_SOURCES` is **derived**
-  (`hasattr(m, "fetch_one")`) and cannot be forgotten; forgetting `STUB_GATE_SOURCES`
-  only costs an optimization and fails open. Five of the seven proposed booleans are
-  likewise derivable from what the module already exposes. (2) *One field would be an
+  (`hasattr(m, "fetch_one")`) and cannot be forgotten. (2) *One field would be an
   outright second source of truth*: feed routability lives in
   `feed/resolve.py:resolve_url`, a URL-pattern parser, not a registry — Pinpoint has
   an adapter and a watchlist row but no host route — so a `feed_enabled: bool` would
-  eventually disagree with the parser silently. The real gap the proposal was
-  reaching for is narrower and is the SPEC source-matrix test (`test_spec_matrix_matches_adapters`). A narrower
+  eventually disagree with the parser silently. The SPEC source matrix is checked by
+  `test_spec_matrix_matches_adapters`. A narrower
   variant (#175: a dependency-free `sources.py` flag table, no feed field, deriving
   `config.VALID_SOURCES`) was also turned down on count (1): it saves one duplicated
   tuple in `config.py` for a new file and test; the README checklist covers the gap.

@@ -19,11 +19,17 @@ from urllib.parse import urljoin
 
 import requests
 
+from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._pacing import retry_after
 from ats_worker.fetch._paged import paged_details
 from ats_worker.util import get_redirect_safe, html_to_text, slug_url, to_iso_date
 
 SOURCE = "phenom"
+CAPABILITIES = Capabilities(
+    stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
+    reports_stop=True,
+    # A throttled board is salvaged as its first pages.
+    absence_closes=False)
 
 # HTTP 429 handling for the SEARCH pagination. A real pass (2026-07-22) lost a
 # whole phenom board to a 429 at deep pagination (start=930): the raise unwound the
