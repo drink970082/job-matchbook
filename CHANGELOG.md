@@ -7,6 +7,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A requirements cut says what it found (#455)**: the Jobs page reads "Cut by the requirements
+  stage: location, on-site in India" where it said "location" alone, and MCP has the same text in
+  `reason.text` of `list_jobs` and `get_job`, which was null for these cuts. Postings cut before this
+  version show it too. The codes and the counts by reason are the same. The text can come from a
+  model or the posting: it is one line of plain text, at most 300 characters for each failed
+  requirement, and the MCP descriptions tell the client to treat it as data.
 - **The Applications table never ends on an empty page (#467)**: deleting the only application of
   the last page shows the page before it. The table no longer reads its rows a second time right
   after the page opens; after the browser's Back or Forward the rows, figures and charts are

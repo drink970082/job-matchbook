@@ -7,11 +7,11 @@ const cut = (requirements_result_json: string | null, over: Partial<ReasonEviden
     state: 'cut', requirements_result_json, triage_state: null, triage_reasons_json: null,
     override_decision: null, override_reason: null, ...over,
 })
-const requirements = (codes: string[]) => ({ by: 'requirements', codes, text: null })
+const requirements = (codes: string[], text: string | null = null) => ({ by: 'requirements', codes, text })
 const triage = (codes: string[]) => ({ by: 'triage', codes, text: null })
 
 test.each([
-    ['explicit disqualification', '{"requirements":{"degree":{"pass":false,"note":"n"}},"disqualified":true}', requirements(['degree'])],
+    ['explicit disqualification', '{"requirements":{"degree":{"pass":false,"note":"n"}},"disqualified":true}', requirements(['degree'], 'n')],
     ['a rule and a passing check', '{"requirements":{"location":{"pass":false},"degree":{"pass":true}},"disqualified":true}', requirements(['location'])],
     ['several failing checks', '{"requirements":{"location":{"pass":false},"degree":{"pass":false}},"disqualified":true}', requirements(['location', 'degree'])],
     ['disqualification without checks', '{"disqualified":true}', requirements(['unknown'])],
@@ -26,6 +26,27 @@ test.each([
     ['no requirements result', null, triage([])],
 ])('a cut with %s', (_name, raw, expected) => {
     expect(postingReason(cut(raw))).toEqual(expected)
+})
+
+// What the failed checks found (#455). Not a passing check's note, which says nothing of the cut.
+const noted = (...checks: Array<[string, unknown, boolean?]>) => JSON.stringify({ disqualified: true,
+    requirements: Object.fromEntries(checks.map(([check, note, pass = false]) => [check, { pass, note }])) })
+const notes: Array<[string, string, ReturnType<typeof requirements>]> = [
+    ['one', noted(['location', 'on-site in India']), requirements(['location'], 'on-site in India')],
+    ['several, in the order of the codes', noted(['location', 'on-site in India'], ['degree', 'requires a PhD'], ['clearance', 'not this', true]),
+        requirements(['location', 'degree'], 'on-site in India; requires a PhD')],
+    ['none on one of several', noted(['location', ''], ['degree', 'requires a PhD']), requirements(['location', 'degree'], 'requires a PhD')],
+    ['a blank one', noted(['location', ' \n ']), requirements(['location'])],
+    ['ones that are no text', noted(['location', null], ['degree', 7], ['clearance', { a: 1 }], ['authorization', ['x']]),
+        requirements(['location', 'degree', 'clearance', 'authorization'])],
+    ['a null check beside a failed one', '{"requirements":{"location":null,"degree":{"pass":false,"note":"n"}},"disqualified":true}', requirements(['degree'], 'n')],
+    ['line breaks, control and direction characters', noted(['authorization', 'a\r\n\tb\u0000c \u202Etxt\u2028d']), requirements(['authorization'], 'a b c txt d')],
+    ['markup, kept as the text it is', noted(['authorization', '<b>**x**</b>']), requirements(['authorization'], '<b>**x**</b>')],
+    ['a long one', noted(['authorization', '\u{1F600}'.repeat(301)], ['degree', 'x'.repeat(300)]),
+        requirements(['authorization', 'degree'], `${'\u{1F600}'.repeat(300)}...; ${'x'.repeat(300)}`)],
+]
+test('the notes of a requirements cut are its text, each a bounded line; its codes stay', () => {
+    for (const [name, raw, expected] of notes) expect([name, postingReason(cut(raw))]).toEqual([name, expected])
 })
 
 test('triage codes count only once triage settled, and a malformed list reads as none', () => {

@@ -71,7 +71,7 @@ test('the state filter lists every state; a cut shows its reason; Rescue and Und
 
     await state.selectOption('cut')
     const initech = page.locator('tr', { hasText: 'Initech Cloud' })
-    await expect(initech).toContainText('Cut by the requirements stage: degree')
+    await expect(initech).toContainText('Cut by the requirements stage: degree, requires a PhD')
     await expect(page.locator('tr', { hasText: 'Globex Analytics' })).toContainText('Cut by triage: preference_weak')
 
     // Rescue takes it out of the cuts; Undo puts it back.

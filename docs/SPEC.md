@@ -677,7 +677,7 @@ through Prisma and writes only through Server Actions.
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
   an invalid argument) is returned as a tool error; any other is logged by type and
   returned as a fixed message, never driver text or a database path. The server instructions mark job
-  descriptions, notes, scraped text and email text as untrusted data. A write key's also say to
+  descriptions, notes, reason texts, scraped text and email text as untrusted data. A write key's also say to
   write only when the operator asks, to check for a duplicate before recording an application, never to
   guess when none or several match, and to propose each change read from email and wait
   for the go-ahead. `list_jobs` says that a read that failed or stopped early is never "no jobs".
@@ -877,8 +877,12 @@ result for a requirements cut, triage's reasons for a triage cut, the override's
 for the human's. `lib/posting-reason.ts` derives it once, for a kept or a cut posting
 (`null` otherwise), as `{by, codes, text}`: `human` with the override's text when an
 override decides; `requirements` with the failed checks when the requirements result
-disqualified a cut; else `triage` with its reason codes (`triage_given_up` when it gave
-up). The intake funnel counts each cut under that `by`, so it and MCP attribute a cut
+disqualified a cut, and as `text` those checks' notes ("on-site in India"), joined with "; " in
+the order of the codes, `null` when none has one; else `triage` with its reason codes (`triage_given_up` when it gave
+up). A note can hold text a model or the posting wrote, also one stored by an earlier version: it
+is put on one line without control or invisible characters, cut after 300 characters, shown as
+plain text in the web, and named untrusted data in the MCP instructions and `list_jobs`. The
+intake funnel counts each cut under that `by`, so it and MCP attribute a cut
 alike.
 
 ```
@@ -1526,6 +1530,7 @@ changes it.
 | Sources whose list can be short without raising never close by absence | `apps/worker/tests/test_closure.py::test_sources_without_a_complete_id_list_never_close_by_absence` |
 | A closed posting leaves the requirements stage and triage queues | `apps/worker/tests/test_closure.py::test_closed_rows_leave_the_requirements_and_triage_queues` |
 | An explicitly inactive SmartRecruiters detail does not reopen a closed posting | `apps/worker/tests/test_feed_pipeline.py::test_run_fetch_does_not_reopen_closed_smartrecruiters_row_from_inactive_detail` |
+| A requirements cut's text is its failed checks' notes; a missing, blank or malformed one adds nothing and changes no code | `apps/web/src/lib/__tests__/posting-reason.test.ts::the notes of a requirements cut are its text, each a bounded line; its codes stay` |
 | One derivation gives each posting its state: no state with an application, then closed, then the override, then the verdict (a value no code writes is no state) | `apps/web/src/__tests__/posting-state.int.test.ts::every row reports its state` |
 | The worker writes only the verdicts `in_progress`, `kept` and `cut` | `apps/worker/tests/test_db.py::test_the_worker_writes_only_the_three_verdicts` |
 | Each state's list, its count and the default (`kept`) agree | `apps/web/src/__tests__/posting-state.int.test.ts::each state lists exactly its cases, the counts agree, and kept is the default` |

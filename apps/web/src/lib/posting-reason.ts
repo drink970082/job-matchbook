@@ -1,7 +1,7 @@
 // A kept or cut posting's reason (docs/GLOSSARY.md "reason"), derived here and nowhere
 // else: which stage decided, and from what it stored. The human's override decides when
 // there is one (its own text); a cut with a disqualifying requirements result is the
-// requirements stage's (the checks it failed); any other kept or cut posting is triage's
+// requirements stage's (the checks it failed, and their notes as text); any other kept or cut posting is triage's
 // (its reason codes, `triage_given_up` when it gave up). In progress, closed and no state
 // have no reason. The intake funnel counts each cut under its `by`.
 
@@ -26,12 +26,31 @@ export function disqualified(raw: string | null): boolean {
     try { return JSON.parse(raw ?? '')?.disqualified === true } catch { return false }
 }
 
-// The requirement checks a cut failed; one posting can fail several.
-export function failedChecks(raw: string | null): string[] {
+// The failed checks of a stored requirements result, by check; none when it cannot be read.
+function failures(raw: string | null): [check: string, result: Record<string, unknown>][] {
     let checks: unknown
     try { checks = JSON.parse(raw ?? '')?.requirements } catch { checks = null }
-    const failed = isObject(checks) ? Object.keys(checks).filter((k) => (checks as any)[k]?.pass === false) : []
+    return isObject(checks) ? Object.entries(checks).filter(([, result]) => result?.pass === false) : []
+}
+
+// The requirement checks a cut failed; one posting can fail several.
+export function failedChecks(raw: string | null): string[] {
+    const failed = failures(raw).map(([check]) => check)
     return failed.length ? failed : ['unknown']
+}
+
+const NOTE_MAX = 300
+
+// What the failed checks found, in the order of `failedChecks`, or null when none says. A note
+// can hold text a model or the posting wrote: one line, no control or invisible formatting
+// characters, of a bounded length.
+function failedNotes(raw: string | null): string | null {
+    const notes = failures(raw).flatMap(([, { note }]) => {
+        const chars = typeof note === 'string' ? Array.from(note.replace(/[\p{C}\s]+/gu, ' ').trim()) : []
+        if (chars.length === 0) return []
+        return [chars.length > NOTE_MAX ? `${chars.slice(0, NOTE_MAX).join('').trimEnd()}...` : chars.join('')]
+    })
+    return notes.length ? notes.join('; ') : null
 }
 
 // Triage's stored reason codes, only once it settled (complete or given up).
@@ -49,7 +68,7 @@ export function postingReason(p: ReasonEvidence): PostingReason | null {
     if (p.state !== 'kept' && p.state !== 'cut') return null
     if (p.override_decision === p.state) return { by: 'human', codes: [], text: p.override_reason }
     if (p.state === 'cut' && disqualified(p.requirements_result_json)) {
-        return { by: 'requirements', codes: failedChecks(p.requirements_result_json), text: null }
+        return { by: 'requirements', codes: failedChecks(p.requirements_result_json), text: failedNotes(p.requirements_result_json) }
     }
     return { by: 'triage', codes: triageReasons(p.triage_state, p.triage_reasons_json), text: null }
 }

@@ -102,8 +102,8 @@ async function seedStates() {
     await override(rescued.id, 'kept', 'remote is fine')
 
     const reqCut = await posting('requirements_cut', { verdict: 'cut' })
-    await requirements(reqCut.id, '{"disqualified": true, "requirements": {"location": {"pass": false}, ' +
-        '"clearance": {"pass": false}, "degree": {"pass": true}}}')
+    await requirements(reqCut.id, '{"disqualified": true, "requirements": {"location": {"pass": false, "note": "on-site in India"}, ' +
+        '"clearance": {"pass": false}, "degree": {"pass": true, "note": "not the cut"}}}')
     const triageCut = await posting('triage_cut', { verdict: 'cut' })
     await requirements(triageCut.id, '{"disqualified": false, "requirements": {}}')
     await triage(triageCut.id, 'complete', 'cut', '["not_target_role"]')
@@ -148,7 +148,7 @@ test('list_jobs(state=cut) is every cut with its reason, in one call', async () 
     expect(data.total).toBe(4)
     const byTitle = Object.fromEntries(data.items.map((j: { job_title: string; reason: unknown }) => [j.job_title, j.reason]))
     expect(byTitle).toEqual({
-        requirements_cut: { by: 'requirements', codes: ['location', 'clearance'], text: null },
+        requirements_cut: { by: 'requirements', codes: ['location', 'clearance'], text: 'on-site in India' },
         triage_cut: { by: 'triage', codes: ['not_target_role'], text: null },
         human_cut: { by: 'human', codes: [], text: 'not interested' },
         human_over_requirements: { by: 'human', codes: [], text: null },

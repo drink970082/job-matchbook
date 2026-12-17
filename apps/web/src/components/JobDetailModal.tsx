@@ -60,7 +60,7 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                                 )}
                             </div>
                             {reasonLine(job.state, job.reason) && (
-                                <p className="text-sm text-muted-foreground">{reasonLine(job.state, job.reason)}</p>
+                                <p className="break-words text-sm text-muted-foreground">{reasonLine(job.state, job.reason)}</p>
                             )}
                         </div>
                     )}
