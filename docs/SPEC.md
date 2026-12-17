@@ -268,7 +268,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
        future: a pass runs (the catch-up), so postings are judged within an hour of
        confirming (the confirmation gate below).
     6. No posting is stored and a watchlist board added since the last counted pass started
-       has no fetch record (`db.first_fetch_owed`: the setup checklist sets the provider
+       has no fetch record (`first_fetch_owed`: the setup checklist sets the provider
        before the board, so the first counted pass can find an empty watchlist): a pass
        runs. A fetch writes the board's `last_fetch_status` whether it succeeds or fails,
        and a pass killed before reaching a board still had it on its watchlist, so each
@@ -276,7 +276,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     7. The stored interval has passed since the last counted pass started: a pass runs.
   - A **counted** pass is a pass record row of any status except `failed` with
     `settings_invalid` or `profile_invalid`: those stop before any fetch or provider call
-    (`db.last_pass_started`). A crashed, killed or running pass counts, so a restart loop runs
+    (`last_counted_start`). A crashed, killed or running pass counts, so a restart loop runs
     at most one pass that does work per interval.
   - The interval is counted in clock hours from the hour the last counted pass started in, so
     there is no fixed time of day: after a pass at 14:20 the next one at 6 h is at the 20:00
@@ -365,10 +365,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     else null). Browser sources on without Playwright, with a browser board on the
     watchlist, print a `[browser]` line; each browser-source board then fails with the
     install hint.
-- **`config.py` — fixed vocabularies.** The watchlist sources (`VALID_SOURCES`,
-  `RECIPE_SOURCES`), the default pass interval and feed categories, the work-authorization
-  vocabulary, and the `Candidate` and `Feed` value types. No file is read. The pass
-  interval must divide 24 (`settings.resolve`), so passes keep the same hours every day.
+- **`config.py` — source lists and defaults.** The watchlist sources (`VALID_SOURCES`,
+  `RECIPE_SOURCES`), the default pass interval and feed categories, and the `Feed` value
+  type. No file is read. The pass interval must divide 24 (`settings.resolve`), so passes
+  keep the same hours every day.
 - **`fetch/` — board adapters.** One module per platform, registered in `fetch.ADAPTERS`.
   Each returns posting dicts with the keys of `util.POSTING_FIELDS` (`source`,
   `external_id`, `company_name`, `job_title`, `location`, `job_url`, `description`,
@@ -482,9 +482,11 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   server-rendered HTML.
 - **`db.py` — SQLite access.** Connects with WAL and a 5000 ms `busy_timeout`, and holds
   every row read and write a pass makes; it issues no DDL. Every mutator takes an explicit
-  `now`. An insert dedups on `(source, external_id)` and never replaces stored content: a
-  repeated identity updates only its source availability and last-seen time. A stage
-  result is saved in a transaction that re-checks that the posting is still eligible.
+  `now`. The number of failed attempts that ends triage (`triage.py`) and the failures that
+  do not count as a pass (`run.py`) are arguments. An insert dedups on
+  `(source, external_id)` and never replaces stored content: a repeated identity updates
+  only its source availability and last-seen time. A stage result is saved in a transaction
+  that re-checks that the posting is still eligible.
 - **`requirements/` — the requirements stage.** The engine (`evaluate_requirements`,
   `deterministic_requirements`), the prompt and schema (`prompts/requirements_stage.txt`,
   `requirements/prompts.py`), the location resolver, the closed provider-error categories,
@@ -514,8 +516,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   for a cut, even if the rest matches. Without a target role,
   whatever the other lists hold, triage has nothing to judge and is skipped with a log line
   (`no_profile`), so an empty profile cuts nothing. `DEGREES` (`none`, `high school`, `associate`, `bachelor's`,
-  `master's`, `phd`) is the requirements stage's own `DEGREE_RANK`; the web derives the highest degree with
-  the same rule, and both sides run `tests/fixtures/candidate-profile-cases.json`. A
+  `master's`, `phd`) is `DEGREE_RANK` in order, the ranks the requirements stage compares
+  by; the web derives the highest degree with the same rule, and both sides run `tests/fixtures/candidate-profile-cases.json`. A
   malformed or off-vocabulary stored row raises (`profile.ProfileError`) and fails the
   pass. The worker never writes the row: the web (Settings, onboarding) and MCP
   `set_candidate_profile` do.
@@ -523,8 +525,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `authorized-no-sponsorship` | `needs visa sponsorship`, case-insensitive; blank = do
   not check it), validated by the web API on
   `set_candidate_profile` and by the worker when it reads the stored row. It is closed
-  because the requirements stage reads it by substring: an off-vocabulary `F-1 OPT`
-  would read as "needs no sponsorship" and switch the sponsorship check off.
+  because the requirements stage checks sponsorship for `needs visa sponsorship` alone: an
+  off-vocabulary `F-1 OPT` would switch the sponsorship check off.
+  `profile_vocabulary.py` holds both vocabularies and imports nothing from the package, so
+  the profile and the requirements stage can both import it.
 - **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
   provider: `triage.py` builds the requests, decides keep or cut and holds the two
   transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question

@@ -174,7 +174,8 @@ export function profileView(row: Row) {
 }
 export type ProfileView = ReturnType<typeof profileView>
 
-// The requirements stage has something to check: same rule as worker config.Candidate.is_empty.
+// The requirements stage has something to check: same rule as the worker's
+// CandidateProfile.requirements_candidate().
 export const requirementsConfigured = (p: Pick<ProfileView, 'education' | 'work_authorization' |
     'security_clearance' | 'locations' | 'exclude_internships' | 'exclude_contract'>) =>
     p.education.length > 0 || !!p.work_authorization.trim() || !!p.security_clearance.trim()

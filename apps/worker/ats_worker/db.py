@@ -2,9 +2,10 @@
 
 Prisma OWNS the schema — this module never issues DDL. It only opens a
 connection with the right pragmas for safe co-writing with the Next.js app
-(WAL + busy_timeout), and reads and writes the rows a pass needs: `job_postings`
-(the bulk of it), `requirements_verdicts`, `triage_verdicts`, `candidate_profile`,
-`watchlist`, `pass_records`, and `app_settings`.
+(WAL + busy_timeout), and reads and writes rows: `job_postings` (the bulk of it),
+`requirements_verdicts`, `triage_verdicts`, `watchlist`, `pass_records`,
+`connection_tests` and `board_checks`. It only reads `candidate_profile`,
+`runtime_settings` and `overrides`.
 
 All mutators take an explicit `now` (ISO-8601 string) so timestamps match the
 String columns Prisma uses and so callers/tests stay deterministic.
@@ -292,22 +293,6 @@ def prune_board_checks(conn: sqlite3.Connection, *, before: str) -> None:
         conn.commit()
 
 
-# --- app settings ---------------------------------------------------------
-# A web-owned key-value preferences table (app_settings). The worker never reads
-# it; this mutator seeds onboarding preferences (the category vocabulary).
-
-def upsert_setting(conn: sqlite3.Connection, key: str, value: str, *, now: str) -> None:
-    """Insert or overwrite one app_settings row. `value` is stored verbatim (the
-    caller JSON-encodes structured values, mirroring watchlist.recipe)."""
-    conn.execute(
-        "INSERT INTO app_settings (key, value, updated_at) "
-        "VALUES (:key, :value, :now) "
-        "ON CONFLICT(key) DO UPDATE SET value=:value, updated_at=:now",
-        {"key": key, "value": value, "now": now},
-    )
-    conn.commit()
-
-
 # --- feed ---------------------------------------------------------------
 
 def existing_external_ids(conn: sqlite3.Connection, source: str, ids) -> set[str]:
@@ -503,12 +488,6 @@ def get_triage_candidates(conn: sqlite3.Connection, candidate_hash: str) -> list
     return [dict(row) for row in (*fresh, *errors)]
 
 
-# DEC-2 (c): the same posting failing on this many passes where triage ran is kept.
-TRIAGE_ATTEMPTS = 3
-# The reason code a posting kept without a triage verdict carries.
-TRIAGE_GIVEN_UP = "triage_given_up"
-
-
 def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdict: str | None,
              reasons: list[str] | None, result: dict | None, error_category: str | None,
              model: str | None, cost_usd: str | None, now: str,
@@ -516,7 +495,7 @@ def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdic
     """Persist one posting's triage result if it is still in progress, with the profile
     version it ran under. A completed `kept` or `cut` is the posting's final verdict.
     `given_up` (triage failed for good, `error_category` says why) keeps the posting with
-    the reason `triage_given_up` and counts the attempt.
+    the `reasons` given and counts the attempt.
 
     Like save_requirements: provider errors store only a closed category, never provider
     output, and the eligibility check shares the transaction. A provider error leaves
@@ -529,10 +508,8 @@ def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdic
         raise ValueError("a completed triage verdict requires kept or cut")
     if state != "complete" and (verdict is not None or result is not None):
         raise ValueError("a triage failure cannot carry a verdict")
-    if state == "given_up":
-        if not error_category:
-            raise ValueError("a given_up triage row requires the reason")
-        reasons = [TRIAGE_GIVEN_UP]
+    if state == "given_up" and not (error_category and reasons):
+        raise ValueError("a given_up triage row requires the error category and the reasons")
     dump = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":")) if v is not None else None
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -570,11 +547,11 @@ def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdic
         raise
 
 
-def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, now: str) -> int:
-    """Count one failed attempt on each posting (a pass on which triage landed at least
-    one verdict, so the failure was the posting's, not the provider's). A posting that
-    reaches TRIAGE_ATTEMPTS is `given_up` and kept, its last error the reason. Returns how
-    many were kept."""
+def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, max_attempts: int,
+                          reasons: list[str], now: str) -> int:
+    """Count one failed attempt on each posting (the caller decides which failures count).
+    A posting that reaches `max_attempts` is `given_up` and kept with `reasons`; its last
+    error category stays. Returns how many were kept."""
     ids = [(int(i),) for i in posting_ids]
     if not ids:
         return 0
@@ -588,12 +565,12 @@ def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, now: str) ->
             "JOIN job_postings p ON p.id=j.job_posting_id "
             f"WHERE j.state='provider_error' AND j.failed_attempts>=? AND {_PENDING} "
             f"AND j.job_posting_id IN ({','.join('?' * len(ids))})",
-            (TRIAGE_ATTEMPTS, *(i for (i,) in ids)))]
+            (max_attempts, *(i for (i,) in ids)))]
         for pid in done:
             conn.execute(
                 "UPDATE triage_verdicts SET state='given_up',reasons_json=?,completed_at=?,"
                 "updated_at=? WHERE job_posting_id=?",
-                (json.dumps([TRIAGE_GIVEN_UP]), now, now, pid))
+                (json.dumps(reasons), now, now, pid))
             _settle(conn, pid, "kept", now=now)
         conn.commit()
         return len(done)
@@ -602,7 +579,7 @@ def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, now: str) ->
         raise
 
 
-def get_recheck_candidates(conn: sqlite3.Connection, sources, limit: int):
+def get_recheck_candidates(conn: sqlite3.Connection, sources, limit: int) -> list[dict]:
     """Open postings with no application from per-listing sources, least-recently
     checked first — the expiry re-check queue (pipeline.run_expire). A live check
     stamps source_last_check_attempted_at (`touch`), so the queue rotates itself
@@ -611,12 +588,13 @@ def get_recheck_candidates(conn: sqlite3.Connection, sources, limit: int):
     if not sources or limit <= 0:
         return []
     placeholders = ",".join("?" for _ in sources)
-    return conn.execute(
+    rows = conn.execute(
         "SELECT * FROM job_postings WHERE application_id IS NULL "
         f"AND source_state<>'closed' AND source IN ({placeholders}) "
         "ORDER BY COALESCE(source_last_check_attempted_at,updated_at,'') ASC, id ASC LIMIT ?",
         [*sources, limit],
     ).fetchall()
+    return [dict(row) for row in rows]
 
 
 # --- state transitions ----------------------------------------------------
@@ -697,16 +675,13 @@ def latest_pass_failure(conn: sqlite3.Connection) -> str | None:
     return row[1] if row and row[0] == "failed" else None
 
 
-# A pass that fails one of these stops before any fetch or provider call.
-NO_WORK_FAILURES = ("settings_invalid", "profile_invalid")
-
-
-def last_pass_started(conn: sqlite3.Connection) -> str | None:
-    """The newest `started_at` of a pass that may have done work: a pass failed with a
-    `NO_WORK_FAILURES` category does not count. None with no such row."""
+def last_pass_started(conn: sqlite3.Connection, *, except_failures) -> str | None:
+    """The newest `started_at`, not counting a pass `failed` with a category in
+    `except_failures`. None with no such row."""
     return conn.execute(
         "SELECT MAX(started_at) FROM pass_records WHERE NOT (status='failed' AND "
-        "COALESCE(error_category, '') IN (?, ?))", NO_WORK_FAILURES).fetchone()[0]
+        f"COALESCE(error_category, '') IN ({','.join('?' * len(except_failures))}))",
+        tuple(except_failures)).fetchone()[0]
 
 
 def profile_confirmed_at(conn: sqlite3.Connection) -> str | None:
@@ -715,23 +690,17 @@ def profile_confirmed_at(conn: sqlite3.Connection) -> str | None:
     return row["confirmed_at"] if row else None
 
 
-def first_fetch_owed(conn: sqlite3.Connection) -> bool:
-    """No posting is stored and a board the next pass would fetch (`get_watchlist`) has
-    no fetch record yet and was added no earlier than the newest counted pass started
-    (`last_pass_started`). A fetch writes
-    `last_fetch_status` whether it succeeds or fails, and a pass that started after the
-    board was added had it on its watchlist even if it was killed before reaching it, so
-    each added board is owed at most one pass. Both times are UTC ISO strings compared as
-    text: canonical `...T..:..:..sssZ`, and a legacy `+00:00` row orders the same to the
-    second (only within one second can the two forms compare out of order)."""
-    if conn.execute("SELECT 1 FROM job_postings LIMIT 1").fetchone():
-        return False
-    since = last_pass_started(conn) or ""
-    unfetched = {(r[0], r[1]) for r in conn.execute(
+def has_postings(conn: sqlite3.Connection) -> bool:
+    """Whether any posting is stored."""
+    return conn.execute("SELECT 1 FROM job_postings LIMIT 1").fetchone() is not None
+
+
+def unfetched_boards(conn: sqlite3.Connection, *, added_since: str) -> set[tuple[str, str]]:
+    """(source, slug) of the watchlist rows with no fetch record, added at `added_since` or
+    later. The stored times are compared as text."""
+    return {(r["source"], r["slug"]) for r in conn.execute(
         "SELECT source, slug FROM watchlist WHERE last_fetch_status IS NULL "
-        "AND created_at >= ?", (since,))}
-    return bool(unfetched) and any(
-        (c["source"], c["slug"]) in unfetched for c in get_watchlist(conn))
+        "AND created_at >= ?", (added_since,))}
 
 
 def update_pass_config(conn: sqlite3.Connection, run_id: int, config: dict) -> None:
