@@ -69,8 +69,8 @@ def _extractor(*_a, **_k):
         if "The provider fails" in prompt:
             raise ConnectionRefusedError("no model server")
         if "Needs a PhD" in prompt:
-            return {"screen": {"degree": {"degree_required": True, "degree_levels": ["phd"]}}}
-        return {"screen": {}}
+            return {"requirements": {"degree": {"degree_required": True, "degree_levels": ["phd"]}}}
+        return {"requirements": {}}
     return extract
 
 
