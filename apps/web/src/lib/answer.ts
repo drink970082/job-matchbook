@@ -19,12 +19,14 @@ export function answer<T>(call: Promise<T>, ms = ANSWER_MS): Promise<T> {
     }).finally(() => clearTimeout(timer))
 }
 
-// Say why a write that threw was not made, and return whether it may have been. An action that
-// threw on the server was rolled back, and Next marks its error with a digest. Any other error
-// (the time limit above, a lost connection) says nothing about what the server did; that
-// message stays until it is closed, because it can come long after the click.
+// A write that threw on the server was rolled back, and Next marks its error with a digest. Any
+// other error (the time limit above, a lost connection) says nothing about what the server did.
+export const failedOnServer = (error: unknown) => error instanceof Error && 'digest' in error
+
+// Say why a write that threw was not made, and return whether it may have been. The message
+// for a write that may be stored stays until it is closed, because it can come long after the click.
 export function tellWriteFailed(error: unknown): boolean {
-    if (error instanceof Error && 'digest' in error) {
+    if (failedOnServer(error)) {
         toast.error('The change could not be saved')
         return false
     }

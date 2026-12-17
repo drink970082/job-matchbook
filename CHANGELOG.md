@@ -7,6 +7,15 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The profile form saves only the fields you edited (#436)**: a Settings tab opened before
+  another tab or your AI client changed the profile no longer puts the older values back. After a
+  save the form shows what is stored, and names the fields that changed since it last showed them,
+  also beside the Confirm button. If a field you edited was changed in the meantime, nothing is
+  saved: the form shows the value stored now, and a second Save replaces it. MCP
+  `set_candidate_profile` works as before.
+  - A save with no edit writes nothing. On a new install it stored an empty profile.
+  - A confirmation that gets no answer within 10 seconds says that it may not have happened,
+    and the page is read again.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description

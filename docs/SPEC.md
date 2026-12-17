@@ -719,15 +719,16 @@ through Prisma and writes only through Server Actions.
     preferences (target roles / open to / not interested), the most years of experience a posting may
     require (blank = no experience cut, told apart from 0); it says that work in neither
     target roles nor open to, or one main duty in not interested, can be cut, and that
-    triage waits for a target role. One Save sends every field through `setCandidateProfile` (actor
-    `web`); it loads with `getCandidateProfile`. The whole form is
+    triage waits for a target role. One Save sends the fields the user edited
+    through `setCandidateProfile` (actor `web`; §9 "A profile save"); it loads with
+    `getCandidateProfile`. The whole form is
     read-only while a load, a save or a confirmation runs. "Discard changes" drops the edits
     and shows what is stored; a form that could not load offers a retry.
     Each of these server actions is given 10 seconds (`answer`, `lib/answer.ts`): Next runs a page's
     actions one at a time and a navigation drops the queued ones, which then never answer.
-    After that the form opens again and a late answer is ignored. A save that threw or got no
+    After that the form opens again and a late answer is ignored. A save that got no
     answer keeps the edits, says it may not have happened, and holds Confirm back until the
-    stored profile is read again.
+    stored profile is read again. A confirmation that got none says the same and re-reads the page.
   - **AI provider** (`ProviderSettings`, `lib/provider-actions.ts`, the rules in
     `lib/provider-settings.ts`): the web is the only writer of `runtime_settings`'
     provider columns and of `runtime_secrets`. One default provider (backend, model, base
@@ -973,6 +974,19 @@ to other adapters.
   stamped just before its transaction commits: a pass that starts and reads the profile
   between the two, in a later second than the stamp, gets no catch-up pass, and its
   postings wait for the next pass.
+- **A profile save writes only what the user edited (#436).** The form compares each field
+  with the stored one it showed and sends those that differ (an edit that was put back is
+  none), each with the value it was edited from (`base`). When a sent field holds a third value
+  by then, whoever wrote it, nothing is saved: the form keeps the edits, takes over the
+  other stored fields and names the value stored now, and the next Save replaces it. So a
+  list edited in two places is never merged and never silently cut short. A save with no
+  edit writes nothing. After any read or save the form shows the stored value of every
+  other field and names the ones that changed since it last showed the profile, beside the Confirm
+  button too. After a save with no answer the next one first reads the profile: the values
+  that save sent count as the form's own, and a field put back since is sent again. If it has
+  not arrived by the time the profile is read, the form says it still can. The whole form
+  is validated, so a stored clearance outside the list blocks a save until it is replaced. MCP
+  `set_candidate_profile` sends no `base`: the fields it gives replace the stored ones.
 - **The stub gate decides which detail calls a pass makes.**
   For `fetch.STUB_GATE_SOURCES` (§7.1 `fetch/`) `run_fetch` hands the adapter a `keep`
   predicate that judges each list stub before its detail call: a title or age miss is
@@ -1442,6 +1456,8 @@ changes it.
 | A watchlist miss and a feed miss of one posting are stored identically | `apps/worker/tests/test_feed_pipeline.py::test_a_watchlist_and_a_feed_location_miss_are_stored_identically` |
 | The profile form is read-only while a save or a confirmation runs | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::the preference lists take no typing during a save, so none is lost after it` |
 | A save that never answers gives the form back with its edits, and nothing is confirmed until a re-read | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a save opens the form again with the edits, says so, and confirms nothing until a re-read` |
+| A profile save refuses a field that changed since it was read, and saves nothing | `apps/web/src/__tests__/candidate-profile.int.test.ts::is refused whole when a sent field has another value now, and answers with the stored profile` |
+| A form older than the stored profile keeps the fields it did not edit, and names them | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a save keeps the fields it did not edit, shows them, and names them before they are confirmed` |
 | Confirm confirms only the version the profile form on its page shows, and nothing while that form holds unsaved edits | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a refresh from another form does not let the button confirm a version the profile form does not show` |
 | Before confirmation a fetched requirements miss is stored in progress and counted in the dry run; the first confirmed pass cuts it with no provider call | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress` |
 | Before confirmation the stub gate drops on scope only | `apps/worker/tests/test_evaluate_once.py::test_the_stub_gate_judges_requirements_only_once_confirmed` |

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -8,30 +8,33 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { getCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import {
-    DEGREES, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS, type Education, type Experience, type ProfileView,
-    highestDegree, validateProfilePatch,
+    BLANK_PROFILE, DEGREES, PROFILE_FIELDS, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS, type Education, type Experience,
+    type ProfileField, type ProfileFields, type ProfileView, highestDegree, sameValue, validateProfilePatch,
 } from '@/lib/candidate-profile'
 import { Help, ListEditor } from './ProfileEditors'
-import { answer } from '@/lib/answer'
+import { answer, failedOnServer } from '@/lib/answer'
 import { useShownProfile } from './ShownProfile'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 
-type Loaded = Awaited<ReturnType<typeof getCandidateProfile>>
-
 const isRemote = (l: string) => l.trim().toLowerCase() === 'remote'
 const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean)
 
-// How the form names the fields a validation error names by their column.
-const FIELD_LABELS: Record<string, string> = {
-    security_clearance: 'Security clearance',
-    max_age_days: 'Drop postings older than (days)',
+// How the form's messages name each field.
+const FIELD_LABELS: Record<ProfileField, string> = {
+    title_include: 'Title must contain one of', title_exclude: 'Title must not contain',
+    max_age_days: 'Drop postings older than (days)', locations: 'Locations',
+    work_authorization: 'Work authorization', security_clearance: 'Security clearance',
+    exclude_internships: 'Exclude internships and co-ops', exclude_contract: 'Exclude contract / part-time / temporary',
+    education: 'Education', experience: 'Experience',
     max_required_years: 'Most years of experience a posting may require',
+    target_roles: 'Target roles', open_to: 'Open to', not_interested: 'Not interested',
 }
-const named = (message: string) => message.replace(/^\w+/, (k) => (FIELD_LABELS[k] ? `"${FIELD_LABELS[k]}"` : k))
+const label = (f: ProfileField) => `"${FIELD_LABELS[f]}"`
+const named = (message: string) => message.replace(/^\w+/, (k) => (k in FIELD_LABELS ? label(k as ProfileField) : k))
 
-// A blank is "not set", never 0; text that is no whole number goes on as NaN, which the validation refuses.
-const wholeNumber = (t: string) => (t.trim() === '' ? null : /^\d+$/.test(t.trim()) ? Number(t) : NaN)
+// A blank is "not set", never 0; text that is no whole number goes on as text, which the validation refuses.
+const wholeNumber = (t: string) => (t.trim() === '' ? null : /^\d+$/.test(t.trim()) ? Number(t) : t)
 
 const DEGREE_LABELS: Record<(typeof DEGREES)[number], string> = {
     none: 'No degree', 'high school': 'High school', associate: 'Associate',
@@ -60,41 +63,107 @@ function Choice({ id, value, onChange, options }: {
     )
 }
 
+// The fields as the form holds them. `locations` is the places; `remote` is the same field's checkbox.
 interface Draft {
-    titleInclude: string; titleExclude: string; maxAge: string
-    auth: string; clearance: string; places: string; remote: boolean; noInterns: boolean; noContract: boolean
-    education: Education[]; experience: Experience[]; maxYears: string
+    title_include: string; title_exclude: string; max_age_days: string
+    work_authorization: string; security_clearance: string; locations: string; remote: boolean
+    exclude_internships: boolean; exclude_contract: boolean
+    education: Education[]; experience: Experience[]; max_required_years: string
     target_roles: string[]; open_to: string[]; not_interested: string[]
 }
 
-function draftFrom(p: ProfileView | null): Draft {
-    const locs = p?.locations ?? []
+const draftFrom = (p: ProfileFields): Draft => ({
+    ...p, title_include: p.title_include.join('\n'), title_exclude: p.title_exclude.join('\n'),
+    max_age_days: String(p.max_age_days), max_required_years: String(p.max_required_years ?? ''),
+    locations: p.locations.filter((l) => !isRemote(l)).join('\n'), remote: p.locations.some(isRemote),
+})
+const sameDraft = (f: ProfileField, a: Draft, b: Draft) =>
+    sameValue(a[f], b[f]) && (f !== 'locations' || a.remote === b.remote)
+
+// The draft as field values. Locations that read as stored keep the stored order and case.
+function valuesFrom(d: Draft, stored: ProfileFields): Record<ProfileField, unknown> {
+    const places = lines(d.locations)
+    const unchanged = sameValue(places, stored.locations.filter((l) => !isRemote(l)).map((l) => l.trim()))
+        && d.remote === stored.locations.some(isRemote)
     return {
-        titleInclude: (p?.title_include ?? []).join('\n'), titleExclude: (p?.title_exclude ?? []).join('\n'),
-        maxAge: String(p?.max_age_days ?? 0),
-        auth: p?.work_authorization ?? '', clearance: p?.security_clearance ?? '',
-        places: locs.filter((l) => !isRemote(l)).join('\n'), remote: locs.some(isRemote),
-        noInterns: p?.exclude_internships ?? false, noContract: p?.exclude_contract ?? false,
-        education: p?.education ?? [], experience: p?.experience ?? [],
-        maxYears: String(p?.max_required_years ?? ''),
-        target_roles: p?.target_roles ?? [], open_to: p?.open_to ?? [], not_interested: p?.not_interested ?? [],
+        title_include: lines(d.title_include), title_exclude: lines(d.title_exclude), max_age_days: Number(d.max_age_days),
+        locations: unchanged ? stored.locations : [...places, ...(d.remote ? ['remote'] : [])],
+        work_authorization: d.work_authorization, security_clearance: d.security_clearance,
+        exclude_internships: d.exclude_internships, exclude_contract: d.exclude_contract,
+        education: d.education, experience: d.experience, max_required_years: wholeNumber(d.max_required_years),
+        target_roles: d.target_roles, open_to: d.open_to, not_interested: d.not_interested,
     }
 }
 
+// The fields the user edited: an edit that was put back is none.
+function editedFields(d: Draft, stored: ProfileFields): ProfileField[] {
+    const [was, values] = [draftFrom(stored), valuesFrom(d, stored)]
+    return PROFILE_FIELDS.filter((f) => !sameDraft(f, d, was) && !sameValue(values[f], stored[f]))
+}
+
+const pick = (from: Partial<ProfileFields>, fields: readonly ProfileField[]) =>
+    Object.fromEntries(fields.map((f) => [f, from[f]])) as Partial<ProfileFields>
+
+// A stored value in a message.
+function inWords(value: unknown): string {
+    if (Array.isArray(value)) return value.map(inWords).join(', ') || 'nothing'
+    if (value && typeof value === 'object') return Object.values(value).filter((x) => x !== '').join(' / ')
+    if (typeof value === 'boolean') return value ? 'on' : 'off'
+    return value === null || value === '' ? 'not set' : String(value)
+}
+
+// A save that got no answer: what it sent, and the stored values it would replace.
+interface LostSave { patch: Partial<ProfileFields>; base: Partial<ProfileFields> }
+// It can still be stored: the profile holds neither its values nor, in any of its fields, a third one.
+function mayStillArrive({ patch, base }: LostSave, stored: ProfileFields) {
+    const fields = Object.keys(patch) as ProfileField[]
+    return !fields.every((f) => sameValue(stored[f], patch[f]))
+        && fields.every((f) => sameValue(stored[f], patch[f]) || sameValue(stored[f], base[f]))
+}
+
 // The one candidate profile form (#224): every field every worker stage reads, saved in
-// one write through the same action and validation as MCP set_candidate_profile.
+// one write through the same action and validation as MCP set_candidate_profile. A save sends
+// the edited fields only (#436), each with the stored value it was edited from.
 export function SettingsPanel() {
     const router = useRouter()
-    const [loaded, setLoaded] = useState<Loaded | null>(null)
-    const [d, setD] = useState<Draft>(draftFrom(null))
+    // What the form last showed as stored (`profile` null: nobody has set one).
+    const [loaded, setLoaded] = useState<{ profile: ProfileView | null } | null>(null)
+    const lastShown = useRef<{ profile: ProfileView | null } | null>(null)
+    const [d, setD] = useState<Draft>(() => draftFrom(BLANK_PROFILE))
     const [failed, setFailed] = useState(false)  // the last load failed: there is nothing to show
     // A save threw or got no answer, so it may or may not be stored: until a reload, the form
     // keeps the edits and claims no version, so nothing can be confirmed.
     const [unsure, setUnsure] = useState(false)
+    // The saves without an answer that may still be stored.
+    const lost = useRef<LostSave[]>([])
+    const [lostNote, setLostNote] = useState(false)
+    const [news, setNews] = useState<string | null>(null)
+    const [clash, setClash] = useState<string | null>(null)  // why the last save was refused
+    const mounted = useRef(true)
+    useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
     const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
 
     const stored = loaded?.profile ?? null
-    const dirty = !!loaded && JSON.stringify(d) !== JSON.stringify(draftFrom(stored))
+    const dirty = !!loaded && editedFields(d, stored ?? BLANK_PROFILE).length > 0
+
+    // Show what is stored now. `keep` names the fields whose edits stay in the form, `saved` the
+    // ones this form just wrote; any other field that changed is named, so that nobody confirms
+    // a value that came in unseen.
+    const show = useCallback((profile: ProfileView | null, { keep = [], saved = [] }: {
+        keep?: readonly ProfileField[]; saved?: readonly ProfileField[]
+    } = {}) => {
+        const [was, now] = [lastShown.current?.profile ?? BLANK_PROFILE, profile ?? BLANK_PROFILE]
+        const changed = lastShown.current ? PROFILE_FIELDS.filter((f) => !sameValue(was[f], now[f])
+            && !saved.includes(f) && !lost.current.some(({ patch }) => f in patch && sameValue(patch[f], now[f]))) : []
+        setNews(changed.length ? `Changed since the form last showed the profile: ${changed.map(label).join(', ')}.` : null)
+        lost.current = lost.current.filter((l) => mayStillArrive(l, now))
+        setLostNote(lost.current.length > 0)
+        lastShown.current = { profile }
+        setLoaded({ profile })
+        setD((x) => ({ ...draftFrom(now), ...Object.fromEntries(keep.map((f) => [f, x[f]])),
+            ...(keep.includes('locations') ? { remote: x.remote } : {}) }))
+        setFailed(false); setUnsure(false); setClash(null)
+    }, [])
 
     // Shared with the checklist's Confirm button, which confirms only what this form shows
     // (#469). While a load, a save or a confirmation runs (`busy`) the form is read-only, so a
@@ -102,49 +171,66 @@ export function SettingsPanel() {
     const { setForm, busy, run } = useShownProfile()
     const reload = useCallback(async () => {
         try {
-            const s = await answer(getCandidateProfile())
-            setLoaded(s); setD(draftFrom(s.profile)); setFailed(false); setUnsure(false)
+            show((await answer(getCandidateProfile())).profile)
         } catch (e: any) {
-            toast.error(`Could not load the profile: ${e.message}`)
-            setLoaded(null); setFailed(true); setUnsure(false)
+            // The user may be on another page by now, where this says nothing useful.
+            if (mounted.current) toast.error(`Could not load the profile: ${e.message}`)
+            setLoaded(null); setFailed(true); setUnsure(false); setClash(null)
         }
-    }, [])
+    }, [show])
     useEffect(() => { run(reload) }, [run, reload])
     const version = unsure ? null : stored?.version ?? null
     // A layout effect: a click on Confirm takes the focus, which can turn typed text into an
     // edit, and the button has to be off before that same click lands.
     useLayoutEffect(() => {
-        setForm({ version, dirty, reload })
+        setForm({ version, dirty, news, reload })
         return () => setForm(null)
-    }, [setForm, version, dirty, reload])
+    }, [setForm, version, dirty, news, reload])
 
-    const placeList = lines(d.places)
-    // Unedited locations go back as stored (order and case), so a no-edit save is a no-op.
-    const storedLocs = stored?.locations ?? []
-    const locsUnchanged = placeList.join('\n') === storedLocs.filter((l) => !isRemote(l)).map((l) => l.trim()).join('\n')
-        && d.remote === storedLocs.some(isRemote)
-    const patch = () => ({
-        title_include: lines(d.titleInclude), title_exclude: lines(d.titleExclude),
-        max_age_days: Number(d.maxAge),
-        locations: locsUnchanged ? storedLocs : [...placeList, ...(d.remote ? ['remote'] : [])],
-        work_authorization: d.auth, security_clearance: d.clearance,
-        exclude_internships: d.noInterns, exclude_contract: d.noContract,
-        education: d.education, experience: d.experience, max_required_years: wholeNumber(d.maxYears),
-        target_roles: d.target_roles, open_to: d.open_to, not_interested: d.not_interested,
-    })
+    const placeList = lines(d.locations)
 
     const save = () => {
-        let clean: ReturnType<typeof validateProfilePatch>
-        try { clean = validateProfilePatch(patch()) } catch (e: any) { toast.error(named(e.message)); return }
+        const was: ProfileFields = stored ?? BLANK_PROFILE
+        let clean: Partial<ProfileFields>
+        // The whole form is checked: a stored value the worker refuses needs the user, edited or not.
+        try { clean = validateProfilePatch(valuesFrom(d, was)) } catch (e: any) { toast.error(named(e.message)); return }
+        const edited = editedFields(d, was).filter((f) => !sameValue(clean[f], was[f]))
         return run(async () => {
+            let sent: LostSave | null = null
             try {
-                const result = await answer(setCandidateProfile(clean))
-                if (!result.success) { toast.error(result.error); return }
-                toast.success(result.data?.unchanged ? 'Candidate profile: nothing changed' : 'Candidate profile saved')
-                await reload()
-                router.refresh() // the onboarding checklist re-reads setup status
+                // An earlier save without an answer may be stored. Its values are this form's own:
+                // they are no one else's change, and a field put back since then is sent again.
+                const read = edited.length === 0 || lost.current.length > 0
+                const profile = read ? (await answer(getCandidateProfile())).profile : stored
+                const now: ProfileFields = profile ?? BLANK_PROFILE
+                const own = (f: ProfileField) => lost.current.some(({ patch }) => f in patch && sameValue(patch[f], now[f]))
+                const fields = PROFILE_FIELDS.filter((f) => edited.includes(f) || (own(f) && !sameValue(clean[f], now[f])))
+                if (!fields.length) {
+                    show(profile)
+                    toast.success('Candidate profile: nothing changed')
+                    return
+                }
+                sent = { patch: pick(clean, fields),
+                    base: Object.fromEntries(fields.map((f) => [f, own(f) ? now[f] : was[f]])) }
+                const result = await answer(setCandidateProfile(sent.patch, 'web', sent.base))
+                if (result.success) {
+                    const { unchanged, ...after } = result.data
+                    toast.success(unchanged && !fields.some(own) ? 'Candidate profile: nothing changed' : 'Candidate profile saved')
+                    show(after, { saved: fields })
+                    router.refresh() // the onboarding checklist re-reads setup status
+                } else if (result.changed) {
+                    const after: ProfileFields = result.profile ?? BLANK_PROFILE
+                    show(result.profile, { keep: fields })
+                    setClash(result.changed.map((f) => `${label(f)} is now: ${inWords(after[f])}.`).join(' '))
+                } else {
+                    toast.error(result.error)
+                }
             } catch (e: any) {
+                // The server failed it, so it was rolled back; the edits stay and can be saved again.
+                if (failedOnServer(e)) { toast.error('The profile could not be saved'); return }
                 toast.error(`Could not save the profile: ${e.message}`)
+                if (!sent) return
+                lost.current.push(sent)
                 setUnsure(true)
             }
         })
@@ -177,19 +263,19 @@ export function SettingsPanel() {
                 <div className="grid grid-cols-3 gap-3">
                     <div className="space-y-1">
                         <Label htmlFor="s-title-include">Title must contain one of (one per line)</Label>
-                        <Textarea id="s-title-include" rows={3} value={d.titleInclude} onChange={(e) => set('titleInclude', e.target.value)}
+                        <Textarea id="s-title-include" rows={3} value={d.title_include} onChange={(e) => set('title_include', e.target.value)}
                             placeholder={'engineer\ndeveloper'} />
                         <Help>Blank keeps every title.</Help>
                     </div>
                     <div className="space-y-1">
                         <Label htmlFor="s-title-exclude">Title must not contain (one per line)</Label>
-                        <Textarea id="s-title-exclude" rows={3} value={d.titleExclude} onChange={(e) => set('titleExclude', e.target.value)}
+                        <Textarea id="s-title-exclude" rows={3} value={d.title_exclude} onChange={(e) => set('title_exclude', e.target.value)}
                             placeholder={'sales\nstaff'} />
                         <Help>Whole words: &quot;intern&quot; does not drop &quot;international&quot;.</Help>
                     </div>
                     <div className="space-y-1">
                         <Label htmlFor="s-max-age">{FIELD_LABELS.max_age_days}</Label>
-                        <Input id="s-max-age" type="number" min={0} value={d.maxAge} onChange={(e) => set('maxAge', e.target.value)} />
+                        <Input id="s-max-age" type="number" min={0} value={d.max_age_days} onChange={(e) => set('max_age_days', e.target.value)} />
                         <Help>0 = off. Postings without a date are kept.</Help>
                     </div>
                 </div>
@@ -204,19 +290,19 @@ export function SettingsPanel() {
                 <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                         <Label htmlFor="s-auth">Work authorization</Label>
-                        <Choice id="s-auth" value={d.auth} onChange={(v) => set('auth', v)}
+                        <Choice id="s-auth" value={d.work_authorization} onChange={(v) => set('work_authorization', v)}
                             options={WORK_AUTHORIZATIONS.map((w) => [w, w] as const)} />
                         <Help>With &quot;needs visa sponsorship&quot;, postings that say they will not sponsor are cut.</Help>
                     </div>
                     <div className="space-y-1">
                         <Label htmlFor="s-clearance">{FIELD_LABELS.security_clearance}</Label>
-                        <Choice id="s-clearance" value={d.clearance} onChange={(v) => set('clearance', v)}
+                        <Choice id="s-clearance" value={d.security_clearance} onChange={(v) => set('security_clearance', v)}
                             options={SECURITY_CLEARANCES.map((c) => [c, CLEARANCE_LABELS[c]] as const)} />
                         <Help>Any clearance you hold counts as enough; levels are not compared yet.</Help>
                     </div>
                     <div className="space-y-1">
                         <Label htmlFor="s-locations">Locations (one per line)</Label>
-                        <Textarea id="s-locations" rows={3} value={d.places} onChange={(e) => set('places', e.target.value)}
+                        <Textarea id="s-locations" rows={3} value={d.locations} onChange={(e) => set('locations', e.target.value)}
                             placeholder={'USA\nToronto'} />
                         <Help>
                             {placeList.length === 0 && !d.remote
@@ -232,11 +318,11 @@ export function SettingsPanel() {
                     </div>
                     <div className="space-y-2 pt-6">
                         <label className="flex items-center gap-2 text-sm">
-                            <input type="checkbox" checked={d.noInterns} onChange={(e) => set('noInterns', e.target.checked)} />
+                            <input type="checkbox" checked={d.exclude_internships} onChange={(e) => set('exclude_internships', e.target.checked)} />
                             Exclude internships and co-ops
                         </label>
                         <label className="flex items-center gap-2 text-sm">
-                            <input type="checkbox" checked={d.noContract} onChange={(e) => set('noContract', e.target.checked)} />
+                            <input type="checkbox" checked={d.exclude_contract} onChange={(e) => set('exclude_contract', e.target.checked)} />
                             Exclude contract / part-time / temporary
                         </label>
                     </div>
@@ -310,8 +396,8 @@ export function SettingsPanel() {
                     before release.</Help>
                 <div className="max-w-xl space-y-1">
                     <Label htmlFor="j-max-years">{FIELD_LABELS.max_required_years}</Label>
-                    <Input id="j-max-years" inputMode="numeric" className="w-24" value={d.maxYears} aria-describedby="j-max-years-help"
-                        onChange={(e) => set('maxYears', e.target.value)} />
+                    <Input id="j-max-years" inputMode="numeric" className="w-24" value={d.max_required_years} aria-describedby="j-max-years-help"
+                        onChange={(e) => set('max_required_years', e.target.value)} />
                     <div id="j-max-years-help" className="space-y-1">
                         <Help>
                             A posting that requires more is cut. Blank = no experience cut; 0 = cut every posting that
@@ -328,6 +414,19 @@ export function SettingsPanel() {
                 {(dirty || unsure) && <Button variant="outline" onClick={() => run(reload)}>Discard changes</Button>}
                 <span className="text-sm text-muted-foreground">Postings already kept or cut stay as they are. If you changed a hard requirement, the worker checks each posting still waiting for triage again: up to one model call each.</span>
             </div>
+            {clash && (
+                <p role="alert" className="text-sm text-red-600">
+                    Not saved: changed somewhere else since this form showed it. {clash} Your edit is still in the
+                    form: save again to replace the stored value, or discard your changes.
+                </p>
+            )}
+            {news && <p role="status" className="text-sm">{news} The form shows the stored values now.</p>}
+            {lostNote && !unsure && (
+                <p role="status" className="text-sm">
+                    The save that got no answer is not stored so far. It can still arrive: if you need to be sure,
+                    reload the page in a minute.
+                </p>
+            )}
             {unsure && (
                 <p role="alert" className="text-sm text-red-600">
                     The last save got no answer and may not have happened. Your edits are still in the form: save
