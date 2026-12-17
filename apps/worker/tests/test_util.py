@@ -172,6 +172,7 @@ _AMBIGUOUS = [
     ("http://example.com:x/", None),
     ("http://LOCALHOST/", "localhost"),
     ("http://a.localhost/", "a.localhost"),
+    ("http\u017f://example.com/", None),                          # a long s, which folds to "s"
     ("//10.0.0.5/", None),
     ("http://", None),
 ]

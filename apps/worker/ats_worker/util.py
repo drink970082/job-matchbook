@@ -131,7 +131,7 @@ _PLAIN_HOST_RE = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
 # (group 2), then at most a port. No user info.
 _AUTHORITY_RE = re.compile(
     r"[ \t\r\n]*https?://(?:\[([0-9A-Fa-f:.]+)\]|([^\s/\\?#@:%\[\]]+))(?::[0-9]*)?(?:[/?#]|\Z)",
-    re.IGNORECASE)
+    re.IGNORECASE | re.ASCII)
 # A host whose last label is a number. A browser reads it as an IPv4 address or refuses it;
 # no DNS name ends so.
 _NUMERIC_HOST_RE = re.compile(r"(?:.*\.)?(?:[0-9]+|0x[0-9a-f]*)")
