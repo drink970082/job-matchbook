@@ -907,7 +907,7 @@ def test_an_empty_label_array_with_nothing_retrieved_still_reaches_the_floor():
     jd = "We will not sponsor employment visas for this position."
     entry = {"sponsorship_labels": []}
     assert requirements_engine._check_authorization("needs visa sponsorship", jd, entry, []) \
-        == (False, "no visa sponsorship offered")
+        == (False, "no visa sponsorship offered (matched by phrase)")
 
 
 def test_hallucination_cannot_disqualify_because_the_model_supplies_no_text():
@@ -922,6 +922,16 @@ def test_the_phrase_floor_runs_only_when_no_labels_arrived():
     # the provider `none` or a garbled response.
     jd = "This employer does not sponsor applicants for work visas."
     assert _requirements_labels(None, jd)["disqualified"] is True
+
+
+def test_an_authorization_cut_says_whether_the_labels_or_the_phrase_list_made_it():
+    """Same check key, so the web and the funnel count both under `authorization` (#425)."""
+    jd = "This employer does not sponsor applicants for work visas."
+    for labels, note in ((["refuses"], "no visa sponsorship offered"),
+                         (None, "no visa sponsorship offered (matched by phrase)")):
+        out = _requirements_labels(labels, jd)
+        assert out["requirements"] == {"authorization": {"pass": False, "note": note}}
+        assert out["disqualification_reason"] == f"authorization: {note}"
 
 
 def test_the_floor_never_vetoes_a_model_keep():
@@ -972,7 +982,8 @@ def test_authorization_records_a_verdict_even_with_no_llm_call_at_all():
     blunt = dict(POSTING, description="This employer does not sponsor work visas.")
     out = requirements_engine.evaluate_requirements(blunt, extract=None, candidate=_NEEDS_VISA)
     assert out["disqualified"] is True
-    assert out["disqualification_reason"] == "authorization: no visa sponsorship offered"
+    assert out["disqualification_reason"] == \
+        "authorization: no visa sponsorship offered (matched by phrase)"
 
 
 def test_the_retrieved_snippets_are_numbered_into_the_prompt():

@@ -364,6 +364,9 @@ profile's parser fails the pass on one.
      closed `NO_SPONSOR_PHRASES` substring list over the whole description. It can only
      add a cut, never veto a model pass. With nothing retrieved, `[]` is the correct
      empty answer and the floor is the whole verdict.
+   - The note says which of the two cut: "no visa sponsorship offered" from the labels,
+     "no visa sponsorship offered (matched by phrase)" from the floor. Counting the second is
+     the only watch on the floor; a row stored before #425 holds the first for both.
 
 The two keep-direction vetoes (`_not_really_a_refusal`) may only overturn a `refuses`
 label, never create one:

@@ -529,7 +529,8 @@ def _check_authorization(cand_auth, description: str = "",
     # it is the operator's call, not this function's.
     text = " ".join((description or "").lower().split())
     if any(phrase in text for phrase in NO_SPONSOR_PHRASES):
-        return False, "no visa sponsorship offered"
+        # Its own note: the count of these cuts is the only watch on the phrase list.
+        return False, "no visa sponsorship offered (matched by phrase)"
     return True, ""
 
 def _check_clearance(entry: dict, cand_clearance, evidence: str = "") -> tuple[bool, str]:

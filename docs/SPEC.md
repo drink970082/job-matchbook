@@ -1371,7 +1371,8 @@ guarantee:
 - **Hard-constraint checks** ([STAGES](STAGES.md) sections 3.7.2 and 3.7.3). Work
   authorization is retrieve-then-classify (**D1**) and gated by hand
   (`make eval-requirements`: 0 false disqualifications over 21 labeled live rows,
-  2026-07-28; [EVALUATION](EVALUATION.md) has the current corpus); clearance is floored on JD evidence (`CLEARANCE_TOKENS`).
+  2026-07-28; [EVALUATION](EVALUATION.md) has the current corpus), and the note of a cut
+  says whether the model's labels or the phrase list made it; clearance is floored on JD evidence (`CLEARANCE_TOKENS`).
   What stays unenforced is **recall**: a sponsorship or clearance bar phrased in none of
   the retrieved words is a miss that keeps the posting. A wrong discard carries its
   `disqualification_reason` and is rescued by an override.
@@ -1618,6 +1619,7 @@ changes it.
 | The worker issues no DDL | (no test) |
 | A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
 | A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
+| An authorization cut's note says whether the labels or the phrase list made it; the check key is the same | `apps/worker/tests/test_requirements.py::test_an_authorization_cut_says_whether_the_labels_or_the_phrase_list_made_it` |
 | A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_requirements.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
 | A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
 | MCP sets and clears an override | `apps/web/src/__tests__/mcp-write.int.test.ts::override_job sets and clears through the action` |
