@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 
-from ..profile_vocabulary import DEGREE_RANK, NEEDS_SPONSORSHIP
+from ..profile_vocabulary import DEGREE_RANK, NEEDS_SPONSORSHIP, NO_CLEARANCE
 from .errors import ModelResponseError
 from .errors import provider_failure_category
 
@@ -475,8 +475,9 @@ def _check_authorization(cand_auth, description: str = "",
     not match the snippet count means the model answered a different question, so the
     check is dropped.
 
-    Floor: `NO_SPONSOR_PHRASES` runs only when the model returned NO labels at all —
-    the provider `none`, a provider error, or the legacy single-value shape. Silence
+    Floor: `NO_SPONSOR_PHRASES` runs only when there is no answer to read — the provider
+    `none`, `sponsorship_labels` null or missing, or no snippet retrieved. A provider error
+    skips it: `evaluate_requirements` then never calls this function (STAGES 3.8). Silence
     and a miscounted answer are deliberately NOT the same thing: a model that returned
     labels answered the question, and letting a bad *count* fall through to a blunt
     substring scan of the whole description is where BOTH long-standing IMC false
@@ -541,7 +542,7 @@ def _check_clearance(entry: dict, cand_clearance, evidence: str = "") -> tuple[b
     discards. Defaults to `""` so an un-threaded caller KEEPS rather than discards --
     this guard can only turn a discard into a keep, never the reverse.
     """
-    if _norm_simple(cand_clearance) not in ("", "none"):
+    if cand_clearance != NO_CLEARANCE:
         return True, ""  # candidate holds a clearance -> assume sufficient
     if _flag(entry.get("requires_clearance")) and CLEARANCE_TOKENS.search(evidence or ""):
         return False, "requires security clearance"

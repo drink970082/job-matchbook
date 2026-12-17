@@ -15,9 +15,15 @@ import requests
 from bs4 import BeautifulSoup
 
 from ats_worker.fetch import _detail
+from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.util import get_redirect_safe, html_to_text, slug_url
 
 SOURCE = "icims"
+CAPABILITIES = Capabilities(
+    stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
+    # Pagination ends on the first page with no parsed cards (a 200 interstitial reads as
+    # the end of the board).
+    absence_closes=False)
 SEARCH = "https://{slug}.icims.com/jobs/search"
 _ID_RE = re.compile(r"/jobs/(\d+)/")
 

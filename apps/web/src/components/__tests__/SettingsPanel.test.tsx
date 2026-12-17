@@ -143,6 +143,30 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         expect(toast.error).toHaveBeenCalledWith('"Drop postings older than (days)" must be a whole number from 0 to 3650')
     })
 
+    it.each([['Top Secret', 'top secret', 'Top Secret'], [' None ', 'none', 'I have none (skip postings that require one)'],
+        ['confidential', 'confidential', 'Confidential'], ['  ', '', '(do not check)']])(
+        'a stored clearance %j shows its option and is saved as %j', async (clearance, saved, label) => {
+        jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, security_clearance: clearance } } as any)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
+        expect(await screen.findByLabelText('Security clearance')).toHaveDisplayValue(label)
+        expect(screen.queryByText(/not accepted/)).not.toBeInTheDocument()
+        save()
+        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, security_clearance: saved }))
+    })
+
+    it('a stored clearance outside the list is shown, marked, and refused by name until another is chosen', async () => {
+        jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, security_clearance: 'noen' } } as any)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
+        const select = await screen.findByLabelText('Security clearance')
+        expect(select).toHaveDisplayValue('noen (not accepted: choose another)')
+        save()
+        expect(toast.error).toHaveBeenCalledWith('"Security clearance" must be blank or one of: none, confidential, secret, top secret, ts/sci')
+        expect(setCandidateProfile).not.toHaveBeenCalled()
+        fireEvent.change(select, { target: { value: 'none' } })
+        save()
+        await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, security_clearance: 'none' }))
+    })
+
     it('a stored 0 shows as 0', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, max_required_years: 0 } } as any)
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })

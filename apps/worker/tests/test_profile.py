@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from ats_worker import profile
+from ats_worker import profile, requirements
 from ats_worker.requirements.engine import _degree_rank
 from tests._helpers import FIXTURES, bootstrap_db, write_profile
 from ats_worker import db
@@ -27,7 +27,7 @@ def test_from_row_refuses_what_the_web_refuses(case):
 
 def test_degree_vocabulary_is_the_requirements_ranking():
     # The derived degree is compared by the requirements stage's own matcher, so every DEGREES value
-    # must rank at its position; the web offers the same list (constants.ts DEGREES).
+    # must rank at its position; the web offers the same list (candidate-profile.ts DEGREES).
     assert [_degree_rank(d) for d in profile.DEGREES] == list(range(len(profile.DEGREES)))
     assert list(profile.DEGREES) == CASES["degrees"]
 
@@ -51,6 +51,34 @@ def test_load_accepts_each_work_authorization_value_case_insensitively(tmp_path,
 def test_a_near_miss_of_a_work_authorization_value_fails_loud(stored):
     with pytest.raises(profile.ProfileError, match="work_authorization"):
         profile.from_row({"work_authorization": stored})
+
+
+@pytest.mark.parametrize("case", CASES["clearance"], ids=lambda c: repr(c["given"]))
+def test_a_stored_clearance_reads_and_cuts_as_it_did_when_it_was_free_text(tmp_path, case):
+    conn = db.connect(bootstrap_db(tmp_path / "applications.db"))
+    write_profile(conn, security_clearance=case["given"])
+    loaded = profile.load(conn)
+    assert loaded.security_clearance == case["read"]
+    calls = []
+
+    def extract(prompt, _schema):
+        calls.append(prompt)
+        return {"screen": {"clearance": {"requires_clearance": True}}}
+    out = requirements.evaluate_requirements(
+        {"job_title": "Engineer", "description": "An active TS/SCI clearance is required."},
+        extract=extract, candidate=loaded.requirements_candidate())
+    assert out["disqualified"] is case["cuts"]
+    assert ("clearance" in out["requirements"]) is bool(calls) is bool(case["read"])
+
+
+def test_a_null_clearance_is_unset():
+    # The column is NOT NULL; a row without the value reads as blank all the same.
+    assert profile.from_row({"security_clearance": None}).security_clearance == ""
+    assert profile.from_row({"security_clearance": None}).requirements_candidate() is None
+
+
+def test_the_clearance_vocabulary_is_the_shared_one():
+    assert list(profile.VALID_SECURITY_CLEARANCE) == CASES["security_clearances"]
 
 
 def test_requirements_candidate_is_none_until_a_requirement_is_set():

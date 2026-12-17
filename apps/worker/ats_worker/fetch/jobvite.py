@@ -14,9 +14,12 @@ import re
 
 import requests
 
+from ats_worker.fetch._capabilities import Capabilities
 from ats_worker.util import html_to_text, join_present, to_iso_date
 
 SOURCE = "jobvite"
+# Feed-only: no list to be absent from. run_expire's per-id check closes its rows.
+CAPABILITIES = Capabilities(absence_closes=False)
 PAGE = "https://jobs.jobvite.com/{slug}/job/{id}"
 _LDJSON_RE = re.compile(
     r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',

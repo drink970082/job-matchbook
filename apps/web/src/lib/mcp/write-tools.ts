@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { STATUSES, WORK_AUTHORIZATIONS } from '@/lib/constants'
+import { STATUSES } from '@/lib/constants'
+import { SECURITY_CLEARANCES, WORK_AUTHORIZATIONS } from '@/lib/candidate-profile'
 import { todayISO } from '@/lib/utils'
 import { addApplication, appendApplicationNotes, updateApplicationStatus } from '@/lib/application-actions'
 import { clearOverride, markJobApplied, setOverride } from '@/lib/job-actions'
@@ -135,8 +136,9 @@ export function addWriteTools(server: McpServer) {
             locations: words(50, 100).optional().describe("Where the operator can work, e.g. ['remote', " +
                 "'Boston']. Replaces the whole list; [] stops checking location."),
             work_authorization: z.enum(['', ...WORK_AUTHORIZATIONS]).optional(),
-            security_clearance: z.string().max(100).optional()
-                .describe("none, confidential, secret or top secret; '' stops checking clearance."),
+            security_clearance: z.enum(['', ...SECURITY_CLEARANCES]).optional()
+                .describe("The highest clearance the operator holds. 'none' cuts postings that require one; " +
+                    "any other counts as enough for every posting; '' stops checking clearance."),
             exclude_internships: z.boolean().optional(),
             exclude_contract: z.boolean().optional()
                 .describe('Skip contract, part-time and temporary roles (decided from the job title).'),

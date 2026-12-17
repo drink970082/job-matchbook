@@ -17,11 +17,27 @@ from urllib.parse import urlparse
 
 import requests
 
+from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._pacing import HostPacer
 from ats_worker.fetch._paged import paged_details
 from ats_worker.util import html_to_text, slug_url, to_iso_date
 
 SOURCE = "workday"
+CAPABILITIES = Capabilities(
+    stub_gate=StubGate(
+        # ONLY 'drop': the list stub carries no GUID, so a STORED stub would key on
+        # jobReqId and could double-insert, but a dropped one is never stored, so it has
+        # no id to reconcile.
+        honours=frozenset({"drop"}),
+        # The stub carries no id, so it observes nothing either way.
+        observes=True,
+        # The list stub dates itself in relative prose ("Posted 30+ Days Ago"), so
+        # parse_stub needs the clock to turn it into a date the max-age gate can read.
+        needs_now=True),
+    # Stubs carry jobReqId, not the stored GUID, and a failed detail drops the row.
+    # run_expire's per-id check still closes these rows (through `recheck_id`: fetch_one
+    # takes the job path).
+    absence_closes=False)
 _CXS = "https://{tenant}.{dc}.myworkdayjobs.com/wday/cxs/{tenant}/{site}"
 _JSON = {"Content-Type": "application/json"}
 PAGE = 20  # Workday hard-caps the list page size at 20

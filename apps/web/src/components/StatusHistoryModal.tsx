@@ -13,7 +13,8 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { historyDay, todayISO } from '@/lib/utils'
-import { STATUSES, getStatusColor } from '@/lib/constants'
+import { STATUSES } from '@/lib/constants'
+import { getStatusColor } from '@/lib/application-status'
 import { Trash2 } from 'lucide-react'
 
 const EDITABLE = ['company_name', 'job_title', 'category', 'application_url', 'date_applied', 'notes'] as const

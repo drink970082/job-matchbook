@@ -271,6 +271,14 @@ test('set_candidate_profile writes only the given fields', async () => {
     expect((await write('set_candidate_profile', { work_authorization: 'F-1 OPT' })).isError).toBe(true)
     expect((await write('set_candidate_profile', {})).text).toContain('Give at least one profile field')
 
+    // The clearance: a word of the list or '' (unset); anything else is refused and changes nothing.
+    for (const security_clearance of ['none', 'confidential', 'secret', 'top secret', 'ts/sci', '']) {
+        const set = await write('set_candidate_profile', { security_clearance })
+        expect([set.isError, set.data.candidate_profile.security_clearance]).toEqual([false, security_clearance])
+        expect((await write('set_candidate_profile', { security_clearance: 'noen' })).isError).toBe(true)
+        expect((await prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })).security_clearance).toBe(security_clearance)
+    }
+
     // The maximum required years: 0 is a value, null clears it, omitted keeps it.
     for (const [given, stored] of [[{ max_required_years: 0 }, 0], [{ open_to: ['x'] }, 0], [{ max_required_years: null }, null]] as const) {
         const set = await write('set_candidate_profile', given)

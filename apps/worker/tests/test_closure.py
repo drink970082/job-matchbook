@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from ats_worker import db, pipeline
-from ats_worker.fetch import ABSENCE_CLOSURE_SOURCES
+from ats_worker.fetch import ABSENCE_CLOSURE_SOURCES, STUB_GATE_SOURCES
 from ats_worker.requirements import candidate_hash
 from tests._helpers import NOW, make_posting
 
@@ -115,21 +115,35 @@ def test_max_age_dropped_posting_is_still_stamped_seen(db_path):
     assert row["source_absent_count"] == 0
 
 
-def test_stub_gate_dropped_stub_is_still_listed(db_path):
-    # icims drops a title-filtered stub inside fetch (keep -> 'drop'); run_fetch never
+# Whether a stub the gate dropped counts as seen on the board: each adapter's `observes`.
+STUB_SEEN = {"icims": True, "phenom": True, "custom": True, "browser": True,
+             "smartrecruiters": False}
+
+
+def test_every_stub_gated_source_states_whether_a_dropped_stub_is_seen():
+    # A wrong `observes` raises nothing, so a new gated adapter must be added above. Not
+    # workday: its real stub carries no id, so its declaration has no effect.
+    assert set(STUB_SEEN) == STUB_GATE_SOURCES - {"workday"}
+
+
+@pytest.mark.parametrize("source, seen", STUB_SEEN.items())
+def test_stub_gate_dropped_stub_is_still_listed(db_path, source, seen):
+    # A title-excluded posting is never hydrated, so run_fetch never
     # sees it in the returned list, only through the gate. It must still count as listed.
+    # Not on smartrecruiters: its list keeps postings whose detail says they are closed.
     conn = db.connect(db_path)
-    _seed(conn, ["eng", "sales"], source="icims")
+    _seed(conn, ["eng", "sales"], source=source)
 
     def fetch_fn(source, slug, name, keep=None, **kw):
         stubs = [make_posting("eng", source=source, job_title="Engineer"),
                  make_posting("sales", source=source, job_title="Sales Rep")]
         return [s for s in stubs if keep(s) != "drop"]
 
-    _passes(conn, fetch_fn, 3, board={"source": "icims"},
+    _passes(conn, fetch_fn, 3, board={"source": source},
             title_exclude=["sales"])
-    row = _row(conn, "sales", source="icims")
-    assert (row["source_state"], row["source_last_seen_at"]) == ("available", PASS_TIMES[2])
+    row = _row(conn, "sales", source=source)
+    assert row["source_state"] == "available"
+    assert (row["source_last_seen_at"] == PASS_TIMES[2]) is seen
 
 
 @pytest.mark.parametrize("source", ["workday", "smartrecruiters", "phenom", "browser",

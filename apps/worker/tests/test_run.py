@@ -424,7 +424,7 @@ def test_run_once_threads_fetch_filters(monkeypatch):
 
 def test_run_once_empty_candidate_skips_requirements(monkeypatch, tmp_path):
     kw = _run_once_capturing_requirements(monkeypatch, tmp_path)["kwargs"]
-    assert kw["candidate"] is None                     # is_empty() -> no requirements call
+    assert kw["candidate"] is None                     # no requirement set -> no requirements call
 
 
 

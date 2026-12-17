@@ -379,14 +379,12 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `posted_at`). A per-board adapter (`fetch`) lists a whole board and can be watch-listed;
   a per-listing adapter (`fetch_one`, `fetch.DETAIL_SOURCES`) fetches one posting by id and
   serves the feed and the dead-link check. Rules:
-  - **The scope filter** (`prefilter_postings`) runs on both ingestion paths before
-    anything is stored: keep a title containing a `title_include` key (substring), drop
-    one carrying a `title_exclude` key (whole word), drop a parsed `posted_at` older than
-    `max_age_days` (`0` is off). The asymmetry is measured (11,675 titles, 2026-08-02): the
-    keep list needs substring matching as a stemmer (`quant` reaches 436 titles, a word
-    match 40), while an exclude that over-reaches is invisible (substring `intern` drops
-    "Internal Compute Frameworks"), so exclude keys do not stem: `intern` and `internship`
-    are both needed.
+  - **Capabilities.** Each adapter declares what it can do once, in its `CAPABILITIES`
+    (`fetch/_capabilities.py`): its stub gate (the verdicts it honors, whether a stub counts
+    as seen on the board, whether it needs the pass's `now`), whether it reports inactive
+    postings or an early stop, and whether absence from its list closes a posting. The
+    `fetch.*_SOURCES` sets below are derived from it (`DETAIL_SOURCES` from `fetch_one`), and
+    the pipeline selects by set, never by a board's name.
   - **Postings without a date.** icims, smartrecruiters, pinpoint, workable and oracle
     return no posting date, and `custom` and `browser` return one only when the recipe
     maps `posted_at`. Every other board date, a recipe's included, and the feed's are read by
@@ -469,6 +467,14 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   | Jobvite | `jobs.jobvite.com` | detail (JSON-LD) | yes | no (feed-only) |
   | Embedded Greenhouse | custom domains `?gh_jid=` | via greenhouse | yes, enriching (I/O token scrape) | no (feed-only) |
 
+- **`scope.py` — the scope filter.** `prefilter_postings` runs on both ingestion paths before
+  anything is stored: keep a title containing a `title_include` key (substring), drop
+  one carrying a `title_exclude` key (whole word), drop a parsed `posted_at` older than
+  `max_age_days` (`0` is off). The asymmetry is measured (11,675 titles, 2026-08-02): the
+  keep list needs substring matching as a stemmer (`quant` reaches 436 titles, a word
+  match 40), while an exclude that over-reaches is invisible (substring `intern` drops
+  "Internal Compute Frameworks"), so exclude keys do not stem: `intern` and `internship`
+  are both needed.
 - **`feed/` — the discovery feed.** A feed is a transport, not a `source` (§9 "Feed
   ingestion"). `simplify` downloads the SimplifyJobs `listings.json`, a public GitHub data
   file (no JD text), and raises on a body that is not a JSON array of objects. `prefilter`
@@ -525,7 +531,12 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `set_candidate_profile` and by the worker when it reads the stored row. It is closed
   because the requirements stage checks sponsorship for `needs visa sponsorship` alone: an
   off-vocabulary `F-1 OPT` would switch the sponsorship check off.
-  `profile_vocabulary.py` holds both vocabularies and imports nothing from the package, so
+  `security_clearance` is closed the same way, at the same two places: `none` | `confidential` |
+  `secret` | `top secret` | `ts/sci`, case-insensitive; blank = do not check it. Only `none`
+  cuts, and only a posting that requires a clearance; any other value counts as enough, since
+  levels are not compared. A typo of `none` would switch the check off. Settings shows a stored
+  value outside either list marked as not accepted, and saves nothing until another is chosen.
+  `profile_vocabulary.py` holds these vocabularies and imports nothing from the package, so
   the profile and the requirements stage can both import it.
 - **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
   provider: `triage.py` builds the requests, decides keep or cut and holds the two
@@ -586,7 +597,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     pinpoint, workable: one call that returns the whole board or raises) a stored posting
     missing from 3 consecutive successful, non-empty lists becomes `source_state='closed'`.
     The other sources are left out because their list can be short without raising; the
-    reason for each is beside the constant.
+    reason for each is in its adapter's `CAPABILITIES`.
   - **`run_expire`** re-checks up to 50 live postings per pass from the per-listing
     sources (workday, smartrecruiters, oracle, jobvite), least recently attempted first.
     Only a 404 or 410 closes one; every other outcome records `inconclusive` with a fixed
@@ -776,9 +787,7 @@ through Prisma and writes only through Server Actions.
     client configs from `apps/web/templates/mcp/`, each pointed at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, the Codex CLI and Claude Code by a one-time terminal command).
-- **`lib/constants.ts`** — `STATUSES`, `DEFAULT_CATEGORIES` (the seed of the editable
-  category list in `app_settings`), `VALID_SOURCES` (mirrors the worker, checked by
-  `test_source_enums_sync.py`). Extend statuses or sources here.
+- **The fixed word lists**, each in its owner's module: §8, "Enums".
 - **`lib/db.ts`** — the process-singleton Prisma client. It sets no pragma: Prisma 6's
   SQLite connector already defaults `busy_timeout` to 5000 ms, the worker's value
   (`db-pragma.int.test.ts`).
@@ -818,7 +827,15 @@ current positive source observation and its last-seen time from the last conclus
 exact-ID detail-check time; a newer inconclusive attempt shows its attempt time without
 assigning the older detail-check time to a possibly newer list-based source state.
 
-**Enums** (single source: `apps/web/src/lib/constants.ts`):
+**Enums** (one list each, in `apps/web/src/lib/`):
+
+| List | Module |
+|---|---|
+| `STATUSES`, `ACTORS` | `constants.ts` |
+| `WORK_AUTHORIZATIONS`, `SECURITY_CLEARANCES`, `DEGREES` (§7.1 `profile.py`) | `candidate-profile.ts` |
+| `VALID_SOURCES`, `RECIPE_SOURCES` (mirror the worker's `config.py`, checked by `test_source_enums_sync.py`) | `sources.ts` |
+| `CHART_STATUSES` (the statuses and `No reply recorded`, which is never stored) and the status colors | `application-status.ts` |
+| `DEFAULT_CATEGORIES` | `category-actions.ts` |
 
 Every status, verdict and state column is a plain `String`: the database checks no
 vocabulary, and the code that writes a value owns it. That the worker issues no DDL is
@@ -828,7 +845,7 @@ a convention held by review and by the schema-drift guard, not by the database.
   `Accepted`; terminals `Rejected`, `Withdrew`.
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
   in `app_settings` (key `categories`) and is edited in-app (the **Application categories**
-  section of `/settings`). `DEFAULT_CATEGORIES` in `constants.ts` (Software
+  section of `/settings`). `DEFAULT_CATEGORIES` (Software
   Engineering, Data & Analytics, Product, Design, Finance, Marketing, Operations, Sales,
   Others) is only the seed/fallback before the user chooses. Category values are free-form
   labels — nothing in the pipeline reads them.
@@ -1016,7 +1033,7 @@ to other adapters.
 - **Pre-filter then resolve then keep-only-surfaced.** Listings are gated on
   `active` + `category` keep-list *before* any fetch,
   then by the operator's own `title_filter` / `title_exclude` / `max_age_days`
-  through the **same** `fetch.prefilter_postings` `run_fetch` uses — one ingest rule
+  through the **same** `scope.prefilter_postings` `run_fetch` uses — one ingest rule
   for both paths, so they cannot drift apart. Both gates run *before* the resolve,
   the earliest point that saves anything: a refused listing costs no URL resolve, no
   board detail fetch and no requirements call. For a listing that would have *ingested*
@@ -1648,6 +1665,7 @@ changes it.
 | A launch just before a tick runs one pass, not two | `apps/worker/tests/test_schedule.py::test_a_launch_just_before_the_hour_runs_one_pass_not_two` |
 | Sponsorship: zero false disqualifications over the labeled corpus (`make eval-requirements`, manual) | (no test) |
 | Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
+| A stored clearance is read by value in any casing, only `none` cuts, and any other text is refused | `apps/worker/tests/test_profile.py::test_a_stored_clearance_reads_and_cuts_as_it_did_when_it_was_free_text` |
 | Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |
 | Location: the residual leak set is pinned exactly | `apps/worker/tests/test_location.py::test_the_leak_set_is_pinned_exactly` |
