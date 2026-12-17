@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { addOverride, seed } from './helpers/seed.mjs'
+import { addOverride, seed, setDescription } from './helpers/seed.mjs'
 
 test.beforeEach(async () => {
     await seed()
@@ -17,10 +17,11 @@ test('Discovered Jobs lists the remaining set by default, as job-board rows', as
     }
     await expect(page.getByRole('tab')).toHaveCount(0)
 
-    // View JD opens the full description.
+    // View JD opens the full description; Escape gives the focus back to its button.
     await acme.getByTitle('View JD').click()
     await expect(page.getByRole('dialog')).toContainText('Backend Engineer')
     await page.keyboard.press('Escape')
+    await expect(acme.getByTitle('View JD')).toBeFocused()
 
     // Not interested hides the row; Undo brings it back.
     await acme.getByRole('button', { name: /^Not interested/ }).click()
@@ -102,4 +103,38 @@ test('rescuing your own cut of an unjudged posting puts it back in progress', as
     await state.selectOption('in_progress')
     await expect(row).toBeVisible()
     await expect(row).not.toContainText('by you')
+})
+
+test('a description can be read and decided on by keyboard in the dialog, in a small window too', async ({ page }) => {
+    await setDescription('Acme Robotics', `${'A long paragraph about the work. '.repeat(400)}THE END.`)
+    await page.setViewportSize({ width: 390, height: 600 })
+    await page.goto('/jobs')
+    const row = page.locator('tr', { hasText: 'Acme Robotics' })
+    await row.getByTitle('View JD').focus()
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', { name: /Acme Robotics . Backend Engineer/ })
+
+    // It opens on the text, which the keyboard scrolls to its end; the actions stay in view.
+    await expect(dialog.getByRole('region', { name: 'Posting details' })).toBeFocused()
+    await page.keyboard.press('End')
+    await expect.poll(() => dialog.getByRole('region').evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2)
+    for (const name of ['Not interested', 'Mark Applied']) await expect(dialog.getByRole('button', { name })).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('button', { name: 'Rescue' })).toHaveCount(0)
+
+    await dialog.getByRole('button', { name: 'Not interested' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await expect(row).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Jobs list' })).toBeFocused()
+
+    // The same dialog rescues it from the cuts.
+    await page.getByLabel('State').selectOption('cut')
+    await row.getByTitle('View JD').click()
+    await dialog.getByRole('button', { name: 'Rescue' }).click()
+    await expect(page.getByText('Rescued: it is in the kept list')).toBeVisible()
+    await expect(row).toHaveCount(0)
+
+    await page.getByLabel('State').selectOption('closed')
+    await page.locator('tr', { hasText: 'Umbrella Labs' }).getByTitle('View JD').click()
+    await expect(page.getByRole('dialog').getByRole('button', { name: /Rescue|Not interested/ })).toHaveCount(0)
 })

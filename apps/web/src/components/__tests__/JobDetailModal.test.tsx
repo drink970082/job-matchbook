@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { JobDetailModal } from '../JobDetailModal'
 import userEvent from '@testing-library/user-event'
 
@@ -15,20 +15,19 @@ const workerShapedJob: any = {
 }
 
 const props = {
-    isOpen: true,
     onClose: jest.fn(),
     job: workerShapedJob,
     onMarkApplied: jest.fn(),
+    onNotInterested: jest.fn(),
+    onRescue: jest.fn(),
 }
 
 describe('JobDetailModal', () => {
-    it('shows a cut with its reason up-front and offers no discard/reopen action', () => {
+    it('shows a cut with its reason up-front', () => {
         render(<JobDetailModal {...props} job={{ ...workerShapedJob, state: 'cut',
             reason: { by: 'requirements', codes: ['experience'], text: null } }} />)
         expect(screen.getByText('cut')).toBeInTheDocument()
         expect(screen.getByText('Cut by the requirements stage: experience')).toBeInTheDocument()
-        expect(screen.queryByText(/advisory/i)).not.toBeInTheDocument()
-        expect(screen.queryByRole('button', { name: /reopen|discard|remove/i })).not.toBeInTheDocument()
     })
 
     it('distinguishes missing and empty descriptions', () => {
@@ -74,11 +73,36 @@ describe('JobDetailModal triage and actions', () => {
         expect(onMarkApplied).toHaveBeenCalledWith(1)
     })
 
-    it('does not offer another mark-applied or remove action for an applied posting', () => {
-        const applied = { ...props, job: { ...workerShapedJob, application_id: 5 } }
-        render(<JobDetailModal {...applied} />)
-        expect(screen.getByText('Applied')).toBeInTheDocument()
-        expect(screen.queryByRole('button', { name: /mark applied/i })).not.toBeInTheDocument()
-        expect(screen.queryByRole('button', { name: /^remove$/i })).not.toBeInTheDocument()
+    it('offers the decision its state allows: cut what is open, rescue a cut, neither on a closed posting', async () => {
+        const user = userEvent.setup()
+        for (const [state, offered] of [['kept', 'Not interested'], ['in_progress', 'Not interested'], ['cut', 'Rescue'], ['closed', null]] as const) {
+            const handlers = { onNotInterested: jest.fn(), onRescue: jest.fn() }
+            const { unmount } = render(<JobDetailModal {...props} {...handlers} job={{ ...workerShapedJob, state }} />)
+            const names = screen.getAllByRole('button').map((b) => b.textContent?.trim()).filter((n) => n !== 'Close')
+            expect([state, names]).toEqual([state, offered ? [offered, 'Mark Applied'] : ['Mark Applied']])
+            if (offered) await user.click(screen.getByRole('button', { name: offered }))
+            expect(handlers.onNotInterested.mock.calls).toEqual(offered === 'Not interested' ? [[1]] : [])
+            expect(handlers.onRescue.mock.calls).toEqual(offered === 'Rescue' ? [[1]] : [])
+            unmount()
+        }
+    })
+
+    it('links to the posting only at an http(s) address', () => {
+        const { rerender } = render(<JobDetailModal {...props} />)
+        expect(screen.getByRole('link', { name: 'Open Posting' })).toHaveAttribute('href', 'https://example.com/jobs/1')
+        for (const job_url of ['javascript:alert(1)', 'mailto:a@b.test', '']) {
+            rerender(<JobDetailModal {...props} job={{ ...workerShapedJob, job_url }} />)
+            expect(screen.queryByRole('link')).not.toBeInTheDocument()
+        }
+    })
+
+    it('is named by its posting and opens on the one scrolling area, which holds the description', () => {
+        render(<JobDetailModal {...props} />)
+        const dialog = screen.getByRole('dialog', { name: 'Acme — Backend Engineer' })
+        expect(dialog).toHaveAccessibleDescription('Remote')
+        const details = screen.getByRole('region', { name: 'Posting details' })
+        expect(details).toHaveFocus()
+        expect(within(details).getByText('Build scalable services.')).toBeInTheDocument()
+        expect(dialog.querySelectorAll('[class*="overflow-y-auto"]')).toHaveLength(1)
     })
 })

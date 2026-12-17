@@ -3,20 +3,23 @@
 import {
     Dialog,
     DialogContent,
+    DialogDescription,
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { ExternalLink, CheckCircle2 } from 'lucide-react'
+import { ExternalLink, CheckCircle2, EyeOff, LifeBuoy } from 'lucide-react'
 import { safeHref } from '@/lib/utils'
-import { reasonLine, type JobPosting } from './DiscoveredJobsTable'
+import { offeredDecision, reasonLine, type JobPosting } from './DiscoveredJobsTable'
 
 interface JobDetailModalProps {
-    isOpen: boolean
     onClose: () => void
     job: JobPosting
     onMarkApplied: (id: number) => void
+    onNotInterested: (id: number) => void
+    onRescue: (id: number) => void
+    onCloseAutoFocus?: (event: Event) => void
 }
 
 // The web label of each state: the stored word, in words (GLOSSARY "State").
@@ -28,26 +31,24 @@ function sourceDate(value?: string | null): string | null {
     return value ? value.slice(0, 10) : null
 }
 
-export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetailModalProps) {
+export function JobDetailModal({ onClose, job, onMarkApplied, onNotInterested, onRescue, onCloseAutoFocus }: JobDetailModalProps) {
+    const offered = offeredDecision(job.state)
     return (
-        <Dialog open={isOpen} onOpenChange={onClose}>
-            <DialogContent className="max-w-[640px]">
-                <DialogHeader>
-                    <DialogTitle asChild>
-                        <div className="flex justify-between items-start pr-6">
-                            <div>
-                                {job.company_name} — {job.job_title}
-                                {job.location && (
-                                    <span className="ml-2 px-1.5 py-0.5 rounded text-xs bg-secondary text-secondary-foreground">
-                                        {job.location}
-                                    </span>
-                                )}
-                            </div>
-                        </div>
+        <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+            {/* The header and the actions keep their height; what is between them scrolls. */}
+            <DialogContent className="flex max-h-[95dvh] max-w-[640px] flex-col p-4 sm:p-6" onCloseAutoFocus={onCloseAutoFocus}>
+                <DialogHeader className="shrink-0 pr-6">
+                    <DialogTitle className="leading-snug break-words">
+                        {job.company_name} — {job.job_title}
                     </DialogTitle>
+                    <DialogDescription className={job.location ? undefined : 'sr-only'}>
+                        {job.location || 'No location stated'}
+                    </DialogDescription>
                 </DialogHeader>
 
-                <div className="space-y-4 max-h-[70vh] overflow-y-auto">
+                {/* The one scrolling area, and the first stop of the keyboard: the arrow keys read on. */}
+                <div role="region" aria-label="Posting details" tabIndex={0}
+                    className="min-h-0 flex-1 space-y-4 overflow-y-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     {job.state && (
                         <div className="rounded-md border p-3 space-y-1.5">
                             <div className="text-xs font-semibold text-muted-foreground">State</div>
@@ -92,35 +93,39 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                         </div>
                     )}
 
-                    {/* Job description */}
                     <div className="space-y-2">
-                        <h4 className="font-medium text-sm">Job Description</h4>
-                        <div className="border rounded-md p-4 max-h-[260px] overflow-y-auto">
-                            <p className="text-sm text-muted-foreground whitespace-pre-wrap">
-                                {job.description == null
-                                    ? 'Description unavailable.'
-                                    : job.description.length === 0
-                                        ? 'Description is empty.'
-                                        : job.description}
-                            </p>
-                        </div>
+                        <h3 className="font-medium text-sm">Job Description</h3>
+                        <p className="text-sm text-muted-foreground whitespace-pre-wrap break-words">
+                            {job.description == null
+                                ? 'Description unavailable.'
+                                : job.description.length === 0
+                                    ? 'Description is empty.'
+                                    : job.description}
+                        </p>
                     </div>
+                </div>
 
-                    {/* Links + actions */}
-                    <div className="flex flex-wrap gap-2 border-t pt-4">
-                        <Button variant="outline" size="sm" asChild>
-                            <a href={safeHref(job.job_url)} target="_blank" rel="noopener noreferrer">
+                <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t pt-4">
+                    {safeHref(job.job_url) !== '#' && (
+                        <Button variant="outline" size="sm" className="mr-auto" asChild>
+                            <a href={job.job_url} target="_blank" rel="noopener noreferrer">
                                 <ExternalLink className="mr-2 h-4 w-4" /> Open Posting
                             </a>
                         </Button>
-                        <div className="flex-1" />
-                        {job.application_id == null && (
-                            <Button size="sm" onClick={() => onMarkApplied(job.id)}>
-                                <CheckCircle2 className="mr-2 h-4 w-4" /> Mark Applied
-                            </Button>
-                        )}
-                        {job.application_id != null && <Badge variant="secondary">Applied</Badge>}
-                    </div>
+                    )}
+                    {offered === 'cut' && (
+                        <Button variant="outline" size="sm" onClick={() => onNotInterested(job.id)}>
+                            <EyeOff className="mr-2 h-4 w-4" /> Not interested
+                        </Button>
+                    )}
+                    {offered === 'rescue' && (
+                        <Button variant="outline" size="sm" onClick={() => onRescue(job.id)}>
+                            <LifeBuoy className="mr-2 h-4 w-4" /> Rescue
+                        </Button>
+                    )}
+                    <Button size="sm" onClick={() => onMarkApplied(job.id)}>
+                        <CheckCircle2 className="mr-2 h-4 w-4" /> Mark Applied
+                    </Button>
                 </div>
             </DialogContent>
         </Dialog>

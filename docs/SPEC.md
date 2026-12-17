@@ -690,7 +690,12 @@ through Prisma and writes only through Server Actions.
     the link offer when an unlinked application matches), Not interested (a `cut`
     override, on a kept or in-progress row) and Rescue (on a cut row: `rescueJob`, §9
     "Override writes"). The message after each, Undo included, names the state the posting is
-    then in.
+    then in. A row opens the detail dialog: the state with its reason, the source check and the
+    whole description in one scrolling area, and below it the row's actions, Not interested or
+    Rescue by the same rule (a closed posting offers neither) and the same Undo. A decision
+    that was stored closes the dialog. The dialog opens with the focus on the text; closing it
+    gives the focus back to the row's button, or to the list when the row is gone. A posting
+    whose URL is not http(s) has no link, in the row or the dialog.
   - **Sources** (`SourcesTab`): the watchlist with each board's health; add by pasting a
     careers URL (resolved by `lib/board-url.ts`), remove after a confirm. A web add is not
     fetched: the row reads "Never fetched" until the next pass.
@@ -1525,6 +1530,8 @@ changes it.
 | An override on a closed or applied posting moves nothing, and the answer says so | `apps/web/src/__tests__/posting-state.int.test.ts::an override on a closed posting answers closed, and on an applied one no state` |
 | Undo never takes back a newer decision | `apps/web/src/__tests__/posting-state.int.test.ts::Undo takes back only the last decision: a newer one, from another tab or MCP, stays` |
 | The message after a decision names the state the posting is in | `apps/web/src/components/__tests__/Views.test.tsx::the message after a decision names the state the action answered with` |
+| The detail dialog offers Not interested on an open posting, Rescue on a cut one, neither on a closed one | `apps/web/src/components/__tests__/JobDetailModal.test.tsx::offers the decision its state allows: cut what is open, rescue a cut, neither on a closed posting` |
+| A description can be read and decided on by keyboard in the dialog | `apps/web/e2e/discovered.spec.ts::a description can be read and decided on by keyboard in the dialog, in a small window too` |
 | The worker reads `overrides` only for the waiting count and the recheck | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
 | Each row shows the profile version its verdict was judged under | `apps/web/src/__tests__/posting-state.int.test.ts::each row shows the profile version its verdict was judged under` |
 | Retired stages, states and filter keys are rejected | `apps/web/src/__tests__/posting-state.int.test.ts::the filter rejects retired stages and keys` |

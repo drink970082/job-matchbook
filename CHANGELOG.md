@@ -7,6 +7,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Read a description and decide in one place (#457)**: the detail dialog on the Jobs page has Not
+  interested (kept, in progress) and Rescue (cut), with the same Undo as the row. The
+  description has the height that is left instead of a small box of its own, and the actions
+  stay in view under it. The dialog opens with the keyboard on the text and gives the focus
+  back when it closes. "Open Posting" is gone for a posting whose address is not http(s), as
+  in the table, and so is the "Applied" badge, which no listed posting could show.
 - **Rescuing your own cut gives the posting back its verdict (#454)**: Rescue on the Jobs page
   always stored "kept", so a posting you had cut before it was judged became kept by you,
   whatever triage would say. Rescue now clears your cut when the product did not cut the posting:

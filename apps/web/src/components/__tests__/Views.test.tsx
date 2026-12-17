@@ -167,6 +167,39 @@ test('an Undo refused because the decision changed, and a decision with no answe
     await waitFor(() => expect(jobActions.getJobPostings).toHaveBeenCalledTimes(3))
 })
 
+test('a decision in the detail dialog is the row\'s: the dialog closes, the list takes the focus, Undo is offered', async () => {
+    const row = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7', state: 'in_progress' }
+    ;(jobActions.setOverride as jest.Mock).mockReset()
+        .mockResolvedValueOnce({ success: false, error: 'Job 7 not found' }).mockResolvedValueOnce({ success: true, state: 'cut', change: 4 })
+    ;(jobActions.getJobPostings as jest.Mock).mockReset().mockResolvedValueOnce({ data: [row], total: 1 }).mockResolvedValue({ data: [], total: 0 })
+    render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
+    fireEvent.click(screen.getByRole('button', { name: 'View JD: Eng' }))
+    // Refused: the dialog stays, with what was read.
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Not interested' }))
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith('Job 7 not found'))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await act(async () => {})
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Not interested' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(jobActions.setOverride).toHaveBeenLastCalledWith(7, 'cut', 'Not interested (web)')
+    expect(toast.success).toHaveBeenLastCalledWith('Hidden: not interested', expect.objectContaining({ action: expect.anything() }))
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Jobs list' })).toHaveFocus())
+})
+
+test('closing the detail dialog, or Mark Applied opened from it, returns the focus to the row', async () => {
+    const row = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7', state: 'kept' }
+    render(<JobsView {...jobProps} initialJobPostings={[row]} totalJobPostings={1} />)
+    const view = screen.getByRole('button', { name: 'View JD: Eng' })
+    view.focus()
+    fireEvent.click(view)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(view).toHaveFocus())
+    fireEvent.click(view)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Mark Applied' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(view).toHaveFocus())
+})
+
 const MATCH = { id: 9, match: 'title' as const, company_name: 'ACME', job_title: 'eng', date_applied: '2026-11-02' }
 const applyRow = { id: 7, source: 's', company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7' }
 

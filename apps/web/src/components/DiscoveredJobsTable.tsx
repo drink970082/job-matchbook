@@ -72,6 +72,12 @@ export function reasonLine(state: JobPosting['state'], reason: PostingReason | n
     return `${state === 'cut' ? 'Cut' : 'Kept'} by ${BY[reason.by]}${detail ? `: ${detail}` : ''}`
 }
 
+// The one override a posting's state offers, in the row and in the detail dialog: a cut can
+// be rescued, anything open can be cut, and nothing moves a closed posting.
+export function offeredDecision(state: JobPosting['state']): 'rescue' | 'cut' | null {
+    return state === 'cut' ? 'rescue' : state === 'closed' ? null : 'cut'
+}
+
 const WITHIN: { value: string; label: string }[] = [
     { value: '', label: 'Any time' }, { value: '1', label: 'Posted today or yesterday' },
     { value: '7', label: 'Past 7 days' }, { value: '30', label: 'Past 30 days' },
@@ -190,12 +196,12 @@ export function DiscoveredJobsTable({
                                             title="Mark applied" aria-label={`Mark applied: ${job.job_title}`} onClick={() => onMarkApplied(job.id)}>
                                             <CheckCircle2 className="h-3.5 w-3.5" />
                                         </Button>
-                                        {job.state === 'cut' ? (
+                                        {offeredDecision(job.state) === 'rescue' ? (
                                             <Button variant="ghost" size="icon" className="h-7 w-7" title="Rescue"
                                                 aria-label={`Rescue: ${job.job_title}`} onClick={() => onRescue(job.id)}>
                                                 <LifeBuoy className="h-3.5 w-3.5" />
                                             </Button>
-                                        ) : job.state !== 'closed' && (
+                                        ) : offeredDecision(job.state) === 'cut' && (
                                             <Button variant="ghost" size="icon" className="h-7 w-7" title="Not interested"
                                                 aria-label={`Not interested: ${job.job_title}`} onClick={() => onNotInterested(job.id)}>
                                                 <EyeOff className="h-3.5 w-3.5" />

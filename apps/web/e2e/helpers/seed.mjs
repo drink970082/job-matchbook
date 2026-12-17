@@ -171,6 +171,15 @@ export async function closePosting(companyName, url = DATABASE_URL) {
     }
 }
 
+export async function setDescription(companyName, description, url = DATABASE_URL) {
+    const prisma = client(url)
+    try {
+        await prisma.job_postings.updateMany({ where: { company_name: companyName }, data: { description } })
+    } finally {
+        await prisma.$disconnect()
+    }
+}
+
 // Change the seeded profile's columns, as another client would behind an open page.
 export async function editProfile(data, url = DATABASE_URL) {
     const prisma = client(url)

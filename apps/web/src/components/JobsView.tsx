@@ -43,7 +43,6 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
     const [jobFilters, setJobFilters] = useState<JobTableFilters>(DEFAULT_JOB_FILTERS)
     const [jobPage, setJobPage] = useState(0)
     const [selectedJob, setSelectedJob] = useState<any>(null)
-    const [isJobDetailOpen, setIsJobDetailOpen] = useState(false)
     const [applyJob, setApplyJob] = useState<any>(null)
     const jobRequestVersion = useRef(0)
     const jobViewRef = useRef({ filters: DEFAULT_JOB_FILTERS, page: 0 })
@@ -96,19 +95,36 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         void requestJobPostings(jobViewRef.current.filters, newPage)
     }
 
+    // Where the keyboard goes when a dialog closes: back to the button that opened it, or to
+    // the list when that row is gone. The list reloads after every decision, so after one it
+    // is always the list, never the top of the page.
+    const listRef = useRef<HTMLDivElement>(null)
+    const opener = useRef<Element | null>(null)
+    const rememberOpener = () => { opener.current = document.activeElement }
+    const focusList = () => listRef.current?.focus({ preventScroll: true })
+    const focusAfterDialog = (event: Event) => {
+        event.preventDefault()
+        // Safari does not focus a clicked button, so the opener can be the page itself.
+        const from = opener.current
+        if (from instanceof HTMLElement && from !== document.body && from.isConnected) from.focus()
+        else focusList()
+    }
+
     const handleViewJD = (id: number) => {
         const job = jobPostings.find((j: any) => j.id === id)
         if (job) {
+            rememberOpener()
             setSelectedJob(job)
-            setIsJobDetailOpen(true)
         }
     }
 
     // Mark Applied now opens a dialog to pick the application category (instead of
     // always defaulting to 'Others'). The actual apply happens on confirm.
     const handleMarkApplied = (id: number) => {
+        // From the detail dialog the opener stays the row's button: the dialog is gone on return.
+        if (!selectedJob) rememberOpener()
         setApplyJob(jobPostings.find((j: any) => j.id === id) || { id })
-        setIsJobDetailOpen(false)
+        setSelectedJob(null)
     }
 
     // A reply that lands after the dialog was cancelled or moved to another job leaves it alone.
@@ -152,6 +168,8 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
             const result = await answer(write())
             if (result.success) {
                 const { state, change } = result
+                // Decided from the detail dialog: close it, unless it shows another posting by now.
+                setSelectedJob((cur: any) => (cur?.id === id ? null : cur))
                 toast.success(message(state, change != null),
                     change == null ? undefined : { action: { label: 'Undo', onClick: () => handleUndo(id, change) } })
             } else {
@@ -162,7 +180,12 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         } finally {
             overriding.current.delete(id)
         }
+        await refreshAfterDecision()
+    }
+    // The button that was pressed goes with its row or its toast: the list takes the focus then.
+    const refreshAfterDecision = async () => {
         await refreshJobPostings()
+        if (document.activeElement === document.body) focusList()
     }
     const handleUndo = async (id: number, change: number) => {
         try {
@@ -172,7 +195,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         } catch (error) {
             tellWriteFailed(error)
         }
-        await refreshJobPostings()
+        await refreshAfterDecision()
     }
     const handleNotInterested = (id: number) => decide(id, () => setOverride(id, 'cut', 'Not interested (web)'),
         (state) => (state === 'cut' ? 'Hidden: not interested' : `Not interested: ${where(state)}`))
@@ -190,6 +213,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
                 </p>
             </CardHeader>
             <CardContent>
+            <div ref={listRef} role="region" aria-label="Jobs list" tabIndex={-1} className="outline-none">
             <DiscoveredJobsTable
                 data={jobPostings}
                 total={totalJobs}
@@ -205,16 +229,16 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
                 onNotInterested={handleNotInterested}
                 onRescue={handleRescue}
             />
+            </div>
 
             {selectedJob && (
                 <JobDetailModal
-                    isOpen={isJobDetailOpen}
-                    onClose={() => {
-                        setIsJobDetailOpen(false)
-                        setSelectedJob(null)
-                    }}
+                    onClose={() => setSelectedJob(null)}
                     job={selectedJob}
                     onMarkApplied={handleMarkApplied}
+                    onNotInterested={handleNotInterested}
+                    onRescue={handleRescue}
+                    onCloseAutoFocus={focusAfterDialog}
                 />
             )}
 
@@ -227,6 +251,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
                 onConfirm={handleConfirmApply}
                 onLink={handleLinkApplied}
                 onClose={() => setApplyJob(null)}
+                onCloseAutoFocus={focusAfterDialog}
             />
             </CardContent>
         </Card>
