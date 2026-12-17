@@ -525,8 +525,12 @@ The four inputs (`triage.INPUT_TEXTS`) come from the candidate profile's `triage
   `weak` criterion.
 - `yoe_pack`: the required-experience pack. It holds one `choice` question,
   `required_yoe_for_candidate`, rendered with the profile's `max_required_years`: each
-  `{max_years}` in `yoe-pack.json` becomes the number. Its answers are `above_max`,
-  `within_max`, `not_stated` and `unclear`. Without a maximum it is None and the question is
+  `{max_years}` in `yoe-pack.json` becomes the number. It asks for the minimum years the
+  posting mandatorily requires of this candidate: the route that matches the highest degree,
+  the lowest one the candidate qualifies for, the lower bound of a range, and a required
+  skill-specific floor counts. Caps, preferred years, experience that substitutes for a degree,
+  and years guessed from the title, level or duties do not. Its answers are `above_max`
+  (every route that applies requires more), `within_max`, `not_stated` and `unclear`. Without a maximum it is None and the question is
   not asked.
 - `degree_text`: the highest degree, sent with the experience question. A posting often gives
   a floor per degree ("BS + 5 years or MS + 3 years"), and the route that matches decides.

@@ -89,11 +89,11 @@ def test_no_committed_pack_sends_an_unfilled_slot():
 
 def test_the_committed_experience_pack_is_rendered_with_the_maximum():
     committed = (profile.DEFAULT_PACKS_DIR / "yoe-pack.json").read_text(encoding="utf-8")
-    assert committed.count(profile.MAX_YEARS_SLOT) > 1   # the question and its criteria name it
+    assert committed.count(profile.MAX_YEARS_SLOT) > 1   # both criteria that compare name it
     rendered = profile.default_packs(47)["yoe_pack"]
     assert profile.MAX_YEARS_SLOT not in rendered
     assert rendered.count("47") == committed.count(profile.MAX_YEARS_SLOT)
-    assert "0" in profile.default_packs(0)["yoe_pack"]
+    assert "more than 0 years" in profile.default_packs(0)["yoe_pack"]
     assert profile.default_packs(None)["yoe_pack"] is None
 
 
