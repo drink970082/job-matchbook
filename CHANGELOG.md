@@ -66,6 +66,16 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   may still be shown as open.
   - MCP `get_ats_overview.last_pass` has `problem` and `lines`, the texts of the Activity page. A pass whose triage was
     skipped for want of a key read only `ok`.
+- **The pass record calls a cut a cut (#449)**: the requirements stage's figures used "disqualified" and "would discard"
+  for what every other part of the product calls cut. Nothing in the pass changes, and the web shows the same texts.
+  - **Upgrading: MCP `get_setup_status.wouldDiscard` is `wouldCut`.** A saved prompt or script that reads it needs the
+    new name.
+  - Update the worker and the web together. Stored records are not rewritten: until the next pass, the last pass has no
+    closures line, its requirements line has no number of postings checked and cut, and before you confirm the profile
+    the setup checklist does not say how many postings would be cut.
+  - For a script that reads `pass_records.counts_json`: `expire` is `closures`; in `requirements`, `disqualified` and
+    `disqualified_by_reason` are `cut` and `cut_by_reason`, `would_discard` and `would_discard_by_reason` are `would_cut`
+    and `would_cut_by_reason`, and `saved` and `changed` are gone.
 - **A Workday board behind a bot wall says so, and is no longer retried (#400)**: most Workday
   sites answer the worker with a Cloudflare challenge page sent as HTTP 429 or 403. It was read
   as a rate limit: four requests and about 14 seconds of waiting per board on every pass, and

@@ -532,14 +532,14 @@ test('get_ats_overview gives the problem and the stage lines the Activity page s
             error_category, config_json: '{}', counts_json: JSON.stringify(counts) } })
     // A pass that judged nothing for want of a key is `ok`: only its line says so.
     await pass(30, 'ok', { fetch: { boards_attempted: 2, boards_failed: 0, inserted: 3 }, feed: {},
-        expire: { checked: 4, closed: 0, inconclusive: 4, walled: 1 },
-        requirements: { attempted: 3, passed: 2, disqualified: 1, unknown: 0, errors: 0, uncalled: 2, stopped: 'limit' },
+        closures: { checked: 4, closed: 0, inconclusive: 4, walled: 1 },
+        requirements: { attempted: 3, passed: 2, cut: 1, unknown: 0, errors: 0, uncalled: 2, stopped: 'limit' },
         triage: { skipped: 'no_api_key', waiting: 2 } })
     const skipped = (await call('get_ats_overview')).data.last_pass
     expect(skipped).toMatchObject({ status: 'ok', problem: null })
     expect(skipped.lines).toEqual([
         { stage: 'fetch', warn: false, text: 'Fetch: 2 boards, 0 failed; 3 new postings' },
-        { stage: 'expire', warn: true, text: 'Closures: 0 closed of 4 re-checked, 4 inconclusive (a closed posting may still '
+        { stage: 'closures', warn: true, text: 'Closures: 0 closed of 4 re-checked, 4 inconclusive (a closed posting may still '
             + 'be shown as open); 1 not re-checked, their site is behind a bot wall' },
         { stage: 'requirements', warn: false,
             text: 'Requirements: 3 checked (1 cut), 3 provider calls, 0 errors, 2 deferred, stopped: call cap' },

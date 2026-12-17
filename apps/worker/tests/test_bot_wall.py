@@ -235,7 +235,7 @@ def test_a_late_rate_limit_does_not_forget_the_wall(clock):
 def _run_pass(conn, http, now, *, boards=(ACME,), surfaced=(), limit=50, meanwhile=lambda: None):
     """Fetch, feed, re-check: the stages that ask a board, through the real adapters.
     `meanwhile` runs between the first two."""
-    counts = {"fetch": {}, "feed": {}, "expire": {}}
+    counts = {"fetch": {}, "feed": {}, "closures": {}}
     pipeline.run_fetch(conn, [{"source": "workday", "slug": s, "name": s.split("/")[0]} for s in boards],
                        None, now=now, counts=counts["fetch"],
                        fetch_fn=lambda *a, **kw: fetch_company(*a, session=http, **kw))
@@ -244,7 +244,7 @@ def _run_pass(conn, http, now, *, boards=(ACME,), surfaced=(), limit=50, meanwhi
     pipeline.run_feed(conn, now=now, feed_fn=lambda: [{"url": u, "title": "Engineer"} for u in surfaced],
                       keep_categories=None, prefilter_fn=lambda rows, _c: rows, detail_fetch_fn=one,
                       counts=counts["feed"], max_workers=2)
-    pipeline.run_expire(conn, now=now, detail_fetch_fn=one, limit=limit, counts=counts["expire"])
+    pipeline.run_expire(conn, now=now, detail_fetch_fn=one, limit=limit, counts=counts["closures"])
     return counts
 
 
@@ -283,7 +283,7 @@ def test_one_wall_costs_a_pass_one_request_over_its_three_stages(clock, db_path)
     assert len(http.sent) == 1
     assert _health(conn)[0] == _health(conn, "acme/wd5/Interns")[0] == "bot_wall"
     assert counts["feed"]["unresolved_by_reason"] == {"detail_fetch_failed": 2}
-    assert counts["expire"] == {"checked": 0, "closed": 0, "inconclusive": 0, "walled": 3}
+    assert counts["closures"] == {"checked": 0, "closed": 0, "inconclusive": 0, "walled": 3}
     # Nothing was asked about them, yet each says why it was not checked, not an old 429.
     check = {"source_last_check_outcome": "inconclusive", "source_last_check_error_category": "bot_wall"}
     assert {i: dict(r) for i, r in _stored(conn).items()} == {i: {**dict(r), **check} for i, r in before.items()}
@@ -296,7 +296,7 @@ def test_the_batch_goes_to_the_boards_that_answer(clock, db_path, capsys):
     _store(conn, BETA, "R20", "R21", "R22")
     http = Hosts(acme=[challenge()], beta=lambda m, path, b:
                  Resp(404, {}) if path.endswith("R20") else _detail(1))
-    counts = _run_pass(conn, http, PASSES[0], boards=(), limit=2)["expire"]
+    counts = _run_pass(conn, http, PASSES[0], boards=(), limit=2)["closures"]
     assert [h for h, _ in http.sent] == ["acme", "beta", "beta"]
     assert counts == {"checked": 3, "closed": 1, "inconclusive": 1, "walled": 9}
     assert "9 posting(s) behind a bot wall passed over" in capsys.readouterr().out
@@ -309,7 +309,7 @@ def test_the_batch_goes_to_the_boards_that_answer(clock, db_path, capsys):
     assert queue == [f"R{n}" for n in range(1, 10)] + ["R22", "R0", "R21"]
     # The wall is gone on the next pass: the same postings are checked, and for real.
     http.scripts["acme"] = [_detail(1)]
-    assert _run_pass(conn, http, PASSES[1], boards=(), limit=2)["expire"]["inconclusive"] == 0
+    assert _run_pass(conn, http, PASSES[1], boards=(), limit=2)["closures"]["inconclusive"] == 0
     assert http.sent[-2:] == [("acme", "/wday/cxs/acme/Careers/job/X/R1"),
                               ("acme", "/wday/cxs/acme/Careers/job/X/R2")]
 
@@ -329,7 +329,7 @@ def test_the_re_check_asks_a_bounded_number_of_walled_hosts(clock, db_path):
     asked = []
     for day in range(1, 13):
         http.sent.clear()
-        counts = _run_pass(conn, http, f"2026-12-{day:02}T08:00:00.000Z", boards=())["expire"]
+        counts = _run_pass(conn, http, f"2026-12-{day:02}T08:00:00.000Z", boards=())["closures"]
         assert len(http.sent) == counts["checked"] <= most
         assert counts["checked"] == counts["inconclusive"] + sum(h == "beta" for h, _ in http.sent)
         asked.append([h for h, _ in http.sent])
@@ -364,7 +364,7 @@ def test_walls_the_fetch_met_take_no_turn(clock, db_path):
     http = Hosts(**{f"t{i}": [challenge()] for i in range(27)})
     for now in PASSES[:4]:
         http.sent.clear()
-        counts = _run_pass(conn, http, now, boards=slugs[:15])["expire"]
+        counts = _run_pass(conn, http, now, boards=slugs[:15])["closures"]
         off = {h for h, _ in http.sent[15:]}
     assert len(http.sent) == 15 + pipeline.WALL_ASKS and len(off) == counts["checked"] == pipeline.WALL_ASKS
     assert not off & {f"t{i}" for i in range(15)}

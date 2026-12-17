@@ -37,7 +37,7 @@ export async function AppShell({ active, children }: { active: TabPath; children
                 ))}
             </nav>
             <ShownProfileProvider>
-                {!setup.complete && <Onboarding steps={setup.steps} intake={setup.intake} wouldDiscard={setup.wouldDiscard}
+                {!setup.complete && <Onboarding steps={setup.steps} intake={setup.intake} wouldCut={setup.wouldCut}
                     profileVersion={setup.profileVersion} />}
                 {children}
             </ShownProfileProvider>

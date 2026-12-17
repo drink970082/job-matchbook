@@ -6,9 +6,10 @@
 // `started_at`), each cut counted under its reason's `by` (lib/posting-reason.ts). Pinned by
 // src/__tests__/fixtures/intake-funnel-cases.json. Pure: activity-actions reads the rows.
 
+import type { PassCounts } from '@/lib/pass-record'
 import { failedChecks, postingReason, type ReasonEvidence } from '@/lib/posting-reason'
 
-export interface FunnelRun { started_at: string; status: string; counts: Record<string, any> }
+export interface FunnelRun { started_at: string; status: string; counts: PassCounts }
 // `state` null: in no state (`applied`: an application).
 export type FunnelPosting = Pick<ReasonEvidence, 'state' | 'requirements_result_json' | 'override_decision'>
     & { created_at: string; applied: boolean }
@@ -37,7 +38,7 @@ const n = (tally: unknown, ...keys: string[]) => isObject(tally)
 
 // A pass counts once it recorded both fetch and feed: before that its postings have no
 // complete listing figures to reconcile with.
-export const hasIntake = (c: Record<string, any>) => isObject(c.fetch) && isObject(c.feed)
+export const hasIntake = (c: PassCounts) => isObject(c.fetch) && isObject(c.feed)
 
 // `latest` is the newest pass with intake figures; `week` every pass of the window, oldest
 // first; `postings` at least the ones those passes stored.
@@ -68,7 +69,7 @@ function passFunnel({ started_at, counts: { fetch, feed: feeds } }: FunnelRun, p
     const dropped = { title: n(fetch, 'dropped_title'), age: n(fetch, 'dropped_age'), feed_gate: 0 }
     const notNew = { already_stored: n(fetch, 'already_stored'), duplicate: 0, unreadable: n(fetch, 'bodyless', 'detail_failed'),
         closed: n(fetch, 'inactive'), unaccounted: 0 }
-    for (const feed of Object.values<any>(feeds)) {
+    for (const feed of Object.values<any>(feeds ?? {})) {
         listed += n(feed, 'listings')
         dropped.title += n(feed, 'dropped_title')
         dropped.age += n(feed, 'dropped_age', 'dropped_age_board')

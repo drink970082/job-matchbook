@@ -23,8 +23,8 @@ function Step({ done, title, children }: { done: boolean; title: React.ReactNode
 
 // Setup checklist (#211), shown until the required steps are done. Every step but the
 // first can be done on the web alone; the first is recommended, not required.
-export function Onboarding({ steps, intake, wouldDiscard = null, profileVersion }:
-    { steps: Steps; intake: Setup['intake']; wouldDiscard?: number | null; profileVersion: Setup['profileVersion'] }) {
+export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
+    { steps: Steps; intake: Setup['intake']; wouldCut?: number | null; profileVersion: Setup['profileVersion'] }) {
     return (
         <Card>
             <CardHeader className="pb-2"><CardTitle className="text-lg">Get set up</CardTitle></CardHeader>
@@ -70,7 +70,7 @@ export function Onboarding({ steps, intake, wouldDiscard = null, profileVersion 
                                 <p className="mb-2 font-medium">
                                     Your filters let {intake.in_progress.toLocaleString('en-US')} posting(s)
                                     through so far; they are evaluated after you confirm, a capped number per pass.
-                                    {wouldDiscard ? ` Your current requirements would cut ${wouldDiscard.toLocaleString('en-US')} of them for free first.` : ''}
+                                    {wouldCut ? ` Your current requirements would cut ${wouldCut.toLocaleString('en-US')} of them for free first.` : ''}
                                 </p>
                                 <Funnel title={latestPassTitle(intake.latest_pass)} funnel={intake.latest_pass} />
                             </div>
