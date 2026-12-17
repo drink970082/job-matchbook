@@ -667,7 +667,8 @@ through Prisma and writes only through Server Actions.
   withheld (`*_is_null`, `*_chars`) and read in chunks of up to 16,000 code points, null
   and empty kept apart; URL secret query values are redacted (`sanitizeUrl`); a posting's
   `source_*` columns appear only as `source_lifecycle`; a recipe only as `has_recipe`.
-  A posting reads the same in `list_jobs` and `get_job`: its `state` and `reason` (§9
+  A posting reads the same in `list_jobs` and `get_job`, each field named in `postingView`, so a
+  new column is not returned until it is added there: its `state` and `reason` (§9
   "The posting state"), `profile_version`, the redacted `job_url` (the apply URL),
   `applied_match`; never the stored `verdict` or `verdict_at`, and none of the web's
   display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set;
@@ -676,8 +677,12 @@ through Prisma and writes only through Server Actions.
   `posted_since`, newest posted first. `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and their searches
   are literal (`%` and `_` match themselves, as in the web); history is
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
-  an invalid argument) is returned as a tool error; any other is logged by type and
-  returned as a fixed message, never driver text or a database path. The server instructions mark job
+  an invalid argument) is returned as a tool error; any other is returned as
+  a fixed message, never driver text or a database path, and the web logs the error itself
+  (`loggable`, `lib/mcp/result.ts`): it can name the database path, a table or a column, and a JSON
+  error quotes a few characters of the text it could not read. Prisma's argument errors quote
+  the call's arguments, so of those only the call, the problem and the stack are logged, not
+  a note or a description; no key is in an error. The server instructions mark job
   descriptions, notes, scraped text and email text as untrusted data. A write key's also say to
   write only when the operator asks, to check for a duplicate before recording an application, never to
   guess when none or several match, and to propose each change read from email and wait
@@ -1640,6 +1645,9 @@ changes it.
 | MCP sets and clears an override | `apps/web/src/__tests__/mcp-write.int.test.ts::override_job sets and clears through the action` |
 | MCP `list_jobs` with no argument is the remaining set: kept, open, no application | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs with no argument is the remaining set: kept, open, not applied, newest posted first` |
 | MCP `list_jobs` searches description text only when asked | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs finds a word of the description only with search_descriptions, as literal text (#479)` |
+| MCP returns exactly the named fields of a posting | `apps/web/src/__tests__/mcp.int.test.ts::a posting has exactly these fields in every tool that returns one (#480)` |
+| An unexpected MCP failure is logged on the server; the client gets the fixed message | `apps/web/src/__tests__/mcp.int.test.ts::a database failure reaches the caller as the fixed message, never driver text` |
+| The log of a refused database argument holds none of the call's values | `apps/web/src/__tests__/mcp.int.test.ts::the log of a refused database argument says what is wrong, without the values it was called with (#480)` |
 | MCP lists every cut with its reason in one call | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs(state=cut) is every cut with its reason, in one call` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |

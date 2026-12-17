@@ -419,7 +419,8 @@ test('a database failure inside any write tool reaches the caller as the fixed m
                 for (const spy of spies) spy.mockRestore()
             }
         }
-        expect(errors.mock.calls.flat().join(' ')).not.toContain('/data')
+        // The server log has the error itself, once per call.
+        expect(errors.mock.calls).toEqual(calls.map(() => ['MCP write failed:', boom]))
     } finally {
         errors.mockRestore()
     }

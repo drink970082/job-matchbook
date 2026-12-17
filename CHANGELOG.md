@@ -25,6 +25,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     history; choosing the earlier one again on the day it was recorded is refused.
 - **MCP `list_jobs` can search description text (#479)**: `search_descriptions: true` also looks for
   `search` in the descriptions, as "Search in JD" does on the Jobs page. Off by default.
+- **An unexpected MCP failure is logged whole (#480)**: the client is told to check the server, and
+  the web's log now has the error and not only its type. Notes and descriptions are left out of it.
+  - **`list_jobs` and `get_job` no longer return `source_absent_count`**, an internal count that was
+    never meant to be there. The other fields are the same, and a new column no longer appears by itself.
+  - The server reports the version of `package.json`, and the web page describes itself as what it is.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description

@@ -8,7 +8,7 @@ const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Job Matchbook",
-  description: "Self-hosted job board and application tracker",
+  description: "Your own job sources, cut down to the postings you can get, with every cut shown.",
 };
 
 export default function RootLayout({

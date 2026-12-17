@@ -2,9 +2,11 @@
  * The MCP server inside the web app (#257): JSON-RPC over streamable HTTP against the
  * throwaway integration DB: the read tools, auth, errors and output bounding.
  */
+import { readFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { handleMcpRequest } from '@/lib/mcp/server'
 import { startMcpListener } from '@/lib/mcp/listen'
+import { run } from '@/lib/mcp/result'
 import { getActivityStatus, getActivityTimeline } from '@/lib/activity-actions'
 import { getJobPostings } from '@/lib/job-actions'
 import { prisma, resetDb } from '@/test-utils/db'
@@ -305,12 +307,52 @@ test('a database failure reaches the caller as the fixed message, never driver t
             expect(res.isError).toBe(true)
             expect(res.text).toBe('ATS read failed; check the server process and database configuration')
         }
-        expect(errors.mock.calls.flat().join(' ')).not.toContain('/data')
+        // The server log has the error itself.
+        expect(errors.mock.calls).toEqual([['MCP read failed:', boom], ['MCP read failed:', boom]])
     } finally {
         history.mockRestore()
         links.mockRestore()
         errors.mockRestore()
     }
+})
+
+test('the log of a refused database argument says what is wrong, without the values it was called with (#480)', async () => {
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+        const { isError, content } = await run(async () => {
+            await prisma.applications.create({ data: { notes: 'private note', job_title: 'private title' } as any })
+            return {}
+        }, 'write') as any
+        expect([isError, content[0].text]).toEqual([true, 'ATS write failed; check the server process and database configuration'])
+        const logged = errors.mock.calls.flat().map(String).join(' ')
+        expect(logged).toMatch(/MCP write failed: PrismaClientValidationError: Invalid .*invocation.* Argument `company_name` is missing\.\n\s+at /)
+        expect(logged).not.toContain('private')
+    } finally {
+        errors.mockRestore()
+    }
+})
+
+test('the server reports the version of package.json (#480)', async () => {
+    const res = await handleMcpRequest(post(rpc('initialize', {
+        protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'jest', version: '0' } }), READ))
+    expect((await res.json()).result.serverInfo.version).toBe(JSON.parse(readFileSync('package.json', 'utf8')).version)
+})
+
+test('a posting has exactly these fields in every tool that returns one (#480)', async () => {
+    const job = await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'kept', company_slug: 'acme' }) })
+    await prisma.applications.create({ data: makeApplication() })
+    const fields = ['application_id', 'applied_match', 'company_name', 'company_slug', 'created_at', 'description_chars',
+        'description_is_null', 'description_read_tool', 'external_id', 'id', 'job_title', 'job_url', 'location', 'posted_at',
+        'profile_version', 'reason', 'source', 'source_lifecycle', 'state', 'updated_at']
+    const posting = (await call('get_job', { job_id: job.id })).data
+    expect(Object.keys(posting).sort()).toEqual(fields)
+    expect(Object.keys((await call('list_jobs')).data.items[0]).sort()).toEqual(fields)
+    expect(Object.keys(posting.source_lifecycle).sort()).toEqual(['last_check_attempted_at', 'last_check_error_category',
+        'last_check_outcome', 'last_checked_at', 'last_seen_at', 'state'])
+    expect(Object.keys(posting.applied_match).sort()).toEqual(
+        ['application_url', 'company_name', 'date_applied', 'id', 'job_title', 'match', 'status'])
+    const [{ suggestions }] = (await call('suggest_application_links')).data.applications
+    expect(Object.keys(suggestions[0]).sort()).toEqual(['company_name', 'job_id', 'job_title', 'job_url', 'location', 'match', 'posted_at'])
 })
 
 test('errors are actionable and never carry the database path', async () => {
