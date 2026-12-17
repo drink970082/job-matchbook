@@ -24,7 +24,7 @@ import requests
 
 from ats_worker import config, db, fetch, profile_vocabulary
 from ats_worker.source_check import SOURCE_ERROR_CATEGORIES, observation_error_category
-from ats_worker.util import DetailBreakerTripped
+from ats_worker.util import BotWall, DetailBreakerTripped
 
 WORKER_PACKAGE = Path(__file__).parents[1] / "ats_worker"
 WEB_LIB = Path(__file__).parents[3] / "apps" / "web" / "src" / "lib"
@@ -92,6 +92,7 @@ CATEGORY_CASES = [
     (_http(403), "http_403"), (_http(404), "http_404"), (_http(410), "http_410"),
     (_http(429), "http_429"), (_http(500), "http_5xx"), (_http(599), "http_5xx"),
     (_http(418), "http_error"), (_wall(429), "bot_wall"), (_wall(403), "bot_wall"),
+    (BotWall(None, "jobs.example.com"), "bot_wall"),
     (requests.ReadTimeout("x"), "timeout"), (requests.ConnectionError("x"), "connection_error"),
     (ValueError("x"), "malformed_response"), (json.JSONDecodeError("x", "", 0), "malformed_response"),
     (DetailBreakerTripped("x"), "detail_breaker"), (_tripped(429), "http_429"), (RuntimeError("x"), "refresh_error"),

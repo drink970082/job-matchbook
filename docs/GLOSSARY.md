@@ -96,6 +96,8 @@ application is in no state.
   before the confirmation.
 - **intake funnel**: listed, dropped, cut by reason, kept. The product's main view.
 - **board health**: what each board returned on its last pass.
+  - **stopped listing**: a recipe board that listed no posting and has stored ones. Its recipe
+    may match nothing any more, so it may not be an empty board. The health `stopped_listing`.
 - **board check**: one read of a board's list outside a pass, to see whether it lists a posting:
   before an add by an AI client, after an add in the web.
 - **AI client**: the user's assistant (Claude, ChatGPT). It reads the remaining set over

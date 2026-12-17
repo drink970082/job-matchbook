@@ -357,6 +357,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     a failure. `make doctor`'s `settings` row resolves the stored row with
     `settings.resolve` and names the providers, or the invalid setting, and reads `no` when
     a provider that needs a key has none stored; its `ollama` row asks the stored base URL.
+    While browser sources are on, its `browser extra` row names a missing `playwright`, else a
+    missing `playwright-stealth`.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
     web's `board_checks` rows: MCP `add_source`'s while they are younger than 40 s, then those of
     boards added in the Sources tab (#415), up to a day old, unless the board is off the list or a pass
@@ -456,7 +458,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     refusing response, rendered in Chromium or served as a 200, is not the wall: `_detail.hydrate` throws the
     page away and counts one failure for its breaker, since the next page may be clear. It is
     told by the challenge's running script alone (`_cf_chl_opt =`), never by its English
-    sentence, which a job description or a `<noscript>` can hold.
+    sentence, which a job description or a `<noscript>` can hold. On a `browser`
+    board's first list page it is `bot_wall`, since the recipe never saw the list: a failed
+    fetch when the later pages list nothing either. When they do, the first page is asked for
+    once more; if that lists nothing, what the later ones list is stored and the wall goes through `stopped`. On a later list page it only ends the list.
   - **A paged board stops whole.** phenom, workday and smartrecruiters make one detail call
     per posting (`fetch/_paged.py`). A bot wall ends the board for the pass, with a loud
     line, and so does a detail endpoint that is down. Three failed detail calls in a row (the
@@ -491,7 +496,9 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     when a `browser` row runs, and those rows run only with browser sources on. With
     the optional `playwright-stealth` extra the context is patched at creation
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
-    under-patches and is not used.
+    under-patches and is not used. Without the extra the context is not patched, and the
+    executor says so once in a pass that renders a browser board. It and `make doctor` look
+    for the extra the same way (`stealth.py`): one too old to have `Stealth` is missing.
   - **SSRF.** A URL taken from third-party HTML (a detail link, a pagination link, an
     embedded-board page) is checked with `util.is_safe_public_url` before it is fetched. It
     accepts only an authority that every HTTP client reads the same way: a plain or
@@ -1286,7 +1293,11 @@ to other adapters.
   failed write of the record itself (a locked DB) is logged `health not recorded` and
   changes nothing else. A `browser` row skipped while browser sources are off is recorded
   `disabled`. One rule reads them as `health`, first match: `never_fetched` (status NULL),
-  `disabled`, `fetch_failed`, `empty` (listed 0); with `stored` 0, `details_failed` if any
+  `disabled`, `fetch_failed`, `stopped_listing` (a `custom` or `browser` board with a stored
+  posting listed 0: its recipe may match nothing any more, the page may not have loaded, or
+  no job is open, and the worker cannot tell which; stored postings are found by source and
+  slug, so a board added again under another slug reads `empty`), `empty` (any other board that listed 0);
+  with `stored` 0, `details_failed` if any
   detail failed, else `bodyless` if any came back bodyless, else `stored_zero` (each
   posting was dropped by the title or age filter, cut by the gate, or reported closed by
   its detail); with some stored, `details_failed` or `bodyless` when that cause is over
@@ -1845,6 +1856,8 @@ changes it.
 | The text of a challenge page served as a 200 is never stored as a description | `apps/worker/tests/test_rescued_description.py::test_a_challenge_served_as_a_200_is_no_answer_and_no_description` |
 | A job page that quotes the challenge's sentence, in its text or a `<noscript>`, is an ordinary page | `apps/worker/tests/test_rescued_description.py::test_a_page_that_quotes_the_challenge_is_an_ordinary_page` |
 | One challenged render is one failure, and the board goes on | `apps/worker/tests/test_rescued_description.py::test_a_challenged_render_is_one_failure_and_the_board_goes_on` |
+| A browser board whose list is a challenge page is `bot_wall`, not a board that lists nothing | `apps/worker/tests/test_browser.py::test_the_board_health_of_a_challenged_listing_is_bot_wall` |
+| A missing stealth extra is said once per pass | `apps/worker/tests/test_browser.py::test_a_missing_stealth_extra_is_said_once_a_pass` |
 | A render without the description's element is no answer | `apps/worker/tests/test_rescued_description.py::test_a_render_that_did_not_finish_is_no_answer` |
 | Rescued postings that fail on every pass keep no new posting out | `apps/worker/tests/test_rescued_description.py::test_rescued_postings_that_always_fail_keep_no_new_posting_out` |
 | The wall is recorded only on rescued postings the board listed | `apps/worker/tests/test_rescued_description.py::test_the_wall_is_recorded_only_on_postings_the_board_listed` |
@@ -1883,6 +1896,7 @@ changes it.
 | The web, the worker and the probe read the same board from a URL | `apps/worker/tests/test_board_url_cases.py::test_resolve_board_matches_the_shared_board_cases` |
 | A board stored under an older URL rule stays listed and removable | `apps/web/src/__tests__/watchlist.int.test.ts::a board stored under an older URL rule is still listed and can be removed` |
 | Each board's last-pass record reads as one health state | `apps/web/src/__tests__/watchlist.int.test.ts::getWatchlist returns the last-pass health of each board, as MCP does` |
+| MCP `list_sources` names every health state | `apps/web/src/__tests__/mcp.int.test.ts::sources, profile, setup status and link suggestions read through the web actions` |
 | The worker's and the web's teaser thresholds are the same | `apps/worker/tests/test_source_enums_sync.py::test_teaser_threshold_matches_web` |
 | The web's MCP `add_source` refuses a board the worker's check cannot verify, or that no worker answers | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source refuses, adding nothing, when no worker answers the board check` |
 | The daemon answers a board check with `verify_board`'s reason, once | `apps/worker/tests/test_board_check.py::test_a_recent_request_is_answered_with_the_verify_board_reason` |
@@ -2038,6 +2052,7 @@ changes it.
 | A provider, base URL or key in `.env` or the environment is never used | `apps/worker/tests/test_runtime_settings_pass.py::test_a_key_or_provider_in_the_environment_is_never_used` |
 | With no database named, the worker stops before it opens or creates one | `apps/worker/tests/test_run.py::test_without_a_database_the_worker_stops_before_it_opens_or_creates_one` |
 | `make doctor` says when a stored provider has no key | `apps/worker/tests/test_doctor.py::test_the_settings_row_says_when_a_needed_key_is_missing` |
+| `make doctor` names a missing browser extra while browser sources are on | `apps/worker/tests/test_doctor.py::test_the_browser_extra_row_names_what_is_missing` |
 | A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
 | No provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
 | A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |
