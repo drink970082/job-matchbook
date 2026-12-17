@@ -5,14 +5,12 @@ import hashlib
 import json
 import re
 
+from ..profile_vocabulary import DEGREE_RANK, NEEDS_SPONSORSHIP
 from .errors import ModelResponseError
 from .errors import provider_failure_category
 
 from .location import resolve_location
-from .prompts import REQUIREMENTS_HEADER, REQUIREMENTS_SCHEMA, _candidate_block, _job_block
-
-DEGREE_RANK = {0: "none", 1: "high school", 2: "associate", 3: "bachelor's",
-               4: "master's", 5: "phd"}
+from .prompts import REQUIREMENTS_HEADER, REQUIREMENTS_SCHEMA, candidate_block, job_block
 
 NO_SPONSOR_PHRASES = (
     "will not sponsor", "does not sponsor", "do not sponsor", "cannot sponsor",
@@ -112,7 +110,7 @@ def requirements_need_provider(posting: dict, *, extract, candidate: dict | None
         return False
     description = str(posting.get("description") or "")
     snippets = sponsorship_snippets(description)
-    return bool(_candidate_block(candidate, snippets))
+    return bool(candidate_block(candidate, snippets))
 
 def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None = None,
                    num_ctx: int = 8192) -> dict:
@@ -132,8 +130,8 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     terminal, so a row they disqualify never reaches the model.
 
     `extract(prompt, schema) -> dict` is the ENTIRE backend contract — the one step
-    that differs between ollama / codex / claude / openai / none. Build it with
-    `make_ollama_extract` or a callable from `requirements.backends`; run.py wires it.
+    that differs between the providers (registry: `ats_worker.providers`). The adapters are
+    in `requirements.backends`; run.py wires one. The provider `none` has no `extract`.
 
     Returns `{"requirements": {...}, "disqualified": bool, "disqualification_reason": str}`.
     """
@@ -150,22 +148,21 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     if gated["disqualified"]:
         return gated
 
-    job = _job_block(posting, num_ctx * 2)
+    job = job_block(posting, num_ctx * 2)
     description = str(posting.get("description") or "")
     # CODE retrieves the sponsorship evidence before the call and hands it to the model
     # to LABEL. The model is never asked to find it — see `_check_authorization`.
     snippets = sponsorship_snippets(description)
-    checklist = _candidate_block(candidate, snippets)
+    checklist = candidate_block(candidate, snippets)
     result = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
     provider_error = False
     provider_error_category = None
     if checklist and extract is not None:
         try:
             data = extract(REQUIREMENTS_HEADER + checklist + "\n" + job, REQUIREMENTS_SCHEMA)
-            # A BLIND response is a provider failure, not a verdict. `_post` only checks
-            # that a dict came back and the hosted backends validate no shape either, so
-            # a wrong model tag or a non-instruct model returns valid JSON carrying
-            # nothing. Degree and clearance then self-suppress on absent data and the
+            # A BLIND response is a provider failure, not a verdict. The adapters only check
+            # that a dict came back, so a wrong model tag or a non-instruct model returns
+            # valid JSON carrying nothing. Degree and clearance then self-suppress on absent data and the
             # sponsorship phrase floor becomes the ONLY live check — a blunt substring
             # scan discarding JDs the model never condemned, while the breaker records a
             # success and the degraded backend walks the whole backlog. Raising routes it
@@ -231,62 +228,6 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
         # the untrusted posting or request context.
         out["provider_error_category"] = provider_error_category
     return out
-
-def make_ollama_extract(*, http, ollama_host: str, model: str | None = None,
-                        temperature: float = 0.0, seed: int = 0,
-                        num_ctx: int = 8192, timeout: int = 180):
-    """Build the `extract(prompt, schema) -> dict` callable for the local Ollama
-    provider — the default backend, and the only free one.
-
-    `schema` is accepted and ignored: this call uses Ollama's `format="json"` mode,
-    which constrains output to *some* JSON object rather than to a schema. Keeping
-    the parameter means every backend has one signature; the schema-enforcing
-    backends use it. Behavior is byte-identical to the pre-seam call.
-    """
-    options = {
-        "temperature": temperature,
-        "seed": seed,
-        "num_ctx": num_ctx,
-        # Cap generation: the JSON answers are small, so this only bounds a
-        # runaway (which otherwise stalls a call past the read timeout).
-        "num_predict": 512,
-    }
-
-    def extract(prompt: str, schema: dict) -> dict:
-        return _post(http, ollama_host, model, prompt, options=options, timeout=timeout)
-
-    return extract
-
-def _post(http, ollama_host: str, model: str, prompt: str, *, options: dict, timeout: int) -> dict:
-    """One Ollama /api/generate call, returning the parsed JSON object."""
-    resp = http.post(
-        f"{ollama_host}/api/generate",
-        json={
-            "model": model,
-            "prompt": prompt,
-            "format": "json",
-            # Disable "thinking" mode. Reasoning models (Qwen3/Qwen3.5, etc.)
-            # otherwise route output to a separate `thinking` field and leave
-            # `response` EMPTY under format=json, so parsing fails on every posting.
-            "think": False,
-            "stream": False,
-            # Keep the model resident between the two calls per posting and across
-            # the batch, so it isn't unloaded+reloaded (the main cause of stalls).
-            "keep_alive": "10m",
-            "options": options,
-        },
-        timeout=timeout,
-    )
-    resp.raise_for_status()
-    envelope = resp.json()
-    inner = envelope.get("response", "") if isinstance(envelope, dict) else ""
-    try:
-        data = json.loads(inner)
-    except (json.JSONDecodeError, TypeError) as exc:
-        raise ModelResponseError(f"Ollama returned non-JSON response: {inner!r}") from exc
-    if not isinstance(data, dict):
-        raise ModelResponseError(f"Ollama response was not a JSON object: {data!r}")
-    return data
 
 def _degree_stated(value) -> bool:
     """Did the model actually name a degree? Enumerates the DATA values, not the
@@ -376,7 +317,7 @@ def _requirements_verdict(data: dict, candidate: dict, description: str = "",
     # materializing the key anyway makes a ran-but-blind check byte-identical to a
     # genuinely-passed one, and the gap becomes invisible downstream.
     # The test is the value, not the entry dict: under a strict schema the model must
-    # emit every key, so `{"required_degree": null}` is a non-empty dict that says
+    # emit every key, so `{"degree_required": null}` is a non-empty dict that says
     # NOTHING. Reading the dict's truthiness here would hide every blind extraction
     # the moment the schema became strict.
     # `authorization` deliberately still writes its key on an empty entry: it has an
@@ -408,23 +349,14 @@ def _check_degree(entry: dict, cand_degree) -> tuple[bool, str]:
     getting it wrong on 9 of 38 live discards ("PhD, or Master's degree" and "PhD
     strongly preferred" both read as a hard PhD bar). Picking the smallest number out of
     a list is arithmetic; asking a 4B for it was the mistake.
-
-    Reads BOTH shapes: the single-value `required_degree` is the older extraction
-    form and still appears in stored evidence.
     """
-    if "degree_levels" in entry or "degree_required" in entry:
-        if not _flag(entry.get("degree_required")):
-            return True, ""      # preferred / desirable / equivalence accepted -> no bar
-        ranks = [_degree_rank(v) for v in _as_str_list(entry.get("degree_levels"))
-                 if _degree_stated(v)]
-        if not ranks:
-            return True, ""
-        req_rank = min(ranks)
-    else:                        # legacy single-value shape
-        required = entry.get("required_degree")
-        if required is None or not str(required).strip():
-            return True, ""
-        req_rank = _degree_rank(required)
+    if not _flag(entry.get("degree_required")):
+        return True, ""      # preferred / desirable / equivalence accepted -> no bar
+    ranks = [_degree_rank(v) for v in _as_str_list(entry.get("degree_levels"))
+             if _degree_stated(v)]
+    if not ranks:
+        return True, ""
+    req_rank = min(ranks)
     if req_rank > _degree_rank(cand_degree):
         return False, f"requires {DEGREE_RANK.get(req_rank, 'a higher degree')}"
     return True, ""
@@ -438,16 +370,12 @@ def _degree_extracted(entry: dict) -> bool:
     closed test `clearance` uses); when it says a degree IS required, at least one
     RECOGNIZED level has to come with it, or there is nothing to compare against.
     `degree_required: false` needs no levels — "no degree required" is a real answer.
-
-    Falls back to the legacy single-value test for the older `required_degree` shape.
     """
-    if "degree_levels" in entry or "degree_required" in entry:
-        required = entry.get("degree_required")
-        if not isinstance(required, bool):
-            return False
-        return (not required
-                or any(_degree_stated(v) for v in _as_str_list(entry.get("degree_levels"))))
-    return _degree_stated(entry.get("required_degree"))
+    required = entry.get("degree_required")
+    if not isinstance(required, bool):
+        return False
+    return (not required
+            or any(_degree_stated(v) for v in _as_str_list(entry.get("degree_levels"))))
 
 # Rules used to retrieve and classify sponsorship evidence.
 _ABBREVS = ("U.S.A.", "U.S.", "U.K.", "Inc.", "Ltd.", "Corp.", "Co.", "Ph.D.", "e.g.",
@@ -557,7 +485,7 @@ def _check_authorization(cand_auth, description: str = "",
     without sponsorship, we encourage you to apply"* — an invitation). The floor can only
     ever ADD a disqualification, never veto a model pass.
     """
-    if not _needs_sponsorship(cand_auth):
+    if cand_auth != NEEDS_SPONSORSHIP:
         return True, ""
     snippets = list(snippets or [])
     raw = (entry or {}).get("sponsorship_labels")
@@ -674,15 +602,6 @@ def _as_str_list(value) -> list[str]:
         else:
             out.append(str(v))
     return out
-
-def _needs_sponsorship(value) -> bool:
-    """True if the candidate's work_authorization indicates they need sponsorship."""
-    t = _norm_simple(value)
-    if "sponsor" not in t:
-        return False  # citizen / permanent resident / authorized
-    if any(x in t for x in ("no sponsor", "without sponsor", "not need", "dont need", "no visa")):
-        return False
-    return True
 
 def _flag(value) -> bool:
     """Truthy for real bools, 1/0, and the strings true/yes/1/required."""

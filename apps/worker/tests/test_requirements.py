@@ -9,7 +9,7 @@ import pytest
 import requests
 from ats_worker.requirements import engine as requirements_engine
 from ats_worker.requirements import prompts as requirements_prompts
-from ats_worker import requirements
+from ats_worker import profile, requirements
 from ats_worker.requirements.errors import ModelResponseError
 
 
@@ -165,7 +165,7 @@ def test_a_blind_response_is_a_provider_error_not_a_verdict(blind):
           "We build low-latency trading systems.")
     out = requirements_engine.evaluate_requirements({**POSTING, "description": jd},
                                extract=lambda p, s: blind,
-                               candidate={"work_authorization": "requires H-1B sponsorship"})
+                               candidate={"work_authorization": "needs visa sponsorship"})
     assert out["provider_error"] is True
     assert out["disqualified"] is False
     assert "authorization" not in out["requirements"]
@@ -223,7 +223,7 @@ def test_an_empty_requirements_object_is_a_verdict_and_keeps_the_floor():
     jd = "We will not sponsor employment visas for this position."
     out = requirements_engine.evaluate_requirements({**POSTING, "description": jd},
                                extract=lambda p, s: {"screen": {}},
-                               candidate={"work_authorization": "requires H-1B sponsorship"})
+                               candidate={"work_authorization": "needs visa sponsorship"})
     assert "provider_error" not in out
     assert out["disqualified"] is True
 
@@ -275,7 +275,7 @@ def test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor():
     jd = ("If you are eligible to work without sponsorship, we encourage you to apply. "
           "We build low-latency trading systems.")
     out = requirements_engine.evaluate_requirements({**POSTING, "description": jd}, extract=extract,
-                               candidate={"work_authorization": "requires H-1B sponsorship"})
+                               candidate={"work_authorization": "needs visa sponsorship"})
     assert out["provider_error"] is True
     assert out["disqualified"] is False
     # The key stays ABSENT rather than recording a pass: the row is left `new`, so
@@ -289,7 +289,7 @@ def test_provider_backend_none_still_records_the_authorization_floor_verdict():
     # the only sponsorship signal the provider `none` has.
     jd = "We will not sponsor employment visas for this position."
     out = requirements_engine.evaluate_requirements({**POSTING, "description": jd}, extract=None,
-                               candidate={"work_authorization": "requires H-1B sponsorship"})
+                               candidate={"work_authorization": "needs visa sponsorship"})
     assert "provider_error" not in out
     assert out["disqualified"] is True
     assert out["requirements"]["authorization"]["pass"] is False
@@ -408,24 +408,7 @@ def test_deterministic_requirements_noop_without_candidate():
 
 
 # degree: the LLM extracts which levels the posting NAMES plus a required/preferred
-# bool; CODE takes the lowest rank and compares. The legacy single-`required_degree`
-# shape below is an older extraction shape, still read.
-def test_higher_required_degree_disqualifies():
-    http = FakeHttp(_requirements_resp({"degree": {"required_degree": "phd"}}))
-    out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
-                               candidate={"highest_degree": "Master's"})
-    assert out["disqualified"] is True
-    assert "degree" in out["disqualification_reason"]
-
-
-def test_lower_or_no_required_degree_passes():
-    for req in ("bachelor's", "none", ""):
-        http = FakeHttp(_requirements_resp({"degree": {"required_degree": req}}))
-        out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
-                                   candidate={"highest_degree": "Master's"})
-        assert out["disqualified"] is False, req
-
-
+# bool; CODE takes the lowest rank and compares.
 def _degree_requirements(levels, required, cand="Master's"):
     http = FakeHttp(_requirements_resp(
         {"degree": {"degree_levels": levels, "degree_required": required}}))
@@ -447,6 +430,14 @@ def test_degree_levels_take_the_lowest_not_the_highest():
     out = _degree_requirements(["phd"], True)
     assert out["disqualified"] is True
     assert out["disqualification_reason"] == "degree: requires phd"
+
+
+def test_a_required_degree_up_to_the_candidates_own_passes():
+    # The equal level pins `>`, not `>=`.
+    for level in ("master's", "bachelor's", "none"):
+        out = _degree_requirements([level], True)
+        assert out["disqualified"] is False, level
+        assert out["requirements"]["degree"]["pass"] is True, level
 
 
 def test_a_merely_preferred_degree_is_not_a_bar():
@@ -473,7 +464,8 @@ def test_blind_degree_levels_leave_a_gap_for_the_fallback():
     for entry in ({"degree_levels": ["phd"], "degree_required": None},
                   {"degree_levels": None, "degree_required": "yes-ish"},
                   {"degree_levels": [], "degree_required": True},
-                  {"degree_levels": ["unclear"], "degree_required": True}):
+                  {"degree_levels": ["unclear"], "degree_required": True},
+                  {"required_degree": "phd"}):           # a key the prompt does not ask for
         out = requirements_engine._requirements_verdict({"screen": {"degree": entry}}, cand, "JD")
         assert "degree" not in out["requirements"], entry
     # "no degree required" needs no levels — it is a real answer, not a gap.
@@ -498,7 +490,7 @@ def test_no_sponsorship_disqualifies_when_jd_says_so():
 def test_citizen_never_fails_authorization():
     http = FakeHttp(_requirements_resp({"authorization": {"no_sponsorship_quote": "We do not sponsor."}}))
     out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
-                               candidate={"work_authorization": "US citizen"})
+                               candidate={"work_authorization": "citizen"})
     assert out["disqualified"] is False
 
 
@@ -644,7 +636,7 @@ def test_is_internship_whole_word_matching():
 def test_skill_gap_and_unknown_keys_do_not_disqualify():
     # An invented key (skills) is ignored; a passing configured gate doesn't fail.
     http = FakeHttp(_requirements_resp({"skills": {"pass": False, "note": "no C++"},
-                                  "degree": {"required_degree": "bachelor's"}}))
+                                  "degree": {"degree_levels": ["bachelor's"], "degree_required": True}}))
     out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
                                candidate={"highest_degree": "Master's"})
     assert out["disqualified"] is False
@@ -654,7 +646,7 @@ def test_skill_gap_and_unknown_keys_do_not_disqualify():
 def test_unconfigured_requirement_is_not_checked():
     # Candidate sets only degree; a stray clearance extraction must be ignored.
     http = FakeHttp(_requirements_resp({"clearance": {"requires_clearance": True},
-                                  "degree": {"required_degree": "bachelor's"}}))
+                                  "degree": {"degree_levels": ["bachelor's"], "degree_required": True}}))
     out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
                                candidate={"highest_degree": "Master's"})
     assert out["disqualified"] is False
@@ -710,20 +702,12 @@ def test_non_dict_gate_entry_is_treated_as_empty():
     assert out["disqualified"] is False
 
 
-def test_equal_required_degree_passes_pinning_greater_than():
-    # required == candidate (master's) must PASS — pins `>` (not `>=`) in the gate.
-    http = FakeHttp(_requirements_resp({"degree": {"required_degree": "master's"}}))
-    out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
-                               candidate={"highest_degree": "Master's"})
-    assert out["disqualified"] is False
-
-
 def test_candidate_not_needing_sponsorship_passes_even_if_jd_says_no():
     posting = {**POSTING, "description": "We do not offer visa sponsorship."}
     http = FakeHttp(_requirements_resp(
         {"authorization": {"no_sponsorship_quote": "We do not offer visa sponsorship."}}))
     out = requirements_engine.evaluate_requirements(posting, extract=_ollama(http),
-                               candidate={"work_authorization": "no sponsorship needed"})
+                               candidate={"work_authorization": "authorized-no-sponsorship"})
     assert out["disqualified"] is False
 
 
@@ -922,7 +906,7 @@ def test_an_empty_label_array_with_nothing_retrieved_still_reaches_the_floor():
     # the floor silently. Called directly because this check is not re-exported.
     jd = "We will not sponsor employment visas for this position."
     entry = {"sponsorship_labels": []}
-    assert requirements_engine._check_authorization("requires H-1B sponsorship", jd, entry, []) \
+    assert requirements_engine._check_authorization("needs visa sponsorship", jd, entry, []) \
         == (False, "no visa sponsorship offered")
 
 
@@ -1066,7 +1050,8 @@ def test_a_deterministic_gate_short_circuits_the_model_reason():
     # the deterministic reason, because the model was never asked. The outcome for the
     # row is identical (discarded); what is given up is extra detail on a dead row.
     posting = {**POSTING, "location": "Singapore"}
-    http = FakeHttp(_requirements_resp({"degree": {"required_degree": "phd"}}))
+    http = FakeHttp(_requirements_resp(
+        {"degree": {"degree_levels": ["phd"], "degree_required": True}}))
     out = requirements_engine.evaluate_requirements(posting, extract=_ollama(http),
                                candidate={"highest_degree": "Master's",
                                           "locations": ["USA"]})
@@ -1095,33 +1080,33 @@ def test_degree_rank_ladder(text, rank):
     assert requirements_engine._degree_rank(text) == rank
 
 
-@pytest.mark.parametrize("auth,needs", [
-    ("needs visa sponsorship", True),
-    ("requires sponsorship", True),
-    ("no sponsorship needed", False),
-    ("without sponsorship", False),
-    ("US citizen", False),
-    ("permanent resident", False),
+@pytest.mark.parametrize("stored,cut", [
+    ("", False), ("citizen", False), ("permanent resident", False),
+    ("authorized-no-sponsorship", False), ("needs visa sponsorship", True),
+    ("  Needs Visa Sponsorship ", True),
 ])
-def test_needs_sponsorship(auth, needs):
-    assert requirements_engine._needs_sponsorship(auth) is needs
+def test_only_the_value_that_needs_sponsorship_is_checked_for_it(stored, cut):
+    candidate = profile.from_row({"work_authorization": stored}).requirements_candidate()
+    out = requirements_engine.evaluate_requirements(
+        {**POSTING, "description": "We do not sponsor work visas."}, candidate=candidate)
+    assert out["disqualified"] is cut
 
 
 def test_truncate_boundary_and_disabled():
-    assert requirements_prompts._truncate("abcde", 5) == "abcde"          # exact length: not cut
-    assert "truncated" in requirements_prompts._truncate("abcdef", 5)     # one over: cut
-    assert requirements_prompts._truncate("abcdef", 0) == "abcdef"        # max_chars<=0: disabled
+    assert requirements_prompts.truncate("abcde", 5) == "abcde"          # exact length: not cut
+    assert "truncated" in requirements_prompts.truncate("abcdef", 5)     # one over: cut
+    assert requirements_prompts.truncate("abcdef", 0) == "abcdef"        # max_chars<=0: disabled
 
 
 def test_job_block_carries_the_location_line():
     posting = {**POSTING, "location": "Chicago, IL"}
-    assert "Location: Chicago, IL" in requirements_prompts._job_block(posting, 0)
-    assert "Location: (not specified)" in requirements_prompts._job_block({**POSTING, "location": None}, 0)
+    assert "Location: Chicago, IL" in requirements_prompts.job_block(posting, 0)
+    assert "Location: (not specified)" in requirements_prompts.job_block({**POSTING, "location": None}, 0)
 
 
 def test_blind_requirements_entry_still_leaves_a_gap_for_the_fallback():
     # Under the strict schema the model MUST emit every key, so a blind check arrives
-    # as {"required_degree": None} -- a non-empty dict that says nothing. Gating on the
+    # as {"degree_required": None} -- a non-empty dict that says nothing. Gating on the
     # dict's truthiness would mark it "passed" and silently retire the Stage 4 fallback.
     cand = {"highest_degree": "bachelors", "security_clearance": "none"}
     # null, blank AND "unknown" all mean the model said nothing. requirements_stage.txt instructs it
@@ -1132,10 +1117,12 @@ def test_blind_requirements_entry_still_leaves_a_gap_for_the_fallback():
     # The no-data spellings are OPEN-ENDED, which is why the check enumerates the
     # recognized DEGREE values instead. `_degree_rank` returns 0 for every string below,
     # so a gate that accepted them as data would materialize a pass from a shrug.
-    for blank in (None, "", "   ", "unknown", "not specified", "N/A", "N.A.",
-                  "not stated", "not mentioned", "unclear", "TBD", "varies", "?"):
-        data = {"screen": {"degree": {"required_degree": blank},
-                           "clearance": {"requires_clearance": None}}}
+    blanks = [{"degree_levels": None, "degree_required": None}] + [
+        {"degree_levels": [spelling], "degree_required": True}
+        for spelling in ("", "   ", "unknown", "not specified", "N/A", "N.A.", "not stated",
+                         "not mentioned", "unclear", "TBD", "varies", "?")]
+    for blank in blanks:
+        data = {"screen": {"degree": blank, "clearance": {"requires_clearance": None}}}
         out = requirements_engine._requirements_verdict(data, cand, "JD text")
         assert "degree" not in out["requirements"], f"blind degree materialized for {blank!r}"
         assert "clearance" not in out["requirements"]
@@ -1143,7 +1130,7 @@ def test_blind_requirements_entry_still_leaves_a_gap_for_the_fallback():
 
     # A real answer still materializes -- including `False`, which is a fact, not a gap.
     out = requirements_engine._requirements_verdict(
-        {"screen": {"degree": {"required_degree": "phd"},
+        {"screen": {"degree": {"degree_levels": ["phd"], "degree_required": True},
                     "clearance": {"requires_clearance": False}}}, cand, "JD text")
     assert out["requirements"]["clearance"]["pass"] is True
     assert out["requirements"]["degree"]["pass"] is False   # bachelors < phd

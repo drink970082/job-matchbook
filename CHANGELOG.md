@@ -7,6 +7,16 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The profile's fixed words have their own module (#427, #435)**: `profile_vocabulary.py` holds
+  the degree ranks and the work-authorization values, and `config.Candidate` is gone. The
+  prompt helpers other modules import have public names. No behavior change.
+- **The requirements stage reads `work_authorization` by value (#424)**: sponsorship is checked
+  for `needs visa sponsorship` alone, not for any text with "sponsor" in it. Every value the
+  profile accepts gives the same result as before.
+- **The requirements stage reads one degree shape (#423)**: a provider reply with the single
+  `required_degree`, which the prompt no longer asks for, is now no answer on the degree.
+- **The Ollama adapter is in `requirements/backends.py` (#422)**, beside the other three. No
+  behavior change.
 - **The watchlist and the pass record have their glossary names in the database, and board
   health says stored, not kept (#389, #414)**: the table `watched_companies` is `watchlist`,
   `worker_runs` is `pass_records`, and the column `last_kept` is `last_stored`. **Stop the
