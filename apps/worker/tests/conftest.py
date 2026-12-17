@@ -16,19 +16,15 @@ def _isolated_pass_lock(tmp_path, monkeypatch):
     keyed; this covers the paths that never name one. Tests that exercise the lock
     itself pass their own path explicitly."""
     monkeypatch.setattr(run, "_LOCK_PATH", tmp_path / "pass.lock")
-    # And redirect the DEFAULT --db, which `main` reads from the environment. A test that
-    # calls main() without naming one would otherwise resolve the operator's real
-    # ../web/prisma/applications.db and leave a lock file in the live db/ directory —
-    # observed, not hypothetical. Isolating it here covers every such test at once.
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "default-applications.db"))
-    # And redirect the credential homes the quota telemetry reads. Without this a test
-    # that reaches main() finds the OPERATOR'S REAL `~/.codex/auth.json`, authenticates,
-    # and makes a live HTTPS call to chatgpt.com — which CLAUDE.md forbids outright
-    # ("tests mock everything, no network/keys") and which was costing a real round trip
-    # per test unnoticed, because a fast failure looks like a fast pass. It surfaced the
-    # moment `_get_json` grew retries and one test went from 0.1s to 30s of real sleeping.
-    # Pointing these at an empty temp dir makes `_codex_auth()`/`_claude_token()` return
-    # None, so the fetch short-circuits before any socket is opened.
+    # And name a database for `main`, whose --db takes DB_PATH from the environment, else from
+    # the --env file. A test that calls main() without --db would otherwise open the one the
+    # operator's environment or `.env` names.
+    default_db = tmp_path / "default-applications.db"
+    default_db.touch()                      # `main` refuses a file that is not there
+    monkeypatch.setenv("DB_PATH", str(default_db))
+    # And the CLI homes the quota capture reads its tokens from: a test that reaches main()
+    # must not find the operator's login and make a live request with it. With no token in
+    # them, the capture ends before any request.
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "no-codex-home"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "no-claude-home"))
 

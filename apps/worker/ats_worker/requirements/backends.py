@@ -7,7 +7,7 @@ Adapters behind the backend values (registry: ats_worker.providers):
   · CLI subprocess — codex (schema written to a file, `--output-schema`), claude-code
     (schema passed inline, `--json-schema` takes JSON text and errors on a bare path —
     verified behaviorally 2026-07-23, contrary to what the flag name suggests)
-  · none — no adapter at all; run.make_extractor returns None
+  · none — no adapter at all; providers.make_extractor returns None
 
 Every adapter returns the PARSED dict or raises ModelResponseError. Nothing here decides
 whether a posting is disqualified: the model only extracts JOB facts, and
@@ -26,8 +26,12 @@ import subprocess
 import tempfile
 
 from .errors import ModelResponseError
-from .errors import cli_failure_category
+from .errors import cli_failure_category, codex_error
 from ats_worker.providers import PROVIDERS
+
+# The context window asked of Ollama, in tokens. Ollama drops what does not fit, so each
+# stage cuts the description well below it (MAX_DESCRIPTION_CHARS there).
+OLLAMA_NUM_CTX = 8192
 
 def _parse(raw: str, provider: str) -> dict:
     """Parse a provider's text response into the extraction dict, or raise."""
@@ -42,7 +46,7 @@ def _parse(raw: str, provider: str) -> dict:
 
 def make_ollama_extract(*, http, ollama_host: str, model: str | None = None,
                         temperature: float = 0.0, seed: int = 0,
-                        num_ctx: int = 8192, timeout: int = 180):
+                        num_ctx: int = OLLAMA_NUM_CTX, timeout: int = 180):
     """Build the `extract(prompt, schema) -> dict` callable for the local Ollama
     provider, the only free one.
 
@@ -164,7 +168,31 @@ def make_api_extract(*, base_url: str, api_key: str | None, model: str, http,
 DEFAULT_CODEX_MODEL = PROVIDERS["codex"].default_model
 
 
-def _run_cli(runner, cmd, prompt, timeout, provider):
+def _codex_failure(proc, prompt) -> dict:
+    return {"category": cli_failure_category(codex_error(proc.stderr, prompt))}
+
+
+def _claude_failure(proc, _prompt) -> dict:
+    """With `--output-format json` the claude CLI (seen on 2.1.351) leaves stderr empty and
+    prints its result envelope: `is_error`, the `api_error_status` the API answered, and the
+    error in `result`. That text is read only with no status (logged out, no request was made)
+    and no output token, so it is never the model's."""
+    try:
+        envelope = json.loads(proc.stdout)
+    except (TypeError, ValueError, RecursionError):
+        return {}
+    if not isinstance(envelope, dict) or envelope.get("is_error") is not True:
+        return {}
+    status, used = envelope.get("api_error_status"), envelope.get("usage")
+    if status is None:
+        own = isinstance(used, dict) and used.get("output_tokens") == 0
+        return {"category": cli_failure_category(str(envelope.get("result") or ""))} if own else {}
+    if status in (401, 403):
+        return {"category": "provider_auth", "forbidden": status == 403}
+    return {"category": "quota_exhausted"} if status == 429 else {}
+
+
+def _run_cli(runner, cmd, prompt, timeout, provider, failure):
     """Shared subprocess call for the CLI-shaped backends."""
     try:
         proc = runner(cmd, input=prompt, capture_output=True, text=True, timeout=timeout)
@@ -175,7 +203,7 @@ def _run_cli(runner, cmd, prompt, timeout, provider):
     if proc.returncode != 0:
         tail = (proc.stdout or proc.stderr or "").strip()[-400:]
         raise ModelResponseError(f"{provider} failed (exit {proc.returncode}): {tail}",
-                         category=cli_failure_category(proc.stderr))
+                         **failure(proc, prompt))
     return proc
 
 
@@ -188,8 +216,7 @@ def make_codex_extract(model: str = DEFAULT_CODEX_MODEL, *,
     boundary, not a tuning choice: a JD is untrusted scraped text and `codex exec` is
     natively an agent holding a shell, so a posting could otherwise ask it to read
     ~/.codex/auth.json and echo a secret into the output. Same posture as the fit
-    backend. `--ephemeral` suppresses the session rollout so a JD never lands on disk;
-    the requirements stage does not capture quota usage (that rides the fit call).
+    backend. `--ephemeral` suppresses the session rollout so a JD never lands on disk.
     """
     runner = runner or subprocess.run
 
@@ -208,7 +235,7 @@ def make_codex_extract(model: str = DEFAULT_CODEX_MODEL, *,
                    "--output-last-message", out_path,
                    "--sandbox", "read-only", "--skip-git-repo-check",
                    "--ephemeral", "--color", "never", "-C", tmp, "-"]
-            _run_cli(runner, cmd, prompt, timeout, "codex extract")
+            _run_cli(runner, cmd, prompt, timeout, "codex extract", _codex_failure)
             try:
                 with open(out_path, encoding="utf-8") as fh:
                     return _parse(fh.read(), "codex extract")
@@ -257,7 +284,8 @@ def make_claude_code_extract(model: str | None = None, *, claude_bin: str = "cla
                "--output-format", "json"]
         if model:
             cmd += ["--model", model]
-        proc = _run_cli(runner, cmd, prompt, timeout, "claude-code extract")
+        proc = _run_cli(runner, cmd, prompt, timeout, "claude-code extract",
+                        _claude_failure)
         envelope = _parse(proc.stdout, "claude-code extract")
         return _parse(str(envelope.get("result", "")), "claude-code extract")
 

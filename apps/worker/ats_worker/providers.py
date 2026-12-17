@@ -5,7 +5,7 @@ missing; each `build` imports its adapter lazily. Adding a provider = one row he
 plus its adapter in `requirements.backends` plus tests.
 
 Backends: two subscription CLIs (`codex`, `claude-code`), the local free one
-(`ollama`, native /api/generate so `num_ctx` and thinking-off still apply), one generic
+(`ollama`, native /api/generate so the context window and thinking-off still apply), one generic
 OpenAI-compatible `api` backend for every hosted vendor (OpenAI, OpenRouter, Gemini,
 LM Studio, vLLM, ...), and `none` (deterministic gates only).
 
@@ -24,7 +24,7 @@ DEFAULT_API_BASE_URL = "https://api.openai.com/v1"
 @dataclass(frozen=True)
 class Provider:
     name: str
-    # (env, http, model, effort, num_ctx) -> extract callable, or None for `none`
+    # (env, http, model, effort) -> extract callable, or None for `none`
     build: Callable
     default_model: str | None
     paid: bool
@@ -34,25 +34,25 @@ class Provider:
     model_required: bool = False
 
 
-def _ollama(env, http, model, effort, num_ctx):
+def _ollama(env, http, model, effort):
     from .requirements import make_ollama_extract
-    return make_ollama_extract(http=http, model=model, num_ctx=num_ctx,
+    return make_ollama_extract(http=http, model=model,
                                ollama_host=env.get("OLLAMA_HOST", DEFAULT_OLLAMA_HOST))
 
 
-def _codex(env, http, model, effort, num_ctx):
+def _codex(env, http, model, effort):
     from .requirements import make_codex_extract
     if effort is None:
         return make_codex_extract(model)
     return make_codex_extract(model, reasoning_effort=effort)
 
 
-def _claude_code(env, http, model, effort, num_ctx):
+def _claude_code(env, http, model, effort):
     from .requirements import make_claude_code_extract
     return make_claude_code_extract(model)
 
 
-def _api(env, http, model, effort, num_ctx):
+def _api(env, http, model, effort):
     from .requirements import make_api_extract
     return make_api_extract(
         base_url=(env.get("PROVIDER_API_BASE_URL") or DEFAULT_API_BASE_URL).rstrip("/"),
@@ -72,3 +72,18 @@ PROVIDERS: dict[str, Provider] = {p.name: p for p in (
     Provider("none", lambda *_: None, None, paid=False,
              doctor_hint="nothing (deterministic gates only; LOW RECALL on sponsorship)"),
 )}
+
+
+def make_extractor(backend: str, *, env, http=None, model=None, effort=None):
+    """The `extract(prompt, schema) -> dict` callable for `backend`, or None for
+    `none` (deterministic gates only, LOW RECALL on sponsorship). `env` holds the base URL
+    and key the adapter reads (settings.stage_env). An unset `model` is the backend's
+    default (None lets the claude CLI pick)."""
+    provider = PROVIDERS.get(backend)
+    if provider is None:
+        raise ValueError(
+            f"unknown provider backend: {backend!r} (want one of {', '.join(PROVIDERS)})")
+    model = model or provider.default_model
+    if provider.model_required and not model:
+        raise ValueError(f"provider backend {backend} needs a model")
+    return provider.build(env, http, model, effort if provider.effort else None)

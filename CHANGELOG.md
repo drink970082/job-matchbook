@@ -25,6 +25,78 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   the edit form shows the application's category instead of the first one of the list. An
   application with no category reads "No category" there. Adding an application and Mark
   Applied offer your list, as before.
+- **The Jobs search waits for you to stop typing (#456)**: it is sent 300 ms after the last
+  keystroke instead of at each one. The other filters apply at once, with the text typed so far.
+- **The Jobs page has one name and plainer words (#458)**: its title is "Jobs", as the tab says.
+  The message after a cut is "Cut: not interested" (it said "Hidden"), and the stored reasons are
+  "Not interested" and "Rescued", without "(web)", which repeated who decided; reasons already
+  stored keep their text. The line above the list is always the same: that triage is not set up
+  is said by the setup checklist, on every page.
+- **Read a description and decide in one place (#457)**: the detail dialog on the Jobs page has Not
+  interested (kept, in progress) and Rescue (cut), with the same Undo as the row. The
+  description has the height that is left instead of a small box of its own, and the actions
+  stay in view under it. The dialog opens with the keyboard on the text and gives the focus
+  back when it closes. "Open Posting" is gone for a posting whose address is not http(s), as
+  in the table, and so is the "Applied" badge, which no listed posting could show.
+- **Rescuing your own cut gives the posting back its verdict (#454)**: Rescue on the Jobs page
+  always stored "kept", so a posting you had cut before it was judged became kept by you,
+  whatever triage would say. Rescue now clears your cut when the product did not cut the posting:
+  an unjudged one is in progress again. On a posting the product cut it keeps it, as before.
+  - Each message names the state the posting is in afterwards, Undo included: "Rescued: it is in
+    progress, not judged yet". A posting that closed, or that you applied to, keeps its place.
+  - Undo takes back its own action only. When something newer was decided on the posting, in
+    another tab or over MCP, it changes nothing and says so. The Activity page shows an Undo as
+    made in the web, also when it restores an override your AI client had set.
+  - Not interested on a posting that is already cut, from a second tab or an old list, changes
+    nothing: it says "Already cut" and offers Rescue.
+  - A message can be clicked while a dialog is open, on every page.
+  - **MCP `override_job` answers with `state`**, where the posting is after the write (`closed`,
+    or null with an application, when the override moves nothing). Its name and inputs are
+    unchanged.
+- **The quota bar shows every subscription the settings use, and a logged-out Claude Code says
+  so (#419)**: `quota.json` holds one entry per provider (`codex`, `claude-code`) instead of one
+  in all, and the Activity page shows each with its own "as of" time, from the snapshot and no
+  longer from the file's date. A logged-out `claude-code` shows the command that logs it in again,
+  as `codex` did; the bar kept its old numbers.
+  - **What the CLI's own calls said in the pass decides**: calls that failed for the login show the
+    notice even when the stored files look fine (an expired token that can no longer be renewed),
+    and an answered call takes it back. `codex` logged in with an API key shows no notice: it has
+    no subscription usage.
+  - A `claude-code` call that fails for the login or the usage limit is now counted as
+    `provider_auth` or `quota_exhausted` in the requirements stage and the connection test; it was
+    `provider_error`, because that CLI prints its error on stdout. Triage failures still show
+    `provider_unavailable`.
+  - A job description that says "please log in" or "usage limit" no longer names the cause of a
+    failed `codex` call, which repeats the description in its error output.
+  - The `[quota]` log lines no longer quote an exception or an answer, which could hold the token
+    or the account's e-mail address: they name the exception's type and the answer's keys. **If you
+    shared a worker log, look for `[quota]` lines in it.**
+  - A snapshot from before the update is not shown: the bar says "No Codex usage recorded yet"
+    until the next pass replaces the file. Update the web before the worker, or both together
+    (the Activity page of an older web cannot read the new file), and reload an Activity page
+    that was open.
+  - A script that reads `quota.json` or `/api/quota` finds the snapshot under its provider's name, or
+    in `snapshots`. The name `claude` is `claude-code`, and the field `codex_home` is gone:
+    `login_command` holds it.
+- **The worker has no default database, reads no Ollama variable, and shows the quota of each
+  subscription a pass used (#443)**. The provider wiring moved out of `run.py`; requests,
+  verdicts and the stored model names are the same.
+  - **`--db` has no default.** With neither `--db` nor `DB_PATH`, the worker exits with status 2 and
+    names `DB_PATH` before it opens anything, `--test-connection` and the daemon included, and
+    `make doctor` fails its database row. A path with no file there is refused the same way; the
+    worker created an empty database. Without either it opened `apps/web/prisma/applications.db`, which no
+    install step creates. **A native worker needs `DB_PATH=<path of the web's database>` in
+    `apps/worker/.env`, or `--db` in its command line.** If the service unit passes `--db`, it
+    starts as before; set `DB_PATH` too, for `make doctor` and passes run by hand. The Docker
+    install sets it and needs nothing.
+  - **`OLLAMA_NUM_CTX` is no longer read** from `.env` or the environment: the context window asked
+    of Ollama is 8192 tokens, and each stage sends at most 16384 characters of a description to
+    any provider (only `openrouter-native` gets all of it), the values without the variable.
+    Delete the line from `apps/worker/.env`; a worker that ran with another value now runs with
+    these, and its new verdicts store `jd16384` in their model name.
+  - **The quota is read for the triage stage's subscription too**, when it is not the requirements
+    stage's: `codex` for one and `claude-code` for the other show two bars. One more free request
+    per pass; a triage stage that was skipped sends none. Nothing to do.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description
@@ -97,9 +169,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     postings" do it in that order.
   - **Without a target role triage does not run**: postings that pass the requirements wait in
     progress, nothing is cut or kept for it and no attempt is counted. The Activity page says
-    to add a target role (it showed only the code `no_profile`), and so do the setup
-    checklist, which comes back, and the Jobs page. A profile that had only a custom context
-    is in that state after the upgrade.
+    to add a target role (it showed only the code `no_profile`), and so does the setup
+    checklist, which comes back. A profile that had only a custom context is in that state
+    after the upgrade.
   - MCP `set_candidate_profile` refuses a parameter it does not have, these four included, with
     an error that names it, and changes nothing. It dropped one silently when another field came
     with it. The other tools still ignore an unknown parameter.

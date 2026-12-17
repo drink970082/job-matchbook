@@ -44,13 +44,15 @@ const NOTE_MAX = 300
 // What the failed checks found, in the order of `failedChecks`, or null when none says. A note
 // can hold text a model or the posting wrote: one line of a bounded length, without control
 // characters or the ones that show nothing (direction marks, zero-width spaces). The zero-width
-// joiner and non-joiner stay, as Persian, Indic scripts and emoji are misspelled without them.
+// joiner and non-joiner stay, as Persian, Indic scripts and emoji are misspelled without them;
+// a run of them is one.
 function failedNotes(raw: string | null): string | null {
     const notes = failures(raw).flatMap(([check, { note }]) => {
         if (typeof note !== 'string') return []
         let text = note.replace(/(?![\u200C\u200D])[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
+            .replace(/([\u200C\u200D])[\u200C\u200D]+/g, '$1')
             .replace(/(?:(?![\u200C\u200D])[\p{C}\s])+/gu, ' ').trim()
-        // Stored before #425 for remote and hybrid postings too, where it is false.
+        // This wording is stored for remote and hybrid postings too, where it is false.
         if (check === 'location') text = text.replace(/^on-site in /, 'located in ')
         if (!/[^\u200C\u200D\s]/.test(text)) return []
         const chars = Array.from(text)

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import {
-    INITIAL_CAPS, keyBaseUrls, PROVIDER_BACKENDS, REQUIREMENTS_BACKENDS, secretName, TRIAGE_BACKENDS,
+    INITIAL_CAPS, keyBaseUrls, PROVIDER_BACKENDS, REQUIREMENTS_BACKENDS, secretName, subscriptionBackends, TRIAGE_BACKENDS,
     unvalidated, validateProviderRow,
 } from '@/lib/provider-settings'
 
@@ -43,6 +43,17 @@ test('a validated row is normalized: blank text is null, a base URL loses its tr
     expect(row).toMatchObject({ provider_backend: 'api', provider_model: 'm-1', provider_base_url: 'https://llm.example/v1',
         provider_effort: null, requirements_backend: null, triage_backend: null, requirements_call_cap: null })
     expect(Object.keys(row).some((k) => /secret|key|value/.test(k))).toBe(false)
+})
+
+test('the subscriptions the stages run on: a stage without its own provider uses the default', () => {
+    const used = (provider_backend: string | null, requirements_backend: string | null = null, triage_backend: string | null = null) =>
+        subscriptionBackends({ provider_backend, requirements_backend, triage_backend })
+    expect(used('codex')).toEqual(['codex'])
+    expect(used('claude-code', null, 'codex')).toEqual(['codex', 'claude-code'])
+    expect(used('codex', 'api', 'openrouter-native')).toEqual([])
+    expect(used('codex', 'ollama')).toEqual(['codex'])
+    expect(used('api')).toEqual([])
+    expect(subscriptionBackends(null)).toEqual([])
 })
 
 test('a slot with no backend stores none of its other fields', () => {

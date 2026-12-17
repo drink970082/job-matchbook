@@ -47,6 +47,7 @@ const notes: Array<[string, string, ReturnType<typeof requirements>]> = [
     ['invisible characters inside a word', noted(['authorization', 'sp\u00ADon\u200Bs\u2060or\uFE0F \u{E0041}visa\u3164']), requirements(['authorization'], 'sponsor visa')],
     ['joiners, which some scripts and emoji need', noted(['authorization', '\u0645\u06CC\u200C\u062E \u{1F469}\u200D\u{1F4BB}']),
         requirements(['authorization'], '\u0645\u06CC\u200C\u062E \u{1F469}\u200D\u{1F4BB}')],
+    ['a run of joiners, as one', noted(['authorization', `a${'\u200D'.repeat(50)}\u200B\u200Cb`]), requirements(['authorization'], 'a\u200Db')],
     ['nothing visible', noted(['authorization', '\u200D\u200B \u200C']), requirements(['authorization'])],
     ['markup, kept as the text it is', noted(['authorization', '<b>**x**</b>']), requirements(['authorization'], '<b>**x**</b>')],
     ['a long one', noted(['authorization', '\u{1F600}'.repeat(301)], ['degree', 'x'.repeat(300)]),
@@ -67,8 +68,8 @@ test('triage codes count only once triage settled, and a malformed list reads as
 
 test("the human's override decides when it matches the state, whatever the stored result", () => {
     const disqualifying = '{"requirements":{"degree":{"pass":false}},"disqualified":true}'
-    expect(postingReason(cut(disqualifying, { override_decision: 'cut', override_reason: 'Not interested (web)' })))
-        .toEqual({ by: 'human', codes: [], text: 'Not interested (web)' })
+    expect(postingReason(cut(disqualifying, { override_decision: 'cut', override_reason: 'Not interested' })))
+        .toEqual({ by: 'human', codes: [], text: 'Not interested' })
     expect(postingReason(cut(disqualifying, { state: 'kept', override_decision: 'kept', override_reason: null })))
         .toEqual({ by: 'human', codes: [], text: null })
     // A kept posting with a disqualifying result and no override is triage's keep.
