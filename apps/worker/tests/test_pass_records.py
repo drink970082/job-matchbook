@@ -566,11 +566,11 @@ def test_a_pass_before_confirmation_records_its_dry_run_and_the_next_tick_catche
     assert (row["status"], row["error_category"], row["started_at"]) == (
         "ok", None, "2026-12-04T05:00:00.000Z")
     assert row["finished_at"] is not None
-    assert set(row["counts"]) == {"fetch", "feed", "expire", "requirements", "triage"}
+    assert set(row["counts"]) == {"fetch", "feed", "closures", "requirements", "triage"}
     assert row["counts"]["fetch"]["inserted"] == 2
     assert row["counts"]["requirements"] == {
-        "skipped": "profile not confirmed", "checked": 2, "would_discard": 0,
-        "would_discard_by_reason": {}}
+        "skipped": "profile not confirmed", "checked": 2, "would_cut": 0,
+        "would_cut_by_reason": {}}
     assert row["counts"]["triage"] == {"skipped": "profile not confirmed"}
     # The providers the stages would use are recorded, as on every pass.
     assert row["config"]["requirements"]["backend"] == "ollama"
@@ -638,7 +638,7 @@ def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
     assert (row["status"], row["error_category"]) == ("ok", None)
     assert row["counts"]["feed"]["simplify"]["download_failed"] == "timeout"
     assert row["counts"]["fetch"]["inserted"] == 2          # the boards ran
-    assert {"expire", "requirements", "triage"} <= set(row["counts"])  # and the rest of the pass
+    assert {"closures", "requirements", "triage"} <= set(row["counts"])  # and the rest of the pass
 
 
 def test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass(
@@ -996,7 +996,7 @@ def test_run_expire_counts_checked_and_closed(tmp_path):
     assert counts == {"checked": 2, "closed": 1, "inconclusive": 0, "walled": 0}
 
 
-def test_run_requirements_counts_disqualifications_by_check(tmp_path):
+def test_run_requirements_counts_cuts_by_check(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     db.upsert_postings(conn, [make_posting("a"), make_posting("b")], now=NOW)
 
@@ -1008,7 +1008,7 @@ def test_run_requirements_counts_disqualifications_by_check(tmp_path):
 
     tally = pipeline.run_requirements(conn, now=NOW, requirements_fn=requirements_fn, extract=None,
                                 backend="none", model=None, effort=None)
-    assert tally["disqualified_by_reason"] == {"degree": 1, "location": 1}
+    assert tally["cut_by_reason"] == {"degree": 1, "location": 1}
     assert tally["errors_by_category"] == {}
 
 

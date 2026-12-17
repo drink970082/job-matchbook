@@ -6,7 +6,7 @@ import { hasIntake, intakeFunnel, type FunnelPosting, type IntakeFunnel } from '
 import { STATE_SQL } from '@/lib/posting-state.mjs'
 import { getStateCounts } from '@/lib/job-actions'
 import { latestPass, NEWEST_FIRST } from '@/lib/latest-pass'
-import { parseObject, type PassFailure } from '@/lib/pass-record'
+import { parseObject, type PassCounts, type PassFailure } from '@/lib/pass-record'
 import { DEFAULT_PASS_INTERVAL } from '@/lib/source-settings'
 
 // The Activity page's status strip (#210): what the worker's passes did. What the user and the
@@ -17,7 +17,7 @@ const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
 
 // What a pass spent on triage, as its record says it. None without a triage tally (the pass
 // was skipped, is running, or was killed in or before the stage) or with a value that is no amount.
-function spentUsd(counts: Record<string, any>): Prisma.Decimal {
+function spentUsd(counts: PassCounts): Prisma.Decimal {
     const spent = String(counts.triage?.spent_usd ?? 0)
     return new Prisma.Decimal(/^\d+(\.\d+)?(e[+-]?\d+)?$/i.test(spent) ? spent : 0)
 }
@@ -52,7 +52,7 @@ export async function getActivityStatus() {
     }
 }
 
-type WeekPass = { started_at: string; status: string; counts: Record<string, any> }
+type WeekPass = { started_at: string; status: string; counts: PassCounts }
 
 // The passes started in the last 7 days, oldest first: the window of the cost and the funnel.
 async function weekPasses(): Promise<WeekPass[]> {

@@ -607,7 +607,7 @@ test('after the first fetch the checklist shows the intake summary and confirms 
     expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
     expect(screen.getByText('Set at least one hard requirement before you confirm.')).toBeInTheDocument()
     unmount()
-    render(<Onboarding intake={intake} wouldDiscard={3} profileVersion={3} steps={steps} />,
+    render(<Onboarding intake={intake} wouldCut={3} profileVersion={3} steps={steps} />,
         { wrapper: ShownProfileProvider })
     // The latest pass has the drops by the title lists; the 7 days start after them.
     expect(screen.getByRole('table', { name: /^Latest pass, started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/ })).toHaveTextContent('title 30')

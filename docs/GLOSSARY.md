@@ -93,7 +93,10 @@ application is in no state.
 ## Operation
 
 - **pass**: one run of the worker: collect, then evaluate.
-- **pass record**: the stored counts of one pass.
+- **pass record**: the stored counts of one pass, one tally per stage: `fetch`, `feed`,
+  `closures` (the re-check of stored postings at their source), `requirements` and `triage`.
+  Every tally calls a cut `cut`; `would_cut` is what the requirements would cut, counted
+  before the confirmation.
 - **intake funnel**: listed, dropped, cut by reason, kept. The product's main view.
 - **board health**: what each board returned on its last pass.
 - **board check**: one read of a board's list outside a pass, to see whether it lists a posting:

@@ -230,8 +230,7 @@ def test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_c
                 other.close()
             return _requirements_result()
 
-        tally = _run(conn, requirements_fn, candidate={"highest_degree": "bachelor"})
-        assert tally["changed"] == 1
+        _run(conn, requirements_fn, candidate={"highest_degree": "bachelor"})
         assert conn.execute("SELECT COUNT(*) FROM requirements_verdicts").fetchone()[0] == 0
     finally:
         conn.close()
@@ -303,7 +302,7 @@ def test_unlimited_requirements_exceeds_default_cap_and_still_caches_success(db_
             calls.append(posting["id"])
             return _requirements_result()
         first = _run(conn, check, candidate={"highest_degree": "bachelor"}, limit=None)
-        assert first["attempted"] == 45 and first["saved"] == 45
+        assert first["attempted"] == 45 and first["passed"] + first["unknown"] == 45
         second = _run(conn, check, candidate={"highest_degree": "bachelor"}, limit=None)
         assert second["attempted"] == 0 and len(calls) == 45
     finally:

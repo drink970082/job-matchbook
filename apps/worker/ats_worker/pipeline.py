@@ -866,7 +866,7 @@ def preview_gate(conn, *, now: str, candidate) -> dict:
     is written. It is the gate's only use before confirmation (#446): run_fetch and run_feed
     get no candidate until then, so newly fetched misses are among these postings. The
     first confirmed pass applies the gate for real (run_requirements)."""
-    tally = {"checked": 0, "would_discard": 0, "would_discard_by_reason": {}}
+    tally = {"checked": 0, "would_cut": 0, "would_cut_by_reason": {}}
     if not candidate:
         return tally
     for row in db.get_requirements_candidates(conn, requirements.candidate_hash(candidate)):
@@ -874,8 +874,8 @@ def preview_gate(conn, *, now: str, candidate) -> dict:
         verdict = requirements.deterministic_requirements(
             {"requirements": {}, "disqualified": False, "disqualification_reason": ""}, row, candidate)
         if verdict["disqualified"]:
-            tally["would_discard"] += 1
-            _count_failed_checks(tally["would_discard_by_reason"], verdict)
+            tally["would_cut"] += 1
+            _count_failed_checks(tally["would_cut_by_reason"], verdict)
     return tally
 
 
@@ -911,9 +911,9 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
         "SELECT COUNT(*) FROM requirements_verdicts s JOIN job_postings p "
         "ON p.id=s.job_posting_id WHERE p.application_id IS NULL AND s.state='complete'"
     ).fetchone()[0]
-    tally = {"attempted": 0, "passed": 0, "disqualified": 0, "unknown": 0,
-             "errors": 0, "saved": 0, "changed": 0, "uncalled": 0, "stopped": None,
-             "disqualified_by_reason": {}, "errors_by_category": {}}
+    tally = {"attempted": 0, "passed": 0, "cut": 0, "unknown": 0,
+             "errors": 0, "uncalled": 0, "stopped": None,
+             "cut_by_reason": {}, "errors_by_category": {}}
     breaker = _Breaker()
     workers = max(1, int(requirements_workers))
 
@@ -940,20 +940,19 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
             by = tally["errors_by_category"]
             by[category] = by.get(category, 0) + 1
         elif result.get("disqualified"):
-            tally["disqualified"] += 1
-            _count_failed_checks(tally["disqualified_by_reason"], result)
+            tally["cut"] += 1
+            _count_failed_checks(tally["cut_by_reason"], result)
         else:
             checks = (result.get("requirements") or {}).values()
             has_verdict = any(isinstance(c, dict) and "pass" in c for c in checks)
             tally["passed" if has_verdict else "unknown"] += 1
-        saved = db.save_requirements(
+        db.save_requirements(
             conn, int(row["id"]), state="complete" if category is None else "provider_error",
             result={**result, "candidate_hash": candidate_hash} if category is None else None,
             error_category=category, backend=backend, model=model, effort=effort,
             evaluator_version=REQUIREMENTS_EVALUATOR_VERSION,
             now=clock() if clock is not None else now, profile_version=profile_version,
         )
-        tally["saved" if saved else "changed"] += 1
 
     with ThreadPoolExecutor(max_workers=workers) as executor:
         completed: SimpleQueue = SimpleQueue()   # (row, future), in completion order
@@ -995,7 +994,7 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
 
     remaining = len(db.get_requirements_candidates(conn, candidate_hash))
     print(f"[requirements] {tally['attempted']} provider call(s), {cached} cached, "
-          f"{tally['passed']} pass, {tally['disqualified']} disqualified, "
+          f"{tally['passed']} pass, {tally['cut']} cut, "
           f"{tally['unknown']} unknown, {tally['errors']} error(s), "
           f"{tally['uncalled']} provider call(s) deferred, {remaining} still eligible"
           + (f", stopped: {tally['stopped']}" if tally["stopped"] else ""))

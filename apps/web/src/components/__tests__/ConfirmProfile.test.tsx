@@ -72,7 +72,7 @@ const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save prof
 beforeEach(() => {
     jest.resetAllMocks()
     stored = { version: 1, locations: ['Canada'], confirmed: false, openTo: [], years: null }
-    jest.mocked(getSetupStatus).mockImplementation(async () => ({ complete: stored.confirmed, intake: null, wouldDiscard: null,
+    jest.mocked(getSetupStatus).mockImplementation(async () => ({ complete: stored.confirmed, intake: null, wouldCut: null,
         profileVersion: stored.version || null, steps: { aiClient: true, provider: true, requirements: stored.version > 0, sources: true,
             triage: true, first_fetch: true, confirmed: stored.confirmed } }))
     jest.mocked(getCandidateProfile).mockImplementation(async () => read())
