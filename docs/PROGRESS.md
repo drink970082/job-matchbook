@@ -14,6 +14,11 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- [#419](https://github.com/drink970082/job-matchbook/issues/419) and
+  [#443](https://github.com/drink970082/job-matchbook/issues/443), branch
+  `refactor/usage-and-provider-wiring`: one `quota.json` entry per backend, then the provider
+  wiring out of `run.py`.
+
 ## Do next — the pick order
 
 1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's

@@ -528,19 +528,23 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   [STAGES](STAGES.md) sections 2, 4 and 5.6.
 - **`usage.py` — quota telemetry (free).** `capture_usage(path, backend)`
   GETs a subscription backend's own usage endpoint (up to four attempts, 2 / 8 / 20 s
-  apart, when a failure is retryable) and writes
-  a snapshot to `quota.json` in the shared db dir
-  (`{backend, plan_type, as_of, limits:[{key, used_percent, window_minutes, resets_at}]}`).
-  Best-effort: `capture_usage` never raises, and a failed fetch leaves the previous
-  snapshot in place (the web reads the file's mtime as its age). The write is atomic
-  (tmp + `os.replace`) and stamps an offset-aware `as_of`. Every route to a failed
-  capture prints its cause (status and reason, exception type, "not logged in", a
-  malformed or partial payload), for both fetchers. A
+  apart; a 401 and a 404 are not retried) and writes its snapshot to `quota.json` in the
+  shared db dir: a map from backend, by its registry name (`codex`, `claude-code`), to
+  `{backend, plan_type, as_of, limits:[{key, used_percent, window_minutes, resets_at}]}`.
+  A capture replaces its own entry and keeps the others: the read, the change and the atomic
+  write (tmp + `os.replace`) hold a lock on the directory, so two captures at once both
+  stay. A file that is missing, broken or of another shape is replaced by the map.
+  Best-effort: `capture_usage` never raises and prints the cause of every failure, and a
+  failed fetch leaves the stored entry, whose offset-aware `as_of` shows its age. The worker
+  is the only writer. A
   pass on a registry row with `quota=True` (`codex`, `claude-code`) calls it after the
-  requirements stage and before triage (never on an unconfirmed pass); the web quota bar (§7.2) shows the last snapshot written. A logged-out
-  codex publishes `auth_required` plus a ready-to-paste `login_command` (codex:
-  `codex login --device-auth`, prefixed with a non-default `CODEX_HOME`); a logged-out
-  claude publishes nothing.
+  requirements stage and before triage (never on an unconfirmed pass). A logged-out backend
+  (no stored token, or a 401) publishes `auth_required` plus a ready-to-paste
+  `login_command` (`codex login --device-auth`, `claude auth login`), prefixed with a
+  non-default `CODEX_HOME` or `CLAUDE_CONFIG_DIR`; its last numbers stay with their own
+  `as_of`. Two claude cases are no logout and publish nothing: a refused access token that
+  has run out and can be renewed (the CLI does that at its next call), and no credentials file
+  where the CLI does not need one (macOS keychain, a token or key in the environment).
   Endpoints:
   - **codex** — `GET https://chatgpt.com/backend-api/codex/usage`, bearer token +
     `chatgpt-account-id` from `$CODEX_HOME/auth.json`. Yields `plan_type` and
@@ -549,7 +553,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     the **weekly** window (10080 min). This is the budget the `codex` provider spends.
     chatgpt.com is behind Cloudflare, which 403s urllib's default `Python-urllib/3.x`
     (and a browser-looking `Mozilla/5.0`), so an honest client `User-Agent` is sent.
-  - **claude** — `GET https://api.anthropic.com/api/oauth/usage`, bearer token from
+  - **claude-code** — `GET https://api.anthropic.com/api/oauth/usage`, bearer token from
     `$CLAUDE_CONFIG_DIR/.credentials.json` + `anthropic-beta: oauth-2025-04-20`.
     Normalises the richer `limits[]` array (`kind`/`group`/`percent`/`resets_at`, plus
     `scope.model.display_name` for the model-scoped weekly row) and falls back to the
@@ -672,9 +676,11 @@ through Prisma and writes only through Server Actions.
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table
   name fails there.
-- **`app/api/quota/route.ts`** — serves the subscription quota snapshot the worker writes
-  (`quota.json` beside the database, §7.1 `usage.py`), with the file's mtime as
-  `as_of`; a missing or unreadable file is an empty `200`.
+- **`app/api/quota/route.ts`** — serves the quota snapshots of the subscriptions the stored
+  settings run the stages on, `{snapshots: [...]}`, from `quota.json` beside the database
+  (§7.1 `usage.py`), each with its own `as_of`. A used backend with no entry, and a missing,
+  broken or older file, is a snapshot with no numbers, never an error. The bar shows one
+  block per snapshot: the numbers, "No usage recorded yet", or the login command.
 - **Routes.** `/applications` (`/` redirects there), `/jobs`, `/sources`, `/activity` and
   `/settings`, each inside `AppShell`: the tab bar, the Jobs badge (kept postings first
   fetched in the last 24 hours) and, while setup is incomplete, the `Onboarding`

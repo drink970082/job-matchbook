@@ -7,6 +7,18 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The quota bar shows every subscription the settings use, and a logged-out Claude Code says
+  so (#419)**: `quota.json` holds one entry per provider (`codex`, `claude-code`) instead of one
+  in all, and the Activity page shows each with its own "as of" time, from the snapshot and no
+  longer from the file's date. A logged-out `claude-code` shows the command that logs it in again,
+  as `codex` did; the bar kept its old numbers.
+  - A snapshot from before the update is not shown: the bar says "No Codex usage recorded yet"
+    until the next pass replaces the file. Update the web before the worker, or both together
+    (the Activity page of an older web cannot read the new file), and reload an Activity page
+    that was open.
+  - A script that reads `quota.json` or `/api/quota` finds the snapshot under its provider's name, or
+    in `snapshots`. The name `claude` is `claude-code`, and the field `codex_home` is gone:
+    `login_command` holds it.
 - **The profile's fixed words have their own module (#427, #435)**: `profile_vocabulary.py` holds
   the degree ranks and the work-authorization values, and `config.Candidate` is gone. The
   prompt helpers other modules import have public names. No behavior change.
