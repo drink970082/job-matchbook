@@ -153,10 +153,11 @@ services:
 
   # Creates the schema in ./db on a new install and brings it up to date after an upgrade
   # (`prisma db push`, Prisma owns the schema), then exits. It refuses a change that would
-  # lose data, and then web starts and the worker does not: read `docker compose logs schema`
-  # (SETUP: back up, then `docker compose run --rm schema --accept-data-loss`). Never on a
-  # database from before v2.0.0: that drops every stored verdict. Bring it to v2.0.0 first
-  # (SETUP, "Upgrading").
+  # lose data, and then web starts and the worker does not: read `docker compose logs schema`,
+  # then the upgrade notes in CHANGELOG (SETUP, "Upgrading"). Do not answer a refusal with
+  # `--accept-data-loss`: to the push a renamed table is one to drop. On a database that still
+  # has `watched_companies` or `worker_runs` the flag empties the watchlist and the pass records,
+  # and on one from before v2.0.0 it drops every stored verdict.
   schema:
     profiles: ["worker"]
     build:

@@ -40,7 +40,7 @@ def _store(dbfile, **columns):
 
 def _runs(dbfile):
     conn = db.connect(dbfile)
-    rows = [dict(r) for r in conn.execute("SELECT * FROM worker_runs ORDER BY id")]
+    rows = [dict(r) for r in conn.execute("SELECT * FROM pass_records ORDER BY id")]
     conn.close()
     return rows
 
@@ -303,7 +303,7 @@ def test_a_stored_key_appears_in_no_pass_or_audit_row(
     assert SENTINEL not in out.out + out.err
 
     conn = db.connect(dbfile)
-    for table in ("worker_runs", "audit_log", "app_settings"):
+    for table in ("pass_records", "audit_log", "app_settings"):
         rows = [dict(r) for r in conn.execute(f"SELECT * FROM {table}")]
         assert SENTINEL not in json.dumps(rows), table
     conn.close()

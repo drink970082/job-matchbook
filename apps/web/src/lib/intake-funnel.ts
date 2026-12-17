@@ -1,5 +1,5 @@
 // The intake funnel (#248): where every listing a pass saw went. The figures before a
-// posting is stored come from the pass record (`worker_runs.counts_json`); the rest are
+// posting is stored come from the pass record (`pass_records.counts_json`); the rest are
 // the states (lib/posting-state.mjs) of the postings that pass inserted (`created_at` =
 // the pass's `started_at`), each cut counted under its reason's `by`
 // (lib/posting-reason.ts), and `open` is the kept ones. Pinned by

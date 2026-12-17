@@ -70,7 +70,7 @@ export const EXISTING_APPLICATION = {
     last_updated: '2026-01-02T00:00:00.000Z',
 }
 
-export const WATCHED_COMPANIES = [
+export const WATCHLIST = [
     { source: 'greenhouse', slug: 'acme', name: 'Acme Robotics', created_at: '2026-01-01T00:00:00.000Z' },
     { source: 'lever', slug: 'globex', name: 'Globex Analytics', created_at: '2026-01-01T00:00:00.000Z' },
 ]
@@ -94,7 +94,7 @@ async function clear(prisma) {
     await prisma.audit_log.deleteMany()
     await prisma.job_postings.deleteMany()
     await prisma.applications.deleteMany()
-    await prisma.watched_companies.deleteMany()
+    await prisma.watchlist.deleteMany()
     await prisma.app_settings.deleteMany()
     await prisma.app_settings.create({ data: CATEGORIES })
     await prisma.overrides.deleteMany()
@@ -134,7 +134,7 @@ export async function seed(url = DATABASE_URL) {
                 created_at: `2025-12-${String(31 - Math.floor((i - 1) / 1)).padStart(2, '0')}T00:00:00.000Z`,
             } })
         }
-        for (const c of WATCHED_COMPANIES) await prisma.watched_companies.create({ data: c })
+        for (const c of WATCHLIST) await prisma.watchlist.create({ data: c })
     } finally {
         await prisma.$disconnect()
     }

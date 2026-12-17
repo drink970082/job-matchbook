@@ -46,7 +46,7 @@ export function makeStatusHistory(over: Record<string, unknown> = {}) {
     }
 }
 
-export function makeWatchedCompany(over: Record<string, unknown> = {}) {
+export function makeWatchlistRow(over: Record<string, unknown> = {}) {
     return {
         source: 'greenhouse',
         slug: 'acme',

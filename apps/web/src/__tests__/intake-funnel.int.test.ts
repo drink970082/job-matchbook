@@ -37,7 +37,7 @@ function expectReconciled(w: FunnelWindow) {
 
 test("the funnel matches the shared case and every stage takes the previous stage's output", async () => {
     for (const r of CASE.runs) {
-        await prisma.worker_runs.create({ data: { started_at: r.started_at, status: r.status, config_json: '{}',
+        await prisma.pass_records.create({ data: { started_at: r.started_at, status: r.status, config_json: '{}',
             counts_json: typeof r.counts === 'string' ? r.counts : JSON.stringify(r.counts) } })
     }
     for (const [i, p] of Array.from(CASE.postings.entries())) {
@@ -64,7 +64,7 @@ test("the funnel's open is the kept postings its passes stored, and its cuts are
     process.env.ATS_API_KEY_READ = READ
     process.env.ATS_API_KEY_READ_WRITE = RW
     const started = new Date(Date.now() - 3_600_000).toISOString()
-    await prisma.worker_runs.create({ data: { started_at: started, status: 'ok', config_json: '{}',
+    await prisma.pass_records.create({ data: { started_at: started, status: 'ok', config_json: '{}',
         counts_json: JSON.stringify({ fetch: { listed: 8, inserted: 8, already_stored: 0 }, feed: {} }) } })
     const disqualified = '{"requirements": {"location": {"pass": false, "note": ""}}, "disqualified": true}'
     const add = async (id: string, verdict: string, extra: { override?: string; result?: string; applied?: boolean;

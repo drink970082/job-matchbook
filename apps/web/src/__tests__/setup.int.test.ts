@@ -2,7 +2,7 @@ import { getMcpTemplates, getSetupStatus } from '@/lib/setup-actions'
 import { getNewJobsCount } from '@/lib/job-actions'
 import { confirmCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import { prisma, resetDb } from '@/test-utils/db'
-import { makeApplication, makeJobPosting, makeWatchedCompany } from '@/test-utils/factories'
+import { makeApplication, makeJobPosting, makeWatchlistRow } from '@/test-utils/factories'
 
 beforeEach(resetDb)
 afterAll(() => prisma.$disconnect())
@@ -22,14 +22,14 @@ test('setup is complete once the default provider, requirements, triage, a board
     await prisma.candidate_profile.update({ where: { id: 1 }, data: { education: '[{"degree":"phd","field":""}]', target_roles: '[]' } })
     expect((await getSetupStatus()).steps).toMatchObject({ requirements: true, triage: false })
     await prisma.candidate_profile.update({ where: { id: 1 }, data: { education: '[]', locations: '["Canada"]' } })
-    await prisma.watched_companies.create({ data: makeWatchedCompany() })
+    await prisma.watchlist.create({ data: makeWatchlistRow() })
     await prisma.job_postings.create({ data: makeJobPosting() })
     // Fetched but not confirmed (#227): the intake summary rides along for the review.
     const review = await getSetupStatus()
     expect(review).toMatchObject({ complete: false, steps: { first_fetch: true, confirmed: false } })
     expect(review.intake).toHaveProperty('last_7_days')
     expect(review.wouldDiscard).toBeNull() // no gated pass recorded yet
-    await prisma.worker_runs.create({ data: { started_at: new Date().toISOString(), status: 'ok', config_json: '{}',
+    await prisma.pass_records.create({ data: { started_at: new Date().toISOString(), status: 'ok', config_json: '{}',
         counts_json: JSON.stringify({ requirements: { skipped: 'profile not confirmed', checked: 3, would_discard: 2 } }) } })
     expect((await getSetupStatus()).wouldDiscard).toBe(2)
 

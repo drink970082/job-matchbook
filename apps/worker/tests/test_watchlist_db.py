@@ -47,7 +47,7 @@ def test_get_watchlist_skips_a_row_with_malformed_recipe(db_path, capsys):
          "recipe": {"url": "https://x", "item_path": "jobs"}},
     ])
     conn.execute(
-        "INSERT INTO watched_companies (source, slug, name, recipe, created_at) "
+        "INSERT INTO watchlist (source, slug, name, recipe, created_at) "
         "VALUES ('custom', 'bad', 'Bad', '{not valid json', ?)",
         (NOW,),
     )
@@ -65,7 +65,7 @@ def test_get_watchlist_keeps_platform_row_with_malformed_recipe(db_path, capsys)
     conn = db.connect(db_path)
     insert_boards(conn, [{"source": "greenhouse", "slug": "good", "name": "Good"}])
     conn.execute(
-        "INSERT INTO watched_companies (source, slug, name, recipe, created_at) "
+        "INSERT INTO watchlist (source, slug, name, recipe, created_at) "
         "VALUES ('greenhouse', 'bad', 'Bad', '{not valid json', ?)",
         (NOW,),
     )

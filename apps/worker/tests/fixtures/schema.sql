@@ -99,7 +99,7 @@ CREATE TABLE "status_history" (
     CONSTRAINT "status_history_application_id_fkey" FOREIGN KEY ("application_id") REFERENCES "applications" ("id") ON DELETE CASCADE ON UPDATE NO ACTION
 );
 
-CREATE TABLE "watched_companies" (
+CREATE TABLE "watchlist" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "source" TEXT NOT NULL,
     "slug" TEXT NOT NULL,
@@ -109,7 +109,7 @@ CREATE TABLE "watched_companies" (
     "last_fetched_at" TEXT,
     "last_fetch_status" TEXT,
     "last_fetched" INTEGER,
-    "last_kept" INTEGER,
+    "last_stored" INTEGER,
     "last_new" INTEGER,
     "last_bodyless" INTEGER,
     "last_detail_failed" INTEGER,
@@ -155,7 +155,7 @@ CREATE TABLE "candidate_profile" (
     "updated_at" TEXT NOT NULL
 );
 
-CREATE TABLE "worker_runs" (
+CREATE TABLE "pass_records" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "started_at" TEXT NOT NULL,
     "finished_at" TEXT,
@@ -235,9 +235,9 @@ CREATE UNIQUE INDEX "overrides_job_posting_id_key" ON "overrides"("job_posting_i
 
 CREATE INDEX "status_history_application_id_idx" ON "status_history"("application_id");
 
-CREATE UNIQUE INDEX "watched_companies_source_slug_key" ON "watched_companies"("source", "slug");
+CREATE UNIQUE INDEX "watchlist_source_slug_key" ON "watchlist"("source", "slug");
 
 CREATE INDEX "audit_log_entity_id_idx" ON "audit_log"("entity", "id");
 
-CREATE INDEX "worker_runs_started_at_idx" ON "worker_runs"("started_at");
+CREATE INDEX "pass_records_started_at_idx" ON "pass_records"("started_at");
 

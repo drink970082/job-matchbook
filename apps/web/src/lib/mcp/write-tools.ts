@@ -6,7 +6,7 @@ import { addApplication, appendApplicationNotes, updateApplicationStatus } from 
 import { clearOverride, markJobApplied, setOverride } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
 import { setCandidateProfile } from '@/lib/profile-actions'
-import { addWatchedCompany, removeWatchedCompany } from '@/lib/watchlist-actions'
+import { addToWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
 import { checkBoard } from '@/lib/board-check'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
 
@@ -185,10 +185,10 @@ export function addWriteTools(server: McpServer) {
         if (!url && !(source && slug)) throw new ToolInputError('give url, or both source and slug')
         // The web resolves and validates first (slug guard, duplicate), so the worker only
         // ever fetches a board the web would accept.
-        const board = data(await addWatchedCompany({ url, source, slug, name, dryRun: true }, 'mcp'))
+        const board = data(await addToWatchlist({ url, source, slug, name, dryRun: true }, 'mcp'))
         const reason = await checkBoard({ source: board.source, slug: board.slug, name: board.name })
         if (reason) throw new ToolInputError(`${board.source}/${board.slug} not added: ${reason}`)
-        const added = data(await addWatchedCompany({ source: board.source, slug: board.slug, name: board.name }, 'mcp'))
+        const added = data(await addToWatchlist({ source: board.source, slug: board.slug, name: board.name }, 'mcp'))
         return { source: sourceView(added) }
     }))
 
@@ -198,6 +198,6 @@ export function addWriteTools(server: McpServer) {
         inputSchema: { source_id: id.describe('id from list_sources.') },
         annotations: REMOVE,
     }, ({ source_id }) => write(async () => ({
-        removed: sourceView(data(await removeWatchedCompany(source_id, 'mcp'))),
+        removed: sourceView(data(await removeFromWatchlist(source_id, 'mcp'))),
     })))
 }

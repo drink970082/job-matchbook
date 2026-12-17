@@ -7,13 +7,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Pagination } from './Pagination'
-import { addWatchedCompany, removeWatchedCompany } from '@/lib/watchlist-actions'
+import { addToWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
 import { nameFromSlug, resolveBoardUrl } from '@/lib/board-url'
 import { toast } from 'sonner'
 import { Trash2 } from 'lucide-react'
 import { BOARD_HEALTH, type BoardHealth, reachedHydration } from '@/lib/board-health'
 
-export interface WatchedSource {
+export interface WatchlistRow {
     id: number
     source: string
     slug: string
@@ -24,7 +24,7 @@ export interface WatchedSource {
     last_fetched_at: string | null
     last_fetch_status: string | null
     last_fetched: number | null
-    last_kept: number | null
+    last_stored: number | null
     last_new: number | null
     last_bodyless: number | null
     last_detail_failed: number | null
@@ -38,11 +38,11 @@ type Sort = { key: 'name' | 'postings_30d'; dir: 'asc' | 'desc' }
 const HEALTH_LABEL: Record<BoardHealth, string> = {
     never_fetched: 'Never fetched', disabled: 'Browser sources off', fetch_failed: 'Fetch failed',
     empty: 'Board listed nothing', details_failed: 'Detail pages failing', bodyless: 'Descriptions missing',
-    kept_zero: 'Filters kept 0', teaser: 'Teaser descriptions', ok: 'Healthy',
+    stored_zero: 'Stored 0', teaser: 'Teaser descriptions', ok: 'Healthy',
 }
-const ATTENTION: readonly BoardHealth[] = ['fetch_failed', 'empty', 'details_failed', 'bodyless', 'kept_zero', 'teaser']
+const ATTENTION: readonly BoardHealth[] = ['fetch_failed', 'empty', 'details_failed', 'bodyless', 'stored_zero', 'teaser']
 
-function LastFetch({ s }: { s: WatchedSource }) {
+function LastFetch({ s }: { s: WatchlistRow }) {
     const at = s.last_fetched_at ? `Last pass ${s.last_fetched_at}`
         : `Fetched on the next worker pass${s.source === 'browser' ? ' if browser sources are on' : ''}`
     const reached = reachedHydration(s)
@@ -59,17 +59,17 @@ function LastFetch({ s }: { s: WatchedSource }) {
             `${at}. The board listed ${s.last_fetched}, but their detail requests returned nothing: throttled or down, not a wrong slug`],
         bodyless: [`Descriptions missing: ${s.last_bodyless} of ${reached}`, 'text-amber-600',
             `${at}. Postings came back with no description: a detail page failing or a moved description selector, not your filters`],
-        kept_zero: [`${s.last_fetched} listed, filters kept 0`, 'text-muted-foreground',
-            `${at}. Your title, age and requirement filters matched none of this board's postings`],
+        stored_zero: [`${s.last_fetched} listed, 0 stored`, 'text-muted-foreground',
+            `${at}. Each posting was dropped by your title or age filters, cut by a requirement as it was fetched (those are stored, but not counted here), or already closed`],
         teaser: [`Teaser descriptions (median ${s.last_desc_median} chars)`, 'text-amber-600',
             `${at}. The board serves summaries, not full descriptions; it may need a detail step`],
-        ok: [`${s.last_fetched} listed, ${s.last_kept} kept, ${s.last_new} new`, 'text-muted-foreground', at],
+        ok: [`${s.last_fetched} listed, ${s.last_stored} stored, ${s.last_new} new`, 'text-muted-foreground', at],
     }[s.health]
     return <span className={tone} title={hint}>{text}{(s.health === 'ok' || s.health === 'teaser') && lost ? ` (${lost})` : ''}</span>
 }
 
 // Add a board by pasting its careers or job URL (#208). Resolution is pure (lib/board-url.ts,
-// the same resolver addWatchedCompany runs), so it updates as the user types.
+// the same resolver addToWatchlist runs), so it updates as the user types.
 function AddBoard({ onAdded }: { onAdded: () => void }) {
     const [url, setUrl] = useState('')
     const [name, setName] = useState('')
@@ -92,7 +92,7 @@ function AddBoard({ onAdded }: { onAdded: () => void }) {
         if (!resolved || !name.trim() || saving) return
         setSaving(true)
         try {
-            const result = await addWatchedCompany({ url, name })
+            const result = await addToWatchlist({ url, name })
             if (!result.success) return toast.error(result.error)
             if (result.data?.warning) toast.warning(`Added ${name}. ${result.data.warning}`)
             else toast.success(`Added ${name}: fetched on the next worker pass`)
@@ -129,7 +129,7 @@ function AddBoard({ onAdded }: { onAdded: () => void }) {
 
 // What the worker fetches (#208): search, source and last-fetch health filters, sortable
 // Company and Postings (30d), 25 per page, add by URL, remove with a confirm.
-export function SourcesTab({ sources }: { sources: WatchedSource[] }) {
+export function SourcesTab({ sources }: { sources: WatchlistRow[] }) {
     const router = useRouter()
     const [search, setSearch] = useState('')
     const [source, setSource] = useState('')
@@ -152,10 +152,10 @@ export function SourcesTab({ sources }: { sources: WatchedSource[] }) {
     const shown = rows.slice(Math.min(page, last) * PAGE_SIZE, (Math.min(page, last) + 1) * PAGE_SIZE)
     const filter = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(0) }
 
-    const remove = async (s: WatchedSource) => {
+    const remove = async (s: WatchlistRow) => {
         if (!window.confirm(`Stop fetching ${s.name} (${s.source})? Postings already fetched stay.`)) return
-        let result: Awaited<ReturnType<typeof removeWatchedCompany>>
-        try { result = await removeWatchedCompany(s.id) } catch (err: any) { return toast.error(err?.message ?? 'Could not remove the board') }
+        let result: Awaited<ReturnType<typeof removeFromWatchlist>>
+        try { result = await removeFromWatchlist(s.id) } catch (err: any) { return toast.error(err?.message ?? 'Could not remove the board') }
         if (!result.success) return toast.error(result.error)
         toast.success(`Removed ${s.name}`)
         router.refresh()

@@ -1,4 +1,4 @@
-// The latest worker pass (`worker_runs`, #249) as the Activity strip shows it: when it
+// The latest worker pass (`pass_records`, #249) as the Activity strip shows it: when it
 // ran, whether it finished, what it ran with, and one line per stage. Pure, so the
 // strip can judge "running too long" against the browser's clock. The counts and
 // config shapes are the worker's (run.py `_pass_config` and the stage tallies;
