@@ -139,8 +139,10 @@ def detail_host(source: str, slug: str) -> str:
 
 def pass_boundary(*, started: bool) -> None:
     """Tell the fetch layer that a pass starts or has made its last board request: a host
-    found behind the bot wall is left alone for exactly that long (_pacing.py)."""
+    found behind the bot wall is left alone for exactly that long (_pacing.py), and the
+    browser executor reports a missing stealth extra once in it."""
     _pacing.PACER.pass_boundary(started=started)
+    browser.pass_boundary()
 
 
 __all__ = [

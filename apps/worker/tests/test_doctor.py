@@ -27,18 +27,18 @@ def _by_label(checks):
 
 
 def _make_db(path, *, with_table=True, provider="codex", triage="openrouter-native",
-             base_url=None, key=("openrouter", "https://openrouter.ai/api/v1")):
+             base_url=None, browser_sources=0, key=("openrouter", "https://openrouter.ai/api/v1")):
     conn = sqlite3.connect(path)
     if with_table:
         conn.execute("CREATE TABLE job_postings (id INTEGER PRIMARY KEY)")
         conn.execute("CREATE TABLE runtime_settings (id INTEGER PRIMARY KEY, "
                      "provider_backend TEXT, triage_backend TEXT, provider_model TEXT, "
-                     "provider_base_url TEXT)")
+                     "provider_base_url TEXT, browser_sources INTEGER)")
         conn.execute("CREATE TABLE runtime_secrets (name TEXT PRIMARY KEY, value TEXT, "
                      "base_url TEXT)")
         if provider:
-            conn.execute("INSERT INTO runtime_settings VALUES (1, ?, ?, 'm', ?)",
-                         (provider, triage, base_url))
+            conn.execute("INSERT INTO runtime_settings VALUES (1, ?, ?, 'm', ?, ?)",
+                         (provider, triage, base_url, browser_sources))
         if key:
             conn.execute("INSERT INTO runtime_secrets VALUES (?, 'sk-SECRET', ?)", key)
     conn.commit()
@@ -166,6 +166,32 @@ def test_the_daemon_dep_row_flags_apscheduler_before_the_unit_crash_loops():
 
     [row] = [c for c in _run() if c.label == "daemon dep"]
     assert row.ok is True
+
+
+@pytest.mark.parametrize("absent, ok, says", [
+    ((), True, "present"),
+    (("playwright_stealth",), False, "playwright-stealth MISSING"),
+    (("playwright", "playwright_stealth"), False, "every browser-source board fails")])
+def test_the_browser_extra_row_names_what_is_missing(tmp_path, absent, ok, says):
+    path = tmp_path / "applications.db"
+    _make_db(str(path), browser_sources=1)
+    row = _by_label(_run(db_path=str(path), find_spec=lambda n: None if n in absent else object()))["browser extra"]
+    assert (row.ok, row.core) == (ok, False) and says in row.detail
+    assert ("requirements-browser.txt" in row.detail) is not ok
+
+
+def test_the_browser_extra_is_checked_only_while_browser_sources_are_on(tmp_path):
+    off, unset = tmp_path / "off.db", tmp_path / "unset.db"
+    _make_db(str(off))
+    assert "browser extra" not in _by_label(_run(db_path=str(off)))
+    # Also when the settings do not resolve: the flag is stored whatever else is missing.
+    _make_db(str(unset), provider="codex", browser_sources=1)
+    conn = sqlite3.connect(unset)
+    conn.execute("UPDATE runtime_settings SET provider_backend=NULL")
+    conn.commit()
+    conn.close()
+    rows = _by_label(_run(db_path=str(unset)))
+    assert not rows["settings"].ok and rows["browser extra"].ok
 
 
 def test_backend_row_lists_the_registry_and_flags_an_unknown_value():

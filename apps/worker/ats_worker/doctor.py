@@ -2,7 +2,7 @@
 
 Prints one ASCII status line per check and exits non-zero ONLY when a universal
 prerequisite is missing (worker python deps + a set-up database). Every other row
-— provider backend, settings, ollama, codex CLI, claude CLI, node, docker, daemon dep,
+— provider backend, settings, browser extra, ollama, codex CLI, claude CLI, node, docker, daemon dep,
 worker daemon — prints ok/no but never fails the exit code:
 which provider is "right" depends on the path the user picks.
 
@@ -106,6 +106,20 @@ def _daemon_dep_row(find_spec) -> Check:
                       "(pip install -r requirements.txt)", core=False)
 
 
+def _browser_row(find_spec) -> Check:
+    """The optional browser extra, reported only while browser sources are on."""
+    missing = [name for module, name in (("playwright", "playwright"),
+                                         ("playwright_stealth", "playwright-stealth"))
+               if not _has(find_spec, module)]
+    return Check("browser extra", not missing,
+                 "playwright and playwright-stealth present" if not missing
+                 else f"browser sources are on, and {', '.join(missing)} MISSING — "
+                      + ("every browser-source board fails" if "playwright" in missing
+                         else "browser-source boards are rendered without it, and a site behind "
+                              "a bot wall may not answer")
+                      + " (pip install -r requirements-browser.txt)", core=False)
+
+
 def _daemon_row(run_cmd) -> Check:
     """Is the worker supervised, i.e. running as the systemd user unit?
 
@@ -133,12 +147,15 @@ def _backend_row() -> Check:
                  f"fails settings_invalid. Choices: {choices}", core=False)
 
 
-def _settings_row(db_path: str | None, connect) -> tuple[Check, tuple]:
+def _settings_row(db_path: str | None, connect) -> tuple[Check, tuple, bool]:
     """The providers a pass would use, by the pass's own `settings.resolve` over the stored
-    row, and whether each has the key it needs; and those providers (none on a failure).
+    row, and whether each has the key it needs; those providers (none on a failure); and
+    whether browser sources are stored on.
     Reads which keys are stored and for which base URL, never a key's value."""
+    browser_sources = False
+
     def no(detail):
-        return Check("settings", False, detail, core=False), ()
+        return Check("settings", False, detail, core=False), (), browser_sources
     try:
         from . import settings  # lazy: it imports providers, which may be missing a dep
     except ImportError as exc:
@@ -159,6 +176,7 @@ def _settings_row(db_path: str | None, connect) -> tuple[Check, tuple]:
             keys = {r["name"]: r for r in rows("runtime_secrets", "name, base_url")}
         finally:
             conn.close()
+        browser_sources = bool(found and found[0].get("browser_sources"))
         st = settings.resolve(found[0] if found else None, requirements=True, triage=True)
     except settings.SettingsInvalid as exc:
         return no(f"{exc} — set it in the web")
@@ -178,13 +196,13 @@ def _settings_row(db_path: str | None, connect) -> tuple[Check, tuple]:
                           else ", which only a keyless server accepts"))
     return Check("settings", not missing, f"{detail}. Test the connection from the web or with "
                  "`python -m ats_worker.run --test-connection`", core=False), \
-        (st.requirements, st.triage)
+        (st.requirements, st.triage), browser_sources
 
 
 def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd) -> list[Check]:
     """Pure check core — all I/O is injected, so tests pass fakes and the real
     main() wires importlib / shutil / requests / sqlite3 / subprocess."""
-    settings_row, stages = _settings_row(db_path, connect)
+    settings_row, stages, browser_sources = _settings_row(db_path, connect)
     # The Ollama a pass would call: the stored base URL, else the default one.
     ollama_hosts = sorted({s.base_url for s in stages if s.backend == "ollama"}) \
         or [DEFAULT_OLLAMA_HOST]
@@ -193,6 +211,7 @@ def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd) ->
         _db_row(db_path, connect),
         _backend_row(),
         settings_row,
+        *([_browser_row(find_spec)] if browser_sources else []),
         *(_ollama_row(host, http_get) for host in ollama_hosts),
         _which_row("codex CLI", "codex", which),
         _which_row("claude CLI", "claude", which),

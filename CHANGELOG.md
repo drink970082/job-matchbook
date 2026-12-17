@@ -7,6 +7,18 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A recipe board that stops listing postings says so (#402)**: when a site changes and a recipe
+  matches nothing any more, the board read "Board listed nothing", as if the company had no open jobs. A
+  recipe board (`custom` or `browser`) that lists nothing and has stored postings now reads "Listed
+  nothing, and has stored postings" on the Sources page, is under "Needs attention", and has the health
+  `stopped_listing` in MCP `list_sources`. The worker cannot tell a changed site from a page that did not
+  load or a board with no open job: look at its careers page.
+  - A browser board whose list is a Cloudflare challenge page has the status `bot_wall`, and counts as
+    a failed board. It read as an empty board.
+  - A worker that renders browser boards without `playwright-stealth` says so once per pass, and `make
+    doctor` has a "browser extra" row while browser sources are on. The `worker-browser` image and
+    `requirements-browser.txt` include it.
+  - A saved prompt or script that looks for the health `empty` to find these boards needs `stopped_listing`.
 - **A posting with no posted date says when it was first seen (#472)**: the day the worker stored
   it was shown as its posted date, so an old posting found today read "today". Such a posting now
   reads "first seen today" on the Jobs page and "first seen 2026-06-01" in the link dialog. The

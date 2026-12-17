@@ -80,13 +80,17 @@ test('getWatchlist counts each board\'s postings fetched in the last 30 days', a
 
 // #231: each board's last-pass record, case by case from the fixture MCP list_sources
 // reads too (apps/worker/tests/fixtures/board-health-cases.json).
-type HealthCase = { name: string; health: string; row: Record<string, string | number | null> }
+type HealthCase = { name: string; health: string; source?: string; has_postings?: boolean; row: Record<string, string | number | null> }
 const HEALTH_CASES: HealthCase[] = JSON.parse(readFileSync(
     path.join(__dirname, '../../../worker/tests/fixtures/board-health-cases.json'), 'utf8')).cases
 
 test('getWatchlist returns the last-pass health of each board, as MCP does', async () => {
     for (const [i, c] of HEALTH_CASES.entries()) {
-        await prisma.watchlist.create({ data: makeWatchlistRow({ slug: `b${i}`, name: `${String(i).padStart(2, "0")} ${c.name}`, ...c.row }) })
+        await prisma.watchlist.create({ data: makeWatchlistRow({ slug: `b${i}`, name: `${String(i).padStart(2, "0")} ${c.name}`,
+            ...(c.source && { source: c.source }), ...c.row }) })
+        // Older than the 30 days postings_30d counts: any stored posting of the board will do.
+        if (c.has_postings) await prisma.job_postings.create({ data: makeJobPosting({
+            external_id: `h${i}`, source: c.source, company_slug: `b${i}`, created_at: '2026-01-01T00:00:00.000Z' }) })
     }
     const cols = Object.keys(HEALTH_CASES[0].row)
     const { data } = await getWatchlist()

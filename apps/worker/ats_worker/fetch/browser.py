@@ -18,13 +18,15 @@ gated off the default cycle in run.py (browser sources, a runtime setting).
 """
 from __future__ import annotations
 
+from urllib.parse import urlsplit
+
 import requests
 from bs4 import BeautifulSoup
 
 from ats_worker.fetch import _detail
 from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._recipe import apply_css_fields
-from ats_worker.util import BROWSER_UA, is_safe_public_url
+from ats_worker.util import BROWSER_UA, BotWall, is_safe_public_url
 
 SOURCE = "browser"
 CAPABILITIES = Capabilities(
@@ -81,6 +83,15 @@ def parse_jobs(pages: list[str], recipe: dict, company_name: str) -> list[dict]:
     return out
 
 
+_unpatched_said = False
+
+
+def pass_boundary() -> None:
+    """A pass starts or ends: the next unpatched render says so again."""
+    global _unpatched_said
+    _unpatched_said = False
+
+
 def _stealth_context(sync_playwright):
     """The playwright context manager, stealth-patched when the optional extra is
     installed.
@@ -94,12 +105,19 @@ def _stealth_context(sync_playwright):
     `enable_stealth=True` is this same library and nothing else, so it buys nothing a
     208 KB dependency does not.
 
-    Absent, the un-patched context is returned: the extra stays optional and the core
-    install, CI, and the no-network test gate stay Chromium-free.
+    Absent, the un-patched context is returned and one line a pass says so: the extra
+    stays optional and the core install, CI, and the no-network test gate stay
+    Chromium-free.
     """
+    global _unpatched_said
     try:
         from playwright_stealth import Stealth
-    except ImportError:       # pragma: no cover - env-dependent, like playwright itself
+    except ImportError:
+        if not _unpatched_said:
+            _unpatched_said = True
+            print("[browser] playwright-stealth is not installed: browser-source boards are "
+                  "rendered without it, and a site behind a bot wall may not answer "
+                  "(pip install -r requirements-browser.txt)")
         return sync_playwright()
     return Stealth().use_sync(sync_playwright())
 
@@ -162,7 +180,17 @@ def fetch(slug: str, company_name: str, recipe: dict,
             page.wait_for_timeout(500)
             return page.content()
 
-        postings = parse_jobs([render(recipe["url"], item_sel)], recipe, company_name)
+        challenged = False
+
+        def listing(url: str) -> list[dict]:
+            nonlocal challenged
+            html = render(url, item_sel)
+            found = parse_jobs([html], recipe, company_name)
+            if not found and _detail._is_challenge(BeautifulSoup(html, "html.parser")):
+                challenged = True
+            return found
+
+        postings = listing(recipe["url"])
         seen = {p["external_id"] for p in postings}
         if ptype == "url":
             template, n = page_cfg["template"], page_cfg.get("start", 2)
@@ -175,9 +203,7 @@ def fetch(slug: str, company_name: str, recipe: dict,
                     # and permanently drop pages 2+ on a broken template.
                     raise ValueError(
                         f"browser recipe pagination url is not a safe public http(s) URL: {page_url!r}")
-                fresh = [p for p in parse_jobs([render(page_url, item_sel)],
-                                               recipe, company_name)
-                         if p["external_id"] not in seen]
+                fresh = [p for p in listing(page_url) if p["external_id"] not in seen]
                 if not fresh:
                     break  # empty page or all-seen -> past the end
                 seen.update(p["external_id"] for p in fresh)
@@ -185,6 +211,9 @@ def fetch(slug: str, company_name: str, recipe: dict,
                 n += 1
         elif ptype != "none":
             raise ValueError(f"browser recipe: unsupported page type {ptype!r}")
+        if challenged and not postings:
+            # Not an empty list: the recipe never saw the board's page.
+            raise BotWall(None, urlsplit(recipe["url"]).hostname)
 
         # Hydration through the shared stage, which owns the board-level breaker, the
         # stub gate and the SSRF re-check. A bot wall clears once for the listing but

@@ -27,19 +27,21 @@ function watchlistAudit(actor: Actor, action: 'add' | 'remove', row: WatchlistRo
 
 // The watchlist with each board's postings fetched in the last 30 days (the MCP
 // list_sources figure: same source + company_slug, by created_at) and its last-pass
-// record as one `health` state (lib/board-health.ts, the rule MCP applies too). A string
+// record and whether it has any stored posting as one `health` state (lib/board-health.ts, the rule MCP applies too). A string
 // compare against toISOString(): it agrees with MCP's ats_instant_cmp because the worker
 // writes created_at as canonical UTC `...T..:..:..sssZ`; a hand-made non-UTC value could differ.
 export async function getWatchlist() {
     const cutoff = new Date(Date.now() - 30 * 86_400_000).toISOString()
-    const [rows, total, counts] = await Promise.all([
+    const [rows, total, counts, recipeBoards] = await Promise.all([
         prisma.watchlist.findMany({ orderBy: { name: 'asc' } }),
         prisma.watchlist.count(),
         prisma.job_postings.groupBy({ by: ['source', 'company_slug'], where: { created_at: { gte: cutoff } }, _count: true }),
+        prisma.job_postings.groupBy({ by: ['source', 'company_slug'], where: { source: { in: [...RECIPE_SOURCES] } } }),
     ])
     const n = new Map(counts.map((c) => [`${c.source}/${c.company_slug}`, c._count]))
+    const stored = new Set(recipeBoards.map((c) => `${c.source}/${c.company_slug}`))
     return { data: rows.map((r) => ({
-        ...r, postings_30d: n.get(`${r.source}/${r.slug}`) ?? 0, health: boardHealth(r),
+        ...r, postings_30d: n.get(`${r.source}/${r.slug}`) ?? 0, health: boardHealth(r, stored.has(`${r.source}/${r.slug}`)),
     })), total }
 }
 

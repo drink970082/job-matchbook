@@ -293,11 +293,12 @@ class DetailBreakerTripped(RuntimeError):
 
 class BotWall(HTTPError):
     """A host answered with the bot wall. `remembered`: the host did so earlier in this pass,
-    and no request was sent this time."""
+    and no request was sent this time. `resp` is None for a page that Chromium rendered."""
 
     def __init__(self, resp, host: str, *, remembered: bool = False):
         super().__init__(
-            f"bot wall: {host} answers HTTP {resp.status_code} with a Cloudflare challenge "
+            f"bot wall: {host} answers {f'HTTP {resp.status_code}' if resp is not None else 'the browser'} "
+            "with a Cloudflare challenge "
             f"(not a rate limit, not retried{', not asked again this pass' if remembered else ''})",
             response=resp)
         self.remembered = remembered

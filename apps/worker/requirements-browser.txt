@@ -14,6 +14,6 @@ playwright>=1.40
 # 3.4-5.4k chars against a "Just a moment" interstitial without it — and it is the
 # entirety of what crawl4ai's `enable_stealth=True` does, at 208 KB rather than an
 # 821 MB dependency tree carrying its own pinned Chromium.
-# Lazy-imported like playwright, and absent it the un-patched context is used, so this
-# line stays optional.
+# Lazy-imported like playwright. Absent it the un-patched context is used, and the pass
+# and `make doctor` say so.
 playwright-stealth>=2.0.3

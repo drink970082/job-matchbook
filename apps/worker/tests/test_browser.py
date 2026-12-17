@@ -21,9 +21,12 @@ import pytest
 
 from bs4 import BeautifulSoup
 
+from ats_worker import db, fetch, pipeline
 from ats_worker.fetch import _detail, _recipe, browser
-from ats_worker.util import POSTING_FIELDS
-from tests._helpers import FakeSession
+from ats_worker.source_check import observation_error_category
+from ats_worker.util import POSTING_FIELDS, BotWall
+from tests._helpers import NOW, FakeSession, bootstrap_db, insert_boards
+from tests._walls import CHALLENGE_HTML
 
 FIXTURES = Path(__file__).parent / "fixtures"
 CITADEL_LIST = (FIXTURES / "citadel.html").read_text(encoding="utf-8")
@@ -662,3 +665,62 @@ def test_the_stub_gate_skips_detail_renders_for_doomed_postings(monkeypatch):
 
     assert page.goto_calls == ["https://example.com/careers", "https://example.com/job/1"]
     assert [p["job_url"] for p in postings] == ["https://example.com/job/1"]
+
+
+# --- a render that lists nothing, and a missing stealth extra (#402) --------
+
+_STEALTH_LINE = "playwright-stealth is not installed"
+_PAGED = {**_GUARD_RECIPE_BASE, "page": {"type": "url", "template": "https://example.com/careers/{n}"}}
+_EMPTY, _ONE_JOB = "<div>No card here</div>", '<a class="job" href="https://example.com/job/1">One</a>'
+
+
+@pytest.mark.parametrize("first, second", [(CHALLENGE_HTML, ""), (_EMPTY, CHALLENGE_HTML)])
+def test_a_listing_that_is_a_challenge_is_the_bot_wall_not_an_empty_list(first, second, monkeypatch):
+    _install_fake_playwright(monkeypatch, _FakePage({
+        "https://example.com/careers": first, "https://example.com/careers/2": second}))
+    with pytest.raises(BotWall, match="example.com answers the browser with a Cloudflare challenge") as err:
+        browser.fetch("slug", "Acme", _PAGED)
+    assert observation_error_category(err.value) == "bot_wall"
+
+
+@pytest.mark.parametrize("first, second, listed", [
+    (_EMPTY, "", 0),                      # the recipe matches nothing: an answer, with no posting
+    (_ONE_JOB, CHALLENGE_HTML, 1),        # a wall past the first page ends the list, as before
+    (CHALLENGE_HTML, _ONE_JOB, 1),
+    (_ONE_JOB + CHALLENGE_HTML, "", 1)])
+def test_any_other_listing_is_returned(first, second, listed, monkeypatch):
+    _install_fake_playwright(monkeypatch, _FakePage({
+        "https://example.com/careers": first, "https://example.com/careers/2": second}))
+    assert len(browser.fetch("slug", "Acme", _PAGED)) == listed
+
+
+def test_a_missing_stealth_extra_is_said_once_a_pass(monkeypatch, tmp_path, capsys):
+    _install_fake_playwright(monkeypatch, _FakePage({"https://example.com/careers": _ONE_JOB}))
+    monkeypatch.setitem(sys.modules, "playwright_stealth", None)      # its import raises
+    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
+    boards = [{"source": "browser", "slug": s, "name": s, "recipe": _GUARD_RECIPE_BASE} for s in "ab"]
+    for _ in range(2):
+        pipeline.run_fetch(conn, boards, [], now=NOW, fetch_fn=fetch.fetch_company)
+        out = capsys.readouterr().out
+        assert out.count(_STEALTH_LINE) == 1 and out.count("fetched=1") == 2
+
+
+def test_an_installed_stealth_extra_patches_the_context_and_says_nothing(monkeypatch, capsys):
+    _install_fake_playwright(monkeypatch, _FakePage({"https://example.com/careers": _ONE_JOB}))
+    patched = []
+    extra = types.ModuleType("playwright_stealth")
+    extra.Stealth = lambda: types.SimpleNamespace(use_sync=lambda ctx: patched.append(ctx) or ctx)
+    monkeypatch.setitem(sys.modules, "playwright_stealth", extra)
+    browser.pass_boundary()
+    assert len(browser.fetch("slug", "Acme", _GUARD_RECIPE_BASE)) == 1
+    assert len(patched) == 1 and _STEALTH_LINE not in capsys.readouterr().out
+
+
+def test_the_board_health_of_a_challenged_listing_is_bot_wall(monkeypatch, tmp_path):
+    _install_fake_playwright(monkeypatch, _FakePage({"https://example.com/careers": CHALLENGE_HTML}))
+    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
+    board = {"source": "browser", "slug": "a", "name": "A", "recipe": _GUARD_RECIPE_BASE}
+    insert_boards(conn, [board])
+    pipeline.run_fetch(conn, [board], [], now=NOW, fetch_fn=fetch.fetch_company)
+    row = conn.execute("SELECT last_fetch_status, last_fetched FROM watchlist").fetchone()
+    assert tuple(row) == ("bot_wall", None)

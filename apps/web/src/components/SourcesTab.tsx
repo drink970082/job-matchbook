@@ -40,10 +40,10 @@ type Sort = { key: 'name' | 'postings_30d'; dir: 'asc' | 'desc' }
 // The last worker pass per board (#231): what it says, and whether it needs a look.
 const HEALTH_LABEL: Record<BoardHealth, string> = {
     never_fetched: 'Never fetched', disabled: 'Browser sources off', fetch_failed: 'Fetch failed',
-    empty: 'Board listed nothing', details_failed: 'Detail pages failing', bodyless: 'Descriptions missing',
+    stopped_listing: 'Stopped listing postings', empty: 'Board listed nothing', details_failed: 'Detail pages failing', bodyless: 'Descriptions missing',
     stored_zero: 'Stored 0', teaser: 'Teaser descriptions', ok: 'Healthy',
 }
-const ATTENTION: readonly BoardHealth[] = ['fetch_failed', 'empty', 'details_failed', 'bodyless', 'stored_zero', 'teaser']
+const ATTENTION: readonly BoardHealth[] = ['fetch_failed', 'stopped_listing', 'empty', 'details_failed', 'bodyless', 'stored_zero', 'teaser']
 
 const FAILED_HINT: Record<string, string> = {
     bot_wall: 'The site answers the worker with a Cloudflare challenge page: not a rate limit and not a wrong slug. ' +
@@ -65,6 +65,9 @@ function LastFetch({ s }: { s: WatchlistRow }) {
             'The worker skips browser-recipe boards unless browser sources are on (Settings, Sources)'],
         fetch_failed: [`Fetch failed: ${errorCategoryLabel(s.last_fetch_status)}`, 'text-red-600',
             `${at}. ${FAILED_HINT[s.last_fetch_status ?? ''] ?? 'A 404 is usually a wrong slug, or the company moved platforms'}`],
+        stopped_listing: ['Listed nothing, and has stored postings', 'text-red-600',
+            `${at}. It listed postings before. The site may have changed so that the recipe matches nothing, the page may not have loaded, ` +
+            'or no job is open now. If its careers page shows jobs, remove the board and set it up again from your AI client with the onboard-board skill'],
         empty: ['Board listed nothing', 'text-amber-600', `${at}. Usually a wrong slug, or the company moved platforms`],
         details_failed: [`Detail pages failing: ${s.last_detail_failed} of ${reached}`, 'text-red-600',
             `${at}. The board listed ${s.last_fetched}, but their detail requests returned nothing: throttled or down, not a wrong slug`],

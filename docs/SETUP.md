@@ -79,7 +79,7 @@ hour when the clocks change.
   unvalidated, no spend cap (only the triage limit), and its keep or cut verdicts are final
   (nothing re-evaluates them).
 - **Browser sources** need the Playwright image: set `WORKER_TARGET=worker-browser` in
-  `.env`, then `docker compose up -d --build worker`.
+  `.env`, then `docker compose up -d --build worker`. It includes `playwright-stealth`.
 - **A hand-run pass**: `docker compose run --rm worker --once` (the daemon keeps
   its schedule; the pass lock beside the database refuses a second pass at once).
 - **Stopping**: the worker stops on SIGINT (`stop_signal`). Idle, it exits at once; a
@@ -315,7 +315,7 @@ remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 | Setting | Location | Lifecycle |
 |---|---|---|
 | Candidate profile (title filters, max age, hard requirements, background, preferences) | DB | Settings, or MCP `set_candidate_profile` |
-| Pass interval, Simplify feed, browser sources | DB | Settings, Sources; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium` |
+| Pass interval, Simplify feed, browser sources | DB | Settings, Sources; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium`. Both include `playwright-stealth`; without it a site behind a bot wall may not answer, and each pass and `make doctor` say that it is missing |
 | Watchlist | DB | The web Sources page (paste a careers URL, remove), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes |
 | AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next pass, no restart |
 | Database path (`DB_PATH`) | `apps/worker/.env`, native worker; compose sets it in the container | Required. Restart the worker; `--db` beats `DB_PATH` |
