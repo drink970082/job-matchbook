@@ -718,9 +718,13 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
 - **The residual is a model ceiling, not a wording gap.** 2-3 rows per run still fire, all
   a soft or preferred bar read as hard (`degree_required: true`): ids 67/68 ("DESIRABLE
   CANDIDATES: Ph.D. candidates", one posting shape twice) in every run, and a third that
-  varies ("PhD or equivalent industry experience", id 738; "advanced degree ...
-  (preferably a Ph.D.)", id 672). Four prompt attempts are on record; do not spend a
-  fifth. The honest fix is routing a degree failure to a stronger model.
+  varies ("PhD or equivalent industry experience", id 738). Four prompt attempts are on record; do not
+  spend a fifth. The honest fix is routing a degree failure to a stronger model.
+- **A level word the prompt does not define is read by its nearest named one.** "Advanced degree ...
+  (preferably a Ph.D.)" (id 672) came back as a required PhD alone. One posting, 30 draws a model on
+  `codex` at `medium`: false cuts 4 on gpt-5.6-luna, 16 on gpt-6-luna, 30 on gpt-6.1-terra. With one sentence
+  that says an advanced or graduate degree is a master's or a PhD, 0 on all three. A newer model is
+  not a safer one here: measure before changing the default.
 - **The local model is unreliable in both directions:** on genuine sole-PhD roles it
   sometimes invents a `master's` level.
 - **The residual count is not reproducible, so do not diff it.** Two back-to-back runs on

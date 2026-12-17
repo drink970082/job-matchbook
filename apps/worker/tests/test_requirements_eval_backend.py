@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from ats_worker.settings import DEFAULT_EFFORT
+
 _SPEC = importlib.util.spec_from_file_location(
     "requirements_eval", Path(__file__).parents[1] / "tools" / "requirements_eval.py")
 requirements_eval = importlib.util.module_from_spec(_SPEC)
@@ -33,6 +35,32 @@ def test_the_tool_takes_its_own_provider_model_and_key_from_its_environment(monk
         with pytest.raises(InterruptedError):
             requirements_eval.run_live()
         assert (seen["backend"], seen["model"], seen["env"]["PROVIDER_API_KEY"]) == (backend, model, "k")
+
+
+@pytest.mark.parametrize("backend, asked, effort", [
+    ("codex", None, DEFAULT_EFFORT), ("codex", "high", "high"), ("ollama", "high", None)])
+def test_the_eval_runs_at_the_workers_effort_not_the_clis(monkeypatch, backend, asked, effort):
+    seen = {}
+
+    def stop(_backend, **kw):
+        seen.update(kw)
+        raise InterruptedError
+    monkeypatch.setattr(requirements_eval, "make_extractor", stop)
+    monkeypatch.setenv("REQUIREMENTS_EVAL_BACKEND", backend)
+    monkeypatch.delenv("REQUIREMENTS_EVAL_EFFORT", raising=False)
+    if asked:
+        monkeypatch.setenv("REQUIREMENTS_EVAL_EFFORT", asked)
+    with pytest.raises(InterruptedError):
+        requirements_eval.run_live()
+    assert seen["effort"] == effort
+
+
+def test_an_unknown_effort_exits_2_before_any_call(monkeypatch, capsys):
+    monkeypatch.setattr(requirements_eval, "make_extractor", lambda *_a, **_k: pytest.fail("built"))
+    monkeypatch.setenv("REQUIREMENTS_EVAL_BACKEND", "codex")
+    monkeypatch.setenv("REQUIREMENTS_EVAL_EFFORT", "hard")
+    assert requirements_eval.run_live() == 2
+    assert "REQUIREMENTS_EVAL_EFFORT must be" in capsys.readouterr().err
 
 
 PAY = "Salary: $80,000 - $95,000 per year."

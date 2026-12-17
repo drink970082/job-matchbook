@@ -24,7 +24,8 @@ The gate is meaningful only when eval-model == production-model, so the backend 
 `REQUIREMENTS_EVAL_OLLAMA_MODEL`), set to what production runs; an `api` backend also reads
 `PROVIDER_API_BASE_URL` and `PROVIDER_API_KEY`, and `ollama` reads `OLLAMA_HOST`, from this
 tool's environment (the worker reads none of them). There is no default
-backend (#252): unset, the tool exits 2. `REQUIREMENTS_EVAL_BACKEND=ollama` is free.
+backend (#252): unset, the tool exits 2. The reasoning effort is the worker's default unless
+`REQUIREMENTS_EVAL_EFFORT` names another, never the CLI's own. `REQUIREMENTS_EVAL_BACKEND=ollama` is free.
 
 The salary check (#491) runs only with `REQUIREMENTS_EVAL_MIN_SALARY` set, as it does for a
 profile with a minimum: without it the prompt asks nothing about pay and rows drawn for `salary`
@@ -63,6 +64,7 @@ from ats_worker import profile  # noqa: E402
 from ats_worker.providers import PROVIDERS, make_extractor  # noqa: E402
 from ats_worker.requirements import engine as requirements_engine  # noqa: E402  (needs apps/worker on the path)
 from ats_worker.requirements import salary  # noqa: E402
+from ats_worker.settings import DEFAULT_EFFORT, EFFORT_VALUES  # noqa: E402
 
 K = 3
 GOLDEN = ROOT / "apps/worker/eval/screen_golden.jsonl"
@@ -248,7 +250,7 @@ def render(results: list[dict], summary: dict, meta: dict) -> str:
     lines = [
         f"# requirements eval — {verdict}",
         "",
-        f"- backend `{meta['backend']}` model `{meta['model']}`, K={K}",
+        f"- backend `{meta['backend']}` model `{meta['model']}`" + (f" effort `{meta['effort']}`" if meta.get("effort") else "") + f", K={K}",
         (f"- minimum salary {meta['minimum']:,}: {len(summary['salary_bars'])} rows could be cut on "
          f"salary, {summary['salary_cut']} were; "
          f"{len(summary['salary_kept'])} may not be, {sum(any(r['draws']) for r in summary['salary_kept'])} "
@@ -344,7 +346,12 @@ def run_live() -> int:
     # eval-model == production-model holds when the two names agree.
     model = os.environ.get("REQUIREMENTS_EVAL_OLLAMA_MODEL" if backend == "ollama"
                            else "REQUIREMENTS_EVAL_MODEL") or None
-    provider = make_extractor(backend, env=dict(os.environ), http=requests, model=model)
+    effort = ((os.environ.get("REQUIREMENTS_EVAL_EFFORT") or DEFAULT_EFFORT)
+              if PROVIDERS[backend].effort else None)
+    if effort is not None and effort not in EFFORT_VALUES:
+        print(f"REQUIREMENTS_EVAL_EFFORT must be one of {', '.join(EFFORT_VALUES)}", file=sys.stderr)
+        return 2
+    provider = make_extractor(backend, env=dict(os.environ), http=requests, model=model, effort=effort)
     answers = []
 
     def extract(prompt, schema):
@@ -392,7 +399,7 @@ def run_live() -> int:
     print(file=sys.stderr)
 
     summary = summarize(results)
-    meta = {"backend": backend, "model": model, "minimum": minimum, "skipped": len(corpus) - len(rows),
+    meta = {"backend": backend, "model": model, "effort": effort, "minimum": minimum, "skipped": len(corpus) - len(rows),
             "misreads": misreads, "unlabelled": unlabelled}
     report = render(results, summary, meta)
     print(report)

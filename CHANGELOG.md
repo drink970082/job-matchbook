@@ -25,6 +25,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - The database gets one column, `candidate_profile.min_base_salary`, and the worker does not start
     without it: run `make db-push` (the compose `schema` service does it). On a database that still needs
     "Upgrading past the never-evaluated postings", do not push: step 5 of that list adds it.
+  - A posting that asks for an "advanced degree (preferably a Ph.D.)" was sometimes cut for a user
+    with a master's: the model read it as a required PhD. The question now says what the words mean. `make
+    eval-requirements` runs `codex` at the worker's effort, `medium`, not at the CLI's own.
   - The model's answer wraps its facts in `requirements`, not `screen`. It is never stored. New results
     carry the evaluator version `requirements-v2`; stored ones are not checked again for it.
 - **A posting with no posted date says when it was first seen (#472)**: the day the worker stored
