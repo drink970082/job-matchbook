@@ -15,8 +15,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - Every other posting is kept: one with no salary, with a single figure ("from $95,000", "up to
     $95,000"), with hourly pay, total compensation or another currency, and one whose range reaches
     the minimum. So is one that names more money than the range's top anywhere, such as another
-    level, a total or a large benefit, that says "or more" after it, or whose "$" may be another country's. Nothing is ordered by
-    salary.
+    level, a total or a large benefit, that says "or more" after the range, or whose "$" may be another
+    country's. Nothing is ordered by salary.
   - The question goes into the call a posting already gets. If the minimum is your only
     requirement the model has to read, each new posting now costs one call.
   - The number applies to postings with no verdict yet. Those waiting for triage are checked again, at most
@@ -27,6 +27,29 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     "Upgrading past the never-evaluated postings", do not push: step 5 of that list adds it.
   - The model's answer wraps its facts in `requirements`, not `screen`. It is never stored. New results
     carry the evaluator version `requirements-v2`; stored ones are not checked again for it.
+- **A posting with no posted date says when it was first seen (#472)**: the day the worker stored
+  it was shown as its posted date, so an old posting found today read "today". Such a posting now
+  reads "first seen today" on the Jobs page and "first seen 2026-06-01" in the link dialog. The
+  order of the list and "Posted within" use that day for it, so it keeps its place.
+  - MCP `list_jobs`, `get_job` and `suggest_application_links` return `posted_at: null` for it,
+    beside `created_at`, the time it was first stored. `posted_since` counts from that day.
+    A saved prompt that computes an age from `posted_at` must expect null.
+  - iCIMS, Oracle, Pinpoint, SmartRecruiters and Workable boards give no date, nor does a recipe
+    that maps none. `max_age_days` keeps a posting with no date, as before.
+  - Postings stored before keep the day they were stored as their posted date until you run
+    the script of "Upgrading past the stored posted date" below.
+- **A rescued posting gets its description (#441)**: on iCIMS, Phenom and recipe boards a posting
+  that fails a location, internship or contract requirement is cut from the board's list, before
+  its text is read. Rescued, it stayed a kept posting with nothing to read. The next fetch of its
+  board now asks for the text, once, and stores it. The stored verdict does not change, and a
+  stored description is never replaced. A posting the board no longer lists stays without one.
+  It is asked for after the board's other postings, so one that keeps failing holds none of them back.
+  - The posting's dialog says that no description is stored, and what could fetch it. MCP `get_job`,
+    `list_jobs` and `get_job_description` have `has_description`.
+  - Postings rescued before are asked for too, on the first pass after the upgrade.
+  - On iCIMS and recipe boards the first detail page behind a bot wall now ends the detail calls of
+    the board for the pass, where three did, and the board's health is `bot_wall`, where it was `ok`. The
+    text of a challenge page is not stored as a description.
 - **The 7-day intake funnel starts at the new postings, and its last figure is "kept" (#450)**:
   a listing counted again in every pass that listed it, so the first lines of "Last 7 days" were sums of
   repeats. They are gone: it starts at "New postings stored". "Latest pass" still has every line, from the
@@ -471,6 +494,29 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   green CI; the fresh-subagent review is owed by code, prompt and schema changes. `docs/superpowers/specs/` is
   now `docs/specs/`; the `session-boot` skill and the two landed design notes (MCP read
   path, runtime settings) are gone.
+
+**Upgrading past the stored posted date (#472)**: a script clears the posted date of the
+postings whose source gives none, where it is the day the posting was first stored. No
+schema change, and nothing depends on it: without it those postings go on showing that day as
+their posted date. If you also follow "Upgrading past the never-evaluated postings", run this
+after its step 6, while the worker and the web are stopped.
+
+1. Stop the worker and the web, and back up the directory of the database, as step 1 of that list
+   says. Set `DB` and `node24` in your shell with the lines given there.
+2. Dry run, then apply. The dry run opens the database read-only; both print counts only.
+
+   ```bash
+   node24 apps/web/prisma/clear-first-stored-dates-472.mjs "$DB/applications.db"
+   node24 apps/web/prisma/clear-first-stored-dates-472.mjs "$DB/applications.db" --apply
+   ```
+
+   It clears the date of iCIMS, Oracle, Pinpoint, SmartRecruiters and Workable postings, and of
+   recipe boards on the watchlist whose recipe maps no date now. The second number it prints is the
+   postings of other sources whose date is also the day they were stored: those may be real,
+   which cannot be told, so they stay. `REFUSED` with `unknown schema` means step 6 of
+   that list is not done. A second run prints `Nothing to do`.
+3. Start this version of the web and the worker. If an earlier version of the worker ran after
+   step 2, run the script again.
 
 **Upgrading past the settings flags and `--fetch-only` (#417, #440)**: for a native worker whose
 service unit, a drop-in of it (`ats-worker.service.d/*.conf`) or a script passes settings or

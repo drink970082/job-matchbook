@@ -7,7 +7,7 @@ jest.mock('@/lib/link-actions')
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 
 const suggestion = (job_id: number, match: 'url' | 'title' | 'company', over = {}) => ({ job_id, match, company_name: 'Acme', job_title: `Role ${job_id}`,
-    job_url: `https://x.test/${job_id}`, location: 'NYC', posted_at: '2026-11-01', source_state: 'available', ...over })
+    job_url: `https://x.test/${job_id}`, location: 'NYC', posted_at: '2026-11-01', created_at: '2026-11-03T00:00:00.000Z', source_state: 'available', ...over })
 const item = (id: number, suggestions: any[], more = 0) => ({ more, suggestions,
     application: { id, company_name: 'Acme', job_title: `App ${id}`, application_url: null, date_applied: '2026-11-02', status: 'Applied' } })
 const onClose = jest.fn()

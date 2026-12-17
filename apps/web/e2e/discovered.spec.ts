@@ -11,6 +11,7 @@ test('the Jobs page lists the remaining set by default, as job-board rows', asyn
     await expect(page.getByLabel('State')).toHaveValue('kept')
     const acme = page.locator('tr', { hasText: 'Acme Robotics' })
     await expect(acme).toBeVisible()
+    await expect(acme.getByTitle('2025-12-30')).toHaveText(/^\d+d ago$/)
     await expect(acme.getByRole('link', { name: 'Apply: Backend Engineer' })).toHaveAttribute('href', 'https://acme.example/jobs/1')
     // Stored long ago and not seen since: the row says so (#481).
     await expect(acme).toContainText(/Last seen \d+d ago/)
@@ -63,9 +64,11 @@ test('the state filter lists every state; a cut shows its reason; Rescue and Und
 
     // In progress: the 31 postings triage has not judged, the 30 older rows among them.
     await state.selectOption('in_progress')
-    await expect(page.locator('tr', { hasText: 'Older Synthetic Company 30' })).toBeVisible()
+    await expect(page.locator('tr', { hasText: 'Older Synthetic Company 01' })).toBeVisible()
     await expect(page.locator('tr', { hasText: 'Acme Robotics' })).toHaveCount(0)
     await expect(page.getByText(/of 31/)).toBeVisible()
+    // None has a posted date: the age says first seen, and the order is by that day, not by id.
+    await expect(page.locator('tbody tr').first()).toContainText(/Recent Synthetic Systems.*first seen \d+d ago/)
 
     await state.selectOption('closed')
     const umbrella = page.locator('tr', { hasText: 'Umbrella Labs' })
@@ -154,6 +157,15 @@ test('a second cut from a stale tab keeps the first, and Rescue takes it back', 
     await stale.getByRole('button', { name: 'Rescue', exact: true }).click()
     await expect(stale.getByText('Rescued: it is in the kept list')).toBeVisible()
     await expect(acme(stale)).toBeVisible()
+})
+
+test('the dialog of a rescued posting with no stored description says so (#441)', async ({ page }) => {
+    await setDescription('Initech Cloud', '')
+    await addOverride('Initech Cloud', 'kept')
+    await page.goto('/jobs')
+    await page.locator('tr', { hasText: 'Initech Cloud' }).getByTitle('View JD').click()
+    await expect(page.getByRole('dialog')).toContainText(
+        'No description is stored for this posting. A later pass can ask for the text, if a board on your watchlist still lists the posting and has a page for it.')
 })
 
 test('a toast is clickable over an open dialog, which closes only when its own posting moved', async ({ page }) => {

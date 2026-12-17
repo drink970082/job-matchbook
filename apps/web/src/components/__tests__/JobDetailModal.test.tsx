@@ -21,11 +21,26 @@ describe('JobDetailModal', () => {
         expect(screen.getByText('Cut by the requirements stage: experience')).toBeInTheDocument()
     })
 
-    it('distinguishes missing and empty descriptions', () => {
-        const { rerender } = render(<JobDetailModal {...props} job={{ ...job, description: null as any }} />)
-        expect(screen.getByText('Description unavailable.')).toBeInTheDocument()
-        rerender(<JobDetailModal {...props} job={{ ...job, description: '' }} />)
-        expect(screen.getByText('Description is empty.')).toBeInTheDocument()
+    // #441: a posting cut from its board's list has no text until it is rescued and fetched.
+    it('says when no description is stored, and what would fetch it', () => {
+        const none = 'No description is stored for this posting.'
+        // No promise: the board may be off the watchlist, or its recipe may read no job page.
+        const can = 'can ask for the text, if a board on your watchlist still lists the posting and has a page for it.'
+        const rescued = { decision: 'kept', reason: null, actor: 'web', created_at: '2026-06-02T00:00:00.000Z' } as any
+        const shown = (over: any) => {
+            const { unmount } = render(<JobDetailModal {...props} job={{ ...job, state: 'kept', description: '', ...over }} />)
+            const text = screen.getByText(/No description is stored/).textContent
+            unmount()
+            return text
+        }
+        for (const description of [null, '', ' \n']) expect(shown({ description })).toBe(none)
+        expect(shown({ state: 'cut' })).toBe(`${none} If you rescue it, a later pass ${can}`)
+        expect(shown({ override: rescued })).toBe(`${none} A later pass ${can}`)
+        expect(shown({ override: rescued, source_lifecycle: { ...job.source_lifecycle, last_check_outcome: 'inconclusive',
+            last_check_error_category: 'incomplete_content' } })).toBe(`${none} Its source was asked and gave none.`)
+        render(<JobDetailModal {...props} job={{ ...job, description: 'The text.' }} />)
+        expect(screen.getByText('The text.')).toBeInTheDocument()
+        expect(screen.queryByText(/No description is stored/)).toBeNull()
     })
 
     it('shows confirmed source state and a failed retry', () => {

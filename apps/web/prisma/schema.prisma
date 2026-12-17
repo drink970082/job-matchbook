@@ -38,7 +38,7 @@ model job_postings {
   job_title       String
   location        String?
   job_url         String
-  description     String // full JD text (fed to the LLM)
+  description     String // full JD text (fed to the LLM); empty when the posting was cut from its board's list. Fetch fills an empty one once the posting is rescued, and never replaces a stored one
   verdict         String        @default("in_progress") // in_progress|kept|cut: the product's verdict (#225), written once by the worker: cut by the requirements stage (at fetch or in the stage) or by triage, kept by triage, kept when triage failed for good on it (triage_verdicts.state given_up); in_progress until then; never changes after. The posting's state is derived from it (lib/posting-state.mjs); the human's decision is `overrides`
   verdict_at      String? // when the verdict left in_progress
   application_id  Int?          @unique // the application, once marked applied or linked; one application has at most one posting. A posting with one is in no state
@@ -48,7 +48,7 @@ model job_postings {
   override        overrides?
   created_at      String
   updated_at      String?
-  posted_at       String? // board posting date normalized to YYYY-MM-DD; scrape-date fallback when the board gives none; null only on legacy pre-backfill rows
+  posted_at       String? // the date the source gives, as YYYY-MM-DD; null when it gives none: the web then shows the day of created_at as first seen. Rows stored before #472 can hold that day here
   source_state                    String  @default("unknown") // unknown | available | closed; only closed makes the state closed (unknown is a default nothing writes, read as not closed)
   source_last_seen_at             String? // latest exact identity seen in a listing or detail response
   source_absent_count             Int     @default(0) // consecutive successful, non-empty board lists without this id; 3 closes it

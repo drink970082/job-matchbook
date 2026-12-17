@@ -19,6 +19,9 @@ Every Workday and phenom request goes through the one `PACER`, which
   raises `BotWall` with `remembered` set. The next pass asks the host again. Outside a pass
   (the add-a-board check) a wall is remembered for COOLDOWN.
 
+The detail pages of the recipe and iCIMS boards (`_detail.http_doc`) go through it for the
+bot wall alone: they are neither spaced nor retried.
+
 Thread-safe: the feed calls fetch_one from a thread pool. A slot is reserved under
 the lock and slept for outside it; the cooldown is re-checked after the sleep.
 """
@@ -93,7 +96,7 @@ class HostPacer:
             raise BotWall(resp, host, remembered=True)
         return resp
 
-    def _slot(self, host: str, delay: float = 0.0):
+    def _slot(self, host: str, delay: float = 0.0, spaced: bool = True):
         """Reserve the host's next send slot and wait for it; None to send, or the
         cached 429 while the host is cooling down."""
         with self._lock:
@@ -102,7 +105,7 @@ class HostPacer:
                 return cached
             now = self._clock()
             last = self._next.get(host)
-            at = max(now + delay, now if last is None else last + MIN_INTERVAL)
+            at = max(now + delay, now if last is None or not spaced else last + MIN_INTERVAL)
             self._next[host] = at
         if at > now:
             self._sleep(at - now)
@@ -131,13 +134,14 @@ class HostPacer:
         wait = retry_after(resp, self._wall())
         return wait is not None and wait > MAX_DELAY
 
-    def request(self, http, method: str, url: str, *, throttle=(429,), **kwargs):
+    def request(self, http, method: str, url: str, *, throttle=(429,), spaced: bool = True, **kwargs):
         """`throttle`: the statuses that are waited on, retried, and cool the host when
-        they last. Empty: the request is only spaced, and any answer is the caller's."""
+        they last. Empty: the request is only spaced, and any answer is the caller's.
+        `spaced` False: not that either, so only the rule of the bot wall is left."""
         host = urlparse(url).hostname or ""
         delay, cool = 0.0, COOLDOWN
         for attempt in range(RETRIES + 1):
-            cached = self._slot(host, delay)
+            cached = self._slot(host, delay, spaced)
             if cached is not None:
                 return cached
             resp = get_redirect_safe(http, url, method=method, **kwargs)

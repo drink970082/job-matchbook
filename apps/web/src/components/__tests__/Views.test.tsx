@@ -402,7 +402,7 @@ test('adding an application opens its candidates when it has any, and only then'
     unmount()
 
     ;(linkActions.getLinkSuggestions as jest.Mock).mockReset().mockResolvedValue({ success: true, data: [{ application, more: 0, suggestions: [
-        { match: 'title', job_id: 7, company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7', location: null, posted_at: null, source_state: 'available' }] }] })
+        { match: 'title', job_id: 7, company_name: 'Acme', job_title: 'Eng', job_url: 'https://x.test/7', location: null, posted_at: null, created_at: '2026-01-01T00:00:00.000Z', source_state: 'available' }] }] })
     render(<ApplicationsView {...appProps} />)
     await add()
     expect(await screen.findByRole('button', { name: /^Link Acme - Eng to Eng/ })).toBeInTheDocument()

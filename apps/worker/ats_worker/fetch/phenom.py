@@ -18,7 +18,7 @@ from urllib.parse import urljoin
 
 import requests
 
-from ats_worker.fetch import _pacing
+from ats_worker.fetch import _detail, _pacing
 from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._paged import paged_details
 from ats_worker.util import html_to_text, slug_url, to_iso_date
@@ -27,6 +27,7 @@ SOURCE = "phenom"
 CAPABILITIES = Capabilities(
     stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
     reports_stop=True,
+    reports_textless=True,
     # A throttled board is salvaged as its first pages.
     absence_closes=False)
 
@@ -93,20 +94,24 @@ def parse_position(pos: dict, company_name: str, description: str = "",
 
 def fetch(slug: str, company_name: str, session: requests.Session | None = None,
           timeout: int = 20, keep=None,
-          stopped: list | None = None) -> list[dict]:
+          stopped: list | None = None, textless: list | None = None) -> list[dict]:
     """List a phenom board. `keep(stub) -> 'drop' | 'discard' | 'hydrate'` is an
     OPTIONAL fetch-cost optimization: the search stub already carries the title and
     location, which is everything the deterministic gates read, so a rejected
     posting can skip its detail GET (the dominant cost — one per position). 'drop'
     omits the posting entirely, 'discard' returns it un-hydrated (empty
     description) so the caller can still record it, 'hydrate' is the normal path.
-    Any other value hydrates: a broken predicate must cost requests, never
+    'last' hydrates after the whole board was walked, so a detail that fails on every pass
+    cannot stop the walk. Any other value hydrates: a broken predicate must cost requests, never
     postings. keep=None disables the gate entirely.
 
     `stopped`, when given, receives the HTTPError of a search page past the first whose
     Retry-After asks for more than the pacer waits, or what ended the board in
     `_paged.paged_details`, and the postings walked before it are returned. Without it that
-    error raises."""
+    error raises.
+
+    `textless`, when given, receives the id of each 'last' position whose detail was answered,
+    a 404 included, and has no description."""
     base_url, domain = _parts(slug)
     search_url = f"{base_url}/api/pcsx/search"
     detail_url = f"{base_url}/api/pcsx/position_details"
@@ -154,6 +159,20 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
         data = _require_ok(resp.json())
         return data.get("positions") or [], data.get("count")
 
+    def _text(http, pid):
+        """The position's description; None when it has none or is not there (status 404)."""
+        # Spaced like the search, but not retried: one throttled detail costs its
+        # description. When several in a row fail, `paged_details` waits.
+        resp = _pacing.PACER.request(http, "get", detail_url, throttle=(), timeout=timeout,
+                                     params={"domain": domain, "position_id": pid})
+        resp.raise_for_status()
+        env = resp.json()
+        if isinstance(env, dict) and env.get("status") == 404:
+            return None   # answered: this posting is not there
+        return _require_ok(env).get("jobDescription")
+
+    later: list[dict] = []        # the stubs the gate put last
+
     def _row(http, pos, detail):
         pid = str(pos.get("id") or "")
         if not pid:
@@ -166,18 +185,19 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
             if verdict == "discard":
                 return stub       # stored un-hydrated, no detail call
 
-        def description():
-            # Spaced like the search, but not retried: one throttled detail costs its
-            # description. When several in a row fail, `paged_details` waits.
-            resp = _pacing.PACER.request(http, "get", detail_url, throttle=(), timeout=timeout,
-                                         params={"domain": domain, "position_id": pid})
-            resp.raise_for_status()
-            env = resp.json()
-            if isinstance(env, dict) and env.get("status") == 404:
-                return None   # answered: this posting is not there
-            return _require_ok(env).get("jobDescription")
+            if verdict == "last":
+                later.append(stub)
+                return stub       # its detail is read after the walk
         # One bad detail: keep the posting (the search has title/loc/url), no description.
-        return parse_position(pos, company_name, detail(description) or "", base_url=base_url)
+        return parse_position(pos, company_name, detail(lambda: _text(http, pid)) or "", base_url=base_url)
 
-    return paged_details(session, fetch_page=_page, build_row=_row,
-                         label=f"{SOURCE}/{slug}", stopped=stopped, throttle=THROTTLE_STATUSES)
+    postings = paged_details(session, fetch_page=_page, build_row=_row,
+                             label=f"{SOURCE}/{slug}", stopped=stopped, throttle=THROTTLE_STATUSES)
+    if later and not stopped:
+        _detail.hydrate(
+            later, {"fields": {"description": "text"}}, label=f"{SOURCE}/{slug}",
+            detail_url=lambda p: f"{detail_url}?position_id={p['external_id']}",
+            fetch_doc=lambda url: {"text": html_to_text(
+                _text(session or requests, url.rpartition("=")[2]) or "")},
+            textless=textless, stopped=stopped)
+    return postings
