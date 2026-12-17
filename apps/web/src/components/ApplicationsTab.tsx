@@ -4,10 +4,14 @@ import { AddApplicationForm } from './AddApplicationForm'
 import { ApplicationTable } from './ApplicationTable'
 import { TimelineHeatmap } from './TimelineHeatmap'
 import { SankeyChart } from './SankeyChart'
+import type { NewApplication } from './AddApplicationForm'
+import type { ApplicationFilters } from './ApplicationTable'
+import type { ApplicationRow } from '@/lib/application-actions'
+import type { StatusFlow, TimelineData } from '@/lib/analytics-actions'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 interface ApplicationsTabProps {
-    apps: any[]
+    apps: ApplicationRow[]
     appsFailed: boolean
     categoryOptions: string[]
     categoriesInUse: string[]
@@ -15,11 +19,11 @@ interface ApplicationsTabProps {
     page: number
     targetPage: number
     // Null: the chart could not be read, which is not the same as no data.
-    timeline: any[] | null
-    statusFlow: any[] | null
-    onAddApplication: (data: any) => Promise<boolean>
+    timeline: TimelineData | null
+    statusFlow: StatusFlow | null
+    onAddApplication: (data: NewApplication) => Promise<boolean>
     onPageChange: (page: number) => void
-    onFilterChange: (filters: any) => void
+    onFilterChange: (filters: ApplicationFilters) => void
     onStatusChange: (id: number, newStatus: string) => void
     onDelete: (id: number) => void
     onHistory: (id: number) => void

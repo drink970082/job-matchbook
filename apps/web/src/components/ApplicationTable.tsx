@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
     Table,
     TableBody,
@@ -24,19 +24,9 @@ import { STATUSES } from '@/lib/constants'
 import { getStatusColor } from '@/lib/application-status'
 import { safeHref } from '@/lib/utils'
 import { useNow } from '@/lib/use-now'
-import type { ApplicationSort } from '@/lib/application-actions'
+import type { ApplicationRow, ApplicationSort } from '@/lib/application-actions'
 
-interface Application {
-    id: number
-    company_name: string
-    job_title: string
-    status: string
-    category: string
-    date_applied: string
-    notes: string
-    application_url?: string | null
-    job_posting?: { id: number } | null
-}
+export type ApplicationFilters = { status?: string; historicalStatus?: string; category?: string; search?: string } & Partial<ApplicationSort>
 
 type SortKey = ApplicationSort['sort']
 
@@ -50,7 +40,7 @@ export function formatAppliedDate(iso: string, now: Date | null = new Date()) {
 }
 
 interface ApplicationTableProps {
-    data: Application[]
+    data: ApplicationRow[]
     failed?: boolean // the last load failed: no rows is then not "No results."
     categories: string[]
     categoriesInUse: string[]
@@ -59,7 +49,7 @@ interface ApplicationTableProps {
     targetPage?: number // asked for, while `page` is the one shown
     size: number
     onPageChange: (page: number) => void
-    onFilterChange: (filters: { status?: string; historicalStatus?: string; category?: string; search?: string } & Partial<ApplicationSort>) => void
+    onFilterChange: (filters: ApplicationFilters) => void
     onStatusChange: (id: number, status: string) => void
     onDelete: (id: number) => void
     onHistory: (id: number) => void
@@ -95,10 +85,17 @@ export function ApplicationTable({
     // last application moves to another: without it the menu would show no filter over its rows.
     const filterCategories = [...new Set([...categories, ...categoriesInUse, categoryFilter])].filter((c) => c !== 'all')
 
-    // Debounce search
+    // Debounce search. Filters that were asked for already are not asked for again: not the
+    // first ones, which the page was rendered with, nor those a quick change came back to.
+    const asked = useRef('')
     useEffect(() => {
+        const filters = { search, status: statusFilter, historicalStatus: historicalStatusFilter, category: categoryFilter, ...sort }
+        const key = JSON.stringify(filters)
+        if (!asked.current) asked.current = key
         const timer = setTimeout(() => {
-            onFilterChange({ search, status: statusFilter, historicalStatus: historicalStatusFilter, category: categoryFilter, ...sort })
+            if (asked.current === key) return
+            asked.current = key
+            onFilterChange(filters)
         }, 300)
         return () => clearTimeout(timer)
     }, [search, statusFilter, historicalStatusFilter, categoryFilter, sort, onFilterChange])
@@ -197,7 +194,7 @@ export function ApplicationTable({
                                         <TableCell>
                                             <span 
                                                 className="text-[11px] truncate max-w-full inline-block font-medium px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground" 
-                                                title={app.category}
+                                                title={app.category ?? undefined}
                                             >
                                                 {app.category}
                                             </span>

@@ -52,6 +52,10 @@ export async function getApplications(params: {
     return { data, total }
 }
 
+// A row of the Applications table, and of its history.
+export type ApplicationRow = Awaited<ReturnType<typeof getApplications>>['data'][number]
+export type HistoryRow = Awaited<ReturnType<typeof getApplicationHistory>>['data'][number]
+
 // One application with its linked posting id (at most one), or null. Columns named, never `*` (a
 // column the schema dropped stays in a database until it is pushed).
 export async function getApplication(id: number) {

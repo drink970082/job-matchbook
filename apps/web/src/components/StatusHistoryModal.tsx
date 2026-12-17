@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label'
 import { historyDay, todayISO } from '@/lib/utils'
 import { STATUSES } from '@/lib/constants'
 import { getStatusColor } from '@/lib/application-status'
+import type { ApplicationRow, HistoryRow } from '@/lib/application-actions'
 import { Trash2 } from 'lucide-react'
 
 const EDITABLE = ['company_name', 'job_title', 'category', 'application_url', 'date_applied', 'notes'] as const
@@ -28,22 +29,8 @@ interface StatusHistoryModalProps {
     isOpen: boolean
     onClose: () => void
     categories: string[]
-    application: {
-        id: number
-        company_name: string
-        job_title: string
-        category: string | null
-        application_url?: string | null
-        date_applied?: string
-        notes?: string | null
-        actor?: string
-    }
-    history: Array<{
-        id: number
-        status: string
-        timestamp: string
-        actor?: string
-    }>
+    application: ApplicationRow
+    history: HistoryRow[]
     onAddStatus: (data: { status: string; date: string }) => void
     onDeleteHistory: (id: number) => void
     // The form stays open with what was typed unless it was saved.
@@ -70,7 +57,7 @@ export function StatusHistoryModal({
         job_title: application.job_title,
         category: application.category || '',
         application_url: application.application_url || '',
-        date_applied: application.date_applied || '',
+        date_applied: application.date_applied,
         notes: application.notes || '',
     })
     const [editForm, setEditForm] = useState(stored)

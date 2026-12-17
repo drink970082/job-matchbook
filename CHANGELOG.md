@@ -7,6 +7,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The Applications table never ends on an empty page (#467)**: deleting the only application of
+  the last page shows the page before it. The table no longer reads its rows a second time right
+  after the page opens; after the browser's Back or Forward the rows, figures and charts are
+  read again, so a change made since is there.
 - **The category menus include the categories already in use (#465)**: an import or your AI
   client can store a category that is not in your list, and one you remove from the list stays on
   its applications. The filter above the Applications table now lists these after your own, and

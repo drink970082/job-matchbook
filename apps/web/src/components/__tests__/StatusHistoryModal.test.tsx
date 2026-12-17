@@ -4,10 +4,12 @@ import { StatusHistoryModal, type EditResult } from '../StatusHistoryModal'
 import { STATUSES } from '@/lib/constants'
 import userEvent from '@testing-library/user-event'
 
+const historyRow = (id: number, status: string, timestamp: string, actor = 'web') => ({ id, application_id: 1, status, timestamp, actor })
+
 describe('StatusHistoryModal', () => {
     const mockHistory = [
-        { id: 11, status: 'Applied', timestamp: '2023-01-01' },
-        { id: 22, status: 'Interviewing', timestamp: '2023-01-15' }
+        historyRow(11, 'Applied', '2023-01-01'),
+        historyRow(22, 'Interviewing', '2023-01-15'),
     ]
 
     const mockApplication = {
@@ -15,6 +17,7 @@ describe('StatusHistoryModal', () => {
         company_name: 'Google',
         job_title: 'SWE',
         category: 'SWE',
+        application_url: null, date_applied: '2023-01-01', status: 'Interviewing', notes: null, last_updated: null, actor: 'web', job_posting: null,
     }
 
     const makeProps = () => ({
@@ -37,7 +40,7 @@ describe('StatusHistoryModal', () => {
         const props = makeProps()
         render(<StatusHistoryModal {...props}
             application={{ ...mockApplication, actor: 'mcp' }}
-            history={[{ id: 33, status: 'Offer', timestamp: '2023-02-01', actor: 'mcp' }, ...mockHistory]} />)
+            history={[historyRow(33, 'Offer', '2023-02-01', 'mcp'), ...mockHistory]} />)
         expect(screen.getByText('logged via MCP')).toBeInTheDocument()
         expect(screen.getAllByText(/· via MCP/)).toHaveLength(1)
     })
@@ -205,9 +208,9 @@ describe('StatusHistoryModal', () => {
     it('shows the day the user chose, and the local day of a change stamped when it was made', () => {
         // The tests run in New York, where both days of a UTC stamp are the day before.
         render(<StatusHistoryModal {...makeProps()} history={[
-            { id: 1, status: 'Applied', timestamp: '2026-11-10T00:00:00.000Z' },
-            { id: 2, status: 'Screening', timestamp: '2026-11-12T12:00:00.000Z' },
-            { id: 3, status: 'Offer', timestamp: '2026-11-21T02:30:00.000Z' }]} />)
+            historyRow(1, 'Applied', '2026-11-10T00:00:00.000Z'),
+            historyRow(2, 'Screening', '2026-11-12T12:00:00.000Z'),
+            historyRow(3, 'Offer', '2026-11-21T02:30:00.000Z')]} />)
         for (const day of ['11/10/2026', '11/12/2026', '11/20/2026']) expect(screen.getByText(day)).toBeInTheDocument()
     })
 

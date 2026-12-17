@@ -1218,7 +1218,10 @@ to other adapters.
   category filter, cannot be read again, the page keeps what it showed, says it may be out of date and offers
   "Load again"; a list with no rows then does not read "No results". A page button moves the
   paging at the click and the label ("Showing 11-20") with the rows; a page that cannot be read
-  gives the paging back to the rows shown.
+  gives the paging back to the rows shown. The last load asked for decides what is shown: a late
+  answer for another filter or page is dropped. A page past the end (its only row was deleted) loads
+  the last page. A page just rendered is not read again; one that Back or Forward brings back, as it was
+  first rendered, is.
 - **A category in use is offered where it is needed.** The table's filter lists the configured
   categories, then every other one an application has (`getCategoriesInUse`, read again after
   each write), and the one filtered by while it is chosen. The edit form lists the configured
@@ -1581,6 +1584,9 @@ changes it.
 | A database failure is thrown by every application, category and export action, and stores nothing | `apps/web/src/__tests__/actions.int.test.ts::a database failure is thrown by a delete, a category save and an export, and stores nothing` |
 | A failed chart read throws; it is not an empty chart | `apps/web/src/__tests__/charts.int.test.ts::a failed read throws: it is not an empty chart` |
 | A chart that could not be read says so beside the others | `apps/web/src/components/__tests__/Views.test.tsx::a chart the page could not read says so; the others are shown` |
+| A late answer for another page or filter is not shown | `apps/web/src/components/__tests__/Views.test.tsx::a filter change during a page read goes to the first page of the new filter; Load again asks for it` |
+| A page past the end loads the last page | `apps/web/src/components/__tests__/Views.test.tsx::the page after the last one, as when its only row was deleted, loads the last page` |
+| A page just rendered is not read again, and Back shows what was written since | `apps/web/e2e/application-edit.spec.ts::a page just opened reads its rows once; Back shows what was written since` |
 | A failed load of the list is not an empty list | `apps/web/src/components/__tests__/Views.test.tsx::a failed load of the list is not "No results", and Load again recovers` |
 | A retry after a lost answer stores nothing twice | `apps/web/src/__tests__/application-edit.int.test.ts::a retry of an add or an edit that was stored adds nothing and loses nothing` |
 | A repeated backdated status is refused | `apps/web/src/__tests__/application-edit.int.test.ts::a backdated status sent twice, as after a lost answer, is recorded once` |

@@ -47,7 +47,7 @@ beforeEach(() => {
 })
 
 const appProps = {
-    initialApps: [],
+    get initialApps() { return [] },    // its own rows for each render: the same ones are a page brought back (below)
     initialKpis: { total: 3, active: 2, screening: 0, interviewing: 1, rejected: 0, offer: 0 },
     totalApps: 0,
     initialStatusFlow: [],
@@ -444,7 +444,8 @@ test.each(refusals)('the add form keeps what was typed after %s, and is cleared 
     await waitFor(() => expect(company).toHaveValue(''))
 })
 
-const openedApp = { id: 3, company_name: 'Acme', job_title: 'Eng', category: 'SWE', application_url: '', date_applied: '2026-01-05', status: 'Applied', notes: 'old' }
+const openedApp = { id: 3, company_name: 'Acme', job_title: 'Eng', category: 'SWE', application_url: '', date_applied: '2026-01-05', status: 'Applied', notes: 'old',
+    last_updated: null, actor: 'web', job_posting: null }
 const openEdit = async () => {
     ;(applicationActions.getApplicationHistory as jest.Mock).mockResolvedValue({ success: true, data: [] })
     ;(applicationActions.getApplications as jest.Mock).mockResolvedValue({ data: [openedApp], total: 1 })
@@ -527,7 +528,6 @@ describe('a write whose answer is lost', () => {
         ;(applicationActions.addApplication as jest.Mock).mockReset().mockImplementationOnce(lose)
             .mockResolvedValue({ success: false, error: 'Application for Acme - Eng already exists (#5)' })
         render(<ApplicationsView {...appProps} />)
-        await pass(500)    // the table's own load on mount
         const company = screen.getByPlaceholderText('Company Name')
         const button = screen.getByRole('button', { name: /Add Application/ })
         fireEvent.change(company, { target: { value: 'Acme' } })
@@ -667,6 +667,7 @@ test('a failed load of the list is not "No results", and Load again recovers', a
     stubAnalytics()
     ;(applicationActions.getApplications as jest.Mock).mockReset().mockRejectedValueOnce(new Error('down')).mockResolvedValue({ data: [openedApp], total: 1 })
     render(<ApplicationsView {...appProps} />)
+    fireEvent.change(screen.getByPlaceholderText(/Search companies/), { target: { value: 'ac' } })
     expect(await screen.findByText('The applications could not be loaded.')).toBeInTheDocument()
     expect(screen.queryByText('No results.')).toBeNull()
     expect(screen.getByRole('alert')).toHaveTextContent('the table may be out of date')
@@ -686,7 +687,6 @@ test('a page that could not be loaded keeps its rows and its number, and an olde
     const reads = applicationActions.getApplications as jest.Mock
     reads.mockReset().mockResolvedValue({ data: [row(1, 'One')], total: 30 })
     render(<ApplicationsView {...appProps} initialApps={[row(1, 'One')]} totalApps={30} />)
-    await waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
     reads.mockRejectedValueOnce(new Error('down'))
     fireEvent.click(screen.getByRole('button', { name: 'Page 2' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('the table may be out of date')
@@ -710,13 +710,10 @@ describe('paging', () => {
     // Every read from here on is answered by hand, in any order.
     const open = async () => {
         stubAnalytics()
-        reads.mockReset().mockResolvedValue({ data: [row(1)], total: 35 })
         render(<ApplicationsView {...appProps} initialApps={[row(1)]} totalApps={35} />)
-        await waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
-        await act(async () => {})
         const asked: Array<ReturnType<typeof deferred<any>>> = []
-        reads.mockClear().mockImplementation(() => { asked.push(deferred<any>()); return asked.at(-1)!.promise })
-        const give = (i: number, id: number, total = 35) => act(async () => { asked[i].resolve({ data: [row(id)], total }) })
+        reads.mockReset().mockImplementation(() => { asked.push(deferred<any>()); return asked.at(-1)!.promise })
+        const give = (i: number, id: number | null, total = 35) => act(async () => { asked[i].resolve({ data: id === null ? [] : [row(id)], total }) })
         const fail = (i: number) => act(async () => { asked[i].reject(new Error('down')) })
         return { give, fail }
     }
@@ -777,6 +774,54 @@ describe('paging', () => {
         expect(screen.getByText('Company 7')).toBeInTheDocument()
         expect(screen.getByText(/Showing 1.10 of 12/)).toBeInTheDocument()
     })
+
+    test('the page after the last one, as when its only row was deleted, loads the last page', async () => {
+        const { give } = await open()
+        ;(applicationActions.deleteApplication as jest.Mock).mockReset().mockResolvedValue({ success: true })
+        const ask = jest.spyOn(window, 'confirm').mockReturnValue(true)
+        click('Last page')
+        await give(0, 4, 31)
+        expect(screen.getByText(/Showing 31.31 of 31/)).toBeInTheDocument()
+        fireEvent.click(screen.getByTitle('Delete'))
+        await waitFor(() => expect(reads).toHaveBeenCalledTimes(2))
+        await give(1, null, 30)
+        expect(screen.queryByText('No results.')).toBeNull()    // not the empty page, also while the last one loads
+        expect([pageRead(), reads.mock.calls.length]).toEqual([2, 3])
+        await give(2, 3, 30)
+        expect(screen.getByText('Company 3')).toBeInTheDocument()
+        expect(screen.getByText(/Showing 21.30 of 30/)).toBeInTheDocument()
+        expect(current()).toBe('3')
+        click('Previous page')
+        expect(pageRead()).toBe(1)
+        ask.mockRestore()
+    })
+
+    test('a filter change while a page past the end is replaced wins, and the other rows are not read', async () => {
+        const { give } = await open()
+        click('Last page')
+        fireEvent.change(screen.getByPlaceholderText(/Search companies/), { target: { value: 'co' } })
+        await waitFor(() => expect(reads).toHaveBeenCalledTimes(2))
+        await give(0, null, 5)
+        expect(reads).toHaveBeenCalledTimes(2)
+        await give(1, null, 0)
+        expect(screen.getByText('No results.')).toBeInTheDocument()
+        expect(screen.queryByRole('alert')).toBeNull()
+    })
+})
+
+test('a page just rendered is not read again; one that Back brings back as it was is', async () => {
+    stubAnalytics()
+    const reads = applicationActions.getApplications as jest.Mock
+    reads.mockReset().mockResolvedValue({ data: [{ ...openedApp, company_name: 'Added since' }], total: 1 })
+    charts().forEach((read) => read.mockClear())
+    const page = <ApplicationsView {...appProps} initialApps={[openedApp]} totalApps={1} />
+    const { unmount } = render(page)
+    await act(() => new Promise((r) => setTimeout(r, 400)))
+    for (const read of [reads, ...charts()]) expect(read).not.toHaveBeenCalled()
+    unmount()
+    render(page)
+    expect(await screen.findByText('Added since')).toBeInTheDocument()
+    for (const read of [reads, ...charts()]) expect(read).toHaveBeenCalledTimes(1)
 })
 
 test("a history that answers late is not shown under another application", async () => {
