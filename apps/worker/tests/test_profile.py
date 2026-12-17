@@ -60,6 +60,20 @@ def test_requirements_candidate_is_none_until_a_requirement_is_set():
                     "locations": [], "exclude_internships": False, "exclude_contract": False}
 
 
+@pytest.mark.parametrize("field,value", [
+    ("highest_degree", "none"), ("work_authorization", "citizen"), ("security_clearance", "Secret"),
+    ("locations", ["remote"]), ("exclude_internships", True), ("exclude_contract", True)])
+def test_any_one_requirement_is_enough_for_a_candidate(field, value):
+    kwargs = ({"education": ({"degree": value, "field": ""},)} if field == "highest_degree"
+              else {field: tuple(value) if isinstance(value, list) else value})
+    cand = profile.CandidateProfile(**kwargs).requirements_candidate()
+    assert {k: v for k, v in cand.items() if v} == {field: value}
+
+
+def test_spaces_only_is_no_requirement():
+    assert profile.CandidateProfile(work_authorization="  ", security_clearance=" ").requirements_candidate() is None
+
+
 def test_triage_needs_a_target_role():
     everything_else = profile.CandidateProfile(
         locations=("USA",), open_to=("x",), not_interested=("y",), max_required_years=2,

@@ -5,15 +5,12 @@ import hashlib
 import json
 import re
 
-from ..config import NEEDS_SPONSORSHIP
+from ..profile_vocabulary import DEGREE_RANK, NEEDS_SPONSORSHIP
 from .errors import ModelResponseError
 from .errors import provider_failure_category
 
 from .location import resolve_location
-from .prompts import REQUIREMENTS_HEADER, REQUIREMENTS_SCHEMA, _candidate_block, _job_block
-
-DEGREE_RANK = {0: "none", 1: "high school", 2: "associate", 3: "bachelor's",
-               4: "master's", 5: "phd"}
+from .prompts import REQUIREMENTS_HEADER, REQUIREMENTS_SCHEMA, candidate_block, job_block
 
 NO_SPONSOR_PHRASES = (
     "will not sponsor", "does not sponsor", "do not sponsor", "cannot sponsor",
@@ -113,7 +110,7 @@ def requirements_need_provider(posting: dict, *, extract, candidate: dict | None
         return False
     description = str(posting.get("description") or "")
     snippets = sponsorship_snippets(description)
-    return bool(_candidate_block(candidate, snippets))
+    return bool(candidate_block(candidate, snippets))
 
 def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None = None,
                    num_ctx: int = 8192) -> dict:
@@ -151,12 +148,12 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     if gated["disqualified"]:
         return gated
 
-    job = _job_block(posting, num_ctx * 2)
+    job = job_block(posting, num_ctx * 2)
     description = str(posting.get("description") or "")
     # CODE retrieves the sponsorship evidence before the call and hands it to the model
     # to LABEL. The model is never asked to find it — see `_check_authorization`.
     snippets = sponsorship_snippets(description)
-    checklist = _candidate_block(candidate, snippets)
+    checklist = candidate_block(candidate, snippets)
     result = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
     provider_error = False
     provider_error_category = None

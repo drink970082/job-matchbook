@@ -1093,15 +1093,15 @@ def test_only_the_value_that_needs_sponsorship_is_checked_for_it(stored, cut):
 
 
 def test_truncate_boundary_and_disabled():
-    assert requirements_prompts._truncate("abcde", 5) == "abcde"          # exact length: not cut
-    assert "truncated" in requirements_prompts._truncate("abcdef", 5)     # one over: cut
-    assert requirements_prompts._truncate("abcdef", 0) == "abcdef"        # max_chars<=0: disabled
+    assert requirements_prompts.truncate("abcde", 5) == "abcde"          # exact length: not cut
+    assert "truncated" in requirements_prompts.truncate("abcdef", 5)     # one over: cut
+    assert requirements_prompts.truncate("abcdef", 0) == "abcdef"        # max_chars<=0: disabled
 
 
 def test_job_block_carries_the_location_line():
     posting = {**POSTING, "location": "Chicago, IL"}
-    assert "Location: Chicago, IL" in requirements_prompts._job_block(posting, 0)
-    assert "Location: (not specified)" in requirements_prompts._job_block({**POSTING, "location": None}, 0)
+    assert "Location: Chicago, IL" in requirements_prompts.job_block(posting, 0)
+    assert "Location: (not specified)" in requirements_prompts.job_block({**POSTING, "location": None}, 0)
 
 
 def test_blind_requirements_entry_still_leaves_a_gap_for_the_fallback():

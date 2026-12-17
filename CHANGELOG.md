@@ -7,6 +7,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The profile's fixed words have their own module (#427, #435)**: `profile_vocabulary.py` holds
+  the degree ranks and the work-authorization values, and `config.Candidate` is gone. The
+  prompt helpers other modules import have public names. No behavior change.
 - **The requirements stage reads `work_authorization` by value (#424)**: sponsorship is checked
   for `needs visa sponsorship` alone, not for any text with "sponsor" in it. Every value the
   profile accepts gives the same result as before.

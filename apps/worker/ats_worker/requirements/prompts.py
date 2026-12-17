@@ -24,7 +24,7 @@ REQUIREMENTS_C_AUTHORIZATION: str = _prompt["c_authorization"]
 REQUIREMENTS_C_CLEARANCE: str = _prompt["c_clearance"]
 REQUIREMENTS_FOOTER: str = _prompt["requirements_footer"]
 
-def _truncate(text: str, max_chars: int, label: str = "description") -> str:
+def truncate(text: str, max_chars: int, label: str = "description") -> str:
     """Cap a blob so it can't blow the context window.
 
     Ollama silently drops tokens past num_ctx; a visible marker is better than a
@@ -35,14 +35,14 @@ def _truncate(text: str, max_chars: int, label: str = "description") -> str:
         return text[:max_chars] + f"\n\n…[{label} truncated to fit context]"
     return text
 
-def _job_block(posting: dict, max_desc_chars: int) -> str:
+def job_block(posting: dict, max_desc_chars: int) -> str:
     """The JOB section of the requirements prompt: title, company, location, description."""
-    description = _truncate(str(posting.get("description", "")), max_desc_chars)
+    description = truncate(str(posting.get("description", "")), max_desc_chars)
     header = f"=== JOB: {posting.get('job_title', '')} at {posting.get('company_name', '')} ===\n"
     location = str(posting.get("location") or "").strip() or "(not specified)"
     return f"{header}Location: {location}\n{description}\n"
 
-def _candidate_block(candidate, sponsorship_snippets=()) -> str:
+def candidate_block(candidate, sponsorship_snippets=()) -> str:
     """Render the hard-requirement checklist for the requirements call, or '' if nothing
     is configured. Each configured structured field becomes one clause keyed to a
     "screen" key the model returns a fact under (prose lives in prompts/requirements_stage.txt).
