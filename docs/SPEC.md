@@ -365,10 +365,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     else null). Browser sources on without Playwright, with a browser board on the
     watchlist, print a `[browser]` line; each browser-source board then fails with the
     install hint.
-- **`config.py` — fixed vocabularies.** The watchlist sources (`VALID_SOURCES`,
-  `RECIPE_SOURCES`), the default pass interval and feed categories, the work-authorization
-  vocabulary, and the `Candidate` and `Feed` value types. No file is read. The pass
-  interval must divide 24 (`settings.resolve`), so passes keep the same hours every day.
+- **`config.py` — source lists and defaults.** The watchlist sources (`VALID_SOURCES`,
+  `RECIPE_SOURCES`), the default pass interval and feed categories, and the `Feed` value
+  type. No file is read. The pass interval must divide 24 (`settings.resolve`), so passes
+  keep the same hours every day.
 - **`fetch/` — board adapters.** One module per platform, registered in `fetch.ADAPTERS`.
   Each returns posting dicts with the keys of `util.POSTING_FIELDS` (`source`,
   `external_id`, `company_name`, `job_title`, `location`, `job_url`, `description`,
@@ -510,8 +510,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   for a cut, even if the rest matches. Without a target role,
   whatever the other lists hold, triage has nothing to judge and is skipped with a log line
   (`no_profile`), so an empty profile cuts nothing. `DEGREES` (`none`, `high school`, `associate`, `bachelor's`,
-  `master's`, `phd`) is the requirements stage's own `DEGREE_RANK`; the web derives the highest degree with
-  the same rule, and both sides run `tests/fixtures/candidate-profile-cases.json`. A
+  `master's`, `phd`) is `DEGREE_RANK` in order, the ranks the requirements stage compares
+  by; the web derives the highest degree with the same rule, and both sides run `tests/fixtures/candidate-profile-cases.json`. A
   malformed or off-vocabulary stored row raises (`profile.ProfileError`) and fails the
   pass. The worker never writes the row: the web (Settings, onboarding) and MCP
   `set_candidate_profile` do.
@@ -519,8 +519,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `authorized-no-sponsorship` | `needs visa sponsorship`, case-insensitive; blank = do
   not check it), validated by the web API on
   `set_candidate_profile` and by the worker when it reads the stored row. It is closed
-  because the requirements stage reads it by substring: an off-vocabulary `F-1 OPT`
-  would read as "needs no sponsorship" and switch the sponsorship check off.
+  because the requirements stage checks sponsorship for `needs visa sponsorship` alone: an
+  off-vocabulary `F-1 OPT` would switch the sponsorship check off.
+  `profile_vocabulary.py` holds both vocabularies and imports nothing from the package, so
+  the profile and the requirements stage can both import it.
 - **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
   provider: `triage.py` builds the requests, decides keep or cut and holds the two
   transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question

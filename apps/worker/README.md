@@ -120,7 +120,8 @@ The worker hosts no MCP server: the web app serves MCP over HTTP
   (triage, the keep or cut stage; `jev_contract.py` validates its packs and replies),
   orchestrated by `pipeline.py`.
 - **Candidate profile:** `profile.py` (the one row every stage reads, derived fields,
-  the texts triage sends; the committed packs are in `triage_packs/`).
+  the texts triage sends; the committed packs are in `triage_packs/`),
+  `profile_vocabulary.py` (its fixed words, shared with `requirements/`).
 - **Shared infrastructure:** `config.py`, `db.py`, `util.py`, `usage.py` (quota
   telemetry), `source_check.py`, `prompts/`, `write_client.py` (the `/api/v1/watchlist` client
   the onboard-board add script uses).

@@ -333,16 +333,15 @@ verdict is recorded.
 (`DEGREE_RANK`, `none` 0 to `phd` 5; `_degree_rank` is a substring match) and take the
 **lowest**: "PhD, or Master's degree" names two acceptable levels and the bar is the
 lower. It cuts when that rank is above the candidate's, with the note `requires <level>`.
-It also reads the older single-value `required_degree` shape.
 
 `_degree_stated` enumerates the recognized values (the closed set the prompt gives, plus
 `no degree`), never the no-data spellings; `none` counts as data.
 
 #### 3.7.2 Authorization: retrieve, then classify
 
-Runs only when the candidate needs sponsorship (`_needs_sponsorship` reads
-`work_authorization` by substring, which is why that field is a closed vocabulary: an
-off-vocabulary `F-1 OPT` would read as "needs none" and switch the check off).
+Runs only when the candidate's `work_authorization` is `needs visa sponsorship`. The field
+is a closed vocabulary, because an off-vocabulary `F-1 OPT` would switch the check off; the
+profile's parser fails the pass on one.
 
 1. **Code retrieves.** `sponsorship_snippets` splits the description into sentences
    (`_ABBREVS` cannot end one) and returns one snippet per sentence naming `sponsor`,

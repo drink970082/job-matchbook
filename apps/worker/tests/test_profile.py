@@ -40,10 +40,17 @@ def test_degree_vocabulary_is_the_requirements_ranking():
 ])
 def test_load_accepts_each_work_authorization_value_case_insensitively(tmp_path, stored, loaded):
     # The closed vocabulary's accept side: every value loads, in any case, as its
-    # canonical lowercase form (the requirements stage matches it by substring).
+    # canonical lowercase form (the requirements stage compares the exact word).
     conn = db.connect(bootstrap_db(tmp_path / "applications.db"))
     write_profile(conn, work_authorization=stored)
     assert profile.load(conn).work_authorization == loaded
+
+
+@pytest.mark.parametrize("stored", ["needs  visa sponsorship", "needs-visa-sponsorship",
+                                    "requires sponsorship", "F-1 OPT"])
+def test_a_near_miss_of_a_work_authorization_value_fails_loud(stored):
+    with pytest.raises(profile.ProfileError, match="work_authorization"):
+        profile.from_row({"work_authorization": stored})
 
 
 def test_requirements_candidate_is_none_until_a_requirement_is_set():
@@ -51,6 +58,20 @@ def test_requirements_candidate_is_none_until_a_requirement_is_set():
     cand = profile.from_row({"education": '[{"degree":"master\'s","field":""}]'}).requirements_candidate()
     assert cand == {"highest_degree": "master's", "work_authorization": "", "security_clearance": "",
                     "locations": [], "exclude_internships": False, "exclude_contract": False}
+
+
+@pytest.mark.parametrize("field,value", [
+    ("highest_degree", "none"), ("work_authorization", "citizen"), ("security_clearance", "Secret"),
+    ("locations", ["remote"]), ("exclude_internships", True), ("exclude_contract", True)])
+def test_any_one_requirement_is_enough_for_a_candidate(field, value):
+    kwargs = ({"education": ({"degree": value, "field": ""},)} if field == "highest_degree"
+              else {field: tuple(value) if isinstance(value, list) else value})
+    cand = profile.CandidateProfile(**kwargs).requirements_candidate()
+    assert {k: v for k, v in cand.items() if v} == {field: value}
+
+
+def test_spaces_only_is_no_requirement():
+    assert profile.CandidateProfile(work_authorization="  ", security_clearance=" ").requirements_candidate() is None
 
 
 def test_triage_needs_a_target_role():
