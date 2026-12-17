@@ -753,7 +753,8 @@ through Prisma and writes only through Server Actions.
   refusal too. `add_source` and `remove_source` return the row with its recipe only as
   `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
   applications per status and watchlist boards, and returns the Activity tab's last pass,
-  last failure, 24h/7d counts and intake funnel (`getActivityStatus`). Each read calls
+  last failure, 24h/7d counts and intake funnel (`getActivityStatus`); `last_pass` has the
+  page's `problem` and stage `lines` (`stage`, `text`, `warn`), from the same `describePass`. Each read calls
   the action the web reads with (`getJobPostings`, `getJobPosting`, `getApplications`, `getApplication`,
   `getApplicationHistory`, `getLinkSuggestions`, `getWatchlist`, `getSetupStatus`,
   `getCandidateProfile`) and only shapes the result: description and notes bodies are
@@ -1648,7 +1649,13 @@ on and the one stored in Settings) and an hour, or a last pass recorded in the f
 as a problem. A killed
 pass still reads `running` until the next pass starts or the interval elapses. The strip, the
 Settings forms, the setup checklist and the browser-source warning read the last pass through one
-function (`latestPass`, `lib/latest-pass.ts`). The strip's figures: new postings of 24 hours and
+function (`latestPass`, `lib/latest-pass.ts`). `describePass` (`lib/pass-record.ts`) alone decides
+what is a problem and writes one line per stage, with a warning flag, for the strip and MCP. A
+skipped stage or a failed board is a warning on its line, not a problem. The requirements line
+gives how many postings were checked and cut (a check by the rules alone makes no call), the
+provider calls, and what held back the deferred ones (the call cap or the breaker). The closures
+line warns when more than half of its checks were inconclusive; a posting passed over behind a
+bot wall was not checked, so it is named and not counted there. The strip's figures: new postings of 24 hours and
 7 days; "In progress", every posting in that state (`getStateCounts`), also one the
 requirements stage could not judge; and "Triage cost, 7d", the sum of `spent_usd` over the passes
 started in the last 7 days, added as decimals, so a retry's earlier cost counts. A pass
@@ -2035,6 +2042,9 @@ changes it.
 | The Activity strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
 | The overdue rule follows the longer of the stored interval and the last pass's | `apps/web/src/lib/__tests__/pass-record.test.ts::overdue follows the interval stored in Settings once it is the longer one` |
+| MCP `get_ats_overview` gives the problem and the stage lines the Activity strip shows | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview gives the problem and the stage lines the Activity page shows (#447)` |
+| The requirements line gives the number cut and names the call cap | `apps/web/src/lib/__tests__/pass-record.test.ts::a finished pass: when, how long, what it ran with, one line per stage` |
+| The closures line warns once more than half of the checks were inconclusive | `apps/web/src/lib/__tests__/pass-record.test.ts::the closures line warns once more than half of the checks were inconclusive` |
 | A last pass recorded in the future is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a last pass recorded in the future is a problem: the worker runs none until then` |
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |
 | Each funnel stage's input is the previous stage's output | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel matches its case and every stage takes the previous stage's output` |

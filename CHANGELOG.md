@@ -59,6 +59,13 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   changes were recorded is no longer here; it is on the Applications page as before, and no data
   is deleted. A rescue of your own cut reads "Took back the decision to cut", a cleared
   override too, and a change whose record cannot be read shows its number instead of "undefined".
+- **The last pass says what it did, on the Activity page and over MCP (#447)**: the requirements line
+  gives how many postings were checked and how many were cut, then the provider calls. It gave the calls as "checked".
+  Deferred postings name what held them back, "stopped: call cap" or "stopped: breaker". The closures line turns into a
+  warning when more than half of its checks were inconclusive, which is usual today (#329): a closed posting
+  may still be shown as open.
+  - MCP `get_ats_overview.last_pass` has `problem` and `lines`, the texts of the Activity page. A pass whose triage was
+    skipped for want of a key read only `ok`.
 - **A Workday board behind a bot wall says so, and is no longer retried (#400)**: most Workday
   sites answer the worker with a Cloudflare challenge page sent as HTTP 429 or 403. It was read
   as a rate limit: four requests and about 14 seconds of waiting per board on every pass, and

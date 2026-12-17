@@ -9,7 +9,7 @@ const COUNTS = {
     fetch: { boards_attempted: 168, boards_failed: 31, inserted: 12 },
     feed: { simplify: { listings: 900, resolved: 40, inserted: 5 } },
     expire: { checked: 50, closed: 2, inconclusive: 47 },
-    requirements: { attempted: 69, errors: 2, uncalled: 4, stopped: 'limit', errors_by_category: { provider_auth: 2 } },
+    requirements: { attempted: 69, passed: 40, disqualified: 30, unknown: 5, errors: 2, uncalled: 4, stopped: 'limit', errors_by_category: { provider_auth: 2 } },
     triage: { attempted: 262, kept: 100, cut: 160, given_up: 1, deferred: 0, errors: 2, spent_usd: '0.067', stopped: null,
         errors_by_category: { provider_unreachable: 2 }, waiting: 2 },
 }
@@ -30,12 +30,12 @@ test('a finished pass: when, how long, what it ran with, one line per stage', ()
     expect(d.lines.map((l) => l.text)).toEqual([
         'Fetch: 168 boards, 31 failed; 12 new postings',
         'Feed simplify: 900 listings, 40 resolved; 5 new postings',
-        'Closures: 2 closed of 50 re-checked, 47 inconclusive',
-        'Requirements: 69 checked, 2 errors (provider_auth 2), 4 deferred, stopped: limit',
+        'Closures: 2 closed of 50 re-checked, 47 inconclusive (a closed posting may still be shown as open)',
+        'Requirements: 75 checked (30 cut), 69 provider calls, 2 errors (provider_auth 2), 4 deferred, stopped: call cap',
         'Triage: 262 attempted (100 kept, 160 cut), 2 errors (provider_unreachable 2), 1 given up (kept), '
             + '0 deferred, USD 0.067; 2 waiting',
     ])
-    expect(d.lines.filter((l) => l.warn).map((l) => l.stage)).toEqual(['fetch', 'requirements', 'triage'])
+    expect(d.lines.filter((l) => l.warn).map((l) => l.stage)).toEqual(['fetch', 'expire', 'requirements', 'triage'])
 })
 
 test('a failed pass is a problem that names its error category', () => {
@@ -112,7 +112,18 @@ test('postings passed over behind a bot wall are named beside the re-checked one
     const line = (walled: number, checked = 0) => describePass(pass({ counts: { expire: { checked, closed: 0, inconclusive: checked, walled } } }), at(1)).lines[0]
     expect(line(312)).toEqual({ stage: 'expire', warn: false,
         text: 'Closures: 0 closed of 0 re-checked, 0 inconclusive; 312 not re-checked, their site is behind a bot wall' })
-    expect(line(0, 4).text).toBe('Closures: 0 closed of 4 re-checked, 4 inconclusive')
+    expect(line(0, 4).text).toBe('Closures: 0 closed of 4 re-checked, 4 inconclusive (a closed posting may still be shown as open)')
+    expect(line(312, 4)).toEqual({ stage: 'expire', warn: true, text: 'Closures: 0 closed of 4 re-checked, 4 inconclusive '
+        + '(a closed posting may still be shown as open); 312 not re-checked, their site is behind a bot wall' })
+})
+
+test('the closures line warns once more than half of the checks were inconclusive', () => {
+    const line = (expire: object) => describePass(pass({ counts: { expire } }), at(1)).lines[0]
+    expect(line({ checked: 50, closed: 1, inconclusive: 25, walled: 0 })).toEqual(
+        { stage: 'expire', warn: false, text: 'Closures: 1 closed of 50 re-checked, 25 inconclusive' })
+    expect(line({ checked: 50, closed: 1, inconclusive: 26, walled: 0 }).warn).toBe(true)
+    // Nothing was due for a check, or everything due is behind a bot wall: no check failed.
+    expect(line({ checked: 0, closed: 0, inconclusive: 0, walled: 0 }).warn).toBe(false)
 })
 
 test('a pass before the profile is confirmed names what it would run with and why both stages were skipped', () => {
@@ -123,7 +134,8 @@ test('a pass before the profile is confirmed names what it would run with and wh
         ranWith: 'requirements codex gpt-5.6-luna (low); triage openrouter-native, USD 0.25 cap; every 6h',
         lines: [
             { stage: 'fetch', warn: true, text: 'Fetch: 168 boards, 31 failed; 12 new postings' },
-            { stage: 'expire', warn: false, text: 'Closures: 2 closed of 50 re-checked, 47 inconclusive' },
+            { stage: 'expire', warn: true,
+                text: 'Closures: 2 closed of 50 re-checked, 47 inconclusive (a closed posting may still be shown as open)' },
             { stage: 'requirements', warn: true,
                 text: 'Requirements: skipped (profile not confirmed); the current profile would cut 4 waiting posting(s)' },
             { stage: 'triage', warn: true, text: 'Triage: skipped (profile not confirmed)' },
@@ -133,9 +145,10 @@ test('a pass before the profile is confirmed names what it would run with and wh
 test('a requirements stage the breaker stopped says so; a pass from before it was recorded names no cause', () => {
     const line = (requirements: object) => describePass(pass({ counts: { requirements } }), at(1)).lines
         .find((l) => l.stage === 'requirements')
-    const dead = { attempted: 6, errors: 5, uncalled: 40, errors_by_category: { provider_error: 4, requirements_error: 1 } }
+    const dead = { attempted: 6, passed: 0, disqualified: 9, unknown: 1, errors: 5, uncalled: 40, errors_by_category: { provider_error: 4, requirements_error: 1 } }
     expect(line({ ...dead, stopped: 'breaker' })).toEqual({ stage: 'requirements', warn: true,
-        text: 'Requirements: 6 checked, 5 errors (provider_error 4, requirements_error 1), 40 deferred, stopped: breaker' })
+        text: 'Requirements: 10 checked (9 cut), 6 provider calls, 5 errors (provider_error 4, requirements_error 1), '
+            + '40 deferred, stopped: breaker' })
     expect(line(dead)?.text).toMatch(/40 deferred$/)
 })
 

@@ -1,6 +1,6 @@
-// The latest worker pass (`pass_records`, #249) as the Activity strip shows it: when it
-// ran, whether it finished, what it ran with, and one line per stage. Pure, so the
-// strip can judge "running too long" against the browser's clock. The counts and
+// The latest worker pass (`pass_records`, #249) as the Activity strip and MCP
+// `get_ats_overview` show it: when it ran, whether it finished, what it ran with, and one line
+// per stage. Pure, so the strip can judge "running too long" against the browser's clock. The counts and
 // config shapes are the worker's (run.py `_pass_config` and the stage tallies;
 // docs/SPEC.md §9 "Pass record").
 
@@ -44,6 +44,9 @@ const FAILURE_HINT: Record<string, string> = {
 const TRIAGE_SKIP_HINT: Record<string, string> = {
     no_profile: 'the profile has no target role to judge against; add one in Settings',
 }
+
+// What held back the calls of the requirements stage, as the worker's `stopped` names it.
+const REQUIREMENTS_STOP: Record<string, string> = { limit: 'call cap' }
 
 // The worker writes both JSON columns (`config_json`, `counts_json`); a value it could not have written reads as empty.
 export function parseObject(raw: string): Record<string, any> {
@@ -133,8 +136,12 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
                 text: `Feed ${name}: ${n(f.listings)} listings, ${n(f.resolved)} resolved; ${n(f.inserted)} new postings` })
     }
     if (c.expire) {
-        lines.push({ stage: 'expire', warn: false,
+        // A posting passed over behind a bot wall (`walled`) was not checked, so it is named and
+        // is no part of "most".
+        const warn = n(c.expire.inconclusive) * 2 > n(c.expire.checked)
+        lines.push({ stage: 'expire', warn,
             text: `Closures: ${n(c.expire.closed)} closed of ${n(c.expire.checked)} re-checked, ${n(c.expire.inconclusive)} inconclusive` +
+                (warn ? ' (a closed posting may still be shown as open)' : '') +
                 (n(c.expire.walled) > 0 ? `; ${n(c.expire.walled)} not re-checked, their site is behind a bot wall` : '') })
     }
 
@@ -144,8 +151,10 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
         ? { stage: 'requirements', warn: true, text: `Requirements: skipped (${s.skipped})`
             + (s.would_discard ? `; the current profile would cut ${n(s.would_discard)} waiting posting(s)` : '') }
         : s ? { stage: 'requirements', warn: n(s.errors) > 0,
-            text: `Requirements: ${n(s.attempted)} checked, ${errors(s)}, ${n(s.uncalled)} deferred`
-                + (s.stopped ? `, stopped: ${s.stopped}` : '') }
+            // A check by the rules alone makes no call, so a pass can cut more than it called for.
+            text: `Requirements: ${n(s.passed) + n(s.unknown) + n(s.disqualified)} checked (${n(s.disqualified)} cut), `
+                + `${n(s.attempted)} provider calls, ${errors(s)}, ${n(s.uncalled)} deferred`
+                + (s.stopped ? `, stopped: ${REQUIREMENTS_STOP[s.stopped] ?? s.stopped}` : '') }
         : { stage: 'requirements', warn: false, text: `Requirements: ${absent}` })
 
     // Triage runs on every confirmed pass; a posting it could not judge waits in progress,
