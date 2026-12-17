@@ -7,6 +7,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The Activity timeline is the list of what was changed (#451)**: one line for each change you
+  or your AI client made, newest first by when it was made, as far back as the record goes. Before, it mixed them
+  with the applications by date applied and stopped after 500 lines. Each line shows its
+  date and time in your zone; a new application and a status change also name the day they are for when
+  it is another one: "Acme - Engineer -> Interviewing (on 2026-11-10)". An application or a status from before
+  changes were recorded is no longer here; it is on the Applications page as before, and no data
+  is deleted. A rescue of your own cut reads "Took back the decision to cut", a cleared
+  override too, and a change whose record cannot be read shows its number instead of "undefined".
 - **A requirements cut says what it found (#455)**: the Jobs page reads "Cut by the requirements
   stage: location, located in India" where it said "location" alone, and MCP has the same text in
   `reason.text` of `list_jobs` and `get_job`, which was null for these cuts. Postings cut before this

@@ -7,8 +7,8 @@ import { STATE_SQL } from '@/lib/posting-state.mjs'
 import { parseObject, type PassFailure, type PassRecord } from '@/lib/pass-record'
 import { DEFAULT_PASS_INTERVAL } from '@/lib/source-settings'
 
-// The Activity tab (#210): a system status strip and one merged timeline of who wrote
-// what (actor web | mcp), newest first.
+// The Activity page's status strip (#210): what the worker's passes did. What the user and the
+// AI client changed is audit-actions.ts.
 
 const DAY = 86_400_000
 const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
@@ -73,79 +73,4 @@ export async function readIntakeFunnel(): Promise<IntakeFunnel> {
             LEFT JOIN requirements_verdicts s ON s.job_posting_id = p.id
         WHERE p.created_at IN (${Prisma.join(starts)})`) : []
     return intakeFunnel(runs, rows.map((r) => ({ ...r, applied: Boolean(r.applied) })), now)
-}
-
-export interface ActivityItem { key: string; at: string; text: string; actor: string }
-type Sortable = ActivityItem & { rank: number; id: number }
-
-const MAX_TAKE = 500
-
-// One list from three sources that share no key: applications (no creation stamp, so
-// `date_applied`), status changes (`timestamp`, the date the change happened) and
-// audit_log (`at`, write time). Offset paging over the merge: each source supplies its
-// newest offset+limit rows, which always cover the merged page.
-export async function getActivityTimeline(offset = 0, limit = 30) {
-    const off = Number.isInteger(offset) ? Math.max(offset, 0) : 0
-    const lim = Number.isInteger(limit) ? Math.min(Math.max(limit, 1), 100) : 30
-    const take = Math.min(off + lim + 1, MAX_TAKE)
-    const [applications, statusChanges, audits] = await Promise.all([
-        prisma.applications.findMany({ orderBy: [{ date_applied: 'desc' }, { id: 'desc' }], take,
-            select: { id: true, company_name: true, job_title: true, date_applied: true, actor: true } }),
-        // "Applied" is the row an application starts with; the application line covers it.
-        prisma.status_history.findMany({ where: { status: { not: 'Applied' } }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take,
-            select: { id: true, status: true, timestamp: true, actor: true,
-                applications: { select: { company_name: true, job_title: true } } } }),
-        // An application add or status change is already its own line above.
-        prisma.audit_log.findMany({ where: { NOT: { entity: 'applications', action: { in: ['add', 'status'] } } },
-            orderBy: [{ at: 'desc' }, { id: 'desc' }], take }),
-    ])
-    const jobIds = audits.filter((a) => a.entity === 'overrides').map((a) => a.entity_id)
-    const jobs = new Map((jobIds.length ? await prisma.job_postings.findMany({ where: { id: { in: jobIds } },
-        select: { id: true, company_name: true, job_title: true } }) : []).map((j) => [j.id, `${j.company_name} - ${j.job_title}`]))
-
-    // Ties (same-day applications) break by source, then id desc: the order each query
-    // fetched in, so a row cut off one source's `take` can never sort into the page.
-    const items: Sortable[] = [
-        ...applications.map((a) => ({ key: `a${a.id}`, rank: 0, id: a.id, at: a.date_applied, actor: a.actor,
-            text: `Applied to ${a.company_name} - ${a.job_title}` })),
-        ...statusChanges.map((h) => ({ key: `h${h.id}`, rank: 1, id: h.id, at: h.timestamp, actor: h.actor,
-            text: `${h.applications.company_name} - ${h.applications.job_title} -> ${h.status}` })),
-        ...audits.map((c) => ({ key: `c${c.id}`, rank: 2, id: c.id, at: c.at, actor: c.actor, text: auditText(c, jobs) })),
-    ].sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : x.rank - y.rank || y.id - x.id))
-    // Never page past MAX_TAKE: each source supplies at most that many rows, so deeper
-    // positions could be missing rows. `capped` tells the UI older activity is not shown.
-    const end = Math.min(off + lim, MAX_TAKE)
-    const page = items.slice(off, end).map(({ rank: _r, id: _i, ...item }) => item)
-    return { items: page, nextOffset: off + page.length,
-        hasMore: items.length > end && end < MAX_TAKE, capped: end >= MAX_TAKE && items.length > end }
-}
-
-// One plain-English line per audit row; the payload is the row as written (or {before, after}).
-function auditText(c: { entity: string; action: string; entity_id: number; payload: string }, jobs: Map<number, string>): string {
-    let p: any
-    try { p = JSON.parse(c.payload) } catch { p = null }
-    const row = p?.after ?? p ?? {}
-    switch (c.entity) {
-        case 'watchlist':
-            return `${c.action === 'remove' ? 'Removed' : 'Added'} board ${row.name ?? `${row.source}/${row.slug}`}`
-        case 'overrides': {
-            const job = jobs.get(c.entity_id) ?? `job ${c.entity_id}`
-            if (c.action === 'remove') return `Cleared the override on ${job}`
-            return row.decision === 'cut' ? `Cut ${job}` : `Kept ${job}`
-        }
-        case 'applications': {
-            const app = `${row.company_name} - ${row.job_title}`
-            if (c.action === 'remove') return `Deleted the application ${app}`
-            if (c.action === 'link') return `Linked ${app} to its posting`
-            if (c.action === 'unlink') return `Unlinked ${app} from its posting`
-            if (c.action === 'remove_history') return `Removed ${p.removed?.status} from the history of ${app}`
-            return `Edited ${app}`
-        }
-        case 'candidate_profile': return c.action === 'confirm' ? 'Confirmed the candidate profile' : 'Updated the candidate profile'
-        // One row, two forms: the source form's payload carries the pass interval column.
-        case 'runtime_settings': return 'pass_interval_hours' in row ? 'Updated the source settings' : 'Updated the AI provider settings'
-        // The payload names the key, never its value (#253).
-        case 'runtime_secrets': return `${{ add: 'Set', update: 'Replaced', remove: 'Cleared' }[c.action] ?? c.action} the ${p?.name} key${p?.reason === 'base_url_changed' ? ' (its base URL changed)' : ''}`
-        default: return `${c.action} ${c.entity}`
-    }
 }

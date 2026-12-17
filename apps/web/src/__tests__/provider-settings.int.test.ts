@@ -4,7 +4,7 @@
  * web file touches the key table) is provider-actions.test.ts.
  */
 import { handleMcpRequest } from '@/lib/mcp/server'
-import { getActivityTimeline } from '@/lib/activity-actions'
+import { getActivityTimeline } from '@/lib/audit-actions'
 import {
     clearProviderKey, getConnectionTest, getProviderSettings, requestConnectionTest, saveProviderSettings, setProviderKey,
 } from '@/lib/provider-actions'

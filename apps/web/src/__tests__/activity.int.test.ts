@@ -1,46 +1,9 @@
-import { getActivityStatus, getActivityTimeline } from '@/lib/activity-actions'
+import { getActivityStatus } from '@/lib/activity-actions'
 import { prisma, resetDb } from '@/test-utils/db'
-import { makeApplication, makeJobPosting } from '@/test-utils/factories'
+import { makeJobPosting } from '@/test-utils/factories'
 
 beforeEach(resetDb)
 afterAll(() => prisma.$disconnect())
-
-test('one timeline: applications, status changes and audited changes, newest first, in plain English', async () => {
-    const a1 = await prisma.applications.create({ data: makeApplication({ company_name: 'Old', job_title: 'Eng', date_applied: '2026-11-01', actor: 'web' }) })
-    await prisma.applications.create({ data: makeApplication({ company_name: 'New', job_title: 'Eng', date_applied: '2026-11-15', actor: 'mcp' }) })
-    await prisma.status_history.create({ data: { application_id: a1.id, status: 'Applied', timestamp: '2026-11-01', actor: 'web' } })
-    await prisma.status_history.create({ data: { application_id: a1.id, status: 'Interviewing', timestamp: '2026-11-10T12:00:00.000Z', actor: 'mcp' } })
-    const job = await prisma.job_postings.create({ data: makeJobPosting({ company_name: 'Acme', job_title: 'Data Engineer' }) })
-    const audit = (at: string, entity: string, action: string, entity_id: number, payload: unknown) => prisma.audit_log.create({ data: {
-        at, actor: 'web', action, entity, entity_id, payload: typeof payload === 'string' ? payload : JSON.stringify(payload) } })
-    await audit('2026-11-19T01:00:00Z', 'watchlist', 'add', 1, { name: 'Stripe', source: 'greenhouse', slug: 'stripe' })
-    await audit('2026-11-19T02:00:00Z', 'overrides', 'add', job.id, { job_posting_id: job.id, decision: 'cut' })
-    await audit('2026-11-19T03:00:00Z', 'candidate_profile', 'update', 1, { before: {}, after: { version: 3 } })
-    await audit('2026-11-19T04:00:00Z', 'odd', 'add', 1, 'not json')
-
-    const { items, hasMore } = await getActivityTimeline()
-    expect(items.map((i) => i.text)).toEqual([
-        'add odd', 'Updated the candidate profile', 'Cut Acme - Data Engineer', 'Added board Stripe',
-        'Applied to New - Eng', 'Old - Eng -> Interviewing', 'Applied to Old - Eng',
-    ])
-    expect(hasMore).toBe(false)
-    const page = await getActivityTimeline(2, 3)
-    expect([page.items.map((i) => i.text), page.hasMore, page.nextOffset]).toEqual([['Cut Acme - Data Engineer', 'Added board Stripe', 'Applied to New - Eng'], true, 5])
-})
-
-test('same-day applications page without repeats or gaps (ids of different digit counts)', async () => {
-    for (let i = 1; i <= 12; i++) await prisma.applications.create({ data: makeApplication({ company_name: `C${i}`, date_applied: '2026-11-01' }) })
-    const seen: string[] = []
-    let offset = 0
-    for (;;) {
-        const p = await getActivityTimeline(offset, 5)
-        seen.push(...p.items.map((i) => i.key))
-        offset = p.nextOffset
-        if (!p.hasMore) break
-    }
-    expect(seen).toHaveLength(12)
-    expect(new Set(seen).size).toBe(12)
-})
 
 test('the status strip counts postings, triage work, failures and spend', async () => {
     const now = new Date().toISOString()

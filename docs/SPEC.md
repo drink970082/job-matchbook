@@ -633,7 +633,7 @@ record, the loopback write API, and the MCP server. It reads the shared database
 through Prisma and writes only through Server Actions.
 
 - **`lib/*-actions.ts` — every mutation and aggregation**, one `'use server'` file per
-  domain (`activity-`, `analytics-`, `application-`, `category-`, `csv-`, `job-`, `link-`,
+  domain (`activity-`, `analytics-`, `application-`, `audit-`, `category-`, `csv-`, `job-`, `link-`,
   `profile-`, `provider-`, `setup-`, `source-settings-`, `watchlist-actions.ts`). Shared helpers live in
   `action-helpers.ts`, which is not `'use server'` so they are not endpoints. Each write
   takes an `actor` (`web` or `mcp`) and writes its `audit_log` row in the same
@@ -740,8 +740,8 @@ through Prisma and writes only through Server Actions.
     careers URL (resolved by `lib/board-url.ts`), remove after a confirm. A web add is not
     fetched: the row reads "Never fetched" until the next pass.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
-    (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and one
-    timeline of applications, status changes and audited writes.
+    (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and the
+    timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed.
   - **Settings**: the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
     form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
@@ -973,6 +973,16 @@ to other adapters.
   earlier versions can hold a custom triage context. The Activity timeline shows a profile
   change as one line without its payload, and MCP and the worker read no profile snapshot.
 
+- **The timeline** (`getActivityTimeline`) reads `audit_log` alone, newest first by write time,
+  then by id. A page starts below the last row shown, so no row is skipped or repeated when many
+  share one time or others are written meanwhile; nothing limits how far back it goes. Every row is
+  one line made from its payload, and a payload that cannot be read or lacks a name gives the
+  row's id instead ("Edited application 12"). A posting is named by its stored row. Rows with a
+  table name or a decision word from an earlier version read as today's. The line shows the
+  time of the write in the viewer's zone; a status change or a new application also names the day it is
+  for when that is another one. An application or a status change with no audit row (from before
+  they were audited) is on the Applications page only. No MCP tool reads the audit log.
+
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
   requirements stage (nothing the posting states failed a requirement) and triage did not cut
   it, or the human rescued it. MCP says so and leaves fit beyond that to the client. A posting kept
@@ -1122,7 +1132,7 @@ to other adapters.
   web's Sources page and MCP `add_source`/`remove_source` write it. An empty table
   fetches no board and is never refilled. Dedup on `(source, slug)`.
 - **Adds and removes are audited.** `addToWatchlist`/`removeFromWatchlist` write
-  an `audit_log` row (actor, full row as JSON) in the same transaction; the Activity tab
+  an `audit_log` row (actor, full row as JSON) in the same transaction; the timeline
   lists them, and the payload keeps what a re-add through MCP needs. The worker never
   reads `audit_log`.
 - **MCP never returns a recipe.** `list_sources`, `add_source` and `remove_source`
@@ -1556,6 +1566,10 @@ changes it.
 | The preference question is sent the three preference lists by name, empty or not | `apps/worker/tests/test_profile.py::test_the_preference_question_reads_the_three_preference_lists_by_name_empty_or_not` |
 | An old profile snapshot's context or pack text reaches neither the Activity timeline nor MCP | `apps/web/src/__tests__/mcp.int.test.ts::an audited profile that held packs or a context shows as one line, never their text, on the web and MCP (#433)` |
 | The Activity strip says what to do without a target role, and still shows a skip reason no version writes | `apps/web/src/lib/__tests__/pass-record.test.ts::a skipped triage and what waits, a triage stopped early` |
+| The timeline has a line for every kind of audit row, earlier versions' included | `apps/web/src/__tests__/audit-timeline.int.test.ts::every kind of audit row reads as one line, the ones earlier versions wrote too` |
+| An audit row with an unreadable or empty payload still has its line | `apps/web/src/__tests__/audit-timeline.int.test.ts::a row whose payload cannot be read or names nothing still reads as a line, with its id` |
+| The timeline reads the audit log only | `apps/web/src/__tests__/audit-timeline.int.test.ts::only the audit log is read: an application or a status with no audit row has no line` |
+| A timeline page neither skips nor repeats a row | `apps/web/src/__tests__/audit-timeline.int.test.ts::pages neither skip nor repeat a row when many share one time and new ones are written between them` |
 | Stored triage answers reach neither MCP nor the web, whichever key holds them; the verdict and its reasons do | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
 | Triage cuts only on a weak preference or required years above the maximum | `apps/worker/tests/test_triage.py::test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum` |
 | The preference question states each rule: open to alone is not weak, not interested overrides, outside both lists is weak, the source is evidence | `apps/worker/tests/test_triage.py::test_the_preference_question_states_each_rule_of_what_is_cut` |

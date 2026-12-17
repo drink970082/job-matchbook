@@ -4,9 +4,12 @@ import { useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { QuotaBar } from './QuotaBar'
-import type { ActivityItem, getActivityStatus } from '@/lib/activity-actions'
+import type { getActivityStatus } from '@/lib/activity-actions'
+import type { AuditItem, AuditPage } from '@/lib/audit-actions'
 import { reasonText, STAGE_LABEL, type FunnelWindow } from '@/lib/intake-funnel'
 import { describePass } from '@/lib/pass-record'
+import { useNow } from '@/lib/use-now'
+import { historyDay } from '@/lib/utils'
 
 export type ActivityStatus = Awaited<ReturnType<typeof getActivityStatus>>
 
@@ -51,33 +54,42 @@ export function Funnel({ title, window: w }: { title: string; window: FunnelWind
     )
 }
 
-type Page = { items: ActivityItem[]; hasMore: boolean; nextOffset: number; capped: boolean }
+// When the change was stored, in the viewer's zone as the quota bar's "as of" shows it, and the
+// day it is for when that is another one. Before mount the zone is unknown: the UTC day stands in.
+function AuditLine({ item, mounted }: { item: AuditItem; mounted: boolean }) {
+    const at = new Date(item.at)
+    const day = mounted && item.day && historyDay(item.day)
+    return (
+        <li className="flex flex-wrap items-baseline gap-x-2">
+            <span className="w-44 shrink-0 text-muted-foreground" title={item.at}>
+                {mounted && !Number.isNaN(at.getTime()) ? at.toLocaleString() : item.at.slice(0, 10)}
+            </span>
+            <span className="min-w-0 break-words">{item.text}{day && day !== historyDay(item.at) ? ` (on ${day})` : ''}</span>
+            {item.actor === 'mcp' && <span className="text-xs font-medium">via MCP</span>}
+        </li>
+    )
+}
 
 interface Props {
     status: ActivityStatus
-    initial: Page
-    loadMore: (offset: number) => Promise<Page>
+    initial: AuditPage
+    loadMore: (after: number) => Promise<AuditPage>
 }
 
 // Activity (#210): is the system running, what did it cost, and what changed.
 export function ActivityTab({ status, initial, loadMore }: Props) {
     const [items, setItems] = useState(initial.items)
     const [hasMore, setHasMore] = useState(initial.hasMore)
-    const [capped, setCapped] = useState(initial.capped)
-    // The server's offset, not items.length: writes made while the page is open shift
-    // the merge, and the dedupe below would otherwise stall Load more on the same page.
-    const [offset, setOffset] = useState(initial.nextOffset)
     const [loading, setLoading] = useState(false)
+    const mounted = useNow() !== null
     const pass = describePass(status.lastPass, Date.now(), status.lastFailure, status.passIntervalHours)
 
     const more = async () => {
         setLoading(true)
         try {
-            const next = await loadMore(offset)
-            setItems([...items, ...next.items.filter((n) => !items.some((i) => i.key === n.key))])
+            const next = await loadMore(items[items.length - 1].id)
+            setItems([...items, ...next.items])
             setHasMore(next.hasMore)
-            setCapped(next.capped)
-            setOffset(next.nextOffset)
         } finally {
             setLoading(false)
         }
@@ -145,16 +157,9 @@ export function ActivityTab({ status, initial, loadMore }: Props) {
                 <CardContent>
                     {items.length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : (
                         <ul className="space-y-1.5 text-sm">
-                            {items.map((i) => (
-                                <li key={i.key} className="flex flex-wrap items-baseline gap-2">
-                                    <span className="w-24 shrink-0 text-muted-foreground" title={i.at}>{i.at.slice(0, 10)}</span>
-                                    <span>{i.text}</span>
-                                    {i.actor === 'mcp' && <span className="text-xs font-medium">via MCP</span>}
-                                </li>
-                            ))}
+                            {items.map((i) => <AuditLine key={i.id} item={i} mounted={mounted} />)}
                         </ul>
                     )}
-                    {capped && <p className="mt-3 text-xs text-muted-foreground">Older activity is not shown here; MCP reads the full audit log.</p>}
                     {hasMore && (
                         <Button variant="outline" size="sm" className="mt-4" onClick={more} disabled={loading}>Load more</Button>
                     )}

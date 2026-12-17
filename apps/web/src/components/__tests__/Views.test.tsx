@@ -550,11 +550,11 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     const status = { lastPass, lastFailure, passIntervalHours: 24, new24h: 3, new7d: 40, judged24h: 12, failures24h: 1, spend7dUsd: 0.0042,
         waitingForTriage: 7, funnel: { latest_pass: funnelWindow, last_7_days: { ...funnelWindow, passes: 4, passes_without_intake: 1 } } }
     const initial = { items: [
-        { key: 'c9', at: '2026-11-19T00:00:00Z', actor: 'web', text: 'Updated the candidate profile' },
-        { key: 'a5', at: '2026-11-18', actor: 'mcp', text: 'Applied to Acme - Engineer' },
-    ], hasMore: true, nextOffset: 2, capped: false }
-    const loadMore = jest.fn().mockResolvedValue({ items: [{ key: 'h1', at: '2026-11-01', actor: 'web', text: 'Acme - Engineer -> Interviewing' }],
-        hasMore: false, nextOffset: 3, capped: false })
+        { id: 9, at: '2026-11-19T12:00:00Z', actor: 'web', text: 'Updated the candidate profile' },
+        { id: 5, at: '2026-11-18T12:00:00Z', actor: 'mcp', text: 'Applied to Acme - Engineer', day: '2026-11-18' },
+    ], hasMore: true }
+    const loadMore = jest.fn().mockResolvedValue({ items: [{ id: 4, at: '2026-11-17T12:00:00Z', actor: 'web', text: 'Acme - Engineer -> Interviewing',
+        day: '2026-11-10T12:00:00.000Z' }], hasMore: false })
     render(<ActivityTab status={status} initial={initial} loadMore={loadMore} />)
     expect(screen.getByText('USD 0.0042')).toBeInTheDocument()
     expect(screen.getByText('Waiting for triage').nextSibling).toHaveTextContent('7')
@@ -569,8 +569,12 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     expect(screen.getByText(/stopped before recording their intake: 1/)).toBeInTheDocument()
     expect(screen.getAllByText('via MCP')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
-    await waitFor(() => expect(screen.getByText('Acme - Engineer -> Interviewing')).toBeInTheDocument())
-    expect(loadMore).toHaveBeenCalledWith(2)
+    // The day a change is for is named only when it is not the day it was stored.
+    expect(await screen.findByText('Acme - Engineer -> Interviewing (on 2026-11-10)')).toBeInTheDocument()
+    expect(screen.getByText('Applied to Acme - Engineer')).toBeInTheDocument()
+    // The time reads as the quota bar's does: the viewer's own, with the stored one as its title.
+    expect(screen.getByTitle('2026-11-19T12:00:00Z')).toHaveTextContent(new Date('2026-11-19T12:00:00Z').toLocaleString())
+    expect(loadMore).toHaveBeenCalledWith(5)
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
 })
 
