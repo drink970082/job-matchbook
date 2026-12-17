@@ -9,7 +9,7 @@ import { getKPIs } from '@/lib/analytics-actions'
 import { exportApplicationsCSV, importApplicationsCSV } from '@/lib/csv-actions'
 import { getJobPostings, markJobApplied } from '@/lib/job-actions'
 import { getCandidateProfile } from '@/lib/profile-actions'
-import { getCategories, setCategories } from '@/lib/category-actions'
+import { getCategories, getCategoriesInUse, setCategories } from '@/lib/category-actions'
 import { todayISO } from '@/lib/utils'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeApplication, makeJobPosting, makeStatusHistory } from '@/test-utils/factories'
@@ -24,6 +24,17 @@ test('getCategories returns defaults and configured=false before anything is set
     expect(configured).toBe(false)
     expect(categories).toContain('Others')
     expect(categories.length).toBeGreaterThan(1)
+})
+
+test('getCategoriesInUse names each category an application has once, configured or not, and no blank one', async () => {
+    expect(await getCategoriesInUse()).toEqual([])
+    await setCategories(['SWE', 'Unused'])
+    for (const category of ['SWE', 'Quant', 'SWE', 'swe', '', '  ', null]) {
+        await prisma.applications.create({ data: makeApplication({ category }) })
+    }
+    expect(await getCategoriesInUse()).toEqual(['Quant', 'SWE', 'swe'])
+    for (const category of await getCategoriesInUse()) expect((await getApplications({ category })).data.map((a) => a.category)).toContain(category)
+    expect((await getApplications({ category: 'Quant' })).total).toBe(1)
 })
 
 test('setCategories persists a de-duplicated list that getCategories reads back', async () => {

@@ -109,17 +109,21 @@ export function addWriteTools(server: McpServer) {
         description: "Override one posting's verdict ('restore that one' -> kept, a rescue; 'not " +
             "interested' -> cut), or clear the override to return to the stored verdict. kept also " +
             "rescues a posting a hard requirement cut. It holds until cleared, whatever the worker or the " +
-            "posting's content does; get_job then shows the state and the reason {by: 'human', text}. " +
-            'Audited in web.',
+            "posting's content does; get_job then shows the reason {by: 'human', text}. `state` in the " +
+            'answer is where the posting is now: a closed or applied posting keeps its place (closed, or ' +
+            'null with an application) whatever the override says. Audited in web.',
         inputSchema: {
             job_id: id,
             decision: z.enum(['kept', 'cut', 'clear']),
             reason: z.string().max(500).optional(),
         },
         annotations: WRITE,
-    }, ({ job_id, decision, reason }) => write(async () => (decision === 'clear'
-        ? { job_id, cleared: data(await clearOverride(job_id, 'mcp')) }
-        : { job_id, override: data(await setOverride(job_id, decision, reason, 'mcp')) })))
+    }, ({ job_id, decision, reason }) => write(async () => {
+        const result = decision === 'clear' ? await clearOverride(job_id, 'mcp')
+            : await setOverride(job_id, decision, reason, 'mcp')
+        const row = data(result)
+        return { job_id, [decision === 'clear' ? 'cleared' : 'override']: row, state: result.success ? result.state : null }
+    }))
 
     server.registerTool('set_candidate_profile', {
         description: 'Update the candidate profile, only as the operator states it. Omitted fields ' +

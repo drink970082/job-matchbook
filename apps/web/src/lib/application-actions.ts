@@ -52,6 +52,10 @@ export async function getApplications(params: {
     return { data, total }
 }
 
+// A row of the Applications table, and of its history.
+export type ApplicationRow = Awaited<ReturnType<typeof getApplications>>['data'][number]
+export type HistoryRow = Awaited<ReturnType<typeof getApplicationHistory>>['data'][number]
+
 // One application with its linked posting id (at most one), or null. Columns named, never `*` (a
 // column the schema dropped stays in a database until it is pushed).
 export async function getApplication(id: number) {
@@ -126,7 +130,7 @@ export async function addApplication(data: {
 export async function updateApplicationDetails(
     id: number,
     // A field left undefined is left unchanged: the form sends only what the user changed.
-    // A blank category falls back to CATEGORY_FALLBACK.
+    // A blank category is stored as none: the form sends it only to put back the one it found.
     data: {
         company_name?: string
         job_title?: string
@@ -143,7 +147,7 @@ export async function updateApplicationDetails(
 ) {
     try {
         checkedActor(actor)
-        const category = data.category === undefined ? undefined : data.category.trim() || CATEGORY_FALLBACK
+        const category = data.category?.trim()
 
         const found = await prisma.$transaction(async (tx) => {
             const found = await tx.applications.findUnique({ where: { id }, include: { job_posting: { select: { id: true } } } })

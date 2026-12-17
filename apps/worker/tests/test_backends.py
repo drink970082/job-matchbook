@@ -1,5 +1,6 @@
 """Provider backends: the `extract(prompt, schema) -> dict` adapters."""
 import json
+import subprocess
 import types
 
 import pytest
@@ -192,3 +193,33 @@ def test_claude_code_extract_removes_every_tool():
     # Parity with codex's --ephemeral: the JD is not saved as a session transcript.
     assert "--no-session-persistence" in cmd
     assert cmd[cmd.index("--model") + 1] == "sonnet"
+
+
+_NO_TOKENS = {"usage": {"output_tokens": 0}}
+
+
+@pytest.mark.parametrize("stdout,category,forbidden", [
+    # As claude 2.1.351 prints them: logged out, then a 401, a 403, a 429 and a 500.
+    ({"api_error_status": None, "result": "Not logged in \u00b7 Please run /login", **_NO_TOKENS},
+     "provider_auth", False),
+    ({"api_error_status": 401, "result": "x"}, "provider_auth", False),
+    ({"api_error_status": 403, "result": "x"}, "provider_auth", True),
+    ({"api_error_status": 429, "result": "x"}, "quota_exhausted", False),
+    ({"api_error_status": 500, "result": "please log in", **_NO_TOKENS}, None, False),
+    ({"result": "OAuth token revoked", **_NO_TOKENS}, "provider_auth", False),
+    # Text the model can have written is never read for a cause.
+    ({"result": "not logged in", "usage": {"output_tokens": 3}}, None, False),
+    ({"result": "not logged in"}, None, False),
+    ({"is_error": False, "result": "not logged in", **_NO_TOKENS}, None, False),
+    ("not logged in", None, False), ("[" * 200_000, None, False), ([1], None, False),
+    (None, None, False),
+])
+def test_a_failed_claude_call_names_its_cause(stdout, category, forbidden):
+    if isinstance(stdout, dict):
+        stdout = {"is_error": True, **stdout}
+    out = stdout if isinstance(stdout, (str, type(None))) else json.dumps(stdout)
+    extract = backends_requirements.make_claude_code_extract(
+        runner=lambda *_a, **_k: subprocess.CompletedProcess([], 1, out, "please log in"))
+    with pytest.raises(ModelResponseError) as exc:
+        extract("p", {})
+    assert (exc.value.category, exc.value.forbidden) == (category, forbidden)

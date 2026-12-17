@@ -2,11 +2,8 @@
 
 import { useMemo, useState } from 'react'
 
+import type { TimelineData } from '@/lib/analytics-actions'
 import { useNow } from '@/lib/use-now'
-
-interface TimelineHeatmapProps {
-    data: { date: string; count: number }[]
-}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -19,7 +16,7 @@ function getColor(count: number, max: number): string {
     return '#047857'
 }
 
-export function TimelineHeatmap({ data }: TimelineHeatmapProps) {
+export function TimelineHeatmap({ data }: { data: TimelineData }) {
     const [tooltip, setTooltip] = useState<{ x: number; y: number; date: string; count: number } | null>(null)
 
     // The grid ends on the viewer's local today, which the UTC server cannot know: it

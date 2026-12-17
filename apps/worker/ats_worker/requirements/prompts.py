@@ -24,10 +24,13 @@ REQUIREMENTS_C_AUTHORIZATION: str = _prompt["c_authorization"]
 REQUIREMENTS_C_CLEARANCE: str = _prompt["c_clearance"]
 REQUIREMENTS_FOOTER: str = _prompt["requirements_footer"]
 
+# The most of a description the requirements stage sends, on every provider.
+MAX_DESCRIPTION_CHARS = 16384
+
 def truncate(text: str, max_chars: int, label: str = "description") -> str:
     """Cap a blob so it can't blow the context window.
 
-    Ollama silently drops tokens past num_ctx; a visible marker is better than a
+    Ollama silently drops tokens past its context window; a visible marker is better than a
     half-read JD (or résumé) judged as if complete. `label` names what was cut so a
     truncated résumé and a truncated JD are distinguishable in the prompt.
     """
@@ -35,9 +38,9 @@ def truncate(text: str, max_chars: int, label: str = "description") -> str:
         return text[:max_chars] + f"\n\n…[{label} truncated to fit context]"
     return text
 
-def job_block(posting: dict, max_desc_chars: int) -> str:
+def job_block(posting: dict) -> str:
     """The JOB section of the requirements prompt: title, company, location, description."""
-    description = truncate(str(posting.get("description", "")), max_desc_chars)
+    description = truncate(str(posting.get("description", "")), MAX_DESCRIPTION_CHARS)
     header = f"=== JOB: {posting.get('job_title', '')} at {posting.get('company_name', '')} ===\n"
     location = str(posting.get("location") or "").strip() or "(not specified)"
     return f"{header}Location: {location}\n{description}\n"

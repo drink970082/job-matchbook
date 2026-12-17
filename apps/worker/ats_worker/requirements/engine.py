@@ -114,8 +114,7 @@ def requirements_need_provider(posting: dict, *, extract, candidate: dict | None
     snippets = sponsorship_snippets(description)
     return bool(candidate_block(candidate, snippets))
 
-def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None = None,
-                   num_ctx: int = 8192) -> dict:
+def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None = None) -> dict:
     """Check `posting` against the candidate's hard requirements — a cheap pass
     (no résumé, no profile). Combines three signals into one verdict:
 
@@ -150,7 +149,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     if gated["disqualified"]:
         return gated
 
-    job = job_block(posting, num_ctx * 2)
+    job = job_block(posting)
     description = str(posting.get("description") or "")
     # CODE retrieves the sponsorship evidence before the call and hands it to the model
     # to LABEL. The model is never asked to find it — see `_check_authorization`.
