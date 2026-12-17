@@ -14,6 +14,10 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- [#386](https://github.com/drink970082/job-matchbook/issues/386) on `chore/db-row-access`:
+  the triage give-up policy and the counted-pass rules leave `db.py` for `triage.py` and
+  `run.py`.
+
 ## Do next — the pick order
 
 1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's
