@@ -21,7 +21,11 @@ test('Sources adds a board from a careers URL and removes one after a confirm', 
     await page.getByRole('button', { name: 'Remove Hooli Labs' }).click()
     await expect(page.locator('tr', { hasText: 'Hooli Labs' })).toHaveCount(0)
 
-    await page.getByRole('link', { name: 'Activity' }).click()
+    // Not a tab (#448): Settings links to it.
+    const tabs = page.getByRole('navigation')
+    await expect(tabs.getByRole('link', { name: 'Activity' })).toHaveCount(0)
+    await tabs.getByRole('link', { name: 'Settings' }).click()
+    await page.getByRole('link', { name: 'Activity', exact: true }).click()
     await expect(page).toHaveURL(/\/activity$/)
     await expect(page.getByText('Added board Hooli Labs')).toBeVisible()
     await expect(page.getByText('Removed board Hooli Labs')).toBeVisible()

@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { getCategories } from '@/lib/category-actions'
 import { getMcpTemplates } from '@/lib/mcp/templates'
 import { AppShell } from '@/components/AppShell'
@@ -16,6 +17,10 @@ export default async function SettingsPage() {
         <AppShell active="/settings">
             <Card>
                 <CardContent className="space-y-8 pt-6">
+                    <p className="text-sm text-muted-foreground">
+                        What the last pass did, the intake funnel and the timeline of changes are on the{' '}
+                        <Link className="underline" href="/activity">Activity</Link> page.
+                    </p>
                     <AiClientSettings templates={getMcpTemplates()} />
                     <div className="border-t pt-8"><ProviderSettings /></div>
                     <div className="border-t pt-8"><SourceSettings /></div>

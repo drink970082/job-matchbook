@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 export default async function ActivityPage() {
     const [status, initial] = await Promise.all([getActivityStatus(), getActivityTimeline()])
     return (
-        <AppShell active="/activity">
+        <AppShell>
             <ActivityTab status={status} initial={initial} loadMore={getActivityTimeline} />
         </AppShell>
     )

@@ -94,7 +94,11 @@ application is in no state.
   `closures` (the re-check of stored postings at their source), `requirements` and `triage`.
   Every tally calls a cut `cut`; `would_cut` is what the requirements would cut, counted
   before the confirmation.
-- **intake funnel**: listed, dropped, cut by reason, kept. The product's main view.
+- **pass problem**: what the last pass says the user has to act on: it failed, the worker may be
+  stopped or hung, or a stage was skipped. Every page shows it in one line, with a subscription
+  that needs a new login. A failed board is none: it is board health.
+- **intake funnel**: listed, dropped, cut by reason, kept. The web shows it on the Activity page
+  and, before the confirmation, in the setup checklist.
 - **board health**: what each board returned on its last pass.
   - **stopped listing**: a recipe board that listed no posting and has stored ones. Its recipe
     may match nothing any more, so it may not be an empty board. The health `stopped_listing`.

@@ -7,6 +7,16 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A pass problem shows on every page, and Activity is no longer a tab (#448)**: when the last pass failed, the
+  worker may be stopped or hung, a stage was skipped, or Codex or Claude Code needs a new login, one line above
+  every page says so and links to Activity. Before, only the Activity page did, so a stopped worker looked like a
+  day with no new postings. A board that fails shows no line: the Sources page has board health. During
+  setup the line does not repeat the checklist.
+  - Settings links to the Activity page, at the same address. The tab bar now fits a 390 px wide phone screen.
+  - The line says what the last pass found: after you add a key or log in again, it goes with the next pass.
+  - A triage skipped for want of an OpenRouter key says where to add one, and one skipped for a too long profile says so.
+  - MCP `get_ats_overview`: `last_pass.problem` names a skipped stage too, where it was null, and the new `login_problem` names a
+    subscription that needs a new login.
 - **A recipe board that stops listing postings says so (#402)**: when a site changes and a recipe
   matches nothing any more, the board read "Board listed nothing", as if the company had no open jobs. A
   recipe board (`custom` or `browser`) that lists nothing and has stored postings now reads "Listed

@@ -5,9 +5,8 @@ import { Prisma } from '@prisma/client'
 import { hasIntake, intakeFunnel, type FunnelPosting, type IntakeFunnel } from '@/lib/intake-funnel'
 import { STATE_SQL } from '@/lib/posting-state.mjs'
 import { getStateCounts } from '@/lib/job-actions'
-import { latestPass, NEWEST_FIRST } from '@/lib/latest-pass'
-import { parseObject, type PassCounts, type PassFailure } from '@/lib/pass-record'
-import { DEFAULT_PASS_INTERVAL } from '@/lib/source-settings'
+import { passHealth } from '@/lib/latest-pass'
+import { parseObject, type PassCounts } from '@/lib/pass-record'
 
 // The Activity page's status strip (#210): what the worker's passes did. What the user and the
 // AI client changed is audit-actions.ts.
@@ -26,29 +25,17 @@ function spentUsd(counts: PassCounts): Prisma.Decimal {
 // passes of the last 7 days spent, and posting counts. `lib/pass-record.ts` turns the pass
 // into the strip's lines.
 export async function getActivityStatus() {
-    const [lastPass, settings, new24h, new7d, states, week] = await Promise.all([
-        latestPass(),
-        prisma.runtime_settings.findUnique({ where: { id: 1 }, select: { pass_interval_hours: true } }),
+    const [health, new24h, new7d, states, week] = await Promise.all([
+        passHealth(),
         prisma.job_postings.count({ where: { created_at: { gte: iso(DAY) } } }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(7 * DAY) } } }),
         getStateCounts(),
         weekPasses(),
     ])
     const spend7d = week.reduce((sum, r) => sum.plus(spentUsd(r.counts)), new Prisma.Decimal(0))
-    // A dead pass is marked failed only as the next one starts running, so the latest
-    // row hides it: read the failures since the last ok pass separately.
-    const lastOk = await prisma.pass_records.findFirst({ where: { status: 'ok' }, orderBy: NEWEST_FIRST, select: { started_at: true } })
-    const failedSince = { status: 'failed', ...(lastOk ? { started_at: { gt: lastOk.started_at } } : {}) }
-    const [failed, failedCount] = await Promise.all([
-        prisma.pass_records.findFirst({ where: failedSince, orderBy: NEWEST_FIRST }),
-        prisma.pass_records.count({ where: failedSince }),
-    ])
     const funnel = await readIntakeFunnel(week)
-    const lastFailure: PassFailure | null = failed
-        && { startedAt: failed.started_at, errorCategory: failed.error_category, since: failedCount }
     return {
-        lastPass, lastFailure, passIntervalHours: settings?.pass_interval_hours ?? DEFAULT_PASS_INTERVAL, new24h, new7d,
-        inProgress: states.in_progress, spend7dUsd: spend7d.toDecimalPlaces(4).toNumber(), funnel,
+        ...health, new24h, new7d, inProgress: states.in_progress, spend7dUsd: spend7d.toDecimalPlaces(4).toNumber(), funnel,
     }
 }
 
