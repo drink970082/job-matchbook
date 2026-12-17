@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { seed } from './helpers/seed.mjs'
+import { answerBoardCheck, seed } from './helpers/seed.mjs'
 
 test.beforeEach(async () => {
     await seed()
@@ -15,7 +15,7 @@ test('Sources adds a board from a careers URL and removes one after a confirm', 
     await page.getByLabel('Careers or job URL').fill('https://jobs.lever.co/hooli-labs')
     await expect(page.getByLabel('Company name')).toHaveValue('Hooli Labs')
     await page.getByRole('button', { name: 'Add board' }).click()
-    await expect(page.locator('tr', { hasText: 'Hooli Labs' })).toContainText('Never fetched')
+    await expect(page.locator('tr', { hasText: 'Hooli Labs' })).toContainText('Checking the board...')
 
     page.once('dialog', (d) => d.accept())
     await page.getByRole('button', { name: 'Remove Hooli Labs' }).click()
@@ -28,4 +28,33 @@ test('Sources adds a board from a careers URL and removes one after a confirm', 
     await expect(page.getByText('Last pass', { exact: true })).toBeVisible()
     await expect(page.getByText('Waiting for triage')).toBeVisible()
     await expect(page.getByText('Intake funnel')).toBeVisible()
+})
+
+// #415: the add is immediate; the worker's answer comes to the row by itself, in every tab.
+test('a board added in Sources shows what the worker found, and a refused one offers its removal', async ({ page, context }) => {
+    await page.goto('/sources')
+    const row = (p: typeof page, name: string) => p.locator('tr', { hasText: name })
+    for (const name of ['Hooli Labs', 'Pied Piper']) {
+        await page.getByLabel('Careers or job URL').fill(`https://jobs.lever.co/${name.toLowerCase().replace(' ', '-')}`)
+        await page.getByRole('button', { name: 'Add board' }).click()
+        await expect(row(page, name)).toContainText('Checking the board...')
+    }
+    const other = await context.newPage()
+    await other.goto('/sources')
+    await expect(row(other, 'Pied Piper')).toContainText('Checking the board...')
+
+    await answerBoardCheck('hooli-labs', null)
+    await expect(row(page, 'Hooli Labs')).toContainText('Lists postings')
+    await expect(row(page, 'Pied Piper')).toContainText('Checking the board...')
+    await answerBoardCheck('pied-piper', 'board not found (HTTP 404): check the slug, or the company moved ATS')
+    for (const p of [page, other]) {
+        await expect(row(p, 'Pied Piper')).toContainText('Board check: board not found (HTTP 404)')
+    }
+
+    page.once('dialog', (d) => d.accept())
+    await row(page, 'Pied Piper').getByRole('button', { name: 'Remove board' }).click()
+    await expect(row(page, 'Pied Piper')).toHaveCount(0)
+    await page.getByLabel('Careers or job URL').fill('https://jobs.lever.co/pied-piper')
+    await page.getByRole('button', { name: 'Add board' }).click()
+    await expect(row(page, 'Pied Piper')).toContainText('Checking the board...') // not the older answer
 })

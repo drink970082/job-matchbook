@@ -12,6 +12,8 @@ test('the Jobs page lists the remaining set by default, as job-board rows', asyn
     const acme = page.locator('tr', { hasText: 'Acme Robotics' })
     await expect(acme).toBeVisible()
     await expect(acme.getByRole('link', { name: 'Apply: Backend Engineer' })).toHaveAttribute('href', 'https://acme.example/jobs/1')
+    // Stored long ago and not seen since: the row says so (#481).
+    await expect(acme).toContainText(/Last seen \d+d ago/)
     for (const hidden of ['Globex Analytics', 'Recent Synthetic Systems', 'Initech Cloud', 'Umbrella Labs', 'Older Synthetic Company 01']) {
         await expect(page.getByText(hidden)).toHaveCount(0)
     }

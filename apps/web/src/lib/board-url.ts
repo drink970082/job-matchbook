@@ -28,11 +28,9 @@ export const SLUG_OK = (slug: string, source = '') =>
     (SPACED_SOURCES.has(source) ? /^[A-Za-z0-9._/-]+( [A-Za-z0-9._/-]+)*$/ : /^[A-Za-z0-9._/-]+$/).test(slug)
     && !slug.includes('..') && !slug.startsWith('/') && !slug.endsWith('/') && !slug.includes('//')
     && !(SUBDOMAIN_SOURCES.has(source) && /[./]/.test(slug))
-// A first path segment that is a route on that host, not a company slug.
-const ROUTE_SEGMENT: Record<string, string> = {
-    'boards.greenhouse.io': 'embed', 'job-boards.greenhouse.io': 'embed', 'job-boards.eu.greenhouse.io': 'embed',
-    'apply.workable.com': 'j', 'jobs.smartrecruiters.com': 'oneclick-ui',
-}
+// A first path segment that is a route on that source's hosts, not a company slug.
+const ROUTE_SEGMENT: Record<string, string> = { greenhouse: 'embed', workable: 'j', smartrecruiters: 'oneclick-ui' }
+const HOST_LABEL = /^[a-z0-9_-]+$/
 
 function decode(s: string): string | null {
     try { return decodeURIComponent(s) } catch { return null }
@@ -47,11 +45,14 @@ export function resolveBoardUrl(raw: string | null | undefined): ResolvedBoard |
     }
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
     const host = u.hostname.toLowerCase()
+    // URL() repairs a host (percent-encoded, non-ASCII, after "\\" or one slash); the worker does not.
+    const typed = /^https?:\/\/(?:[^/?#]*@)?([^/?#:]*)/i.exec(String(raw).trim())?.[1]
+    if (typed?.toLowerCase() !== host) return null
     const parts = u.pathname.split('/').filter(Boolean)
     // Single-segment slugs never contain '/' (a decoded %2F); workday's is built below.
     const board = (source: string, slug: string | null | undefined, multi = false) =>
         (slug && SLUG_OK(slug, source) && (multi || !slug.includes('/'))
-            && slug.toLowerCase() !== ROUTE_SEGMENT[host] ? { source, slug } : null)
+            && slug.toLowerCase() !== ROUTE_SEGMENT[source] ? { source, slug } : null)
 
     if (GREENHOUSE_HOSTS.has(host)) {
         // boards.greenhouse.io/embed/job_board?for=acme names the board in a query param.
@@ -71,7 +72,7 @@ export function resolveBoardUrl(raw: string | null | undefined): ResolvedBoard |
     // site is the segment before `job` (as resolve.py), else the first non-locale segment.
     if (host.endsWith('.myworkdayjobs.com')) {
         const labels = host.split('.')
-        if (labels.length < 4 || !labels[0] || !labels[1]) return null
+        if (labels.length < 4 || !labels.slice(0, 2).every((l) => HOST_LABEL.test(l))) return null
         const job = parts.indexOf('job')
         const site = job > 0 ? parts[job - 1] : parts.find((p) => !LOCALE.test(p))
         return site && !LOCALE.test(site) && site.toLowerCase() !== 'wday' && !site.includes('/')

@@ -42,6 +42,55 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   waits, the retries and the 30-second cap on a rate limit are as before. A Cloudflare
   challenge is named `bot_wall` there too, with no retry. On Workday a `Retry-After` of zero,
   or a date already past, now waits 2, 4, then 8 seconds, as phenom did, not half a second.
+- **The profile form saves only the fields you edited (#436)**: a Settings tab opened before
+  another tab or your AI client changed the profile no longer puts the older values back. After a
+  save the form shows what is stored, and names the fields that changed since it last showed them,
+  also beside the Confirm button. If a field you edited was changed in the meantime, nothing is
+  saved: the form shows the value stored now, and a second Save replaces it. MCP
+  `set_candidate_profile` works as before.
+  - A save with no edit writes nothing. On a new install it stored an empty profile.
+  - A confirmation that gets no answer within 10 seconds says that it may not have happened,
+    and the page is read again.
+- **The web reads a board URL by the worker's rule (#413)**: the Sources form and MCP
+  `add_source` took `careers.smartrecruiters.com/oneclick-ui`, a page of the platform, for a
+  company, and a Workday host written with a percent-encoded or non-ASCII character. Boards already
+  on the watchlist are not touched.
+- **A board added in Sources is checked at once (#415)**: the add is immediate as before, and
+  the worker then reads the board's list. The row says "Checking the board", then "Lists
+  postings" or why the check failed, with a button to remove the board. A wrong address
+  read "Never fetched" until the next pass, up to a day later. The board is never refused or removed for
+  its check. Without a running worker daemon the row reads "Not checked". Restart the worker
+  with this version: an older one answers only within 40 seconds of the add.
+- **Settings has "Connect an AI client" (#477)**: the connection commands and the texts to give
+  your client are there for good. They were only in the setup checklist, which goes away when
+  setup is complete; its step now links to the section.
+  - New: a command for Gemini CLI. Google serves it only to paid API keys and to Gemini Code
+    Assist Standard and Enterprise licenses since June 18, 2026.
+  - "Set me up" saves your profile and adds boards only once you agree, and ends by telling you
+    what is left to do in the web: choose the AI provider, and confirm the profile. "Log an
+    application" and "Update statuses from my email" say the rules your client has to keep: no
+    duplicate, no guess, and nothing written from your email before you confirm it.
+- **Catch up from older email (#478)**: a new text in Settings, "Connect an AI client", has your
+  client go through every application still at Applied, search your mail from the day you applied,
+  and propose what it finds in batches. No message found is reported, never recorded.
+  - **A status is recorded once per day for an application**, in the web and over MCP: the same
+    status on the same day is refused, and the message names the history row that has it and the
+    current status. A second reading of the same mail, with the same date, leaves no duplicate, in
+    whatever time zone the server runs. Two exceptions: a status recorded before this version counts
+    on the day your history shows, which can be a day off; and a change your client records without
+    a date is on the server's day (`TZ`). To take back a wrong status, delete it in the history; choosing the earlier one again on the day it was recorded is refused.
+- **MCP `list_jobs` can search description text (#479)**: `search_descriptions: true` also looks for
+  `search` in the descriptions, as "Search in JD" does on the Jobs page. Off by default.
+- **An unexpected MCP failure is logged whole (#480)**: the client is told to check the server, and
+  the web's log now has the error and not only its type. Notes and descriptions are left out of it.
+  - **`list_jobs` and `get_job` no longer return `source_absent_count`**, an internal count that was
+    never meant to be there. The other fields are the same, and a new column no longer appears by itself.
+  - The server reports the version of `package.json`, and the web page describes itself as what it is.
+- **Kept means not known to be closed (#481)**: MCP told your AI client that kept postings are "open
+  at their source", which the product does not know. It now says what is known, where to read when
+  the source last listed a posting, and to check its page before recommending an old one.
+  - On the Jobs page a kept posting says "Last seen 12d ago" when it was neither seen at its source
+    nor confirmed by a check in the last 7 days. What is listed, and its order, is the same.
 - **A sponsorship cut says what made it (#425)**: "no visa sponsorship offered" when the model
   read the posting's sentence as a refusal, "no visa sponsorship offered (matched by phrase)" when
   the fixed phrase list did because the model gave no label. The same postings are cut, under the

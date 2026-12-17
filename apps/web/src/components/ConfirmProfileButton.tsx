@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { confirmCandidateProfile } from '@/lib/profile-actions'
-import { answer } from '@/lib/answer'
+import { answer, failedOnServer } from '@/lib/answer'
 import { useShownProfile } from './ShownProfile'
 
 // The confirmation gate (#227): the one click that lets the worker spend on model stages.
@@ -24,7 +24,10 @@ export function ConfirmProfileButton({ version }: { version: number }) {
             }
             router.refresh()
         } catch (e: any) {
-            setRefusal(`Could not confirm: ${e.message}`)
+            if (failedOnServer(e)) return setRefusal('Could not confirm')
+            // It may be stored a moment later; confirming twice is harmless.
+            setRefusal('The confirmation got no answer and may not have happened. If this button is still here, confirm again.')
+            router.refresh()
         }
     })
     return (
@@ -36,6 +39,7 @@ export function ConfirmProfileButton({ version }: { version: number }) {
             <Button size="sm" onClick={(e) => { if (e.detail < 2) confirm() }}
                 disabled={busy || shown === null || !!form?.dirty}>Confirm profile and start evaluating</Button>
             {refusal && <span role="alert" className="text-sm text-red-600">{refusal}</span>}
+            {form?.news && <span>{form.news}</span>}
             {form?.dirty && <span>The form below has unsaved changes: save or discard them first.</span>}
             {form && shown === null && !form.dirty && !busy && (
                 <>
