@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import defaultdict
 from functools import lru_cache
 
 import pycountry
@@ -467,15 +468,16 @@ def _allowed_entry_codes(entry) -> set[str]:
 
 
 @lru_cache(maxsize=None)
-def _places_in(country: str) -> frozenset[str]:
-    """Folded names of every city (alternate names included) and subdivision in `country`,
-    whatever its size: the indexes above keep only the largest namesake."""
+def _place_names() -> dict[str, set[str]]:
+    """Country code -> folded names of its every city (alternate names included) and
+    subdivision, whatever the size: the indexes above keep only the largest namesake."""
     import geonamescache
-    names = {_fold(name) for c in geonamescache.GeonamesCache().get_cities().values()
-             if c["countrycode"] == country
-             for name in (c["name"], *(c.get("alternatenames") or []))}
-    return frozenset(names | {_fold(s.name) for s in pycountry.subdivisions
-                              if s.country_code == country})
+    names: dict[str, set[str]] = defaultdict(set)
+    for c in geonamescache.GeonamesCache().get_cities().values():
+        names[c["countrycode"]].update(map(_fold, (c["name"], *(c.get("alternatenames") or []))))
+    for sub in pycountry.subdivisions:
+        names[sub.country_code].add(_fold(sub.name))
+    return dict(names)
 
 
 def _cut_country(evidence: list, location_str) -> str:
@@ -499,7 +501,7 @@ def _cut_country(evidence: list, location_str) -> str:
         return own
     folded = _fold(first)
     for code in later:
-        if not {folded, _strip_site_suffix(folded)}.isdisjoint(_places_in(code)):
+        if not {folded, _strip_site_suffix(folded)}.isdisjoint(_place_names().get(code, ())):
             return code
     if len(evidence) > 1:
         token, kind, code = evidence[1]
@@ -523,8 +525,9 @@ def _tokenize(location_str) -> list[str]:
 def location_verdict(location_str, allowed_locations) -> tuple[bool, str] | None:
     """Decide keep/discard for a posting's board `location` string against the candidate's
     `allowed_locations`, in CODE (no LLM). Returns `(keep, note)`, the note being "remote",
-    or "located in <Country>" on a discard: where the first place named is (`_cut_country`). It says
-    nothing of the work arrangement, since a remote or hybrid posting is cut by place too.
+    or "located in <Country>" on a discard: where the first place named is (`_cut_country`).
+    It says nothing of the work arrangement, since a remote or hybrid posting is cut by place
+    too.
 
     None means the string gives no evidence either way. The posting keeps by policy (err
     toward keep), but that is not a passed check, so the caller records none.

@@ -398,7 +398,8 @@ which reaches the human.
 `location_verdict` matches the board's location string against the candidate's `locations`.
 No model is involved, and it may cut on its own. A cut's note is "located in India": where
 the first place named is, and nothing about the work arrangement, since `Remote - India` is cut
-too. A country the string names decides over the place's largest namesake (`Santiago, Chile`). Rows stored before #428 say "on-site in".
+too. A country the string names decides over the place's largest namesake when it has a place
+of that name (`Santiago, Chile`). Rows stored before #428 say "on-site in".
 
 - **Tier A:** a token that names a country (including aliases resolved through
   `_COUNTRY_ALIASES`: `UK`, `England`, `Scotland`, `LDN`, `UAE`) or a US state decides
