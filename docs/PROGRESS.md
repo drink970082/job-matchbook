@@ -14,11 +14,6 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- `chore/glossary-table-names-389-414`: [#389](https://github.com/drink970082/job-matchbook/issues/389)
-  and [#414](https://github.com/drink970082/job-matchbook/issues/414), the watchlist and
-  pass record tables and the board health words. Renames across both apps: no other branch
-  beside it.
-
 ## Do next — the pick order
 
 1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's
