@@ -1774,6 +1774,8 @@ changes it.
 | An edit leaves the fields it does not change, newer notes included | `apps/web/src/__tests__/application-edit.int.test.ts::a title edit leaves a newer note intact` |
 | A stale notes edit is refused whole | `apps/web/src/__tests__/application-edit.int.test.ts::a stale notes edit is refused, with nothing of the same save stored` |
 | The form compares with the text its edit started from, not the row reloaded after a refusal | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::sends a notes edit with the text it started from, also after the application changed under it` |
+| After a lost answer, an edit begun on a row read since starts from that row alone | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::after a save with no answer, Cancel and Edit on a row read since start from that row alone` |
+| A retry names every notes text a lost answer may have stored | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::after several saves with no answer, the next one names every text that may be stored` |
 | A notes append keeps a web edit and another append | `apps/web/src/__tests__/application-edit.int.test.ts::an append after a web edit keeps both, and so do two appends` |
 | A `date_applied` edit moves the first history row and recomputes the status | `apps/web/src/__tests__/application-edit.int.test.ts::correcting the date applied moves the first history row, and the status follows` |
 | A `date_applied` later than another history row is refused | `apps/web/src/__tests__/application-edit.int.test.ts::a date applied later than another status is refused, with nothing of the same save stored` |
