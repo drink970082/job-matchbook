@@ -2,11 +2,8 @@
 
 import { useMemo, useState } from 'react'
 
+import type { StatusFlow } from '@/lib/analytics-actions'
 import { NO_REPLY, type ChartStatus } from '@/lib/application-status'
-
-interface SankeyChartProps {
-    data: { from: string; to: string; value: number }[]
-}
 
 // Muted, low-saturation palette — every hue sits around L≈62% S≈22% so they read
 // as quiet variants of the same family rather than competing accents.
@@ -77,7 +74,7 @@ function getNodeColumn(name: string, data: { from: string; to: string }[]): numb
     return depth.get(name) ?? 1
 }
 
-export function SankeyChart({ data }: SankeyChartProps) {
+export function SankeyChart({ data }: { data: StatusFlow }) {
     const [hoveredLink, setHoveredLink] = useState<number | null>(null)
 
     const { nodePositions, links, svgWidth, svgHeight } = useMemo(() => {

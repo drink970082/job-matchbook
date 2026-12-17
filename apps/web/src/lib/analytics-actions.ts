@@ -26,6 +26,8 @@ export async function getKPIs() {
     return stats
 }
 
+export type KPIs = Awaited<ReturnType<typeof getKPIs>>
+
 // The chart reads return their rows; a database failure throws, so that the page can say the
 // chart could not be loaded rather than show it empty.
 export async function getStatusFlow() {
@@ -60,6 +62,8 @@ export async function getStatusFlow() {
     })
 }
 
+export type StatusFlow = Awaited<ReturnType<typeof getStatusFlow>>
+
 export async function getTimelineData() {
     const apps = await prisma.applications.findMany({
         select: { date_applied: true },
@@ -75,3 +79,4 @@ export async function getTimelineData() {
         .map(([date, count]) => ({ date, count }))
         .sort((a, b) => a.date.localeCompare(b.date))
 }
+export type TimelineData = Awaited<ReturnType<typeof getTimelineData>>

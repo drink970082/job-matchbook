@@ -1,12 +1,16 @@
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
-import { getApplication, getApplications, addApplication, updateApplicationStatus, deleteApplication, getApplicationHistory, deleteHistoryItem, updateApplicationDetails } from '@/lib/application-actions'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { getApplication, getApplications, addApplication, updateApplicationStatus, deleteApplication, getApplicationHistory, deleteHistoryItem, updateApplicationDetails, type ApplicationRow, type HistoryRow } from '@/lib/application-actions'
 import { getLinkSuggestions, unlinkApplication } from '@/lib/link-actions'
-import { getKPIs, getStatusFlow, getTimelineData } from '@/lib/analytics-actions'
+import { getKPIs, getStatusFlow, getTimelineData, type KPIs, type StatusFlow, type TimelineData } from '@/lib/analytics-actions'
+import { getCategoriesInUse } from '@/lib/category-actions'
 import { exportApplicationsCSV, importApplicationsCSV } from '@/lib/csv-actions'
+import { applicationWrite, followApplicationWrites } from '@/lib/application-writes'
 import { answer, tellWriteFailed } from '@/lib/answer'
 import { todayISO } from '@/lib/utils'
+import type { NewApplication } from './AddApplicationForm'
+import type { ApplicationFilters } from './ApplicationTable'
 import { ApplicationsTab } from './ApplicationsTab'
 import { KPIGrid } from './KPIGrid'
 import { StatusHistoryModal, type ApplicationEdit, type EditResult } from './StatusHistoryModal'
@@ -17,14 +21,21 @@ import { Download, Link2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface ApplicationsViewProps {
-    initialApps: any[]
-    initialKpis: any
+    initialApps: ApplicationRow[]
+    initialKpis: KPIs
     totalApps: number
     // Null: the page could not read that chart.
-    initialStatusFlow: any[] | null
-    initialTimeline: any[] | null
+    initialStatusFlow: StatusFlow | null
+    initialTimeline: TimelineData | null
     categoryOptions: string[]
+    initialCategoriesInUse: string[]
 }
+
+const PAGE_SIZE = 10
+
+// The renderings of this page shown so far, by their rows. Back and Forward bring one back as it
+// was rendered, without what was written since.
+const shownBefore = new WeakSet<ApplicationRow[]>()
 
 // Importing the largest file the server takes (1 MB, 20,000 short rows) runs for 40 seconds.
 const IMPORT_ANSWER_MS = 180_000
@@ -37,6 +48,7 @@ export function ApplicationsView({
     initialStatusFlow,
     initialTimeline,
     categoryOptions,
+    initialCategoriesInUse,
 }: ApplicationsViewProps) {
     const [apps, setApps] = useState(initialApps)
     const [kpis, setKpis] = useState(initialKpis)
@@ -47,8 +59,9 @@ export function ApplicationsView({
     const [targetPage, setTargetPage] = useState(0)
     const [statusFlow, setStatusFlow] = useState(initialStatusFlow)
     const [timeline, setTimeline] = useState(initialTimeline)
-    const [selectedApp, setSelectedApp] = useState<any>(null)
-    const [historyData, setHistoryData] = useState<any[]>([])
+    const [categoriesInUse, setCategoriesInUse] = useState(initialCategoriesInUse)
+    const [selectedApp, setSelectedApp] = useState<ApplicationRow | null>(null)
+    const [historyData, setHistoryData] = useState<HistoryRow[]>([])
     const openId = useRef<number | null>(null)
     openId.current = selectedApp?.id ?? null
     const [isHistoryOpen, setIsHistoryOpen] = useState(false)
@@ -56,12 +69,13 @@ export function ApplicationsView({
     // Link to postings (#241): one application, or 'all' unlinked ones.
     const [linking, setLinking] = useState<number | 'all' | null>(null)
 
-    // What the last load of the table, or of the figures and charts, could not read. The page
+    // What the last load of the table, or of the figures, the charts and the category filter's
+    // list, could not read. The page
     // then keeps what it had and says so: old rows are not passed off as the answer.
     const [failed, setFailed] = useState({ list: false, charts: false })
     const loads = useRef({ list: 0, charts: 0 })
     // What the table asked for last, and what the rows shown were read with.
-    const query = useRef({ page: 0, filters: {} })
+    const query = useRef<{ page: number; filters: ApplicationFilters }>({ page: 0, filters: {} })
     const shown = useRef(query.current)
 
     // One load of one part of the page. The last one started decides what is shown.
@@ -77,8 +91,19 @@ export function ApplicationsView({
     const loadList = useCallback(() => {
         const asked = query.current
         return load('list', async () => {
-            const { data, total } = await answer(getApplications({ page: asked.page, size: 10, ...asked.filters }))
-            return () => { shown.current = asked; setApps(data); setTotal(total); setPage(asked.page) }
+            for (let page = asked.page; ;) {
+                const { data, total } = await answer(getApplications({ page, size: PAGE_SIZE, ...asked.filters }))
+                const last = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1)
+                // A page past the end, as after its only row was deleted: the last page instead.
+                if (page > last && query.current === asked) { page = last; continue }
+                return () => {
+                    query.current = shown.current = { ...asked, page }
+                    setApps(data)
+                    setTotal(total)
+                    setPage(page)
+                    setTargetPage(page)
+                }
+            }
         }, () => {
             // The paging goes back to the rows shown. Not under another filter, whose pages
             // they are not: "Load again" then asks for the new filter's.
@@ -90,13 +115,22 @@ export function ApplicationsView({
 
     // After every write, also one whose answer was lost: the server runs a page's actions in
     // order, so this shows what the write stored.
-    const refreshData = () => Promise.all([loadList(), load('charts', async () => {
-        const [newKpis, flow, time] = await Promise.all([
-            answer(getKPIs()), answer(getStatusFlow()), answer(getTimelineData())])
-        return () => { setKpis(newKpis); setStatusFlow(flow); setTimeline(time) }
-    })])
+    const refreshData = useCallback(() => Promise.all([loadList(), load('charts', async () => {
+        const [newKpis, flow, time, inUse] = await Promise.all([
+            answer(getKPIs()), answer(getStatusFlow()), answer(getTimelineData()), answer(getCategoriesInUse())])
+        return () => { setKpis(newKpis); setStatusFlow(flow); setTimeline(time); setCategoriesInUse(inUse) }
+    })]), [load, loadList])
 
-    const handleFilterChange = useCallback(async (filters: any) => {
+    // A page just rendered is not read again, unless the browser's history brought it back or a
+    // write made elsewhere ended meanwhile. One that ends later is read when it does.
+    useEffect(() => {
+        const { missed, stop } = followApplicationWrites(refreshData)
+        if (missed || shownBefore.has(initialApps)) refreshData()
+        shownBefore.add(initialApps)
+        return stop
+    }, [initialApps, refreshData])
+
+    const handleFilterChange = useCallback(async (filters: ApplicationFilters) => {
         query.current = { page: 0, filters }
         setTargetPage(0)
         await loadList()
@@ -112,7 +146,7 @@ export function ApplicationsView({
     // may have been made, so the page is read again.
     const write = async <T extends { success: boolean; error?: string }>(call: Promise<T>, onLost?: () => void) => {
         try {
-            const result = await answer(call)
+            const result = await answer(applicationWrite(call))
             if (result.success) return result as T & { success: true }
             toast.error(result.error)
         } catch (error) {
@@ -134,7 +168,7 @@ export function ApplicationsView({
     }
 
     // Answers whether it was added, so the form is cleared only then.
-    const handleAddApplication = async (data: any) => {
+    const handleAddApplication = async (data: NewApplication) => {
         const result = await write(addApplication(data))
         if (!result) return false
         const linkedTo = result.data!.linked_job_id
@@ -181,7 +215,7 @@ export function ApplicationsView({
     }
 
     const handleViewHistory = async (id: number) => {
-        const app = apps.find((a: any) => a.id === id)
+        const app = apps.find((a) => a.id === id)
         if (app) {
             setSelectedApp(app)
             openId.current = id
@@ -203,6 +237,7 @@ export function ApplicationsView({
     }
 
     const handleDeleteHistory = async (historyId: number) => {
+        if (!selectedApp) return
         const { id } = selectedApp
         if (!(await write(deleteHistoryItem(historyId), () => reloadHistory(id)))) return
         toast.success('History entry deleted')
@@ -217,7 +252,7 @@ export function ApplicationsView({
         let lost = false
         const result = await write(updateApplicationDetails(id, edit), () => { lost = true })
         // The dialog may show another application by the time this answers.
-        const show = (row: object) => setSelectedApp((app: any) => (app?.id === id ? { ...app, ...row } : app))
+        const show = (row: Partial<ApplicationRow>) => setSelectedApp((app) => (app?.id === id ? { ...app, ...row } : app))
         if (result) {
             toast.success('Application updated')
             const { notes_from: _, ...changes } = data
@@ -255,7 +290,7 @@ export function ApplicationsView({
 
     // Null when nothing was imported (a refused file); else what ImportCSVDialog lists.
     const handleImportCSV = async (text: string) => {
-        const result = await answer(importApplicationsCSV(text), IMPORT_ANSWER_MS).catch(() => null)
+        const result = await answer(applicationWrite(importApplicationsCSV(text)), IMPORT_ANSWER_MS).catch(() => null)
         if (!result) {
             refreshData()
             return { errors: [], warnings: [], stopped: 'No answer from the server: some rows, or all of them, may have been stored. ' +
@@ -302,7 +337,7 @@ export function ApplicationsView({
                 <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
                     <p>
                         {failed.list && 'The applications could not be loaded: the table may be out of date, or not match its filters. '}
-                        {failed.charts && 'The figures and charts could not be loaded: they may be out of date.'}
+                        {failed.charts && 'The figures, charts and category filter could not be loaded: they may be out of date.'}
                     </p>
                     <Button variant="outline" size="sm" onClick={refreshData}>Load again</Button>
                 </div>
@@ -311,6 +346,7 @@ export function ApplicationsView({
                 apps={apps}
                 appsFailed={failed.list}
                 categoryOptions={categoryOptions}
+                categoriesInUse={categoriesInUse}
                 total={total}
                 page={page}
                 targetPage={targetPage}

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { getLinkSuggestions, linkApplication, type LinkSuggestions } from '@/lib/link-actions'
+import { applicationWrite } from '@/lib/application-writes'
 import { answer, tellWriteFailed } from '@/lib/answer'
 import { safeHref } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -44,7 +45,7 @@ export function LinkPostingsDialog({ open, applicationId, onClose, onLinked }: L
         setLinking(true)
         const v = version.current // a reply that lands after the dialog moved on must not touch it
         try {
-            const res = await answer(linkApplication(appId, jobId))
+            const res = await answer(applicationWrite(linkApplication(appId, jobId)))
             if (!res.success) return toast.error(res.error)
             toast.success('Linked')
             onLinked()

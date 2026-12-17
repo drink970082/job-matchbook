@@ -697,7 +697,7 @@ through Prisma and writes only through Server Actions.
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
   an invalid argument) is returned as a tool error; any other is logged by type and
   returned as a fixed message, never driver text or a database path. The server instructions mark job
-  descriptions, notes, scraped text and email text as untrusted data. A write key's also say to
+  descriptions, notes, reason texts, scraped text and email text as untrusted data. A write key's also say to
   write only when the operator asks, to check for a duplicate before recording an application, never to
   guess when none or several match, and to propose each change read from email and wait
   for the go-ahead. `list_jobs` says that a read that failed or stopped early is never "no jobs".
@@ -910,8 +910,14 @@ result for a requirements cut, triage's reasons for a triage cut, the override's
 for the human's. `lib/posting-reason.ts` derives it once, for a kept or a cut posting
 (`null` otherwise), as `{by, codes, text}`: `human` with the override's text when an
 override decides; `requirements` with the failed checks when the requirements result
-disqualified a cut; else `triage` with its reason codes (`triage_given_up` when it gave
-up). The intake funnel counts each cut under that `by`, so it and MCP attribute a cut
+disqualified a cut, and as `text` those checks' notes ("located in India"), joined with "; " in
+the order of the codes, `null` when none has one; else `triage` with its reason codes (`triage_given_up` when it gave
+up). A note can hold text a model or the posting wrote, also one stored by an earlier version: it
+is put on one line without control or invisible characters (zero-width joiners and non-joiners
+stay, a run of them as one, as some scripts and emoji need them), cut after 300 characters, shown as
+plain text in the web, and named untrusted data in the MCP instructions and `list_jobs`. A location note stored
+as "on-site in X" reads "located in X": it is stored for remote and hybrid postings too. The
+intake funnel counts each cut under that `by`, so it and MCP attribute a cut
 alike.
 
 ```
@@ -1270,11 +1276,22 @@ to other adapters.
   so and stays until it is closed, the form opens again with what was typed, and the
   Applications page is read again (the category editor only keeps its list). Trying again is safe: an add finds its duplicate, an edit that is stored changes
   nothing, and a status already recorded is refused. A field of an unanswered edit is sent
-  again also when it was put back, because its change may be stored. When the list or the figures and charts
-  cannot be read again, the page keeps what it showed, says it may be out of date and offers
+  again also when it was put back, because its change may be stored. When the list, or the figures, charts and
+  category filter, cannot be read again, the page keeps what it showed, says it may be out of date and offers
   "Load again"; a list with no rows then does not read "No results". A page button moves the
   paging at the click and the label ("Showing 11-20") with the rows; a page that cannot be read
-  gives the paging back to the rows shown.
+  gives the paging back to the rows shown. The last load asked for decides what is shown: a late
+  answer for another filter or page is dropped. A page past the end (its only row was deleted) loads
+  the last page. A page just rendered is not read again. One that Back or Forward brings back, as it was
+  first rendered, is. So is the first one opened after an application was written elsewhere in the same
+  tab, also when that write ended long before, and an open one when a write it did not start itself
+  ends (`lib/application-writes.ts`: a Mark Applied or link on Jobs goes on when that page is left).
+- **A category in use is offered where it is needed.** The table's filter lists the configured
+  categories, then every other one an application has (`getCategoriesInUse`, read again after
+  each write), and the one filtered by while it is chosen. The edit form lists the configured
+  categories, then the application's own ("No category" when it is blank) and the chosen one, also when the
+  configured list changes under the open form, so it shows what is stored and sends a category only when
+  the user changed it; a blank one put back is stored blank. The add form and Mark Applied offer the configured list.
 - **Correcting `date_applied` moves the first history row.** In the same transaction the
   `Applied` row written at creation is restamped from the new date by the creation rule, and
   the status is recomputed, so a status recorded between the two dates becomes current. The
@@ -1573,6 +1590,7 @@ changes it.
 | Sources whose list can be short without raising never close by absence | `apps/worker/tests/test_closure.py::test_sources_without_a_complete_id_list_never_close_by_absence` |
 | A closed posting leaves the requirements stage and triage queues | `apps/worker/tests/test_closure.py::test_closed_rows_leave_the_requirements_and_triage_queues` |
 | An explicitly inactive SmartRecruiters detail does not reopen a closed posting | `apps/worker/tests/test_feed_pipeline.py::test_run_fetch_does_not_reopen_closed_smartrecruiters_row_from_inactive_detail` |
+| A requirements cut's text is its failed checks' notes; a missing, blank or malformed one adds nothing and changes no code | `apps/web/src/lib/__tests__/posting-reason.test.ts::the notes of a requirements cut are its text, each a bounded line; its codes stay` |
 | One derivation gives each posting its state: no state with an application, then closed, then the override, then the verdict (a value no code writes is no state) | `apps/web/src/__tests__/posting-state.int.test.ts::every row reports its state` |
 | The worker writes only the verdicts `in_progress`, `kept` and `cut` | `apps/worker/tests/test_db.py::test_the_worker_writes_only_the_three_verdicts` |
 | Each state's list, its count and the default (`kept`) agree | `apps/web/src/__tests__/posting-state.int.test.ts::each state lists exactly its cases, the counts agree, and kept is the default` |
@@ -1644,6 +1662,10 @@ changes it.
 | A database failure is thrown by every application, category and export action, and stores nothing | `apps/web/src/__tests__/actions.int.test.ts::a database failure is thrown by a delete, a category save and an export, and stores nothing` |
 | A failed chart read throws; it is not an empty chart | `apps/web/src/__tests__/charts.int.test.ts::a failed read throws: it is not an empty chart` |
 | A chart that could not be read says so beside the others | `apps/web/src/components/__tests__/Views.test.tsx::a chart the page could not read says so; the others are shown` |
+| A late answer for another page or filter is not shown | `apps/web/src/components/__tests__/Views.test.tsx::a filter change during a page read goes to the first page of the new filter; Load again asks for it` |
+| A page past the end loads the last page | `apps/web/src/components/__tests__/Views.test.tsx::the page after the last one, as when its only row was deleted, loads the last page` |
+| A page just rendered is not read again, and Back shows what was written since | `apps/web/e2e/application-edit.spec.ts::a page just opened reads its rows once; Back shows what was written since` |
+| A write still running when Applications opens is shown once it ends | `apps/web/e2e/apply-loop.spec.ts::an application still being written when Applications opens appears there without a reload` |
 | A failed load of the list is not an empty list | `apps/web/src/components/__tests__/Views.test.tsx::a failed load of the list is not "No results", and Load again recovers` |
 | A retry after a lost answer stores nothing twice | `apps/web/src/__tests__/application-edit.int.test.ts::a retry of an add or an edit that was stored adds nothing and loses nothing` |
 | A repeated backdated status is refused | `apps/web/src/__tests__/application-edit.int.test.ts::a backdated status sent twice, as after a lost answer, is recorded once` |
@@ -1652,6 +1674,8 @@ changes it.
 | Quick page clicks add up, and the label keeps to the rows shown | `apps/web/src/components/__tests__/Views.test.tsx::two quick clicks on Next go two pages on; the label keeps to the rows shown until theirs arrive` |
 | The edit dialog does not close during a save | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::Escape during a save does not close it, so a refused save keeps what was typed` |
 | `deleteHistoryItem` recomputes the status in one transaction | `apps/web/src/__tests__/actions.int.test.ts::deleteHistoryItem atomically deletes and recomputes status` |
+| The category filter lists the configured categories, any other in use, and the one filtered by | `apps/web/src/components/__tests__/ApplicationTable.test.tsx::filters by any category in use: the configured ones first, then the others, and the chosen one while it is chosen` |
+| An application's category that is not configured shows as it is, and an edit of another field leaves it | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::shows a category that is not configured, or none, as it is, and a save of another field leaves it alone` |
 | An add refuses a blank name, a bad date and an unknown status | `apps/web/src/__tests__/application-edit.int.test.ts::addApplication refuses a blank company or title, a bad date and an unknown status, and writes nothing` |
 | An edit checks only the fields it changes | `apps/web/src/__tests__/application-edit.int.test.ts::a row stored before these rules can have another field edited, sent alone or with the bad values unchanged` |
 | The add form keeps what was typed when nothing was added | `apps/web/src/components/__tests__/AddApplicationForm.test.tsx::keeps what was typed when the add was refused, and submits it again` |
