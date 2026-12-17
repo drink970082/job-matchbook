@@ -392,9 +392,9 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    The second is one transaction, and before it commits it compares every row of every table
    with what it was. **Go on only when it prints `APPLIED` or `Nothing to do`, and the numbers
    of boards (`watchlist`) and passes (`pass_records`) look right**; a second run prints
-   `Nothing to do` with the same two numbers. `Nothing to do` with 0 boards or 0 passes where
-   you had some means that a schema push with accepted data loss emptied them: restore a backup
-   from before that push and go on at step 1.
+   `Nothing to do` with the same two numbers. `0 rows` where you had boards or passes, on a line
+   that says `it has its new name`, means that a schema push with accepted data loss emptied the
+   tables: restore a backup from before that push and go on at step 1.
 
    `REFUSED` changes nothing. With `unknown schema` it names what it does not know: an earlier
    step is not done, or the checkout is another version. With a table and a row it names a
