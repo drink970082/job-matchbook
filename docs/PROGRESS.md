@@ -14,6 +14,8 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- `feat/jobs-decide-in-place`: #454, #457, #458 and #456, the Jobs page (epic #393), one PR.
+
 ## Do next — the pick order
 
 1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's

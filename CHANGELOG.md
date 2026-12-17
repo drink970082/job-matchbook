@@ -7,6 +7,18 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Rescuing your own cut gives the posting back its verdict (#454)**: Rescue on the Jobs page
+  always stored "kept", so a posting you had cut before it was judged became kept by you,
+  whatever triage would say. Rescue now clears your cut when the product did not cut the posting:
+  an unjudged one is in progress again. On a posting the product cut it keeps it, as before.
+  - Each message names the state the posting is in afterwards, Undo included: "Rescued: it is in
+    progress, not judged yet". A posting that closed, or that you applied to, keeps its place.
+  - Undo takes back its own action only. When something newer was decided on the posting, in
+    another tab or over MCP, it changes nothing and says so. The Activity page shows an Undo as
+    made in the web, also when it restores an override your AI client had set.
+  - **MCP `override_job` answers with `state`**, where the posting is after the write (`closed`,
+    or null with an application, when the override moves nothing). Its name and inputs are
+    unchanged.
 - **The profile's fixed words have their own module (#427, #435)**: `profile_vocabulary.py` holds
   the degree ranks and the work-authorization values, and `config.Candidate` is gone. The
   prompt helpers other modules import have public names. No behavior change.

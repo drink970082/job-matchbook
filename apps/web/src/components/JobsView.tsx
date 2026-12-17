@@ -1,9 +1,10 @@
 'use client'
 
 import { useCallback, useRef, useState } from 'react'
-import { clearOverride, getJobPostings, markJobApplied, setOverride } from '@/lib/job-actions'
+import { getJobPostings, markJobApplied, rescueJob, setOverride, undoOverride } from '@/lib/job-actions'
+import type { PostingState } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
-import { ACTORS } from '@/lib/constants'
+import { answer, tellWriteFailed } from '@/lib/answer'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { DiscoveredJobsTable, type AppliedMatch, type JobTableFilters } from './DiscoveredJobsTable'
 import { JobDetailModal } from './JobDetailModal'
@@ -16,6 +17,14 @@ const JOB_PAGE_SIZE = 25
 const DEFAULT_JOB_FILTERS: JobTableFilters = { search: '', searchScope: 'metadata' }
 // A write action throws only when it fails unexpectedly (a refusal is {success:false}).
 const writeFailed = () => ({ success: false as const, error: 'The change could not be saved' })
+
+// Where a posting is after an override write, from the state the write answered with.
+const WHERE: Record<PostingState, string> = {
+    kept: 'it is in the kept list', in_progress: 'it is in progress, not judged yet',
+    cut: 'it is cut', closed: 'it is closed at its source',
+}
+type Decided = Awaited<ReturnType<typeof setOverride | typeof rescueJob>>
+const where = (state: PostingState | null) => (state ? WHERE[state] : 'it is under Applications')
 
 interface JobsViewProps {
     initialJobPostings: any[]
@@ -131,34 +140,44 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         await finishApply(applyJob.id, await linkApplication(applicationId, applyJob.id).catch(writeFailed), `Linked to application #${applicationId}`)
     }
 
-    // Not interested (#207) is a cut override and Rescue a kept one, actor web, each with
-    // Undo. Undo restores the override that was there before (e.g. an MCP rescue), with its
-    // actor, else clears it.
+    // Not interested (#207) is a cut override; Rescue is rescueJob's choice. Each message
+    // names the state the posting is in afterwards, which a close, an application or another
+    // tab can make a different one than the button promised.
     const overriding = useRef(new Set<number>())
-    const handleOverride = async (id: number, decision: 'kept' | 'cut', reason: string, done: string) => {
+    const decide = async (id: number, write: () => Promise<Decided>,
+        message: (state: PostingState | null, changed: boolean) => string) => {
         if (overriding.current.has(id)) return
         overriding.current.add(id)
-        const before = jobPostings.find((j: any) => j.id === id)?.override
         try {
-            const result = await setOverride(id, decision, reason).catch(writeFailed)
-            if (!result.success) return toast.error(result.error)
-            await refreshJobPostings()
+            const result = await answer(write())
+            if (result.success) {
+                const { state, change } = result
+                toast.success(message(state, change != null),
+                    change == null ? undefined : { action: { label: 'Undo', onClick: () => handleUndo(id, change) } })
+            } else {
+                toast.error(result.error)
+            }
+        } catch (error) {
+            tellWriteFailed(error)
         } finally {
             overriding.current.delete(id)
         }
-        toast.success(done, {
-            action: { label: 'Undo', onClick: async () => {
-                const undo = before
-                    ? await setOverride(id, before.decision, before.reason ?? undefined,
-                        (ACTORS as readonly string[]).includes(before.actor) ? before.actor : 'web').catch(writeFailed)
-                    : await clearOverride(id).catch(writeFailed)
-                if (!undo.success) return toast.error(undo.error)
-                await refreshJobPostings()
-            } },
-        })
+        await refreshJobPostings()
     }
-    const handleNotInterested = (id: number) => handleOverride(id, 'cut', 'Not interested (web)', 'Hidden: not interested')
-    const handleRescue = (id: number) => handleOverride(id, 'kept', 'Rescued (web)', 'Rescued: back in the kept list')
+    const handleUndo = async (id: number, change: number) => {
+        try {
+            const undone = await answer(undoOverride(id, change))
+            if (undone.success) toast.success(`Undone: ${where(undone.state)}`)
+            else toast.error(`Not undone, ${undone.error}: ${where(undone.state)}`)
+        } catch (error) {
+            tellWriteFailed(error)
+        }
+        await refreshJobPostings()
+    }
+    const handleNotInterested = (id: number) => decide(id, () => setOverride(id, 'cut', 'Not interested (web)'),
+        (state) => (state === 'cut' ? 'Hidden: not interested' : `Not interested: ${where(state)}`))
+    const handleRescue = (id: number) => decide(id, () => rescueJob(id),
+        (state, changed) => `${changed ? 'Rescued' : 'Nothing to rescue'}: ${where(state)}`)
 
     return (
         <Card>

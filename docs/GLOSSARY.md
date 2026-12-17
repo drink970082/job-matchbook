@@ -44,7 +44,8 @@ it, or list it under "Not yet renamed" with the issue that will.
 - **cut**: a stored posting eliminated by the requirements stage, the triage stage or the
   human. A cut always has a stored reason.
 - **reason**: why a posting was cut: which stage, and which requirement or preference.
-- **rescue**: the human keeps a posting that was cut.
+- **rescue**: the human takes a posting out of the cuts: it is kept, or, when only the human's
+  own cut held it there, it returns to the product's verdict.
 - **override**: the human's stored decision over the product's verdict. A rescue, or a cut
   the human makes.
 - **confirmation**: the user accepting the candidate profile. Before it nothing is cut and no
