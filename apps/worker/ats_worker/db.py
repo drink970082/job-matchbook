@@ -259,13 +259,18 @@ def prune_connection_tests(conn: sqlite3.Connection, *, before: str) -> None:
 
 
 def pending_board_checks(conn: sqlite3.Connection, *, since: str) -> list[sqlite3.Row]:
-    """The unanswered MCP add_source board checks (#257) made at or after `since`. An
-    older one is left: the web stopped waiting for it, so it is not worth a fetch."""
+    """The unanswered board checks worth a fetch. First MCP add_source's (#257) made at or
+    after `since`: it waits for the answer, and stopped waiting for an older one. Then those of
+    boards added in the web (#415), which carry the watchlist row's `created_at`, of any age:
+    until a pass fetches the board, the row shows the answer."""
     if not has_table(conn, "board_checks"):
         return []
     return conn.execute(
-        "SELECT id, source, slug, name FROM board_checks WHERE claimed_at IS NULL "
-        "AND requested_at >= ? ORDER BY id", (since,)).fetchall()
+        "SELECT c.id, c.source, c.slug, c.name FROM board_checks c LEFT JOIN watchlist w "
+        "ON w.source=c.source AND w.slug=c.slug AND w.created_at=c.requested_at "
+        "WHERE c.claimed_at IS NULL AND (w.id IS NULL AND c.requested_at >= ? "
+        "OR w.id IS NOT NULL AND w.last_fetch_status IS NULL) "
+        "ORDER BY w.id IS NOT NULL, c.id", (since,)).fetchall()
 
 
 def claim_board_check(conn: sqlite3.Connection, check_id: int, *, now: str) -> bool:

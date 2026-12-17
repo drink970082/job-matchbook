@@ -160,7 +160,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
 | Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1/watchlist` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with that key or the read-only `ATS_API_KEY_READ` (§7.2 `lib/mcp/`) |
-| fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python3 -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web MCP's `add_source` board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter when triage runs on `openrouter-native` |
+| fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python3 -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web's board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter when triage runs on `openrouter-native` |
 | schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | Ollama | **host** (GPU) — not containerized | — |
 | SQLite db | `./db` directory, bind-mounted into the `web`, `schema` and `worker` containers | — |
@@ -353,8 +353,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     `settings.resolve` and names the providers, or the invalid setting, and reads `no` when
     a provider that needs a key has none stored; its `ollama` row asks the stored base URL.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
-    web MCP `add_source`'s `board_checks` rows younger than 40 s: one read of the
-    board's list (`source_check.verify_board` over `fetch.board_has_listings`, no
+    web's `board_checks` rows: MCP `add_source`'s while they are younger than 40 s, then those of
+    boards added in the Sources tab (#415), of any age, unless the board is off the list or a pass
+    has fetched it. The queue is read again after each answer, so `add_source` waits for one board
+    at most. An answer is one read of the board's list (`source_check.verify_board` over `fetch.board_has_listings`, no
     detail call), storing the refusal reason or NULL when the board lists a posting. Each
     row is claimed before its fetch, so an answer that cannot be written is not fetched
     again; rows older than a day are deleted.
@@ -704,8 +706,10 @@ through Prisma and writes only through Server Actions.
     override, on a kept or in-progress row) and Rescue (a `kept` override, on a cut row).
     Each Undo restores the override that was there before, with its actor, else clears it.
   - **Sources** (`SourcesTab`): the watchlist with each board's health; add by pasting a
-    careers URL (resolved by `lib/board-url.ts`), remove after a confirm. A web add is not
-    fetched: the row reads "Never fetched" until the next pass.
+    careers URL (resolved by `lib/board-url.ts`), remove after a confirm. The row of a
+    board just added shows the worker's board check (§9) until a pass fetches the board; the
+    page asks for the answer every 2 s while one is open, for five minutes at most and only
+    while it is on screen.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and one
     timeline of applications, status changes and audited writes.
@@ -1149,8 +1153,17 @@ to other adapters.
   result, and one the worker would drop counts as 0. Board text is printed escaped, and detail
   addresses quoted for a shell. MCP
   `add_source` has the worker daemon read the board (`board_checks`, §7.1) and refuses
-  when no answer comes within 40 s. The Sources
-  tab's add is not fetched, so its row reads `never_fetched` until the next pass records it.
+  when no answer comes within 40 s.
+- **A web add is checked after it is made, and stands whatever the check says (#415).** The
+  Sources tab adds the board, then inserts a `board_checks` row with the watchlist row's
+  `created_at` as `requested_at`: that ties the answer to this add, so a board removed and added
+  again never shows the older one. The row reads "Checking the board" for two minutes from
+  the request, and for two more from the moment the worker takes it; then "Lists postings", the
+  refusal reason with a Remove button (which asks first) and a place under "Needs attention", or "Not
+  checked" when no answer came: no daemon runs, or it is busy. A later answer still shows.
+  Once a pass has recorded the board, its health shows instead. `health` stays `never_fetched`
+  until then, and MCP `list_sources` does not carry the check. Recipe boards are not checked, and an add
+  through MCP or `/api/v1/watchlist` asks for none: the caller has checked it.
 - **A browser board added while browser sources are off is warned about, not refused
   (#233).** `addToWatchlist` (Sources tab, `/api/v1/watchlist`, dry run included) reads
   the flag from the latest pass record (`pass_records.config_json.browser_sources`) and
@@ -1581,6 +1594,10 @@ changes it.
 | Board text cannot print a line in the recipe check's output | `apps/worker/tests/test_check_recipe.py::test_board_text_cannot_print_a_line_of_its_own` |
 | The recipe check's estimate is what `custom.fetch` returns on the same responses | `apps/worker/tests/test_check_recipe.py::test_the_estimate_is_what_the_worker_stores_on_generated_boards` |
 | The recipe check measures a `detail` block on the saved detail responses | `apps/worker/tests/test_check_recipe.py::test_a_detail_block_is_measured_on_the_saved_detail_responses` |
+| A web add shows its own board check, and an older answer for the same board never | `apps/web/src/__tests__/watchlist.int.test.ts::a board removed and added again does not show the older answer` |
+| A web add stands when its check cannot be asked for | `apps/web/src/__tests__/watchlist.int.test.ts::the add stands when the check cannot be asked for` |
+| The Sources page stops asking for a check when it is answered or the page is left | `apps/web/src/components/__tests__/SourcesTab.test.tsx::leaving the page stops the polling, also while a request is out` |
+| The worker answers a web add's check however late, and `add_source`'s first | `apps/worker/tests/test_board_check.py::test_a_request_add_source_waits_on_goes_before_the_web_adds` |
 | A web add is not fetched until the next pass | `apps/web/src/__tests__/watchlist.int.test.ts::a board just added is never fetched until a worker pass records it` |
 | A browser board add warns unless the latest pass had browser sources on | `apps/web/src/__tests__/api-v1.int.test.ts::adding a browser board warns unless the latest pass recorded browser sources on (#233)` |
 | Mark Applied creates the application and the back-link together | `apps/web/src/__tests__/actions.int.test.ts::markJobApplied creates the application and links the posting` |

@@ -95,6 +95,7 @@ async function clear(prisma) {
     await prisma.job_postings.deleteMany()
     await prisma.applications.deleteMany()
     await prisma.watchlist.deleteMany()
+    await prisma.board_checks.deleteMany()
     await prisma.app_settings.deleteMany()
     await prisma.app_settings.create({ data: CATEGORIES })
     await prisma.overrides.deleteMany()
@@ -185,6 +186,17 @@ export async function readProfile(url = DATABASE_URL) {
     const prisma = client(url)
     try {
         return await prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })
+    } finally {
+        await prisma.$disconnect()
+    }
+}
+
+// Answer the open check of a board added in Sources, as the worker daemon would.
+export async function answerBoardCheck(slug, reason, url = DATABASE_URL) {
+    const prisma = client(url)
+    const at = new Date().toISOString()
+    try {
+        await prisma.board_checks.updateMany({ where: { slug, finished_at: null }, data: { claimed_at: at, finished_at: at, reason } })
     } finally {
         await prisma.$disconnect()
     }

@@ -49,6 +49,8 @@ Open `http://127.0.0.1:3000` and work through the setup checklist:
    one hard requirement, and at least one target role for triage. Put all other work you would
    accept in "Open to": triage can cut work that is in neither list.
 3. **A board** (Sources): paste a careers URL, such as `https://boards.greenhouse.io/acme`.
+   The worker reads the board's list once: the row says within seconds whether it lists postings,
+   or why not. "Not checked" means that no worker daemon answered.
 4. **The first fetch**: comes at the next hourly tick once the provider and a board are
    set (or run one now: `docker compose run --rm worker --once`). It fetches and applies
    your filters; no model reads a posting before you confirm.

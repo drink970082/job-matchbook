@@ -20,6 +20,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   `add_source` took `careers.smartrecruiters.com/oneclick-ui`, a page of the platform, for a
   company, and a Workday host written with a percent-encoded or non-ASCII character. Boards already
   on the watchlist are not touched.
+- **A board added in Sources is checked at once (#415)**: the add is immediate as before, and
+  the worker then reads the board's list. The row says "Checking the board", then "Lists
+  postings" or why the check failed, with a button to remove the board. A wrong address
+  read "Never fetched" until the next pass, up to a day later. The board is never refused or removed for
+  its check. Without a running worker daemon the row reads "Not checked". Restart the worker
+  with this version: an older one answers only within 40 seconds of the add.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description

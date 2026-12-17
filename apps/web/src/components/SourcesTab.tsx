@@ -1,13 +1,15 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Pagination } from './Pagination'
-import { addToWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
+import { addToWatchlist, getBoardChecks, removeFromWatchlist } from '@/lib/watchlist-actions'
+import { answer } from '@/lib/answer'
+import type { BoardCheck } from '@/lib/board-check'
 import { nameFromSlug, resolveBoardUrl } from '@/lib/board-url'
 import { toast } from 'sonner'
 import { Trash2 } from 'lucide-react'
@@ -68,6 +70,56 @@ function LastFetch({ s }: { s: WatchlistRow }) {
     return <span className={tone} title={hint}>{text}{(s.health === 'ok' || s.health === 'teaser') && lost ? ` (${lost})` : ''}</span>
 }
 
+// The worker's answer about a board added here that no pass has fetched yet (#415). It never
+// takes the board off the list: that is the user's, with Remove.
+function CheckResult({ check, onRemove }: { check: BoardCheck; onRemove: () => void }) {
+    if (check.state === 'refused') return (
+        <div className="space-y-1 whitespace-normal break-words">
+            <p className="text-amber-600">Board check: {check.reason}.</p>
+            <p className="text-xs text-muted-foreground">It stays on the list, and the next pass tries it.</p>
+            <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={onRemove}>Remove board</Button>
+        </div>
+    )
+    const [text, hint] = {
+        checking: ['Checking the board...', 'The worker reads the list of postings once'],
+        lists_postings: ['Lists postings', 'The worker read the board. It is fetched on the next worker pass'],
+        not_checked: ['Not checked: no answer from the worker yet',
+            'Its daemon may not be running, or is busy. The board is fetched on the next worker pass'],
+    }[check.state]
+    return <span className="whitespace-normal text-muted-foreground" title={hint}>{text}</span>
+}
+
+const POLL_MS = 2000
+// Longer than the server calls any check open (CHECKING_MS, twice).
+const POLL_FOR_MS = 300_000
+
+// While a shown check is open, ask for its answer and re-read the page when there is one.
+// Returns the checks to show: one the server stopped answering about reads as not checked.
+function useBoardChecks(checks: Record<number, BoardCheck>): Record<number, BoardCheck> {
+    const router = useRouter()
+    const open = Object.keys(checks).filter((id) => checks[+id].state === 'checking').join()
+    const [gaveUp, setGaveUp] = useState('')
+    useEffect(() => {
+        if (!open || gaveUp === open) return
+        let left = false
+        const poll = async () => {
+            const until = Date.now() + POLL_FOR_MS
+            while (Date.now() < until) {
+                await new Promise((r) => setTimeout(r, POLL_MS))
+                if (left) return
+                const now = await answer(getBoardChecks()).catch(() => null)  // asked again at the next turn
+                if (left) return
+                if (now && open.split(',').some((id) => now[+id]?.state !== 'checking')) router.refresh()
+            }
+            setGaveUp(open)
+        }
+        poll()
+        return () => { left = true }
+    }, [open, gaveUp, router])
+    if (!open || gaveUp !== open) return checks
+    return { ...checks, ...Object.fromEntries(open.split(',').map((id) => [id, { state: 'not_checked' as const }])) }
+}
+
 // Add a board by pasting its careers or job URL (#208). Resolution is pure (lib/board-url.ts,
 // the same resolver addToWatchlist runs), so it updates as the user types.
 function AddBoard({ onAdded }: { onAdded: () => void }) {
@@ -92,7 +144,7 @@ function AddBoard({ onAdded }: { onAdded: () => void }) {
         if (!resolved || !name.trim() || saving) return
         setSaving(true)
         try {
-            const result = await addToWatchlist({ url, name })
+            const result = await addToWatchlist({ url, name, check: true })
             if (!result.success) return toast.error(result.error)
             if (result.data?.warning) toast.warning(`Added ${name}. ${result.data.warning}`)
             else toast.success(`Added ${name}: fetched on the next worker pass`)
@@ -129,8 +181,9 @@ function AddBoard({ onAdded }: { onAdded: () => void }) {
 
 // What the worker fetches (#208): search, source and last-fetch health filters, sortable
 // Company and Postings (30d), 25 per page, add by URL, remove with a confirm.
-export function SourcesTab({ sources }: { sources: WatchlistRow[] }) {
+export function SourcesTab({ sources, checks: read = {} }: { sources: WatchlistRow[]; checks?: Record<number, BoardCheck> }) {
     const router = useRouter()
+    const checks = useBoardChecks(read)
     const [search, setSearch] = useState('')
     const [source, setSource] = useState('')
     const [health, setHealth] = useState('')
@@ -142,12 +195,12 @@ export function SourcesTab({ sources }: { sources: WatchlistRow[] }) {
         const q = search.trim().toLowerCase()
         const out = sources.filter((s) => (!q || s.name.toLowerCase().includes(q))
             && (!source || s.source === source)
-            && (!health || (health === 'attention' ? ATTENTION.includes(s.health) : s.health === health)))
+            && (!health || (health === 'attention' ? ATTENTION.includes(s.health) || checks[s.id]?.state === 'refused' : s.health === health)))
         const sign = sort.dir === 'asc' ? 1 : -1
         return out.sort((a, b) => sign * (sort.key === 'name'
             ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
             : a.postings_30d - b.postings_30d) || a.id - b.id)
-    }, [sources, search, source, health, sort])
+    }, [sources, checks, search, source, health, sort])
     const last = Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1)
     const shown = rows.slice(Math.min(page, last) * PAGE_SIZE, (Math.min(page, last) + 1) * PAGE_SIZE)
     const filter = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(0) }
@@ -219,7 +272,9 @@ export function SourcesTab({ sources }: { sources: WatchlistRow[] }) {
                                     <TableCell>
                                         <span className="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground">{s.source}</span>
                                     </TableCell>
-                                    <TableCell className="truncate text-sm"><LastFetch s={s} /></TableCell>
+                                    <TableCell className="truncate text-sm">
+                                        {checks[s.id] ? <CheckResult check={checks[s.id]} onRemove={() => remove(s)} /> : <LastFetch s={s} />}
+                                    </TableCell>
                                     <TableCell className="text-right text-sm">{s.postings_30d}</TableCell>
                                     <TableCell className="text-right">
                                         <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Remove ${s.name}`}

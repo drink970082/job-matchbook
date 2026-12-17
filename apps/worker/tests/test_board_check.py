@@ -1,4 +1,4 @@
-"""The worker's side of the web MCP add_source board check (#231, #257): the web inserts a
+"""The worker's side of the web's board check (#231, #257, #415): the web inserts a
 `board_checks` row, the daemon's poll reads the board's list once and answers."""
 
 from __future__ import annotations
@@ -120,3 +120,45 @@ def test_a_database_without_the_table_answers_nothing(tmp_path):
     conn.commit()
     conn.close()
     assert run.answer_board_checks(path, has_listings=lambda *a: True) == 0
+
+
+def _watch(path, created_at, slug, status=None):
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO watchlist(source,slug,name,created_at,last_fetch_status) "
+                     "VALUES('greenhouse',?,?,?,?)", (slug, slug, created_at, status))
+
+
+def test_a_web_adds_check_is_answered_however_late_unless_a_pass_fetched_the_board(tmp_path):
+    """Nobody waits on it: the row shows the answer whenever it comes (#415)."""
+    path = bootstrap_db(tmp_path / "a.db")
+    now = time.time()
+    added, again = fmt(now - 3600), fmt(now - 1800)
+    _watch(path, added, "waiting")
+    _request(path, added, slug="waiting")
+    _watch(path, added, "fetched", status="ok")
+    _request(path, added, slug="fetched")
+    _watch(path, again, "readded")             # removed and added again: the older check is nobody's
+    _request(path, added, slug="readded")
+    _request(path, added, slug="removed")
+    seen = []
+    run.answer_board_checks(path, has_listings=lambda _s, slug, _n: seen.append(slug) or True, now=now)
+    assert seen == ["waiting"]
+
+
+def test_a_request_add_source_waits_on_goes_before_the_web_adds(tmp_path):
+    path = bootstrap_db(tmp_path / "a.db")
+    now = time.time()
+    for slug in ("web1", "web2", "web3"):
+        _watch(path, fmt(now - 100), slug)
+        _request(path, fmt(now - 100), slug=slug)
+    _request(path, fmt(now - 5), slug="mcp1")
+    seen = []
+
+    def has_listings(_source, slug, _name):
+        seen.append(slug)
+        if slug == "web1":                     # asked while a slow board is being read
+            _request(path, fmt(now), slug="mcp2")
+        return True
+
+    assert run.answer_board_checks(path, has_listings=has_listings, now=now) == 5
+    assert seen == ["mcp1", "web1", "mcp2", "web2", "web3"]
