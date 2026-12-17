@@ -25,15 +25,17 @@ const formSchema = z.object({
   notes: z.string().optional(),
 })
 
+export type NewApplication = z.infer<typeof formSchema>
+
 interface AddApplicationFormProps {
   categories: string[]
   // Whether the application was added: the form keeps what was typed when it was not.
-  onSubmit: (data: z.infer<typeof formSchema>) => Promise<boolean>
+  onSubmit: (data: NewApplication) => Promise<boolean>
 }
 
 export function AddApplicationForm({ categories, onSubmit }: AddApplicationFormProps) {
   const defaultCategory = categories[0] ?? ''
-  const form = useForm<z.infer<typeof formSchema>>({
+  const form = useForm<NewApplication>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       company_name: '',
@@ -45,7 +47,7 @@ export function AddApplicationForm({ categories, onSubmit }: AddApplicationFormP
     },
   })
 
-  const handleSubmit = async (data: z.infer<typeof formSchema>) => {
+  const handleSubmit = async (data: NewApplication) => {
     if (!(await onSubmit(data))) return
     form.reset({
       company_name: '',

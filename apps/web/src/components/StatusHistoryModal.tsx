@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label'
 import { historyDay, todayISO } from '@/lib/utils'
 import { STATUSES } from '@/lib/constants'
 import { getStatusColor } from '@/lib/application-status'
+import type { ApplicationRow, HistoryRow } from '@/lib/application-actions'
 import { Trash2 } from 'lucide-react'
 
 const EDITABLE = ['company_name', 'job_title', 'category', 'application_url', 'date_applied', 'notes'] as const
@@ -28,22 +29,8 @@ interface StatusHistoryModalProps {
     isOpen: boolean
     onClose: () => void
     categories: string[]
-    application: {
-        id: number
-        company_name: string
-        job_title: string
-        category: string
-        application_url?: string | null
-        date_applied?: string
-        notes?: string | null
-        actor?: string
-    }
-    history: Array<{
-        id: number
-        status: string
-        timestamp: string
-        actor?: string
-    }>
+    application: ApplicationRow
+    history: HistoryRow[]
     onAddStatus: (data: { status: string; date: string }) => void
     onDeleteHistory: (id: number) => void
     // The form stays open with what was typed unless it was saved.
@@ -70,7 +57,7 @@ export function StatusHistoryModal({
         job_title: application.job_title,
         category: application.category || '',
         application_url: application.application_url || '',
-        date_applied: application.date_applied || '',
+        date_applied: application.date_applied,
         notes: application.notes || '',
     })
     const [editForm, setEditForm] = useState(stored)
@@ -81,6 +68,11 @@ export function StatusHistoryModal({
     const [unknown, setUnknown] = useState<{ application: object; fields: string[]; notes: string[] } | null>(null)
     const [newStatus, setNewStatus] = useState<string>(STATUSES[0])
     const [newDate, setNewDate] = useState(todayISO())
+
+    // The configured categories, then the application's own and the chosen one when they are not
+    // among them (the list can change under an open form): a select whose value is not an option
+    // shows its first one. An old row can have none.
+    const categoryOptions = [...new Set([...categories, startForm.category, editForm.category])]
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault()
@@ -144,8 +136,8 @@ export function StatusHistoryModal({
                     onChange={(e) => setEditForm(prev => ({ ...prev, category: e.target.value }))}
                     className="flex h-8 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
-                    {categories.map((c) => (
-                        <option key={c} value={c}>{c}</option>
+                    {categoryOptions.map((c) => (
+                        <option key={c} value={c}>{c.trim() ? c : 'No category'}</option>
                     ))}
                 </select>
                 <Input
@@ -175,13 +167,13 @@ export function StatusHistoryModal({
             </div>
         </fieldset>
     ) : (
-        <div className="flex justify-between items-start pr-6">
-            <div>
+        <div className="flex justify-between items-start gap-3 pr-6">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
                 History for {application.company_name} — {application.job_title}
                 {application.category && <span className="ml-2 px-1.5 py-0.5 rounded text-xs bg-secondary text-secondary-foreground">{application.category}</span>}
                 {application.actor === 'mcp' && <span className="ml-2 text-xs font-normal text-muted-foreground">logged via MCP</span>}
             </div>
-            <Button size="sm" variant="outline" onClick={handleStartEdit}>Edit</Button>
+            <Button size="sm" variant="outline" className="shrink-0" onClick={handleStartEdit}>Edit</Button>
         </div>
     )
 

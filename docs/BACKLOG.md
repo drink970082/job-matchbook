@@ -107,6 +107,9 @@ data before selecting it.
 - `deleteApplication`, `deleteHistoryItem`, `exportApplicationsCSV`,
   `importApplicationsCSV`, `getCategories` and `setCategories` are covered only by the
   excluded integration suite (`*.int.test.ts`); `getApplicationHistory` has no test.
+- **Mark Applied and its link ignore an answer that is no action's result** (a proxy's error page
+  resolves the call with undefined): `'match' in result` in `JobsView.tsx` then throws, so the
+  dialog says nothing, while the write may be stored. The other writes go through `answer()`.
 - **An unclosed quote in an imported CSV swallows the rows after it:** `parseCSV`
   (`csv-actions.ts`) reads to the end of the file as one cell, so those rows are not
   imported and no error or warning says so.

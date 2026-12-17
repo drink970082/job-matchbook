@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { DiscoveredJobsTable, type JobTableFilters } from './DiscoveredJobsTable'
 import { JobDetailModal } from './JobDetailModal'
 import { ApplyCategoryDialog } from './ApplyCategoryDialog'
+import { applicationWrite } from '@/lib/application-writes'
 import { toast } from 'sonner'
 
 // Page size for the Jobs table (must match the /jobs page's initial load,
@@ -161,7 +162,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
 
     const handleConfirmApply = async (category: string, date: string, createNew: boolean) => {
         if (!applyJob) return
-        const result = await markJobApplied(applyJob.id, category, 'web', { date, createNew }).catch(writeFailed)
+        const result = await applicationWrite(markJobApplied(applyJob.id, category, 'web', { date, createNew })).catch(writeFailed)
         // An application was recorded since this list loaded: offer linking it (#241).
         const match = 'match' in result ? result.match : undefined
         if (match) return settleApply(applyJob.id, (cur) => ({ ...cur, applied_match: match }))
@@ -170,7 +171,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
 
     const handleLinkApplied = async (applicationId: number) => {
         if (!applyJob) return
-        await finishApply(applyJob.id, await linkApplication(applicationId, applyJob.id).catch(writeFailed), `Linked to application #${applicationId}`)
+        await finishApply(applyJob.id, await applicationWrite(linkApplication(applicationId, applyJob.id)).catch(writeFailed), `Linked to application #${applicationId}`)
     }
 
     // After a decision or its Undo: the list is read again, and the dialog closes if it shows

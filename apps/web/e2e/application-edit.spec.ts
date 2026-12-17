@@ -41,6 +41,39 @@ test('a notes edit made over newer notes is refused and keeps the typed text; th
     expect(await stored()).toMatchObject({ job_title: 'Engineer', notes: 'merged' })
 })
 
+test('an application in a category that is not configured can be filtered, and edited without losing it', async ({ page }) => {
+    await prisma.applications.update({ where: { id: (await stored()).id }, data: { category: 'Private Equity' } })
+    await page.goto('/applications')
+    const filter = page.getByRole('combobox').filter({ hasText: /All Category|Private Equity/ }).first()
+    await filter.click()
+    await expect(page.getByRole('option')).toHaveText(['All Category', 'SWE', 'Quant', 'Data', 'Others', 'Private Equity'])
+    await page.getByRole('option', { name: 'Private Equity' }).click()
+    const row = page.locator('tr', { hasText: 'Umbra Labs' })
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+    await row.getByRole('button', { name: 'Details' }).click()
+    const dialog = page.getByRole('dialog')
+    const edit = dialog.getByRole('button', { name: 'Edit' })
+    const save = async () => { await dialog.getByRole('button', { name: 'Save' }).click(); await expect(edit).toBeVisible() }
+    await edit.click()
+    await expect(dialog.getByLabel('Category')).toHaveValue('Private Equity')
+    await dialog.getByPlaceholder('Job Title').fill('Engineer II')
+    await save()
+    expect(await stored()).toMatchObject({ job_title: 'Engineer II', category: 'Private Equity' })
+
+    // Its last application leaves the category: the filter still says what it filters by.
+    await edit.click()
+    await dialog.getByLabel('Category').selectOption('SWE')
+    await save()
+    await page.keyboard.press('Escape')
+    await expect(page.getByText('No results.')).toBeVisible()
+    await expect(filter).toHaveText('Private Equity')
+    await filter.click()
+    await page.getByRole('option', { name: 'All Category' }).click()
+    await expect(row).toContainText('SWE')
+    await filter.click()
+    await expect(page.getByRole('option', { name: 'Private Equity' })).toHaveCount(0)
+})
+
 test('correcting the date applied makes the rejection after it current; a later date is refused', async ({ page }) => {
     await page.goto('/applications')
     const row = page.locator('tr', { hasText: 'Umbra Labs' })
@@ -162,11 +195,44 @@ test('the largest CSV the dialog sends is one the server takes; one character mo
     expect(await prisma.applications.count({ where: { company_name: 'Stratus Works' } })).toBe(1)
 })
 
+test('deleting the only row of the last page shows the page before it', async ({ page }) => {
+    await prisma.applications.createMany({ data: Array.from({ length: 9 }, (_, i) => ({ company_name: `Fleet ${i}`, job_title: 'Engineer',
+        date_applied: '2026-01-05', category: 'SWE', status: 'Applied', last_updated: '2026-01-05T00:00:00.000Z' })) })
+    await page.goto('/applications')
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await expect(page.getByText('Showing 11\u201311 of 11')).toBeVisible()
+    page.on('dialog', (d) => d.accept())
+    await page.locator('tr', { hasText: 'Wayne Enterprises' }).getByTitle('Delete').click()
+    await expect(page.getByText('Showing 1\u201310 of 10')).toBeVisible()
+    await expect(page.locator('tr', { hasText: 'Umbra Labs' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Page 1', exact: true })).toHaveAttribute('aria-current', 'page')
+})
+
+test('a page just opened reads its rows once; Back shows what was written since', async ({ page }) => {
+    let calls = 0
+    page.on('request', (r) => { if (r.method() === 'POST') calls++ })
+    await page.goto('/applications')
+    await expect(page.locator('tr', { hasText: 'Umbra Labs' })).toBeVisible()
+    await page.waitForTimeout(1000) // longer than the filters' delay
+    expect(calls).toBe(0)
+    const total = page.getByText('Total', { exact: true }).locator('..')
+    await expect(total).toHaveText('Total2')
+    await page.getByPlaceholder('Company Name').fill('Nimbus Works')
+    await page.getByPlaceholder('Job Title', { exact: true }).fill('Engineer')
+    await page.getByRole('button', { name: 'Add Application' }).click()
+    await expect(page.locator('tr', { hasText: 'Nimbus Works' })).toBeVisible()
+    await page.getByRole('link', { name: 'Activity', exact: true }).click()
+    await expect(page).toHaveURL(/activity/)
+    await expect(total).toHaveCount(0)
+    await page.goBack()
+    await expect(page.locator('tr', { hasText: 'Nimbus Works' })).toBeVisible()
+    await expect(total).toHaveText('Total3')
+})
+
 test('a double click on Next goes two pages on', async ({ page }) => {
     await prisma.applications.createMany({ data: Array.from({ length: 33 }, (_, i) => ({ company_name: `Fleet ${i}`, job_title: 'Engineer',
         date_applied: '2026-01-01', category: 'SWE', status: 'Applied', last_updated: '2026-01-01T00:00:00.000Z' })) })
     await page.goto('/applications')
-    await page.waitForResponse((r) => r.request().method() === 'POST') // the table's own first load
     await page.route('**/applications', async (route) => { // slow server actions
         if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 300))
         await route.continue()

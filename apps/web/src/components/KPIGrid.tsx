@@ -1,15 +1,5 @@
 import { Briefcase, TrendingUp, FileText, Users, XCircle, Trophy } from 'lucide-react'
-
-interface KPIGridProps {
-    stats: {
-        total: number
-        active: number
-        screening: number
-        interviewing: number
-        rejected: number
-        offer: number
-    }
-}
+import type { KPIs } from '@/lib/analytics-actions'
 
 const KPI_CONFIG = [
     { key: 'total' as const, label: 'Total', icon: Briefcase, color: 'text-blue-500' },
@@ -20,7 +10,7 @@ const KPI_CONFIG = [
     { key: 'offer' as const, label: 'Offer', icon: Trophy, color: 'text-emerald-600' },
 ]
 
-export function KPIGrid({ stats }: KPIGridProps) {
+export function KPIGrid({ stats }: { stats: KPIs }) {
     return (
         <div className="flex flex-wrap gap-2">
             {KPI_CONFIG.map(({ key, label, icon: Icon, color }) => (
