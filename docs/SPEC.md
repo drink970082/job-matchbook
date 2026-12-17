@@ -687,20 +687,29 @@ through Prisma and writes only through Server Actions.
   withheld (`*_is_null`, `*_chars`) and read in chunks of up to 16,000 code points, null
   and empty kept apart; URL secret query values are redacted (`sanitizeUrl`); a posting's
   `source_*` columns appear only as `source_lifecycle`; a recipe only as `has_recipe`.
-  A posting reads the same in `list_jobs` and `get_job`: its `state` and `reason` (§9
+  A posting reads the same in `list_jobs` and `get_job`, each field named in `postingView`, so a
+  new column is not returned until it is added there: its `state` and `reason` (§9
   "The posting state"), `profile_version`, the redacted `job_url` (the apply URL),
   `applied_match`; never the stored `verdict` or `verdict_at`, and none of the web's
-  display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set;
-  an applied posting is in no state, so in no list), a literal metadata `search` and
+  display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set: not known to be closed;
+  an applied posting is in no state, so in no list), a literal `search` in title,
+  company and location (and in the description with `search_descriptions`, off by default) and
   `posted_since`, newest posted first (§9 "The posted date"). `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and their searches
   are literal (`%` and `_` match themselves, as in the web); history is
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
-  an invalid argument) is returned as a tool error; any other is logged by type and
-  returned as a fixed message, never driver text or a database path. The server instructions mark job
+  an invalid argument) is returned as a tool error; any other is returned as
+  a fixed message, never driver text or a database path, and the web logs the error itself
+  (`loggable`, `lib/mcp/result.ts`): it can name the database path, a table or a column, and a JSON
+  error quotes a few characters of the text it could not read. Prisma's argument errors quote
+  the call's arguments, so of those only the call, the problem and the stack are logged, not
+  a note or a description; no key is in an error. The server instructions mark job
   descriptions, notes, reason texts, scraped text and email text as untrusted data. A write key's also say to
   write only when the operator asks, to check for a duplicate before recording an application, never to
   guess when none or several match, and to propose each change read from email and wait
   for the go-ahead. `list_jobs` says that a read that failed or stopped early is never "no jobs".
+  Both the instructions and `list_jobs` say that kept is not known to be closed, that
+  `source_lifecycle.last_seen_at` is when the source last listed the posting, and to check the
+  `job_url` before recommending one not seen recently.
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table
@@ -742,7 +751,7 @@ through Prisma and writes only through Server Actions.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and one
     timeline of applications, status changes and audited writes.
-  - **Settings**: the AI provider (`ProviderSettings`, below), the sources
+  - **Settings**: the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
     form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
     makes no model call and asks no cost confirmation; a line beside it says what a changed
@@ -803,11 +812,19 @@ through Prisma and writes only through Server Actions.
     the form holds unsaved edits or shows no stored profile; the second case offers "Show
     it". Other pages do not show the profile: there it sends the version the page was last
     rendered with, and a refresh of that page moves it. After a refusal the form and the
-    checklist re-read what is stored. The second click of a double click does nothing. The
-    checklist carries copy-paste MCP
-    client configs from `apps/web/templates/mcp/`, each pointed at
+    checklist re-read what is stored. The second click of a double click does nothing. The AI client step links to the Settings
+    section below and holds no copy of it.
+  - **Connect an AI client** (`AiClientSettings`, the first section of Settings, at
+    `/settings#ai-client`, whether or not setup is complete): the copy-paste texts of
+    `apps/web/templates/mcp/` (`lib/mcp/templates.ts`). The connection templates each point at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
-    ChatGPT through the tunnel, the Codex CLI and Claude Code by a one-time terminal command).
+    ChatGPT through the tunnel, Claude Code, the Codex CLI and Gemini CLI by a one-time terminal
+    command) and show no key. The texts to give a client ("Set me up", "Log an application", "Update
+    statuses from my email", "Catch up from older email") carry the rules of the server instructions in the user's words, since a
+    client may not show those. "Set me up" ends with `get_setup_status` and names the two
+    steps only the user can do, in the web: the AI provider and the confirmation. The catch-up is
+    for a first connection: every application still at Applied, each searched from its date
+    applied onwards in the client's own mail (the product reads none), proposed in batches.
 - **The fixed word lists**, each in its owner's module: §8, "Enums".
 - **`lib/db.ts`** — the process-singleton Prisma client. It sets no pragma: Prisma 6's
   SQLite connector already defaults `busy_timeout` to 5000 ms, the worker's value
@@ -975,7 +992,12 @@ to other adapters.
 
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
   requirements stage (nothing the posting states failed a requirement) and triage did not cut
-  it, or the human rescued it. MCP says so and leaves fit beyond that to the client. A posting kept
+  it, or the human rescued it. It is not known to be closed, which is less than open: some
+  boards' postings are never closed, or only after three lists without them (§7.1 `run_expire`).
+  MCP says so and leaves fit beyond that to the client. A kept row neither seen at its source
+  (`source_last_seen_at`; with none recorded, `created_at`, when it was stored) nor conclusively
+  checked (`source_last_checked_at`) in the last 7 days reads "Last seen 12d ago" in the table, counted from the later of the two, also
+  when its board left the watchlist; that is no state, no filter and no change of order. A posting kept
   because triage failed for good on it is listed with the reason `triage_given_up`.
   The line above the list is the same on every install; that triage is not set up is the setup
   checklist's to say (§7.2). The Jobs nav badge counts this
@@ -1327,11 +1349,21 @@ to other adapters.
   form then keeps what was typed and the next edit starts from the stored row. The MCP
   append reads and writes in one transaction, so it keeps a web edit and another append.
 - **Status changes append history.** `updateApplicationStatus` rejects values not
-  in `STATUSES`, rejects a no-op (same as the current status) and a backdated change that
-  repeats the row it would follow (same status, same stamp), and in one transaction
+  in `STATUSES`, rejects a no-op (same as the current status) and a status its history already
+  has on the same day, naming that row: the same change sent again, after a lost answer or a
+  second reading of the same mail; it names the current status too, which may not be the one
+  expected. The `Applied` row written at creation counts. The day asked for is the date given, else
+  today in the zone of whoever asks (the web sends its own; MCP gets the server's, `TZ`). A
+  status change's row is on the day it was recorded for (`day` in its audit row) and no other: a
+  date that has not begun in UTC is stamped now, and an evening west of UTC is the next day there, so
+  the history can show a neighbouring day. A row with no such day is on the day the history shows
+  (`historyDay`, in the same zone), and a creation's rows on `date_applied` too (`rowOfDay`).
+  So a status left and taken up again on one day is refused too: the later row, if it was
+  wrong, is deleted instead. Only this action checks it: a creation, a CSV import and a move of
+  the first row write what they did. Otherwise it, in one transaction,
   inserts a `status_history` row and recomputes the status. Timestamp: a date at
   `T12:00:00Z`, never later than now (so a future date cannot outrank later changes;
-  the dialog's date input is capped at today); no date, or today's date (server-local;
+  the dialog's date input is capped at today); no date, or today's date (in the same zone;
   the history dialog sends its today default as no date), is now, so same-day changes
   order by when they were made.
   It returns `{ status, recorded }`: the current status after the write and the one
@@ -1357,7 +1389,7 @@ to other adapters.
   (`web` | `mcp`) and write one `audit_log` row (`entity='applications'`, `entity_id` =
   application id) in the same transaction: action `add` (payload: the row), `update` /
   `status` / `remove_history` (`{before, after}`, plus `history` or `removed` for the
-  history row; an `update` that moved the first history row adds `moved`, that row's
+  history row, and for a `status` the `day` it was recorded for; an `update` that moved the first history row adds `moved`, that row's
   `{before, after}`), `remove` (the row with its `status_history` and `job_posting_ids`), `link` and `unlink` (the row and the posting as it was). CSV
   import audits one `add` (actor `web`) per imported row. A rejected write writes none.
 - **KPIs** (`getKPIs`): `total` = every application; `active` = not Offer / Accepted /
@@ -1687,7 +1719,13 @@ changes it.
 | A write still running when Applications opens is shown once it ends | `apps/web/e2e/apply-loop.spec.ts::an application still being written when Applications opens appears there without a reload` |
 | A failed load of the list is not an empty list | `apps/web/src/components/__tests__/Views.test.tsx::a failed load of the list is not "No results", and Load again recovers` |
 | A retry after a lost answer stores nothing twice | `apps/web/src/__tests__/application-edit.int.test.ts::a retry of an add or an edit that was stored adds nothing and loses nothing` |
-| A repeated backdated status is refused | `apps/web/src/__tests__/application-edit.int.test.ts::a backdated status sent twice, as after a lost answer, is recorded once` |
+| A status is recorded once per day; another day is another row | `apps/web/src/__tests__/application-edit.int.test.ts::a status is recorded once per day: the same change sent again writes nothing, another day does (#478)` |
+| The day compared is the one of whoever asks | `apps/web/src/__tests__/application-edit.int.test.ts::the day of a status stamped when it was made is the asker's (#478)` |
+| A date stamped now because it had not begun on the server is that date when sent again | `apps/web/src/__tests__/application-edit.int.test.ts::a date that had not begun on the server is that date when it is sent again (#478)` |
+| A row recorded for one day does not block the neighbouring day its stamp shows | `apps/web/src/__tests__/application-edit.int.test.ts::an evening click is the day it was made for, and leaves the next day free (#478)` |
+| An audit row that cannot be read does not stop a status change | `apps/web/src/__tests__/application-edit.int.test.ts::an audit row that is not valid JSON does not stop a status change (#478)` |
+| The refusal of a repeated status names the current one | `apps/web/src/__tests__/application-edit.int.test.ts::the refusal names the current status when it is not the one sent, and how to correct it works (#478)` |
+| CSV import is outside the once-per-day rule | `apps/web/src/__tests__/application-edit.int.test.ts::CSV import writes its rows as before, the status on the date applied included (#478)` |
 | An add that a navigation drops opens the form again with its text | `apps/web/e2e/application-edit.spec.ts::an add that a navigation drops gives the form back with its text; the retry adds it once` |
 | An edit undone after its answer was lost is sent | `apps/web/src/components/__tests__/Views.test.tsx::another field changed as well: the undone ones are sent with it, and a field never touched is not` |
 | Quick page clicks add up, and the label keeps to the rows shown | `apps/web/src/components/__tests__/Views.test.tsx::two quick clicks on Next go two pages on; the label keeps to the rows shown until theirs arrive` |
@@ -1721,6 +1759,7 @@ changes it.
 | The import dialog stays open to list errors and warnings | `apps/web/src/components/__tests__/ImportCSVDialog.test.tsx::stays open and lists every error and warning; the next file clears the list` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
+| The texts Settings offers to copy carry the rules of the server instructions | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the texts to copy carry the rules of the server instructions (#477)` |
 | MCP serves no prompt, to either key | `apps/web/src/__tests__/mcp.int.test.ts::no prompt is served to either key (#476)` |
 | The write instructions carry the rules on duplicates, guessing, email text and the go-ahead | `apps/web/src/__tests__/mcp-write.int.test.ts::the write instructions carry the rules on duplicates, guessing, email text and the go-ahead (#476)` |
 | `list_jobs` says that a partial or failed read is never "no jobs" | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs says that a partial or failed read is not an empty one (#476)` |
@@ -1740,7 +1779,13 @@ changes it.
 | A stored failure of any category is retried, one from before #442 included | `apps/worker/tests/test_requirements_pipeline.py::test_a_stored_failure_of_any_category_is_retried` |
 | A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
 | MCP sets and clears an override, and answers with the resulting state | `apps/web/src/__tests__/mcp-write.int.test.ts::override_job sets and clears through the action` |
-| MCP `list_jobs` with no argument is the remaining set: kept, open, no application | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs with no argument is the remaining set: kept, open, not applied, newest posted first` |
+| MCP says that kept is not known to be closed, never that it is open | `apps/web/src/__tests__/mcp.int.test.ts::kept is described as not known to be closed, never as open, to both keys (#481)` |
+| A kept row says when it was last seen, after 7 days with no sighting and no conclusive check | `apps/web/src/components/__tests__/DiscoveredJobsTable.test.tsx::a kept posting neither seen nor conclusively checked in 7 days says when it was last seen` |
+| MCP `list_jobs` with no argument is the remaining set: kept, not closed, no application | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs with no argument is the remaining set: kept, open, not applied, newest posted first` |
+| MCP `list_jobs` searches description text only when asked | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs finds a word of the description only with search_descriptions, as literal text (#479)` |
+| MCP returns exactly the named fields of a posting | `apps/web/src/__tests__/mcp.int.test.ts::a posting has exactly these fields in every tool that returns one (#480)` |
+| An unexpected MCP failure is logged on the server; the client gets the fixed message | `apps/web/src/__tests__/mcp.int.test.ts::a database failure reaches the caller as the fixed message, never driver text` |
+| The log of a refused database argument holds none of the call's values | `apps/web/src/__tests__/mcp.int.test.ts::the log of a refused database argument says what is wrong, without the values it was called with (#480)` |
 | MCP lists every cut with its reason in one call | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs(state=cut) is every cut with its reason, in one call` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
