@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { prisma } from '@/lib/db'
 import { setupSteps } from '@/lib/candidate-profile'
-import { readIntakeFunnel } from '@/lib/activity-actions'
+import { getIntakeFunnel } from '@/lib/activity-actions'
+import { getStateCounts } from '@/lib/job-actions'
 import { latestPass } from '@/lib/latest-pass'
 
 // Web counterpart of MCP get_setup_status: what a fresh install still needs, by the one
@@ -26,7 +27,9 @@ export async function getSetupStatus() {
     // ponytail: "connected" = an MCP write (audit actor mcp) has happened at least once;
     // a read-key client never ticks it (the step is optional).
     const steps = { aiClient: mcpWrite, ...shared }
-    const intake = !steps.confirmed && steps.first_fetch ? await readIntakeFunnel() : null
+    // `in_progress`: every posting let through so far, which the confirmation sends to evaluation.
+    const intake = !steps.confirmed && steps.first_fetch
+        ? { ...await getIntakeFunnel(), in_progress: (await getStateCounts()).in_progress } : null
     // The latest gated pass's dry run (#227): what the current profile would discard
     // among the waiting postings once confirmed.
     const preview = intake && (await latestPass())?.counts.requirements

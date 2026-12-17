@@ -27,7 +27,8 @@ test('setup is complete once the default provider, requirements, triage, a board
     // Fetched but not confirmed (#227): the intake summary rides along for the review.
     const review = await getSetupStatus()
     expect(review).toMatchObject({ complete: false, steps: { first_fetch: true, confirmed: false } })
-    expect(review.intake).toHaveProperty('last_7_days')
+    // No pass recorded its intake; the one stored posting waits for the confirmation.
+    expect(review.intake).toMatchObject({ latest_pass: null, last_7_days: { passes: 0 }, in_progress: 1 })
     expect(review.wouldDiscard).toBeNull() // no gated pass recorded yet
     await prisma.pass_records.create({ data: { started_at: new Date().toISOString(), status: 'ok', config_json: '{}',
         counts_json: JSON.stringify({ requirements: { skipped: 'profile not confirmed', checked: 3, would_discard: 2 } }) } })

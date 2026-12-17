@@ -4,7 +4,7 @@ import { JobsView } from '@/components/JobsView'
 import { ActivityTab } from '@/components/ActivityTab'
 import { Onboarding } from '@/components/Onboarding'
 import { ShownProfileProvider } from '@/components/ShownProfile'
-import type { FunnelWindow } from '@/lib/intake-funnel'
+import type { PassFunnel } from '@/lib/intake-funnel'
 import * as applicationActions from '@/lib/application-actions'
 import * as analyticsActions from '@/lib/analytics-actions'
 import * as jobActions from '@/lib/job-actions'
@@ -542,13 +542,12 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     const lastPass = { startedAt: new Date().toISOString(), finishedAt: null, status: 'running', errorCategory: null,
         config: {}, counts: { fetch: { boards_attempted: 5, boards_failed: 1, inserted: 2 } } }
     const lastFailure = { startedAt: new Date(Date.now() - 86_400_000).toISOString(), errorCategory: 'abandoned', since: 1 }
-    const funnelWindow = { passes: 1, passes_without_intake: 0, since: '2026-11-24T05:00:00.000Z', open: 3, stages: [
-        { stage: 'dropped', input: 1070, reasons: { title: 1019, age: 8, feed_gate: 10 } as Record<string, number>, output: 33 },
-        { stage: 'cut', input: 33, reasons: { requirements: 29, triage: 0, human: 1 } as Record<string, number>,
-            checks: { authorization: 29, degree: 1 }, output: 3 },
-    ] }
+    const cut = { stage: 'cut', input: 33, reasons: { requirements: 29, triage: 0, human: 1 } as Record<string, number>,
+        checks: { authorization: 29, degree: 1 }, output: 3 }
+    const latest_pass = { started_at: '2026-11-24T05:00:00.000Z', kept: 3, stages: [
+        { stage: 'dropped', input: 1070, reasons: { title: 1019, age: 8, feed_gate: 10 } as Record<string, number>, output: 33 }, cut] }
     const status = { lastPass, lastFailure, passIntervalHours: 24, new24h: 3, new7d: 40, inProgress: 7, spend7dUsd: 0.0042,
-        funnel: { latest_pass: funnelWindow, last_7_days: { ...funnelWindow, passes: 4, passes_without_intake: 1 } } }
+        funnel: { latest_pass, last_7_days: { passes: 4, passes_without_intake: 1, since: '2026-11-20T05:00:00.000Z', stored: 33, kept: 3, stages: [cut] } } }
     const initial = { items: [
         { id: 9, at: '2026-11-19T12:00:00Z', actor: 'web', text: 'Updated the candidate profile' },
         { id: 5, at: '2026-11-18T12:00:00Z', actor: 'mcp', text: 'Applied to Acme - Engineer', day: '2026-11-18' },
@@ -565,7 +564,7 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     expect(screen.getByText(/every 24h/)).toBeInTheDocument()
     expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Listings seen1,070')
     expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('Cutby a requirement 29 (authorization 29, degree 1), by you 1-30')
-    expect(screen.getByRole('table', { name: 'Last 7 days, passes: 4' })).toHaveTextContent('Kept3')
+    expect(screen.getByRole('table', { name: 'Last 7 days, passes: 4' })).toHaveTextContent(/^Last 7 days, passes: 4New postings stored33Cut.*Kept3$/)
     expect(screen.getByText(/stopped before recording their intake: 1/)).toBeInTheDocument()
     expect(screen.getAllByText('via MCP')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
@@ -597,22 +596,26 @@ test('after the first fetch the checklist shows the intake summary and confirms 
     const profileActions = jest.requireMock('@/lib/profile-actions')
     profileActions.confirmCandidateProfile.mockResolvedValueOnce({ success: false, error: 'The profile changed' })
         .mockResolvedValueOnce({ success: true })
-    const window: FunnelWindow = { passes: 2, passes_without_intake: 0, since: 'x', open: 5, stages: [
+    const latest_pass: PassFunnel = { started_at: 'x', kept: 1, stages: [
         { stage: 'dropped', input: 40, reasons: { title: 30 }, output: 10 },
         { stage: 'in_progress', input: 10, reasons: { in_progress: 4 }, output: 6 },
         { stage: 'cut', input: 6, reasons: { requirements: 5, triage: 0, human: 0 }, checks: { location: 5 }, output: 1 }] }
     const steps = { aiClient: true, provider: true, requirements: true, sources: true, triage: false, first_fetch: true, confirmed: false }
+    // The count is of every posting in progress, not of the ones the latest pass stored.
+    const intake = { latest_pass, in_progress: 1204, last_7_days: { passes: 2, passes_without_intake: 0, since: 'x', stored: 9, stages: [], kept: 0 } }
     // No requirement yet: no button, and the step says why.
-    const { unmount } = render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }} profileVersion={3}
+    const { unmount } = render(<Onboarding templates={TEMPLATES} intake={intake} profileVersion={3}
         steps={{ ...steps, requirements: false }} />)
     expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
     expect(screen.getByText('Set at least one hard requirement before you confirm.')).toBeInTheDocument()
     unmount()
-    render(<Onboarding templates={TEMPLATES} intake={{ latest_pass: window, last_7_days: window }} wouldDiscard={3} profileVersion={3} steps={steps} />,
+    render(<Onboarding templates={TEMPLATES} intake={intake} wouldDiscard={3} profileVersion={3} steps={steps} />,
         { wrapper: ShownProfileProvider })
-    expect(screen.getByText('Last 7 days, passes: 2')).toBeInTheDocument()
+    // The latest pass has the drops by the title lists; the 7 days start after them.
+    expect(screen.getByRole('table', { name: 'Latest pass' })).toHaveTextContent('title 30')
+    expect(screen.queryByText(/Last 7 days/)).toBeNull()
     expect(screen.getByText('by a requirement 5 (location 5)')).toBeInTheDocument()
-    expect(screen.getByText(/let 4 posting\(s\) through so far/)).toHaveTextContent(
+    expect(screen.getByText(/let 1,204 posting\(s\) through so far/)).toHaveTextContent(
         'Your current requirements would cut 3 of them for free first.')
     // Before confirmation no requirement cuts, but scope drops do apply (#446).
     expect(screen.getByText(/no requirement cuts one/)).toHaveTextContent(

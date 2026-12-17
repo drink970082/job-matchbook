@@ -2,7 +2,7 @@
 
 import { prisma } from '@/lib/db'
 import { Prisma } from '@prisma/client'
-import { funnelStarts, intakeFunnel, type FunnelPosting, type IntakeFunnel } from '@/lib/intake-funnel'
+import { hasIntake, intakeFunnel, type FunnelPosting, type IntakeFunnel } from '@/lib/intake-funnel'
 import { STATE_SQL } from '@/lib/posting-state.mjs'
 import { getStateCounts } from '@/lib/job-actions'
 import { latestPass, NEWEST_FIRST } from '@/lib/latest-pass'
@@ -32,9 +32,9 @@ export async function getActivityStatus() {
         prisma.job_postings.count({ where: { created_at: { gte: iso(DAY) } } }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(7 * DAY) } } }),
         getStateCounts(),
-        prisma.pass_records.findMany({ where: { started_at: { gte: iso(7 * DAY) } }, select: { counts_json: true } }),
+        weekPasses(),
     ])
-    const spend7d = week.reduce((sum, r) => sum.plus(spentUsd(parseObject(r.counts_json))), new Prisma.Decimal(0))
+    const spend7d = week.reduce((sum, r) => sum.plus(spentUsd(r.counts)), new Prisma.Decimal(0))
     // A dead pass is marked failed only as the next one starts running, so the latest
     // row hides it: read the failures since the last ok pass separately.
     const lastOk = await prisma.pass_records.findFirst({ where: { status: 'ok' }, orderBy: NEWEST_FIRST, select: { started_at: true } })
@@ -43,7 +43,7 @@ export async function getActivityStatus() {
         prisma.pass_records.findFirst({ where: failedSince, orderBy: NEWEST_FIRST }),
         prisma.pass_records.count({ where: failedSince }),
     ])
-    const funnel = await readIntakeFunnel()
+    const funnel = await readIntakeFunnel(week)
     const lastFailure: PassFailure | null = failed
         && { startedAt: failed.started_at, errorCategory: failed.error_category, since: failedCount }
     return {
@@ -52,13 +52,36 @@ export async function getActivityStatus() {
     }
 }
 
+type WeekPass = { started_at: string; status: string; counts: Record<string, any> }
+
+// The passes started in the last 7 days, oldest first: the window of the cost and the funnel.
+async function weekPasses(): Promise<WeekPass[]> {
+    const rows = await prisma.pass_records.findMany({ where: { started_at: { gte: iso(7 * DAY) } },
+        orderBy: [{ started_at: 'asc' }, { id: 'asc' }], select: { started_at: true, status: true, counts_json: true } })
+    return rows.map(({ counts_json, ...r }) => ({ ...r, counts: parseObject(counts_json) }))
+}
+
+// The newest pass with intake figures: mostly in the window, else the last one before it. The
+// SQL is `hasIntake` (lib/intake-funnel.ts).
+async function latestIntake(week: WeekPass[]): Promise<WeekPass | null> {
+    const recent = week.findLast((r) => hasIntake(r.counts))
+    if (recent) return recent
+    const [older] = await prisma.$queryRaw<{ started_at: string; status: string; counts_json: string }[]>`
+        SELECT started_at, status, counts_json FROM pass_records
+        WHERE CASE WHEN json_valid(counts_json) THEN json_type(counts_json, '$.fetch') = 'object'
+            AND json_type(counts_json, '$.feed') = 'object' END
+        ORDER BY started_at DESC, id DESC LIMIT 1`
+    return older ? { started_at: older.started_at, status: older.status, counts: parseObject(older.counts_json) } : null
+}
+
 // The intake funnel (#248) of the latest pass and the last 7 days: lib/intake-funnel.ts.
-export async function readIntakeFunnel(): Promise<IntakeFunnel> {
-    const now = Date.now()
-    const runs = (await prisma.pass_records.findMany({ orderBy: [{ started_at: 'asc' }, { id: 'asc' }],
-        select: { started_at: true, status: true, counts_json: true } }))
-        .map((r) => ({ started_at: r.started_at, status: r.status, counts: parseObject(r.counts_json) }))
-    const starts = funnelStarts(runs, now)
+export async function getIntakeFunnel(): Promise<IntakeFunnel> {
+    return readIntakeFunnel(await weekPasses())
+}
+
+async function readIntakeFunnel(week: WeekPass[]): Promise<IntakeFunnel> {
+    const latest = await latestIntake(week)
+    const starts = [...new Set([latest, ...week].flatMap((r) => (r && hasIntake(r.counts) ? [r.started_at] : [])))]
     // Each posting's state from the one derivation (lib/posting-state.mjs), and the
     // evidence its reason is read from (lib/posting-reason.ts), as MCP reads them.
     const rows = starts.length ? await prisma.$queryRaw<FunnelPosting[]>(Prisma.sql`
@@ -67,5 +90,5 @@ export async function readIntakeFunnel(): Promise<IntakeFunnel> {
         FROM job_postings p LEFT JOIN overrides o ON o.job_posting_id = p.id
             LEFT JOIN requirements_verdicts s ON s.job_posting_id = p.id
         WHERE p.created_at IN (${Prisma.join(starts)})`) : []
-    return intakeFunnel(runs, rows.map((r) => ({ ...r, applied: Boolean(r.applied) })), now)
+    return intakeFunnel(latest, week, rows.map((r) => ({ ...r, applied: Boolean(r.applied) })))
 }

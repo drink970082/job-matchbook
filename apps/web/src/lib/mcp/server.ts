@@ -278,9 +278,10 @@ function addReadTools(server: McpServer) {
             'its source; an override counts as its decision; none = applied to, or never ' +
             'evaluated), applications per stored ' +
             'status, watchlist boards, postings first stored in the last 24 hours and 7 days, ' +
-            'the latest pass and the latest failure since an ok one, and the intake funnel ' +
-            '(latest pass and last 7 days; stages dropped, new, in_progress, cut by reason ' +
-            '{requirements, triage, human}, closed; open = the kept postings those passes stored). ' +
+            'the latest pass and the latest failure since an ok one, and the intake funnel: ' +
+            'latest_pass from its listings (stages dropped, new, in_progress, cut, closed), last_7_days from ' +
+            '`stored`, the new postings its passes stored (stages in_progress, cut, closed). Cuts are by ' +
+            'reason {requirements, triage, human}; `kept` is how many of those postings are kept now. ' +
             'generated_at is when this was read, not source freshness.',
         annotations: READ_ONLY,
     }, () => run(async () => {
@@ -309,8 +310,9 @@ function addReadTools(server: McpServer) {
     server.registerTool('get_setup_status', {
         description: 'What this install still needs before the worker evaluates postings for the operator ' +
             '(`steps`, `complete`). Until the operator confirms the profile in the web setup ' +
-            'checklist no requirements or triage call runs; `intake` is the intake funnel to walk them ' +
-            'through first, and `wouldDiscard` what the current profile would cut. `profileVersion` is ' +
+            'checklist no requirements or triage call runs; `intake` is what to walk them through ' +
+            'first: the intake funnel, whose latest_pass has the drops by title and age, and in_progress, ' +
+            'every posting let through so far; `wouldDiscard` what the current profile would cut. `profileVersion` is ' +
             'the stored version the steps were read from (null until one is set). No MCP tool confirms.',
         annotations: READ_ONLY,
     }, () => run(async () => getSetupStatus()))

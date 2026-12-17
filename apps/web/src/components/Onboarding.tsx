@@ -1,16 +1,12 @@
 import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { CopyBlock } from './CopyBlock'
-import { Funnel } from './ActivityTab'
 import { ConfirmProfileButton } from './ConfirmProfileButton'
+import { Funnel } from './IntakeFunnel'
 import type { getMcpTemplates, getSetupStatus } from '@/lib/setup-actions'
-import type { FunnelWindow } from '@/lib/intake-funnel'
 
 type Setup = Awaited<ReturnType<typeof getSetupStatus>>
 type Steps = Setup['steps']
-
-// The #203 guard "your filters let N through": the postings still waiting for evaluation.
-const waiting = (w: FunnelWindow) => w.stages.find((s) => s.stage === 'in_progress')?.reasons.in_progress ?? 0
 type Templates = Awaited<ReturnType<typeof getMcpTemplates>>
 
 function Step({ done, title, children }: { done: boolean; title: React.ReactNode; children?: React.ReactNode }) {
@@ -93,14 +89,14 @@ export function Onboarding({ steps, intake, wouldDiscard = null, profileVersion,
                             <Link className="underline" href="/settings">Settings</Link>. After you confirm, the waiting
                             postings are evaluated once, under the profile you confirmed.
                         </p>
-                        {intake?.last_7_days.passes ? (
+                        {intake?.latest_pass ? (
                             <div className="my-3 max-w-md text-foreground">
                                 <p className="mb-2 font-medium">
-                                    Your filters let {waiting(intake.last_7_days).toLocaleString('en-US')} posting(s)
+                                    Your filters let {intake.in_progress.toLocaleString('en-US')} posting(s)
                                     through so far; they are evaluated after you confirm, a capped number per pass.
                                     {wouldDiscard ? ` Your current requirements would cut ${wouldDiscard.toLocaleString('en-US')} of them for free first.` : ''}
                                 </p>
-                                <Funnel title={`Last 7 days, passes: ${intake.last_7_days.passes}`} window={intake.last_7_days} />
+                                <Funnel title="Latest pass" funnel={intake.latest_pass} />
                             </div>
                         ) : null}
                         {steps.first_fetch && !steps.requirements && <p>Set at least one hard requirement before you confirm.</p>}
