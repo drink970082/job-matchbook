@@ -285,6 +285,10 @@ def is_bot_wall(resp) -> bool:
     return any(mark in body for mark in _CHALLENGE_MARKS)
 
 
+class DetailBreakerTripped(RuntimeError):
+    """A board's detail calls failed in a row, so the rest of the board was left unread."""
+
+
 class BotWall(HTTPError):
     """A host answered with the bot wall. `remembered`: the host did so earlier in this pass,
     and no request was sent this time."""

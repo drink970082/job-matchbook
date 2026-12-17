@@ -24,6 +24,7 @@ import requests
 
 from ats_worker import config, db, fetch, profile_vocabulary
 from ats_worker.source_check import SOURCE_ERROR_CATEGORIES, observation_error_category
+from ats_worker.util import DetailBreakerTripped
 
 WORKER_PACKAGE = Path(__file__).parents[1] / "ats_worker"
 WEB_LIB = Path(__file__).parents[3] / "apps" / "web" / "src" / "lib"
@@ -87,7 +88,7 @@ CATEGORY_CASES = [
     (_http(418), "http_error"), (_wall(429), "bot_wall"), (_wall(403), "bot_wall"),
     (requests.ReadTimeout("x"), "timeout"), (requests.ConnectionError("x"), "connection_error"),
     (ValueError("x"), "malformed_response"), (json.JSONDecodeError("x", "", 0), "malformed_response"),
-    (RuntimeError("x"), "refresh_error"),
+    (DetailBreakerTripped("x"), "detail_breaker"), (RuntimeError("x"), "refresh_error"),
 ]
 
 

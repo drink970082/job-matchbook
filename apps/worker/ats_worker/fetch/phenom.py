@@ -21,7 +21,7 @@ import requests
 from ats_worker.fetch import _pacing
 from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._paged import paged_details
-from ats_worker.util import BotWall, html_to_text, slug_url, to_iso_date
+from ats_worker.util import html_to_text, slug_url, to_iso_date
 
 SOURCE = "phenom"
 CAPABILITIES = Capabilities(
@@ -104,8 +104,8 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
     postings. keep=None disables the gate entirely.
 
     `stopped`, when given, receives the HTTPError of a search page past the first whose
-    Retry-After asks for more than the pacer waits, or the bot wall met anywhere past the
-    first page's list, and the postings walked before it are returned. Without it that
+    Retry-After asks for more than the pacer waits, or what ended the board in
+    `_paged.paged_details`, and the postings walked before it are returned. Without it that
     error raises."""
     base_url, domain = _parts(slug)
     search_url = f"{base_url}/api/pcsx/search"
@@ -154,7 +154,7 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
         data = _require_ok(resp.json())
         return data.get("positions") or [], data.get("count")
 
-    def _row(http, pos):
+    def _row(http, pos, detail):
         pid = str(pos.get("id") or "")
         if not pid:
             return None  # no id can't dedup under (source, external_id)
@@ -165,19 +165,16 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
                 return None       # never stored, no detail call
             if verdict == "discard":
                 return stub       # stored un-hydrated, no detail call
-        description = ""
-        try:
+
+        def description():
             # Spaced like the search, but not retried: one throttled detail costs its
             # description, not the board's next pages.
-            detail = _pacing.PACER.request(http, "get", detail_url, throttle=(), timeout=timeout,
-                                           params={"domain": domain, "position_id": pid})
-            detail.raise_for_status()
-            description = _require_ok(detail.json()).get("jobDescription") or ""
-        except BotWall:
-            raise  # the whole host: ends the board
-        except Exception:
-            pass  # one bad detail: keep the posting (search has title/loc/url), no desc
-        return parse_position(pos, company_name, description, base_url=base_url)
+            resp = _pacing.PACER.request(http, "get", detail_url, throttle=(), timeout=timeout,
+                                         params={"domain": domain, "position_id": pid})
+            resp.raise_for_status()
+            return _require_ok(resp.json()).get("jobDescription")
+        # One bad detail: keep the posting (the search has title/loc/url), no description.
+        return parse_position(pos, company_name, detail(description) or "", base_url=base_url)
 
     return paged_details(session, fetch_page=_page, build_row=_row,
                          label=f"{SOURCE}/{slug}", stopped=stopped)

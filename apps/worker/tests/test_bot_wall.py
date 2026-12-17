@@ -174,13 +174,15 @@ def test_the_next_pass_does_not_forget_a_rate_limit(clock):
 
 # --- a whole pass ----------------------------------------------------------
 
-def _run_pass(conn, http, now, *, boards=(ACME,), surfaced=(), limit=50):
-    """Fetch, feed, re-check: the stages that ask a board, through the real adapters."""
+def _run_pass(conn, http, now, *, boards=(ACME,), surfaced=(), limit=50, meanwhile=lambda: None):
+    """Fetch, feed, re-check: the stages that ask a board, through the real adapters.
+    `meanwhile` runs between the first two."""
     counts = {"fetch": {}, "feed": {}, "expire": {}}
     pipeline.run_fetch(conn, [{"source": "workday", "slug": s, "name": s.split("/")[0]} for s in boards],
                        None, now=now, counts=counts["fetch"],
                        fetch_fn=lambda *a, **kw: fetch_company(*a, session=http, **kw))
     one = lambda s, sl, e, n: fetch_one_company(s, sl, e, n, session=http)  # noqa: E731
+    meanwhile()
     pipeline.run_feed(conn, now=now, feed_fn=lambda: [{"url": u, "title": "Engineer"} for u in surfaced],
                       keep_categories=None, prefilter_fn=lambda rows, _c: rows, detail_fetch_fn=one,
                       counts=counts["feed"], max_workers=2)
@@ -215,7 +217,10 @@ def test_one_wall_costs_a_pass_one_request_over_its_three_stages(clock, db_path)
     before = _stored(conn)
     http = Hosts(acme=[challenge()])
     feed = [f"https://acme.wd5.myworkdayjobs.com/Other/job/X/R{n}" for n in (7, 8)]
-    counts = _run_pass(conn, http, PASSES[0], boards=(ACME, "acme/wd5/Interns"), surfaced=feed)
+    def hours():                  # a pass can outlast any cooldown
+        clock.t += 7200
+    counts = _run_pass(conn, http, PASSES[0], boards=(ACME, "acme/wd5/Interns"), surfaced=feed,
+                       meanwhile=hours)
     assert len(http.sent) == 1
     assert _health(conn)[0] == _health(conn, "acme/wd5/Interns")[0] == "bot_wall"
     assert counts["feed"]["unresolved_by_reason"] == {"detail_fetch_failed": 2}

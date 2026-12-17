@@ -421,11 +421,19 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     only that page carries). Cloudflare's own rate-limit (1015) and block (1020) pages share
     all but the last, so anything short of it keeps its HTTP category, and a 429 its retries.
     Any board's failure with such a response has the category `bot_wall`. On Workday and
-    phenom the pacer raises `BotWall` at once, with no wait and no retry, and sends that host nothing
-    more for the rest of the pass, in the board fetch, the feed and the re-check; the next
-    pass asks again (`run_fetch` starts that period and `run_expire` ends it). A board of
-    theirs that meets the wall past its first list page keeps the postings already walked
-    and reports the wall through `stopped`; the rest is left for a later pass.
+    phenom the pacer raises `BotWall` at once, with no wait and no retry, and sends that host
+    nothing more for the rest of the pass, in the board fetch, the feed and the re-check; the
+    next pass asks again (`run_fetch` starts that period and `run_expire` ends it). A phenom,
+    workday or smartrecruiters board that meets the wall past its first list page stops
+    there, as the next item says.
+  - **A paged board stops whole.** phenom, workday and smartrecruiters make one detail call
+    per posting (`fetch/_paged.py`). A bot wall, or three failed detail calls in a row (the
+    number of the `_detail` breaker), ends the board for the pass, with a loud line. A
+    dropped posting makes no call and does not break a row; a 404 or 410 is an answer about
+    one posting and does not count. The postings walked before are stored, and the rest of
+    the board is neither stored, counted nor taken for absent, so a later pass reads it
+    whole. The reason goes through `stopped` to the board's health: `bot_wall` or
+    `detail_breaker`. Fewer failures cost only their own postings.
   - **Recipes.** `custom` (plain HTTP, `json` or `next-data`) and `browser` (headless
     Chromium and CSS selectors) fetch a board from a stored recipe with no per-site code;
     a board a recipe cannot express is a `browser` recipe, never a new adapter.
@@ -1109,7 +1117,7 @@ to other adapters.
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= stored= new= bodyless= detail_failed= desc_median=` line
   prints, or a failed fetch's closed error category with NULL counts, and the pass goes on
-  to the next board (PRINCIPLES 6). A board stopped early (phenom or workday past its first page)
+  to the next board (PRINCIPLES 6). A board stopped early (phenom, workday or smartrecruiters past its first page)
   stores what it walked and records the stopping error's category with the figures; the
   web Sources tab shows it as `fetch_failed` (any status but `ok`), though its postings
   were stored. `fetched` is what the board listed (a stub-gate board: the stubs the gate
@@ -1531,6 +1539,8 @@ changes it.
 | A walled host gets one request per pass, over the board fetch, the feed and the re-check | `apps/worker/tests/test_bot_wall.py::test_one_wall_costs_a_pass_one_request_over_its_three_stages` |
 | A walled host's postings keep their place in the re-check queue and take none of its batch | `apps/worker/tests/test_bot_wall.py::test_the_batch_goes_to_the_boards_that_answer` |
 | A wall in the middle of a board closes nothing, and a later pass stores the rest | `apps/worker/tests/test_bot_wall.py::test_a_wall_in_the_middle_of_a_board_keeps_what_was_walked_and_a_later_pass_completes_it` |
+| Three failed detail calls in a row stop a paged board; the rest is not stored, and a later pass reads it whole | `apps/worker/tests/test_paged.py::test_a_dead_detail_endpoint_stops_the_board_and_a_later_pass_completes_it` |
+| Scattered detail failures never stop a board | `apps/worker/tests/test_paged.py::test_scattered_detail_failures_do_not_stop_the_board` |
 | A failed or empty list never counts toward absence | `apps/worker/tests/test_closure.py::test_failed_and_empty_fetches_do_not_advance_the_count` |
 | A list from a board stopped early never counts toward absence | `apps/worker/tests/test_closure.py::test_a_board_stopped_early_counts_no_absence` |
 | A relisted posting reopens | `apps/worker/tests/test_closure.py::test_relisting_resets_the_count_and_reopens` |

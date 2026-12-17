@@ -20,7 +20,7 @@ import requests
 from ats_worker.fetch import _pacing
 from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._paged import paged_details
-from ats_worker.util import BotWall, html_to_text, slug_url, to_iso_date
+from ats_worker.util import html_to_text, slug_url, to_iso_date
 
 SOURCE = "workday"
 CAPABILITIES = Capabilities(
@@ -34,7 +34,7 @@ CAPABILITIES = Capabilities(
         # The list stub dates itself in relative prose ("Posted 30+ Days Ago"), so
         # parse_stub needs the clock to turn it into a date the max-age gate can read.
         needs_now=True),
-    reports_stop=True,   # a bot wall past the first list page
+    reports_stop=True,   # a bot wall past the first list page, or the detail breaker
     # Stubs carry jobReqId, not the stored GUID, and a failed detail drops the row.
     # run_expire's per-id check still closes these rows (through `recheck_id`: fetch_one
     # takes the job path).
@@ -178,20 +178,19 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
         data = resp.json()
         return parse_listing(data), data.get("total")
 
-    def _row(http, stub):
-        # m1: skip one bad posting, don't abort the company. (m3: an empty
-        # external_id — no id, no jobReqId — is skipped by paged_details.)
+    def _row(http, stub, detail):
+        # (m3: an empty external_id — no id, no jobReqId — is skipped by paged_details.)
         if keep is not None and keep(parse_stub(stub, company_name, now)) == "drop":
             return None       # never stored, no detail call, no id to reconcile
-        try:
-            detail = _pacing.PACER.request(http, "get", cxs + stub["externalPath"],
-                                           headers=_JSON, timeout=timeout)
-            detail.raise_for_status()
-            return parse_job(detail.json(), company_name)
-        except BotWall:
-            raise             # the whole host: ends the board
-        except Exception:
-            return None
+        if not stub.get("externalPath"):
+            return None       # nothing to ask for
+
+        def job():
+            resp = _pacing.PACER.request(http, "get", cxs + stub["externalPath"],
+                                         headers=_JSON, timeout=timeout)
+            resp.raise_for_status()
+            return parse_job(resp.json(), company_name)
+        return detail(job)    # m1: None skips one bad posting
 
     return paged_details(session, fetch_page=_page, build_row=_row,
                          label=f"{SOURCE}/{slug}", stopped=stopped)

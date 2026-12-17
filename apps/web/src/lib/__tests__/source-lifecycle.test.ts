@@ -25,9 +25,10 @@ describe('source lifecycle summary', () => {
         expect(sourceLifecycleSummary({ ...posting, source_state: 'gone' }).state).toBe('unknown')
     })
 
-    it('keeps the bot_wall category, and labels it', () => {
+    it('keeps the bot_wall category, and labels the categories whose word does not say it', () => {
         expect(sourceLifecycleSummary({ ...posting, source_last_check_error_category: 'bot_wall' }).last_check_error_category).toBe('bot_wall')
-        expect(['bot_wall', 'http_429', null].map(errorCategoryLabel)).toEqual(['blocked by a bot wall', 'http_429', null])
+        expect(['bot_wall', 'detail_breaker', 'http_429', null].map(errorCategoryLabel))
+            .toEqual(['blocked by a bot wall', 'detail pages failing, stopped early', 'http_429', null])
     })
 
     it('keeps the expiry sweep no_recheck_key category', () => {

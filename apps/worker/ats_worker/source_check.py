@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 
 from .config import RECIPE_SOURCES
-from .util import is_bot_wall
+from .util import DetailBreakerTripped, is_bot_wall
 
 SOURCE_ERROR_CATEGORIES = frozenset({
     "invalid_request", "malformed_response", "identity_mismatch", "company_mismatch",
     "invalid_active", "incomplete_content", "timeout", "connection_error",
     "http_403", "http_404", "http_410", "http_429", "http_5xx", "http_error", "bot_wall",
-    "refresh_error", "no_recheck_key",
+    "detail_breaker", "refresh_error", "no_recheck_key",
 })
 
 
@@ -33,6 +33,8 @@ def observation_error_category(exc: Exception) -> str:
         return "http_5xx"
     if isinstance(status, int):
         return "http_error"
+    if isinstance(exc, DetailBreakerTripped):
+        return "detail_breaker"
     name = type(exc).__name__.lower()
     if "timeout" in name:
         return "timeout"

@@ -28,6 +28,7 @@ CAPABILITIES = Capabilities(
         # that came back is seen (else a pass would reopen a row closed by run_expire).
         observes=False),
     reports_inactive=True,
+    reports_stop=True,   # a bot wall past the first list page, or the detail breaker
     # A failed or inactive detail drops the row. run_expire's per-id check still closes
     # these rows.
     absence_closes=False)
@@ -124,12 +125,14 @@ def parse_stub(stub: dict, slug: str, company_name: str) -> dict:
 
 
 def fetch(slug: str, company_name: str, session: requests.Session | None = None,
-          timeout: int = 20, keep=None, inactive: list | None = None) -> list[dict]:
+          timeout: int = 20, keep=None, inactive: list | None = None,
+          stopped: list | None = None) -> list[dict]:
     """List a board, then one detail GET per posting. `keep(stub)` is the optional stub
     gate (see `workday.fetch`): only 'drop' is honoured, skipping that detail GET. A
     stored stub would have no description, so every other verdict hydrates. A failed or
     inactive detail returns nothing for that posting, which the caller counts; an
-    inactive one also appends its id to `inactive`, so it is not counted as failed."""
+    inactive one also appends its id to `inactive`, so it is not counted as failed.
+    `stopped`: see `_paged.paged_details`."""
     base = API.format(slug=slug)
 
     def _page(http, offset):
@@ -138,22 +141,23 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
         data = resp.json()
         return parse_listing(data), data.get("totalFound")
 
-    def _row(http, stub):
+    def _row(http, stub, detail):
         pid = stub.get("id")
         if not pid:
             return None  # id-less stub: no detail GET
         if keep is not None and keep(parse_stub(stub, slug, company_name)) == "drop":
             return None  # never stored, no detail call
-        try:
-            detail = http.get(f"{base}/{pid}", timeout=timeout)
-            detail.raise_for_status()
-            payload = detail.json()
+
+        def job():
+            resp = http.get(f"{base}/{pid}", timeout=timeout)
+            resp.raise_for_status()
+            payload = resp.json()
             if _explicitly_inactive(payload):
                 if inactive is not None:
-                    inactive.append(str(pid))  # list.append is atomic across threads
+                    inactive.append(str(pid))
                 return None
             return parse_job(payload, slug, company_name)
-        except Exception:
-            return None  # skip one bad posting, don't abort the company
+        return detail(job)   # None skips one bad posting
 
-    return paged_details(session, fetch_page=_page, build_row=_row)
+    return paged_details(session, fetch_page=_page, build_row=_row,
+                         label=f"{SOURCE}/{slug}", stopped=stopped)

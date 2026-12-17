@@ -22,6 +22,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     rest.
   - A real rate limit is retried as before. A block page and a site's own 403 stay `http_403`.
   - A saved script that looks for `http_429` to find these boards needs `bot_wall`.
+- **A board whose detail pages are down stops after three failures (#397)**: on phenom, Workday
+  and SmartRecruiters each posting costs one detail request, and a board of 800 postings made
+  800 failing ones. After three failures in a row the board stops for the pass, the log says so,
+  and the board's health is the new category `detail_breaker` ("detail pages failing, stopped
+  early"). What was read before is stored; the rest is not stored and not taken for closed, and
+  a later pass reads it. A few scattered failures, or a posting that answers 404, stop nothing.
+  - The board's figures, and the pass's `listed`, count only what was read, so they drop on a
+    pass that stops a board.
 - **phenom uses the same request pacing as Workday (#398)**: its requests to one host are at
   least half a second apart, so a large board that answered faster takes longer to read. The
   waits, the retries and the 30-second cap on a rate limit are as before. A Cloudflare

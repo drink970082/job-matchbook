@@ -80,6 +80,12 @@ test('a board behind a bot wall is named so, and not as a wrong slug', () => {
     expect(text).not.toHaveAttribute('title', expect.stringContaining('A 404'))
 })
 
+test('a board the worker stopped reading says so', () => {
+    render(<SourcesTab sources={[row(1, { name: 'Down Co', health: 'fetch_failed', last_fetch_status: 'detail_breaker', last_fetched: 3 })]} />)
+    expect(screen.getByText('Fetch failed: detail pages failing, stopped early'))
+        .toHaveAttribute('title', expect.stringContaining('a later pass reads the rest'))
+})
+
 test('sorts by postings', () => {
     render(<SourcesTab sources={[row(1), row(2), row(3)]} />)
     fireEvent.click(screen.getByRole('button', { name: /Postings \(30d\)/ }))
