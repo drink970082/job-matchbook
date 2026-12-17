@@ -166,8 +166,11 @@ export function ApplicationsView({
         }
     }
 
+    // The day of a status stamped now is the one this page shows, in its own time zone.
+    const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+
     const handleStatusChange = async (id: number, newStatus: string) => {
-        const result = await write(updateApplicationStatus(id, newStatus))
+        const result = await write(updateApplicationStatus(id, newStatus, undefined, 'web', timeZone()))
         if (!result) return
         statusToast(result.data)
         refreshData()
@@ -195,7 +198,7 @@ export function ApplicationsView({
         // Today's date (the modal default) is sent as no date, so it is stamped now and
         // orders against other same-day changes; the server's "today" may be another zone's.
         const date = data.date === todayISO() ? undefined : data.date
-        const result = await write(updateApplicationStatus(id, data.status, date), () => reloadHistory(id))
+        const result = await write(updateApplicationStatus(id, data.status, date, 'web', timeZone()), () => reloadHistory(id))
         if (!result) return
         statusToast(result.data)
         reloadHistory(id)
@@ -212,8 +215,7 @@ export function ApplicationsView({
 
     // Answers what is known, so the dialog leaves edit mode only when it was saved.
     const handleEditApplication = async (id: number, data: ApplicationEdit): Promise<EditResult> => {
-        // The day of a status stamped now is the one this page shows, in its own time zone.
-        const edit = data.date_applied === undefined ? data : { ...data, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+        const edit = data.date_applied === undefined ? data : { ...data, time_zone: timeZone() }
         let lost = false
         const result = await write(updateApplicationDetails(id, edit), () => { lost = true })
         // The dialog may show another application by the time this answers.

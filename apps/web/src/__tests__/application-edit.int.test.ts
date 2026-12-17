@@ -235,7 +235,7 @@ test('when the first history row was deleted, only the column changes', async ()
 test('another Applied row, on the same day or an earlier one, is never the one moved', async () => {
     const id = await add('2026-11-10')
     await updateApplicationStatus(id, 'Rejected', '2026-11-20')
-    await updateApplicationStatus(id, 'Applied', '2026-11-10')          // noon of the same day: behind Rejected
+    await addHistory(id, 'Applied', '2026-11-10T12:00:00.000Z')         // noon of the same day, as recorded before #478
     await addHistory(id, 'Applied', '2026-11-05T00:00:00.000Z')         // a day that was never the date applied
     expect((await move(id, '2026-11-04')).success).toBe(true)
     expect(await historyOf(id)).toEqual([['Applied', '2026-11-04T00:00:00.000Z'], ['Applied', '2026-11-05T00:00:00.000Z'],
@@ -331,16 +331,61 @@ test("the refusal names the day the reader's dialog shows", async () => {
     }
 })
 
-test('a backdated status sent twice, as after a lost answer, is recorded once', async () => {
+const recorded = async (id: number, status: string, day: string) => {
+    const row = await prisma.status_history.findFirstOrThrow({ where: { application_id: id, status }, orderBy: { id: 'asc' } })
+    return { success: false, error: `${status} on ${day} is already recorded (history row ${row.id}), so nothing was added. `
+        + "If a later status is wrong, delete it in the application's history on the Applications page." }
+}
+
+test('a status is recorded once per day: the same change sent again writes nothing, another day does (#478)', async () => {
     const id = await add('2026-11-01')
+    await updateApplicationStatus(id, 'Screening', '2026-11-10')
+    await updateApplicationStatus(id, 'Interviewing', '2026-11-10')
     await updateApplicationStatus(id, 'Rejected', '2026-11-20')
-    expect((await updateApplicationStatus(id, 'Screening', '2026-11-10')).success).toBe(true)
     const before = await snapshot()
-    expect(await updateApplicationStatus(id, 'Screening', '2026-11-10')).toEqual({ success: false, error: 'Screening on 2026-11-10 is already recorded' })
+    // Also behind another status of its day, and the Applied row written at creation.
+    for (const [status, day] of [['Screening', '2026-11-10'], ['Interviewing', '2026-11-10'], ['Applied', '2026-11-01']]) {
+        expect(await updateApplicationStatus(id, status, day)).toEqual(await recorded(id, status, day))
+    }
+    const { isError, text } = await call('update_application_status', { application_id: id, status: 'Screening', date: '2026-11-10' }, RW)
+    expect([isError, text]).toEqual([true, (await recorded(id, 'Screening', '2026-11-10')).error])
     expect(await snapshot()).toBe(before)
-    // Back to a status on the same day is another change.
-    expect((await updateApplicationStatus(id, 'Interviewing', '2026-11-10')).success).toBe(true)
-    expect((await updateApplicationStatus(id, 'Screening', '2026-11-10')).success).toBe(true)
+    expect((await updateApplicationStatus(id, 'Screening', '2026-11-15')).success).toBe(true)
+    expect((await historyOf(id)).filter(([status]) => status === 'Screening').map(([, at]) => at))
+        .toEqual(['2026-11-10T12:00:00.000Z', '2026-11-15T12:00:00.000Z'])
+})
+
+test("the day of a status stamped when it was made is the asker's (#478)", async () => {
+    const id = await add('2026-11-10')
+    await addHistory(id, 'Screening', EARLY)
+    await addHistory(id, 'Rejected', '2026-11-25T12:00:00.000Z')
+    await prisma.applications.update({ where: { id }, data: { status: 'Rejected' } })
+    const again = (day: string, zone: string) => updateApplicationStatus(id, 'Screening', day, 'web', zone)
+    expect(await again('2026-11-20', 'Asia/Taipei')).toEqual(await recorded(id, 'Screening', '2026-11-20'))
+    expect(await again('2026-11-19', 'America/New_York')).toEqual(await recorded(id, 'Screening', '2026-11-19'))
+    expect((await again('2026-11-19', 'Asia/Taipei')).success).toBe(true)
+})
+
+test('without a date, today is the day compared, in the zone of whoever asks (#478)', async () => {
+    const zones = ['Pacific/Kiritimati', 'Pacific/Pago_Pago']                                 // 25 hours apart: never one day
+    for (const zone of zones) {
+        const id = await add('2026-11-01')
+        await updateApplicationStatus(id, 'Screening', undefined, 'web', zone)
+        await updateApplicationStatus(id, 'Interviewing', undefined, 'web', zone)
+        const today = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date())
+        expect(await updateApplicationStatus(id, 'Screening', undefined, 'web', zone)).toEqual(await recorded(id, 'Screening', today))
+        expect(await updateApplicationStatus(id, 'Screening', today, 'web', zone)).toEqual(await recorded(id, 'Screening', today))
+        await prisma.applications.deleteMany()
+    }
+})
+
+test('CSV import writes its rows as before, the status on the date applied included (#478)', async () => {
+    const csv = 'company_name,job_title,date_applied,status\nBeta,DS,2026-11-10,Rejected\nGamma,DS,2026-11-10,Applied\n'
+    expect(await importApplicationsCSV(csv)).toMatchObject({ success: true, added: 2, errors: [] })
+    expect(await importApplicationsCSV(csv)).toMatchObject({ success: true, added: 0, skipped: 2 })
+    const beta = await prisma.applications.findFirstOrThrow({ where: { company_name: 'Beta' } })
+    expect(await historyOf(beta.id)).toEqual([['Applied', '2026-11-10T00:00:00.000Z'], ['Rejected', '2026-11-10T00:00:00.000Z']])
+    expect((await updateApplicationStatus(beta.id, 'Applied', '2026-11-10')).error).toContain('Applied on 2026-11-10 is already recorded')
 })
 
 test('a retry of an add or an edit that was stored adds nothing and loses nothing', async () => {

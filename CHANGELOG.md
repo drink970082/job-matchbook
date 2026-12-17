@@ -16,6 +16,13 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     what is left to do in the web: choose the AI provider, and confirm the profile. "Log an
     application" and "Update statuses from my email" say the rules your client has to keep: no
     duplicate, no guess, and nothing written from your email before you confirm it.
+- **Catch up from older email (#478)**: a new text in Settings, "Connect an AI client", has your
+  client go through every application still at Applied, search your mail from the day you applied,
+  and propose what it finds in batches. No message found is reported, never recorded.
+  - **A status is recorded once per day for an application**, in the web and over MCP: the same
+    status on the same day is refused, and the message names the history row that has it. A second
+    reading of the same mail leaves no duplicate. To take back a wrong status, delete it in the
+    history; choosing the earlier one again on the day it was recorded is refused.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description

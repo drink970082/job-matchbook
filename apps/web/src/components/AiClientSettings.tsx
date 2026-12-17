@@ -36,6 +36,7 @@ export function AiClientSettings({ templates }: { templates: McpTemplates }) {
                     <CopyBlock wrap label="Set me up" text={templates['prompt-set-me-up.txt']} />
                     <CopyBlock wrap label="Log an application" text={templates['prompt-log-application.txt']} />
                     <CopyBlock wrap label="Update statuses from my email" text={templates['prompt-update-from-email.txt']} />
+                    <CopyBlock wrap label="Catch up from older email: every application still at Applied" text={templates['prompt-catch-up-from-email.txt']} />
                 </div>
             </details>
         </section>

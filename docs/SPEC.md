@@ -778,9 +778,11 @@ through Prisma and writes only through Server Actions.
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, Claude Code, the Codex CLI and Gemini CLI by a one-time terminal
     command) and show no key. The texts to give a client ("Set me up", "Log an application", "Update
-    statuses from my email") carry the rules of the server instructions in the user's words, since a
+    statuses from my email", "Catch up from older email") carry the rules of the server instructions in the user's words, since a
     client may not show those. "Set me up" ends with `get_setup_status` and names the two
-    steps only the user can do, in the web: the AI provider and the confirmation.
+    steps only the user can do, in the web: the AI provider and the confirmation. The catch-up is
+    for a first connection: every application still at Applied, each searched from its date
+    applied onwards in the client's own mail (the product reads none), proposed in batches.
 - **The fixed word lists**, each in its owner's module: §8, "Enums".
 - **`lib/db.ts`** — the process-singleton Prisma client. It sets no pragma: Prisma 6's
   SQLite connector already defaults `busy_timeout` to 5000 ms, the worker's value
@@ -1250,11 +1252,16 @@ to other adapters.
   form then keeps what was typed and the next edit starts from the stored row. The MCP
   append reads and writes in one transaction, so it keeps a web edit and another append.
 - **Status changes append history.** `updateApplicationStatus` rejects values not
-  in `STATUSES`, rejects a no-op (same as the current status) and a backdated change that
-  repeats the row it would follow (same status, same stamp), and in one transaction
+  in `STATUSES`, rejects a no-op (same as the current status) and a status its history already
+  has on the same day, naming that row: the same change sent again, after a lost answer or a
+  second reading of the same mail. The `Applied` row written at creation counts. The day is
+  `historyDay`'s, in the zone of whoever asks (the web sends its own; MCP gets the server's).
+  So a status left and taken up again on one day is refused too: the later row, if it was
+  wrong, is deleted instead. Only this action checks it: a creation, a CSV import and a move of
+  the first row write what they did. Otherwise it, in one transaction,
   inserts a `status_history` row and recomputes the status. Timestamp: a date at
   `T12:00:00Z`, never later than now (so a future date cannot outrank later changes;
-  the dialog's date input is capped at today); no date, or today's date (server-local;
+  the dialog's date input is capped at today); no date, or today's date (in the same zone;
   the history dialog sends its today default as no date), is now, so same-day changes
   order by when they were made.
   It returns `{ status, recorded }`: the current status after the write and the one
@@ -1583,7 +1590,9 @@ changes it.
 | A chart that could not be read says so beside the others | `apps/web/src/components/__tests__/Views.test.tsx::a chart the page could not read says so; the others are shown` |
 | A failed load of the list is not an empty list | `apps/web/src/components/__tests__/Views.test.tsx::a failed load of the list is not "No results", and Load again recovers` |
 | A retry after a lost answer stores nothing twice | `apps/web/src/__tests__/application-edit.int.test.ts::a retry of an add or an edit that was stored adds nothing and loses nothing` |
-| A repeated backdated status is refused | `apps/web/src/__tests__/application-edit.int.test.ts::a backdated status sent twice, as after a lost answer, is recorded once` |
+| A status is recorded once per day; another day is another row | `apps/web/src/__tests__/application-edit.int.test.ts::a status is recorded once per day: the same change sent again writes nothing, another day does (#478)` |
+| The day compared is the one of whoever asks | `apps/web/src/__tests__/application-edit.int.test.ts::the day of a status stamped when it was made is the asker's (#478)` |
+| CSV import is outside the once-per-day rule | `apps/web/src/__tests__/application-edit.int.test.ts::CSV import writes its rows as before, the status on the date applied included (#478)` |
 | An add that a navigation drops opens the form again with its text | `apps/web/e2e/application-edit.spec.ts::an add that a navigation drops gives the form back with its text; the retry adds it once` |
 | An edit undone after its answer was lost is sent | `apps/web/src/components/__tests__/Views.test.tsx::another field changed as well: the undone ones are sent with it, and a field never touched is not` |
 | Quick page clicks add up, and the label keeps to the rows shown | `apps/web/src/components/__tests__/Views.test.tsx::two quick clicks on Next go two pages on; the label keeps to the rows shown until theirs arrive` |

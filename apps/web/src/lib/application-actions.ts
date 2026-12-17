@@ -3,10 +3,10 @@
 import { prisma } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { type Actor, STATUSES } from '@/lib/constants'
-import { todayISO } from '@/lib/utils'
+import { historyDay } from '@/lib/utils'
 import { Refusal, refused } from '@/lib/refusal'
 import { duplicateKey } from '@/lib/application-match'
-import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, isBlank, linkPosting, moveFirstApplied, postingsByUrl, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
+import { applicationAudit, checkedActor, checkedDate, duplicateError, findDuplicate, isBlank, knownZone, linkPosting, moveFirstApplied, postingsByUrl, applicationSearchClause, syncStatusFromHistory, writeInitialHistory, CATEGORY_FALLBACK } from '@/lib/action-helpers'
 
 // Header sort on the Applications table (#205): one column, server-side (paginated).
 export type ApplicationSort = { sort: 'company' | 'date' | 'status'; dir: 'asc' | 'desc' }
@@ -213,7 +213,9 @@ export async function appendApplicationNotes(id: number, text: string, actor: Ac
     }
 }
 
-export async function updateApplicationStatus(id: number, status: string, date?: string, actor: Actor = 'web') {
+// `timeZone`: the zone of whoever asks, for the day of a change stamped when it was made; else
+// the server's.
+export async function updateApplicationStatus(id: number, status: string, date?: string, actor: Actor = 'web', timeZone?: string) {
     try {
         checkedActor(actor)
         if (!STATUSES.includes(status as any)) {
@@ -224,10 +226,11 @@ export async function updateApplicationStatus(id: number, status: string, date?:
 
         // A past date is stamped noon UTC (no day shift in local timezones), never later
         // than now: a future stamp would outrank every later change until it passed. No
-        // date, or today's server-local date (the modal's default), is stamped now so it
-        // orders against other same-day writes by when they happened.
+        // date (the modal's default), or today's, is stamped now so it orders against other
+        // same-day writes by when they happened.
         const now = new Date().toISOString()
-        const noon = date && date !== todayISO() ? new Date(`${date}T12:00:00Z`).toISOString() : now
+        const zone = knownZone(timeZone)
+        const noon = date && date !== historyDay(now, zone) ? new Date(`${date}T12:00:00Z`).toISOString() : now
         const timestamp = noon < now ? noon : now
 
         // The before snapshot and the no-op check are read in the write transaction. A
@@ -237,11 +240,15 @@ export async function updateApplicationStatus(id: number, status: string, date?:
             const app = await tx.applications.findUnique({ where: { id } })
             if (!app) return { refused: 'Application not found' }
             if (app.status === status) return { refused: `Application is already in '${status}' status` }
-            // The row this one would follow says the same: a backdated change sent again,
-            // because the answer to the first was lost.
-            const previous = await tx.status_history.findFirst({ where: { application_id: id, timestamp: { lte: timestamp } },
-                orderBy: [{ timestamp: 'desc' }, { id: 'desc' }] })
-            if (previous?.status === status && previous.timestamp === timestamp) return { refused: `${status} on ${date} is already recorded` }
+            // The same status on the same day is the same change sent again: its answer was
+            // lost, or a client read the same mail twice. The days are the ones the history shows.
+            const day = historyDay(timestamp, zone)
+            const same = (await tx.status_history.findMany({ where: { application_id: id, status }, orderBy: { id: 'asc' } }))
+                .find((row) => historyDay(row.timestamp, zone) === day)
+            if (same) {
+                return { refused: `${status} on ${day} is already recorded (history row ${same.id}), so nothing was added. `
+                    + `If a later status is wrong, delete it in the application's history on the Applications page.` }
+            }
 
             const history = await tx.status_history.create({
                 data: {

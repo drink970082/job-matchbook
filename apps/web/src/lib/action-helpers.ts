@@ -92,7 +92,7 @@ async function firstAppliedRow(tx: Prisma.TransactionClient, app: { id: number; 
 }
 
 // Server Actions take arbitrary arguments: a zone this machine does not know counts as none.
-function knownZone(timeZone: string | undefined): string | undefined {
+export function knownZone(timeZone: string | undefined): string | undefined {
     try {
         return timeZone && new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone
     } catch {
