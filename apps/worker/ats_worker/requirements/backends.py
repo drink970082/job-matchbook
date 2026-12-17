@@ -2,8 +2,8 @@
 `requirements.engine.evaluate_requirements` consumes.
 
 Adapters behind the backend values (registry: ats_worker.providers):
-  · HTTP — ollama (see requirements.engine.make_ollama_extract) and api (any
-    OpenAI-compatible endpoint)
+  · HTTP — ollama (the local server's /api/generate) and api (any OpenAI-compatible
+    endpoint)
   · CLI subprocess — codex (schema written to a file, `--output-schema`), claude-code
     (schema passed inline, `--json-schema` takes JSON text and errors on a bare path —
     verified behaviorally 2026-07-23, contrary to what the flag name suggests)
@@ -37,6 +37,64 @@ def _parse(raw: str, provider: str) -> dict:
         raise ModelResponseError(f"{provider} returned non-JSON: {raw!r}") from exc
     if not isinstance(data, dict):
         raise ModelResponseError(f"{provider} response was not a JSON object: {data!r}")
+    return data
+
+
+def make_ollama_extract(*, http, ollama_host: str, model: str | None = None,
+                        temperature: float = 0.0, seed: int = 0,
+                        num_ctx: int = 8192, timeout: int = 180):
+    """Build the `extract(prompt, schema) -> dict` callable for the local Ollama
+    provider, the only free one.
+
+    `schema` is accepted and ignored: this call uses Ollama's `format="json"` mode,
+    which constrains output to *some* JSON object rather than to a schema. Keeping
+    the parameter means every backend has one signature; the schema-enforcing
+    backends use it. Behavior is byte-identical to the pre-seam call.
+    """
+    options = {
+        "temperature": temperature,
+        "seed": seed,
+        "num_ctx": num_ctx,
+        # Cap generation: the JSON answers are small, so this only bounds a
+        # runaway (which otherwise stalls a call past the read timeout).
+        "num_predict": 512,
+    }
+
+    def extract(prompt: str, schema: dict) -> dict:
+        return _post(http, ollama_host, model, prompt, options=options, timeout=timeout)
+
+    return extract
+
+
+def _post(http, ollama_host: str, model: str, prompt: str, *, options: dict, timeout: int) -> dict:
+    """One Ollama /api/generate call, returning the parsed JSON object."""
+    resp = http.post(
+        f"{ollama_host}/api/generate",
+        json={
+            "model": model,
+            "prompt": prompt,
+            "format": "json",
+            # Disable "thinking" mode. Reasoning models (Qwen3/Qwen3.5, etc.)
+            # otherwise route output to a separate `thinking` field and leave
+            # `response` EMPTY under format=json, so parsing fails on every posting.
+            "think": False,
+            "stream": False,
+            # Keep the model resident across the batch (one call per posting), so it
+            # isn't unloaded+reloaded (the main cause of stalls).
+            "keep_alive": "10m",
+            "options": options,
+        },
+        timeout=timeout,
+    )
+    resp.raise_for_status()
+    envelope = resp.json()
+    inner = envelope.get("response", "") if isinstance(envelope, dict) else ""
+    try:
+        data = json.loads(inner)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise ModelResponseError(f"Ollama returned non-JSON response: {inner!r}") from exc
+    if not isinstance(data, dict):
+        raise ModelResponseError(f"Ollama response was not a JSON object: {data!r}")
     return data
 
 

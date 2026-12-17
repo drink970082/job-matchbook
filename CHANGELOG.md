@@ -7,6 +7,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The Ollama adapter is in `requirements/backends.py` (#422)**, beside the other three. No
+  behavior change.
 - **Triage uses the glossary's words (#431)**: a new triage result stores the preference
   answer under `preference` instead of `policy_c`. Results stored before keep the old key;
   nothing reads it, and their verdicts and reasons show as before. A pass's triage line (Activity

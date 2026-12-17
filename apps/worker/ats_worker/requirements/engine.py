@@ -132,8 +132,8 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     terminal, so a row they disqualify never reaches the model.
 
     `extract(prompt, schema) -> dict` is the ENTIRE backend contract — the one step
-    that differs between ollama / codex / claude / openai / none. Build it with
-    `make_ollama_extract` or a callable from `requirements.backends`; run.py wires it.
+    that differs between the providers (registry: `ats_worker.providers`). The adapters are
+    in `requirements.backends`; run.py wires one. The provider `none` has no `extract`.
 
     Returns `{"requirements": {...}, "disqualified": bool, "disqualification_reason": str}`.
     """
@@ -162,10 +162,9 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     if checklist and extract is not None:
         try:
             data = extract(REQUIREMENTS_HEADER + checklist + "\n" + job, REQUIREMENTS_SCHEMA)
-            # A BLIND response is a provider failure, not a verdict. `_post` only checks
-            # that a dict came back and the hosted backends validate no shape either, so
-            # a wrong model tag or a non-instruct model returns valid JSON carrying
-            # nothing. Degree and clearance then self-suppress on absent data and the
+            # A BLIND response is a provider failure, not a verdict. The adapters only check
+            # that a dict came back, so a wrong model tag or a non-instruct model returns
+            # valid JSON carrying nothing. Degree and clearance then self-suppress on absent data and the
             # sponsorship phrase floor becomes the ONLY live check — a blunt substring
             # scan discarding JDs the model never condemned, while the breaker records a
             # success and the degraded backend walks the whole backlog. Raising routes it
@@ -231,62 +230,6 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
         # the untrusted posting or request context.
         out["provider_error_category"] = provider_error_category
     return out
-
-def make_ollama_extract(*, http, ollama_host: str, model: str | None = None,
-                        temperature: float = 0.0, seed: int = 0,
-                        num_ctx: int = 8192, timeout: int = 180):
-    """Build the `extract(prompt, schema) -> dict` callable for the local Ollama
-    provider — the default backend, and the only free one.
-
-    `schema` is accepted and ignored: this call uses Ollama's `format="json"` mode,
-    which constrains output to *some* JSON object rather than to a schema. Keeping
-    the parameter means every backend has one signature; the schema-enforcing
-    backends use it. Behavior is byte-identical to the pre-seam call.
-    """
-    options = {
-        "temperature": temperature,
-        "seed": seed,
-        "num_ctx": num_ctx,
-        # Cap generation: the JSON answers are small, so this only bounds a
-        # runaway (which otherwise stalls a call past the read timeout).
-        "num_predict": 512,
-    }
-
-    def extract(prompt: str, schema: dict) -> dict:
-        return _post(http, ollama_host, model, prompt, options=options, timeout=timeout)
-
-    return extract
-
-def _post(http, ollama_host: str, model: str, prompt: str, *, options: dict, timeout: int) -> dict:
-    """One Ollama /api/generate call, returning the parsed JSON object."""
-    resp = http.post(
-        f"{ollama_host}/api/generate",
-        json={
-            "model": model,
-            "prompt": prompt,
-            "format": "json",
-            # Disable "thinking" mode. Reasoning models (Qwen3/Qwen3.5, etc.)
-            # otherwise route output to a separate `thinking` field and leave
-            # `response` EMPTY under format=json, so parsing fails on every posting.
-            "think": False,
-            "stream": False,
-            # Keep the model resident between the two calls per posting and across
-            # the batch, so it isn't unloaded+reloaded (the main cause of stalls).
-            "keep_alive": "10m",
-            "options": options,
-        },
-        timeout=timeout,
-    )
-    resp.raise_for_status()
-    envelope = resp.json()
-    inner = envelope.get("response", "") if isinstance(envelope, dict) else ""
-    try:
-        data = json.loads(inner)
-    except (json.JSONDecodeError, TypeError) as exc:
-        raise ModelResponseError(f"Ollama returned non-JSON response: {inner!r}") from exc
-    if not isinstance(data, dict):
-        raise ModelResponseError(f"Ollama response was not a JSON object: {data!r}")
-    return data
 
 def _degree_stated(value) -> bool:
     """Did the model actually name a degree? Enumerates the DATA values, not the

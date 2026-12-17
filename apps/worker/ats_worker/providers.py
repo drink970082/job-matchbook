@@ -4,8 +4,8 @@ Stdlib-only at import time so `doctor` can list the rows on a checkout whose dep
 missing; each `build` imports its adapter lazily. Adding a provider = one row here
 plus its adapter in `requirements.backends` plus tests.
 
-Backends: two subscription CLIs (`codex`, `claude-code`), the local free default
-(`ollama`, native /api/chat so `num_ctx` and thinking-off still apply), one generic
+Backends: two subscription CLIs (`codex`, `claude-code`), the local free one
+(`ollama`, native /api/generate so `num_ctx` and thinking-off still apply), one generic
 OpenAI-compatible `api` backend for every hosted vendor (OpenAI, OpenRouter, Gemini,
 LM Studio, vLLM, ...), and `none` (deterministic gates only).
 

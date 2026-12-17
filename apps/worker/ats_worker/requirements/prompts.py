@@ -98,7 +98,7 @@ REQUIREMENTS_SCHEMA = {
                     "properties": {
                         # One label per numbered snippet CODE supplied, in order. The
                         # enum is enforced in `_check_authorization` rather than here:
-                        # the default ollama backend ignores the schema entirely, so a
+                        # the ollama adapter ignores the schema entirely, so a
                         # code-side check is the only one that holds on every backend.
                         "sponsorship_labels": {"type": ["array", "null"],
                                                "items": {"type": "string",
