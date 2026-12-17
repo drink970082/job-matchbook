@@ -697,6 +697,24 @@ def test_any_other_listing_is_returned(first, second, listed, reported, monkeypa
     assert [observation_error_category(e) for e in stopped] == reported
 
 
+@pytest.mark.parametrize("first, listed", [
+    (_ONE_JOB.replace("/1", "/0"), ["0", "1"]),     # the list's first page comes back
+    (_ONE_JOB, ["1"])])                             # the template had asked for it already
+def test_a_first_page_whose_wall_has_cleared_is_read_again(first, listed, monkeypatch):
+    class Page(_FakePage):
+        loads = 0
+
+        def content(self):
+            if self.url != _PAGED["url"]:
+                return super().content()
+            self.loads += 1
+            return CHALLENGE_HTML if self.loads == 1 else first
+    _install_fake_playwright(monkeypatch, Page({"https://example.com/careers/2": _ONE_JOB}))
+    stopped: list = []
+    out = browser.fetch("slug", "Acme", _PAGED, stopped=stopped)
+    assert [p["external_id"][-1] for p in out] == listed and stopped == []
+
+
 def test_a_missing_stealth_extra_is_said_once_a_pass(monkeypatch, tmp_path, capsys):
     _install_fake_playwright(monkeypatch, _FakePage({"https://example.com/careers": _ONE_JOB}))
     monkeypatch.setitem(sys.modules, "playwright_stealth", None)      # its import raises

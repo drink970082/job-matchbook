@@ -14,8 +14,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   `stopped_listing` in MCP `list_sources`. The worker cannot tell a changed site from a page that did not
   load or a board with no open job: look at its careers page.
   - A browser board whose first list page is a Cloudflare challenge has the status `bot_wall`, where it
-    read as an empty board, or as healthy when its later pages listed postings. Those are stored; with
-    none, it counts as a failed board.
+    read as an empty board, or as healthy when its later pages listed postings. Those are stored, and
+    the first page is asked for once more; with none, it counts as a failed board.
   - A recipe board added again under another slug does not know its old postings, and reads "Board
     listed nothing".
   - A worker that renders browser boards without `playwright-stealth` says so once per pass, and `make
