@@ -35,59 +35,79 @@ def test_the_tool_takes_its_own_provider_model_and_key_from_its_environment(monk
         assert (seen["backend"], seen["model"], seen["env"]["PROVIDER_API_KEY"]) == (backend, model, "k")
 
 
+PAY = "Salary: $80,000 - $95,000 per year."
+
+
 @pytest.fixture
 def live(monkeypatch, tmp_path):
-    """Runs the tool over a synthetic corpus; `answer` is the provider's. Returns (exit code,
-    report, prompts)."""
-    rows = [{"_readme": "x"},
-            {"id": 1, "drawn_for": "clearance", "facts": {"requires_clearance": False},
-             "excerpt": "Salary: $80,000 - $95,000 per year."},
-            {"id": 2, "drawn_for": "salary", "facts": {"salary_top": 95000},
-             "excerpt": "Salary: $80,000 - $95,000 per year."}]
-    corpus = tmp_path / "golden.jsonl"
-    prompts = []
+    """Runs the tool over a one-row corpus and one synthetic salary row. `label` is the corpus
+    row's `salary_top` (absent by default); the provider answers `top`, or `None` for no pay.
+    Returns (exit code, report, prompts)."""
+    corpus, cases, prompts = tmp_path / "golden.jsonl", tmp_path / "cases.jsonl", []
+    base = {"company": "c", "title": "t", "gate": True, "note": ""}
 
-    def extract(prompt, _schema):
-        prompts.append(prompt)
-        return {"requirements": {"clearance": {"requires_clearance": False}, "salary": {
-            "minimum": 80000, "maximum": 95000, "period": "year", "currency": "USD", "pay": "base"}}}
-
-    def run(minimum, label=...):
-        facts = rows[1]["facts"]
-        facts.pop("salary_top", None)
-        if label is not ...:
-            facts["salary_top"] = label
-        corpus.write_text("\n".join(json.dumps(r if "_readme" in r else {
-            "company": "c", "title": f"t{r['id']}", "gate": True, "note": "", **r}) for r in rows))
+    def run(minimum, label=..., top=95000, excerpt=PAY, case_top=95000):
+        facts = {"requires_clearance": False} | ({} if label is ... else {"salary_top": label})
+        corpus.write_text('{"_readme": "x"}\n' + json.dumps(
+            {**base, "id": 1, "drawn_for": "clearance", "facts": facts, "excerpt": excerpt}))
+        cases.write_text(json.dumps({**base, "id": "cut01", "drawn_for": "salary", "location": "Austin, TX",
+                                     "facts": {"salary_top": case_top}, "excerpt": PAY}))
         prompts.clear()
+
+        def extract(prompt, _schema):
+            prompts.append(prompt)
+            return {"requirements": {"clearance": {"requires_clearance": False}, "salary": {
+                "minimum": 80000, "maximum": top, "period": "year", "currency": "USD", "pay": "base"}}}
+        monkeypatch.setattr(requirements_eval, "make_extractor", lambda *_a, **_k: extract)
         monkeypatch.setenv("REQUIREMENTS_EVAL_MIN_SALARY", minimum)
         return requirements_eval.run_live(), (tmp_path / "out.md").read_text(), list(prompts)
     monkeypatch.setenv("REQUIREMENTS_EVAL_BACKEND", "ollama")
-    monkeypatch.setattr(requirements_eval, "make_extractor", lambda *_a, **_k: extract)
     monkeypatch.setattr(requirements_eval, "GOLDEN", corpus)
+    monkeypatch.setattr(requirements_eval, "SALARY_CASES", cases)
     monkeypatch.setattr(requirements_eval, "OUT", tmp_path / "out.md")
     return run
 
 
-def test_without_a_minimum_the_eval_asks_nothing_about_pay_and_skips_salary_rows(live):
+def test_without_a_minimum_the_eval_asks_nothing_about_pay_and_runs_no_salary_row(live):
     code, report, prompts = live("")
     assert (code, len(prompts)) == (0, 3) and "- salary:" not in prompts[0]
-    assert "1 salary rows skipped" in report
+    assert report.startswith("# requirements eval \u2014 PASS")
 
 
-def test_with_a_minimum_every_row_is_asked_about_pay_and_a_wrong_cut_fails(live):
-    # Row 1 is drawn for clearance; its range is labelled, so its salary cut is judged as well.
+def test_with_a_minimum_the_synthetic_rows_run_too_and_the_report_counts_what_could_be_cut(live):
     code, report, prompts = live("100000", label=95000)
     assert (code, len(prompts)) == (0, 6) and all("- salary:" in p for p in prompts)
+    assert "2 rows could be cut on salary, 2 were; 0 may not be, 0 were; 0 misread" in report
     assert "salary 2/2" in report
+    _, report, _ = live("20000", label=95000)     # a minimum that tests nothing shows it
+    assert "0 rows could be cut on salary, 0 were; 2 may not be" in report
+
+
+def test_a_row_keeps_its_own_location_and_is_remote_without_one(live):
+    prompts = live("100000", label=95000)[2]
+    assert ["Location: Remote" in p for p in prompts] == [True] * 3 + [False] * 3
+    assert "Location: Austin, TX" in prompts[-1]
+
+
+def test_a_false_salary_cut_fails(live):
     code, report, _ = live("100000", label=None)
-    assert code == 1 and "**false disqualification: 1" in report
+    assert code == 1 and "**false disqualification: 1" in report and "FAIL" in report
 
 
-def test_a_salary_cut_on_an_unlabelled_row_fails_and_names_what_the_model_read(live):
+def test_a_row_that_names_pay_without_a_label_is_never_a_pass(live):
     code, report, _ = live("100000")
-    assert code == 1 and "stated maximum USD 95,000 is below 100,000" in report
-    assert live("90000")[0] == 0   # nothing cut: nothing to label
+    assert code == 2 and report.startswith("# requirements eval \u2014 NOT MEASURED")
+    assert "- 1: stated maximum USD 95,000 is below 100,000" in report
+    code, report, _ = live("90000")               # no cut: the missing label still counts
+    assert code == 2 and "- 1\n" in report
+    assert live("90000", excerpt="We need Python.")[0] == 0   # names no pay: needs none
+    assert live("100000", case_top=None)[0] == 1  # a false cut outranks it
+
+
+def test_a_misread_is_reported_also_where_the_text_kept_the_posting(live):
+    code, report, _ = live("100000", label=95000, top=99000)
+    assert code == 0 and "0 were; 0 may not be, 0 were; 2 misread" in report
+    assert "| cut01 | 95000 | 99000, 99000, 99000 |" in report
 
 
 @pytest.mark.parametrize("minimum", ["100k", "100"])

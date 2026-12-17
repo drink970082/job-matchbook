@@ -1,0 +1,131 @@
+"""The minimum-salary check against the posting's own text (#491): what a wrong or a right
+extraction may still cut. The synthetic cases are shared with tools/requirements_eval.py."""
+import json
+from pathlib import Path
+
+import pytest
+
+from ats_worker.requirements import salary
+from ats_worker.requirements.engine import evaluate_requirements
+from ats_worker.requirements.location import names_a_place_outside_the_us
+
+LINES = (Path(__file__).parent / "fixtures" / "salary_cases.jsonl").read_text().splitlines()
+CASES = [json.loads(line) for line in LINES][1:]
+AT = 160000   # the one minimum every case is made for
+
+
+def _cut(text, low=80000, top=95000, minimum=100000, location="Remote, US", title="Engineer"):
+    answer = {"minimum": low, "maximum": top, "period": "year", "currency": "USD", "pay": "base"}
+    out = evaluate_requirements(
+        {"job_title": title, "company_name": "X", "location": location, "description": text},
+        candidate={"min_base_salary": minimum},
+        extract=lambda _p, _s: {"requirements": {"salary": answer}})
+    assert ("salary" in out["requirements"]) or not out["disqualified"]
+    return out["disqualified"]
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: f"{c['id']} {c['note']}")
+def test_each_synthetic_case_does_what_its_kind_says(case):
+    kind, top = case["id"][:-2], case["facts"]["salary_top"]
+    at = dict(minimum=AT, location=case["location"], title=case["title"])
+    if kind == "cut":
+        low = min(v for v, _ in salary._figures(case["excerpt"]) if v >= 15000)
+        assert top < AT and _cut(case["excerpt"], low, top, **at) is True
+    else:
+        assert top is None or top >= AT
+        # A model that answers `misread` cuts only where the code has nothing to hold against it.
+        assert _cut(case["excerpt"], *case["misread"], **at) is (kind == "model")
+        assert case["text_guard"] is (kind == "keep")
+
+
+RANGE = "Base salary: $80,000 - $95,000"
+
+
+@pytest.mark.parametrize("text", [
+    f"{RANGE}, and up to $130,000 in New York.",
+    "Colorado: $80,000 - $95,000. New York: from $110,000.",
+    "Remote: $80,000 - $95,000. SF: $125,000+",
+    "Engineer I: $80,000 - $95,000. Engineer II: $120,000.",
+    "Zone 2 Minimum: $80,000 Maximum: $95,000\nZone 1 Minimum: $100,000 Maximum: $130,000",
+    "Zone A | $80,000 | $95,000\nZone B | $105,000 | $130,000",
+    "CO: 80000 - 95000 USD. NY: 100000 - 130000 USD",
+    *(f"L1 $80,000 {sep} $95,000; L2 $100,000 {sep} $130,000" for sep in ("~", "\u2212", "/", "through", "to")),
+    "L1 80-95K, L2 100-130K", "L1 $80K-$95K. L2 $130 K", "L1 $80,000 - $95,000. L2 $130 000",
+    "L1 $80,000 - $95,000. L2: USD 130000", "L1 $80,000 - $95,000. L2 $130.000",
+    f"{RANGE}, and life insurance up to $500,000.",       # the price: a benefit counts too
+])
+def test_more_money_than_the_top_anywhere_in_the_text_keeps(text):
+    assert _cut(text) is False
+
+
+def test_more_money_than_the_top_keeps_also_below_the_minimum():
+    # "from $110,000" has no upper end, so a minimum of 160,000 cannot rule it out.
+    assert _cut("Ohio: $80,000 - $95,000. New York: from $110,000.", minimum=160000) is False
+
+
+@pytest.mark.parametrize("text", [
+    f"{RANGE} per year.", f"{RANGE}", "Salary: 80000 - 95000 USD", "$80,000.00 to $95,000.00 a year",
+    "Salary 80-95K", "Salary 80\u221295K", "80k\u201395k base", "$80,000/yr - $95,000/yr", "US$80,000 - US$95,000",
+    "Level I $70,000 - $85,000, Level II $80,000 - $95,000",
+    # Not pay, and told apart: too large, an ID away from any word of pay, small numbers.
+    f"{RANGE}. We raised $25,000,000 and make $2,500,000,000 a year.",
+    f"{RANGE}. Our team works on the billing platform. Job 123456, posted 2026, 401(k) match.",
+    f"{RANGE}. Pay code 000120000771.",
+    # Other pay in another sentence is not the range's.
+    f"{RANGE}. Total rewards include a bonus. We meet weekly.", f"{RANGE}; OTE is discussed later.",
+])
+def test_a_plain_range_below_the_minimum_is_cut(text):
+    assert _cut(text) is True
+
+
+@pytest.mark.parametrize("text", [
+    "Salary: CA$80,000 - CA$95,000", "Salary: A$80,000 - A$95,000", "Salary: $80,000 - $95,000 CAD",
+    "Salary (AUD): $80,000 - $95,000", "Salary: \u00a380,000 - \u00a395,000", "Salary: \u20b980,000 - \u20b995,000",
+    f"{RANGE}. All figures in CAD.",
+])
+def test_a_foreign_currency_in_the_text_keeps(text):
+    assert _cut(text) is False
+
+
+@pytest.mark.parametrize("location,cut", [
+    ("Toronto", False), ("Toronto, ON", False), ("Remote - Canada", False), ("Sydney", False),
+    ("New York, NY; Toronto", False), ("New York, NY", True), ("Remote", True), ("", True), (None, True)])
+def test_a_bare_dollar_sign_outside_the_us_keeps_and_a_named_usd_does_not(location, cut):
+    assert _cut(RANGE, location=location) is cut
+    assert _cut(f"{RANGE} USD", location=location) is True
+
+
+@pytest.mark.parametrize("location,outside", [
+    ("Toronto, CA", True), ("Hyderabad, IN", True), ("Paris, TX", False), ("Dublin, CA", False),
+    ("Cambridge, MA", False), ("Ontario, CA", False), ("Charlotte", False), ("Remote, Americas", False),
+    ("Vancouver, BC", True), ("India-Pune", True)])
+def test_a_place_outside_the_us_is_told_from_its_us_namesake(location, outside):
+    assert names_a_place_outside_the_us(location) is outside
+
+
+@pytest.mark.parametrize("text", [
+    "$80,000 - $95,000 per month", "$80,000 - $95,000 / month", "$80,000 - $95,000 every six months",
+    "$80,000 - $95,000 a week", "Monthly pay: $80,000 - $95,000", "Weekly rate $80,000 - $95,000",
+    "OTE: $80,000 - $95,000", "$80,000 - $95,000 OTE", "On-target earnings of $80,000 - $95,000",
+    "Total compensation\n$80,000 - $95,000", "Total cash compensation: $80,000 - $95,000",
+])
+def test_other_pay_wording_in_the_ranges_sentence_keeps(text):
+    assert _cut(text) is False
+
+
+def test_both_ends_have_to_be_written():
+    assert _cut("Salary: up to $95,000") is False              # the lower one made up
+    assert _cut("$40 - $45.67 per hour, $95,000", 83200, 95000) is False
+
+
+def test_an_open_upper_end_keeps():
+    assert _cut("Base salary: $80,000 - $95,000+") is False
+
+
+def test_a_figure_too_small_for_a_year_keeps():
+    assert _cut("Pay: $7,000 - $8,000", 7000, 8000) is False
+
+
+@pytest.mark.parametrize("run", ["9" * 400, "9" * 5000, "1," + ",".join(["999"] * 3000), "$" + "9" * 400 + "k"], ids=["400", "5000", "grouped", "dollar-k"])
+def test_an_endless_run_of_digits_is_no_figure_and_raises_nothing(run):
+    assert _cut(f"{RANGE}. {run}") is True

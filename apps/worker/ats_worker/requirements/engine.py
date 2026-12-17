@@ -5,13 +5,13 @@ import hashlib
 import json
 import re
 
-from ..profile_vocabulary import (DEGREE_RANK, LOWEST_ANNUAL_SALARY, NEEDS_SPONSORSHIP,
-                                  NO_CLEARANCE)
+from ..profile_vocabulary import DEGREE_RANK, NEEDS_SPONSORSHIP, NO_CLEARANCE
 from .errors import ModelResponseError
 from .errors import provider_failure_category
 
 from .location import location_verdict
 from .prompts import candidate_block, header_and_schema, job_block
+from .salary import check_salary
 
 NO_SPONSOR_PHRASES = (
     "will not sponsor", "does not sponsor", "do not sponsor", "cannot sponsor",
@@ -187,7 +187,8 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
         else:
             # Outside the `try`: what our own checks raise is not the provider's failure.
             result = _requirements_verdict(data, candidate or {}, description,
-                                     str(posting.get("job_title") or ""), snippets)
+                                     str(posting.get("job_title") or ""), snippets,
+                                     posting.get("location"))
 
     # Deterministic CODE gates (intern title + location string), hoisted into a
     # shared helper so the fetch-time pre-filter applies the SAME verdict. No LLM.
@@ -286,7 +287,7 @@ def verdict_block(data) -> dict | None:
     return None
 
 def _requirements_verdict(data: dict, candidate: dict, description: str = "",
-                    title: str = "", snippets: list[str] | None = None) -> dict:
+                    title: str = "", snippets: list[str] | None = None, location=None) -> dict:
     """Decide disqualification from the requirements call's extracted JOB facts.
 
     For each configured structured requirement the LLM only EXTRACTED a fact about
@@ -340,7 +341,7 @@ def _requirements_verdict(data: dict, candidate: dict, description: str = "",
 
     minimum = candidate.get("min_base_salary")
     salary = (None if minimum is None else
-              _check_salary(entry("salary"), minimum, f"{description}\n{title}"))
+              check_salary(entry("salary"), minimum, f"{description}\n{title}", location))
     if salary is not None:   # else the posting keeps, with no entry
         gate("salary", True, *salary)
 
@@ -559,52 +560,6 @@ def _check_clearance(entry: dict, cand_clearance, evidence: str = "") -> tuple[b
     if _flag(entry.get("requires_clearance")) and CLEARANCE_TOKENS.search(evidence or ""):
         return False, "requires security clearance"
     return True, ""
-
-# "95,000", "95000.00", "95k", "95.5 K"
-_AMOUNT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(k\b)?", re.IGNORECASE)
-
-# What stands where a range's upper end does: "- $95K", "to 95,000", "and USD 95,000". A bare
-# number is none ("R-123456"), nor is what follows "up to".
-_RANGE_TOP = re.compile(r"(?:[-\u2010-\u2015]|(?<!\bup )\bto\b|\band\b)\s*(?:USD|US)?\s*"
-                        r"(?=\$|\d{1,3},\d{3}|\d+(?:\.\d+)?\s*k\b)\$?\s*" + _AMOUNT.pattern, re.IGNORECASE)
-
-def _amount(number: str, thousands: str) -> int:
-    return round(float(number.replace(",", "")) * (1000 if thousands else 1))
-
-def _written_amounts(text: str) -> set[int]:
-    return {_amount(n, k) for n, k in _AMOUNT.findall(text)}
-
-def _check_salary(entry: dict, minimum: int, evidence: str = "") -> tuple[bool, str] | None:
-    """Fail only when the top of the stated range is below the minimum. None: nothing to
-    compare, or the posting also writes a range that reaches the minimum (another level or
-    place, or total pay), so the one the model read may not be the whole answer."""
-    top = _stated_salary_top(entry, evidence)
-    if top is None or top >= minimum:
-        return None if top is None else (True, "")
-    if any(_amount(n, k) >= minimum for n, k in _RANGE_TOP.findall(evidence)):
-        return None
-    return False, f"stated maximum USD {top:,} is below {minimum:,}"
-
-def _stated_salary_top(entry: dict, evidence: str = "") -> int | None:
-    """The top of the annual base pay range in USD the posting states, or None when it
-    states none or the answer may be something else: only this top can cut (#491).
-
-    Both ends have to be there: one figure alone ("from $95,000") is no range. Two checks
-    stand between a model's slip and a cut, and each can only keep. The top has to be written
-    in the posting (`evidence`, the text the model read), so a figure the model computed,
-    converted or copied from the prompt's example never counts. And it has to be one a year
-    of work can pay, so an hourly or a monthly figure called "year" does not count either.
-    """
-    if [str(entry.get(k) or "").strip().lower() for k in ("period", "currency", "pay")] != [
-            "year", "usd", "base"]:
-        return None
-    low, top = entry.get("minimum"), entry.get("maximum")
-    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (low, top)):
-        return None
-    if not LOWEST_ANNUAL_SALARY <= top < float("inf") or not low < top:
-        return None
-    top = round(top)
-    return top if top in _written_amounts(evidence) else None
 
 def _is_non_fulltime(title: str) -> bool:
     """Contract/part-time/temporary named as the title's employment type (see above)."""

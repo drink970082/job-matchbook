@@ -133,7 +133,7 @@ REQUIREMENTS_SCHEMA = {
     "additionalProperties": False,
 }
 
-# The words are enforced in `_stated_salary_top` too, as the authorization labels are.
+# The words are enforced in `salary.stated_range` too, as the authorization labels are.
 _SALARY_FACTS = {
     "type": "object",
     "properties": {

@@ -49,11 +49,19 @@ in a pass), `PROVIDER_API_BASE_URL` / `PROVIDER_API_KEY` for `api`, and `OLLAMA_
 names the model actually used.
 
 `REQUIREMENTS_EVAL_MIN_SALARY` sets the candidate's minimum salary. A change of the salary
-clause or check owes a run with it and one without, K=3 calls per corpus row each. Without it
-the prompt is the one a profile with no minimum gets, and rows drawn for `salary` are skipped.
-With it every row is asked about pay. The number is not in the prompt, so any minimum measures
-the same extraction: pick one that some labelled ranges reach and some do not. A salary cut on a
-row with no `salary_top` label fails the run and is listed for a person to read and label.
+clause or check owes a run without it and one with it, K=3 calls per row: 309 calls over the 103
+corpus rows, and 405 with a minimum, which adds the 32 synthetic postings of
+`tests/fixtures/salary_cases.jsonl`. Without it the prompt is the one a profile with no minimum gets,
+and corpus rows drawn for `salary` are skipped. With it every row is asked about pay.
+
+- **Use 160000.** The synthetic cases are made for it, and corpus ranges lie on both sides of it.
+  The number is not in the prompt, so another one measures the same extraction.
+- **A run with a minimum is `NOT MEASURED` (exit 2), never a pass**, while a corpus row names pay,
+  or was cut on salary, with no `salary_top` label. The report lists those rows for a person to read
+  and label. A false cut is still `FAIL` (exit 1).
+- The report counts the rows that could be cut on salary and were, so a run that tests nothing shows
+  it, and lists every range the model misread, also where code kept the posting anyway.
+- A row's own `location`, if it has one, goes to the stage; the others are `Remote`.
 
 ## Corpus inventory and interpretation
 
@@ -83,10 +91,12 @@ proposing or spending on a run. Never repair ID-only labels by fuzzy title remap
     excerpt+title (`--selftest`'s `unsupportable_bars`); rebuild a truncated excerpt from
     a +/-780-character window on the match, not from `sponsorship_snippets`.
   - The salary label is `salary_top` in `facts`, on a row drawn for any requirement: the top of
-    the annual base pay range in USD the excerpt states, or null when it states none that may
-    cut. No row has one yet. 15 rows name pay (six a range per year, six one figure, two hourly,
-    one weekly), and no range has a top below 100,000. Zero false cuts with a minimum cannot rest on
-    that alone: it needs rows with total compensation, another currency, and several ranges.
+    the annual base pay in USD the excerpt states, the highest one over all levels and places, or
+    null when nothing in it may cut: no salary, one figure, an open upper end, hourly, weekly or
+    monthly pay, total compensation, another currency. 15 rows name pay (six a range per year, six
+    one figure, two hourly, one weekly), and no range has a top below 100,000. The synthetic cases
+    cover what the corpus lacks. A pass on them shows the shapes are read, not how often real
+    postings take them.
 - **Machine-labelled frames and seniority sets:** corpora of the retired fit scorer;
   no tool reads them.
 

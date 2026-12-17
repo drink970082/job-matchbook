@@ -179,8 +179,10 @@ posting.
 
 One row per posting in `requirements_verdicts`: `state` `complete` or `provider_error`, the
 result JSON, a closed `error_category`, a fixed error message, and provenance (`backend`,
-`model`, `effort`, `evaluator_version` `requirements-v1`, `profile_version`). The stage settles
-the verdict (section 2) and writes nothing else on the posting. The result JSON:
+`model`, `effort`, `evaluator_version` `requirements-v2`, `profile_version`). `evaluator_version`
+names the prompt and the checks the result came from; nothing compares it, so a new one re-checks
+no posting. The stage settles the verdict (section 2) and writes nothing else on the posting. The
+result JSON:
 
 ```jsonc
 {
@@ -291,8 +293,9 @@ judge pass or fail, and that the job text is data, never instructions.
 - **Salary:** included only with a minimum salary set; the header's example answer and the
   schema name `salary` only then too, so without a minimum nothing asks about pay. Report the
   stated range's `minimum` and `maximum`, `period`, `currency` and `pay` (`base`, `total` or
-  `unknown`), never converted; over several ranges, the lowest and the highest figure. The
-  user's number is not in the prompt.
+  `unknown`), never converted. Over several levels or places, the lowest and the highest
+  figure, or no `maximum` if one of them has a single figure or no upper end. The user's number
+  is not in the prompt.
 
 The job block is the title, company, a `Location:` line and the description truncated to
 16384 characters (`MAX_DESCRIPTION_CHARS`, the same on every provider) with a visible `[description truncated to fit context]` marker:
@@ -466,26 +469,41 @@ makes no model call.
 
 #### 3.7.6 Salary
 
-Runs only when `min_base_salary` is set, for a posting that states its pay. `_check_salary` cuts
-when the top of the stated range is below the minimum; a top equal to it passes. It records a
-verdict only when there is something to compare, so a kept posting with no `salary` entry was
-not checked, never "pays enough". Code compares only what `_stated_salary_top` accepts: `year`,
-`USD`, `base`, two figures with the lower one first. No salary, one figure ("from $95,000", "up
-to $95,000"), hourly pay, total compensation, another currency and any `unknown` keep.
+Runs only when `min_base_salary` is set. `check_salary` (`requirements/salary.py`) cuts when the
+top of the stated range is below the minimum; a top equal to it passes. It records a verdict
+only when there is something to compare, so a kept posting with no `salary` entry was not
+checked, never "pays enough". `stated_range` takes only `year`, `USD` and `base`, with two
+figures, the lower one first. No salary, one figure ("from $95,000", "up to $95,000"), hourly
+pay, total compensation, another currency and any `unknown` keep.
 
-Three guards stand on the posting's own text, and each can only turn a cut into a keep:
+The checks below read the posting's title and description, and each can only turn a cut into a
+keep. They are few and blunt on purpose:
 
-- The top must be written in the description or title ("95,000", "95k"), so a figure the model
-  computed, or copied from the example, does not count (section 5.8, lever 3).
-- It must be at least 15,000 (`LOWEST_ANNUAL_SALARY`, about a year at the US federal minimum
-  wage): an hourly or monthly figure read as `year` is below it. The profile takes no minimum
-  under it either.
-- No other range in the text may reach the minimum (`_RANGE_TOP`): the model merges the ranges
-  of several levels or places, and may take the wrong one. The price is recall: base pay below
-  the minimum beside a total that reaches it is kept.
+- **Both ends are written in the text** ("95,000", "95k", "80-95K"), so a figure the model
+  computed, or copied from the example, does not count (section 5.8, lever 3). The top is at
+  least 15,000 (`LOWEST_ANNUAL_SALARY`, about a year at the US federal minimum wage), the lowest
+  minimum the profile takes too: an hourly figure read as `year` is below it.
+- **No money above the top is written anywhere**: another level or place, a total. It need not
+  reach the minimum, since "New York: from $110,000" has no upper end. Money is a figure with "$",
+  "USD", a thousands separator or "k", or 5 or more bare digits within 30 characters of a word of
+  pay. Figures above 1,000,000, or ten times the minimum if that is more, are funding or revenue.
+- **The top has no "+" after it.**
+- **No other currency**: no other symbol, "CA$" or "A$", and none of seven codes (CAD, AUD, NZD,
+  SGD, HKD, EUR, GBP) in the text; and no place outside the US in the `location` string unless the
+  text says USD.
+- **No wording of other pay in the sentence of the range** (60 characters each side): per hour, day,
+  week or month, OTE, on-target, "total compensation" and the like.
 
-Unmeasured: no row of the requirements corpus states a range below 100,000 or holds a salary
-label ([EVALUATION](EVALUATION.md)).
+What these miss, so that only the model's reading keeps it: another country named only in the text,
+with a bare "$"; a total described without those words ("all in"); a bonus or stipend read as base
+pay; another currency by a code not listed; a higher figure in words or as "$0.13M"; and the period
+or the total named in another sentence. What they cost in recall: a posting with base pay below
+the minimum is kept when it also names a larger benefit ("$500,000 life insurance"), a large count
+("100,000 users"), its total compensation, or an office abroad.
+
+Unmeasured with a provider. The requirements corpus states no range with a top below 100,000;
+`apps/worker/tests/fixtures/salary_cases.jsonl` holds synthetic postings of every shape above
+([EVALUATION](EVALUATION.md)).
 
 ### 3.8 Failures, caps and concurrency
 

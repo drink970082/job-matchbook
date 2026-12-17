@@ -14,7 +14,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   salary check: the model is asked nothing about pay.
   - Every other posting is kept: one with no salary, with a single figure ("from $95,000", "up to
     $95,000"), with hourly pay, total compensation or another currency, and one whose range reaches
-    the minimum. Nothing is ordered by salary.
+    the minimum. So is one that names more money than the range's top anywhere, such as another
+    level, a total or a large benefit, or whose "$" may be another country's. Nothing is ordered by
+    salary.
   - The question goes into the call a posting already gets. If the minimum is your only
     requirement the model has to read, each new posting now costs one call.
   - The number applies to postings with no verdict yet. Those waiting for triage are checked again, at most
@@ -23,7 +25,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - The database gets one column, `candidate_profile.min_base_salary`, and the worker does not start
     without it: run `make db-push` (the compose `schema` service does it). On a database that still needs
     "Upgrading past the never-evaluated postings", do not push: step 5 of that list adds it.
-  - The model's answer wraps its facts in `requirements`, not `screen`. It is never stored.
+  - The model's answer wraps its facts in `requirements`, not `screen`. It is never stored. New results
+    carry the evaluator version `requirements-v2`; stored ones are not checked again for it.
 - **The 7-day intake funnel starts at the new postings, and its last figure is "kept" (#450)**:
   a listing counted again in every pass that listed it, so the first lines of "Last 7 days" were sums of
   repeats. They are gone: it starts at "New postings stored". "Latest pass" still has every line, from the

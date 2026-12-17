@@ -30,10 +30,15 @@ The salary check (#491) runs only with `REQUIREMENTS_EVAL_MIN_SALARY` set, as it
 profile with a minimum: without it the prompt asks nothing about pay and rows drawn for `salary`
 are skipped, so a change of the salary clause owes a run with it and one without. With it every
 row is asked about pay, whatever it was drawn for. Its label is `salary_top` in the row's
-`facts`: the top of the annual base pay range in USD the excerpt states, or null when it states
-none that may cut (no salary, one figure, hourly pay, total compensation, another currency). A
-cut on a row without that label is nobody's word against the model's, so it fails the run until
-a person reads the row and labels it.
+`facts`: the top of the annual base pay in USD the excerpt states over every level and place, or
+null when it states none that may cut (no salary, one figure, an open upper end, hourly pay,
+total compensation, another currency). The synthetic rows of tests/fixtures/salary_cases.jsonl
+run beside the corpus, through the same provider.
+
+A run with a minimum is NOT MEASURED (exit 2), never a pass, while a corpus row names pay or
+was cut on salary and has no such label. The report says how many rows could have been cut on
+salary and were, and lists each range the model misread, also where the code's checks of the
+text kept the posting anyway.
 
 Corpus: apps/worker/eval/screen_golden.jsonl — real postings, EXCERPTS only (the repo is
 public). Its `_readme` carries the rebuild query and the labeling rules.
@@ -57,9 +62,12 @@ sys.path.insert(0, str(ROOT / "apps" / "worker"))
 from ats_worker import profile  # noqa: E402
 from ats_worker.providers import PROVIDERS, make_extractor  # noqa: E402
 from ats_worker.requirements import engine as requirements_engine  # noqa: E402  (needs apps/worker on the path)
+from ats_worker.requirements import salary  # noqa: E402
 
 K = 3
 GOLDEN = ROOT / "apps/worker/eval/screen_golden.jsonl"
+SALARY_CASES = ROOT / "apps/worker/tests/fixtures/salary_cases.jsonl"
+_NAMES_PAY = re.compile(r"[$\u20ac\u00a3]\s?\d|\bUSD\b")
 # Overridable so two backends can be A/B'd CONCURRENTLY. They otherwise race on one file:
 # on 2026-07-31 two runs of this tool overwrote each other's report, and a third process
 # read the survivor as its own result. A backend comparison is the normal use of this
@@ -77,8 +85,8 @@ CANDIDATE = {
     "work_authorization": "needs visa sponsorship",
     "security_clearance": "none",
 }
-# Every synthetic posting is Remote so the deterministic location gate always passes.
-# Without this the gate would measure `location_verdict`, which has its own tests.
+# The location of a row that has none. CANDIDATE lists no places, so no location is gated; a
+# row's own one reaches the prompt and the salary check, which read a bare "$" by it.
 LOCATION = "Remote"
 
 
@@ -163,7 +171,7 @@ def measured_bar(out: dict, drawn_for: str) -> bool:
 
 def posting_of(row: dict) -> dict:
     return {"job_title": row["title"], "company_name": row["company"],
-            "description": row["excerpt"], "location": LOCATION}
+            "description": row["excerpt"], "location": row.get("location") or LOCATION}
 
 
 # --- judging ---------------------------------------------------------------
@@ -181,7 +189,6 @@ def judge(row: dict, draws: list[bool], minimum: int | None = None) -> dict:
         "flipped": len(set(draws)) > 1,
         "false_disq": golden is False and any(draws),
         "miss": golden is True and not majority,
-        "unlabelled_cut": row["drawn_for"] == "salary" and golden is None and any(draws),
         "note": row.get("note", ""),
     }
 
@@ -191,23 +198,26 @@ def summarize(results: list[dict]) -> dict:
     false_disq = [r for r in gated if r["false_disq"]]
     bars = [r for r in gated if r["golden"] is True]
     hit = [r for r in bars if r["majority"]]
-    unlabelled = [r for r in results if r["unlabelled_cut"]]
+    salary_rows = [r for r in gated if r["drawn_for"] == "salary"]
     recall_by: dict[str, list[bool]] = {}
     for r in bars:
         recall_by.setdefault(r["drawn_for"], []).append(r["majority"])
     return {
         "rows": len(results), "gated": len(gated),
-        "false_disq": false_disq, "unlabelled": unlabelled,
+        "false_disq": false_disq,
+        "salary_bars": [r for r in salary_rows if r["golden"]],
+        "salary_kept": [r for r in salary_rows if not r["golden"]],
         "recall_n": len(hit), "recall_d": len(bars), "recall_by": recall_by,
         "flips": [r for r in results if r["flipped"]],
-        "passed": not false_disq and not unlabelled,
+        "passed": not false_disq,
     }
 
 
 # --- report ----------------------------------------------------------------
 
 def render(results: list[dict], summary: dict, meta: dict) -> str:
-    verdict = "PASS" if summary["passed"] else "FAIL"
+    verdict = ("FAIL" if not summary["passed"] else
+               "NOT MEASURED" if meta.get("unlabelled") else "PASS")
     recall = (f"{summary['recall_n']}/{summary['recall_d']} "
               f"({100 * summary['recall_n'] / summary['recall_d']:.0f}%)"
               if summary["recall_d"] else "n/a")
@@ -215,7 +225,10 @@ def render(results: list[dict], summary: dict, meta: dict) -> str:
         f"# requirements eval — {verdict}",
         "",
         f"- backend `{meta['backend']}` model `{meta['model']}`, K={K}",
-        (f"- minimum salary {meta['minimum']:,}: {meta['salary_labels']} rows carry a salary label"
+        (f"- minimum salary {meta['minimum']:,}: {len(summary['salary_bars'])} rows could be cut on "
+         f"salary, {sum(r['majority'] for r in summary['salary_bars'])} were; "
+         f"{len(summary['salary_kept'])} may not be, {sum(any(r['draws']) for r in summary['salary_kept'])} "
+         f"were; {len(meta['misreads'])} misread by the model"
          if meta.get("minimum") is not None else
          f"- no minimum salary: pay is not asked about, {meta.get('skipped', 0)} salary rows skipped"),
         f"- {summary['rows']} results, {summary['gated']} gate-eligible",
@@ -234,12 +247,16 @@ def render(results: list[dict], summary: dict, meta: dict) -> str:
                          f"{r['title'][:44]} | {''.join('X' if d else '.' for d in r['draws'])} "
                          f"| no bar | {r['note'][:60]} |")
         lines.append("")
-    if summary["unlabelled"]:
-        lines += ["## Salary cuts on rows without a `salary_top` label - read the row, label it, "
-                  "run again", "", "| id | company | title | draws | stored note |", "|---|---|---|---|---|"]
-        for r in summary["unlabelled"]:
-            lines.append(f"| {r['id']} | {r['company']} | {r['title'][:44]} | "
-                         f"{''.join('X' if d else '.' for d in r['draws'])} | {r['note']} |")
+    if meta.get("unlabelled"):
+        lines += ["## Not measured: rows that name pay, or were cut on salary, with no `salary_top` "
+                  "label", ""]
+        lines += [f"- {row_id}{': ' + note if note else ''}" for row_id, note in meta["unlabelled"]]
+        lines.append("")
+    if meta.get("misreads"):
+        lines += ["## Salary misread by the model - reported, not gated (a cut it caused is above)",
+                  "", "| id | labelled top | top read, per draw |", "|---|---|---|"]
+        lines += [f"| {row_id} | {want} | {', '.join(map(str, read))} |"
+                  for row_id, want, read in meta["misreads"]]
         lines.append("")
     misses = [r for r in results if r["miss"] and r["gate"]]
     if misses:
@@ -263,9 +280,9 @@ def render(results: list[dict], summary: dict, meta: dict) -> str:
 
 # --- live run --------------------------------------------------------------
 
-def load_golden() -> list[dict]:
+def load_golden(path: Path | None = None) -> list[dict]:
     rows = []
-    for line in GOLDEN.read_text().splitlines():
+    for line in (path or GOLDEN).read_text().splitlines():
         if not line.strip():
             continue
         d = json.loads(line)
@@ -302,18 +319,25 @@ def run_live() -> int:
     # eval-model == production-model holds when the two names agree.
     model = os.environ.get("REQUIREMENTS_EVAL_OLLAMA_MODEL" if backend == "ollama"
                            else "REQUIREMENTS_EVAL_MODEL") or None
-    extract = make_extractor(backend, env=dict(os.environ), http=requests, model=model)
+    provider = make_extractor(backend, env=dict(os.environ), http=requests, model=model)
+    answers = []
+
+    def extract(prompt, schema):
+        answers.append(provider(prompt, schema))
+        return answers[-1]
     # Name the model the run will ACTUALLY use. "{backend} default" is what a reader
     # diffs across A/B runs, and it names nothing.
     model = model or PROVIDERS[backend].default_model or f"{backend} default"
 
     corpus = load_golden()
-    rows = [r for r in corpus if minimum is not None or r["drawn_for"] != "salary"]
+    rows = ([r for r in corpus if r["drawn_for"] != "salary"] if minimum is None
+            else corpus + load_golden(SALARY_CASES))
     results = []
+    misreads, unlabelled = [], []
     for n, row in enumerate(rows, 1):
         posting = posting_of(row)
         draws = []
-        salary_draws, salary_note = [], ""
+        salary_draws, salary_note, tops = [], "", []
         for _ in range(K):
             out = requirements_engine.evaluate_requirements(posting, extract=extract, candidate=candidate)
             if out.get("provider_error"):
@@ -322,11 +346,21 @@ def run_live() -> int:
                 return 2
             draws.append(measured_bar(out, row["drawn_for"]))
             salary_draws.append(measured_bar(out, "salary"))
+            read = salary.stated_range(
+                (requirements_engine.verdict_block(answers[-1]) or {}).get("salary") or {})
+            tops.append(read and read[1])
             if salary_draws[-1]:
                 salary_note = out["requirements"]["salary"]["note"]
         results.append(judge(row, draws, minimum))
         # Every row answers the salary question too. Its own `gate` is about its own label.
-        if row["drawn_for"] != "salary" and ("salary_top" in row["facts"] or any(salary_draws)):
+        if minimum is None:
+            pass
+        elif "salary_top" not in row["facts"]:
+            if any(salary_draws) or _NAMES_PAY.search(row["excerpt"]):
+                unlabelled.append((row["id"], salary_note))
+        elif any(top != row["facts"]["salary_top"] for top in tops):
+            misreads.append((row["id"], row["facts"]["salary_top"], tops))
+        if minimum is not None and row["drawn_for"] != "salary" and "salary_top" in row["facts"]:
             results.append(judge({**row, "drawn_for": "salary", "gate": True, "note": salary_note},
                                  salary_draws, minimum))
         print(f"\r{n}/{len(rows)} rows", end="", file=sys.stderr)
@@ -335,7 +369,7 @@ def run_live() -> int:
     summary = summarize(results)
     report = render(results, summary, {
         "backend": backend, "model": model, "minimum": minimum, "skipped": len(corpus) - len(rows),
-        "salary_labels": sum("salary_top" in r["facts"] for r in rows)})
+        "misreads": misreads, "unlabelled": unlabelled})
     print(report)
     # Write AFTER printing and tolerate an out-of-repo / missing-parent OUT: the path is
     # operator-supplied now, and relative_to() raises ValueError outside ROOT while
@@ -348,7 +382,7 @@ def run_live() -> int:
     except ValueError:
         shown = OUT
     print(f"(report written to {shown})")
-    return 0 if summary["passed"] else 1
+    return 1 if not summary["passed"] else 2 if unlabelled else 0
 
 
 # --- selftest: free, hermetic, no Ollama and no network --------------------
@@ -400,11 +434,6 @@ def selftest() -> int:
     unclear = {**row, "drawn_for": "degree", "facts": {"required_degree": "unclear"}}
     assert summarize([judge(unclear, [True, True, True])])["passed"] is True
 
-    # A salary cut nobody labelled fails the run; a row that was not cut needs no label.
-    pay = {**row, "drawn_for": "salary", "facts": {}}
-    assert summarize([judge(pay, [False, True, False], 100000)])["passed"] is False
-    assert summarize([judge(pay, [False, False, False], 100000)])["passed"] is True
-
     # The corpus itself must be loadable and labeled the way the gate assumes.
     rows = load_golden()
     assert rows, "golden set is empty"
@@ -413,8 +442,8 @@ def selftest() -> int:
     for r in rows:
         assert r["excerpt"].strip(), f"row {r['id']} has an empty excerpt"
         top = r["facts"].get("salary_top")
-        assert top is None or top in requirements_engine._written_amounts(
-            f"{r['excerpt']}\n{r['title']}"), f"row {r['id']}: its salary_top is not in its text"
+        assert top is None or top in {v for v, _ in salary._figures(
+            f"{r['excerpt']}\n{r['title']}")}, f"row {r['id']}: its salary_top is not in its text"
         assert fact_is_a_bar(r["drawn_for"], r["facts"], 100000) is not None or not r.get("gate", True), \
             f"row {r['id']} is gated but its label is not assertable"
 
