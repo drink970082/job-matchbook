@@ -6,7 +6,7 @@ import { answer, ANSWER_MS } from '@/lib/answer'
 import { toast } from 'sonner'
 import { getCandidateProfile, confirmCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import { getProviderSettings, saveProviderSettings } from '@/lib/provider-actions'
-import { getMcpTemplates, getSetupStatus } from '@/lib/setup-actions'
+import { getSetupStatus } from '@/lib/setup-actions'
 
 // The checklist's Confirm button and the profile form on one page (#469): the button may
 // confirm only what the form shows. The page is the real AppShell; router.refresh()
@@ -72,7 +72,6 @@ const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save prof
 beforeEach(() => {
     jest.resetAllMocks()
     stored = { version: 1, locations: ['Canada'], confirmed: false, openTo: [], years: null }
-    jest.mocked(getMcpTemplates).mockResolvedValue({} as any)
     jest.mocked(getSetupStatus).mockImplementation(async () => ({ complete: stored.confirmed, intake: null, wouldDiscard: null,
         profileVersion: stored.version || null, steps: { aiClient: true, provider: true, requirements: stored.version > 0, sources: true,
             triage: true, first_fetch: true, confirmed: stored.confirmed } }))

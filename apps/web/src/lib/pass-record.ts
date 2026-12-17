@@ -143,7 +143,8 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
         ? { stage: 'requirements', warn: true, text: `Requirements: skipped (${s.skipped})`
             + (s.would_discard ? `; the current profile would cut ${n(s.would_discard)} waiting posting(s)` : '') }
         : s ? { stage: 'requirements', warn: n(s.errors) > 0,
-            text: `Requirements: ${n(s.attempted)} checked, ${errors(s)}, ${n(s.uncalled)} deferred by the call cap` }
+            text: `Requirements: ${n(s.attempted)} checked, ${errors(s)}, ${n(s.uncalled)} deferred`
+                + (s.stopped ? `, stopped: ${s.stopped}` : '') }
         : { stage: 'requirements', warn: false, text: `Requirements: ${absent}` })
 
     // Triage runs on every confirmed pass; a posting it could not judge waits in progress,

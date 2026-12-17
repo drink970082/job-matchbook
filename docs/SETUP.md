@@ -241,27 +241,34 @@ mkdir -p ~/.config/ats-mcp && grep '^ATS_API_KEY_READ_WRITE=' /abs/path/to/.env 
   | cut -d= -f2- > ~/.config/ats-mcp/api-key && chmod 600 ~/.config/ats-mcp/api-key
 ```
 
-Use `ATS_API_KEY_READ` instead for a read-only client. The onboarding checklist's
+Use `ATS_API_KEY_READ` instead for a read-only client. The setup checklist's
 "Connect an AI client" step ticks after the first write through MCP. The onboard-board
 skill's add script reads the same file (or `ATS_API_KEY`) for the web's `/api/v1/watchlist`;
 `ATS_API_URL` overrides its address (default `http://127.0.0.1:3000`).
 
-**2. Connect a client.** The same commands, a Claude Desktop config and starter prompts
-are in [`apps/web/templates/mcp/`](../apps/web/templates/mcp/), which the web app's setup
-checklist shows with Copy buttons.
+**2. Connect a client.** In the web app, Settings, "Connect an AI client" has the commands
+below, a Claude Desktop config, and texts to give your client (set me up, log an
+application, update statuses from my email, catch up from older email), each with a Copy button. They are the files in
+[`apps/web/templates/mcp/`](../apps/web/templates/mcp/).
 
-Claude Code or Codex CLI on the same machine:
+Claude Code, Codex CLI or Gemini CLI on the same machine:
 
 ```bash
 claude mcp add --scope user --transport http ats http://127.0.0.1:3001/mcp \
   --header "Authorization: Bearer $(cat ~/.config/ats-mcp/api-key)"
 export ATS_MCP_KEY="$(cat ~/.config/ats-mcp/api-key)"   # where codex runs, e.g. your shell profile
 codex mcp add ats --url http://127.0.0.1:3001/mcp --bearer-token-env-var ATS_MCP_KEY
+gemini mcp add --scope user --transport http \
+  --header "Authorization: Bearer $(cat ~/.config/ats-mcp/api-key)" ats http://127.0.0.1:3001/mcp
 ```
 
 `--scope user` registers the server for every directory. Claude Code stores the header,
 key included, in plain text in `~/.claude.json`; Codex reads the key from the
-environment at start and stores only the variable's name.
+environment at start and stores only the variable's name. [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/)
+stores the header, key included, in plain text in `~/.gemini/settings.json`, and
+with its folder trust on it uses MCP servers [only in a trusted folder](https://geminicli.com/docs/cli/trusted-folders/). Since June 18, 2026
+Google serves it only to
+[paid API keys and Gemini Code Assist Standard and Enterprise licenses](https://developers.googleblog.com/en/an-important-update-transitioning-gemini-cli-to-antigravity-cli/).
 
 Claude Desktop starts only stdio servers from `claude_desktop_config.json`, so its
 template runs the `mcp-remote` bridge, pinned to a release (0.1.49), through `npx` (Node
@@ -299,7 +306,8 @@ under a service manager.
 
 **3. Verify.** Ask the assistant to call `get_ats_overview`, then `get_job` on a posting
 and read its description to the last chunk with `get_job_description`. A connection
-counts as working only after you see a completed tool call. `list_jobs` lists the
+counts as working only after you see a completed tool call. Set `TZ` in `.env` to your zone:
+a change your client records without a date gets the server's day (UTC when unset). `list_jobs` lists the
 remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 
 ## Where settings live

@@ -26,6 +26,56 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   read "Never fetched" until the next pass, up to a day later. The board is never refused or removed for
   its check. Without a running worker daemon the row reads "Not checked". Restart the worker
   with this version: an older one answers only within 40 seconds of the add.
+- **Settings has "Connect an AI client" (#477)**: the connection commands and the texts to give
+  your client are there for good. They were only in the setup checklist, which goes away when
+  setup is complete; its step now links to the section.
+  - New: a command for Gemini CLI. Google serves it only to paid API keys and to Gemini Code
+    Assist Standard and Enterprise licenses since June 18, 2026.
+  - "Set me up" saves your profile and adds boards only once you agree, and ends by telling you
+    what is left to do in the web: choose the AI provider, and confirm the profile. "Log an
+    application" and "Update statuses from my email" say the rules your client has to keep: no
+    duplicate, no guess, and nothing written from your email before you confirm it.
+- **Catch up from older email (#478)**: a new text in Settings, "Connect an AI client", has your
+  client go through every application still at Applied, search your mail from the day you applied,
+  and propose what it finds in batches. No message found is reported, never recorded.
+  - **A status is recorded once per day for an application**, in the web and over MCP: the same
+    status on the same day is refused, and the message names the history row that has it and the
+    current status. A second reading of the same mail, with the same date, leaves no duplicate, in
+    whatever time zone the server runs. Two exceptions: a status recorded before this version counts
+    on the day your history shows, which can be a day off; and a change your client records without
+    a date is on the server's day (`TZ`). To take back a wrong status, delete it in the history; choosing the earlier one again on the day it was recorded is refused.
+- **MCP `list_jobs` can search description text (#479)**: `search_descriptions: true` also looks for
+  `search` in the descriptions, as "Search in JD" does on the Jobs page. Off by default.
+- **An unexpected MCP failure is logged whole (#480)**: the client is told to check the server, and
+  the web's log now has the error and not only its type. Notes and descriptions are left out of it.
+  - **`list_jobs` and `get_job` no longer return `source_absent_count`**, an internal count that was
+    never meant to be there. The other fields are the same, and a new column no longer appears by itself.
+  - The server reports the version of `package.json`, and the web page describes itself as what it is.
+- **Kept means not known to be closed (#481)**: MCP told your AI client that kept postings are "open
+  at their source", which the product does not know. It now says what is known, where to read when
+  the source last listed a posting, and to check its page before recommending an old one.
+  - On the Jobs page a kept posting says "Last seen 12d ago" when it was neither seen at its source
+    nor confirmed by a check in the last 7 days. What is listed, and its order, is the same.
+- **A sponsorship cut says what made it (#425)**: "no visa sponsorship offered" when the model
+  read the posting's sentence as a refusal, "no visa sponsorship offered (matched by phrase)" when
+  the fixed phrase list did because the model gave no label. The same postings are cut, under the
+  same code `authorization`. A cut stored before this keeps its note, which names neither.
+- **A location that cannot be read is not a passed check (#428)**: "EMEA" or "London, ON" names no
+  country for certain, so the posting is kept, as before, but its stored requirements result no
+  longer holds a passing `location` entry. A posting for which no other check reached an answer
+  counts as `unknown` in the pass record, not as `passed`. Nothing stored is checked again.
+- **A location cut's note says "located in India", not "on-site in India" (#428)**: the old words
+  were false for "Remote - India" or a hybrid posting. "Santiago, Chile" also names Chile now,
+  not the Dominican Republic. The same postings are cut; a cut stored
+  before this keeps its words.
+- **The requirements stage stops calling a provider that dies in the middle of a pass (#442)**:
+  after five failed calls in a row, as triage does. It stopped only when nothing had succeeded
+  before, so a provider that died after one answer was called once for every posting left. The
+  postings not called stay in progress for the next pass, and the Activity page says
+  "stopped: breaker" ("stopped: limit" for the call cap).
+  - `provider_error` now always means a provider failure that names no cause, and
+    `requirements_error` a failure of the stage's own code. Failures already stored keep their word
+    and are retried as before.
 - **A requirements cut says what it found (#455)**: the Jobs page reads "Cut by the requirements
   stage: location, located in India" where it said "location" alone, and MCP has the same text in
   `reason.text` of `list_jobs` and `get_job`, which was null for these cuts. Postings cut before this
@@ -86,7 +136,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     `provider_error`, because that CLI prints its error on stdout. Triage failures still show
     `provider_unavailable`.
   - A job description that says "please log in" or "usage limit" no longer names the cause of a
-    failed `codex` call, which repeats the description in its error output.
+    failed `codex` call, which repeats the description in its error output. Nor does the model's
+    reasoning when the call is stopped, or an error answer (HTTP 400) that quotes the description.
   - The `[quota]` log lines no longer quote an exception or an answer, which could hold the token
     or the account's e-mail address: they name the exception's type and the answer's keys. **If you
     shared a worker log, look for `[quota]` lines in it.**

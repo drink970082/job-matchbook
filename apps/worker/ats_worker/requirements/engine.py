@@ -9,7 +9,7 @@ from ..profile_vocabulary import DEGREE_RANK, NEEDS_SPONSORSHIP, NO_CLEARANCE
 from .errors import ModelResponseError
 from .errors import provider_failure_category
 
-from .location import resolve_location
+from .location import location_verdict
 from .prompts import REQUIREMENTS_HEADER, REQUIREMENTS_SCHEMA, candidate_block, job_block
 
 NO_SPONSOR_PHRASES = (
@@ -61,7 +61,7 @@ def candidate_hash(candidate: dict | None) -> str:
 
 def deterministic_requirements(result: dict, posting: dict, candidate: dict | None) -> dict:
     """Apply the three CODE-only requirements gates — intern/co-op title, contract/part-time
-    title, and location string (resolve_location off posting['location']) — merging their verdicts into `result`
+    title, and location string (location_verdict off posting['location']) — merging their verdicts into `result`
     in place. Shared by evaluate_requirements (after the LLM call, preserving prior
     degree/auth/clearance reasons) and the fetch-time gate (fresh empty result). No
     LLM. Returns `result`."""
@@ -84,13 +84,15 @@ def deterministic_requirements(result: dict, posting: dict, candidate: dict | No
         result["disqualified"] = True
         result["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
     if candidate and candidate.get("locations"):
-        passed, note = resolve_location(posting.get("location"), candidate["locations"])
-        result.setdefault("requirements", {})["location"] = {"pass": passed, "note": note}
-        if not passed:
-            prior = result.get("disqualification_reason") or ""
-            reason = f"location: {note}" if note else "location"
-            result["disqualified"] = True
-            result["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
+        verdict = location_verdict(posting.get("location"), candidate["locations"])
+        if verdict is not None:   # no evidence either way: the posting keeps, with no entry
+            passed, note = verdict
+            result.setdefault("requirements", {})["location"] = {"pass": passed, "note": note}
+            if not passed:
+                prior = result.get("disqualification_reason") or ""
+                reason = f"location: {note}" if note else "location"
+                result["disqualified"] = True
+                result["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
     return result
 
 def requirements_need_provider(posting: dict, *, extract, candidate: dict | None) -> bool:
@@ -122,7 +124,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
          no candidate constraints are configured OR when `extract` is None
          (the provider `none`). A failure errs toward KEEP, never toward discard.
       2. A deterministic intern/co-op title check, gated by `exclude_internships`.
-      3. A deterministic pycountry LOCATION gate (`resolve_location`), gated by
+      3. A deterministic pycountry LOCATION gate (`location_verdict`), gated by
          `candidate["locations"]`, matched against the board's location string.
 
     2 and 3 run BEFORE 1 and short-circuit it: they are free and their verdict is
@@ -176,13 +178,14 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
             # broader check would contradict them).
             if verdict_block(data) is None:
                 raise ModelResponseError(f"blind response, no usable verdict: {data!r:.200}")
-            result = _requirements_verdict(data, candidate or {}, description,
-                                     str(posting.get("job_title") or ""), snippets)
         except Exception as exc:  # noqa: BLE001 — exception may contain JD text
             print("[requirements] provider error, keeping posting unchecked")
-            result = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
             provider_error = True
             provider_error_category = provider_failure_category(exc)
+        else:
+            # Outside the `try`: what our own checks raise is not the provider's failure.
+            result = _requirements_verdict(data, candidate or {}, description,
+                                     str(posting.get("job_title") or ""), snippets)
 
     # Deterministic CODE gates (intern title + location string), hoisted into a
     # shared helper so the fetch-time pre-filter applies the SAME verdict. No LLM.
@@ -288,7 +291,7 @@ def _requirements_verdict(data: dict, candidate: dict, description: str = "",
     the job; here CODE applies the candidate's constraint (degree rank, sponsorship,
     clearance). This takes the unreliable pass/fail judgment off a 4B model entirely.
     (Location is NOT gated here — it is a deterministic pycountry gate applied
-    in `evaluate_requirements`; see `resolve_location`.) A requirement the candidate didn't
+    in `evaluate_requirements`; see `location_verdict`.) A requirement the candidate didn't
     configure is skipped, and a key the model invents (e.g. "skills") is ignored, so a
     skill gap can never disqualify. On missing/garbled extraction each checker errs
     toward PASS (don't discard on absent data).
@@ -528,7 +531,8 @@ def _check_authorization(cand_auth, description: str = "",
     # it is the operator's call, not this function's.
     text = " ".join((description or "").lower().split())
     if any(phrase in text for phrase in NO_SPONSOR_PHRASES):
-        return False, "no visa sponsorship offered"
+        # Its own note: the count of these cuts is the only watch on the phrase list.
+        return False, "no visa sponsorship offered (matched by phrase)"
     return True, ""
 
 def _check_clearance(entry: dict, cand_clearance, evidence: str = "") -> tuple[bool, str]:

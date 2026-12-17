@@ -364,6 +364,9 @@ profile's parser fails the pass on one.
      closed `NO_SPONSOR_PHRASES` substring list over the whole description. It can only
      add a cut, never veto a model pass. With nothing retrieved, `[]` is the correct
      empty answer and the floor is the whole verdict.
+   - The note says which of the two cut: "no visa sponsorship offered" from the labels,
+     "no visa sponsorship offered (matched by phrase)" from the floor. Counting the second is
+     the only watch on the floor; a row stored before #425 holds the first for both.
 
 The two keep-direction vetoes (`_not_really_a_refusal`) may only overturn a `refuses`
 label, never create one:
@@ -392,9 +395,11 @@ which reaches the human.
 
 #### 3.7.4 Location: no model
 
-`location_verdict` (with `resolve_location` as its two-value view) matches the board's
-location string against the candidate's `locations`. No model is involved, and it may
-cut on its own.
+`location_verdict` matches the board's location string against the candidate's `locations`.
+No model is involved, and it may cut on its own. A cut's note is "located in India": where
+the first place named is, and nothing about the work arrangement, since `Remote - India` is cut
+too. A country the string names decides over the place's largest namesake when it has a place
+of that name (`Santiago, Chile`). Rows stored before #428 say "on-site in".
 
 - **Tier A:** a token that names a country (including aliases resolved through
   `_COUNTRY_ALIASES`: `UK`, `England`, `Scotland`, `LDN`, `UAE`) or a US state decides
@@ -408,10 +413,9 @@ cut on its own.
   could denote; the supporting-token count decides (`Toronto, Ontario` reads Canada 2-1;
   a bare `Charlotte` ties and keeps its US reading). Tier B cuts only when corroborated:
   every token resolved, or two agree, which keeps `London, ON`.
-- **Neither:** `location_verdict` reports `resolved: False` (and `ask_llm` when a token
-  named nothing the gazetteer knows), but `deterministic_requirements` reads the two-value view
-  and stores a passing `location` entry; no caller reads `resolved` or `ask_llm`
-  ([BACKLOG](BACKLOG.md) carries the gap).
+- **Neither** (`EMEA`, `London, ON`): no verdict. The posting keeps and the result holds no
+  `location` entry, since nothing was checked; a result stored before #428 holds a passing one.
+  A posting with no location at all passes the check, with an entry.
 
 Order is load-bearing in three places. The remote hint runs after Tier A, so `Remote -
 India` cuts while `Remote - US` keeps. The literal `remote` allow-entry is excluded from
@@ -459,27 +463,40 @@ makes no model call.
   (`requirements.errors.PROVIDER_ERROR_CATEGORIES`): `provider_auth` (HTTP 401/403, or a
   CLI login failure), `quota_exhausted` (HTTP 429, or a CLI usage or rate-limit
   message), `provider_unreachable` (connection refused, such as a stopped Ollama),
-  `timeout`, `executable_missing`, else `provider_error` / `requirements_error`. Only exception
-  types, status codes and the CLI's own error message are read, never stored. For `codex` that is
-  its last `ERROR: ` line after the prompt, which it repeats word for word on stderr, and before
-  any text of the model; for `claude-code` the status in its result envelope (`is_error`; it
-  leaves stderr empty), or the envelope's text when there is no status and no output token. So
-  posting text never names a cause, also when it says "ERROR: Not logged in"
-  (`test_echoed_text_never_names_the_cause_of_a_codex_failure`). A status in the message decides
-  alone, else phrases do; they are unverified against every CLI version, and a message that
-  cannot be told from echoed text is a `provider_error`. `run_requirements`
-  stores the row as `provider_error` and retries it on a later pass, oldest attempt
-  first, after the fresh postings.
+  `timeout`, `executable_missing`, else `provider_error` (no cause named, a blind answer
+  included). `requirements_error` is the stage's own failure, never the provider's: its code
+  raised, whatever the exception, or returned no object. A row stored before #442 can hold it
+  for a provider failure; both are retried alike. Only exception types, status codes and the
+  CLI's own error message are read, never stored. For `codex` that is the last line of its
+  stderr, not counting the lines its logger adds after it (they start with a timestamp), if it
+  exited by itself (a positive exit code) and the line starts with `ERROR: `; an error with a
+  line break in it is not read. Everything before that line can be the prompt, which it
+  repeats word for word, or the model's text: a reasoning summary has no marker line. An
+  endpoint's raw JSON body, which it prints for an HTTP 400, is not read. For `claude-code`
+  the status in its result envelope (`is_error`; it leaves stderr empty), or the envelope's
+  text when there is no status and no output token. So neither the echoed prompt nor the
+  model's text names a cause, also when it says "ERROR: Not logged in"
+  (`test_echoed_text_never_names_the_cause_of_a_codex_failure`). One way is left: an error of
+  the endpoint that codex prints as one plain sentence with no status is searched for phrases,
+  also where it quotes the input. A status in the message decides alone, else phrases do; they
+  are unverified against every CLI version, and a message that cannot be told from echoed text
+  is a `provider_error`. `run_requirements` stores the row as `provider_error` and retries it
+  on a later pass, oldest attempt first, after the fresh postings.
 - **The phrase floor does not run on a provider error.** It is deterministic but blunt,
   and on a dead backend nothing overrules it, so an outage would cut exactly the
   postings this design keeps. `authorization` is left absent instead.
 - **The deterministic gates' cut stands** on a provider error (they ran first).
-- **The circuit breaker** (`pipeline._BackendBreaker`) trips once the stage has
-  `_BREAKER_LIMIT` (5) failures and zero successes in the pass, the signature of a dead
-  backend rather than a bad item; one success disarms it for the pass. It watches the
-  `provider_error` flag, not exceptions, since `evaluate_requirements` keeps the posting and
-  raises nothing on a provider failure. The triage stage has its own breaker of the same
-  shape. `extract=None` (`none`) is not a provider error.
+- **The circuit breaker** (`pipeline._Breaker`) is one rule for both stages: `_BREAKER_LIMIT`
+  (5) consecutive failed calls stop the stage's calls for the rest of the pass, whatever
+  succeeded earlier. Here every provider call that ends without a result is a failure, of any
+  category, and every result is a success; a check that made no call counts as neither. With several
+  workers the calls count in the order they complete; those under way when it trips finish and
+  are stored, and do not reopen it. The postings not called keep what they have and their
+  place in the queue, with no attempt stored; a check that needs no call still runs. The
+  tally counts them as `uncalled`, and `stopped` says what first held one back: `breaker` or
+  `limit` (the call cap). Failures are retried oldest attempt first, so five postings that always
+  fail cost a pass five calls and take turns with the others. `extract=None` (`none`) is not a provider error.
+  Which failures count as an attempt is triage's own rule (section 2).
 - **Caps.** The call cap (Settings, AI provider;
   must be positive; unset = no cap) caps provider calls per pass; results that need no
   provider call do not spend it and are processed after the cap. Without a cap the
@@ -492,8 +509,8 @@ makes no model call.
   ([#471](https://github.com/drink970082/job-matchbook/issues/471)).
 - **Concurrency.** Read-serial, network-parallel, write-serial: every database call stays
   on the calling thread (SQLite connections are not thread-safe); only provider calls
-  run in a thread pool (Concurrent calls in Settings; unset = 1). Results are persisted in
-  submission order, so writes stay deterministic and correctly associated.
+  run in a thread pool (Concurrent calls in Settings; unset = 1). Each result is persisted
+  with its own posting as its call completes.
 
 ### 3.9 The open design fork
 
@@ -736,14 +753,14 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   non-US, against a clean cut side.
 - **Tiers with corroboration fixed it:** 416 rows moved keep to cut, 0 the other way, 0
   US-eligible strings cut. The residual leak is pinned at 6 strings / 14 rows, and
-  unresolved rows are 1.0% (`tests/fixtures/location_corpus.jsonl`).
+  1.9% of rows get no verdict (`tests/fixtures/location_corpus.jsonl`).
 - **Most unresolved strings were gazetteer gaps, not judgment:** 197 of 296. A model tier
   would have paid per posting for a lookup table.
 - **Short aliases collide with facility codes** (`MOD` made an Indian row read as
   US-eligible), hence the million-person floor on 3-4 character aliases.
 - **A population floor cannot separate region acronyms:** `Apac` is a Ugandan town of
-  67,700 against `Zug` at 30,542, and it made `APAC - India - Pune` cut as "on-site in
-  Uganda".
+  67,700 against `Zug` at 30,542, and it made `APAC - India - Pune` cut as located in
+  Uganda.
 - **The remote hint must run after Tier A:** before it, `Remote - India` kept (85 rows).
 - **Exempting unambiguous city names from corroboration is rejected:** it gained 26 rows
   and cut a US university building as Tanzania (via "Coast") and an Israeli site as

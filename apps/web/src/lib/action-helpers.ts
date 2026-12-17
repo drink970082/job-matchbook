@@ -66,6 +66,18 @@ export async function writeInitialHistory(tx: Prisma.TransactionClient,
     }
 }
 
+// Audit rows with their payload parsed. One that cannot be read is left out: it must not stop a write.
+function withPayload<T extends { payload: string }>(rows: T[]) {
+    return rows.flatMap((row) => {
+        try {
+            const payload = JSON.parse(row.payload)
+            return payload && typeof payload === 'object' ? [{ ...row, payload }] : []
+        } catch {
+            return []
+        }
+    })
+}
+
 // The Applied row writeInitialHistory wrote for this application, or null when the stored
 // data does not single it out (#474). Nothing on the row marks it, so it is:
 // - the row an earlier date edit moved, which that edit's audit row names; else
@@ -77,9 +89,8 @@ export async function writeInitialHistory(tx: Prisma.TransactionClient,
 async function firstAppliedRow(tx: Prisma.TransactionClient, app: { id: number; date_applied: string }) {
     const applied = await tx.status_history.findMany({ where: { application_id: app.id, status: 'Applied' } })
     if (!applied.length) return null
-    const writes = (await tx.audit_log.findMany({ orderBy: { id: 'asc' },
+    const writes = withPayload(await tx.audit_log.findMany({ orderBy: { id: 'asc' },
         where: { entity: 'applications', entity_id: app.id, action: { in: ['add', 'update'] } } }))
-        .map((w) => ({ ...w, payload: JSON.parse(w.payload) }))
     const movedId = writes.findLast((w) => w.payload.moved)?.payload.moved.after.id
     if (movedId !== undefined) return applied.find((h) => h.id === movedId) ?? null
 
@@ -91,8 +102,23 @@ async function firstAppliedRow(tx: Prisma.TransactionClient, app: { id: number; 
     return matches.length === 1 ? matches[0] : null
 }
 
+// The application's history row with this status on this day, or undefined. The audit row of a
+// status change keeps the day it was recorded for (`day`), and the row is on that day only: its
+// stamp can show a neighbouring one, in another zone or when the day had not begun in UTC. A row
+// with no such day (from before #478, a creation's, an import's) is on the day its history shows
+// (historyDay), and a creation's rows on date_applied too.
+export async function rowOfDay(tx: Prisma.TransactionClient, app: { id: number; date_applied: string }, status: string, day: string, timeZone?: string) {
+    const rows = await tx.status_history.findMany({ where: { application_id: app.id, status }, orderBy: { id: 'asc' } })
+    if (!rows.length) return undefined
+    const writes = withPayload(await tx.audit_log.findMany({ where: { entity: 'applications', entity_id: app.id, action: 'status' } }))
+    const recorded = new Map(writes.filter((w) => w.payload.day).map((w) => [w.payload.history?.id, w.payload.day]))
+    const first = app.date_applied === day ? await firstAppliedRow(tx, app) : null
+    return rows.find((row) => recorded.has(row.id) ? recorded.get(row.id) === day
+        : historyDay(row.timestamp, timeZone) === day || row.timestamp === first?.timestamp)
+}
+
 // Server Actions take arbitrary arguments: a zone this machine does not know counts as none.
-function knownZone(timeZone: string | undefined): string | undefined {
+export function knownZone(timeZone: string | undefined): string | undefined {
     try {
         return timeZone && new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone
     } catch {
@@ -126,7 +152,8 @@ export async function moveFirstApplied(tx: Prisma.TransactionClient, app: { id: 
 
 // One audit_log row for an application write (#242). Actions: add | update | status |
 // remove_history | remove | link | unlink. The payload is the row as added/removed, or {before, after};
-// an update that moved the first history row adds `moved`, that row's {before, after}.
+// an update that moved the first history row adds `moved`, that row's {before, after}; a status
+// adds `history`, its row, and `day`, the day it was recorded for (rowOfDay).
 export function applicationAudit(actor: Actor, action: string, entityId: number, payload: unknown) {
     return {
         at: new Date().toISOString(), actor, action,
