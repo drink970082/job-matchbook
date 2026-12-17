@@ -231,7 +231,7 @@ model pass_records {
   status         String  // running | ok | failed
   error_category String? // closed: abandoned | crashed | profile_invalid | settings_invalid
   config_json    String  // JSON: effective runtime config; never secrets
-  counts_json    String  // JSON: per-stage tallies: fetch, feed, expire, requirements, triage
+  counts_json    String  // JSON: per-stage tallies: fetch, feed, closures, requirements, triage
 
   @@index([started_at])
 }

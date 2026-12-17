@@ -1,5 +1,5 @@
 {
- "_doc": "Pass records (#449): whole pass_records rows as the worker writes them (tests/test_pass_record_cases.py runs a real pass for each) and the web renders them (apps/web/src/lib/__tests__/pass-record.test.ts). normal: both stages ran. unconfirmed: a pass before the profile is confirmed. triage_skipped: no OpenRouter key is stored.",
+ "_doc": "Pass records (#449): whole pass_records rows as the worker writes them (tests/test_pass_record_cases.py runs a real pass for each) and the web reads them (apps/web/src/lib/__tests__/pass-record.test.ts). normal: both stages ran, and every intake figure is above 0. unconfirmed: a pass before the profile is confirmed. triage_skipped: the feed download failed and no OpenRouter key is stored.",
  "cases": {
   "normal": {
    "status": "ok",
@@ -7,19 +7,19 @@
     "browser_sources": false,
     "container": false,
     "feeds": ["simplify"],
-    "max_age_days": 0,
+    "max_age_days": 30,
     "playwright": null,
-    "requirements": {"backend": "ollama", "effort": null, "limit": 7, "model": "m", "workers": 1},
+    "requirements": {"backend": "ollama", "effort": null, "limit": 8, "model": "m", "workers": 1},
     "schedule_hours": 24,
-    "triage": {"backend": "openrouter-native", "limit": 3, "max_usd": "0.25"},
+    "triage": {"backend": "openrouter-native", "limit": 4, "max_usd": "0.25"},
     "uncapped": []
    },
    "counts": {
-    "fetch": {"already_stored": 0, "boards_attempted": 2, "boards_failed": 1, "bodyless": 1, "closed_by_absence": 0, "cut": 1, "cut_by_reason": {"location": 1}, "detail_failed": 0, "dropped_age": 0, "dropped_title": 1, "inactive": 0, "inserted": 8, "listed": 10},
-    "feed": {"simplify": {"already_stored": 0, "cut": 0, "dropped_age": 0, "dropped_age_board": 0, "dropped_title": 1, "duplicate": 0, "inserted": 1, "listings": 4, "no_url": 0, "not_on_board": 0, "prefilter_dropped": 1, "resolved": 1, "unresolved_by_reason": {"unsupported_host": 1}}},
-    "closures": {"checked": 6, "closed": 1, "inconclusive": 4, "walled": 1},
-    "requirements": {"attempted": 7, "cut": 2, "cut_by_reason": {"degree": 1, "location": 1}, "errors": 1, "errors_by_category": {"provider_unreachable": 1}, "passed": 4, "stopped": "limit", "uncalled": 1, "unknown": 1},
-    "triage": {"attempted": 3, "cut": 1, "deferred": 2, "errors": 1, "errors_by_category": {"request_too_large": 1}, "given_up": 1, "kept": 1, "model": "jev-1", "spent_usd": "0.0042", "stopped": "limit", "waiting": 2}
+    "fetch": {"already_stored": 1, "boards_attempted": 3, "boards_failed": 1, "bodyless": 1, "closed_by_absence": 0, "cut": 1, "cut_by_reason": {"location": 1}, "detail_failed": 1, "dropped_age": 1, "dropped_title": 1, "inactive": 1, "inserted": 9, "listed": 15},
+    "feed": {"simplify": {"already_stored": 1, "cut": 0, "dropped_age": 1, "dropped_age_board": 1, "dropped_title": 1, "duplicate": 1, "inserted": 1, "listings": 11, "no_url": 1, "not_on_board": 1, "prefilter_dropped": 1, "resolved": 3, "unresolved_by_reason": {"unsupported_host": 1}}},
+    "closures": {"checked": 8, "closed": 1, "inconclusive": 5, "walled": 1},
+    "requirements": {"attempted": 8, "cut": 2, "cut_by_reason": {"degree": 1, "location": 1}, "errors": 1, "errors_by_category": {"provider_unreachable": 1}, "passed": 5, "stopped": "limit", "uncalled": 1, "unknown": 1},
+    "triage": {"attempted": 4, "cut": 1, "deferred": 2, "errors": 1, "errors_by_category": {"request_too_large": 1}, "given_up": 1, "kept": 2, "model": "jev-1", "spent_usd": "0.0063", "stopped": "limit", "waiting": 2}
    }
   },
   "unconfirmed": {
@@ -28,18 +28,18 @@
     "browser_sources": false,
     "container": false,
     "feeds": ["simplify"],
-    "max_age_days": 0,
+    "max_age_days": 30,
     "playwright": null,
-    "requirements": {"backend": "ollama", "effort": null, "limit": 7, "model": "m", "workers": 1},
+    "requirements": {"backend": "ollama", "effort": null, "limit": 8, "model": "m", "workers": 1},
     "schedule_hours": 24,
-    "triage": {"backend": "openrouter-native", "limit": 3, "max_usd": "0.25"},
+    "triage": {"backend": "openrouter-native", "limit": 4, "max_usd": "0.25"},
     "uncapped": []
    },
    "counts": {
-    "fetch": {"already_stored": 0, "boards_attempted": 2, "boards_failed": 1, "bodyless": 1, "closed_by_absence": 0, "cut": 0, "cut_by_reason": {}, "detail_failed": 0, "dropped_age": 0, "dropped_title": 1, "inactive": 0, "inserted": 8, "listed": 10},
-    "feed": {"simplify": {"already_stored": 0, "cut": 0, "dropped_age": 0, "dropped_age_board": 0, "dropped_title": 1, "duplicate": 0, "inserted": 1, "listings": 4, "no_url": 0, "not_on_board": 0, "prefilter_dropped": 1, "resolved": 1, "unresolved_by_reason": {"unsupported_host": 1}}},
-    "closures": {"checked": 6, "closed": 1, "inconclusive": 4, "walled": 1},
-    "requirements": {"checked": 10, "skipped": "profile not confirmed", "would_cut": 2, "would_cut_by_reason": {"location": 2}},
+    "fetch": {"already_stored": 1, "boards_attempted": 3, "boards_failed": 1, "bodyless": 1, "closed_by_absence": 0, "cut": 0, "cut_by_reason": {}, "detail_failed": 1, "dropped_age": 1, "dropped_title": 1, "inactive": 1, "inserted": 9, "listed": 15},
+    "feed": {"simplify": {"already_stored": 1, "cut": 0, "dropped_age": 1, "dropped_age_board": 1, "dropped_title": 1, "duplicate": 1, "inserted": 1, "listings": 11, "no_url": 1, "not_on_board": 1, "prefilter_dropped": 1, "resolved": 3, "unresolved_by_reason": {"unsupported_host": 1}}},
+    "closures": {"checked": 8, "closed": 1, "inconclusive": 5, "walled": 1},
+    "requirements": {"checked": 11, "skipped": "profile not confirmed", "would_cut": 2, "would_cut_by_reason": {"location": 2}},
     "triage": {"skipped": "profile not confirmed"}
    }
   },
@@ -49,19 +49,19 @@
     "browser_sources": false,
     "container": false,
     "feeds": ["simplify"],
-    "max_age_days": 0,
+    "max_age_days": 30,
     "playwright": null,
-    "requirements": {"backend": "ollama", "effort": null, "limit": 7, "model": "m", "workers": 1},
+    "requirements": {"backend": "ollama", "effort": null, "limit": 8, "model": "m", "workers": 1},
     "schedule_hours": 24,
-    "triage": {"backend": "openrouter-native", "limit": 3, "max_usd": "0.25"},
+    "triage": {"backend": "openrouter-native", "limit": 4, "max_usd": "0.25"},
     "uncapped": []
    },
    "counts": {
-    "fetch": {"already_stored": 0, "boards_attempted": 2, "boards_failed": 1, "bodyless": 1, "closed_by_absence": 0, "cut": 1, "cut_by_reason": {"location": 1}, "detail_failed": 0, "dropped_age": 0, "dropped_title": 1, "inactive": 0, "inserted": 8, "listed": 10},
-    "feed": {"simplify": {"already_stored": 0, "cut": 0, "dropped_age": 0, "dropped_age_board": 0, "dropped_title": 1, "duplicate": 0, "inserted": 1, "listings": 4, "no_url": 0, "not_on_board": 0, "prefilter_dropped": 1, "resolved": 1, "unresolved_by_reason": {"unsupported_host": 1}}},
-    "closures": {"checked": 6, "closed": 1, "inconclusive": 4, "walled": 1},
-    "requirements": {"attempted": 7, "cut": 2, "cut_by_reason": {"degree": 1, "location": 1}, "errors": 1, "errors_by_category": {"provider_unreachable": 1}, "passed": 4, "stopped": "limit", "uncalled": 1, "unknown": 1},
-    "triage": {"skipped": "no_api_key", "waiting": 5}
+    "fetch": {"already_stored": 1, "boards_attempted": 3, "boards_failed": 1, "bodyless": 1, "closed_by_absence": 0, "cut": 1, "cut_by_reason": {"location": 1}, "detail_failed": 1, "dropped_age": 1, "dropped_title": 1, "inactive": 1, "inserted": 9, "listed": 15},
+    "feed": {"simplify": {"already_stored": 0, "cut": 0, "download_failed": "timeout", "dropped_age": 0, "dropped_age_board": 0, "dropped_title": 0, "duplicate": 0, "inserted": 0, "listings": 0, "no_url": 0, "not_on_board": 0, "prefilter_dropped": 0, "resolved": 0, "unresolved_by_reason": {}}},
+    "closures": {"checked": 8, "closed": 1, "inconclusive": 5, "walled": 1},
+    "requirements": {"attempted": 8, "cut": 2, "cut_by_reason": {"degree": 1, "location": 1}, "errors": 1, "errors_by_category": {"provider_unreachable": 1}, "passed": 5, "stopped": null, "uncalled": 0, "unknown": 1},
+    "triage": {"skipped": "no_api_key", "waiting": 6}
    }
   }
  }

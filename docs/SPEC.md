@@ -305,7 +305,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - One pass at a time per database: `pass_lock`, an `flock` on `<resolved db>.pass.lock`
     taken per pass (§9 "Failure handling and recovery limits").
   - Until the candidate profile is confirmed (`confirmed_at`), a pass stops after fetch,
-    feed and expire: no model stage is built or called, and the requirements tally
+    feed and the closure re-check: no model stage is built or called, and the requirements tally
     holds a dry run of the deterministic requirements gate over the pending postings
     (`pipeline.preview_gate`). `confirmed_at` is read with the profile, in one row read at
     the start of the pass (`profile.load`), so a profile confirmed while a pass runs is
@@ -1024,7 +1024,7 @@ requirements: in_progress, no application    -> cut (result in requirements_verd
                                                 else still in_progress
 triage:       in_progress, passed            -> kept or cut (triage_verdicts; every
                                                 confirmed pass; see "Triage outcomes")
-expire:       no application, detail source, board 404/410 -> source_state='closed'
+closures:     no application, detail source, board 404/410 -> source_state='closed'
                                                 (capped at 50/pass, least-recently-checked
                                                 first; any other error -> left alone)
 ```
@@ -1653,7 +1653,9 @@ function (`latestPass`, `lib/latest-pass.ts`). `describePass` (`lib/pass-record.
 what is a problem and writes one line per stage, with a warning flag, for the strip and MCP. A
 skipped stage or a failed board is a warning on its line, not a problem. The requirements line
 gives how many postings were checked and cut (a check by the rules alone makes no call), the
-provider calls, and what held back the deferred ones (the call cap or the breaker). The closures
+provider calls, and what held back the deferred ones (the call cap or the breaker). It counts
+that stage alone: a posting the same requirements cut at fetch is not in it, and the intake funnel
+counts both. The closures
 line warns when more than half of its checks were inconclusive; a posting passed over behind a
 bot wall was not checked, so it is named and not counted there. The strip's figures: new postings of 24 hours and
 7 days; "In progress", every posting in that state (`getStateCounts`), also one the
@@ -1670,8 +1672,12 @@ the requirements stage's tally (`counts_json`) and config (`config_json`) sit un
 `requirements-v1`; error category `provider_error` for a provider failure that names no
 cause, `requirements_error` for a failure of the stage's own code).
 `apps/worker/tests/fixtures/pass-record-cases.json` holds one whole record per case (both
-stages ran, not confirmed, triage skipped): the worker's test runs a real pass and compares
-its row, the web's renders the same row, so a key renamed on one side fails. Stored records are not
+stages ran, not confirmed, triage skipped): the worker's test runs a real pass and compares the whole
+row; the web's reads the same row into the stage lines and the intake funnel, then renames each
+key in turn and fails when nothing shown changes. Eight keys are exempt: the web does not read
+them, and they are for a person who reads the row itself: `fetch`'s `cut`, `cut_by_reason` and `closed_by_absence`, a feed's `cut`,
+`requirements`' `checked` (the dry run), `cut_by_reason` and `would_cut_by_reason`, and `triage`'s
+`model`. Stored records are not
 rewritten and no reader knows the keys from before #320, #360 or #449: what such a record has under
 an old key is left out of the lines, never shown as 0.
 
@@ -2052,8 +2058,8 @@ changes it.
 | MCP `get_ats_overview` gives the problem and the stage lines the Activity strip shows | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview gives the problem and the stage lines the Activity page shows (#447)` |
 | The requirements line gives the number cut and names the call cap | `apps/web/src/lib/__tests__/pass-record.test.ts::a finished pass: when, how long, what it ran with, one line per stage` |
 | The closures line warns once more than half of the checks were inconclusive | `apps/web/src/lib/__tests__/pass-record.test.ts::the closures line warns once more than half of the checks were inconclusive` |
-| A real pass writes the records the web's test renders, key for key | `apps/worker/tests/test_pass_record_cases.py::test_a_real_pass_writes_the_record_the_web_renders` |
-| The web shows every figure of the records the worker writes | `apps/web/src/lib/__tests__/pass-record.test.ts::the records the worker writes render with every figure (#449)` |
+| A real pass writes the records the web's test reads, key for key | `apps/worker/tests/test_pass_record_cases.py::test_a_real_pass_writes_the_record_the_web_renders` |
+| A tally key renamed in the worker fails a web test, unless the web does not read the key | `apps/web/src/lib/__tests__/pass-record.test.ts::a tally key renamed in the worker changes what the web shows, except the keys it does not read (#449)` |
 | A record of before #449 is shown without the figures it has under old keys | `apps/web/src/lib/__tests__/pass-record.test.ts::a record of before #449 says nothing of what it has under another name` |
 | A last pass recorded in the future is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a last pass recorded in the future is a problem: the worker runs none until then` |
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |

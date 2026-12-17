@@ -93,7 +93,7 @@ answers to kept or cut (section 4.3).
 
 ## 2. How a pass runs the stages
 
-`run.run_once` runs, in order: the candidate profile, fetch, feed, expire, the
+`run.run_once` runs, in order: the candidate profile, fetch, feed, the closure re-check, the
 confirmation gate, the requirements stage, then the triage stage, with a quota capture for
 each subscription provider after the last stage that uses it (SPEC section 7.1). Both stages run on every confirmed pass. The stage rules:
 

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { intakeFunnel } from '@/lib/intake-funnel'
 import { describePass, parseObject, type PassRecord } from '@/lib/pass-record'
 
 const HOUR = 3_600_000
@@ -180,32 +181,62 @@ test('a skipped triage and what waits, a triage stopped early', () => {
 })
 
 // The records a real pass writes (apps/worker/tests/test_pass_record_cases.py asserts each one).
-const CASES: Record<string, Pick<PassRecord, 'status' | 'config' | 'counts'>> = JSON.parse(readFileSync(
+type Case = Pick<PassRecord, 'status' | 'config' | 'counts'>
+const CASES: Record<string, Case> = JSON.parse(readFileSync(
     path.join(__dirname, '../../../../worker/tests/fixtures/pass-record-cases.json'), 'utf8')).cases
+// No posting is given, so the funnel shows those the pass stored as unaccounted.
+const funnel = ({ status, counts }: Case) => intakeFunnel({ started_at: START, status, counts }, [], []).latest_pass!
 
-test('the records the worker writes render with every figure (#449)', () => {
+test('the stage lines of the records a real pass writes (#449)', () => {
     const shown = Object.fromEntries(Object.entries(CASES).map(([name, record]) => {
         const d = describePass(pass(record), at(1))
         expect(d.problem).toBeNull()
         expect(d.ranWith).toBe('requirements ollama m; triage openrouter-native, USD 0.25 cap; every 24h')
         return [name, d.lines.map((l) => [l.stage, l.warn, l.text])]
     }))
-    const collected = [
-        ['fetch', true, 'Fetch: 2 boards, 1 failed; 8 new postings'],
-        ['feed', false, 'Feed simplify: 4 listings, 1 resolved; 1 new postings'],
-        ['closures', true, 'Closures: 1 closed of 6 re-checked, 4 inconclusive (a closed posting may still be shown as open); '
-            + '1 not re-checked, their site is behind a bot wall'],
-    ]
-    const requirements = ['requirements', true, 'Requirements: 7 checked (2 cut), 7 provider calls, 1 errors (provider_unreachable 1), '
-        + '1 deferred, stopped: call cap']
+    const fetched = ['fetch', true, 'Fetch: 3 boards, 1 failed; 9 new postings']
+    const feed = ['feed', false, 'Feed simplify: 11 listings, 3 resolved; 1 new postings']
+    const closures = ['closures', true, 'Closures: 1 closed of 8 re-checked, 5 inconclusive (a closed posting may still be shown as '
+        + 'open); 1 not re-checked, their site is behind a bot wall']
+    const requirements = 'Requirements: 8 checked (2 cut), 8 provider calls, 1 errors (provider_unreachable 1), '
     expect(shown).toEqual({
-        normal: [...collected, requirements, ['triage', true, 'Triage: 3 attempted (1 kept, 1 cut), '
-            + '1 errors (request_too_large 1), 1 given up (kept), 2 deferred, USD 0.0042, stopped: limit; 2 waiting']],
-        unconfirmed: [...collected,
+        normal: [fetched, feed, closures, ['requirements', true, requirements + '1 deferred, stopped: call cap'],
+            ['triage', true, 'Triage: 4 attempted (2 kept, 1 cut), 1 errors (request_too_large 1), 1 given up (kept), '
+                + '2 deferred, USD 0.0063, stopped: limit; 2 waiting']],
+        unconfirmed: [fetched, feed, closures,
             ['requirements', true, 'Requirements: skipped (profile not confirmed); the current profile would cut 2 waiting posting(s)'],
             ['triage', true, 'Triage: skipped (profile not confirmed)']],
-        triage_skipped: [...collected, requirements, ['triage', true, 'Triage: skipped (no_api_key); 5 waiting']],
+        triage_skipped: [fetched, ['feed', true, 'Feed simplify: download failed (timeout)'], closures,
+            ['requirements', true, requirements + '0 deferred'], ['triage', true, 'Triage: skipped (no_api_key); 6 waiting']],
     })
+})
+
+test('the intake funnel of a record a real pass writes (#449)', () => {
+    expect(funnel(CASES.normal).stages.slice(0, 2)).toEqual([
+        { stage: 'dropped', input: 26, reasons: { title: 2, age: 3, feed_gate: 1 }, output: 20 },
+        { stage: 'new', input: 20, reasons: { already_stored: 3, duplicate: 1, unreadable: 5, closed: 1, unaccounted: 10 }, output: 0 },
+    ])
+})
+
+test('a tally key renamed in the worker changes what the web shows, except the keys it does not read (#449)', () => {
+    const shown = (record: Case) => JSON.stringify([describePass(pass(record), at(1)), funnel(record)])
+    const tallies = (record: Case) => Object.entries<Record<string, unknown>>({ ...record.counts, feed: record.counts.feed!.simplify })
+    const all = new Set<string>()
+    const read = new Set<string>()
+    for (const record of Object.values(CASES)) {
+        for (const [stage, tally] of tallies(record)) {
+            for (const key of Object.keys(tally)) {
+                all.add(`${stage}.${key}`)
+                const renamed: Case = JSON.parse(JSON.stringify(record))
+                const t = new Map(tallies(renamed)).get(stage)!
+                t.renamed_key = t[key]
+                delete t[key]
+                if (shown(renamed) !== shown(record)) read.add(`${stage}.${key}`)
+            }
+        }
+    }
+    expect([...all].filter((key) => !read.has(key)).sort()).toEqual(['feed.cut', 'fetch.closed_by_absence', 'fetch.cut',
+        'fetch.cut_by_reason', 'requirements.checked', 'requirements.cut_by_reason', 'requirements.would_cut_by_reason', 'triage.model'])
 })
 
 test('a record of before #449 says nothing of what it has under another name', () => {
