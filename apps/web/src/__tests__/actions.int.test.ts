@@ -620,7 +620,7 @@ test('exportApplicationsCSV neutralizes formula-injection cells', async () => {
 
 // --- bulkRemove / bulkReopen / removeAllInView ----------------------------
 
-test('getCandidateProfile returns the row and no re-assessment count (look forward only)', async () => {
+test('getCandidateProfile returns the row and no count of postings to judge again (look forward only)', async () => {
     expect(await getCandidateProfile()).toEqual({ profile: null })
     await prisma.candidate_profile.create({ data: { id: 1, locations: '["remote"]', actor: 'config', updated_at: 'x' } })
     const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10)

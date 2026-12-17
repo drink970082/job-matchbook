@@ -32,7 +32,7 @@ test('a finished pass: when, how long, what it ran with, one line per stage', ()
         'Feed simplify: 900 listings, 40 resolved; 5 new postings',
         'Closures: 2 closed of 50 re-checked, 47 inconclusive',
         'Requirements: 69 checked, 2 errors (provider_auth 2), 4 deferred by the call cap',
-        'Triage: 262 assessed (100 kept, 160 cut), 2 errors (provider_unreachable 2), 1 given up (kept), '
+        'Triage: 262 attempted (100 kept, 160 cut), 2 errors (provider_unreachable 2), 1 given up (kept), '
             + '0 deferred, USD 0.067; 2 waiting',
     ])
     expect(d.lines.filter((l) => l.warn).map((l) => l.stage)).toEqual(['fetch', 'requirements', 'triage'])
@@ -144,6 +144,6 @@ test('a skipped triage and what waits, a triage stopped early', () => {
     const stopped = describePass(pass({ counts: { triage: { ...COUNTS.triage, errors: 0, errors_by_category: {}, given_up: 0,
         deferred: 40, stopped: 'max_usd', waiting: 40 } } }), at(1))
     expect(stopped.lines.at(-1)).toEqual({ stage: 'triage', warn: true,
-        text: 'Triage: 262 assessed (100 kept, 160 cut), 0 errors, 0 given up (kept), 40 deferred, USD 0.067, '
+        text: 'Triage: 262 attempted (100 kept, 160 cut), 0 errors, 0 given up (kept), 40 deferred, USD 0.067, '
             + 'stopped: max_usd; 40 waiting' })
 })

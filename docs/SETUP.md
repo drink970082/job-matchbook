@@ -15,7 +15,7 @@ describes the deployment topology.
 | Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
 | A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with no provider for a stage fails `settings_invalid` |
-| Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep/skip); without it, postings that passed the requirements stage wait in progress |
+| Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep or cut); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
 | `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs the read-write key (both off without a key) |
 
@@ -74,7 +74,7 @@ hour when the clocks change.
   offer them while the worker runs in its container.
 - **Triage provider**: set the triage stage to `openrouter-native` (the measured
   provider, with a spend cap). Left on the default provider, triage runs `extract`:
-  unvalidated, no spend cap (only the triage limit), and its keep/skip verdicts are final
+  unvalidated, no spend cap (only the triage limit), and its keep or cut verdicts are final
   (nothing re-evaluates them).
 - **Browser sources** need the Playwright image: set `WORKER_TARGET=worker-browser` in
   `.env`, then `docker compose up -d --build worker`.
@@ -212,7 +212,7 @@ background and set nothing.
 The web app serves MCP over streamable HTTP at `http://127.0.0.1:3001/mcp`: its own port,
 published on the host's loopback only, so a tunnel pointed there reaches no other web
 route. A `read_write` key gets the read tools plus the write tools (log applications,
-update statuses and notes, override keep/skip, manage the watchlist, set the candidate
+update statuses and notes, override a verdict, manage the watchlist, set the candidate
 profile); a `read` key gets the read tools only. There is no user authentication beyond
 the key: connect it only to a client or workspace you trust, and it exposes whatever its
 tools return to that chat. MCP has no stdio server; a client that cannot speak HTTP needs

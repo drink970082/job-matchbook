@@ -220,12 +220,12 @@ def _triage(conn, candidate, *, down=False):
     """One triage stage. Returns the postings it judged and the tally."""
     calls = []
 
-    def assess(posting):
+    def judge(posting):
         calls.append(posting["external_id"])
         if down:
             raise TriageError("provider_unavailable")
         return {"verdict": "kept", "reasons": [], "result": {}, "cost_usd": "0"}
-    tally = pipeline.run_triage(conn, now=NOW, triage_fn=assess, model="m", limit=None,
+    tally = pipeline.run_triage(conn, now=NOW, triage_fn=judge, model="m", limit=None,
                                 max_usd=Decimal("Infinity"), candidate=candidate)
     return calls, tally
 

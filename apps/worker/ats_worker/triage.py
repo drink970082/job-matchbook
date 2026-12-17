@@ -1,7 +1,7 @@
-"""Triage, the keep/skip stage, with the JEV provider: up to two native OpenRouter JEV
+"""Triage, the keep or cut stage, with the JEV provider: up to two native OpenRouter JEV
 questions per posting that passed the requirements stage.
 
-A posting is `cut` when the preference question (policy C) answers `weak` OR the
+A posting is `cut` when the preference question answers `weak` OR the
 required-YOE side question answers `above_max`; everything else is `kept`,
 including `unknown`. Without a maximum in the profile the second question is not asked, and
 the preference answer alone is the verdict. A completed verdict is the posting's stored verdict (`job_postings.verdict`);
@@ -9,12 +9,12 @@ the human's override sits above it in the derived state. Contract and measured b
 
 The four inputs (INPUT_TEXTS) come from the candidate profile
 (`profile.CandidateProfile.triage_texts`):
-  profile_text  the preference context, sent verbatim as C's candidate_context
-  c_pack        policy C pack (one `choice` question, `preference`)
-  yoe_pack      side pack (one `choice` question, `required_yoe_for_candidate`), rendered
-                with the profile's maximum; None = not asked
-  degree_text   the candidate's highest degree, sent with the YOE question
-Any other triage provider (`extract`, see `assess_extract`) answers the same packs as a
+  profile_text     the preference context, sent verbatim as the preference question's candidate_context
+  preference_pack  preference pack (one `choice` question, `preference`)
+  yoe_pack         side pack (one `choice` question, `required_yoe_for_candidate`), rendered
+                   with the profile's maximum; None = not asked
+  degree_text      the candidate's highest degree, sent with the YOE question
+Any other triage provider (`extract`, see `judge_extract`) answers the same packs as a
 requirements-stage provider. HTTP is injected; nothing here reads the environment.
 """
 from __future__ import annotations
@@ -48,7 +48,7 @@ REQUEST_FAULT_STATUSES = frozenset({400, 413, 422})
 
 
 class TriageError(Exception):
-    """One posting's assessment failed; `category` is a fixed safe code."""
+    """Judging one posting failed; `category` is a fixed safe code."""
 
     def __init__(self, category: str):
         assert category in ERROR_CATEGORIES
@@ -66,15 +66,15 @@ class TriageInputs:
     """Build it with `inputs_from_texts`, which validates the packs once. Each pack is held
     as sent, beside its validated questions, which every native reply is checked against."""
     profile_text: str
-    c_pack: dict
-    c_questions: NativeJevQuestionSet
+    preference_pack: dict
+    preference_questions: NativeJevQuestionSet
     yoe_pack: dict | None
     yoe_questions: NativeJevQuestionSet | None
     degree_text: str
 
     def calls(self) -> list[tuple[dict, NativeJevQuestionSet, str]]:
         """One call per question to ask: its pack, validated questions and context."""
-        asked = [(self.c_pack, self.c_questions, self.profile_text)]
+        asked = [(self.preference_pack, self.preference_questions, self.profile_text)]
         if self.yoe_pack is not None:
             asked.append((self.yoe_pack, self.yoe_questions, self.degree_text))
         return asked
@@ -96,18 +96,20 @@ def _pack(text: str, name: str, required_question: str,
 
 
 # The inputs as texts (what the candidate profile yields).
-INPUT_TEXTS = ("profile_text", "c_pack", "yoe_pack", "degree_text")
+INPUT_TEXTS = ("profile_text", "preference_pack", "yoe_pack", "degree_text")
 
 
 def inputs_from_texts(texts: dict[str, str | None]) -> TriageInputs:
     """Raises ValueError on a pack `decide` cannot use. The packs are the product's own files, so
     that is a defect of this version: no caller catches it and the pass fails."""
-    c_pack, c_questions = _pack(texts["c_pack"], "preference-pack.json", PREFERENCE_Q, PREFERENCE_CUT)
+    preference_pack, preference_questions = _pack(
+        texts["preference_pack"], "preference-pack.json", PREFERENCE_Q, PREFERENCE_CUT)
     yoe_pack, yoe_questions = (None, None) if texts["yoe_pack"] is None else _pack(
         texts["yoe_pack"], "yoe-pack.json", YOE_Q, YOE_CUT)
     return TriageInputs(
-        profile_text=texts["profile_text"], c_pack=c_pack, c_questions=c_questions,
-        yoe_pack=yoe_pack, yoe_questions=yoe_questions, degree_text=texts["degree_text"].strip())
+        profile_text=texts["profile_text"], preference_pack=preference_pack,
+        preference_questions=preference_questions, yoe_pack=yoe_pack,
+        yoe_questions=yoe_questions, degree_text=texts["degree_text"].strip())
 
 
 def _wire(pack: dict) -> dict:
@@ -135,8 +137,8 @@ def decide(preference: str, required_yoe: str | None) -> tuple[str, list[str]]:
 
 def _settled(answers: list[dict], cost: str) -> dict:
     """A posting's verdict from the answers to every question asked (TriageInputs.calls)."""
-    result = dict(zip(("policy_c", "yoe"), answers))
-    verdict, reasons = decide(result["policy_c"][PREFERENCE_Q], result.get("yoe", {}).get(YOE_Q))
+    result = dict(zip(("preference", "yoe"), answers))
+    verdict, reasons = decide(result["preference"][PREFERENCE_Q], result.get("yoe", {}).get(YOE_Q))
     return {"verdict": verdict, "reasons": reasons, "cost_usd": cost, "result": result}
 
 
@@ -200,8 +202,8 @@ def context_too_large(inputs: TriageInputs, *, extract: bool) -> bool:
                for pack, _, ctx in inputs.calls())
 
 
-def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple[dict, Decimal]],
-           resolved_model: str) -> dict:
+def judge(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple[dict, Decimal]],
+          resolved_model: str) -> dict:
     """Ask every question for one posting; raise TriageError on any failure."""
     calls = inputs.calls()
     bodies = [request_body(posting, pack, ctx) for pack, _, ctx in calls]
@@ -226,7 +228,7 @@ def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple
 
 
 # --- extract: the same packs through the shared `extract` seam ------
-# Each pack is one prompt + enum JSON schema, so the C and YOE questions stay in separate
+# Each pack is one prompt + enum JSON schema, so the preference and YOE questions stay in separate
 # contexts as on the native path. UNVALIDATED: the native measurements do not carry over.
 # The seam reports no cost, so the triage limit (postings, up to two calls each) is the only cap here.
 # Ollama ignores the schema (format="json"): there the enum lives in the prompt only.
@@ -277,9 +279,9 @@ def _checked_answers(value: Any, pack: dict) -> dict:
     return value
 
 
-def assess_extract(posting: dict, *, inputs: TriageInputs, extract: Callable[[str, dict], dict],
-                   max_description_chars: int | None = None) -> dict:
-    """`assess` over the requirements stage seam; raise TriageError on any failure (cost is unknown: 0).
+def judge_extract(posting: dict, *, inputs: TriageInputs, extract: Callable[[str, dict], dict],
+                  max_description_chars: int | None = None) -> dict:
+    """`judge` over the requirements stage seam; raise TriageError on any failure (cost is unknown: 0).
     `max_description_chars` truncates the JD the way the requirements stage does (num_ctx * 2); the
     questions go last so a context overflow drops the head of the data, not them."""
     calls = inputs.calls()

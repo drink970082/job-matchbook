@@ -363,8 +363,8 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
         conn, now=now, model=resolved, limit=limit, max_usd=max_usd, clock=_now,
         profile_version=prof.version if prof else None,
         candidate=prof.requirements_candidate() if prof else None,
-        triage_fn=lambda posting: triage.assess(posting, inputs=inputs, post=client.post,
-                                          resolved_model=resolved))
+        triage_fn=lambda posting: triage.judge(posting, inputs=inputs, post=client.post,
+                                               resolved_model=resolved))
     return {**tally, "model": resolved}
 
 
@@ -384,8 +384,8 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
         conn, now=now, model=model, limit=limit, max_usd=Decimal("Infinity"), clock=_now,
         profile_version=prof.version if prof else None,
         candidate=prof.requirements_candidate() if prof else None,
-        triage_fn=lambda posting: triage.assess_extract(posting, inputs=inputs, extract=extract,
-                                                  max_description_chars=max_description_chars))
+        triage_fn=lambda posting: triage.judge_extract(posting, inputs=inputs, extract=extract,
+                                                       max_description_chars=max_description_chars))
     return {**tally, "model": model}
 
 

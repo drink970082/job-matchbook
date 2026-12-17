@@ -64,7 +64,7 @@ test('the Jobs badge counts only kept postings first fetched in the last 24h (tr
     await prisma.candidate_profile.create({ data: { id: 1, target_roles: '["Engineer"]', actor: 'config', updated_at: 'x' } })
     await keep('fresh', new Date(now - 3_600_000).toISOString())
     await keep('old', new Date(now - 2 * 86_400_000).toISOString())
-    await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'unassessed', created_at: new Date(now).toISOString() }) })
+    await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'not-judged', created_at: new Date(now).toISOString() }) })
     expect(await getNewJobsCount()).toBe(1)
 })
 

@@ -50,7 +50,7 @@ test('the status strip counts postings, triage work, failures and spend', async 
         job_posting_id: id, state, cost_usd: cost, last_attempted_at: now, created_at: now } })
     await triageRow(p1.id, 'complete', '0.0003')
     await triageRow(p2.id, 'provider_error', '0.0001')
-    expect(await getActivityStatus()).toEqual({ lastPass: null, lastFailure: null, passIntervalHours: 24, new24h: 1, new7d: 1, assessed24h: 1, failures24h: 1,
+    expect(await getActivityStatus()).toEqual({ lastPass: null, lastFailure: null, passIntervalHours: 24, new24h: 1, new7d: 1, judged24h: 1, failures24h: 1,
         spend7dUsd: 0.0004, waitingForTriage: 0, funnel: expect.objectContaining({ latest_pass: null }) })
 })
 

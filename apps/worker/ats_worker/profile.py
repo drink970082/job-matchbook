@@ -107,7 +107,7 @@ class CandidateProfile:
         if not self.target_roles:
             return None
         packs = committed_packs(self.max_required_years)
-        return {"profile_text": render_profile_text(self), "c_pack": packs["preference_pack"],
+        return {"profile_text": render_profile_text(self), "preference_pack": packs["preference_pack"],
                 "yoe_pack": packs["yoe_pack"],
                 "degree_text": f"Highest degree: {self.highest_degree or 'not stated'}."}
 

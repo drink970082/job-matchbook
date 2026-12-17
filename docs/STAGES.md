@@ -522,7 +522,7 @@ The four inputs (`triage.INPUT_TEXTS`) come from the candidate profile's `triage
   `education` and `experience`. The question's text may name the first three: each is sent
   when it is empty too, and `target_roles` is never empty, since triage does not run without one
   (an empty profile would otherwise put every posting outside the lists).
-- `c_pack`: the preference pack. It holds one `choice` question, `preference`, which compares
+- `preference_pack`: the preference pack. It holds one `choice` question, `preference`, which compares
   the posting's primary duties with the three lists. Its answers are `strong` (in
   `target_roles`), `plausible` (in `open_to`, or mixed), `weak` (outside both `target_roles`
   and `open_to`, or in `not_interested`) and `unknown`. `not_interested` overrides the other
@@ -556,7 +556,8 @@ A pack is `{"version": str, "questions": [question]}`, and its one question is `
 description`. `jev_contract.py` accepts no type but `choice`, so a pack cannot ask for a
 number to order postings by; `triage._pack` accepts no question but the one that decides,
 so no answer is stored that the verdict does not rest on. No code reads the stored
-answers; rows written under packs with more questions may hold more of them.
+answers (`preference` and `yoe` in `result_json`). Older rows hold the first one under
+`policy_c`, and rows written under packs with more questions may hold more of them.
 
 ### 4.3 The decision
 
@@ -599,7 +600,7 @@ request carries the company, title, location, full description and the context.
 ### 4.5 `extract`
 
 Each pack becomes one prompt plus an enum JSON schema, sent through the requirements
-stage's `extract` seam (`triage.assess_extract`), one call per pack, so the requirements-stage provider
+stage's `extract` seam (`triage.judge_extract`), one call per pack, so the requirements-stage provider
 receives the triage context and the highest degree. The data comes first and the
 questions last (Ollama drops overflow from the front); the description is truncated to
 `num_ctx * 2` with the requirements stage's marker; untrusted text cannot close its data tags. Ollama
@@ -785,15 +786,15 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   inputs. The one positional match today is the authorization labels, guarded by the
   count check.
 - **The triage stage's basis is a model proxy, not human truth** (2026-11, native
-  backend): the preference question skips 57-69% of checked postings per day with 0 of 7
-  real applications skipped; an experience question that cut at three or more required years,
+  backend): the preference question cuts 57-69% of checked postings per day with 0 of 7
+  real applications cut; an experience question that cut at three or more required years,
   sent with the candidate's education and experience facts, agreed with a blind review on 50
   of 52; together they leave about a quarter of checked postings. Seven applications is a
   small recall sample. These figures are for an earlier text, another context (written for one
   candidate, where the questions now read the profile's fields, section 4.1) and other questions
   asked beside it, so they do not carry over. Both questions as they are asked now were checked on
-  a private sample before release, on the native backend. Ordering within `keep` was measured and
-  tied publication-time order.
+  a private sample before release, on the native backend. Ordering within the kept postings was
+  measured and tied publication-time order.
 
 ### 5.7 What a small model can and cannot do here
 

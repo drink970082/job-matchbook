@@ -520,7 +520,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   because the requirements stage reads it by substring: an off-vocabulary `F-1 OPT`
   would read as "needs no sponsorship" and switch the sponsorship check off.
 - **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
-  provider: `triage.py` builds the requests, decides keep or skip and holds the two
+  provider: `triage.py` builds the requests, decides keep or cut and holds the two
   transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question
   packs (one `choice` question each, the one that decides) and the native replies. The contract and the measured basis are
   [STAGES](STAGES.md) sections 2, 4 and 5.6.
@@ -1458,7 +1458,7 @@ changes it.
 | The preference question is sent the three preference lists by name, empty or not | `apps/worker/tests/test_profile.py::test_the_preference_question_reads_the_three_preference_lists_by_name_empty_or_not` |
 | An old profile snapshot's context or pack text reaches neither the Activity timeline nor MCP | `apps/web/src/__tests__/mcp.int.test.ts::an audited profile that held packs or a context shows as one line, never their text, on the web and MCP (#433)` |
 | The Activity strip says what to do without a target role, and still shows a skip reason no version writes | `apps/web/src/lib/__tests__/pass-record.test.ts::a skipped triage and what waits, a triage stopped early` |
-| Stored answers that decided nothing reach neither MCP nor the web | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
+| Stored triage answers reach neither MCP nor the web, whichever key holds them; the verdict and its reasons do | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
 | Triage cuts only on a weak preference or required years above the maximum | `apps/worker/tests/test_triage.py::test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum` |
 | The preference question states each rule: open to alone is not weak, not interested overrides, outside both lists is weak, the source is evidence | `apps/worker/tests/test_triage.py::test_the_preference_question_states_each_rule_of_what_is_cut` |
 | The profile form says that work in neither target roles nor open to, or one main duty in not interested, can be cut | `apps/web/src/components/__tests__/SettingsPanel.test.tsx::the form says that work left out of both lists, or one main duty in Not interested, can be cut` |

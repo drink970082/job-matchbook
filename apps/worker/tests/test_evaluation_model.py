@@ -1,7 +1,7 @@
 """The evaluation model (A16, #317) as a transition table: what one stored posting is after
 some confirmed passes, for every way the requirements stage and triage can go.
 
-  (a) triage runs on every confirmed pass and its keep or skip is the verdict;
+  (a) triage runs on every confirmed pass and its keep or cut is the verdict;
   (b) triage cannot run on a pass (stage skipped, dead provider, a provider outage for
       part of the pass, caps, an uncountable charge): the posting stays in progress, and
       the pass counts no attempt;
@@ -31,7 +31,7 @@ def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None,
           tail: bool = True) -> dict | None:
     """One confirmed pass at the stage level. A fresh posting (`ctl<i>`) is stored on
     every pass and triage answers it keep, so a pass with a live provider lands a verdict.
-    `triage` is what happens to the target posting `p`: keep, skip, a TriageError
+    `triage` is what happens to the target posting `p`: keep, cut, a TriageError
     category, `dead` (every call fails), `skipped` (the stage does not run), `once then
     fails` (the pass's first call succeeds, every later one fails on the request) or `down
     then recovers` (the provider is down for the pass's first two calls).
@@ -55,7 +55,7 @@ def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None,
 
     n = len(calls)
 
-    def assess(posting):
+    def judge(posting):
         ext = posting["external_id"]
         calls.append(ext)
         if triage == "once then fails" and len(calls) > n + 1:
@@ -64,9 +64,9 @@ def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None,
             raise TriageError("provider_unavailable")
         if triage == "dead" or (ext == "p" and triage in FAILS):
             raise TriageError("provider_error" if triage == "dead" else triage)
-        verdict = "cut" if ext == "p" and triage == "skip" else "kept"
+        verdict = "cut" if ext == "p" and triage == "cut" else "kept"
         return {"verdict": verdict, "reasons": [], "result": {}, "cost_usd": "0"}
-    return pipeline.run_triage(conn, now=now, triage_fn=assess, model="m", limit=limit,
+    return pipeline.run_triage(conn, now=now, triage_fn=judge, model="m", limit=limit,
                                max_usd=Decimal("Infinity"), candidate=None)
 
 
@@ -81,7 +81,7 @@ def _target(conn) -> tuple:
 @pytest.mark.parametrize("name,triage,passes,cut,closed,expected,p_calls", [
     # (a) triage runs and its verdict is final.
     ("a keep", "keep", 1, False, False, ("kept", "complete", 0, None, "[]"), 1),
-    ("a skip", "skip", 1, False, False, ("cut", "complete", 0, None, "[]"), 1),
+    ("a cut", "cut", 1, False, False, ("cut", "complete", 0, None, "[]"), 1),
     ("a is final", "keep", 3, False, False, ("kept", "complete", 0, None, "[]"), 1),
     # (b) triage could not run: in progress, no attempt counted, however many passes.
     ("b stage skipped", "skipped", 4, False, False, ("in_progress", None, None, None, None), 0),
@@ -154,7 +154,7 @@ def test_an_old_posting_is_evaluated(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "e.db"))
     db.upsert_postings(conn, [make_posting("p", posted_at="2020-01-01")],
                        now="2026-06-04T07:00:00.000Z")
-    _pass(conn, 0, triage="skip", cut=False, calls=[])
+    _pass(conn, 0, triage="cut", cut=False, calls=[])
     assert _target(conn)[:2] == ("cut", "complete")
 
 

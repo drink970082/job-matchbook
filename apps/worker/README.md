@@ -4,7 +4,7 @@ The Python pipeline service of the ATS project — one of two services in this
 repo (the other is the [`../web`](../web) app). On a schedule it **fetches**
 postings from company ATS boards and **checks** each against your hard requirements
 (degree, work authorization, clearance, location, internships; local Ollama, a CLI or an API),
-then triage, the keep/skip stage against your preferences. Your AI assistant reads the
+then triage, the keep or cut stage against your preferences. Your AI assistant reads the
 results over MCP; you apply by hand and record it there or with the web's "Mark Applied".
 
 ```
@@ -117,7 +117,7 @@ The worker hosts no MCP server: the web app serves MCP over HTTP
 - **Entry points:** `run.py` (pipeline pass / daemon), `doctor.py` (preflight).
 - **Pipeline stages:** `fetch/` (board adapters + recipe executors), `feed/`
   (discovery feeds), `requirements/` (the requirements stage + provider backends), `triage.py`
-  (triage, the keep/skip stage; `jev_contract.py` validates its packs and replies),
+  (triage, the keep or cut stage; `jev_contract.py` validates its packs and replies),
   orchestrated by `pipeline.py`.
 - **Candidate profile:** `profile.py` (the one row every stage reads, derived fields,
   the texts triage sends; the committed packs are in `triage_packs/`).
