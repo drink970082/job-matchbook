@@ -228,20 +228,28 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    node24() { docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$DB:$DB" -w /repo node:24 node --no-warnings "$@"; }
    ```
 
-2. Dry run. It opens the database read-only, prints how many rows it keeps and deletes, and
+2. Take the script, which this version no longer carries, from git with the one module it
+   imports. A shallow clone needs `git fetch --unshallow` first.
+
+   ```bash
+   mkdir -p upgrade-384
+   git archive 4a26771 apps/web/prisma/delete-never-evaluated-384.mjs apps/web/src/lib/application-match.ts | tar -x -C upgrade-384
+   ```
+
+   Dry run. It opens the database read-only, prints how many rows it keeps and deletes, and
    ends with `Nothing was written. --apply would go through.` or `Nothing to do`. `REFUSED`
    gives the reason: an application with no posting matches one of the rows by URL (start the
    web, link them, stop it again), or a row has an override.
 
    ```bash
-   node24 apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db"
+   node24 upgrade-384/apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db"
    ```
 
 3. Apply, in one transaction that is checked before it commits. **Go on only when it prints
    `APPLIED` or `Nothing to do`**; a second run prints the second.
 
    ```bash
-   node24 apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db" --apply
+   node24 upgrade-384/apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db" --apply
    ```
 
 4. Drop the three columns and the table and add the new column, in one transaction:
@@ -298,7 +306,7 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    worker starts**: its first pass can judge everything that waits, and verdicts are never redone.
    A number set later applies only to postings that have no verdict yet.
 8. Start the worker: `docker compose up -d`, and for a native worker also `systemctl --user start
-   ats-worker`.
+   ats-worker`. Delete the directory `upgrade-384`.
 
 **Out of order.** A second run of step 2, 3 or 4 is safe. After step 4, steps 2 and 3 say
 `REFUSED` (`unknown schema`) and change nothing. A `docker compose up --build` or a push before
