@@ -138,7 +138,7 @@ model status_history {
 // The watchlist of boards the worker fetches in full, one board per row. DB-owned:
 // the Sources tab and MCP add_source/remove_source manage it, and an empty table fetches
 // no board.
-model watched_companies {
+model watchlist {
   id         Int    @id @default(autoincrement())
   source     String // one of VALID_SOURCES (src/lib/constants.ts) — the 11 watchlist-capable boards
   slug       String // board identifier (workday packs tenant/datacenter/site)
@@ -153,7 +153,7 @@ model watched_companies {
   last_fetched_at   String?
   last_fetch_status String? // ok | disabled (browser row skipped: browser sources off) | http_403 | http_404 | http_410 | http_429 | http_5xx | http_error | timeout | connection_error | malformed_response | refresh_error
   last_fetched      Int? // postings the board listed
-  last_kept         Int? // stored with a description: passed the title/age filters, not a gate discard, not bodyless
+  last_stored         Int? // stored with a description: passed the title/age filters, not a gate discard, not bodyless
   last_new          Int? // of those, newly inserted
   last_bodyless     Int? // dropped for an empty description
   last_detail_failed Int? // passed the stub gate, but the detail call returned nothing (failed or throttled)
@@ -162,7 +162,7 @@ model watched_companies {
   @@unique([source, slug]) // dedup key
 }
 
-// Append-only record of the web's writes (#156, #242): entities watched_companies,
+// Append-only record of the web's writes (#156, #242): entities watchlist,
 // applications, overrides, candidate_profile, runtime_settings and runtime_secrets (a
 // key's name only, never its value). A removal's payload is the
 // full deleted row (JSON) so the Activity tab can show it. Web writes it; the worker
@@ -172,7 +172,7 @@ model audit_log {
   at        String // ISO timestamp
   actor     String // web | mcp (lib/constants.ts ACTORS)
   action    String // add | update | remove | status | remove_history | link | unlink | confirm
-  entity    String // table name, e.g. watched_companies
+  entity    String // table name, e.g. watchlist
   entity_id Int
   payload   String // JSON of the row as added / as it was before removal
 
@@ -224,7 +224,7 @@ model candidate_profile {
 // raises is marked `failed` with error_category `profile_invalid`, `settings_invalid` or
 // `crashed`. A killed pass stays `running` until the next pass (which holds the pass
 // lock, so no other pass is live) marks it `failed`/`abandoned`. Every row is kept.
-model worker_runs {
+model pass_records {
   id             Int     @id @default(autoincrement())
   started_at     String
   finished_at    String? // null while running, and on an abandoned pass (death time unknown)

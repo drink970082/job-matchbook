@@ -1,4 +1,4 @@
-"""TDD for the worker_runs pass record (#247): one row per pass, stage counts, the
+"""TDD for the pass_records pass record (#247): one row per pass, stage counts, the
 effective runtime config without secrets, and closed provider-failure categories."""
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def _feed_on(dbfile, categories=None) -> None:
 def _runs(dbfile) -> list[dict]:
     conn = db.connect(dbfile)
     try:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM worker_runs ORDER BY id")]
+        rows = [dict(r) for r in conn.execute("SELECT * FROM pass_records ORDER BY id")]
     finally:
         conn.close()
     for r in rows:
@@ -188,7 +188,7 @@ def test_start_pass_abandons_only_running_rows(tmp_path):
     second = db.start_pass(conn, now=NOW, config={})
     third = db.start_pass(conn, now=NOW, config={})
     rows = {r["id"]: (r["status"], r["error_category"])
-            for r in conn.execute("SELECT * FROM worker_runs")}
+            for r in conn.execute("SELECT * FROM pass_records")}
     assert rows == {first: ("ok", None), second: ("failed", "abandoned"),
                     third: ("running", None)}
 
@@ -429,7 +429,7 @@ def test_a_malformed_pass_start_at_launch_runs_no_pass_and_the_daemon_stays_up(
     dbfile = _boot(tmp_path / "a.db")
     _provider_set(dbfile)
     conn = db.connect(dbfile)
-    conn.execute("INSERT INTO worker_runs (started_at, status, config_json, counts_json) "
+    conn.execute("INSERT INTO pass_records (started_at, status, config_json, counts_json) "
                  "VALUES ('not a time', 'ok', '{}', '{}')")
     conn.commit()
     conn.close()
@@ -444,7 +444,7 @@ def test_a_malformed_pass_start_at_launch_runs_no_pass_and_the_daemon_stays_up(
     assert "not a time" in caplog.text
 
 
-@pytest.mark.parametrize("table,column", [("worker_runs", "started_at"),
+@pytest.mark.parametrize("table,column", [("pass_records", "started_at"),
                                           ("candidate_profile", "confirmed_at")])
 def test_a_malformed_stored_time_at_a_tick_runs_no_pass_and_says_so(
         monkeypatch, tmp_path, caplog, table, column):
@@ -591,7 +591,7 @@ def test_an_unknown_failure_category_is_stored_as_crashed(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     run_id = db.start_pass(conn, now=NOW, config={})
     db.fail_pass(conn, run_id, now=NOW, category="something else")
-    assert conn.execute("SELECT error_category FROM worker_runs").fetchone()[0] == "crashed"
+    assert conn.execute("SELECT error_category FROM pass_records").fetchone()[0] == "crashed"
 
 
 def test_the_pass_record_is_written_under_the_pass_lock(monkeypatch, tmp_path, offline):
@@ -967,7 +967,7 @@ def test_a_bodyless_board_posting_is_counted_each_pass_and_stored_once_it_has_a_
             fetch_fn=lambda *_a, **_k: [make_posting("1", description=body),
                                         make_posting("2", description=body, job_url=""),
                                         make_posting("3")])
-        health = conn.execute("SELECT last_fetch_status, last_bodyless FROM watched_companies")
+        health = conn.execute("SELECT last_fetch_status, last_bodyless FROM watchlist")
         assert tuple(health.fetchone()) == ("ok", counts["bodyless"])
         return {k: counts[k] for k in ("listed", "bodyless", "already_stored", "inserted")}
 
@@ -1104,7 +1104,7 @@ def test_a_categorized_requirements_failure_is_stored_on_the_requirements(tmp_pa
 
 @pytest.mark.parametrize("has_table,drop,fix", [
     (True, None, None),
-    (False, "DROP TABLE worker_runs", "make db-push"),    # a DB pushed before #247
+    (False, "ALTER TABLE watchlist RENAME COLUMN last_stored TO last_health", "make db-push"),
     (False, "ALTER TABLE triage_verdicts DROP COLUMN failed_attempts", "make db-push"),  # #317
     (False, "ALTER TABLE candidate_profile DROP COLUMN max_required_years", "make db-push"),  # #432
 ])
@@ -1142,6 +1142,25 @@ def test_a_database_from_before_v2_is_sent_to_v2_not_to_the_schema_push(tmp_path
         assert push == "run `make db-push`"
 
 
+@pytest.mark.parametrize("table", ["watchlist", "pass_records"])
+def test_a_database_with_the_old_table_names_is_sent_to_the_upgrade_list(table, tmp_path):
+    """From v2.0.0 to #389 the two tables had other names, so a push would drop them: the worker
+    names the upgrade list and no command, and a pass writes nothing."""
+    import sqlite3
+    dbfile = _boot(tmp_path / "a.db")
+    with sqlite3.connect(dbfile) as raw:
+        raw.execute(f"ALTER TABLE {table} RENAME TO old_name")
+        before = list(raw.iterdump())
+    with pytest.raises(SystemExit) as info:
+        run.run_once(db_path=dbfile, env={})
+    said = str(info.value.code)
+    assert f"it has no {table} table" in said and "Do not push the schema" in said
+    assert 'CHANGELOG.md, "Upgrading past the never-evaluated postings"' in said
+    assert "make db-push" not in said
+    with sqlite3.connect(dbfile) as raw:
+        assert list(raw.iterdump()) == before
+
+
 def test_a_pass_on_a_schema_it_does_not_write_writes_nothing(tmp_path):
     """A database the schema push has not reached fails the pass before its first write: no
     pass record, no fetch."""
@@ -1152,5 +1171,5 @@ def test_a_pass_on_a_schema_it_does_not_write_writes_nothing(tmp_path):
     with pytest.raises(SystemExit, match="make db-push"):
         run.run_once(db_path=dbfile, env={})
     conn = db.connect(dbfile)
-    assert conn.execute("SELECT COUNT(*) FROM worker_runs").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM pass_records").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM job_postings").fetchone()[0] == 0

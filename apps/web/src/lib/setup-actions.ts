@@ -13,7 +13,7 @@ import { parseObject } from '@/lib/pass-record'
 export async function getSetupStatus() {
     const [row, sources, firstPosting, mcpWrite, provider] = await Promise.all([
         prisma.candidate_profile.findUnique({ where: { id: 1 } }),
-        prisma.watched_companies.count(),
+        prisma.watchlist.count(),
         prisma.job_postings.findFirst({ select: { id: true } }),
         Promise.all([prisma.audit_log, prisma.applications, prisma.status_history].map((t: any) =>
             t.findFirst({ where: { actor: 'mcp' }, select: { id: true } }))).then((rows) => rows.some(Boolean)),
@@ -29,7 +29,7 @@ export async function getSetupStatus() {
     const intake = !steps.confirmed && steps.first_fetch ? await readIntakeFunnel() : null
     // The latest gated pass's dry run (#227): what the current profile would discard
     // among the waiting postings once confirmed.
-    const pass = intake && await prisma.worker_runs.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
+    const pass = intake && await prisma.pass_records.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
         select: { counts_json: true } })
     const preview = pass ? parseObject(pass.counts_json).requirements : null
     const wouldDiscard = Number.isInteger(preview?.would_discard) ? preview.would_discard as number : null

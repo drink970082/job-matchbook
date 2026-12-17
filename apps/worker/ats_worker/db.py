@@ -4,7 +4,7 @@ Prisma OWNS the schema — this module never issues DDL. It only opens a
 connection with the right pragmas for safe co-writing with the Next.js app
 (WAL + busy_timeout), and reads and writes the rows a pass needs: `job_postings`
 (the bulk of it), `requirements_verdicts`, `triage_verdicts`, `candidate_profile`,
-`watched_companies`, `worker_runs`, and `app_settings`.
+`watchlist`, `pass_records`, and `app_settings`.
 
 All mutators take an explicit `now` (ISO-8601 string) so timestamps match the
 String columns Prisma uses and so callers/tests stay deterministic.
@@ -151,12 +151,12 @@ def record_board_listing(conn: sqlite3.Connection, source: str, slug: str, liste
 
 
 # --- watchlist ------------------------------------------------------------
-# The watchlist is DB-owned (table `watched_companies`): the web and MCP manage it, and the
+# The watchlist is DB-owned (table `watchlist`): the web and MCP manage it, and the
 # worker reads it and writes only each board's last-pass record.
 
 def get_watchlist(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
-        "SELECT source, slug, name, recipe FROM watched_companies ORDER BY id ASC"
+        "SELECT source, slug, name, recipe FROM watchlist ORDER BY id ASC"
     ).fetchall()
     out: list[dict] = []
     for r in rows:
@@ -179,9 +179,9 @@ def get_watchlist(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
-BOARD_HEALTH_FIGURES = ("fetched", "kept", "new", "bodyless", "detail_failed", "desc_median")
+BOARD_HEALTH_FIGURES = ("fetched", "stored", "new", "bodyless", "detail_failed", "desc_median")
 
-# A kept median description SHORTER than this is a teaser, not a job description. Not a
+# A stored median description SHORTER than this is a teaser, not a job description. Not a
 # gate (nothing is dropped on it), only the threshold of the health line and of
 # onboard-board's recipe check. Healthy boards measure 1,900-2,200 median chars; the boards that turned out
 # to be serving a summary measured 250-850, and the gap between them is empty. The web's
@@ -198,7 +198,7 @@ def record_board_health(conn: sqlite3.Connection, source: str, slug: str, *, now
     watchlist (removed while the pass ran) updates nothing."""
     f = figures or {}
     conn.execute(
-        "UPDATE watched_companies SET last_fetched_at=?, last_fetch_status=?, "
+        "UPDATE watchlist SET last_fetched_at=?, last_fetch_status=?, "
         + ", ".join(f"last_{k}=?" for k in BOARD_HEALTH_FIGURES)
         + " WHERE source=? AND slug=?",
         (now, status, *(f.get(k) for k in BOARD_HEALTH_FIGURES), source, slug))
@@ -298,7 +298,7 @@ def prune_board_checks(conn: sqlite3.Connection, *, before: str) -> None:
 
 def upsert_setting(conn: sqlite3.Connection, key: str, value: str, *, now: str) -> None:
     """Insert or overwrite one app_settings row. `value` is stored verbatim (the
-    caller JSON-encodes structured values, mirroring watched_companies.recipe)."""
+    caller JSON-encodes structured values, mirroring watchlist.recipe)."""
     conn.execute(
         "INSERT INTO app_settings (key, value, updated_at) "
         "VALUES (:key, :value, :now) "
@@ -330,7 +330,8 @@ def existing_external_ids(conn: sqlite3.Connection, source: str, ids) -> set[str
 REQUIRED_SCHEMA = {
     "requirements_verdicts": (),
     "triage_verdicts": ("failed_attempts",),
-    "worker_runs": (),
+    "watchlist": ("last_stored",),
+    "pass_records": (),
     "candidate_profile": ("max_required_years",),
 }
 
@@ -338,9 +339,14 @@ REQUIRED_SCHEMA = {
 def schema_problem(conn: sqlite3.Connection) -> str | None:
     """What makes this database unusable by this worker, or None. The worker issues no
     DDL: the fix is the operator's. For a database from before v2.0.0 that is not
-    `prisma db push`, which would drop its verdict tables: they have other names there."""
+    `prisma db push`, which would drop its verdict tables: they have other names there. The
+    same holds for the watchlist and the pass records of one from before #389."""
     for table, cols in REQUIRED_SCHEMA.items():
         if not has_table(conn, table):
+            if table in ("watchlist", "pass_records"):
+                return (f"it has no {table} table: an older version made it. Do not push the "
+                        "schema, which would drop the old table and its rows. Follow "
+                        'CHANGELOG.md, "Upgrading past the never-evaluated postings"')
             return (f"it has no {table} table. A database from before v2.0.0 must go to v2.0.0 "
                     'first (docs/SETUP.md, "Upgrading"): a schema push here would drop its '
                     "verdicts. For any other database, a new one included, run `make db-push`")
@@ -653,7 +659,7 @@ def record_check_found(conn, posting_id: int, *, now: str) -> None:
     conn.commit()
 
 
-# --- pass record (worker_runs) ---------------------------------------------
+# --- pass record (pass_records) ---------------------------------------------
 
 def _json(value) -> str:
     # default=str: run_triage's spend is a Decimal.
@@ -674,10 +680,10 @@ def start_pass(conn: sqlite3.Connection, *, now: str, config: dict) -> int:
     a pass that died: the caller holds the pass lock, so no other pass is live. It is
     marked `failed`/`abandoned` with finished_at left NULL (the death time is unknown).
     `config` is the effective runtime config and must carry no secret."""
-    conn.execute("UPDATE worker_runs SET status='failed', error_category='abandoned' "
+    conn.execute("UPDATE pass_records SET status='failed', error_category='abandoned' "
                  "WHERE status='running'")
     cur = conn.execute(
-        "INSERT INTO worker_runs (started_at, status, config_json, counts_json) "
+        "INSERT INTO pass_records (started_at, status, config_json, counts_json) "
         "VALUES (?, 'running', ?, '{}')", (now, _json(config)))
     conn.commit()
     return int(cur.lastrowid)
@@ -686,7 +692,7 @@ def start_pass(conn: sqlite3.Connection, *, now: str, config: dict) -> int:
 def latest_pass_failure(conn: sqlite3.Connection) -> str | None:
     """The error category of the newest pass row when that row is `failed`, else None
     (no row, or the newest one is `running` or `ok`)."""
-    row = conn.execute("SELECT status, error_category FROM worker_runs "
+    row = conn.execute("SELECT status, error_category FROM pass_records "
                        "ORDER BY id DESC LIMIT 1").fetchone()
     return row[1] if row and row[0] == "failed" else None
 
@@ -699,7 +705,7 @@ def last_pass_started(conn: sqlite3.Connection) -> str | None:
     """The newest `started_at` of a pass that may have done work: a pass failed with a
     `NO_WORK_FAILURES` category does not count. None with no such row."""
     return conn.execute(
-        "SELECT MAX(started_at) FROM worker_runs WHERE NOT (status='failed' AND "
+        "SELECT MAX(started_at) FROM pass_records WHERE NOT (status='failed' AND "
         "COALESCE(error_category, '') IN (?, ?))", NO_WORK_FAILURES).fetchone()[0]
 
 
@@ -722,7 +728,7 @@ def first_fetch_owed(conn: sqlite3.Connection) -> bool:
         return False
     since = last_pass_started(conn) or ""
     unfetched = {(r[0], r[1]) for r in conn.execute(
-        "SELECT source, slug FROM watched_companies WHERE last_fetch_status IS NULL "
+        "SELECT source, slug FROM watchlist WHERE last_fetch_status IS NULL "
         "AND created_at >= ?", (since,))}
     return bool(unfetched) and any(
         (c["source"], c["slug"]) in unfetched for c in get_watchlist(conn))
@@ -732,18 +738,18 @@ def update_pass_config(conn: sqlite3.Connection, run_id: int, config: dict) -> N
     """Replace the recorded config once the pass has resolved it (the profile's scope,
     the requirements model): the row is inserted before anything that can raise, so it starts
     with what is known without reading the database."""
-    conn.execute("UPDATE worker_runs SET config_json=? WHERE id=?", (_json(config), run_id))
+    conn.execute("UPDATE pass_records SET config_json=? WHERE id=?", (_json(config), run_id))
     conn.commit()
 
 
 def update_pass_counts(conn: sqlite3.Connection, run_id: int, counts: dict) -> None:
     """Store the stage tallies so far, so a pass that dies keeps what it finished."""
-    conn.execute("UPDATE worker_runs SET counts_json=? WHERE id=?", (_json(counts), run_id))
+    conn.execute("UPDATE pass_records SET counts_json=? WHERE id=?", (_json(counts), run_id))
     conn.commit()
 
 
 def finish_pass(conn: sqlite3.Connection, run_id: int, *, now: str, counts: dict) -> None:
-    conn.execute("UPDATE worker_runs SET status='ok', finished_at=?, counts_json=? "
+    conn.execute("UPDATE pass_records SET status='ok', finished_at=?, counts_json=? "
                  "WHERE id=? AND status='running'", (now, _json(counts), run_id))
     conn.commit()
 
@@ -760,7 +766,7 @@ def fail_pass(conn: sqlite3.Connection, run_id: int, *, now: str,
     if category not in PASS_FAILURE_CATEGORIES:
         category = "crashed"
     conn.rollback()
-    conn.execute("UPDATE worker_runs SET status='failed', error_category=?, "
+    conn.execute("UPDATE pass_records SET status='failed', error_category=?, "
                  "finished_at=? WHERE id=? AND status='running'", (category, now, run_id))
     conn.commit()
 

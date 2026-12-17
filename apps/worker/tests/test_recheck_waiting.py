@@ -67,7 +67,7 @@ def world(monkeypatch, tmp_path):
 
         def counts(self):
             conn = db.connect(self.dbfile)
-            raw = conn.execute("SELECT counts_json FROM worker_runs ORDER BY id DESC").fetchone()[0]
+            raw = conn.execute("SELECT counts_json FROM pass_records ORDER BY id DESC").fetchone()[0]
             conn.close()
             return json.loads(raw)
 

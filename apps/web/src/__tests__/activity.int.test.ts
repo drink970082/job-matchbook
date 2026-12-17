@@ -13,7 +13,7 @@ test('one timeline: applications, status changes and audited changes, newest fir
     const job = await prisma.job_postings.create({ data: makeJobPosting({ company_name: 'Acme', job_title: 'Data Engineer' }) })
     const audit = (at: string, entity: string, action: string, entity_id: number, payload: unknown) => prisma.audit_log.create({ data: {
         at, actor: 'web', action, entity, entity_id, payload: typeof payload === 'string' ? payload : JSON.stringify(payload) } })
-    await audit('2026-11-19T01:00:00Z', 'watched_companies', 'add', 1, { name: 'Stripe', source: 'greenhouse', slug: 'stripe' })
+    await audit('2026-11-19T01:00:00Z', 'watchlist', 'add', 1, { name: 'Stripe', source: 'greenhouse', slug: 'stripe' })
     await audit('2026-11-19T02:00:00Z', 'overrides', 'add', job.id, { job_posting_id: job.id, decision: 'cut' })
     await audit('2026-11-19T03:00:00Z', 'candidate_profile', 'update', 1, { before: {}, after: { version: 3 } })
     await audit('2026-11-19T04:00:00Z', 'odd', 'add', 1, 'not json')
@@ -75,7 +75,7 @@ test('the status strip counts the postings waiting for triage (#317)', async () 
 
 test('the status strip reads the latest pass record, not the newest posting', async () => {
     await prisma.job_postings.create({ data: makeJobPosting({ external_id: 'a', created_at: new Date().toISOString() }) })
-    const run = (started_at: string, status: string, extra: object = {}) => prisma.worker_runs.create({ data: {
+    const run = (started_at: string, status: string, extra: object = {}) => prisma.pass_records.create({ data: {
         started_at, status, config_json: '{"schedule_hours":6}', counts_json: '{"fetch":{"boards_failed":3}}', ...extra } })
     await run('2026-11-21T00:00:00.000Z', 'ok', { finished_at: '2026-11-21T00:05:00.000Z' })
     await run('2026-11-22T00:00:00.000Z', 'failed', { error_category: 'abandoned', counts_json: 'not json' })
@@ -90,7 +90,7 @@ test('the status strip reads the latest pass record, not the newest posting', as
 // start_pass marks the dead row abandoned and inserts the new running row in one
 // transaction, so a failure is never the newest row while the next pass runs.
 test('a failed pass newer than the last ok pass is reported while a newer pass runs', async () => {
-    const run = (started_at: string, status: string, error_category: string | null = null) => prisma.worker_runs.create({ data: {
+    const run = (started_at: string, status: string, error_category: string | null = null) => prisma.pass_records.create({ data: {
         started_at, status, error_category, config_json: '{}', counts_json: '{}' } })
     await run('2026-11-20T00:00:00.000Z', 'ok')
     expect((await getActivityStatus()).lastFailure).toBeNull()
@@ -101,6 +101,6 @@ test('a failed pass newer than the last ok pass is reported while a newer pass r
     expect(status.lastPass?.status).toBe('running')
     expect(status.lastFailure).toEqual({ startedAt: '2026-11-21T06:00:00.000Z', errorCategory: 'abandoned', since: 2 })
     // A later ok pass clears it.
-    await prisma.worker_runs.updateMany({ where: { status: 'running' }, data: { status: 'ok' } })
+    await prisma.pass_records.updateMany({ where: { status: 'running' }, data: { status: 'ok' } })
     expect((await getActivityStatus()).lastFailure).toBeNull()
 })

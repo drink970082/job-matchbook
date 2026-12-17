@@ -497,7 +497,7 @@ def test_run_fetch_logs_a_health_line_per_board(db_path, capsys):
     pipeline.run_fetch(conn, [{"source": "greenhouse", "slug": "acme", "name": "Acme"}],
                        None, now=NOW, fetch_fn=fetch_fn)
     line = [l for l in capsys.readouterr().out.splitlines() if "greenhouse/acme" in l][0]
-    assert "fetched=2" in line and "kept=2" in line and "new=2" in line
+    assert "fetched=2" in line and "stored=2" in line and "new=2" in line
     assert "desc_median=2200" in line
     assert "TEASER" not in line
 
@@ -527,19 +527,19 @@ def test_run_fetch_health_line_on_an_empty_board(db_path, capsys):
 
 # --- per-board health record (#231): the health line, persisted on the watchlist row ---
 
-_HEALTH_COLS = ("last_fetched_at", "last_fetch_status", "last_fetched", "last_kept",
+_HEALTH_COLS = ("last_fetched_at", "last_fetch_status", "last_fetched", "last_stored",
                 "last_new", "last_bodyless", "last_detail_failed", "last_desc_median")
 
 
 def _watch(conn, *boards):
     for source, slug in boards:
-        conn.execute("INSERT INTO watched_companies (source, slug, name, created_at) "
+        conn.execute("INSERT INTO watchlist (source, slug, name, created_at) "
                      "VALUES (?, ?, ?, ?)", (source, slug, slug.title(), NOW))
     conn.commit()
 
 
 def _health(conn, source, slug):
-    row = conn.execute(f"SELECT {', '.join(_HEALTH_COLS)} FROM watched_companies "
+    row = conn.execute(f"SELECT {', '.join(_HEALTH_COLS)} FROM watchlist "
                        "WHERE source=? AND slug=?", (source, slug)).fetchone()
     return dict(zip(_HEALTH_COLS, row))
 
@@ -558,13 +558,13 @@ def test_run_fetch_records_each_boards_health_on_its_watchlist_row(db_path):
                        ["engineer"], now=NOW, fetch_fn=fetch_fn)
     assert _health(conn, "greenhouse", "acme") == {
         "last_fetched_at": NOW, "last_fetch_status": "ok", "last_fetched": 4,
-        "last_kept": 2, "last_new": 2, "last_bodyless": 1, "last_detail_failed": 0, "last_desc_median": 2200}
+        "last_stored": 2, "last_new": 2, "last_bodyless": 1, "last_detail_failed": 0, "last_desc_median": 2200}
 
     # A second pass: the same postings are already stored, so nothing is new.
     pipeline.run_fetch(conn, [{"source": "greenhouse", "slug": "acme", "name": "Acme"}],
                        ["engineer"], now=LATER, fetch_fn=fetch_fn)
     h = _health(conn, "greenhouse", "acme")
-    assert (h["last_fetched_at"], h["last_new"], h["last_kept"]) == (LATER, 0, 2)
+    assert (h["last_fetched_at"], h["last_new"], h["last_stored"]) == (LATER, 0, 2)
 
 
 def test_a_failing_board_records_its_error_category_and_the_pass_goes_on(db_path):
@@ -583,20 +583,20 @@ def test_a_failing_board_records_its_error_category_and_the_pass_goes_on(db_path
                        None, now=LATER, fetch_fn=fetch_fn)
     assert _health(conn, "greenhouse", "moved") == {
         "last_fetched_at": LATER, "last_fetch_status": "http_404", "last_fetched": None,
-        "last_kept": None, "last_new": None, "last_bodyless": None, "last_detail_failed": None, "last_desc_median": None}
+        "last_stored": None, "last_new": None, "last_bodyless": None, "last_detail_failed": None, "last_desc_median": None}
     # The board after it was still fetched, and its record is this pass's (empty), not
     # the previous one's.
     assert _health(conn, "lever", "fine") == {
         "last_fetched_at": LATER, "last_fetch_status": "ok", "last_fetched": 0,
-        "last_kept": 0, "last_new": 0, "last_bodyless": 0, "last_detail_failed": 0, "last_desc_median": None}
+        "last_stored": 0, "last_new": 0, "last_bodyless": 0, "last_detail_failed": 0, "last_desc_median": None}
 
 
 _REMOTE_ONLY = {"locations": ["remote", "USA"]}
 
 
-def test_a_gate_discard_is_not_kept_and_not_measured(db_path):
+def test_a_gate_discard_is_not_counted_as_stored_and_not_measured(db_path):
     """A stub the location gate discards is stored as a requirements miss, returned
-    un-hydrated: it is neither a kept posting nor a teaser description."""
+    un-hydrated: it is neither counted as stored nor a teaser description."""
     conn = db.connect(db_path)
     _watch(conn, ("phenom", "far"), ("phenom", "allfar"))
 
@@ -608,8 +608,8 @@ def test_a_gate_discard_is_not_kept_and_not_measured(db_path):
     pipeline.run_fetch(conn, [{"source": "phenom", "slug": s, "name": s} for s in ("far", "allfar")],
                        None, now=NOW, fetch_fn=fetch_fn, candidate=_REMOTE_ONLY)
     far, allfar = _health(conn, "phenom", "far"), _health(conn, "phenom", "allfar")
-    assert (far["last_kept"], far["last_new"], far["last_desc_median"]) == (1, 1, 2000)
-    assert (allfar["last_kept"], allfar["last_desc_median"]) == (0, None)
+    assert (far["last_stored"], far["last_new"], far["last_desc_median"]) == (1, 1, 2000)
+    assert (allfar["last_stored"], allfar["last_desc_median"]) == (0, None)
     assert [(h["last_fetch_status"], h["last_bodyless"], h["last_detail_failed"])
             for h in (far, allfar)] == [("ok", 0, 0)] * 2
     assert conn.execute("SELECT COUNT(*) FROM job_postings").fetchone()[0] == 11, "discards still stored"
@@ -634,7 +634,7 @@ def test_phenom_whose_hydrated_postings_all_came_back_bodyless_counts_them(db_pa
     pipeline.run_fetch(conn, [{"source": "phenom", "slug": "big", "name": "Big"}], None,
                        now=NOW, fetch_fn=fetch_fn, candidate=_REMOTE_ONLY)
     h = _health(conn, "phenom", "big")
-    assert (h["last_fetched"], h["last_kept"], h["last_bodyless"], h["last_detail_failed"]) == (10, 0, 6, 0)
+    assert (h["last_fetched"], h["last_stored"], h["last_bodyless"], h["last_detail_failed"]) == (10, 0, 6, 0)
 
 
 def test_workday_whose_every_detail_get_was_throttled_counts_them_failed(db_path):
@@ -649,7 +649,7 @@ def test_workday_whose_every_detail_get_was_throttled_counts_them_failed(db_path
     pipeline.run_fetch(conn, [{"source": "workday", "slug": "t/wd1/site", "name": "T"}], None,
                        now=NOW, fetch_fn=fetch_fn)
     h = _health(conn, "workday", "t/wd1/site")
-    assert (h["last_fetched"], h["last_kept"], h["last_detail_failed"]) == (5, 0, 5)
+    assert (h["last_fetched"], h["last_stored"], h["last_detail_failed"]) == (5, 0, 5)
 
 
 class _SmartRecruitersOutage:
@@ -679,7 +679,7 @@ def test_smartrecruiters_listing_812_with_every_detail_failing_counts_them_faile
     pipeline.run_fetch(conn, [{"source": "smartrecruiters", "slug": "Big", "name": "Big"}], None,
                        now=NOW, fetch_fn=lambda s, sl, n, **kw: fetch_company(s, sl, n, session=http, **kw))
     h = _health(conn, "smartrecruiters", "Big")
-    assert (h["last_fetched"], h["last_kept"], h["last_detail_failed"]) == (812, 0, 812)
+    assert (h["last_fetched"], h["last_stored"], h["last_detail_failed"]) == (812, 0, 812)
     assert http.detail_gets == 812
 
 
@@ -702,7 +702,7 @@ def test_smartrecruiters_details_reporting_closed_are_not_counted_failed(db_path
     pipeline.run_fetch(conn, [{"source": "smartrecruiters", "slug": "Big", "name": "Big"}], None,
                        now=NOW, fetch_fn=lambda s, sl, n, **kw: fetch_company(s, sl, n, session=http, **kw))
     h = _health(conn, "smartrecruiters", "Big")
-    assert (h["last_fetched"], h["last_kept"], h["last_detail_failed"]) == (812, 0, 0)
+    assert (h["last_fetched"], h["last_stored"], h["last_detail_failed"]) == (812, 0, 0)
 
 
 @pytest.mark.parametrize("failed", [6, 2])
@@ -719,7 +719,7 @@ def test_a_board_losing_some_details_counts_them_beside_the_kept(db_path, failed
     pipeline.run_fetch(conn, [{"source": "workday", "slug": "t/wd1/site", "name": "T"}], None,
                        now=NOW, fetch_fn=fetch_fn)
     h = _health(conn, "workday", "t/wd1/site")
-    assert (h["last_kept"], h["last_detail_failed"]) == (10 - failed, failed)
+    assert (h["last_stored"], h["last_detail_failed"]) == (10 - failed, failed)
 
 
 def test_a_board_whose_every_posting_came_back_bodyless_counts_them(db_path):
@@ -728,8 +728,8 @@ def test_a_board_whose_every_posting_came_back_bodyless_counts_them(db_path):
     _watch(conn, ("greenhouse", "broken"))
     pipeline.run_fetch(conn, [{"source": "greenhouse", "slug": "broken", "name": "Broken"}], None,
                        now=NOW, fetch_fn=lambda *a, **kw: [_posting(str(i), description="") for i in range(4)])
-    row = conn.execute("SELECT * FROM watched_companies WHERE slug='broken'").fetchone()
-    assert (row["last_fetched"], row["last_kept"], row["last_bodyless"]) == (4, 0, 4)
+    row = conn.execute("SELECT * FROM watchlist WHERE slug='broken'").fetchone()
+    assert (row["last_fetched"], row["last_stored"], row["last_bodyless"]) == (4, 0, 4)
 
 
 def test_a_failed_health_write_after_a_good_fetch_keeps_the_board_ok(db_path, monkeypatch, capsys):
@@ -794,4 +794,4 @@ def test_a_stub_gate_board_counts_what_it_listed_not_what_it_returned(db_path):
     pipeline.run_fetch(conn, [{"source": "phenom", "slug": "big", "name": "Big"}],
                        ["engineer"], now=NOW, fetch_fn=fetch_fn)
     h = _health(conn, "phenom", "big")
-    assert (h["last_fetched"], h["last_kept"], h["last_new"]) == (3, 1, 1)
+    assert (h["last_fetched"], h["last_stored"], h["last_new"]) == (3, 1, 1)

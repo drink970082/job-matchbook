@@ -14,12 +14,12 @@ import { parseObject } from '@/lib/pass-record'
 // the MCP tools add (by careers URL or source+slug) and remove through these actions
 // (#208); /api/v1/watchlist, onboard-board's route, adds through the same one.
 
-type WatchedRow = { id: number; source: string; slug: string; name: string; recipe: string | null; created_at: string }
+type WatchlistRow = { id: number; source: string; slug: string; name: string; recipe: string | null; created_at: string }
 
-function watchlistAudit(actor: Actor, action: 'add' | 'remove', row: WatchedRow) {
+function watchlistAudit(actor: Actor, action: 'add' | 'remove', row: WatchlistRow) {
     return {
         at: new Date().toISOString(), actor, action,
-        entity: 'watched_companies', entity_id: row.id, payload: JSON.stringify(row),
+        entity: 'watchlist', entity_id: row.id, payload: JSON.stringify(row),
     }
 }
 
@@ -28,11 +28,11 @@ function watchlistAudit(actor: Actor, action: 'add' | 'remove', row: WatchedRow)
 // record as one `health` state (lib/board-health.ts, the rule MCP applies too). A string
 // compare against toISOString(): it agrees with MCP's ats_instant_cmp because the worker
 // writes created_at as canonical UTC `...T..:..:..sssZ`; a hand-made non-UTC value could differ.
-export async function getWatchedCompanies() {
+export async function getWatchlist() {
     const cutoff = new Date(Date.now() - 30 * 86_400_000).toISOString()
     const [rows, total, counts] = await Promise.all([
-        prisma.watched_companies.findMany({ orderBy: { name: 'asc' } }),
-        prisma.watched_companies.count(),
+        prisma.watchlist.findMany({ orderBy: { name: 'asc' } }),
+        prisma.watchlist.count(),
         prisma.job_postings.groupBy({ by: ['source', 'company_slug'], where: { created_at: { gte: cutoff } }, _count: true }),
     ])
     const n = new Map(counts.map((c) => [`${c.source}/${c.company_slug}`, c._count]))
@@ -46,7 +46,7 @@ export async function getWatchedCompanies() {
 // flag never refuses an add: the row is valid and waits for it.
 async function browserWarning(source: string): Promise<string | null> {
     if (source !== 'browser') return null
-    const run = await prisma.worker_runs.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }], select: { config_json: true } })
+    const run = await prisma.pass_records.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }], select: { config_json: true } })
     const on = run ? parseObject(run.config_json).browser_sources : undefined
     if (on === true) return null
     return (on === false ? 'Browser sources were off in the latest worker pass'
@@ -63,7 +63,7 @@ async function browserWarning(source: string): Promise<string | null> {
 // `warning` in the returned data, dry run included, unless the flag is known to be on.
 const NEEDS_RECIPE = 'This site needs a custom recipe - set it up from your AI client with the onboard-board skill.'
 
-export async function addWatchedCompany(input: {
+export async function addToWatchlist(input: {
     url?: string
     source?: string
     slug?: string
@@ -118,7 +118,7 @@ export async function addWatchedCompany(input: {
             return { success: false, error: `invalid ${source} recipe: ${recipeErrs.join('; ')}` }
         }
 
-        const existing = await prisma.watched_companies.findFirst({
+        const existing = await prisma.watchlist.findFirst({
             where: { source, slug },
         })
         if (existing) {
@@ -129,7 +129,7 @@ export async function addWatchedCompany(input: {
         if (input.dryRun) return { success: true, data: { source, slug, name, recipe, ...warned } }
 
         const created = await prisma.$transaction(async (tx) => {
-            const row = await tx.watched_companies.create({
+            const row = await tx.watchlist.create({
                 data: { source, slug, name, recipe, created_at: new Date().toISOString() },
             })
             await tx.audit_log.create({ data: watchlistAudit(actor, 'add', row) })
@@ -141,12 +141,12 @@ export async function addWatchedCompany(input: {
     }
 }
 
-export async function removeWatchedCompany(id: number, actor: Actor = 'web') {
+export async function removeFromWatchlist(id: number, actor: Actor = 'web') {
     try {
         checkedActor(actor)
         // The full row goes into the audit so the removal can be re-added from web.
         const removed = await prisma.$transaction(async (tx) => {
-            const row = await tx.watched_companies.delete({ where: { id } })
+            const row = await tx.watchlist.delete({ where: { id } })
             await tx.audit_log.create({ data: watchlistAudit(actor, 'remove', row) })
             return row
         })

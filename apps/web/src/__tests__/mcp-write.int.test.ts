@@ -9,7 +9,7 @@ import { clearOverride, setOverride } from '@/lib/job-actions'
 import { todayISO } from '@/lib/utils'
 import { prisma, resetDb } from '@/test-utils/db'
 import { READ, RW, call, instructions, listTools } from '@/test-utils/mcp'
-import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchedCompany } from '@/test-utils/factories'
+import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchlistRow } from '@/test-utils/factories'
 
 const WRITE_TOOLS = [
     'add_source', 'link_application', 'mark_job_applied', 'override_job', 'record_application',
@@ -323,16 +323,16 @@ test('add_source adds a board only after the worker verified it; remove_source r
     expect(seen.map((r) => [r.source, r.slug, r.name])).toEqual([['lever', 'gamma', 'Gamma']])
     expect(added.data.source).toMatchObject({ source: 'lever', slug: 'gamma', name: 'Gamma', has_recipe: false })
     expect(added.data.source).not.toHaveProperty('recipe')
-    const row = await prisma.watched_companies.findFirstOrThrow({ where: { slug: 'gamma' } })
-    expect((await prisma.audit_log.findFirstOrThrow({ where: { entity: 'watched_companies' } })).actor).toBe('mcp')
+    const row = await prisma.watchlist.findFirstOrThrow({ where: { slug: 'gamma' } })
+    expect((await prisma.audit_log.findFirstOrThrow({ where: { entity: 'watchlist' } })).actor).toBe('mcp')
 
-    const recipe = await prisma.watched_companies.create({ data: makeWatchedCompany({ source: 'custom', slug: 'beta',
+    const recipe = await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'custom', slug: 'beta',
         recipe: JSON.stringify({ url: 'https://beta.test/jobs?token=s3cret' }) }) })
     const removed = await write('remove_source', { source_id: recipe.id })
     expect(removed.data.removed).toMatchObject({ id: recipe.id, slug: 'beta', has_recipe: true })
     expect(JSON.stringify(removed.data)).not.toContain('s3cret')
     expect((await write('remove_source', { source_id: recipe.id })).text).toContain(`Watchlist entry ${recipe.id} not found`)
-    expect(await prisma.watched_companies.findMany()).toEqual([row])
+    expect(await prisma.watchlist.findMany()).toEqual([row])
 })
 
 test('add_source by url checks the board the web resolved; url and slug together or neither are refused', async () => {
@@ -365,7 +365,7 @@ test.each([
         () => write('add_source', { source: 'greenhouse', slug: 'gone', name: 'Gone' }))
     expect(result.isError).toBe(true)
     expect(result.text).toBe(`greenhouse/gone not added: ${reason}`)
-    expect(await prisma.watched_companies.count()).toBe(0)
+    expect(await prisma.watchlist.count()).toBe(0)
 })
 
 test('add_source refuses, adding nothing, when no worker answers the board check', async () => {
@@ -373,7 +373,7 @@ test('add_source refuses, adding nothing, when no worker answers the board check
     const res = await write('add_source', { source: 'lever', slug: 'x', name: 'X' })
     expect(res.isError).toBe(true)
     expect(res.text).toContain('the worker did not answer the board check')
-    expect(await prisma.watched_companies.count()).toBe(0)
+    expect(await prisma.watchlist.count()).toBe(0)
 })
 
 // --- failures ---------------------------------------------------------------------------------
@@ -400,7 +400,7 @@ test('a database failure inside any write tool reaches the caller as the fixed m
         for (const [name, args] of calls) {
             const spies = [
                 jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(boom),
-                jest.spyOn(prisma.watched_companies, 'findFirst').mockRejectedValueOnce(boom),
+                jest.spyOn(prisma.watchlist, 'findFirst').mockRejectedValueOnce(boom),
                 jest.spyOn(prisma.candidate_profile, 'findUnique').mockRejectedValueOnce(boom),
             ]
             try {

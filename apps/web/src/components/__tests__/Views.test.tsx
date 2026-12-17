@@ -39,7 +39,7 @@ jest.mock('@/components/TimelineHeatmap', () => ({ TimelineHeatmap: () => <div d
 beforeEach(() => {
     ;(jobActions.getJobPostings as jest.Mock).mockResolvedValue({ data: [], total: 0 })
     ;(applicationActions.getApplications as jest.Mock).mockResolvedValue({ data: [], total: 0 })
-    ;(watchlistActions.getWatchedCompanies as jest.Mock).mockResolvedValue({ data: [
+    ;(watchlistActions.getWatchlist as jest.Mock).mockResolvedValue({ data: [
         { id: 1, source: 'greenhouse', slug: 'acme', name: 'Acme', postings_30d: 12 },
     ], total: 1 })
 })

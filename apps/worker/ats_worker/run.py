@@ -452,7 +452,7 @@ def _no_work_failure_recorded(conn) -> str | None:
 
 def _pass_config(scope, *, requirements: dict | None, triage: dict | None,
                  settings=None) -> dict:
-    """The effective runtime config a pass records (worker_runs.config_json). Built
+    """The effective runtime config a pass records (pass_records.config_json). Built
     from an explicit allowlist of non-secret values: no env value, key or base URL ever
     lands here. `scope` is the candidate profile the pass runs under, or None before the
     profile is read; `settings` the
@@ -786,7 +786,7 @@ def _epoch(stamp: str | None) -> float | None:
         return datetime.fromisoformat(stamp).timestamp()
     except (TypeError, ValueError):
         raise UnusableStoredTime(
-            f"a stored time does not parse: {stamp!r} (worker_runs.started_at or "
+            f"a stored time does not parse: {stamp!r} (pass_records.started_at or "
             "candidate_profile.confirmed_at); correct or delete that row") from None
 
 
@@ -825,7 +825,7 @@ def pass_due(now: float, hours: int, *, last_started: str | None,
         raise UnusableStoredTime(
             f"the last pass started in the future ({last_started}): the clock was wrong then "
             "or is wrong now. No pass runs before that time, and the interval counts from it; "
-            "to run one sooner, correct the clock, or correct or delete that worker_runs row")
+            "to run one sooner, correct the clock, or correct or delete that pass_records row")
     if recorded_failure:
         return False, f"the last pass failed {recorded_failure} and the next one would too"
     if last is None:
@@ -1038,7 +1038,7 @@ def main(argv=None) -> None:
 
     conn = db.connect(args.db)
     try:
-        # A schema this worker does not write (no worker_runs, no failed_attempts, a
+        # A schema this worker does not write (no pass_records, no failed_attempts, a
         # database from before v2.0.0) would fail each pass while the daemon looked alive, or pay for a
         # triage call it then cannot store. Refuse to start instead.
         problem = db.schema_problem(conn)
