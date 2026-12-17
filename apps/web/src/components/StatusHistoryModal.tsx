@@ -167,13 +167,13 @@ export function StatusHistoryModal({
             </div>
         </fieldset>
     ) : (
-        <div className="flex justify-between items-start pr-6">
-            <div>
+        <div className="flex justify-between items-start gap-3 pr-6">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
                 History for {application.company_name} — {application.job_title}
                 {application.category && <span className="ml-2 px-1.5 py-0.5 rounded text-xs bg-secondary text-secondary-foreground">{application.category}</span>}
                 {application.actor === 'mcp' && <span className="ml-2 text-xs font-normal text-muted-foreground">logged via MCP</span>}
             </div>
-            <Button size="sm" variant="outline" onClick={handleStartEdit}>Edit</Button>
+            <Button size="sm" variant="outline" className="shrink-0" onClick={handleStartEdit}>Edit</Button>
         </div>
     )
 

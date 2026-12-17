@@ -6,6 +6,7 @@ import { getLinkSuggestions, unlinkApplication } from '@/lib/link-actions'
 import { getKPIs, getStatusFlow, getTimelineData, type KPIs, type StatusFlow, type TimelineData } from '@/lib/analytics-actions'
 import { getCategoriesInUse } from '@/lib/category-actions'
 import { exportApplicationsCSV, importApplicationsCSV } from '@/lib/csv-actions'
+import { applicationWrite, followApplicationWrites } from '@/lib/application-writes'
 import { answer, tellWriteFailed } from '@/lib/answer'
 import { todayISO } from '@/lib/utils'
 import type { NewApplication } from './AddApplicationForm'
@@ -120,10 +121,13 @@ export function ApplicationsView({
         return () => { setKpis(newKpis); setStatusFlow(flow); setTimeline(time); setCategoriesInUse(inUse) }
     })]), [load, loadList])
 
-    // A page just rendered is not read again; one the browser's history brought back is.
+    // A page just rendered is not read again, unless the browser's history brought it back or a
+    // write made elsewhere ended meanwhile. One that ends later is read when it does.
     useEffect(() => {
-        if (shownBefore.has(initialApps)) refreshData()
+        const { missed, stop } = followApplicationWrites(refreshData)
+        if (missed || shownBefore.has(initialApps)) refreshData()
         shownBefore.add(initialApps)
+        return stop
     }, [initialApps, refreshData])
 
     const handleFilterChange = useCallback(async (filters: ApplicationFilters) => {
@@ -142,7 +146,7 @@ export function ApplicationsView({
     // may have been made, so the page is read again.
     const write = async <T extends { success: boolean; error?: string }>(call: Promise<T>, onLost?: () => void) => {
         try {
-            const result = await answer(call)
+            const result = await answer(applicationWrite(call))
             if (result.success) return result as T & { success: true }
             toast.error(result.error)
         } catch (error) {
@@ -286,7 +290,7 @@ export function ApplicationsView({
 
     // Null when nothing was imported (a refused file); else what ImportCSVDialog lists.
     const handleImportCSV = async (text: string) => {
-        const result = await answer(importApplicationsCSV(text), IMPORT_ANSWER_MS).catch(() => null)
+        const result = await answer(applicationWrite(importApplicationsCSV(text)), IMPORT_ANSWER_MS).catch(() => null)
         if (!result) {
             refreshData()
             return { errors: [], warnings: [], stopped: 'No answer from the server: some rows, or all of them, may have been stored. ' +

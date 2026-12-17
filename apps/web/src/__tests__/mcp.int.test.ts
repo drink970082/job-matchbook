@@ -148,7 +148,7 @@ test('list_jobs(state=cut) is every cut with its reason, in one call', async () 
     expect(data.total).toBe(4)
     const byTitle = Object.fromEntries(data.items.map((j: { job_title: string; reason: unknown }) => [j.job_title, j.reason]))
     expect(byTitle).toEqual({
-        requirements_cut: { by: 'requirements', codes: ['location', 'clearance'], text: 'on-site in India' },
+        requirements_cut: { by: 'requirements', codes: ['location', 'clearance'], text: 'located in India' },
         triage_cut: { by: 'triage', codes: ['not_target_role'], text: null },
         human_cut: { by: 'human', codes: [], text: 'not interested' },
         human_over_requirements: { by: 'human', codes: [], text: null },

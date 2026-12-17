@@ -877,11 +877,13 @@ result for a requirements cut, triage's reasons for a triage cut, the override's
 for the human's. `lib/posting-reason.ts` derives it once, for a kept or a cut posting
 (`null` otherwise), as `{by, codes, text}`: `human` with the override's text when an
 override decides; `requirements` with the failed checks when the requirements result
-disqualified a cut, and as `text` those checks' notes ("on-site in India"), joined with "; " in
+disqualified a cut, and as `text` those checks' notes ("located in India"), joined with "; " in
 the order of the codes, `null` when none has one; else `triage` with its reason codes (`triage_given_up` when it gave
 up). A note can hold text a model or the posting wrote, also one stored by an earlier version: it
-is put on one line without control or invisible characters, cut after 300 characters, shown as
-plain text in the web, and named untrusted data in the MCP instructions and `list_jobs`. The
+is put on one line without control or invisible characters (zero-width joiners and non-joiners
+stay, as some scripts and emoji need them), cut after 300 characters, shown as
+plain text in the web, and named untrusted data in the MCP instructions and `list_jobs`. A location note stored
+as "on-site in X" reads "located in X": it was stored for remote and hybrid postings too. The
 intake funnel counts each cut under that `by`, so it and MCP attribute a cut
 alike.
 
@@ -1224,14 +1226,15 @@ to other adapters.
   paging at the click and the label ("Showing 11-20") with the rows; a page that cannot be read
   gives the paging back to the rows shown. The last load asked for decides what is shown: a late
   answer for another filter or page is dropped. A page past the end (its only row was deleted) loads
-  the last page. A page just rendered is not read again; one that Back or Forward brings back, as it was
-  first rendered, is.
+  the last page. A page just rendered is not read again. One that Back or Forward brings back, as it was
+  first rendered, is, and so is one when a write it did not start itself ends while it opens or after
+  (`lib/application-writes.ts`: a Mark Applied or link on Jobs goes on when that page is left).
 - **A category in use is offered where it is needed.** The table's filter lists the configured
   categories, then every other one an application has (`getCategoriesInUse`, read again after
   each write), and the one filtered by while it is chosen. The edit form lists the configured
   categories, then the application's own ("No category" when it is blank) and the chosen one, also when the
   configured list changes under the open form, so it shows what is stored and sends a category only when
-  the user changed it. The add form and Mark Applied offer the configured list.
+  the user changed it; a blank one put back is stored blank. The add form and Mark Applied offer the configured list.
 - **Correcting `date_applied` moves the first history row.** In the same transaction the
   `Applied` row written at creation is restamped from the new date by the creation rule, and
   the status is recomputed, so a status recorded between the two dates becomes current. The
@@ -1592,6 +1595,7 @@ changes it.
 | A late answer for another page or filter is not shown | `apps/web/src/components/__tests__/Views.test.tsx::a filter change during a page read goes to the first page of the new filter; Load again asks for it` |
 | A page past the end loads the last page | `apps/web/src/components/__tests__/Views.test.tsx::the page after the last one, as when its only row was deleted, loads the last page` |
 | A page just rendered is not read again, and Back shows what was written since | `apps/web/e2e/application-edit.spec.ts::a page just opened reads its rows once; Back shows what was written since` |
+| A write still running when Applications opens is shown once it ends | `apps/web/e2e/apply-loop.spec.ts::an application still being written when Applications opens appears there without a reload` |
 | A failed load of the list is not an empty list | `apps/web/src/components/__tests__/Views.test.tsx::a failed load of the list is not "No results", and Load again recovers` |
 | A retry after a lost answer stores nothing twice | `apps/web/src/__tests__/application-edit.int.test.ts::a retry of an add or an edit that was stored adds nothing and loses nothing` |
 | A repeated backdated status is refused | `apps/web/src/__tests__/application-edit.int.test.ts::a backdated status sent twice, as after a lost answer, is recorded once` |

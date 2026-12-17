@@ -14,6 +14,7 @@ import * as linkActions from '@/lib/link-actions'
 import * as watchlistActions from '@/lib/watchlist-actions'
 import * as activityActions from '@/lib/activity-actions'
 import { ANSWER_MS } from '@/lib/answer'
+import { applicationWrite, followApplicationWrites } from '@/lib/application-writes'
 import { toast } from 'sonner'
 
 // Smoke tests of the per-route views (#211): each page renders its own view.
@@ -38,6 +39,7 @@ jest.mock('@/components/TimelineHeatmap', () => ({ TimelineHeatmap: () => <div d
 // resolved shape so Dashboard's `await getJobPostings()`/`getApplications()`
 // destructure doesn't throw an unhandled rejection after the test.
 beforeEach(() => {
+    followApplicationWrites(() => {}).stop()    // forget the writes of earlier tests
     ;(jobActions.getJobPostings as jest.Mock).mockResolvedValue({ data: [], total: 0 })
     ;(applicationActions.getApplications as jest.Mock).mockResolvedValue({ data: [], total: 0 })
     ;(categoryActions.getCategoriesInUse as jest.Mock).mockResolvedValue([])
@@ -807,6 +809,31 @@ describe('paging', () => {
         expect(screen.getByText('No results.')).toBeInTheDocument()
         expect(screen.queryByRole('alert')).toBeNull()
     })
+})
+
+test('a write made elsewhere is read when it ends: before the page is shown, after it, or failed; its own is read once', async () => {
+    stubAnalytics()
+    const reads = (applicationActions.getApplications as jest.Mock).mockReset().mockResolvedValue({ data: [openedApp], total: 1 })
+    const settle = () => act(async () => {})
+    const early = deferred<any>(), late = deferred<any>(), lost = deferred<any>()
+    for (const { promise } of [early, late, lost]) applicationWrite(promise).catch(() => {})
+    await act(async () => { early.resolve({}) })
+    const { unmount } = render(<ApplicationsView {...appProps} initialApps={[openedApp]} totalApps={1} />)
+    await settle()
+    expect(reads).toHaveBeenCalledTimes(1)
+    await act(async () => { late.resolve({}) })
+    expect(reads).toHaveBeenCalledTimes(2)
+    await act(async () => { lost.reject(new TypeError('Failed to fetch')) })
+    expect(reads).toHaveBeenCalledTimes(3)
+
+    ;(applicationActions.updateApplicationStatus as jest.Mock).mockResolvedValue({ success: false, error: 'no' })
+    fireEvent.change(document.querySelector('td select')!, { target: { value: 'Offer' } })
+    await settle()
+    expect(reads).toHaveBeenCalledTimes(3)    // this page's own write: it decides what to read
+    unmount()
+    render(<ApplicationsView {...appProps} initialApps={[openedApp]} totalApps={1} />)
+    await settle()
+    expect(reads).toHaveBeenCalledTimes(3)
 })
 
 test('a page just rendered is not read again; one that Back brings back as it was is', async () => {

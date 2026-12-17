@@ -149,10 +149,10 @@ export function ApplicationTable({
                     <SelectTrigger className="w-[140px]">
                         <SelectValue placeholder="Category" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className="max-w-[min(20rem,calc(100vw-2rem))]">
                         <SelectItem value="all">All Category</SelectItem>
                         {filterCategories.map((c) => (
-                            <SelectItem key={c} value={c}>{c}</SelectItem>
+                            <SelectItem key={c} value={c} className="[overflow-wrap:anywhere]">{c}</SelectItem>
                         ))}
                     </SelectContent>
                 </Select>
