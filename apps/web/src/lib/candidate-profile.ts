@@ -7,11 +7,11 @@
 import { Refusal } from '@/lib/refusal'
 
 // candidate.work_authorization's closed vocabulary; must match the worker's
-// config.VALID_WORK_AUTHORIZATION (the requirements stage reads the value by substring).
+// profile_vocabulary.VALID_WORK_AUTHORIZATION (the requirements stage compares the exact value).
 export const WORK_AUTHORIZATIONS = ['citizen', 'permanent resident', 'authorized-no-sponsorship', 'needs visa sponsorship'] as const
 
 // candidate_profile education degrees, ranked lowest first; must match the worker's
-// profile.DEGREES (the requirements stage's DEGREE_RANK), which compares the highest one by rank.
+// profile.DEGREES (profile_vocabulary.DEGREE_RANK), which compares the highest one by rank.
 // Pinned on both sides by worker/tests/fixtures/candidate-profile-cases.json.
 export const DEGREES = ['none', 'high school', 'associate', "bachelor's", "master's", 'phd'] as const
 
@@ -182,7 +182,8 @@ export function profileView(row: Row) {
 }
 export type ProfileView = ReturnType<typeof profileView>
 
-// The requirements stage has something to check: same rule as worker config.Candidate.is_empty.
+// The requirements stage has something to check: same rule as the worker's
+// CandidateProfile.requirements_candidate().
 export const requirementsConfigured = (p: Pick<ProfileView, 'education' | 'work_authorization' |
     'security_clearance' | 'locations' | 'exclude_internships' | 'exclude_contract'>) =>
     p.education.length > 0 || !!p.work_authorization.trim() || !!p.security_clearance.trim()

@@ -22,9 +22,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config as config_mod
 from . import db
-from .requirements.engine import DEGREE_RANK
+from .profile_vocabulary import DEGREE_RANK, VALID_WORK_AUTHORIZATION
 
 # Ranked lowest first; the vocabulary the web form offers (candidate-profile.ts DEGREES).
 DEGREES = tuple(DEGREE_RANK[i] for i in sorted(DEGREE_RANK))
@@ -86,19 +85,17 @@ class CandidateProfile:
         return highest_degree(self.education)
 
     def requirements_candidate(self) -> dict | None:
-        """The requirements stage checklist, or None when no requirement is set (no requirements call)."""
-        cand = config_mod.Candidate(
-            highest_degree=self.highest_degree, work_authorization=self.work_authorization,
-            security_clearance=self.security_clearance, locations=list(self.locations),
-            exclude_internships=self.exclude_internships, exclude_contract=self.exclude_contract)
-        if cand.is_empty():
-            return None
-        return {"highest_degree": cand.highest_degree,
-                "work_authorization": cand.work_authorization,
-                "security_clearance": cand.security_clearance,
-                "locations": list(cand.locations),
-                "exclude_internships": cand.exclude_internships,
-                "exclude_contract": cand.exclude_contract}
+        """The requirements the user set, or None when none is set: the requirements stage
+        then has nothing to check. Every key is always there; an unset one is blank, empty or
+        False, and a text of spaces only counts as unset."""
+        candidate = {"highest_degree": self.highest_degree,
+                     "work_authorization": self.work_authorization,
+                     "security_clearance": self.security_clearance,
+                     "locations": list(self.locations),
+                     "exclude_internships": self.exclude_internships,
+                     "exclude_contract": self.exclude_contract}
+        is_set = any(v.strip() if isinstance(v, str) else v for v in candidate.values())
+        return candidate if is_set else None
 
     def triage_texts(self) -> dict | None:
         """The triage.INPUT_TEXTS (validated by triage.inputs_from_texts), or None when
@@ -162,8 +159,9 @@ def _only_keys(entry: dict, field: str, keys: tuple[str, ...]) -> None:
 
 def from_row(row: dict) -> CandidateProfile:
     """Parse and validate a stored row (a sqlite3.Row as dict). Raises ProfileError on a
-    malformed or off-vocabulary value: the requirements stage reads work authorization by substring
-    and the degree by rank, so a bad value must fail the pass, not disable a check."""
+    malformed or off-vocabulary value: the requirements stage compares work authorization with
+    one value and the degree by rank, so a bad value must fail the pass, not disable a check.
+    Work authorization is trimmed and lowercased here, so every reader gets the exact word."""
     lists = {k: _str_list(_json(row.get(k, "[]"), k), k) for k in LIST_FIELDS}
     education = []
     for e in _rows(_json(row.get("education", "[]"), "education"), "education"):
@@ -186,9 +184,9 @@ def from_row(row: dict) -> CandidateProfile:
         raise ProfileError("candidate_profile.max_required_years must be empty or a whole number "
                            f"from 0 to {MAX_REQUIRED_YEARS}")
     auth = str(row.get("work_authorization") or "").strip().lower()
-    if auth and auth not in config_mod.VALID_WORK_AUTHORIZATION:
+    if auth and auth not in VALID_WORK_AUTHORIZATION:
         raise ProfileError(f"candidate_profile.work_authorization {auth!r} is not one of "
-                           f"{config_mod.VALID_WORK_AUTHORIZATION}")
+                           f"{VALID_WORK_AUTHORIZATION}")
     return CandidateProfile(
         **lists, max_age_days=int(row.get("max_age_days") or 0),
         work_authorization=auth, security_clearance=str(row.get("security_clearance") or "").strip(),
