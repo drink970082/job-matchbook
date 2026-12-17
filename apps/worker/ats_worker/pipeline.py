@@ -31,9 +31,10 @@ from .triage import TRIAGE_ATTEMPTS, TRIAGE_GIVEN_UP, TriageError
 from .requirements.errors import provider_failure_category
 from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SOURCES,
                     REPORTS_STOP_SOURCES, STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES,
-                    STUB_OBSERVES_SOURCES, prefilter_postings, recheck_id)
+                    STUB_OBSERVES_SOURCES, recheck_id)
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
+from .scope import prefilter_postings
 from .source_check import observation_error_category
 from .util import to_iso_date
 

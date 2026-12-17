@@ -18,9 +18,12 @@ from __future__ import annotations
 
 import requests
 
+from ats_worker.fetch._capabilities import Capabilities
 from ats_worker.util import get_redirect_safe, html_to_text, slug_url
 
 SOURCE = "oracle"
+# Feed-only: no list to be absent from. run_expire's per-id check closes its rows.
+CAPABILITIES = Capabilities(absence_closes=False)
 API = ("https://{host}/hcmRestApi/resources/latest/"
        "recruitingCEJobRequisitionDetails/{req_id}")
 # JD sections in display order; ExternalDescriptionStr is the main body.

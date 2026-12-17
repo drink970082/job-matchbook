@@ -15,10 +15,22 @@ from __future__ import annotations
 
 import requests
 
+from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._paged import paged_details
 from ats_worker.util import html_to_text, join_present
 
 SOURCE = "smartrecruiters"
+CAPABILITIES = Capabilities(
+    stub_gate=StubGate(
+        # ONLY 'drop': a stored stub would carry no description.
+        honours=frozenset({"drop"}),
+        # The list keeps postings whose detail says `active: false`, so only a posting
+        # that came back is seen (else a pass would reopen a row closed by run_expire).
+        observes=False),
+    reports_inactive=True,
+    # A failed or inactive detail drops the row. run_expire's per-id check still closes
+    # these rows.
+    absence_closes=False)
 API = "https://api.smartrecruiters.com/v1/companies/{slug}/postings"
 PAGE = 100  # SmartRecruiters list page cap
 # The JD sections we stitch together, in display order.

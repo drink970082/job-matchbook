@@ -43,11 +43,14 @@ posting for the description).
 tries a known platform, then a plain-HTTP `custom` recipe, then a `browser` recipe.
 MCP `add_source` adds known-ATS boards only, after one fetch shows the board lists postings. Write a new adapter only for a platform none of those can read:
 
-1. `fetch/<source>.py` with `SOURCE` and `fetch` (lists a board), `fetch_one` (one job
-   by id, for a feed-only source), or both.
+1. `fetch/<source>.py` with `SOURCE`, `CAPABILITIES` and `fetch` (lists a board),
+   `fetch_one` (one job by id, for a feed-only source), or both. `CAPABILITIES` is the one
+   place that says what the adapter can do (`fetch/_capabilities.py` defines each
+   capability): whether its list is complete enough to close postings by absence, with the
+   reason in a comment, and any optional kwarg its `fetch` takes. `fetch/__init__.py`
+   derives its source sets from it.
 2. In `fetch/__init__.py`: the `from . import (...)` list, `__all__` and one
-   `ADAPTERS` line; add it to `STUB_GATE_SOURCES` or
-   `STUB_GATE_NOW_SOURCES` only if its `fetch` takes that kwarg.
+   `ADAPTERS` line.
 3. If it is watchlist-capable: `config.VALID_SOURCES` (and `RECIPE_SOURCES` if it
    takes a recipe), mirrored in the web's `src/lib/sources.ts`.
 4. If the discovery feed should reach it (always, for a feed-only source): a host
@@ -58,9 +61,12 @@ MCP `add_source` adds known-ATS boards only, after one fetch shows the board lis
    recognizes and verifies through these, so it needs no edit of its own.
 6. A row in the SPEC source-coverage matrix.
 
-`test_source_enums_sync.py` fails CI if the source lists in steps 2, 3 and 6 disagree.
-Nothing checks step 4 (a feed-only adapter without a route is dead code) or a missing
-stub-gate entry (that only costs a skipped optimization).
+`test_source_enums_sync.py` fails CI if the source lists in steps 2, 3 and 6 disagree. An
+adapter without `CAPABILITIES`, or with an unknown capability, fails at import, and
+`test_capabilities.py` fails if the declaration and the kwargs of `fetch` disagree. A
+stub-gated adapter also needs a board there and a line in `test_closure.py`'s `STUB_SEEN`.
+Nothing checks that the route of step 4 exists (a feed-only adapter without one is dead
+code), or the board shape of step 5 (without it the board's URL is not recognized).
 
 ## Inputs (you provide)
 
@@ -116,7 +122,7 @@ The worker hosts no MCP server: the web app serves MCP over HTTP
 
 - **Entry points:** `run.py` (pipeline pass / daemon), `doctor.py` (preflight).
 - **Pipeline stages:** `fetch/` (board adapters + recipe executors), `feed/`
-  (discovery feeds), `requirements/` (the requirements stage + provider backends), `triage.py`
+  (discovery feeds), `scope.py` (the title and age filter), `requirements/` (the requirements stage + provider backends), `triage.py`
   (triage, the keep or cut stage; `jev_contract.py` validates its packs and replies),
   orchestrated by `pipeline.py`.
 - **Candidate profile:** `profile.py` (the one row every stage reads, derived fields,

@@ -1,0 +1,55 @@
+"""What an adapter can do, declared once, by the adapter: its module-level `CAPABILITIES`.
+
+`fetch/__init__.py` derives the `*_SOURCES` sets from these, and the orchestration layer
+selects by membership, never by a board's name (test_no_source_specific_logic). A module
+without a declaration, or with a capability that is not here, fails at import;
+tests/test_capabilities.py holds each declaration to what the adapter's `fetch` takes.
+
+`fetch_one`, `has_listings` and `recheck_id` are not repeated here: an adapter that
+defines one has it.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+# What a stub gate can answer besides `hydrate`: `drop` omits the posting, `discard`
+# returns it with no detail call.
+STUB_VERDICTS = frozenset({"drop", "discard"})
+
+
+@dataclass(frozen=True, kw_only=True)
+class StubGate:
+    """`fetch` accepts `keep`, a predicate that judges each list stub before its detail
+    call: the two-step (N+1) adapters, where skipping that call is the dominant saving.
+    Being gated is also what lets run_fetch count listed stubs and lost details."""
+
+    # The verdicts that skip the detail call. Any other verdict hydrates.
+    honours: frozenset[str]
+    # The list stub proves the posting is live, so a stub the gate saw (dropped or not)
+    # counts as observed on the board. False when only a posting that came back does.
+    observes: bool
+    # `fetch` also accepts `now`, the injected clock, because the stub dates itself in
+    # relative prose.
+    needs_now: bool = False
+
+    def __post_init__(self):
+        if not self.honours or self.honours - STUB_VERDICTS:
+            raise ValueError(f"stub gate verdicts must be of {sorted(STUB_VERDICTS)}, "
+                             f"got {sorted(self.honours)}")
+
+
+@dataclass(frozen=True, kw_only=True)
+class Capabilities:
+    # A successful `fetch` accounts for EVERY listed id, in the returned postings or
+    # through the stub gate, so an id missing from it is absent from the board, and
+    # repeated absence can close a stored posting (pipeline.run_fetch). False for a list
+    # that can be short without raising. Required: each adapter says why beside it.
+    absence_closes: bool
+    stub_gate: StubGate | None = None
+    # `fetch` accepts `inactive`, a list it appends the external_id of each listed posting
+    # whose detail explicitly reports it closed: not a failed detail.
+    reports_inactive: bool = False
+    # `fetch` accepts `stopped`, a list it appends the exception that ended the board
+    # early, returning the postings it had walked instead of raising. The caller records
+    # that error as the board's health and counts no absence from the short list.
+    reports_stop: bool = False

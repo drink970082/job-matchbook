@@ -375,14 +375,12 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `posted_at`). A per-board adapter (`fetch`) lists a whole board and can be watch-listed;
   a per-listing adapter (`fetch_one`, `fetch.DETAIL_SOURCES`) fetches one posting by id and
   serves the feed and the dead-link check. Rules:
-  - **The scope filter** (`prefilter_postings`) runs on both ingestion paths before
-    anything is stored: keep a title containing a `title_include` key (substring), drop
-    one carrying a `title_exclude` key (whole word), drop a parsed `posted_at` older than
-    `max_age_days` (`0` is off). The asymmetry is measured (11,675 titles, 2026-08-02): the
-    keep list needs substring matching as a stemmer (`quant` reaches 436 titles, a word
-    match 40), while an exclude that over-reaches is invisible (substring `intern` drops
-    "Internal Compute Frameworks"), so exclude keys do not stem: `intern` and `internship`
-    are both needed.
+  - **Capabilities.** Each adapter declares what it can do once, in its `CAPABILITIES`
+    (`fetch/_capabilities.py`): its stub gate (the verdicts it honors, whether a stub counts
+    as seen on the board, whether it needs the pass's `now`), whether it reports inactive
+    postings or an early stop, and whether absence from its list closes a posting. The
+    `fetch.*_SOURCES` sets below are derived from it (`DETAIL_SOURCES` from `fetch_one`), and
+    the pipeline selects by set, never by a board's name.
   - **Postings without a date.** icims, smartrecruiters, pinpoint, workable and oracle
     return no posting date, and `custom` and `browser` return one only when the recipe
     maps `posted_at`. Every other board date, a recipe's included, and the feed's are read by
@@ -465,6 +463,14 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   | Jobvite | `jobs.jobvite.com` | detail (JSON-LD) | yes | no (feed-only) |
   | Embedded Greenhouse | custom domains `?gh_jid=` | via greenhouse | yes, enriching (I/O token scrape) | no (feed-only) |
 
+- **`scope.py` — the scope filter.** `prefilter_postings` runs on both ingestion paths before
+  anything is stored: keep a title containing a `title_include` key (substring), drop
+  one carrying a `title_exclude` key (whole word), drop a parsed `posted_at` older than
+  `max_age_days` (`0` is off). The asymmetry is measured (11,675 titles, 2026-08-02): the
+  keep list needs substring matching as a stemmer (`quant` reaches 436 titles, a word
+  match 40), while an exclude that over-reaches is invisible (substring `intern` drops
+  "Internal Compute Frameworks"), so exclude keys do not stem: `intern` and `internship`
+  are both needed.
 - **`feed/` — the discovery feed.** A feed is a transport, not a `source` (§9 "Feed
   ingestion"). `simplify` downloads the SimplifyJobs `listings.json`, a public GitHub data
   file (no JD text), and raises on a body that is not a JSON array of objects. `prefilter`
@@ -581,7 +587,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     pinpoint, workable: one call that returns the whole board or raises) a stored posting
     missing from 3 consecutive successful, non-empty lists becomes `source_state='closed'`.
     The other sources are left out because their list can be short without raising; the
-    reason for each is beside the constant.
+    reason for each is in its adapter's `CAPABILITIES`.
   - **`run_expire`** re-checks up to 50 live postings per pass from the per-listing
     sources (workday, smartrecruiters, oracle, jobvite), least recently attempted first.
     Only a 404 or 410 closes one; every other outcome records `inconclusive` with a fixed
@@ -1015,7 +1021,7 @@ to other adapters.
 - **Pre-filter then resolve then keep-only-surfaced.** Listings are gated on
   `active` + `category` keep-list *before* any fetch,
   then by the operator's own `title_filter` / `title_exclude` / `max_age_days`
-  through the **same** `fetch.prefilter_postings` `run_fetch` uses — one ingest rule
+  through the **same** `scope.prefilter_postings` `run_fetch` uses — one ingest rule
   for both paths, so they cannot drift apart. Both gates run *before* the resolve,
   the earliest point that saves anything: a refused listing costs no URL resolve, no
   board detail fetch and no requirements call. For a listing that would have *ingested*
