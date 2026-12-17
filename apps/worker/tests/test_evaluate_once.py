@@ -278,8 +278,8 @@ def test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress(
     assert _state(dbfile) == {"far": ("in_progress", None, None), "far2": ("in_progress", None, None)}
     counts = _last_counts(dbfile)
     assert (counts["fetch"]["cut"], counts["fetch"]["dropped_title"]) == (0, 1)
-    assert (counts["requirements"]["checked"], counts["requirements"]["would_discard"],
-            counts["requirements"]["would_discard_by_reason"]) == (2, 2, {"location": 2})
+    assert (counts["requirements"]["checked"], counts["requirements"]["would_cut"],
+            counts["requirements"]["would_cut_by_reason"]) == (2, 2, {"location": 2})
 
     conn = db.connect(dbfile)
     conn.execute("UPDATE candidate_profile SET confirmed_at='2026-11-25T00:00:00.000Z'")
@@ -344,7 +344,7 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
     tally = json.loads(conn.execute(
         "SELECT counts_json FROM pass_records ORDER BY id DESC LIMIT 1").fetchone()[0])["requirements"]
     assert conn.execute("SELECT COUNT(*) FROM requirements_verdicts").fetchone()[0] == 0
-    assert (tally["checked"], tally["would_discard"], tally["would_discard_by_reason"]) == (
+    assert (tally["checked"], tally["would_cut"], tally["would_cut_by_reason"]) == (
         3, 1, {"internships": 1})
     conn.execute("UPDATE candidate_profile SET confirmed_at='2026-11-25T00:00:00.000Z'")
     conn.commit()

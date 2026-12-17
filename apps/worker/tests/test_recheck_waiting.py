@@ -322,7 +322,7 @@ def test_a_location_entry_present_or_absent_makes_no_recheck_and_stops_no_triage
     conn.commit()
     before = _rows(conn)
     calls, tally = _check(conn, CANDIDATE)
-    assert (calls, tally["saved"], _rows(conn)) == ([], 0, before)
+    assert (calls, tally["passed"], _rows(conn)) == ([], 0, before)
     assert sorted(_triage(conn, CANDIDATE)[0]) == ["new", "old"]
 
 
@@ -332,7 +332,7 @@ def test_a_posting_whose_only_check_gave_no_evidence_counts_as_unknown_and_goes_
     conn.commit()
     only_places = {**CANDIDATE, "highest_degree": ""}
     calls, tally = _check(conn, only_places)
-    assert (calls, tally["passed"], tally["unknown"], tally["disqualified"]) == ([], 1, 1, 0)
+    assert (calls, tally["passed"], tally["unknown"], tally["cut"]) == ([], 1, 1, 0)
     assert sorted(_triage(conn, only_places)[0]) == ["a", "b"]
 
 
@@ -402,5 +402,5 @@ def test_the_dry_run_counts_a_waiting_posting_the_requirements_would_now_cut(con
     before = _rows(conn)
     assert pipeline.preview_gate(conn, now=NOW, candidate=CANDIDATE)["checked"] == 0
     assert pipeline.preview_gate(conn, now=NOW, candidate=USA_ONLY) == {
-        "checked": 1, "would_discard": 1, "would_discard_by_reason": {"location": 1}}
+        "checked": 1, "would_cut": 1, "would_cut_by_reason": {"location": 1}}
     assert _rows(conn) == before

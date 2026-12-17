@@ -1,8 +1,37 @@
-// The latest worker pass (`pass_records`, #249) as the Activity strip shows it: when it
-// ran, whether it finished, what it ran with, and one line per stage. Pure, so the
-// strip can judge "running too long" against the browser's clock. The counts and
-// config shapes are the worker's (run.py `_pass_config` and the stage tallies;
-// docs/SPEC.md §9 "Pass record").
+// The latest worker pass (`pass_records`, #249) as the Activity strip and MCP
+// `get_ats_overview` show it: when it ran, whether it finished, what it ran with, and one line
+// per stage. Pure, so the strip can judge "running too long" against the browser's clock. The config
+// shape is the worker's (run.py `_pass_config`; docs/SPEC.md §9 "Pass record").
+
+// What the worker writes into `counts_json` (run.py `record`, the stage tallies of pipeline.py). A
+// stage the pass has not reached is absent, a skipped one has `skipped`, and a record of an earlier
+// version lacks the keys named since. apps/worker/tests/fixtures/pass-record-cases.json holds whole
+// records: the worker's test writes them, the web's renders them.
+type Count = Record<string, number>
+export interface PassCounts {
+    fetch?: {
+        boards_attempted?: number; boards_failed?: number; listed?: number; inserted?: number; already_stored?: number
+        dropped_title?: number; dropped_age?: number; cut?: number; cut_by_reason?: Count; bodyless?: number
+        detail_failed?: number; inactive?: number; closed_by_absence?: number
+    }
+    feed?: Record<string, {
+        download_failed?: string; listings?: number; prefilter_dropped?: number; dropped_title?: number; dropped_age?: number
+        no_url?: number; unresolved_by_reason?: Count; duplicate?: number; already_stored?: number; not_on_board?: number
+        resolved?: number; dropped_age_board?: number; cut?: number; inserted?: number
+    }>
+    closures?: { checked?: number; closed?: number; inconclusive?: number; walled?: number }
+    requirements?: {
+        // Before the profile is confirmed: `skipped` and a dry run.
+        skipped?: string; checked?: number; would_cut?: number; would_cut_by_reason?: Count
+        attempted?: number; passed?: number; cut?: number; unknown?: number; cut_by_reason?: Count
+        errors?: number; errors_by_category?: Count; uncalled?: number; stopped?: string | null
+    }
+    triage?: {
+        skipped?: string; waiting?: number; model?: string
+        attempted?: number; kept?: number; cut?: number; given_up?: number; deferred?: number; stopped?: string | null
+        errors?: number; errors_by_category?: Count; spent_usd?: string
+    }
+}
 
 export interface PassRecord {
     startedAt: string
@@ -10,7 +39,7 @@ export interface PassRecord {
     status: string // running | ok | failed
     errorCategory: string | null
     config: Record<string, any>
-    counts: Record<string, any>
+    counts: PassCounts
 }
 
 // The newest `failed` row newer than the newest `ok` row, and how many failed rows
@@ -45,6 +74,9 @@ const TRIAGE_SKIP_HINT: Record<string, string> = {
     no_profile: 'the profile has no target role to judge against; add one in Settings',
 }
 
+// What held back the calls of the requirements stage, as the worker's `stopped` names it.
+const REQUIREMENTS_STOP: Record<string, string> = { limit: 'call cap' }
+
 // The worker writes both JSON columns (`config_json`, `counts_json`); a value it could not have written reads as empty.
 export function parseObject(raw: string): Record<string, any> {
     try {
@@ -62,7 +94,7 @@ export function duration(ms: number): string {
 
 const n = (v: unknown) => (typeof v === 'number' ? v : 0)
 
-function errors(t: Record<string, any>): string {
+function errors(t: { errors?: number; errors_by_category?: Count }): string {
     const by = Object.entries(t.errors_by_category ?? {}).map(([k, v]) => `${k} ${v}`).join(', ')
     return `${n(t.errors)} errors${by ? ` (${by})` : ''}`
 }
@@ -125,27 +157,35 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
         lines.push({ stage: 'fetch', warn: n(c.fetch.boards_failed) > 0,
             text: `Fetch: ${n(c.fetch.boards_attempted)} boards, ${n(c.fetch.boards_failed)} failed; ${n(c.fetch.inserted)} new postings` })
     }
-    for (const [name, f] of Object.entries<Record<string, any>>(c.feed ?? {})) {
+    for (const [name, f] of Object.entries(c.feed ?? {})) {
         // A failed download ingests nothing and the pass goes on (the worker's run_feed).
         lines.push(f.download_failed
             ? { stage: 'feed', warn: true, text: `Feed ${name}: download failed (${f.download_failed})` }
             : { stage: 'feed', warn: false,
                 text: `Feed ${name}: ${n(f.listings)} listings, ${n(f.resolved)} resolved; ${n(f.inserted)} new postings` })
     }
-    if (c.expire) {
-        lines.push({ stage: 'expire', warn: false,
-            text: `Closures: ${n(c.expire.closed)} closed of ${n(c.expire.checked)} re-checked, ${n(c.expire.inconclusive)} inconclusive` +
-                (n(c.expire.walled) > 0 ? `; ${n(c.expire.walled)} not re-checked, their site is behind a bot wall` : '') })
+    if (c.closures) {
+        // A posting passed over behind a bot wall (`walled`) was not checked, so it is named and
+        // is no part of "most".
+        const warn = n(c.closures.inconclusive) * 2 > n(c.closures.checked)
+        lines.push({ stage: 'closures', warn,
+            text: `Closures: ${n(c.closures.closed)} closed of ${n(c.closures.checked)} re-checked, ${n(c.closures.inconclusive)} inconclusive` +
+                (warn ? ' (a closed posting may still be shown as open)' : '') +
+                (n(c.closures.walled) > 0 ? `; ${n(c.closures.walled)} not re-checked, their site is behind a bot wall` : '') })
     }
 
     const s = c.requirements
     lines.push(s?.skipped
         // The confirmation gate (#227): nothing is spent until the profile is confirmed.
         ? { stage: 'requirements', warn: true, text: `Requirements: skipped (${s.skipped})`
-            + (s.would_discard ? `; the current profile would cut ${n(s.would_discard)} waiting posting(s)` : '') }
+            + (s.would_cut ? `; the current profile would cut ${n(s.would_cut)} waiting posting(s)` : '') }
         : s ? { stage: 'requirements', warn: n(s.errors) > 0,
-            text: `Requirements: ${n(s.attempted)} checked, ${errors(s)}, ${n(s.uncalled)} deferred`
-                + (s.stopped ? `, stopped: ${s.stopped}` : '') }
+            // A check by the rules alone makes no call, so a pass can cut more than it called for. A
+            // record of before #449 has no `cut`: saying none was cut would be false.
+            text: 'Requirements: '
+                + (typeof s.cut === 'number' ? `${n(s.passed) + n(s.unknown) + s.cut} checked (${s.cut} cut), ` : '')
+                + `${n(s.attempted)} provider calls, ${errors(s)}, ${n(s.uncalled)} deferred`
+                + (s.stopped ? `, stopped: ${REQUIREMENTS_STOP[s.stopped] ?? s.stopped}` : '') }
         : { stage: 'requirements', warn: false, text: `Requirements: ${absent}` })
 
     // Triage runs on every confirmed pass; a posting it could not judge waits in progress,

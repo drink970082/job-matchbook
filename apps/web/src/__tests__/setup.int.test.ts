@@ -8,7 +8,7 @@ beforeEach(resetDb)
 afterAll(() => prisma.$disconnect())
 
 test('setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional', async () => {
-    expect(await getSetupStatus()).toEqual({ complete: false, intake: null, wouldDiscard: null, profileVersion: null,
+    expect(await getSetupStatus()).toEqual({ complete: false, intake: null, wouldCut: null, profileVersion: null,
         steps: { aiClient: false, provider: false, requirements: false, sources: false, triage: false, first_fetch: false, confirmed: false } })
     expect(await confirmCandidateProfile(1)).toEqual({ success: false, error: 'Fill in the candidate profile first' })
 
@@ -29,10 +29,15 @@ test('setup is complete once the default provider, requirements, triage, a board
     expect(review).toMatchObject({ complete: false, steps: { first_fetch: true, confirmed: false } })
     // No pass recorded its intake; the one stored posting waits for the confirmation.
     expect(review.intake).toMatchObject({ latest_pass: null, last_7_days: { passes: 0 }, in_progress: 1 })
-    expect(review.wouldDiscard).toBeNull() // no gated pass recorded yet
+    expect(review.wouldCut).toBeNull() // no gated pass recorded yet
     await prisma.pass_records.create({ data: { started_at: new Date().toISOString(), status: 'ok', config_json: '{}',
+        counts_json: JSON.stringify({ requirements: { skipped: 'profile not confirmed', checked: 3, would_cut: 2 } }) } })
+    expect((await getSetupStatus()).wouldCut).toBe(2)
+    // The latest pass of before #449 holds the figure under another name: not known, rather than 0.
+    const old = await prisma.pass_records.create({ data: { started_at: new Date(Date.now() + 1000).toISOString(), status: 'ok', config_json: '{}',
         counts_json: JSON.stringify({ requirements: { skipped: 'profile not confirmed', checked: 3, would_discard: 2 } }) } })
-    expect((await getSetupStatus()).wouldDiscard).toBe(2)
+    expect((await getSetupStatus()).wouldCut).toBeNull()
+    await prisma.pass_records.delete({ where: { id: old.id } })
 
     expect(await confirmCandidateProfile(1)).toEqual({ success: true })
     const confirmedAt = (await prisma.candidate_profile.findUnique({ where: { id: 1 } }))!.confirmed_at
@@ -47,7 +52,7 @@ test('setup is complete once the default provider, requirements, triage, a board
     // Nor without triage (#317): a posting it has not judged waits in progress.
     expect(await getSetupStatus()).toMatchObject({ complete: false, steps: { provider: true, triage: false } })
     await prisma.candidate_profile.update({ where: { id: 1 }, data: { target_roles: '["Backend"]' } })
-    expect(await getSetupStatus()).toEqual({ complete: true, intake: null, wouldDiscard: null, profileVersion: 1,
+    expect(await getSetupStatus()).toEqual({ complete: true, intake: null, wouldCut: null, profileVersion: 1,
         steps: { aiClient: false, provider: true, requirements: true, sources: true, triage: true, first_fetch: true, confirmed: true } })
 
     // An mcp application row counts as a connected client even with no audit row.

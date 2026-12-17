@@ -10,6 +10,7 @@ import { run } from '@/lib/mcp/result'
 import { getActivityStatus } from '@/lib/activity-actions'
 import { getActivityTimeline } from '@/lib/audit-actions'
 import { getJobPostings } from '@/lib/job-actions'
+import { describePass } from '@/lib/pass-record'
 import { prisma, resetDb } from '@/test-utils/db'
 import { READ, RW, call, instructions, listTools, post, rpc } from '@/test-utils/mcp'
 import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchlistRow } from '@/test-utils/factories'
@@ -518,6 +519,45 @@ test('get_ats_overview counts postings by state, applications by status, and car
     expect(data.last_failure).toBeNull()
     expect(data.intake_funnel).toMatchObject({ latest_pass: null })
     expect(Date.parse(data.generated_at)).not.toBeNaN()
+})
+
+test('get_ats_overview gives the problem and the stage lines the Activity page shows (#447)', async () => {
+    const shown = async () => {
+        const { lastPass, lastFailure, passIntervalHours } = await getActivityStatus()
+        const { problem, lines } = describePass(lastPass, Date.now(), lastFailure, passIntervalHours)
+        return { problem, lines }
+    }
+    const pass = (minutesAgo: number, status: string, counts: object, error_category: string | null = null) =>
+        prisma.pass_records.create({ data: { started_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(), status,
+            error_category, config_json: '{}', counts_json: JSON.stringify(counts) } })
+    // A pass that judged nothing for want of a key is `ok`: only its line says so.
+    await pass(30, 'ok', { fetch: { boards_attempted: 2, boards_failed: 0, inserted: 3 }, feed: {},
+        closures: { checked: 4, closed: 0, inconclusive: 4, walled: 1 },
+        requirements: { attempted: 3, passed: 2, cut: 1, unknown: 0, errors: 0, uncalled: 2, stopped: 'limit' },
+        triage: { skipped: 'no_api_key', waiting: 2 } })
+    const skipped = (await call('get_ats_overview')).data.last_pass
+    expect(skipped).toMatchObject({ status: 'ok', problem: null })
+    expect(skipped.lines).toEqual([
+        { stage: 'fetch', warn: false, text: 'Fetch: 2 boards, 0 failed; 3 new postings' },
+        { stage: 'closures', warn: true, text: 'Closures: 0 closed of 4 re-checked, 4 inconclusive (a closed posting may still '
+            + 'be shown as open); 1 not re-checked, their site is behind a bot wall' },
+        { stage: 'requirements', warn: false,
+            text: 'Requirements: 3 checked (1 cut), 3 provider calls, 0 errors, 2 deferred, stopped: call cap' },
+        { stage: 'triage', warn: true, text: 'Triage: skipped (no_api_key); 2 waiting' },
+    ])
+    expect(skipped).toMatchObject(await shown())
+
+    await pass(10, 'failed', {}, 'settings_invalid')
+    const failed = (await call('get_ats_overview')).data.last_pass
+    expect(failed.problem).toBe('Last pass failed: settings_invalid (no provider is set, or a runtime setting is invalid; '
+        + 'the worker log names the setting).')
+    expect(failed).toMatchObject(await shown())
+
+    // The failure is still a problem while the next pass runs, and that pass has done nothing yet.
+    await pass(1, 'running', {})
+    const running = (await call('get_ats_overview')).data.last_pass
+    expect(running.problem).toMatch(/^A pass failed since the last finished one, 10m \d+s ago: settings_invalid/)
+    expect(running.lines).toEqual((await shown()).lines)
 })
 
 test('the listener serves /mcp on its own port', async () => {

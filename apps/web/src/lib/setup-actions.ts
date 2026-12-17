@@ -28,10 +28,10 @@ export async function getSetupStatus() {
     // `in_progress`: every posting let through so far, which the confirmation sends to evaluation.
     const intake = !steps.confirmed && steps.first_fetch
         ? { ...await getIntakeFunnel(), in_progress: (await getStateCounts()).in_progress } : null
-    // The latest gated pass's dry run (#227): what the current profile would discard
+    // The latest gated pass's dry run (#227): what the current profile would cut
     // among the waiting postings once confirmed.
     const preview = intake && (await latestPass())?.counts.requirements
-    const wouldDiscard = Number.isInteger(preview?.would_discard) ? preview.would_discard as number : null
+    const wouldCut = preview?.would_cut ?? null
     // The version these steps were read from: the confirmation names it (#469).
-    return { steps, complete, intake, wouldDiscard, profileVersion: row?.version ?? null }
+    return { steps, complete, intake, wouldCut, profileVersion: row?.version ?? null }
 }

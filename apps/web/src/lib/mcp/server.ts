@@ -12,6 +12,7 @@ import { getCandidateProfile } from '@/lib/profile-actions'
 import { getSetupStatus } from '@/lib/setup-actions'
 import { getWatchlist } from '@/lib/watchlist-actions'
 import { getActivityStatus } from '@/lib/activity-actions'
+import { describePass } from '@/lib/pass-record'
 import { sanitizeUrl } from '@/lib/sanitize-url'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
 import { addWriteTools } from '@/lib/mcp/write-tools'
@@ -299,10 +300,14 @@ function addReadTools(server: McpServer) {
             'its source; an override counts as its decision; none = applied to, or never ' +
             'evaluated), applications per stored ' +
             'status, watchlist boards, postings first stored in the last 24 hours and 7 days, ' +
-            'the latest pass and the latest failure since an ok one, and the intake funnel: ' +
+            'the latest pass (null before the first) and the latest failure since an ok one, and the intake funnel: ' +
             'latest_pass from its listings (stages dropped, new, in_progress, cut, closed), last_7_days from ' +
             '`stored`, the new postings its passes stored (stages in_progress, cut, closed). Cuts are by ' +
             'reason {requirements, triage, human}; `kept` is how many of those postings are kept now. ' +
+            'A pass with status ok can have done part of its work: tell the operator of last_pass.problem ' +
+            '(null when none) and of each of last_pass.lines, one per stage, with warn true. The requirements line ' +
+            'leaves out the postings the requirements cut at fetch; the funnel counts both, but ' +
+            'only of the postings its own passes stored, so do not subtract one from the other. ' +
             'generated_at is when this was read, not source freshness.',
         annotations: READ_ONLY,
     }, () => run(async () => {
@@ -313,6 +318,8 @@ function addReadTools(server: McpServer) {
             getActivityStatus(),
         ])
         const { lastPass: pass, lastFailure: failure } = activity
+        // As the Activity page calls it.
+        const { problem, lines } = describePass(pass, Date.now(), failure, activity.passIntervalHours)
         return {
             state_counts: states,
             application_status_counts: Object.fromEntries(statuses.map((r) => [r.status, r._count])),
@@ -320,7 +327,7 @@ function addReadTools(server: McpServer) {
             new_24h: activity.new24h,
             new_7d: activity.new7d,
             last_pass: pass && { started_at: pass.startedAt, finished_at: pass.finishedAt, status: pass.status,
-                error_category: pass.errorCategory },
+                error_category: pass.errorCategory, problem, lines },
             last_failure: failure && { started_at: failure.startedAt, error_category: failure.errorCategory,
                 failed_passes: failure.since },
             intake_funnel: activity.funnel,
@@ -333,7 +340,7 @@ function addReadTools(server: McpServer) {
             '(`steps`, `complete`). Until the operator confirms the profile in the web setup ' +
             'checklist no requirements or triage call runs; `intake` is what to walk them through ' +
             'first: the intake funnel, whose latest_pass has the drops by title and age, and in_progress, ' +
-            'every posting let through so far; `wouldDiscard` what the current profile would cut. `profileVersion` is ' +
+            'every posting let through so far; `wouldCut` what the current profile would cut. `profileVersion` is ' +
             'the stored version the steps were read from (null until one is set). No MCP tool confirms.',
         annotations: READ_ONLY,
     }, () => run(async () => getSetupStatus()))
