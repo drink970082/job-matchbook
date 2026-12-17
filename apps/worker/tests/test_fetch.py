@@ -11,8 +11,7 @@ from bs4 import BeautifulSoup
 
 from ats_worker.fetch import (_recipe, ashby, greenhouse, jobvite, lever, phenom, pinpoint,
                               workday)
-from ats_worker.fetch import (STUB_GATE_SOURCES, board_has_listings, fetch_company, filter_postings,
-                              prefilter_postings)
+from ats_worker.fetch import STUB_GATE_SOURCES, board_has_listings, fetch_company
 from ats_worker.util import POSTING_FIELDS
 from tests._helpers import FakeSession
 
@@ -73,45 +72,6 @@ def test_ashby_parsing():
     # prefers descriptionPlain, but tolerates html
     assert "PyTorch" in p["description"]
     assert "<" not in p["description"]
-
-
-# --- filtering ------------------------------------------------------------
-
-def test_filter_by_keyword_matches_title():
-    postings = greenhouse.parse_jobs(load("greenhouse.json"), company_name="Acme")
-    kept = filter_postings(postings, ["engineer"])
-    assert [p["job_title"] for p in kept] == ["Senior Software Engineer, Backend"]
-
-
-def test_filter_keyword_ignores_description():
-    postings = ashby.parse_jobs(load("ashby.json"), company_name="Acme")
-    # "pytorch" appears only in the description of the ML role, never in a title,
-    # so a title-only filter must NOT keep it.
-    kept = filter_postings(postings, ["pytorch"])
-    assert kept == []
-
-
-def test_filter_no_criteria_keeps_all():
-    postings = ashby.parse_jobs(load("ashby.json"), company_name="Acme")
-    assert filter_postings(postings, None) == postings
-    assert filter_postings(postings, []) == postings
-
-
-def test_filter_keywords_are_case_insensitive_and_any_match():
-    postings = greenhouse.parse_jobs(load("greenhouse.json"), company_name="Acme")
-    kept = filter_postings(postings, ["ENGINEER", "manager"])
-    assert len(kept) == 2  # "Senior Software Engineer, Backend" + "Office Manager" titles
-
-
-def test_filter_drops_empty_keyword():
-    # An empty-string keyword must NOT match every title (it would filter nothing).
-    postings = greenhouse.parse_jobs(load("greenhouse.json"), company_name="Acme")
-    assert filter_postings(postings, ["", "manager"]) == filter_postings(postings, ["manager"])
-
-
-def test_filter_tolerates_none_title():
-    posts = [{"job_title": None}, {"job_title": "Engineer"}]
-    assert filter_postings(posts, ["engineer"]) == [{"job_title": "Engineer"}]
 
 
 # --- every posting in the payload is parsed (not just [0]) ----------------
@@ -279,97 +239,6 @@ def test_every_reader_stores_a_real_date_or_none(source):
 def test_pinpoint_has_no_posted_at():
     posting = pinpoint.parse_jobs(load("pinpoint.json"), company_name="Acme")[0]
     assert posting["posted_at"] is None
-
-
-# --- prefilter_postings (title_exclude + max-age drop) ----------------------
-
-def test_prefilter_drops_title_exclude():
-    posts = [{"job_title": "Software Engineer", "posted_at": None},
-             {"job_title": "Sales Engineer", "posted_at": None}]
-    kept = prefilter_postings(posts, title_exclude=["sales"], now="2026-06-04")
-    assert [p["job_title"] for p in kept] == ["Software Engineer"]
-
-
-def test_prefilter_drops_stale_keeps_fresh_and_dateless():
-    posts = [{"job_title": "A", "posted_at": "2026-01-01"},   # ~5 months old
-             {"job_title": "B", "posted_at": "2026-06-01"},   # 3 days old
-             {"job_title": "C", "posted_at": None}]           # dateless -> keep
-    kept = prefilter_postings(posts, max_age_days=30, now="2026-06-04")
-    assert [p["job_title"] for p in kept] == ["B", "C"]
-
-
-def test_prefilter_zero_max_age_keeps_old_dates():
-    posts = [{"job_title": "A", "posted_at": "2020-01-01"}]
-    assert prefilter_postings(posts, max_age_days=0, now="2026-06-04") == posts
-
-
-def test_prefilter_unparseable_date_is_kept():
-    posts = [{"job_title": "A", "posted_at": "not-a-date"}]
-    assert prefilter_postings(posts, max_age_days=30, now="2026-06-04") == posts
-
-
-def test_prefilter_age_boundary_exactly_max_age_is_kept():
-    # posted exactly max_age_days before now -> (today-posted).days == max_age_days,
-    # strict `>` keeps it.
-    posts = [{"job_title": "A", "posted_at": "2026-05-05"}]  # 30 days before 2026-06-04
-    assert prefilter_postings(posts, max_age_days=30, now="2026-06-04") == posts
-
-
-def test_prefilter_age_boundary_one_day_over_is_dropped():
-    posts = [{"job_title": "A", "posted_at": "2026-05-04"}]  # 31 days before 2026-06-04
-    assert prefilter_postings(posts, max_age_days=30, now="2026-06-04") == []
-
-
-def test_prefilter_future_posted_at_is_kept():
-    # negative age is never "too old"
-    posts = [{"job_title": "A", "posted_at": "2026-12-01"}]
-    assert prefilter_postings(posts, max_age_days=30, now="2026-06-04") == posts
-
-
-def test_prefilter_exclude_is_word_matched_not_substring():
-    # The asymmetry this pins: `filter_postings` (keep-list) is SUBSTRING so that
-    # "quant" reaches "Quantitative"; `title_exclude` is WHOLE-WORD so that "intern"
-    # does not eat "Internal Compute Frameworks". Both directions asserted here — a
-    # regression that unified them would otherwise pass every other test in this file.
-    posts = [{"job_title": "Software Developer - Internal Compute Frameworks (Python)"},
-             {"job_title": "International Sector Analyst"},
-             {"job_title": "Software Engineering Intern"}]
-    kept = prefilter_postings(posts, title_exclude=["intern"], now="2026-06-04")
-    assert [p["job_title"] for p in kept] == [
-        "Software Developer - Internal Compute Frameworks (Python)",
-        "International Sector Analyst"]
-    # ... and the keep-list still stems.
-    assert len(filter_postings([{"job_title": "Quantitative Developer"}], ["quant"])) == 1
-
-
-def test_prefilter_exclude_carries_short_tokens_safely():
-    # `sr`, `ios` and `ii` are the tokens a substring rule could not carry: they would
-    # have hit SRAM/SRE, BIOS/Biosciences and any word containing "ii".
-    posts = [{"job_title": "Sr. Software Engineer"},      # dropped
-             {"job_title": "iOS Engineer"},               # dropped
-             {"job_title": "Software Engineer II"},       # dropped
-             {"job_title": "CPU SRAM Design Engineer"},   # kept: SRAM is not `sr`
-             {"job_title": "AI Support Engineer, Biosciences"}]  # kept: not `ios`
-    kept = prefilter_postings(posts, title_exclude=["sr", "ios", "ii"], now="2026-06-04")
-    assert [p["job_title"] for p in kept] == ["CPU SRAM Design Engineer",
-                                              "AI Support Engineer, Biosciences"]
-
-
-def test_prefilter_exclude_key_ending_in_punctuation_still_matches():
-    # Lookarounds, not \b: "co-op" ends in a word char but "ai/ml" does not, and a
-    # trailing \b would never fire on the latter.
-    posts = [{"job_title": "AI/ML Engineer"}, {"job_title": "Software Engineer"}]
-    kept = prefilter_postings(posts, title_exclude=["ai/ml"], now="2026-06-04")
-    assert [p["job_title"] for p in kept] == ["Software Engineer"]
-
-
-def test_prefilter_composes_keep_then_exclude():
-    posts = [{"job_title": "Senior Engineer", "posted_at": None},
-             {"job_title": "Sales Engineer", "posted_at": None},
-             {"job_title": "Designer", "posted_at": None}]
-    kept = prefilter_postings(posts, title_filter=["engineer"],
-                              title_exclude=["sales"], now="2026-06-04")
-    assert [p["job_title"] for p in kept] == ["Senior Engineer"]
 
 
 # --- verify-on-add (#231): does the board list anything, without per-posting calls ---

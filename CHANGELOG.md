@@ -482,6 +482,8 @@ writes to an empty copy: only a push makes tables.
 
 ### Changed
 
+- **The scope filter has its own module (#395)**: the title lists and the maximum posting age
+  moved from `fetch/` to `scope.py`. No behavior change.
 - **Both schema guards compare indexes (#440)**, `make check-schema` and its pytest twin: one that
   only the Prisma schema or only the worker's test schema has fails. SQLite reads the test
   schema now, so a `CREATE TABLE` on one line or without quotes is no longer missed.

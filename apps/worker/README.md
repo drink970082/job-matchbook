@@ -116,7 +116,7 @@ The worker hosts no MCP server: the web app serves MCP over HTTP
 
 - **Entry points:** `run.py` (pipeline pass / daemon), `doctor.py` (preflight).
 - **Pipeline stages:** `fetch/` (board adapters + recipe executors), `feed/`
-  (discovery feeds), `requirements/` (the requirements stage + provider backends), `triage.py`
+  (discovery feeds), `scope.py` (the title and age filter), `requirements/` (the requirements stage + provider backends), `triage.py`
   (triage, the keep or cut stage; `jev_contract.py` validates its packs and replies),
   orchestrated by `pipeline.py`.
 - **Candidate profile:** `profile.py` (the one row every stage reads, derived fields,
