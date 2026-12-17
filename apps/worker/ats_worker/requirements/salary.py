@@ -28,9 +28,12 @@ _MONEY_WORD = re.compile(r"\$|\bUSD\b|salary|\bpay\b|wage|compensation", re.IGNO
 
 # Another country's money: a symbol that is no "$" is found by its Unicode class.
 _FOREIGN = re.compile(r"(?<![A-Za-z])(?!USD?\$)[A-Z]{1,3}\$|\b(?:CAD|AUD|NZD|SGD|HKD|EUR|GBP)\b")
-# Countries whose own money is written with a bare "$" too.
-_DOLLAR_COUNTRY = re.compile(
-    r"\b(?:Canad(?:a|ian)|Australian?|New Zealand|Singapore|Hong Kong|Taiwan|(?<!New )Mexico)\b", re.IGNORECASE)
+# Places whose own money is written with a bare "$" too: the countries, and the cities and
+# provinces a posting names without one.
+_DOLLAR_PLACE = re.compile(
+    r"\b(?:Canad(?:a|ian)|Australian?|New Zealand|Singapore|Hong Kong|Taiwan|Chile|(?<!New )Mexico"
+    r"|Toronto|Montr[e\u00e9]al|Vancouver(?!, WA)|Calgary|Ottawa|Ontario(?!, CA)|Quebec|Qu\u00e9bec|Alberta"
+    r"|British Columbia|Sydney|Melbourne(?!, FL)|Brisbane|Auckland)\b", re.IGNORECASE)
 _SAYS_USD = re.compile(r"\bUSD\b|\bUS\s?\$|\bU\.?S\.? dollars", re.IGNORECASE)
 
 # A part of a million as pay: "$0.19M". From a whole million up it is funding or revenue.
@@ -120,7 +123,7 @@ def check_salary(entry: dict, minimum: int, text: str = "", location=None) -> tu
     if _FOREIGN.search(text) or any(unicodedata.category(c) == "Sc" and c != "$" for c in text):
         return None
     # USD counts on the range's own line only: "We raised USD 50 million" says nothing of the pay.
-    if ((names_a_place_outside_the_us(location) or _DOLLAR_COUNTRY.search(text))
+    if ((names_a_place_outside_the_us(location) or _DOLLAR_PLACE.search(text))
             and not any(_SAYS_USD.search(_around(text, m).split("\n")[-1]) for m in ends)):
         return None
     around = [_around(text, m) for m in ends]

@@ -19,6 +19,12 @@ def test_an_unset_backend_exits_2_before_any_call(monkeypatch, capsys):
     assert "set REQUIREMENTS_EVAL_BACKEND" in capsys.readouterr().err
 
 
+def test_an_unknown_backend_exits_2_before_any_call(monkeypatch, capsys):
+    monkeypatch.setenv("REQUIREMENTS_EVAL_BACKEND", "codx")
+    assert requirements_eval.run_live() == 2
+    assert "must be one of" in capsys.readouterr().err
+
+
 def test_the_tool_takes_its_own_provider_model_and_key_from_its_environment(monkeypatch):
     # The worker reads none of these (#417); the eval keeps its own arguments.
     seen = {}

@@ -493,14 +493,15 @@ keep. They are few and blunt on purpose:
   range. "$95,000 + bonus" is an addition and still cuts.
 - **No other currency**: no other symbol, "CA$" or "A$", and none of seven codes (CAD, AUD, NZD,
   SGD, HKD, EUR, GBP) in the text. Unless the line of the range says USD, also no place outside the
-  US in the `location` string, and no country in the text that writes its own money "$" (Canada,
-  Australia, New Zealand, Singapore, Hong Kong, Taiwan, Mexico).
+  US in the `location` string, and no place in the text that writes its own money "$" (Canada,
+  Australia, New Zealand, Singapore, Hong Kong, Taiwan, Mexico, Chile, and their best-known cities
+  and provinces).
 - **No wording of other pay in the sentence of the range** (60 characters each side): per hour, day,
   week, month, quarter, semester or pay period, OTE, on-target, "total compensation" and the like; nor
   "compensation" with no "base", "salary" or "wage" beside it.
 
-What these miss, so that only the model's reading keeps it: a city abroad named only in the text,
-with a bare "$"; a total described without those words ("all in"); a bonus or stipend read as base
+What these miss, so that only the model's reading keeps it: a place abroad not in that list, named only in
+the text, with a bare "$"; a total described without those words ("all in"); a bonus or stipend read as base
 pay; another currency by a code not listed; and the period or the total
 named in another sentence. Each but the first has a `model*` case in the fixture below. Two more have none: a higher
 figure in words, and a higher bare one ("130000") far from any word of pay. What the checks cost in
@@ -846,9 +847,9 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   so that check is a whole-word title pattern, with no model.
 - **Ollama on one GPU serializes compute,** so raising the requirements stage workers there interleaves
   rather than speeds up.
-- **The model choice for `codex` rests on one comparison:** the 103-row requirements comparison
-  that selected `gpt-5.6-luna` does not record reasoning effort, so it supports the model,
-  not the deployed `medium` effort.
+- **The model choice for `codex` rests on few runs:** the 103-row requirements comparison
+  that selected `gpt-5.6-luna` records no reasoning effort. At the deployed `medium` one K=3 run has
+  0 false cuts ([EVALUATION](EVALUATION.md)).
 
 ### 5.6 LLM judges over postings, either stage
 

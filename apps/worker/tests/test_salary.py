@@ -132,9 +132,11 @@ def test_other_pay_wording_in_the_ranges_sentence_keeps(text):
 @pytest.mark.parametrize("text,cut", [
     (f"Open to people in Canada. {RANGE}", False), (f"{RANGE}. Our Australian office", False),
     (f"Offices in Singapore. {RANGE}", False), (f"Offices in Mexico. {RANGE}", False),
+    (f"Open to candidates in Toronto. {RANGE}", False), (f"Teams in Montr\u00e9al. {RANGE}", False),
+    (f"Offices in Sydney and Chile. {RANGE}", False), (f"Office in Vancouver, WA. {RANGE}", True),
     (f"Open to people in Canada. {RANGE} USD", True), (f"Santa Fe, New Mexico. {RANGE}", True),
     (f"Offices in London and Paris. {RANGE}", True)])   # their money is not written "$"
-def test_a_dollar_country_in_the_text_keeps_unless_the_range_says_usd(text, cut):
+def test_a_dollar_place_in_the_text_keeps_unless_the_range_says_usd(text, cut):
     assert _cut(text) is cut
 
 
