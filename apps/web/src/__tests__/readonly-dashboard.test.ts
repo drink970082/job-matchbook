@@ -1,7 +1,7 @@
 /**
  * #158 acceptance, widened by #207/#208 and by #319 (DEC-1): Jobs and Activity
  * are read-only except Mark Applied (or linking the application already recorded, #241),
- * Not interested and Rescue, the last two the override (setOverride and rescueJob, with
+ * Not interested and Rescue, the last two the override (cutJob and rescueJob, with
  * undoOverride for Undo); Sources adds and removes boards. Display components import no server action; the
  * views wire exactly these.
  */
@@ -20,7 +20,7 @@ test.each(['components/DiscoveredJobsTable.tsx', 'components/JobDetailModal.tsx'
 
 test('the Jobs view wires only reads, Mark Applied, Not interested and Rescue from the job actions', () => {
     const line = src('components/JobsView.tsx').match(/^import \{([^}]*)\} from '@\/lib\/job-actions'/m)
-    expect(line?.[1].split(',').map((s) => s.trim()).sort()).toEqual(['getJobPostings', 'markJobApplied', 'rescueJob', 'setOverride', 'undoOverride'])
+    expect(line?.[1].split(',').map((s) => s.trim()).sort()).toEqual(['cutJob', 'getJobPostings', 'markJobApplied', 'rescueJob', 'undoOverride'])
     expect(src('components/JobsView.tsx').match(/^import \{([^}]*)\} from '@\/lib\/link-actions'/m)?.[1].trim()).toBe('linkApplication')
 })
 

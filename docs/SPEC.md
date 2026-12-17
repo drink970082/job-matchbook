@@ -694,13 +694,14 @@ through Prisma and writes only through Server Actions.
     §9 "A failed write says what is known".
   - **Jobs** (`JobsView`): the stored postings in one state at a time, the kept list by
     default, newest posted first ("The kept list", §9). Its writes are Mark Applied (with
-    the link offer when an unlinked application matches), Not interested (a `cut`
-    override, on a kept or in-progress row) and Rescue (on a cut row: `rescueJob`, §9
+    the link offer when an unlinked application matches), Not interested (`cutJob`, on a kept or in-progress row) and Rescue (on a cut row: `rescueJob`, §9
     "Override writes"). The message after each, Undo included, names the state the posting is
     then in. A row opens the detail dialog: the state with its reason, the source check and the
     whole description in one scrolling area, and below it the row's actions, Not interested or
     Rescue by the same rule (a closed posting offers neither) and the same Undo. A decision
-    that was stored closes the dialog. The dialog opens with the focus on the text; closing it
+    that was stored, or that got no answer and so may have been, closes the dialog, and so does
+    an Undo of the posting it shows; a refused or failed one leaves it open. Toasts stay
+    clickable over an open dialog. The dialog opens with the focus on the text; closing it
     gives the focus back to the row's button, or to the list when the row is gone. A posting
     whose URL is not http(s) has no link, in the row or the dialog. A search is sent 300 ms
     after the last keystroke; the state, the date and "Search in JD" apply at once, with the
@@ -1148,19 +1149,25 @@ to other adapters.
   `cause`, `triageStatus` and the `score` sort are rejected filter keys. Every row carries
   `state`, `verdict` (stored), `application_id`, `profile_version` and
   `triage {reasons, override}`.
-- **Override writes** (`setOverride`, `clearOverride`, `rescueJob`, `undoOverride`) each run in
+- **Override writes** (`setOverride`, `clearOverride`, `cutJob`, `rescueJob`, `undoOverride`) each run in
   one transaction with their audit row and answer with the `state` the posting is in after the
   write. An override on a closed or applied posting is stored and moves nothing: the answer is
   `closed`, or null with an application. MCP `override_job` returns that `state` beside the
   `override` it set or `cleared`.
-  - `rescueJob` (the web's Rescue) decides on what is stored, not on the row the page loaded. A
-    `cut` verdict gets a `kept` override. A cut the human made over any other verdict is
-    cleared, so an unjudged posting goes back to in progress and waits for its verdict. A
-    posting that is not cut any more is left as it is, and no Undo is offered.
+  - `cutJob` (the web's Not interested) and `rescueJob` (its Rescue) decide on what is stored,
+    not on the row the page loaded.
+  - `cutJob` stores a `cut` override. Over a cut already stored, by the web or over MCP, it
+    writes nothing, so that cut keeps its reason and actor: the message is "Already cut", with
+    Rescue in place of Undo. MCP `override_job` replaces any override.
+  - `rescueJob`: a `cut` verdict gets a `kept` override. A cut the human made over any other
+    verdict is cleared, so an unjudged posting goes back to in progress and waits for its
+    verdict. A posting that is not cut any more is left as it is, and no Undo is offered.
   - `undoOverride` names one write by its audit row and puts back what that write replaced: the
     earlier override with its reason, actor and time, else none. The audit row of the undo says
     `web`. It is refused once anything else was decided on the posting (another tab, MCP, an
-    Undo already made), so it never takes back a newer decision.
+    Undo already made), so it never takes back a newer decision, and when the audit row does
+    not say what was replaced. An Undo pressed from another page, or after coming back, has
+    the Jobs page on screen read its list again.
   - The web gives each of these writes 10 seconds and reads the list again whatever the
     answer; one with no answer says that it may have been stored ("A failed write says what
     is known").
@@ -1544,6 +1551,10 @@ changes it.
 | Rescue clears a human cut over a verdict that is not `cut`, else writes `kept`; Undo restores the cut with its actor | `apps/web/src/__tests__/posting-state.int.test.ts::rescue of a human cut answers the stored verdict, or kept over a cut one; Undo restores the cut with its actor` |
 | Rescue leaves a posting that is not cut any more as it is | `apps/web/src/__tests__/posting-state.int.test.ts::rescue of a posting that is not cut any more writes nothing` |
 | An override on a closed or applied posting moves nothing, and the answer says so | `apps/web/src/__tests__/posting-state.int.test.ts::an override on a closed posting answers closed, and on an applied one no state` |
+| Not interested over a stored cut writes nothing, and Rescue still takes that cut back | `apps/web/src/__tests__/posting-state.int.test.ts::Not interested over a stored cut writes nothing; that cut, whoever made it, is still rescued` |
+| Undo is refused when the audit row does not say what was replaced | `apps/web/src/__tests__/posting-state.int.test.ts::Undo is refused when the audit row does not say what the write replaced` |
+| The dialog closes when its decision may have been stored, or was undone | `apps/web/src/components/__tests__/Views.test.tsx::the dialog closes when its decision may have been stored, or was undone; a rolled-back one leaves it open` |
+| A toast is clickable over an open dialog | `apps/web/e2e/discovered.spec.ts::a toast is clickable over an open dialog, which closes only when its own posting moved` |
 | Undo never takes back a newer decision | `apps/web/src/__tests__/posting-state.int.test.ts::Undo takes back only the last decision: a newer one, from another tab or MCP, stays` |
 | The message after a decision names the state the posting is in | `apps/web/src/components/__tests__/Views.test.tsx::the message after a decision names the state the action answered with` |
 | The detail dialog offers Not interested on an open posting, Rescue on a cut one, neither on a closed one | `apps/web/src/components/__tests__/JobDetailModal.test.tsx::offers the decision its state allows: cut what is open, rescue a cut, neither on a closed posting` |

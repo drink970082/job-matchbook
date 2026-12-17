@@ -3,7 +3,7 @@
  * reads the same through one posting (`getJobPosting`, what MCP get_job reads), the list's
  * state filter (`getJobPostings`), the counts (`getStateCounts`, MCP get_ats_overview) and the badge.
  */
-import { clearOverride, getJobPosting, getJobPostings, getNewJobsCount, getStateCounts, markJobApplied, rescueJob, setOverride, undoOverride } from '@/lib/job-actions'
+import { clearOverride, cutJob, getJobPosting, getJobPostings, getNewJobsCount, getStateCounts, markJobApplied, rescueJob, setOverride, undoOverride } from '@/lib/job-actions'
 import { POSTING_STATES } from '@/lib/posting-state.mjs'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeJobPosting } from '@/test-utils/factories'
@@ -124,6 +124,56 @@ test('rescue of a posting that is not cut any more writes nothing', async () => 
         expect(await prisma.audit_log.count()).toBe(audits)
     }
     expect(await rescueJob(999)).toEqual({ success: false, error: 'Job 999 not found' })
+})
+
+test('Not interested over a stored cut writes nothing; that cut, whoever made it, is still rescued', async () => {
+    const audits = () => prisma.audit_log.count({ where: { entity: 'overrides' } })
+    for (const [verdict, rescued] of [['in_progress', 'in_progress'], ['kept', 'kept'], ['cut', 'kept']] as const) {
+        for (const by of ['web', 'mcp'] as const) {
+            const p = await posting({ external_id: `${verdict}-${by}`, verdict })
+            // The first cut: its answer lost, another tab's, or the AI client's.
+            if (by === 'web') await cutJob(p.id)
+            else await setOverride(p.id, 'cut', 'too far', 'mcp')
+            const [before, count] = [await prisma.overrides.findUniqueOrThrow({ where: { job_posting_id: p.id } }), await audits()]
+            expect(await cutJob(p.id)).toEqual({ success: true, state: 'cut', change: null })
+            expect(await prisma.overrides.findUniqueOrThrow({ where: { job_posting_id: p.id } })).toEqual(before)
+            expect(await audits()).toBe(count)
+            expect(await rescueJob(p.id)).toMatchObject({ success: true, state: rescued })
+        }
+    }
+    const closed = await posting({ external_id: 'closed', verdict: 'kept', source_state: 'closed' })
+    await cutJob(closed.id)
+    expect(await cutJob(closed.id)).toEqual({ success: true, state: 'closed', change: null })
+    expect(await cutJob(999)).toEqual({ success: false, error: 'Job 999 not found' })
+})
+
+test('two cuts at once, as from two tabs, store one, and its Undo returns the posting to its verdict', async () => {
+    const p = await posting({ verdict: 'kept' })
+    const answers: any[] = await Promise.all([cutJob(p.id), cutJob(p.id)])
+    expect(answers.map((a) => [a.success, a.state])).toEqual([[true, 'cut'], [true, 'cut']])
+    const changes = answers.map((a) => a.change).filter((c) => c != null)
+    expect(changes).toHaveLength(1)
+    expect(await undoOverride(p.id, changes[0])).toMatchObject({ success: true, state: 'kept' })
+})
+
+test('Not interested over a rescue replaces it, and Undo brings the rescue back', async () => {
+    const p = await posting({ verdict: 'cut' })
+    await setOverride(p.id, 'kept', 'operator wants it', 'mcp')
+    const cut: any = await cutJob(p.id)
+    expect(cut).toMatchObject({ state: 'cut', data: { decision: 'cut', reason: 'Not interested', actor: 'web' } })
+    expect(await undoOverride(p.id, cut.change)).toMatchObject({ success: true, state: 'kept', data: { reason: 'operator wants it', actor: 'mcp' } })
+})
+
+test('Undo is refused when the audit row does not say what the write replaced', async () => {
+    const p = await posting({ verdict: 'kept' })
+    await cutJob(p.id)
+    for (const [action, payload] of [['update', '{}'], ['update', '{"before":null,"after":{}}'], ['update', '{"before":{"decision":"maybe","actor":"web"}}'],
+        ['remove', 'null'], ['remove', 'not json'], ['rename', '{}']]) {
+        const { id } = await prisma.audit_log.create({ data: { at: 'x', actor: 'web', action, entity: 'overrides', entity_id: p.id, payload } })
+        expect([action, payload, await undoOverride(p.id, id)])
+            .toEqual([action, payload, { success: false, error: 'what it replaced is not recorded', state: 'cut' }])
+        expect((await getJobPosting(p.id))?.override).toMatchObject({ decision: 'cut' })
+    }
 })
 
 test('cut, Undo and clear answer with the state over each stored verdict', async () => {

@@ -5,9 +5,10 @@
 import { PrismaClient } from '@prisma/client'
 import { DATABASE_URL } from './db-path.mjs'
 
-// A candidate profile with a target role exists, so triage is set up (#207): only Acme (verdict kept) is in the kept list. Globex (cut by triage), Recent
-// Synthetic (in progress), Initech (cut by the requirements stage), Umbrella (closed at its
-// source) and the 30 older rows (in progress) are not.
+// A candidate profile with a target role exists, so triage is set up (#207): only Acme
+// (verdict kept) is in the kept list. Globex (cut by triage), Recent Synthetic (in progress),
+// Initech (cut by the requirements stage), Umbrella (closed at its source) and the 30 older
+// rows (in progress) are not.
 // `requirements` and `triage` are created as related rows in seed().
 export const POSTINGS = [
     {

@@ -29,6 +29,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - Undo takes back its own action only. When something newer was decided on the posting, in
     another tab or over MCP, it changes nothing and says so. The Activity page shows an Undo as
     made in the web, also when it restores an override your AI client had set.
+  - Not interested on a posting that is already cut, from a second tab or an old list, changes
+    nothing: it says "Already cut" and offers Rescue.
+  - A message can be clicked while a dialog is open, on every page.
   - **MCP `override_job` answers with `state`**, where the posting is after the write (`closed`,
     or null with an application, when the override moves nothing). Its name and inputs are
     unchanged.

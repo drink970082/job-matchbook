@@ -301,7 +301,7 @@ async function writeOverride(tx: Prisma.TransactionClient, jobId: number, before
     next: OverrideValue | null, actor: Actor) {
     const at = new Date().toISOString()
     const where = { job_posting_id: jobId }
-    const fields = next && { decision: next.decision, reason: next.reason, actor: next.actor, created_at: next.created_at ?? at }
+    const fields = next && { decision: next.decision, reason: next.reason ?? null, actor: next.actor, created_at: next.created_at ?? at }
     const row = fields
         ? await tx.overrides.upsert({ where, create: { ...where, ...fields }, update: fields })
         : await tx.overrides.delete({ where })
@@ -342,38 +342,61 @@ export async function clearOverride(jobId: number, actor: Actor = 'web') {
     }
 }
 
-// The web's Rescue: take a posting out of the cuts. A cut the human made over any other
-// verdict is cleared, so an unjudged posting goes back to waiting for its verdict; a cut
-// verdict gets a `kept` override. Decided on what is stored now, not on the row the page
-// loaded: a posting that is no longer cut is left as it is (`change` null).
-export async function rescueJob(jobId: number) {
+// The web's two decisions. Both are made on what is stored now, not on the row the page
+// loaded: `next` gives the override to store (null: none), or undefined to leave the posting
+// as it is, answered with `change` null.
+async function decideJob(jobId: number, next: (job: { verdict: string; override: OverrideRow | null }) => OverrideValue | null | undefined) {
     try {
         return await prisma.$transaction(async (tx) => {
             const job = await tx.job_postings.findUnique({ where: { id: jobId }, select: { verdict: true, override: true } })
             if (!job) throw new Refusal(`Job ${jobId} not found`)
-            if ((job.override?.decision ?? job.verdict) !== 'cut') {
-                return { success: true as const, state: await postingState(tx, jobId), change: null }
-            }
-            return writeOverride(tx, jobId, job.override,
-                job.verdict === 'cut' ? { decision: 'kept', reason: 'Rescued', actor: 'web' } : null, 'web')
+            const value = next(job)
+            if (value === undefined) return { success: true as const, state: await postingState(tx, jobId), change: null }
+            return writeOverride(tx, jobId, job.override, value, 'web')
         })
     } catch (error) {
         return refused(error)
     }
 }
 
+// Not interested: a `cut` override. A cut already stored, by the web or over MCP, stays as it
+// is, with its reason and actor: replacing it would make Undo restore that same cut.
+export async function cutJob(jobId: number) {
+    return decideJob(jobId, ({ override }) => (override?.decision === 'cut' ? undefined
+        : { decision: 'cut', reason: 'Not interested', actor: 'web' }))
+}
+
+// Rescue: take a posting out of the cuts. A cut the human made over any other verdict is
+// cleared, so an unjudged posting goes back to waiting for its verdict; a cut verdict gets a
+// `kept` override. A posting that is not cut any more stays as it is.
+export async function rescueJob(jobId: number) {
+    return decideJob(jobId, ({ verdict, override }) => ((override?.decision ?? verdict) !== 'cut' ? undefined
+        : verdict === 'cut' ? { decision: 'kept', reason: 'Rescued', actor: 'web' } : null))
+}
+
+// What an override write replaced, from its audit row: an override, null for none, or
+// undefined when the row does not say.
+function replacedOverride(write: { action: string; payload: string }): OverrideValue | null | undefined {
+    if (write.action === 'add') return null
+    let row: any
+    try { row = JSON.parse(write.payload) } catch { return undefined }
+    if (write.action === 'update') row = row?.before
+    else if (write.action !== 'remove') return undefined
+    return (row?.decision === 'kept' || row?.decision === 'cut') && typeof row.actor === 'string' ? row : undefined
+}
+
 // The web's Undo of one override write, named by its audit row: the override that write
 // replaced comes back as it was (reason, actor and time), else none. Refused once anything
 // else was decided on the posting, in another tab or over MCP, so Undo never takes back a
-// newer decision; the answer still carries the state.
+// newer decision, and when the audit row does not say what was replaced. A refusal carries
+// the state too.
 export async function undoOverride(jobId: number, change: number) {
     return prisma.$transaction(async (tx) => {
+        const refuse = async (error: string) => ({ success: false as const, error, state: await postingState(tx, jobId) })
         const last = await tx.audit_log.findFirst({ where: { entity: 'overrides', entity_id: jobId }, orderBy: { id: 'desc' } })
-        if (!last || last.id !== change) {
-            return { success: false as const, error: 'the decision has changed since', state: await postingState(tx, jobId) }
-        }
-        const payload = JSON.parse(last.payload)
-        const earlier: OverrideRow | null = last.action === 'add' ? null : last.action === 'update' ? payload.before : payload
+        if (!last || last.id !== change) return refuse('the decision has changed since')
+        const earlier = replacedOverride(last)
+        if (earlier === undefined) return refuse('what it replaced is not recorded')
         const now = await tx.overrides.findUnique({ where: { job_posting_id: jobId } })
         return writeOverride(tx, jobId, now, earlier, 'web')
     })

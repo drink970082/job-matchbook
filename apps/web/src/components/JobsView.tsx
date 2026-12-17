@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getJobPostings, markJobApplied, rescueJob, setOverride, undoOverride } from '@/lib/job-actions'
+import { cutJob, getJobPostings, markJobApplied, rescueJob, undoOverride } from '@/lib/job-actions'
 import type { InventoryPosting, PostingState } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
 import { answer, tellWriteFailed } from '@/lib/answer'
@@ -25,8 +25,12 @@ const WHERE: Record<PostingState, string> = {
     kept: 'it is in the kept list', in_progress: 'it is in progress, not judged yet',
     cut: 'it is cut', closed: 'it is closed at its source',
 }
-type Decided = Awaited<ReturnType<typeof setOverride | typeof rescueJob>>
+type Decided = Awaited<ReturnType<typeof cutJob | typeof rescueJob>>
 const where = (state: PostingState | null) => (state ? WHERE[state] : 'it is under Applications')
+
+// The Jobs page on screen. A toast outlives the page that raised it, so its Undo tells the
+// page shown now, if there is one, to read its list again.
+let onScreen: ((id: number, decided: boolean) => Promise<void>) | null = null
 
 interface JobsViewProps {
     initialJobPostings: InventoryPosting[]
@@ -169,51 +173,62 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         await finishApply(applyJob.id, await linkApplication(applicationId, applyJob.id).catch(writeFailed), `Linked to application #${applicationId}`)
     }
 
-    // Not interested (#207) is a cut override; Rescue is rescueJob's choice. Each message
-    // names the state the posting is in afterwards, which a close, an application or another
-    // tab can make a different one than the button promised.
+    // After a decision or its Undo: the list is read again, and the dialog closes if it shows
+    // that posting and the decision was, or may have been, stored, for its state is the old
+    // one. The button that was pressed goes with its row, its dialog or its toast: the list
+    // takes the focus then.
+    const settleDecision = useCallback(async (id: number, decided: boolean) => {
+        if (decided) setSelectedJob((cur) => (cur?.id === id ? null : cur))
+        await requestJobPostings(jobViewRef.current.filters, jobViewRef.current.page)
+        if (document.activeElement === document.body) focusList()
+    }, [requestJobPostings])
+    useEffect(() => {
+        onScreen = settleDecision
+        return () => { if (onScreen === settleDecision) onScreen = null }
+    }, [settleDecision])
+
+    // Not interested (#207) and Rescue. Each message names the state the posting is in
+    // afterwards, which a close, an application or another tab can make a different one than
+    // the button promised.
     const overriding = useRef(new Set<number>())
-    const decide = async (id: number, write: () => Promise<Decided>,
-        message: (state: PostingState | null, changed: boolean) => string) => {
+    const decide = async (id: number, write: () => Promise<Decided>, told: (done: Decided & { success: true }) => void) => {
         if (overriding.current.has(id)) return
         overriding.current.add(id)
+        let decided = false
         try {
             const result = await answer(write())
-            if (result.success) {
-                const { state, change } = result
-                // Decided from the detail dialog: close it, unless it shows another posting by now.
-                setSelectedJob((cur) => (cur?.id === id ? null : cur))
-                toast.success(message(state, change != null),
-                    change == null ? undefined : { action: { label: 'Undo', onClick: () => handleUndo(id, change) } })
-            } else {
-                toast.error(result.error)
-            }
+            decided = result.success
+            if (result.success) told(result)
+            else toast.error(result.error)
         } catch (error) {
-            tellWriteFailed(error)
+            decided = tellWriteFailed(error)
         } finally {
             overriding.current.delete(id)
         }
-        await refreshAfterDecision()
-    }
-    // The button that was pressed goes with its row or its toast: the list takes the focus then.
-    const refreshAfterDecision = async () => {
-        await refreshJobPostings()
-        if (document.activeElement === document.body) focusList()
+        await onScreen?.(id, decided)
     }
     const handleUndo = async (id: number, change: number) => {
+        let decided = true
         try {
             const undone = await answer(undoOverride(id, change))
             if (undone.success) toast.success(`Undone: ${where(undone.state)}`)
             else toast.error(`Not undone, ${undone.error}: ${where(undone.state)}`)
         } catch (error) {
-            tellWriteFailed(error)
+            decided = tellWriteFailed(error)
         }
-        await refreshAfterDecision()
+        await onScreen?.(id, decided)
     }
-    const handleNotInterested = (id: number) => decide(id, () => setOverride(id, 'cut', 'Not interested'),
-        (state) => (state === 'cut' ? 'Cut: not interested' : `Not interested: ${where(state)}`))
-    const handleRescue = (id: number) => decide(id, () => rescueJob(id),
-        (state, changed) => `${changed ? 'Rescued' : 'Nothing to rescue'}: ${where(state)}`)
+    const undo = (id: number, change: number) => ({ action: { label: 'Undo', onClick: () => handleUndo(id, change) } })
+    const handleNotInterested = (id: number) => decide(id, () => cutJob(id), ({ state, change }) => {
+        if (change != null) toast.success(state === 'cut' ? 'Cut: not interested' : `Not interested: ${where(state)}`, undo(id, change))
+        // Cut before, here or by the AI client: nothing to undo, and Rescue takes that cut back.
+        else if (state === 'cut') toast.success('Already cut', { action: { label: 'Rescue', onClick: () => handleRescue(id) } })
+        else toast.success(`Already cut: ${where(state)}`)
+    })
+    const handleRescue = (id: number) => decide(id, () => rescueJob(id), ({ state, change }) => {
+        if (change != null) toast.success(`Rescued: ${where(state)}`, undo(id, change))
+        else toast.success(`Nothing to rescue: ${where(state)}`)
+    })
 
     return (
         <Card>
