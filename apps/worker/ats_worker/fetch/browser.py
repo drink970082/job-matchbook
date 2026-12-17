@@ -30,7 +30,9 @@ SOURCE = "browser"
 CAPABILITIES = Capabilities(
     stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
     # Pagination ends on a render that timed out or was walled.
-    absence_closes=False)
+    absence_closes=False,
+    reports_stop=True,       # a bot wall on a detail page
+    reports_textless=True)
 
 _INSTALL_HINT = (
     "source 'browser' needs Playwright: "
@@ -103,13 +105,15 @@ def _stealth_context(sync_playwright):
 
 
 def fetch(slug: str, company_name: str, recipe: dict,
-          session=None, timeout: int = 30, keep=None) -> list[dict]:
+          session=None, timeout: int = 30, keep=None, textless: list | None = None,
+          stopped: list | None = None) -> list[dict]:
     """Render the board in headless Chromium, paginate, optionally enrich each posting
     from its detail page.
 
     `session` is used ONLY by an `http-html`/`http-json` detail mode (a board Chromium
     must enumerate but whose job pages are server-rendered); the listing render never
-    touches it. `keep` is the stub-gate predicate — see `phenom.fetch`."""
+    touches it. `keep` is the stub-gate predicate — see `phenom.fetch`. `textless` and
+    `stopped`: see `_detail.hydrate`."""
     if not is_safe_public_url(recipe.get("url")):
         raise ValueError(f"browser recipe url is not a safe public http(s) URL: {recipe.get('url')!r}")
     try:
@@ -195,14 +199,16 @@ def fetch(slug: str, company_name: str, recipe: dict,
         # GET. Google is the case in point: 817 rows, SSR'd detail pages.
         if url_field:
             mode = detail.get("mode")
-            if mode in ("http-html", "http-json"):
+            plain = mode in ("http-html", "http-json")
+            if plain:
                 fetch_doc = _detail.http_doc(session or requests, timeout=timeout,
                                              html=mode == "http-html")
             else:
                 def fetch_doc(url):
                     return BeautifulSoup(render(url, detail_wait), "html.parser")
             postings = _detail.hydrate(
-                postings, detail, keep=keep, label=f"{SOURCE}/{slug}",
+                postings, detail, keep=keep, label=f"{SOURCE}/{slug}", textless=textless, stopped=stopped,
+                rendered=not plain,
                 detail_url=lambda p: p.get(url_field), fetch_doc=fetch_doc)
         browser.close()
     return postings

@@ -9,7 +9,7 @@ data before selecting it.
 ## Relevant to the source/tool product
 
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
-  date fallbacks need per-source observation. Full-JD quality feeds the requirements stage, triage and
+  missing posted dates need per-source observation. Full-JD quality feeds the requirements stage, triage and
   the MCP reader alike.
 - **Usage telemetry:** the quota snapshot (`quota.json`) fails intermittently with 403 on the
   codex endpoint. It is a display, not a spend limit; triage's limit is the spend cap in
@@ -27,6 +27,16 @@ data before selecting it.
   checked live 2026-11-23). Measured, with a recommendation
   per board type, in [the closure note](specs/2026-12-05-closure-coverage-research.md)
   (#329).
+- **A rescued posting can stay without a description on every pass.** Rescued ones are asked for last
+  and in the same order, so one is never reached when three before it fail every time, in Chromium also with
+  a page that is gone (a rendered 404 is a failure, not an answer); when three ordinary postings
+  in a row on a recipe or iCIMS board have no text; or when a phenom board's walk ends early, as on a
+  list throttled past its first page. New postings are not affected. Reproduced with fake
+  responses, not observed. A possible fix, untested: stamp a failed attempt and ask the least recently
+  tried first, and read the status of a rendered page.
+- **A rescued posting's one answer can be a poor one:** a slow page with an empty description element counts as
+  one that has none, until a new rescue; and where the list carries a teaser and the detail call
+  fails, the teaser is stored as the description.
 - **Six postings whose detail always fails can hide the rest of their board:** phenom,
   workday and smartrecruiters stop a board (`detail_breaker`) when three in a row fail and
   so do the three read further down the same list page, for phenom a page of ten. What is
@@ -89,10 +99,6 @@ data before selecting it.
 - **Boards awaiting an `onboard-board` run:** Uber, Netflix, Morgan Stanley, Brevan Howard
   and Campbell, whose list JSON carries no body (a `custom` recipe's `detail:` call
   fetches it per posting).
-- **Un-hydrated stub discards have no way back:** a stub-gate discard is stored with an
-  empty description, and `upsert_postings` never re-hydrates, so a later
-  `candidate.locations` edit cannot reclaim it. `run_fetch` already drops bodyless rows
-  to keep them re-fetchable; doing the same (or a re-fetch marker) would fix it.
 - **A recipe's stub gate judges list values its detail would overwrite:** for `custom`
   and `browser`, `_detail.apply_detail` lets `detail.fields` set `job_title`, `location`
   or `posted_at`, but the stub gate drops or discards on the list stub's values and a

@@ -18,7 +18,8 @@ export interface PostingSuggestion {
     job_title: string
     job_url: string
     location: string | null
-    posted_at: string | null
+    posted_at: string | null // null: the source gives no date, and created_at says when it was first seen
+    created_at: string
     source_state: string
 }
 export interface LinkSuggestions {
@@ -54,7 +55,7 @@ export async function getLinkSuggestions(filter: { applicationId?: number; jobId
         unlinkedApplications(prisma, applicationId),
         prisma.job_postings.findMany({
             where: { application_id: null, ...(jobId === undefined ? {} : { id: jobId }) },
-            select: { id: true, company_name: true, job_title: true, job_url: true, location: true, posted_at: true, source_state: true },
+            select: { id: true, company_name: true, job_title: true, job_url: true, location: true, posted_at: true, created_at: true, source_state: true },
         }),
     ])
     const keep = applicationId === undefined ? PICKER_LIST : PICKER_ONE

@@ -67,7 +67,7 @@ def test_invalid_stored_recipe_skips_that_board_only(db_path, capsys):
     """An invalid stored recipe is a per-board error, never a crash of the pass."""
     seen = []
 
-    def fetch_fn(source, slug, name, recipe=None, keep=None):
+    def fetch_fn(source, slug, name, recipe=None, keep=None, stopped=None):
         seen.append(slug)
         if source in config.RECIPE_SOURCES:
             return fetch_company(source, slug, name, recipe=recipe, keep=keep)

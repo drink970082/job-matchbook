@@ -78,8 +78,9 @@ def upsert_postings(conn: sqlite3.Connection, postings, *, now: str) -> int:
                 "location": p.get("location"),
                 "job_url": p["job_url"],
                 "description": p["description"],
-                # posted_at is date-only; fall back to the scrape day so it's never null.
-                "posted_at": (p.get("posted_at") or now)[:10],
+                # Date-only, and NULL when the source gives none: created_at says when the
+                # posting was first seen, and a reader that needs one day takes that (#472).
+                "posted_at": (p.get("posted_at") or "")[:10] or None,
                 "created_at": now,
             },
         )
@@ -312,6 +313,38 @@ def existing_external_ids(conn: sqlite3.Connection, source: str, ids) -> set[str
         [source, *ids],
     ).fetchall()
     return {r["external_id"] for r in rows}
+
+
+# --- a rescued posting with no description --------------------------------
+# The stub gate cuts a posting from its board's list and stores it with no description; a
+# rescue then keeps a posting nobody can read (#441).
+
+def rescued_without_description(conn: sqlite3.Connection, source: str, slug: str) -> dict[str, int]:
+    """The board's rescued postings with no description, for fetch to ask for: external_id -> id.
+    One whose detail was answered with no text since it was rescued is not asked for again.
+
+    It reads `overrides`, and no stage decides from that: what is fetched fills an empty
+    description, never a verdict."""
+    return {r["external_id"]: r["id"] for r in conn.execute(
+        "SELECT p.external_id, p.id FROM job_postings p JOIN overrides o ON o.job_posting_id=p.id "
+        "WHERE p.source=? AND p.company_slug=? AND o.decision='kept' AND trim(p.description)='' "
+        "AND NOT (p.source_last_check_outcome='inconclusive' "
+        "AND COALESCE(p.source_last_check_error_category,'')='incomplete_content' "
+        "AND COALESCE(p.source_last_check_attempted_at,'')>=o.created_at)", (source, slug))}
+
+
+def fill_description(conn: sqlite3.Connection, posting_id: int, description: str, *, now: str) -> bool:
+    """Store the description of a posting that has none. A stored one is never replaced, and
+    the verdict and updated_at, which orders the stages' queues, are left alone. The source
+    served the posting, so that is its latest check, in place of a failed one: nothing else
+    checks these sources again."""
+    filled = conn.execute(
+        "UPDATE job_postings SET description=?,source_last_check_attempted_at=?,"
+        "source_last_checked_at=?,source_last_check_outcome='found',"
+        "source_last_check_error_category=NULL WHERE id=? AND trim(description)=''",
+        (description, now, now, posting_id)).rowcount
+    conn.commit()
+    return filled == 1
 
 
 # --- queries --------------------------------------------------------------
@@ -634,9 +667,9 @@ def record_check_inconclusive(conn, posting_id: int, *, now: str, category: str)
 
 
 def mark_walled(conn, posting_ids) -> None:
-    """The postings passed over because their site is behind the bot wall: their latest check
-    says so, in place of an older cause. None was asked, so the time of the last attempt
-    stays, and with it each one's place in the queue."""
+    """The postings passed over because their site is behind the bot wall, in the re-check or
+    when fetch asked for a missing description: their latest check says so, in place of an
+    older cause. The time of the last attempt stays, and with it each one's place in the queue."""
     conn.executemany(
         "UPDATE job_postings SET source_last_check_outcome='inconclusive',"
         "source_last_check_error_category='bot_wall' WHERE id=?", [(i,) for i in posting_ids])

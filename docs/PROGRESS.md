@@ -33,6 +33,12 @@ never-evaluated postings", step 6). After it, delete the script, its test
 `rename-tables.int.test.ts` and this entry, and let step 6 take the script from git, as step 2
 does.
 
+Still owed for [#472](https://github.com/drink970082/job-matchbook/issues/472): the run of
+`apps/web/prisma/clear-first-stored-dates-472.mjs` on the live install (CHANGELOG, "Upgrading
+past the stored posted date"). After it, delete the script, its test
+`clear-first-stored-dates.int.test.ts` and this entry, and let the CHANGELOG step take the
+script from git.
+
 **Pick rule.** Take the next unblocked item; a ticket whose dependency is unmet waits. An
 extension candidate needs the operator's selection before any code; agent-invoked
 refresh stays an unselected idea. Writes need explicit provenance, authorization and

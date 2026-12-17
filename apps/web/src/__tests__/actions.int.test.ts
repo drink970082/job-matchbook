@@ -355,6 +355,31 @@ test('getJobPostings sorts newest posted only', async () => {
     await expect(getJobPostings({ state: 'in_progress', sort: 'created' } as any)).rejects.toThrow('Unsupported job filter: sort')
 })
 
+// #472: a posting whose source gives no date has posted_at null, and its first stored day stands in.
+test('a posting with no posted date is ordered, paged and filtered by the day it was first stored', async () => {
+    const rows: [string, string | null, string][] = [
+        ['posted-3', '2026-06-03', '2026-06-09T00:00:00.000Z'],
+        ['seen-2', null, '2026-06-02T23:59:59.000Z'],
+        ['seen-3a', null, '2026-06-03T00:00:00.000Z'],
+        ['posted-2', '2026-06-02', '2026-06-08T00:00:00.000Z'],
+        ['seen-3b', null, '2026-06-03T12:00:00.000Z'],
+        ['seen-4', null, '2026-06-04T01:00:00.000Z'],
+        ['posted-1', '2026-06-01', '2026-06-01T00:00:00.000Z'],
+    ]
+    for (const [external_id, posted_at, created_at] of rows) {
+        await prisma.job_postings.create({ data: makeJobPosting({ external_id, posted_at, created_at }) })
+    }
+    const order = ['seen-4', 'seen-3b', 'seen-3a', 'posted-3', 'posted-2', 'seen-2', 'posted-1']
+    const paged: string[] = []
+    for (let page = 0; page < 5; page += 1) {
+        paged.push(...(await getJobPostings({ state: 'in_progress', page, size: 2 })).data.map((d) => d.external_id))
+    }
+    expect(paged).toEqual(order)
+    const since = await getJobPostings({ state: 'in_progress', postedSince: '2026-06-03' })
+    expect([since.data.map((d) => d.external_id), since.total]).toEqual([order.slice(0, 4), 4])
+    expect(since.data[0].posted_at).toBeNull()
+})
+
 test('the (source, external_id) unique constraint is enforced', async () => {
     await prisma.job_postings.create({ data: makeJobPosting({ source: 'greenhouse', external_id: 'u1' }) })
     await expect(

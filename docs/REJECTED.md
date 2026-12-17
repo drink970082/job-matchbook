@@ -181,7 +181,7 @@
   per pass under a `pass_lock` that refuses rather than queues. Any future retry needs a
   board-level breaker first, and 404 stays terminal.
   (3) *A recipe date for `tiktok`, `janestreet`, `bytedance`, `ibm`.* Their list payloads
-  carry no date-like field at all, so `posted_at` is the scrape day and `max_age_days`
+  carry no date-like field at all, so `posted_at` is null and `max_age_days`
   cannot fire for them; only a per-posting detail call could supply a date, which is not
   worth it. Check the payload before filing this as a bug on another board.
   (4) *Per-page stealth for bot-walled boards.* `Stealth().apply_stealth_sync(page)`

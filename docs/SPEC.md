@@ -385,7 +385,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - **Capabilities.** Each adapter declares what it can do once, in its `CAPABILITIES`
     (`fetch/_capabilities.py`): its stub gate (the verdicts it honors, whether a stub counts
     as seen on the board, whether it needs the pass's `now`), whether it reports inactive
-    postings or an early stop, and whether absence from its list closes a posting. The
+    postings, an early stop or a detail with no text, and whether absence from its list closes a posting. The
     `fetch.*_SOURCES` sets below are derived from it (`DETAIL_SOURCES` from `fetch_one`), and
     the pipeline selects by set, never by a board's name.
   - **Postings without a date.** icims, smartrecruiters, pinpoint, workable and oracle
@@ -396,7 +396,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     date, and so is any date before 2000-01-01: a placeholder (`0`, `0001-01-01`) or a
     misread number, which would make the age rule drop a fresh posting. A recipe `detail`
     that gives no date leaves the list call's. `max_age_days` keeps a posting with no
-    date, and `upsert_postings` stores the scrape day as its `posted_at`. A
+    date, and `upsert_postings` stores its `posted_at` as NULL (§9 "The posted date"). A
     workday list stub is dated from its relative prose ("Posted 30+ Days Ago"); a form
     that does not parse leaves it undated.
   - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, icims,
@@ -404,8 +404,24 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     requirements gate judge the list stub before its per-posting detail call. workday and smartrecruiters honor only a
     drop: a stored workday stub would key on `jobReqId` rather than the GUID its detail
     carries, and a stored smartrecruiters stub would have no description. A stub-gated
-    requirements cut on the others is stored with an empty description and never
-    re-hydrated (`upsert_postings` never replaces a stored posting).
+    requirements cut on the others is stored with an empty description, and `upsert_postings`
+    never replaces a stored posting.
+  - **A rescued posting with no description** (#441). Such a cut, once rescued, is a kept
+    posting nobody can read. On the next fetch of its board the stub gate answers `last` for it,
+    whatever the filters say: the adapter reads its detail, under the bot-wall and breaker
+    rules of any other, after those of all other postings, so one that fails on every pass
+    keeps no new posting out. `db.fill_description` stores the text where the stored
+    one is empty, and the latest check becomes `found`. The verdict, its requirements result and `updated_at` stay as they are.
+    `fetch.REPORTS_TEXTLESS_SOURCES` (phenom, icims, custom, browser: the sources that honor
+    `discard`) name through `textless` each such posting whose detail was answered (a page read, a 404 or a 410) and
+    has no text: that is stored as an inconclusive check (`incomplete_content`), and the posting
+    is asked for again only after a new rescue. A page rendered in Chromium answers only when it has the
+    element the recipe reads the description from, also an empty one: one that was slow, or led to an
+    unsafe address, mostly comes back without it. One whose call failed or was not reached is
+    asked for again on the next pass, which can miss it in the same way every time (BACKLOG); when its board listed it and met the bot wall, its latest check says
+    `bot_wall` until then. A posting its board no longer lists stays without a description, and its
+    checks stay as they are. The dialog and MCP say what a later pass can do, not that it will: they do not
+    know whether the board is still on the watchlist or has a page to read.
   - **Throttling.** Every Workday and phenom request goes through one per-host pacer
     (`fetch/_pacing.py`), which spaces the requests to one host. A 429 on any Workday
     request or on a phenom search page is retried a bounded number of times honoring
@@ -433,7 +449,14 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     next pass asks again (`run_fetch` starts that period and `run_expire` ends it, or
     `run_once` when the pass dies first). A phenom,
     workday or smartrecruiters board that meets the wall past its first list page stops
-    there, as the next item says.
+    there, as the next item says. The detail pages icims, `custom` and `browser` read over
+    plain HTTP go through the pacer for this rule alone (neither spaced nor retried). On those
+    three the first walled detail ends the board's detail calls, the postings keep what the
+    list gave, and the wall goes through `stopped` to the board's health. A challenge with no
+    refusing response, rendered in Chromium or served as a 200, is not the wall: `_detail.hydrate` throws the
+    page away and counts one failure for its breaker, since the next page may be clear. It is
+    told by the challenge's running script alone (`_cf_chl_opt =`), never by its English
+    sentence, which a job description or a `<noscript>` can hold.
   - **A paged board stops whole.** phenom, workday and smartrecruiters make one detail call
     per posting (`fetch/_paged.py`). A bot wall ends the board for the pass, with a loud
     line, and so does a detail endpoint that is down. Three failed detail calls in a row (the
@@ -464,7 +487,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     teaser, through the shared detail stage (`fetch/_detail.py`). Its circuit breaker is
     per board: consecutive detail calls that win no new description stop the board, and
     "did this call earn more description" is the signal rather than the HTTP status,
-    because a Cloudflare interstitial is a 200. The `browser` path imports Playwright only
+    because a page with no posting on it can be a 200. The `browser` path imports Playwright only
     when a `browser` row runs, and those rows run only with browser sources on. With
     the optional `playwright-stealth` extra the context is patched at creation
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
@@ -735,7 +758,7 @@ through Prisma and writes only through Server Actions.
   `getApplicationHistory`, `getLinkSuggestions`, `getWatchlist`, `getSetupStatus`,
   `getCandidateProfile`) and only shapes the result: description and notes bodies are
   withheld (`*_is_null`, `*_chars`) and read in chunks of up to 16,000 code points, null
-  and empty kept apart; URL secret query values are redacted (`sanitizeUrl`); a posting's
+  and empty kept apart; a posting also has `has_description`, false when none is stored; URL secret query values are redacted (`sanitizeUrl`); a posting's
   `source_*` columns appear only as `source_lifecycle`; a recipe only as `has_recipe`.
   A posting reads the same in `list_jobs` and `get_job`, each field named in `postingView`, so a
   new column is not returned until it is added there: its `state` and `reason` (§9
@@ -744,7 +767,7 @@ through Prisma and writes only through Server Actions.
   display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set: not known to be closed;
   an applied posting is in no state, so in no list), a literal `search` in title,
   company and location (and in the description with `search_descriptions`, off by default) and
-  `posted_since`, newest posted first. `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and their searches
+  `posted_since`, newest posted first (§9 "The posted date"). `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and their searches
   are literal (`%` and `_` match themselves, as in the web); history is
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
   an invalid argument) is returned as a tool error; any other is returned as
@@ -1067,10 +1090,21 @@ to other adapters.
   because triage failed for good on it is listed with the reason `triage_given_up`.
   The line above the list is the same on every install; that triage is not set up is the setup
   checklist's to say (§7.2). The Jobs nav badge counts this
-  view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
+  view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds the posted day; the only
   sort is newest posted.
 
-- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count; any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker reads `overrides` only to leave an overridden posting out of the waiting count and out of the requirements recheck (one whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried); otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested", "Kept by you: Rescued" (the web's own two reasons; overrides stored by earlier versions end in "(web)"); a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps are the stored values, or null when none is stored. The view is read-only except Mark Applied, Not interested and Rescue, which name one posting by id and not the view that offered it; no display component imports a server action, and `JobsView` wires exactly these and Undo (`readonly-dashboard.test.ts`). Pending or failed list requests, and a search still waiting for its last keystroke, do not display a previous page as though it matched the current filters, in whatever order the answers come.
+- **The posted date** (#472). `posted_at` is the date the source gives, `YYYY-MM-DD`, or NULL
+  when it gives none. The **posted day** is `posted_at`, else the first ten characters of
+  `created_at`, the UTC day the posting was first stored; both are the same kind of text, so
+  they compare as dates. The list is ordered by it and then by id, both descending (a total
+  order: a page neither skips nor repeats a row), and `postedSince` (MCP `posted_since`) bounds
+  it, so a posting with no date neither sinks nor drops out. The web never calls that day a
+  posted date: the row says "first seen 3d ago", the link dialog "first seen 2026-06-01". MCP
+  returns `posted_at: null` beside `created_at`. No stage reads either date. A row stored
+  before #472 can hold the day it was first stored as its `posted_at`; the script of CHANGELOG
+  "Upgrading past the stored posted date" clears it only where the source gives no date today.
+
+- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count; any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). No stage decides a verdict from `overrides`. The worker reads it in three places: to leave an overridden posting out of the waiting count, to leave it out of the requirements recheck, and, for fetch, to list the rescued postings with no description (`db.rescued_without_description`, §7.1 `fetch/`). An overridden posting whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried. Otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested", "Kept by you: Rescued" (the web's own two reasons; overrides stored by earlier versions end in "(web)"); a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is the posted day, newest first, then id ("The posted date"). Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps are the stored values, or null when none is stored. The view is read-only except Mark Applied, Not interested and Rescue, which name one posting by id and not the view that offered it; no display component imports a server action, and `JobsView` wires exactly these and Undo (`readonly-dashboard.test.ts`). Pending or failed list requests, and a search still waiting for its last keystroke, do not display a previous page as though it matched the current filters, in whatever order the answers come.
 
 - **Closure** is `source_state='closed'`, written by `run_expire` (only on an
   unambiguous 404/410 from the board's own per-job endpoint, never on a timeout, bot
@@ -1121,15 +1155,15 @@ to other adapters.
   For `fetch.STUB_GATE_SOURCES` (§7.1 `fetch/`) `run_fetch` hands the adapter a `keep`
   predicate that judges each list stub before its detail call: a title or age miss is
   `drop` (no detail call, never stored), a deterministic requirements miss is, once the
-  profile is confirmed, `discard` (no detail call, stored un-hydrated), anything else `hydrate`. `run_fetch` re-runs both
+  profile is confirmed, `discard` (no detail call, stored un-hydrated), anything else `hydrate`.
+  A rescued posting with no description is `last`, hydrated after the others, whatever it misses (§7.1 `fetch/`). `run_fetch` re-runs both
   filters and the requirements gate on what comes back, so where the stub carries the
   title, location and date its detail would (phenom, icims, a recipe whose
   `detail.fields` sets only `description`) a gated board stores the verdicts an ungated
   one would; a recipe detail field that overwrites `job_title`, `location` or
   `posted_at` is judged on the list value. workday and smartrecruiters honor only
-  `drop`. A verdict outside the three hydrates.
-- **A posting with no date passes `max_age_days`** and is stored with the scrape day as
-  its `posted_at`, so its age counts from the first pass that saw it. Text that is not a
+  `drop`. Any other verdict hydrates.
+- **A posting with no date passes `max_age_days`** and is stored with no `posted_at`. Text that is not a
   date and a date before 2000-01-01 are no date (§7.1 `fetch/`).
   `max_age_days` is the one age setting: a stored posting is evaluated whatever its age.
 - **Each posting is evaluated once.** A stored verdict never leaves its value; a profile
@@ -1733,7 +1767,7 @@ changes it.
 | Where the stub carries what its detail would, a stub-gated board stores the verdicts an ungated one would | `apps/worker/tests/test_pipeline.py::test_run_fetch_gated_batch_matches_the_ungated_statuses` |
 | workday honors only `drop`: a `discard` hydrates rather than storing a stub | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_hydrates_a_discard_instead_of_storing_it` |
 | A stub-gate verdict outside the three hydrates | `apps/worker/tests/test_phenom.py::test_stub_gate_fails_open_on_an_unknown_verdict` |
-| A posting with no date is stored with the scrape day as `posted_at` | `apps/worker/tests/test_db.py::test_upsert_falls_back_to_scrape_date_when_no_posted_at` |
+| A posting with no date is stored with `posted_at` NULL | `apps/worker/tests/test_db.py::test_upsert_stores_no_posted_at_when_the_source_gives_none` |
 | A placeholder date in a recipe's detail does not age out a fresh posting | `apps/worker/tests/test_custom.py::test_a_placeholder_detail_date_does_not_drop_a_fresh_posting` |
 | Board text that is not a date is read as no date | `apps/worker/tests/test_fetch.py::test_every_reader_stores_a_real_date_or_none` |
 | With no hard requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
@@ -1779,7 +1813,23 @@ changes it.
 | The message after a decision names the state the posting is in | `apps/web/src/components/__tests__/Views.test.tsx::the message after a decision names the state the action answered with` |
 | The detail dialog offers Not interested on an open posting, Rescue on a cut one, neither on a closed one | `apps/web/src/components/__tests__/JobDetailModal.test.tsx::offers the decision its state allows: cut what is open, rescue a cut, neither on a closed posting` |
 | A description can be read and decided on by keyboard in the dialog | `apps/web/e2e/discovered.spec.ts::a description can be read and decided on by keyboard in the dialog, in a small window too` |
-| The worker reads `overrides` only for the waiting count and the recheck | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
+| The waiting count and the recheck leave an overridden posting out | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
+| No worker module but `db` reads `overrides`, and there only the waiting count, the recheck and the rescued postings with no description | `apps/worker/tests/test_rescued_description.py::test_overrides_is_read_in_three_places_and_only_in_db` |
+| A rescued posting with no description gets it on its board's next fetch, and nothing else of it changes but its latest check | `apps/worker/tests/test_rescued_description.py::test_a_rescued_posting_gets_its_description_on_the_next_fetch_and_nothing_else_changes` |
+| A cut posting that is not rescued costs no detail call | `apps/worker/tests/test_rescued_description.py::test_a_cut_posting_that_is_not_rescued_costs_no_detail_call` |
+| A stored description is never overwritten | `apps/worker/tests/test_rescued_description.py::test_a_stored_description_is_never_overwritten` |
+| A detail answered with no text is asked for once per rescue | `apps/worker/tests/test_rescued_description.py::test_a_detail_with_no_text_is_asked_for_once_per_rescue` |
+| A detail call that failed is made again on the next pass | `apps/worker/tests/test_rescued_description.py::test_a_detail_call_that_failed_is_made_again_on_the_next_pass` |
+| A rescued posting whose board met the bot wall says `bot_wall` and is asked for again on the next pass | `apps/worker/tests/test_rescued_description.py::test_a_bot_wall_is_named_and_the_next_pass_asks_again` |
+| A walled host gets one detail call in a pass, over the postings and boards of a source that asks over plain HTTP | `apps/worker/tests/test_rescued_description.py::test_a_walled_host_gets_one_detail_call_in_a_pass_whatever_the_boards_and_postings` |
+| The text of a challenge page served as a 200 is never stored as a description | `apps/worker/tests/test_rescued_description.py::test_a_challenge_served_as_a_200_is_no_answer_and_no_description` |
+| A job page that quotes the challenge's sentence, in its text or a `<noscript>`, is an ordinary page | `apps/worker/tests/test_rescued_description.py::test_a_page_that_quotes_the_challenge_is_an_ordinary_page` |
+| One challenged render is one failure, and the board goes on | `apps/worker/tests/test_rescued_description.py::test_a_challenged_render_is_one_failure_and_the_board_goes_on` |
+| A render without the description's element is no answer | `apps/worker/tests/test_rescued_description.py::test_a_render_that_did_not_finish_is_no_answer` |
+| Rescued postings that fail on every pass keep no new posting out | `apps/worker/tests/test_rescued_description.py::test_rescued_postings_that_always_fail_keep_no_new_posting_out` |
+| The wall is recorded only on rescued postings the board listed | `apps/worker/tests/test_rescued_description.py::test_the_wall_is_recorded_only_on_postings_the_board_listed` |
+| The dialog says when no description is stored, and what would fetch it | `apps/web/src/components/__tests__/JobDetailModal.test.tsx::says when no description is stored, and what would fetch it` |
+| MCP says when no description is stored | `apps/web/src/__tests__/mcp.int.test.ts::a posting with no stored description says so (#441)` |
 | Each row shows the profile version its verdict was judged under | `apps/web/src/__tests__/posting-state.int.test.ts::each row shows the profile version its verdict was judged under` |
 | Retired stages, states and filter keys are rejected | `apps/web/src/__tests__/posting-state.int.test.ts::the filter rejects retired stages and keys` |
 | The Jobs view writes only Mark Applied, Not interested and Rescue | `apps/web/src/__tests__/readonly-dashboard.test.ts::the Jobs view wires only reads, Mark Applied, Not interested and Rescue from the job actions` |
@@ -1789,6 +1839,9 @@ changes it.
 | Two Mark Applied calls at once record one application | `apps/web/src/__tests__/posting-state.int.test.ts::two Mark Applied calls at once record one application` |
 | Marking the last row of the last page applied steps back a page | `apps/web/e2e/apply-loop.spec.ts::marking the last row of the last page applied steps back to the page before it` |
 | The list is ordered by `posted_at` desc, then id desc | `apps/web/src/__tests__/actions.int.test.ts::getJobPostings sorts newest posted only` |
+| A posting with no posted date is ordered, paged and filtered by the day it was first stored | `apps/web/src/__tests__/actions.int.test.ts::a posting with no posted date is ordered, paged and filtered by the day it was first stored` |
+| The web says "first seen" for a posting with no posted date | `apps/web/src/components/__tests__/DiscoveredJobsTable.test.tsx::a posting with no posted date says when it was first seen` |
+| MCP returns a missing posted date as null, beside `created_at` | `apps/web/src/__tests__/mcp.int.test.ts::a posting with no posted date has posted_at null beside created_at, and counts from the day it was first stored` |
 | A link is refused, not re-pointed | `apps/web/src/__tests__/link.int.test.ts::a link is refused, not re-pointed, and the same pair twice changes nothing` |
 | A feed ingests only the surfaced ids, under the board's source | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_keeps_only_surfaced_ids_and_counts_unresolved` |
 | A failed feed download costs the feed, not the pass | `apps/worker/tests/test_pass_records.py::test_a_failed_feed_download_is_recorded_and_the_pass_goes_on` |

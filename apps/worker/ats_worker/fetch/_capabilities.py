@@ -49,6 +49,12 @@ class Capabilities:
     # `fetch` accepts `inactive`, a list it appends the external_id of each listed posting
     # whose detail explicitly reports it closed: not a failed detail.
     reports_inactive: bool = False
+    # `fetch` can be asked for the description of one stored posting: its gate honours the
+    # verdict `last` (hydrate, after every other posting), and it accepts `textless`, a list it
+    # appends the external_id of each such posting whose detail the board answered and that
+    # has no description there: asking again gets no more. A detail call that failed, or was
+    # not made, appends nothing.
+    reports_textless: bool = False
     # `fetch` accepts `stopped`, a list it appends the exception that ended the board
     # early, returning the postings it had walked instead of raising. The caller records
     # that error as the board's health and counts no absence from the short list.

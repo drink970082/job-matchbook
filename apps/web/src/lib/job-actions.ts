@@ -21,7 +21,7 @@ export interface JobPostingsFilter {
     state?: PostingState
     search?: string
     searchScope?: JobSearchScope
-    postedSince?: string // YYYY-MM-DD, the viewer's local cutoff date (inclusive)
+    postedSince?: string // YYYY-MM-DD, the viewer's local cutoff date (inclusive), on POSTED_DAY_SQL
     page?: number
     size?: number
 }
@@ -87,6 +87,11 @@ const allPostingColumnsListed: [UnlistedPostingColumn] extends [never] ? true : 
 void allPostingColumnsListed
 const POSTING_COLUMNS_SQL = POSTING_COLUMNS.map((column) => `p.${column}`).join(', ')
 
+// The day the list is ordered and filtered on: the source's posted date, or, when it gives
+// none, the day the posting was first stored (#472), so it neither sinks nor drops out. Both
+// are YYYY-MM-DD text: posted_at is stored as one, created_at is an ISO timestamp in UTC.
+const POSTED_DAY_SQL = 'COALESCE(p.posted_at, substr(p.created_at, 1, 10))'
+
 const FROM_SQL = `FROM job_postings p
     LEFT JOIN requirements_verdicts s ON s.job_posting_id=p.id
     LEFT JOIN triage_verdicts j ON j.job_posting_id=p.id
@@ -98,7 +103,7 @@ function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
     const searchScope = filter.searchScope ?? 'metadata'
     const state = filter.state ?? 'kept'
     const clauses: Prisma.Sql[] = [Prisma.sql`(${Prisma.raw(STATE_SQL)}) = ${state}`]
-    if (filter.postedSince) clauses.push(Prisma.sql`p.posted_at >= ${filter.postedSince}`)
+    if (filter.postedSince) clauses.push(Prisma.sql`${Prisma.raw(POSTED_DAY_SQL)} >= ${filter.postedSince}`)
     if (search) {
         const pattern = likeLiteral(search)
         const bodyClause = searchScope === 'all_text'
@@ -162,13 +167,14 @@ function inventoryRow(row: RawInventoryPosting, open: UnlinkedApplications) {
 }
 export type InventoryPosting = ReturnType<typeof inventoryRow>
 
-// Newest posted first by default (no fit order, #207).
+// Newest posted first (no fit order, #207); the id makes the order total, so pages neither
+// skip nor repeat a row.
 export async function getJobPostings(params: JobPostingsFilter = {}) {
     validateJobPostingsFilter(params)
     const page = Math.max(0, Math.floor(params.page ?? 0))
     const size = Math.min(100, Math.max(1, Math.floor(params.size ?? 25)))
     const where = jobsWhereSql(params)
-    const orderSql = Prisma.raw('p.posted_at DESC, p.id DESC')
+    const orderSql = Prisma.raw(`${POSTED_DAY_SQL} DESC, p.id DESC`)
     const [rows, countRows] = await Promise.all([
         prisma.$queryRaw<RawInventoryPosting[]>(Prisma.sql`
             SELECT ${Prisma.raw(INVENTORY_SELECT_SQL)}
