@@ -144,6 +144,7 @@ CREATE TABLE "candidate_profile" (
     "exclude_contract" BOOLEAN NOT NULL DEFAULT false,
     "education" TEXT NOT NULL DEFAULT '[]',
     "experience" TEXT NOT NULL DEFAULT '[]',
+    "max_required_years" INTEGER,
     "target_roles" TEXT NOT NULL DEFAULT '[]',
     "open_to" TEXT NOT NULL DEFAULT '[]',
     "not_interested" TEXT NOT NULL DEFAULT '[]',

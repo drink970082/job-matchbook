@@ -24,6 +24,7 @@ export interface ProfileFields {
     exclude_contract: boolean
     education: Education[]
     experience: Experience[]
+    max_required_years: number | null // the most a posting may require; null = no experience cut, 0 is a real value
     target_roles: string[]
     open_to: string[]
     not_interested: string[]
@@ -40,9 +41,10 @@ const MAX_CLEARANCE = 100
 const MAX_AGE_DAYS = 3650
 const MAX_PROFILE_TEXT = 16000
 const MAX_YOE_CONTEXT = 2000
-// What triage reads (background, preferences, custom context and packs).
-export const TRIAGE_FIELDS: readonly ProfileField[] = ['education', 'experience', 'target_roles', 'open_to',
-    'not_interested', 'custom_triage_context', 'custom_packs']
+const MAX_YEARS = 60
+// What triage reads (background, maximum required years, preferences, custom context and packs).
+export const TRIAGE_FIELDS: readonly ProfileField[] = ['education', 'experience', 'max_required_years',
+    'target_roles', 'open_to', 'not_interested', 'custom_triage_context', 'custom_packs']
 export const PROFILE_FIELDS: readonly ProfileField[] = ['title_include', 'title_exclude', 'max_age_days', 'locations',
     'work_authorization', 'security_clearance', 'exclude_internships', 'exclude_contract', ...TRIAGE_FIELDS]
 
@@ -84,8 +86,8 @@ function experience(v: unknown): Experience[] {
     return list(v, 'experience', MAX_ROWS).map((r) => {
         const e = onlyKeys(obj(r, 'experience entry'), 'an experience entry', ['title', 'company', 'years'])
         const years = e.years ?? 0
-        if (typeof years !== 'number' || !Number.isFinite(years) || years < 0 || years > 60) {
-            throw new Refusal('years must be a number from 0 to 60')
+        if (typeof years !== 'number' || !Number.isFinite(years) || years < 0 || years > MAX_YEARS) {
+            throw new Refusal(`years must be a number from 0 to ${MAX_YEARS}`)
         }
         return { title: text(e.title ?? '', 'title', MAX_TEXT), company: text(e.company ?? '', 'company', MAX_TEXT), years }
     }).filter((e) => e.title || e.company || e.years)
@@ -147,6 +149,13 @@ export function validateProfilePatch(input: unknown, storedProfileText?: string)
     }
     if (o.education !== undefined) out.education = education(o.education)
     if (o.experience !== undefined) out.experience = experience(o.experience)
+    if (o.max_required_years !== undefined) {
+        const n = o.max_required_years
+        if (n !== null && (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > MAX_YEARS)) {
+            throw new Refusal(`max_required_years must be empty or a whole number from 0 to ${MAX_YEARS}`)
+        }
+        out.max_required_years = n
+    }
     if (o.custom_triage_context !== undefined) out.custom_triage_context = triageContext(o.custom_triage_context, storedProfileText)
     if (o.custom_packs !== undefined) {
         if (o.custom_packs !== null) throw new Refusal('custom_packs can only be cleared (null): packs are not set here')
@@ -155,16 +164,12 @@ export function validateProfilePatch(input: unknown, storedProfileText?: string)
     return out
 }
 
-// --- derived fields (worker: profile.highest_degree / profile.total_years) ---------
+// --- derived field (worker: profile.highest_degree) --------------------------------
 
 export function highestDegree(rows: { degree: string }[]): string {
     const ranks = rows.map((e) => (DEGREES as readonly string[]).indexOf(e.degree)).filter((i) => i >= 0)
     return ranks.length ? DEGREES[Math.max(...ranks)] : ''
 }
-
-// Rounded to 0.01 so 1.1 + 2.2 reads 3.3, not 3.3000000000000003.
-export const totalYears = (rows: { years: number }[]) =>
-    Math.round(rows.reduce((n, e) => n + (Number(e.years) || 0), 0) * 100) / 100
 
 // --- stored row <-> fields -------------------------------------------------------
 
@@ -197,10 +202,10 @@ export function profileView(row: Row) {
         security_clearance: String(row.security_clearance ?? ''),
         exclude_internships: Boolean(row.exclude_internships),
         exclude_contract: Boolean(row.exclude_contract),
+        max_required_years: (row.max_required_years as number | null | undefined) ?? null,
         custom_triage_context: context,
         packs: row.custom_packs ? 'custom' as const : 'default' as const,
         highest_degree: highestDegree(fields.education),
-        total_years: totalYears(fields.experience),
         triage_configured: fields.target_roles.length > 0 || context !== null,
         version: Number(row.version),
         actor: String(row.actor),

@@ -1110,6 +1110,7 @@ def test_a_categorized_requirements_failure_is_stored_on_the_requirements(tmp_pa
     (True, None, None),
     (False, "DROP TABLE worker_runs", "make db-push"),    # a DB pushed before #247
     (False, "ALTER TABLE triage_verdicts DROP COLUMN failed_attempts", "make db-push"),  # #317
+    (False, "ALTER TABLE candidate_profile DROP COLUMN max_required_years", "make db-push"),  # #432
 ])
 def test_the_daemon_refuses_to_start_on_a_schema_it_does_not_write(
         has_table, drop, fix, monkeypatch, tmp_path):

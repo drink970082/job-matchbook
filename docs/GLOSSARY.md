@@ -23,12 +23,17 @@ it, or list it under "Not yet renamed" with the issue that will.
 - **candidate profile**: the one stored description of the user: scope, requirements,
   preferences.
 - **requirement**: a fact the candidate cannot change: location, work authorization and
-  sponsorship, degree, clearance, years of experience.
+  sponsorship, degree, clearance, years of experience. The requirements stage checks all but
+  the last: the triage stage cuts on years of experience.
 - **preference**: what the candidate wants: target roles, what they are open to, what they
   are not interested in.
 - **requirements stage**: cuts a stored posting that fails a requirement. Facts are
   extracted from the posting text; code decides.
-- **triage stage**: a keep or cut judgment against the preferences.
+- **triage stage**: a keep or cut judgment against the preferences and the maximum required
+  years.
+- **maximum required years**: the most years of experience a posting may require, as the user
+  states it (`max_required_years`). Unset is no experience cut; 0 cuts every posting that
+  requires any.
 - **provider**: the model service a stage calls. JEV is a triage provider.
 - **default provider**: the provider both stages use unless a stage has its own.
 - **call cap**: the most provider calls the requirements stage makes in one pass. Unset is

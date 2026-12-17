@@ -181,12 +181,15 @@ Triage reads the candidate profile (education, experience, at least one target r
 and the committed default question packs (`apps/worker/ats_worker/triage_packs/`).
 `openrouter-native` needs an OpenRouter key and is capped by the triage spend cap; any other
 provider (`extract`) answers the same packs (it receives your profile), unvalidated, with the
-triage limit as its only cap: on a metered `api` provider that is two uncapped calls per
+triage limit as its only cap: on a metered `api` provider that is up to two uncapped calls per
 posting per pass unless you set it. The measurements in SPEC are for the operator's private
-packs; the default packs are unmeasured on either.
+packs. The default preference pack is unmeasured; the default experience question was checked on
+a private sample before release.
 
-The years in your profile's experience entries are what the default experience question
-compares against: it cuts a posting whose required minimum is above them.
+Triage cuts on required years only when you set "Most years of experience a posting may
+require" in the profile. Blank means no experience cut (and one call per posting instead of
+two); 0 cuts every posting that requires any years. The years in your experience entries are
+background and set nothing.
 
 **What works with what you have** (keys go under Settings, AI provider, Keys):
 

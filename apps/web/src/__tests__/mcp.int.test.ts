@@ -226,6 +226,16 @@ test('a stored triage result with answers that decided nothing reads as its verd
     expect(JSON.stringify([...read, kept, cut])).not.toMatch(/old_extra|old_pick|old_odds|0\.4321/)
 })
 
+test.each(['required_yoe_above_max', 'required_yoe_3_plus', 'required_yoe_above_candidate'])(
+    'a cut stored with %s, a retired code included, shows its code on the web and MCP (#432)', async (code) => {
+        const job = await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'cut' }) })
+        await prisma.triage_verdicts.create({ data: { job_posting_id: job.id, state: 'complete', verdict: 'cut',
+            reasons_json: JSON.stringify([code]), profile_version: 1, last_attempted_at: 'x', created_at: 'x' } })
+        const reason = { by: 'triage', codes: [code], text: null }
+        expect((await getJobPostings({ state: 'cut' })).data[0].reason).toEqual(reason)
+        expect((await call('get_job', { job_id: job.id })).data).toMatchObject({ state: 'cut', reason })
+    })
+
 test('no prompt is served to either key (#476)', async () => {
     const send = async (method: string, params: unknown, key: string) => (await handleMcpRequest(post(rpc(method, params), key))).json()
     for (const key of [READ, RW]) {
@@ -356,6 +366,8 @@ test('sources, profile, setup status and link suggestions read through the web a
     expect(sources.sources[0]).toHaveProperty('health')
 
     expect((await call('get_candidate_profile')).data).toEqual({ candidate_profile: null })
+    await prisma.candidate_profile.create({ data: { id: 1, max_required_years: 0, actor: 'web', updated_at: 'x' } })
+    expect((await call('get_candidate_profile')).data.candidate_profile.max_required_years).toBe(0)
     const setup = (await call('get_setup_status')).data
     expect(setup.complete).toBe(false)
     expect(setup.steps).toMatchObject({ sources: true, requirements: false })

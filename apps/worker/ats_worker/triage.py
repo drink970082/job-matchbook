@@ -1,18 +1,19 @@
-"""Triage, the keep/skip stage, with the JEV provider: two native OpenRouter JEV
+"""Triage, the keep/skip stage, with the JEV provider: up to two native OpenRouter JEV
 questions per posting that passed the requirements stage.
 
 A posting is `cut` when the preference question (policy C) answers `weak` OR the
-required-YOE side question answers `three_plus` or `above_candidate` (YOE_SKIP);
-everything else is `kept`, including
-`unknown`. A completed verdict is the posting's stored verdict (`job_postings.verdict`);
+required-YOE side question answers `above_max` (YOE_CUT); everything else is `kept`,
+including `unknown`. Without a maximum in the profile the second question is not asked, and
+the preference answer alone is the verdict. A completed verdict is the posting's stored verdict (`job_postings.verdict`);
 the human's override sits above it in the derived state. Contract and measured basis: docs/STAGES.md sections 4 and 5.6.
 
 The four inputs (INPUT_TEXTS) come from the candidate profile
 (`profile.CandidateProfile.triage_texts`):
   profile_text  the preference context, sent verbatim as C's candidate_context
   c_pack        policy C pack (one `choice` question, `preference`)
-  yoe_pack      side pack (one `choice` question, `required_yoe_for_candidate`)
-  yoe_context   education/experience facts sent with the YOE question
+  yoe_pack      side pack (one `choice` question, `required_yoe_for_candidate`), rendered
+                with the profile's maximum; None = not asked
+  degree_text   the candidate's highest degree, sent with the YOE question
 Any other triage provider (`extract`, see `assess_extract`) answers the same packs as a
 requirements-stage provider. HTTP is injected; nothing here reads the environment.
 """
@@ -64,9 +65,16 @@ class TriageInputs:
     profile_text: str
     c_pack: dict
     c_questions: NativeJevQuestionSet
-    yoe_pack: dict
-    yoe_questions: NativeJevQuestionSet
-    yoe_context: str
+    yoe_pack: dict | None
+    yoe_questions: NativeJevQuestionSet | None
+    degree_text: str
+
+    def calls(self) -> list[tuple[dict, NativeJevQuestionSet, str]]:
+        """One call per question to ask: its pack, validated questions and context."""
+        asked = [(self.c_pack, self.c_questions, self.profile_text)]
+        if self.yoe_pack is not None:
+            asked.append((self.yoe_pack, self.yoe_questions, self.degree_text))
+        return asked
 
 
 def _pack(text: str, name: str, required_question: str,
@@ -86,15 +94,16 @@ def _pack(text: str, name: str, required_question: str,
 
 
 # The inputs as texts (what the candidate profile yields).
-INPUT_TEXTS = ("profile_text", "c_pack", "yoe_pack", "yoe_context")
+INPUT_TEXTS = ("profile_text", "c_pack", "yoe_pack", "degree_text")
 
 
-def inputs_from_texts(texts: dict[str, str]) -> TriageInputs:
+def inputs_from_texts(texts: dict[str, str | None]) -> TriageInputs:
     c_pack, c_questions = _pack(texts["c_pack"], "question-pack.json", PREFERENCE_Q, {"weak"})
-    yoe_pack, yoe_questions = _pack(texts["yoe_pack"], "yoe-pack.json", YOE_Q, set(YOE_SKIP))
+    yoe_pack, yoe_questions = (None, None) if texts["yoe_pack"] is None else _pack(
+        texts["yoe_pack"], "yoe-pack.json", YOE_Q, set(YOE_CUT))
     return TriageInputs(
         profile_text=texts["profile_text"], c_pack=c_pack, c_questions=c_questions,
-        yoe_pack=yoe_pack, yoe_questions=yoe_questions, yoe_context=texts["yoe_context"].strip())
+        yoe_pack=yoe_pack, yoe_questions=yoe_questions, degree_text=texts["degree_text"].strip())
 
 
 def _wire(pack: dict) -> dict:
@@ -110,19 +119,28 @@ def request_body(posting: dict, pack: dict, candidate_context: str) -> bytes:
     return enc({"model": REQUESTED_MODEL, "questions": _wire(pack), "state": state})
 
 
-# The YOE skip criteria: `three_plus` is the measured fixed 3-year floor (the operator's
-# pack); `above_candidate` compares the posting against the candidate profile's years, so
-# the filter fits any experience level.
-YOE_SKIP = {"three_plus": "required_yoe_3_plus", "above_candidate": "required_yoe_above_candidate"}
+# The experience answers that cut, with the reason each stores. The committed pack has
+# `above_max` alone. The other two are criteria a stored custom pack may hold: they cut, and
+# are stored, as before, until #433 deletes custom packs and these entries.
+YOE_CUT = {"above_max": "required_yoe_above_max",
+           "three_plus": "required_yoe_3_plus", "above_candidate": "required_yoe_above_candidate"}
 
 
-def decide(preference: str, required_yoe: str) -> tuple[str, list[str]]:
+def decide(preference: str, required_yoe: str | None) -> tuple[str, list[str]]:
+    """`required_yoe` is None when the question was not asked."""
     reasons = []
     if preference == "weak":
         reasons.append("preference_weak")
-    if required_yoe in YOE_SKIP:
-        reasons.append(YOE_SKIP[required_yoe])
+    if required_yoe in YOE_CUT:
+        reasons.append(YOE_CUT[required_yoe])
     return ("cut" if reasons else "kept"), reasons
+
+
+def _settled(answers: list[dict], cost: str) -> dict:
+    """A posting's verdict from the answers to every question asked (TriageInputs.calls)."""
+    result = dict(zip(("policy_c", "yoe"), answers))
+    verdict, reasons = decide(result["policy_c"][PREFERENCE_Q], result.get("yoe", {}).get(YOE_Q))
+    return {"verdict": verdict, "reasons": reasons, "cost_usd": cost, "result": result}
 
 
 class OpenRouterClient:
@@ -178,23 +196,22 @@ EMPTY_POSTING = {"company_name": "", "job_title": "", "location": "", "descripti
 def context_too_large(inputs: TriageInputs, *, extract: bool) -> bool:
     """The candidate context alone overflows a request, so every posting would: a
     configuration fault (skip the stage, count no attempt), not a posting's."""
-    calls = ((inputs.c_pack, inputs.profile_text), (inputs.yoe_pack, inputs.yoe_context))
     if extract:
         return any(len(extract_prompt(EMPTY_POSTING, pack, ctx).encode()) > MAX_REQUEST_BYTES
-                   for pack, ctx in calls)
+                   for pack, _, ctx in inputs.calls())
     return any(len(request_body(EMPTY_POSTING, pack, ctx)) > MAX_REQUEST_BYTES
-               for pack, ctx in calls)
+               for pack, _, ctx in inputs.calls())
 
 
 def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple[dict, Decimal]],
            resolved_model: str) -> dict:
-    """Ask both questions for one posting; raise TriageError on any failure."""
-    calls = ((inputs.c_pack, inputs.profile_text), (inputs.yoe_pack, inputs.yoe_context))
-    bodies = [request_body(posting, pack, ctx) for pack, ctx in calls]
+    """Ask every question for one posting; raise TriageError on any failure."""
+    calls = inputs.calls()
+    bodies = [request_body(posting, pack, ctx) for pack, _, ctx in calls]
     if any(len(b) > MAX_REQUEST_BYTES for b in bodies):
         raise TriageError("request_too_large")
     answers, cost = [], Decimal(0)
-    for question_set, body in zip((inputs.c_questions, inputs.yoe_questions), bodies):
+    for (_, question_set, _), body in zip(calls, bodies):
         try:
             value, charge = post(body)
         except TriageError as exc:
@@ -208,15 +225,13 @@ def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple
             error.cost = cost
             raise error from None
         answers.append({a.question_id: a.choice for a in native.answers})
-    verdict, reasons = decide(answers[0][PREFERENCE_Q], answers[1][YOE_Q])
-    return {"verdict": verdict, "reasons": reasons, "cost_usd": str(cost),
-            "result": {"policy_c": answers[0], "yoe": answers[1]}}
+    return _settled(answers, str(cost))
 
 
 # --- extract: the same packs through the shared `extract` seam ------
 # Each pack is one prompt + enum JSON schema, so the C and YOE questions stay in separate
 # contexts as on the native path. UNVALIDATED: the native measurements do not carry over.
-# The seam reports no cost, so the triage limit (postings, two calls each) is the only cap here.
+# The seam reports no cost, so the triage limit (postings, up to two calls each) is the only cap here.
 # Ollama ignores the schema (format="json"): there the enum lives in the prompt only.
 
 
@@ -270,18 +285,16 @@ def assess_extract(posting: dict, *, inputs: TriageInputs, extract: Callable[[st
     """`assess` over the requirements stage seam; raise TriageError on any failure (cost is unknown: 0).
     `max_description_chars` truncates the JD the way the requirements stage does (num_ctx * 2); the
     questions go last so a context overflow drops the head of the data, not them."""
-    calls = ((inputs.c_pack, inputs.profile_text), (inputs.yoe_pack, inputs.yoe_context))
-    prompts = [extract_prompt(posting, pack, ctx, max_description_chars) for pack, ctx in calls]
+    calls = inputs.calls()
+    prompts = [extract_prompt(posting, pack, ctx, max_description_chars) for pack, _, ctx in calls]
     if any(len(p.encode()) > MAX_REQUEST_BYTES for p in prompts):
         raise TriageError("request_too_large")
     answers = []
-    for (pack, _), prompt in zip(calls, prompts):
+    for (pack, _, _), prompt in zip(calls, prompts):
         try:
             value = extract(prompt, answer_schema(pack))
         except Exception:  # noqa: BLE001 - exception text may echo job data
             # The seam cannot tell a request fault from an outage: never an attempt.
             raise TriageError("provider_unavailable") from None
         answers.append(_checked_answers(value, pack))
-    verdict, reasons = decide(answers[0][PREFERENCE_Q], answers[1][YOE_Q])
-    return {"verdict": verdict, "reasons": reasons, "cost_usd": "0",
-            "result": {"policy_c": answers[0], "yoe": answers[1]}}
+    return _settled(answers, "0")

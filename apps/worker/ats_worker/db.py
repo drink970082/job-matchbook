@@ -331,6 +331,7 @@ REQUIRED_SCHEMA = {
     "requirements_verdicts": (),
     "triage_verdicts": ("failed_attempts",),
     "worker_runs": (),
+    "candidate_profile": ("max_required_years",),
 }
 
 
