@@ -1,9 +1,12 @@
 """Preflight (`ats_worker.doctor`): status-line report, core-hard exit semantics."""
 import sqlite3
+import sys
+import types
 
 import pytest
 
 from ats_worker import doctor
+from ats_worker.fetch import browser
 
 
 def _find_all(name):      # every dep present
@@ -27,18 +30,18 @@ def _by_label(checks):
 
 
 def _make_db(path, *, with_table=True, provider="codex", triage="openrouter-native",
-             base_url=None, key=("openrouter", "https://openrouter.ai/api/v1")):
+             base_url=None, browser_sources=0, key=("openrouter", "https://openrouter.ai/api/v1")):
     conn = sqlite3.connect(path)
     if with_table:
         conn.execute("CREATE TABLE job_postings (id INTEGER PRIMARY KEY)")
         conn.execute("CREATE TABLE runtime_settings (id INTEGER PRIMARY KEY, "
                      "provider_backend TEXT, triage_backend TEXT, provider_model TEXT, "
-                     "provider_base_url TEXT)")
+                     "provider_base_url TEXT, browser_sources INTEGER)")
         conn.execute("CREATE TABLE runtime_secrets (name TEXT PRIMARY KEY, value TEXT, "
                      "base_url TEXT)")
         if provider:
-            conn.execute("INSERT INTO runtime_settings VALUES (1, ?, ?, 'm', ?)",
-                         (provider, triage, base_url))
+            conn.execute("INSERT INTO runtime_settings VALUES (1, ?, ?, 'm', ?, ?)",
+                         (provider, triage, base_url, browser_sources))
         if key:
             conn.execute("INSERT INTO runtime_secrets VALUES (?, 'sk-SECRET', ?)", key)
     conn.commit()
@@ -48,7 +51,7 @@ def _make_db(path, *, with_table=True, provider="codex", triage="openrouter-nati
 def _run(**over):
     kw = dict(env={}, find_spec=_find_all, which=lambda c: f"/usr/bin/{c}",
               http_get=_http_ok, connect=sqlite3.connect, db_path=":memory:",
-              run_cmd=lambda argv: (0, "active\n"))
+              run_cmd=lambda argv: (0, "active\n"), stealth=object)
     kw.update(over)
     # :memory: has no job_postings table, so default db_row is a miss unless overridden
     return doctor.run_checks(**kw)
@@ -166,6 +169,49 @@ def test_the_daemon_dep_row_flags_apscheduler_before_the_unit_crash_loops():
 
     [row] = [c for c in _run() if c.label == "daemon dep"]
     assert row.ok is True
+
+
+@pytest.mark.parametrize("absent, stealth, ok, says", [
+    ((), object, True, "present"),
+    ((), lambda: None, False, "playwright-stealth MISSING"),
+    (("playwright",), lambda: None, False, "every browser-source board fails")])
+def test_the_browser_extra_row_names_what_is_missing(tmp_path, absent, stealth, ok, says):
+    path = tmp_path / "applications.db"
+    _make_db(str(path), browser_sources=1)
+    row = _by_label(_run(db_path=str(path), stealth=stealth,
+                         find_spec=lambda n: None if n in absent else object()))["browser extra"]
+    assert (row.ok, row.core) == (ok, False) and says in row.detail
+    assert ("requirements-browser.txt" in row.detail) is not ok
+
+
+def test_doctor_and_a_pass_agree_on_an_old_stealth_extra(tmp_path, monkeypatch, capsys):
+    # 1.x is found by find_spec and has no `Stealth`, so a pass renders without it.
+    monkeypatch.setitem(sys.modules, "playwright_stealth", types.ModuleType("playwright_stealth"))
+    path = tmp_path / "applications.db"
+    _make_db(str(path), browser_sources=1)
+    assert not _by_label(_run(db_path=str(path), stealth=doctor.stealth_class))["browser extra"].ok
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DB_PATH", str(path))
+    monkeypatch.setattr(doctor.importlib.util, "find_spec", _find_all)
+    doctor.main()
+    assert "playwright-stealth MISSING or too old" in capsys.readouterr().out
+    browser.pass_boundary()
+    assert browser._stealth_context(lambda: "unpatched") == "unpatched"
+    assert "playwright-stealth is missing or too old" in capsys.readouterr().out
+
+
+def test_the_browser_extra_is_checked_only_while_browser_sources_are_on(tmp_path):
+    off, unset = tmp_path / "off.db", tmp_path / "unset.db"
+    _make_db(str(off))
+    assert "browser extra" not in _by_label(_run(db_path=str(off)))
+    # Also when the settings do not resolve: the flag is stored whatever else is missing.
+    _make_db(str(unset), provider="codex", browser_sources=1)
+    conn = sqlite3.connect(unset)
+    conn.execute("UPDATE runtime_settings SET provider_backend=NULL")
+    conn.commit()
+    conn.close()
+    rows = _by_label(_run(db_path=str(unset)))
+    assert not rows["settings"].ok and rows["browser extra"].ok
 
 
 def test_backend_row_lists_the_registry_and_flags_an_unknown_value():

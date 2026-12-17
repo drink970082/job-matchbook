@@ -286,7 +286,9 @@ function addReadTools(server: McpServer) {
             '(postings first stored in 30 days), has_recipe, its last pass (last_fetched_at, ' +
             'last_fetch_status, last_fetched, last_stored, last_new, last_bodyless, ' +
             'last_detail_failed, last_desc_median) and `health`: never_fetched, disabled, ' +
-            'fetch_failed, empty, details_failed, bodyless, stored_zero, teaser or ok. last_fetch_status ' +
+            'fetch_failed, stopped_listing, empty, details_failed, bodyless, stored_zero, teaser or ok. ' +
+            '`stopped_listing`: a recipe board that has stored postings listed none, so its recipe may match nothing ' +
+            'any more: do not report that the company has no open jobs. last_fetch_status ' +
             '`bot_wall`: the site blocks the worker with a Cloudflare challenge, and no retry helps; `detail_breaker`: ' +
             'its detail requests kept failing, so the rest of the board waits for a later pass.',
         annotations: READ_ONLY,

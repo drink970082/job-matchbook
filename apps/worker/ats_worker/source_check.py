@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from .config import RECIPE_SOURCES
-from .util import DetailBreakerTripped, is_bot_wall
+from .util import BotWall, DetailBreakerTripped, is_bot_wall
 
 SOURCE_ERROR_CATEGORIES = frozenset({
     "invalid_request", "malformed_response", "identity_mismatch", "company_mismatch",
@@ -18,7 +18,7 @@ SOURCE_ERROR_CATEGORIES = frozenset({
 def observation_error_category(exc: Exception) -> str:
     """Map a transport/parse exception to a closed, non-sensitive category."""
     response = getattr(exc, "response", None)
-    if is_bot_wall(response):
+    if isinstance(exc, BotWall) or is_bot_wall(response):
         return "bot_wall"
     status = getattr(response, "status_code", None)
     if status == 403:

@@ -11,6 +11,7 @@ import { startMcpListener } from '@/lib/mcp/listen'
 import { run } from '@/lib/mcp/result'
 import { getActivityStatus } from '@/lib/activity-actions'
 import { getActivityTimeline } from '@/lib/audit-actions'
+import { BOARD_HEALTH } from '@/lib/board-health'
 import { getJobPostings } from '@/lib/job-actions'
 import { pageProblem } from '@/lib/page-problem'
 import { describePass } from '@/lib/pass-record'
@@ -479,6 +480,8 @@ test('sources, profile, setup status and link suggestions read through the web a
     expect(sources.sources.map((s: { has_recipe: boolean }) => s.has_recipe).sort()).toEqual([false, true])
     expect(JSON.stringify(sources)).not.toContain('s3cret')
     expect(sources.sources[0]).toHaveProperty('health')
+    const about = (await listTools(READ)).find((t) => t.name === 'list_sources')!.description!
+    expect(BOARD_HEALTH.filter((h) => !new RegExp(`\\b${h}\\b`).test(about))).toEqual([])
 
     expect((await call('get_candidate_profile')).data).toEqual({ candidate_profile: null })
     await prisma.candidate_profile.create({ data: { id: 1, max_required_years: 0, actor: 'web', updated_at: 'x' } })
