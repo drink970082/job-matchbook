@@ -61,7 +61,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   override too, and a change whose record cannot be read shows its number instead of "undefined".
 - **The last pass says what it did, on the Activity page and over MCP (#447)**: the requirements line
   gives how many postings were checked and how many were cut, then the provider calls. It gave the calls as "checked".
-  Postings your requirements cut as they were fetched are not in these numbers; the intake funnel has both.
+  Postings your requirements cut as they were fetched are not in these numbers; the intake funnel has both, of the postings its own passes stored.
   Deferred postings name what held them back, "stopped: call cap" or "stopped: breaker". The closures line turns into a
   warning when more than half of its checks were inconclusive, which is usual today (#329): a closed posting
   may still be shown as open.

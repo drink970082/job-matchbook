@@ -306,7 +306,8 @@ function addReadTools(server: McpServer) {
             'reason {requirements, triage, human}; `kept` is how many of those postings are kept now. ' +
             'A pass with status ok can have done part of its work: tell the operator of last_pass.problem ' +
             '(null when none) and of each of last_pass.lines, one per stage, with warn true. The requirements line ' +
-            'leaves out the postings the requirements cut at fetch; the funnel counts both. ' +
+            'leaves out the postings the requirements cut at fetch; the funnel counts both, but ' +
+            'only of the postings its own passes stored, so do not subtract one from the other. ' +
             'generated_at is when this was read, not source freshness.',
         annotations: READ_ONLY,
     }, () => run(async () => {

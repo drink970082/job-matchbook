@@ -1655,7 +1655,7 @@ skipped stage or a failed board is a warning on its line, not a problem. The req
 gives how many postings were checked and cut (a check by the rules alone makes no call), the
 provider calls, and what held back the deferred ones (the call cap or the breaker). It counts
 that stage alone: a posting the same requirements cut at fetch is not in it, and the intake funnel
-counts both. The closures
+counts both, but only of the postings its own passes stored. The closures
 line warns when more than half of its checks were inconclusive; a posting passed over behind a
 bot wall was not checked, so it is named and not counted there. The strip's figures: new postings of 24 hours and
 7 days; "In progress", every posting in that state (`getStateCounts`), also one the
