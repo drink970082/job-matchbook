@@ -333,7 +333,6 @@ verdict is recorded.
 (`DEGREE_RANK`, `none` 0 to `phd` 5; `_degree_rank` is a substring match) and take the
 **lowest**: "PhD, or Master's degree" names two acceptable levels and the bar is the
 lower. It cuts when that rank is above the candidate's, with the note `requires <level>`.
-It also reads the older single-value `required_degree` shape.
 
 `_degree_stated` enumerates the recognized values (the closed set the prompt gives, plus
 `no degree`), never the no-data spellings; `none` counts as data.

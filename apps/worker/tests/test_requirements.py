@@ -408,24 +408,7 @@ def test_deterministic_requirements_noop_without_candidate():
 
 
 # degree: the LLM extracts which levels the posting NAMES plus a required/preferred
-# bool; CODE takes the lowest rank and compares. The legacy single-`required_degree`
-# shape below is an older extraction shape, still read.
-def test_higher_required_degree_disqualifies():
-    http = FakeHttp(_requirements_resp({"degree": {"required_degree": "phd"}}))
-    out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
-                               candidate={"highest_degree": "Master's"})
-    assert out["disqualified"] is True
-    assert "degree" in out["disqualification_reason"]
-
-
-def test_lower_or_no_required_degree_passes():
-    for req in ("bachelor's", "none", ""):
-        http = FakeHttp(_requirements_resp({"degree": {"required_degree": req}}))
-        out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
-                                   candidate={"highest_degree": "Master's"})
-        assert out["disqualified"] is False, req
-
-
+# bool; CODE takes the lowest rank and compares.
 def _degree_requirements(levels, required, cand="Master's"):
     http = FakeHttp(_requirements_resp(
         {"degree": {"degree_levels": levels, "degree_required": required}}))
@@ -447,6 +430,14 @@ def test_degree_levels_take_the_lowest_not_the_highest():
     out = _degree_requirements(["phd"], True)
     assert out["disqualified"] is True
     assert out["disqualification_reason"] == "degree: requires phd"
+
+
+def test_a_required_degree_up_to_the_candidates_own_passes():
+    # The equal level pins `>`, not `>=`.
+    for level in ("master's", "bachelor's", "none"):
+        out = _degree_requirements([level], True)
+        assert out["disqualified"] is False, level
+        assert out["requirements"]["degree"]["pass"] is True, level
 
 
 def test_a_merely_preferred_degree_is_not_a_bar():
@@ -473,7 +464,8 @@ def test_blind_degree_levels_leave_a_gap_for_the_fallback():
     for entry in ({"degree_levels": ["phd"], "degree_required": None},
                   {"degree_levels": None, "degree_required": "yes-ish"},
                   {"degree_levels": [], "degree_required": True},
-                  {"degree_levels": ["unclear"], "degree_required": True}):
+                  {"degree_levels": ["unclear"], "degree_required": True},
+                  {"required_degree": "phd"}):           # a key the prompt does not ask for
         out = requirements_engine._requirements_verdict({"screen": {"degree": entry}}, cand, "JD")
         assert "degree" not in out["requirements"], entry
     # "no degree required" needs no levels — it is a real answer, not a gap.
@@ -644,7 +636,7 @@ def test_is_internship_whole_word_matching():
 def test_skill_gap_and_unknown_keys_do_not_disqualify():
     # An invented key (skills) is ignored; a passing configured gate doesn't fail.
     http = FakeHttp(_requirements_resp({"skills": {"pass": False, "note": "no C++"},
-                                  "degree": {"required_degree": "bachelor's"}}))
+                                  "degree": {"degree_levels": ["bachelor's"], "degree_required": True}}))
     out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
                                candidate={"highest_degree": "Master's"})
     assert out["disqualified"] is False
@@ -654,7 +646,7 @@ def test_skill_gap_and_unknown_keys_do_not_disqualify():
 def test_unconfigured_requirement_is_not_checked():
     # Candidate sets only degree; a stray clearance extraction must be ignored.
     http = FakeHttp(_requirements_resp({"clearance": {"requires_clearance": True},
-                                  "degree": {"required_degree": "bachelor's"}}))
+                                  "degree": {"degree_levels": ["bachelor's"], "degree_required": True}}))
     out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
                                candidate={"highest_degree": "Master's"})
     assert out["disqualified"] is False
@@ -705,14 +697,6 @@ def test_empty_extraction_per_gate_never_disqualifies(gate, candidate):
 def test_non_dict_gate_entry_is_treated_as_empty():
     # A garbled (non-dict) extraction for a configured gate must not crash or fail.
     http = FakeHttp(_requirements_resp({"degree": "nonsense"}))
-    out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
-                               candidate={"highest_degree": "Master's"})
-    assert out["disqualified"] is False
-
-
-def test_equal_required_degree_passes_pinning_greater_than():
-    # required == candidate (master's) must PASS — pins `>` (not `>=`) in the gate.
-    http = FakeHttp(_requirements_resp({"degree": {"required_degree": "master's"}}))
     out = requirements_engine.evaluate_requirements(POSTING, extract=_ollama(http),
                                candidate={"highest_degree": "Master's"})
     assert out["disqualified"] is False
@@ -1066,7 +1050,8 @@ def test_a_deterministic_gate_short_circuits_the_model_reason():
     # the deterministic reason, because the model was never asked. The outcome for the
     # row is identical (discarded); what is given up is extra detail on a dead row.
     posting = {**POSTING, "location": "Singapore"}
-    http = FakeHttp(_requirements_resp({"degree": {"required_degree": "phd"}}))
+    http = FakeHttp(_requirements_resp(
+        {"degree": {"degree_levels": ["phd"], "degree_required": True}}))
     out = requirements_engine.evaluate_requirements(posting, extract=_ollama(http),
                                candidate={"highest_degree": "Master's",
                                           "locations": ["USA"]})
@@ -1121,7 +1106,7 @@ def test_job_block_carries_the_location_line():
 
 def test_blind_requirements_entry_still_leaves_a_gap_for_the_fallback():
     # Under the strict schema the model MUST emit every key, so a blind check arrives
-    # as {"required_degree": None} -- a non-empty dict that says nothing. Gating on the
+    # as {"degree_required": None} -- a non-empty dict that says nothing. Gating on the
     # dict's truthiness would mark it "passed" and silently retire the Stage 4 fallback.
     cand = {"highest_degree": "bachelors", "security_clearance": "none"}
     # null, blank AND "unknown" all mean the model said nothing. requirements_stage.txt instructs it
@@ -1132,10 +1117,12 @@ def test_blind_requirements_entry_still_leaves_a_gap_for_the_fallback():
     # The no-data spellings are OPEN-ENDED, which is why the check enumerates the
     # recognized DEGREE values instead. `_degree_rank` returns 0 for every string below,
     # so a gate that accepted them as data would materialize a pass from a shrug.
-    for blank in (None, "", "   ", "unknown", "not specified", "N/A", "N.A.",
-                  "not stated", "not mentioned", "unclear", "TBD", "varies", "?"):
-        data = {"screen": {"degree": {"required_degree": blank},
-                           "clearance": {"requires_clearance": None}}}
+    blanks = [{"degree_levels": None, "degree_required": None}] + [
+        {"degree_levels": [spelling], "degree_required": True}
+        for spelling in ("", "   ", "unknown", "not specified", "N/A", "N.A.", "not stated",
+                         "not mentioned", "unclear", "TBD", "varies", "?")]
+    for blank in blanks:
+        data = {"screen": {"degree": blank, "clearance": {"requires_clearance": None}}}
         out = requirements_engine._requirements_verdict(data, cand, "JD text")
         assert "degree" not in out["requirements"], f"blind degree materialized for {blank!r}"
         assert "clearance" not in out["requirements"]
@@ -1143,7 +1130,7 @@ def test_blind_requirements_entry_still_leaves_a_gap_for_the_fallback():
 
     # A real answer still materializes -- including `False`, which is a fact, not a gap.
     out = requirements_engine._requirements_verdict(
-        {"screen": {"degree": {"required_degree": "phd"},
+        {"screen": {"degree": {"degree_levels": ["phd"], "degree_required": True},
                     "clearance": {"requires_clearance": False}}}, cand, "JD text")
     assert out["requirements"]["clearance"]["pass"] is True
     assert out["requirements"]["degree"]["pass"] is False   # bachelors < phd

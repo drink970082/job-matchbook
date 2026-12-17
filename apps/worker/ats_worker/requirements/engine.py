@@ -319,7 +319,7 @@ def _requirements_verdict(data: dict, candidate: dict, description: str = "",
     # materializing the key anyway makes a ran-but-blind check byte-identical to a
     # genuinely-passed one, and the gap becomes invisible downstream.
     # The test is the value, not the entry dict: under a strict schema the model must
-    # emit every key, so `{"required_degree": null}` is a non-empty dict that says
+    # emit every key, so `{"degree_required": null}` is a non-empty dict that says
     # NOTHING. Reading the dict's truthiness here would hide every blind extraction
     # the moment the schema became strict.
     # `authorization` deliberately still writes its key on an empty entry: it has an
@@ -351,23 +351,14 @@ def _check_degree(entry: dict, cand_degree) -> tuple[bool, str]:
     getting it wrong on 9 of 38 live discards ("PhD, or Master's degree" and "PhD
     strongly preferred" both read as a hard PhD bar). Picking the smallest number out of
     a list is arithmetic; asking a 4B for it was the mistake.
-
-    Reads BOTH shapes: the single-value `required_degree` is the older extraction
-    form and still appears in stored evidence.
     """
-    if "degree_levels" in entry or "degree_required" in entry:
-        if not _flag(entry.get("degree_required")):
-            return True, ""      # preferred / desirable / equivalence accepted -> no bar
-        ranks = [_degree_rank(v) for v in _as_str_list(entry.get("degree_levels"))
-                 if _degree_stated(v)]
-        if not ranks:
-            return True, ""
-        req_rank = min(ranks)
-    else:                        # legacy single-value shape
-        required = entry.get("required_degree")
-        if required is None or not str(required).strip():
-            return True, ""
-        req_rank = _degree_rank(required)
+    if not _flag(entry.get("degree_required")):
+        return True, ""      # preferred / desirable / equivalence accepted -> no bar
+    ranks = [_degree_rank(v) for v in _as_str_list(entry.get("degree_levels"))
+             if _degree_stated(v)]
+    if not ranks:
+        return True, ""
+    req_rank = min(ranks)
     if req_rank > _degree_rank(cand_degree):
         return False, f"requires {DEGREE_RANK.get(req_rank, 'a higher degree')}"
     return True, ""
@@ -381,16 +372,12 @@ def _degree_extracted(entry: dict) -> bool:
     closed test `clearance` uses); when it says a degree IS required, at least one
     RECOGNIZED level has to come with it, or there is nothing to compare against.
     `degree_required: false` needs no levels — "no degree required" is a real answer.
-
-    Falls back to the legacy single-value test for the older `required_degree` shape.
     """
-    if "degree_levels" in entry or "degree_required" in entry:
-        required = entry.get("degree_required")
-        if not isinstance(required, bool):
-            return False
-        return (not required
-                or any(_degree_stated(v) for v in _as_str_list(entry.get("degree_levels"))))
-    return _degree_stated(entry.get("required_degree"))
+    required = entry.get("degree_required")
+    if not isinstance(required, bool):
+        return False
+    return (not required
+            or any(_degree_stated(v) for v in _as_str_list(entry.get("degree_levels"))))
 
 # Rules used to retrieve and classify sponsorship evidence.
 _ABBREVS = ("U.S.A.", "U.S.", "U.K.", "Inc.", "Ltd.", "Corp.", "Co.", "Ph.D.", "e.g.",

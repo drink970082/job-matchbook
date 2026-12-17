@@ -7,6 +7,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The requirements stage reads one degree shape (#423)**: a provider reply with the single
+  `required_degree`, which the prompt no longer asks for, is now no answer on the degree.
 - **The Ollama adapter is in `requirements/backends.py` (#422)**, beside the other three. No
   behavior change.
 - **Triage uses the glossary's words (#431)**: a new triage result stores the preference
