@@ -33,7 +33,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   the list; when those fail too the board stops for the pass, the log says so, and the board's
   health is the new category `detail_breaker` ("detail pages failing, stopped early"), or
   `http_429` when it was a rate limit. What was read before is stored; the rest is not stored
-  and not taken for closed, and a later pass reads it. A few bad postings, side by side or
+  and not taken for closed, and a later pass reads it, unless it is stopped at the same place.
+  On phenom and SmartRecruiters a rate limit gets up to three waits first (`Retry-After`, else
+  4, 8, then 16 seconds), so a short one does not stop the board. A few bad postings, side by side or
   scattered, or a posting that answers 404, stop nothing.
   - The board's figures, and the pass's `listed`, count only what was read, so they drop on a
     pass that stops a board.

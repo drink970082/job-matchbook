@@ -166,4 +166,4 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
         return detail(job)   # None skips one bad posting
 
     return paged_details(session, fetch_page=_page, build_row=_row,
-                         label=f"{SOURCE}/{slug}", stopped=stopped)
+                         label=f"{SOURCE}/{slug}", stopped=stopped, throttle=(429,))

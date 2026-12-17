@@ -110,6 +110,21 @@ class HostPacer:
                 return self._cooled(host)
         return None
 
+    def _wait(self, resp, backoff: float) -> float:
+        """Seconds to wait after a throttled `resp`. Zero or a time already past states no
+        wait: back off as if none was sent."""
+        wait = retry_after(resp, self._wall())
+        return wait if wait is not None and wait > 0 else min(backoff, MAX_DELAY)
+
+    def back_off(self, resp, backoff: float) -> float | None:
+        """Wait after a throttled answer that the caller, not `request`, retries. The seconds
+        waited, or None, with no wait, when the server asked for more than MAX_DELAY."""
+        if self.over_cap(resp):
+            return None
+        wait = self._wait(resp, backoff)
+        self._sleep(wait)
+        return wait
+
     def over_cap(self, resp) -> bool:
         """Whether the server asked for a longer wait than a request gets, or for one that
         cannot be read."""
@@ -137,9 +152,7 @@ class HostPacer:
             if self.over_cap(resp):
                 cool = max(COOLDOWN, min(wait, MAX_COOLDOWN))
                 break   # the server asked for longer than a pass should wait
-            # Zero or a time already past states no wait: back off as if none was sent.
-            delay = wait if wait is not None and wait > 0 else min(BACKOFF * 2 ** attempt,
-                                                                  MAX_DELAY)
+            delay = self._wait(resp, BACKOFF * 2 ** attempt)
         with self._lock:
             until, held = self._cooling.get(host, (0.0, None))
             if not (is_bot_wall(held) and until > self._clock()):   # another thread's wall stays

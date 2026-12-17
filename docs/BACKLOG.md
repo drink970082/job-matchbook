@@ -31,7 +31,8 @@ data before selecting it.
   workday and smartrecruiters stop a board (`detail_breaker`) when three in a row fail and
   so do the three read further down the same list page, for phenom a page of ten. What is
   listed after them is then never read. A 404, a 410 or an empty answer does not count. Not
-  observed.
+  observed. A rate limit that outlasts the waits (28 seconds without a `Retry-After`) and
+  returns at the same place on every pass does the same.
 - **Many always-challenged companies on one shared host slow the closures of the others:**
   with several of them at the head of the queue, `run_expire` takes the whole host as walled
   in some passes, so good and empty passes alternate. Simulated: of 20 companies with 10

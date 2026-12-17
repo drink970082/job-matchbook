@@ -441,11 +441,15 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     postings spread over the rest of the list page (of the next page, when that one is
     done). One answer, and the walk goes on, with no posting asked twice; three more
     failures, and the board ends. So a dead endpoint costs a board six detail calls, and a
-    few bad neighbours cost only themselves. A dropped posting makes no call and does not
+    few bad neighbours cost only themselves. When the failures are a rate limit (429, on
+    phenom a 403 too), phenom and smartrecruiters wait before each of the three:
+    `Retry-After`, else 4, 8, then 16 seconds, and at most about two minutes a board; a
+    `Retry-After` above the pacer's cap ends the board at once. On Workday the pacer has
+    already waited. So a short rate limit costs a few descriptions, not the board. A dropped posting makes no call and does not
     break a row; a 404, a 410 or an answer without a posting (phenom's status 404, Workday's
     null `jobPostingInfo`) is about one posting and does not count. The postings read are
     stored, and the rest of the board is neither stored, counted nor taken for absent, so a
-    later pass reads it whole. The reason goes through `stopped` to the board's health:
+    later pass reads it, unless that pass is stopped at the same place. The reason goes through `stopped` to the board's health:
     `bot_wall`, `http_429` when the last failure was a rate limit, else `detail_breaker`. A
     board too short to be cut that way gets the same health when no detail call was answered.
   - **Recipes.** `custom` (plain HTTP, `json` or `next-data`) and `browser` (headless
@@ -1218,7 +1222,7 @@ to other adapters.
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= stored= new= bodyless= detail_failed= desc_median=` line
   prints, or a failed fetch's closed error category with NULL counts, and the pass goes on
-  to the next board (PRINCIPLES 6). A board stopped early (phenom, workday or smartrecruiters past its first page)
+  to the next board (PRINCIPLES 6). A board stopped early (phenom, workday or smartrecruiters, once its first list page was read)
   stores what it walked and records the stopping error's category with the figures; the
   web Sources tab shows it as `fetch_failed` (any status but `ok`), though its postings
   were stored. `fetched` is what the board listed (a stub-gate board: the stubs the gate

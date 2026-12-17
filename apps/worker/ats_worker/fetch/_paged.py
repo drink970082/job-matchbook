@@ -11,11 +11,14 @@ from typing import Callable
 
 import requests
 
+from ats_worker.fetch import _pacing
 from ats_worker.fetch._detail import DEFAULT_BREAKER
 from ats_worker.util import DetailBreakerTripped, is_bot_wall
 
 # Postings read from further on before a board is given up.
 PROBES = 3
+# Seconds one board may wait, over all its probes, for a rate limit to pass.
+MAX_WAIT = 120.0
 
 
 def paged_details(
@@ -25,6 +28,7 @@ def paged_details(
     build_row: Callable,
     label: str = "",
     stopped: list | None = None,
+    throttle: tuple = (),
 ) -> list[dict]:
     """Drive a paged list endpoint -> per-item detail into canonical postings.
 
@@ -45,6 +49,12 @@ def paged_details(
     answer, about that one posting, and so is a `call` that returns None. A list that ends
     first was read whole; it still counts as a dead endpoint when no call was answered.
 
+    `throttle`: the statuses of a detail call that mean a rate limit, for a board whose detail
+    calls are not retried by the pacer. Then the suspicion may be a host that refuses for a
+    few seconds, which every posting meets alike, so each probe waits first: `Retry-After`,
+    else 4, 8, then 16 seconds. A `Retry-After` above the pacer's cap ends the board at once.
+    After MAX_WAIT seconds in all, the board's later probes do not wait.
+
     Once a page was read, the postings walked before the end are returned, the rest is
     neither stored nor counted, and the error goes to `stopped`, when given, for the board's
     health (`label` names the board in the log line). With no `stopped`, or on the first
@@ -53,6 +63,7 @@ def paged_details(
     http = session or requests
     out: list[dict] = []
     offset = read = failures = probed = 0
+    waited = 0.0
     listed, answered, total, last = False, False, None, None
     rows: dict[int, dict | None] = {}     # the page's postings read ahead of the walk
 
@@ -63,7 +74,14 @@ def paged_details(
             out.append(row)
 
     def detail(call):
-        nonlocal failures, probed, answered, last
+        nonlocal failures, probed, answered, last, waited
+        resp = getattr(last, "response", None)
+        if (failures >= DEFAULT_BREAKER and waited < MAX_WAIT
+                and getattr(resp, "status_code", None) in throttle):
+            wait = _pacing.PACER.back_off(resp, _pacing.BACKOFF * 2 ** (probed + 1))
+            if wait is None:
+                trip()
+            waited += wait
         try:
             got = call()
         except Exception as exc:  # noqa: BLE001 - one bad detail must not lose the board

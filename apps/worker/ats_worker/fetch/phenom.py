@@ -168,7 +168,7 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
 
         def description():
             # Spaced like the search, but not retried: one throttled detail costs its
-            # description, not the board's next pages.
+            # description. When several in a row fail, `paged_details` waits.
             resp = _pacing.PACER.request(http, "get", detail_url, throttle=(), timeout=timeout,
                                          params={"domain": domain, "position_id": pid})
             resp.raise_for_status()
@@ -180,4 +180,4 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
         return parse_position(pos, company_name, detail(description) or "", base_url=base_url)
 
     return paged_details(session, fetch_page=_page, build_row=_row,
-                         label=f"{SOURCE}/{slug}", stopped=stopped)
+                         label=f"{SOURCE}/{slug}", stopped=stopped, throttle=THROTTLE_STATUSES)

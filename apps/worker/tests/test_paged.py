@@ -198,3 +198,57 @@ def test_with_nothing_to_report_into_a_stopped_board_raises(source):
     # A short list returned as the whole board would read as postings gone from it.
     with pytest.raises(DetailBreakerTripped):
         fetch_company(source, SLUGS[source], "Acme", session=Board(source, 5, lambda n: Resp(503)))
+
+
+class Throttled(Board):
+    """Refuses every detail call for `seconds` of the pacer's clock, from the first call of
+    posting `at` on."""
+
+    def __init__(self, source, total, clock, *, seconds, at=30, answer=json_429):
+        super().__init__(source, total, self._answer)
+        self.clock, self.seconds, self.at, self.answer, self.until = clock, seconds, at, answer, None
+
+    def _answer(self, n):
+        if n >= self.at and self.until is None:
+            self.until = self.clock.t + self.seconds
+        return self.answer() if self.until is not None and self.clock.t < self.until else None
+
+
+@pytest.mark.parametrize("source, status", [("phenom", 429), ("phenom", 403), ("smartrecruiters", 429)])
+@pytest.mark.parametrize("seconds", [3, 8, 20])
+def test_a_short_rate_limit_on_details_does_not_stop_the_board(conn, clock, source, status, seconds):
+    insert_boards(conn, [{"source": source, "slug": SLUGS[source], "name": "Acme"}])
+    board = Throttled(source, 250, clock, seconds=seconds, answer=lambda: Resp(status))
+    _pass(conn, board, PASSES[0])
+    assert (_health(conn)["last_fetch_status"], len(board.details)) == ("ok", 250)
+    stored = _titles(conn)
+    assert len([d for d in stored.values() if d]) >= 244     # the three failed, and up to three probes
+
+
+def _waits(clock):
+    return [s for s in clock.slept if s > _pacing.MIN_INTERVAL]
+
+
+@pytest.mark.parametrize("source", ["phenom", "smartrecruiters"])
+@pytest.mark.parametrize("after, waits, calls", [(None, [4, 8, 16], 36), ("7", [7, 7, 7], 36), ("0", [4, 8, 16], 36),
+                                                 ("31", [], 33), ("soon", [], 33)])
+def test_a_lasting_rate_limit_on_details_is_waited_on_then_stops_the_board(conn, clock, source, after, waits, calls):
+    insert_boards(conn, [{"source": source, "slug": SLUGS[source], "name": "Acme"}])
+    headers = {} if after is None else {"Retry-After": after}
+    board = Board(source, 250, lambda n: json_429(**headers) if n >= 30 else None)
+    _pass(conn, board, PASSES[0])
+    assert (_waits(clock), len(board.details)) == (waits, calls)
+    assert _health(conn)["last_fetch_status"] == "http_429"
+
+
+def test_a_dead_endpoint_that_is_no_rate_limit_is_not_waited_on(conn, source, clock):
+    _pass(conn, Board(source, 40, lambda n: Resp(503)), PASSES[0])
+    assert _waits(clock) == []
+
+
+def test_the_waits_of_one_board_are_bounded(conn, clock):
+    # Three refused and one answered, over and over: never a dead endpoint, always a wait.
+    insert_boards(conn, [{"source": "smartrecruiters", "slug": "acme", "name": "Acme"}])
+    board = Board("smartrecruiters", 400, lambda n: json_429() if len(board.details) % 4 else None)
+    _pass(conn, board, PASSES[0])
+    assert len(board.details) == 400 and sum(_waits(clock)) == 120
