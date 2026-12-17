@@ -524,8 +524,9 @@ The four inputs (`triage.INPUT_TEXTS`) come from the candidate profile's `triage
   (an empty profile would otherwise put every posting outside the lists).
 - `c_pack`: the preference pack. It holds one `choice` question, `preference`, which compares
   the posting's primary duties with the three lists. Its answers are `strong` (in
-  `target_roles`), `plausible` (in `open_to`, or mixed), `weak` (in `not_interested`, which
-  overrides the other two, or outside both `target_roles` and `open_to`) and `unknown`. Being
+  `target_roles`), `plausible` (in `open_to`, or mixed), `weak` (outside both `target_roles`
+  and `open_to`, or in `not_interested`) and `unknown`. `not_interested` overrides the other
+  two: one primary duty listed there can be enough for `weak`, even if the rest matches. Being
   only in `open_to` is not `weak`.
 - `yoe_pack`: the required-experience pack. It holds one `choice` question,
   `required_yoe_for_candidate`, rendered with the profile's `max_required_years`: each
@@ -545,8 +546,8 @@ the same for every install: a user changes what triage judges against through th
 fields, never through a question. `triage._pack` checks them each time they load and refuses
 a pack without its required question and cut key, since such a pack would keep everything, and
 a pack with any other question. A refused pack is a defect of the installed version, so the
-pass fails (`crashed`) before any triage call instead of skipping the stage. Neither question
-is measured as it is sent now (section 5.6).
+pass fails (`crashed`) before any triage call instead of skipping the stage. Section 5.6 says
+what was measured.
 
 ### 4.2 Pack format
 
@@ -788,12 +789,10 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   real applications skipped; an experience question that cut at three or more required years,
   sent with the candidate's education and experience facts, agreed with a blind review on 50
   of 52; together they leave about a quarter of checked postings. Seven applications is a
-  small recall sample. The preference question was not measured as it is sent now: the measured
-  one read a context written for one candidate, not the one rendered from the profile's fields
-  (section 4.1), and its request held other questions beside it.
-  So the skip rate and the recall above do not carry over. The experience
-  question is not measured as it is sent now either, at any maximum: it names the user's number and carries only the
-  highest degree (section 4.1). Ordering within `keep` was measured and tied publication-time
+  small recall sample. These figures are for an earlier text, another context (written for one
+  candidate, where the questions now read the profile's fields, section 4.1) and other questions
+  asked beside it, so they do not carry over. The questions as they are asked now were checked on
+  a private sample before release. Ordering within `keep` was measured and tied publication-time
   order.
 
 ### 5.7 What a small model can and cannot do here

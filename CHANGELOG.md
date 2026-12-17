@@ -12,11 +12,13 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   form's JSON editor and the parameters `custom_profile_text`, `custom_yoe_context`,
   `clear_custom_triage_context` and `clear_custom_packs` of MCP `set_candidate_profile`.
   `get_candidate_profile` no longer returns `packs` or `custom_triage_context`. Triage judges
-  against target roles, open to, not interested, education and experience.
+  against target roles, open to and not interested, and reads education and experience as
+  background.
   - **The preference question cuts more than the default one did**: work in neither "Target
     roles" nor "Open to" is cut now, not only what "Not interested" lists. List every kind of
-    work you would accept. Work only in "Open to" is kept, and "Not interested" wins over the
-    other two lists. Settings, the setup checklist and the MCP tool say so. Stored verdicts stay.
+    work you would accept. Work only in "Open to" is no reason for a cut. "Not interested" wins
+    over the other two lists: one main duty in it can be enough, even if the rest matches.
+    Settings and the MCP tool say so. Stored verdicts stay.
   - **If you stored packs or a context, save their text first and fill in the three lists**:
     the upgrade deletes the two columns. Steps 4, 5 and 8 of "Upgrading past the never-evaluated
     postings" do it in that order.
@@ -30,7 +32,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     with it. The other tools still ignore an unknown parameter.
   - Verdicts, pass records and audit rows stay as they are. The audit log can hold an old copy
     of the context, and of packs from before they were masked; no page or tool shows it.
-  - The preference question is not measured as it is asked now: Settings says so.
+  - The figures in STAGES section 5.6 are for an earlier text, another context and other questions
+    asked beside it. The questions as they are asked now were checked on a private sample before
+    release.
   - The three lists stack on a narrow screen, where their boxes showed two letters.
 - **You set the years of experience a posting may require (#432)**: a new profile field, "Most
   years of experience a posting may require" (`max_required_years`, a whole number from 0 to
@@ -53,8 +57,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **Triage asks and stores only the two answers that decide (#430)**: a question pack holds
   one `choice` question, `preference` or `required_yoe_for_candidate`. A pack with another
   question, or a `noul` question (a number from 0 to 1), is refused. The committed
-  packs already had that shape, so their requests, verdicts and reasons are unchanged. Results
-  stored before stay as they are.
+  packs already had that shape; their wording, and so what they cut, changes with #432 and #433
+  above. Results stored before stay as they are.
 - **`--fetch-only` is gone (#440)**: a daemon started with it stored postings and never
   evaluated them. It is an unknown flag now and stops the worker at start, in a service unit too.
   Every pass runs both stages once the profile is confirmed; before that it still collects and

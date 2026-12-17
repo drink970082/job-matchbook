@@ -153,8 +153,8 @@ export function addWriteTools(server: McpServer) {
                 'least one: with none it does not run, and postings wait in progress.'),
             open_to: words(30, 200).optional().describe('Other work the operator would accept. Triage can cut a ' +
                 'posting whose main work is in neither target_roles nor open_to, so ask for every kind they would take.'),
-            not_interested: words(30, 200).optional().describe('Triage cuts a posting mainly about these, even ' +
-                'if it matches the other lists.'),
+            not_interested: words(30, 200).optional().describe('Work the operator does not want. One main duty ' +
+                'in this list can be enough for triage to cut a posting, even if the rest matches.'),
         }),
         annotations: WRITE,
     }, (a) => write(async () => {

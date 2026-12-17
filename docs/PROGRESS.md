@@ -18,10 +18,6 @@ before changing them. No older research authorization schedules new provider cal
   `feat/432-max-years`, stacked on #430's branch
   (`refactor/430-triage-deciding-answers-only`): the maximum required years.
   Deploys only together with #430 and #433.
-- [#433](https://github.com/drink970082/job-matchbook/issues/433), branch
-  `refactor/433-delete-custom-packs`, stacked on #432's branch: custom packs and the custom
-  triage context go. The preference question is not yet measured as it is asked now.
-  Deploys only together with #430 and #432.
 
 ## Do next — the pick order
 

@@ -46,7 +46,8 @@ Open `http://127.0.0.1:3000` and work through the setup checklist:
 1. **AI provider** (Settings): see the providers below; a provider that needs a key asks
    for it under Keys.
 2. **Candidate profile** (Settings): the title filters, the maximum posting age, at least
-   one hard requirement, and at least one target role for triage.
+   one hard requirement, and at least one target role for triage. Put all other work you would
+   accept in "Open to": triage can cut work that is in neither list.
 3. **A board** (Sources): paste a careers URL, such as `https://boards.greenhouse.io/acme`.
 4. **The first fetch**: comes at the next hourly tick once the provider and a board are
    set (or run one now: `docker compose run --rm worker --once`). It fetches and applies
@@ -179,14 +180,16 @@ run `python3 -m ats_worker.run --test-connection` in `apps/worker`.
 
 Triage reads the candidate profile (education, experience, at least one target role)
 and asks the committed questions (`apps/worker/ats_worker/triage_packs/`), the same for every
-install. It cuts a posting whose main work is in "Not interested", or in neither "Target roles"
-nor "Open to": list every kind of work you would accept. Without a target role it does not run,
-and the postings wait in progress.
+install. One main duty in "Not interested" can be enough for a cut, even if the rest of the
+posting matches. Work in neither "Target roles" nor "Open to" can be cut too, so list every kind
+of work you would accept. Without a target role triage does not run, and the postings wait in
+progress.
 `openrouter-native` needs an OpenRouter key and is capped by the triage spend cap; any other
 provider (`extract`) answers the same packs (it receives your profile), unvalidated, with the
 triage limit as its only cap: on a metered `api` provider that is up to two uncapped calls per
-posting per pass unless you set it. The measurements in [STAGES](STAGES.md)
-section 5.6 are for earlier question texts; the questions asked now are unmeasured on either.
+posting per pass unless you set it. The figures in [STAGES](STAGES.md) section 5.6 are for an
+earlier text, another context and other questions asked beside it; the questions as they are asked
+now were checked on a private sample before release.
 
 Triage cuts on required years only when you set "Most years of experience a posting may
 require" in the profile. Blank means no experience cut (and one call per posting instead of

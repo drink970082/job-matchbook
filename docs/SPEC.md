@@ -499,7 +499,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   and no experience question; 0 = any required years are too many; never derived from the
   experience rows), rendered into that question; and the committed question packs
   (`ats_worker/triage_packs/`), the same for every install. The preference question cuts work in
-  `not_interested` and work in neither `target_roles` nor `open_to`. Without a target role,
+  neither `target_roles` nor `open_to`, and one primary duty in `not_interested` can be enough
+  for a cut, even if the rest matches. Without a target role,
   whatever the other lists hold, triage has nothing to judge and is skipped with a log line
   (`no_profile`), so an empty profile cuts nothing. `DEGREES` (`none`, `high school`, `associate`, `bachelor's`,
   `master's`, `phd`) is the requirements stage's own `DEGREE_RANK`; the web derives the highest degree with
@@ -697,9 +698,8 @@ through Prisma and writes only through Server Actions.
     select, experience rows; the derived highest degree shown), the
     preferences (target roles / open to / not interested), the most years of experience a posting may
     require (blank = no experience cut, told apart from 0); it says that work in neither
-    target roles nor open to can be cut, that
-    triage waits for a target role and that neither triage question is measured as it is asked
-    now. One Save sends every field through `setCandidateProfile` (actor
+    target roles nor open to, or one main duty in not interested, can be cut, and that
+    triage waits for a target role. One Save sends every field through `setCandidateProfile` (actor
     `web`); it loads with `getCandidateProfile`. The whole form is
     read-only while a load, a save or a confirmation runs. "Discard changes" drops the edits
     and shows what is stored; a form that could not load offers a retry.
@@ -1456,7 +1456,7 @@ changes it.
 | Stored answers that decided nothing reach neither MCP nor the web | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
 | Triage cuts only on a weak preference or required years above the maximum | `apps/worker/tests/test_triage.py::test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum` |
 | The preference question states each rule: open to alone is not weak, not interested overrides, outside both lists is weak, the source is evidence | `apps/worker/tests/test_triage.py::test_the_preference_question_states_each_rule_of_what_is_cut` |
-| The profile form says that work in neither target roles nor open to can be cut | `apps/web/src/components/__tests__/SettingsPanel.test.tsx::the form says that work left out of both lists can be cut` |
+| The profile form says that work in neither target roles nor open to, or one main duty in not interested, can be cut | `apps/web/src/components/__tests__/SettingsPanel.test.tsx::the form says that work left out of both lists, or one main duty in Not interested, can be cut` |
 | Without a maximum the experience question is not asked, and the preference answer alone settles the posting | `apps/worker/tests/test_triage.py::test_without_a_maximum_one_question_is_asked_and_settles_the_posting` |
 | The experience question carries the highest degree, the rule for floors per degree and the maximum | `apps/worker/tests/test_triage.py::test_a_posting_with_a_floor_per_degree_is_asked_with_the_degree_the_rule_and_the_maximum` |
 | An unset maximum and 0 are two values in the worker | `apps/worker/tests/test_profile.py::test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero` |

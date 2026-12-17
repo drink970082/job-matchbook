@@ -287,10 +287,11 @@ export function SettingsPanel() {
                 <h3 className="text-lg font-semibold">Triage: preferences and years of experience</h3>
                 <p className="text-sm text-muted-foreground">
                     Triage is the keep-or-cut stage: a paid model (JEV) reads each new posting that passed the hard
-                    requirements. It cuts a posting when its main work is in Not interested, when that work is in
-                    neither Target roles nor Open to, or when it requires more years of experience than the maximum
-                    you set. So list every kind of work you would accept. Triage runs once you name a target role;
-                    until then those postings wait, in progress.
+                    requirements. One main duty that is in Not interested can be enough for a cut, even if the rest
+                    matches. A posting can also be cut when its main work is in neither Target roles nor Open to, so
+                    list every kind of work you would accept. One that requires more years of experience than the
+                    maximum you set is cut too. Triage runs once you name a target role; until then those postings
+                    wait, in progress.
                 </p>
                 <div className="grid gap-4 sm:grid-cols-3">
                     <ListEditor id="j-target" label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}
@@ -298,10 +299,8 @@ export function SettingsPanel() {
                     <ListEditor id="j-open" label="Open to" items={d.open_to} onChange={(v) => set('open_to', v)}
                         placeholder="e.g. Data platform" help="Other work you would accept. Work in neither list can be cut." />
                     <ListEditor id="j-not" label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
-                        placeholder="e.g. Sales engineering" help="Postings mainly about these are cut, even if they match the other lists." />
+                        placeholder="e.g. Sales engineering" help="One main duty in this list can be enough for a cut, even if the rest matches." />
                 </div>
-                <Help>The question that compares a posting with these three lists is not yet
-                    measured on real postings as it is asked now.</Help>
                 <div className="max-w-xl space-y-1">
                     <Label htmlFor="j-max-years">{FIELD_LABELS.max_required_years}</Label>
                     <Input id="j-max-years" inputMode="numeric" className="w-24" value={d.maxYears} aria-describedby="j-max-years-help"
@@ -312,11 +311,7 @@ export function SettingsPanel() {
                             requires any years. When a posting asks for different years per degree, your highest
                             degree decides.
                         </Help>
-                        <Help>
-                            Not yet measured on real postings as it is asked now. An earlier version was, only for
-                            cutting at three or more required years (2 here).
-                            A change applies to postings evaluated from the next worker pass on.
-                        </Help>
+                        <Help>A change applies to postings evaluated from the next worker pass on.</Help>
                     </div>
                 </div>
             </section>
