@@ -119,7 +119,7 @@ test('a tab opened earlier keeps what others saved since, and asks before it rep
     await editProfile({ locations: '["USA"]', version: 5, actor: 'mcp' })
     await locations.fill('Mexico\nPeru')
     await page.getByRole('button', { name: 'Save profile' }).click()
-    await expect(page.getByText(/Not saved: changed somewhere else.*"Locations" is now: USA\./)).toBeVisible()
+    await expect(page.getByText(/Not saved: the stored profile changed.*"Locations" is now: USA\./)).toBeVisible()
     expect((await readProfile()).locations).toBe('["USA"]')
     await expect(locations).toHaveValue('Mexico\nPeru')
     await page.getByRole('button', { name: 'Save profile' }).click()

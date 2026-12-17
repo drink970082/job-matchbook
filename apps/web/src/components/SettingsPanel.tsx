@@ -409,7 +409,7 @@ export function SettingsPanel() {
             </div>
             {clash && (
                 <p role="alert" className="text-sm text-red-600">
-                    Not saved: changed somewhere else since this form showed it. {clash} Your edit is still in the
+                    Not saved: the stored profile changed since this form showed it. {clash} Your edit is still in the
                     form: save again to replace the stored value, or discard your changes.
                 </p>
             )}

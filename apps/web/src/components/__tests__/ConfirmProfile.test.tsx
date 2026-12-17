@@ -531,7 +531,7 @@ describe('a form older than the stored profile', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Add to Open to' }))
         type('Mexico')
         save()
-        expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: changed somewhere else since this form showed it. "Open to" is now: Infra.')
+        expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: the stored profile changed since this form showed it. "Open to" is now: Infra.')
         expect(stored).toMatchObject({ version: 2, locations: ['Canada'], openTo: ['Infra'] })
         // The other message names only the fields that show the stored value.
         for (const news of screen.getAllByText(/Changed since/)) expect(news.textContent).toMatch(/profile: "Most years[^"]*"\./)
