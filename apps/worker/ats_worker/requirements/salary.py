@@ -32,15 +32,15 @@ _SAYS_USD = re.compile(r"\bUSD\b|\bUS\s?\$|\bU\.?S\.? dollars", re.IGNORECASE)
 
 # Pay that is not a year's base pay.
 _OTHER_PAY = re.compile(
-    r"(?:\bper|\bevery|\beach|/)\s*(?:\w+\s+)?(?:hour|hr|day|week|wk|month|mo|quarter|semester)s?\b"
+    r"(?:\bper|\bevery|\beach|/)\s*(?:\w+\s+)?(?:hour|hr|day|week|wk|fortnight|month|mo|quarter|semester|pay period)s?\b"
     r"|\ban? (?:hour|day|week|month|quarter|semester)\b|\b(?:hour|dai|(?:bi|semi)?(?:week|month))ly\b"
     r"|\bOTE\b|\bon[- ]target|\btotal (?:\w+ )?(?:comp|compensation|pay|cash|earnings|rewards)\b",
     re.IGNORECASE)
 # No upper end, right after a figure: "+", "/yr+", "or more", "and up". A "+" that stands apart with a
 # word after it adds something else ("$95,000 + bonus").
 _OPEN_END = re.compile(
-    r"(?:\s*USD\b)?(?:\s*(?:/|per|an?\b)\s*(?:yr|year|annum)\b|\s*(?:annually|yearly)\b)?"
-    r"(?:\+|\s+\+(?![^\S\n]*\w)|[\s,(]+(?:or|and)\s+(?:more|up(?!\s+to\b)|above|over|higher)\b)",
+    r"(?:\s*USD\b)?(?:\s*(?:/|per|an?\b)\s*(?:yr|year|annum)\b|\s*(?:annually|yearly)\b)?(?:\s+base(?:\s+(?:salary|pay))?\b)?"
+    r"(?:\+|\s+\+(?:(?![^\S\n]*\w)|\s*DOE\b)|[\s,(]+(?:or|and)\s+(?:more|up(?!\s+to\b)|above|over|higher|greater|beyond)\b)",
     re.IGNORECASE)
 _SENTENCE_END = re.compile(r"[.;!?]\s|\n")
 

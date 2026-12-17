@@ -120,7 +120,7 @@ def test_a_place_outside_the_us_is_told_from_its_us_namesake(location, outside):
 @pytest.mark.parametrize("text", [
     "$80,000 - $95,000 per month", "$80,000 - $95,000 / month", "$80,000 - $95,000 every six months",
     "$80,000 - $95,000 biweekly", "$80,000 - $95,000 bi-weekly", "$80,000 - $95,000 semimonthly",
-    "$80,000 - $95,000 per quarter", "$80,000 - $95,000 per semester", "$80,000 - $95,000 a semester",
+    "$80,000 - $95,000 per quarter", "$80,000 - $95,000 per fortnight", "$80,000 - $95,000 per pay period", "$80,000 - $95,000 per semester", "$80,000 - $95,000 a semester",
     "$80,000 - $95,000 a week", "Monthly pay: $80,000 - $95,000", "Weekly rate $80,000 - $95,000",
     "OTE: $80,000 - $95,000", "$80,000 - $95,000 OTE", "On-target earnings of $80,000 - $95,000",
     "Total compensation\n$80,000 - $95,000", "Total cash compensation: $80,000 - $95,000",
@@ -135,7 +135,7 @@ def test_both_ends_have_to_be_written():
 
 
 @pytest.mark.parametrize("end", [
-    "+", " +", "/yr+", " per year +", " USD or more", " or more", ", or more", " and up", " and above",
+    "+", " +", "/yr+", " or greater", " and beyond", " base+", " +DOE", " base salary or more", " per year +", " USD or more", " or more", ", or more", " and up", " and above",
     " annually and up", " a year or higher"])
 def test_an_open_upper_end_keeps(end):
     assert _cut(f"{RANGE}{end}") is False
