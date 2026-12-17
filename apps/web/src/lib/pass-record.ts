@@ -99,7 +99,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
         problem = `No pass started in ${duration(age)} (the pass interval is ${due}h): the worker may be stopped.`
     }
     // The worker runs no pass while the newest one starts after its clock. A pass that failed
-    // before any work does not count there (db.py NO_WORK_FAILURES).
+    // before any work does not count there (run.py NO_WORK_FAILURES).
     const counted = !(pass.status === 'failed' && ['settings_invalid', 'profile_invalid'].includes(pass.errorCategory ?? ''))
     if (counted && age < -SLACK_MS) {
         problem = `The last pass is recorded in the future (${pass.startedAt}): the clock was wrong when it ran or is wrong now, `

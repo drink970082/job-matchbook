@@ -32,6 +32,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - **MCP `override_job` answers with `state`**, where the posting is after the write (`closed`,
     or null with an application, when the override moves nothing). Its name and inputs are
     unchanged.
+- **`db.py` reads and writes rows; the rules are with their areas (#386)**: how many failed
+  attempts end triage, and the reason stored then, are in `triage.py`; which failed passes do not
+  count, and whether a board is owed its first fetch, are in `run.py`. The unused `upsert_setting`
+  is deleted. No behavior change.
 - **The profile's fixed words have their own module (#427, #435)**: `profile_vocabulary.py` holds
   the degree ranks and the work-authorization values, and `config.Candidate` is gone. The
   prompt helpers other modules import have public names. No behavior change.

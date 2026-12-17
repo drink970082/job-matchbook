@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from decimal import Decimal
 
 from . import db, requirements
-from .triage import TriageError
+from .triage import TRIAGE_ATTEMPTS, TRIAGE_GIVEN_UP, TriageError
 from .requirements.errors import provider_failure_category
 from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SOURCES,
                     REPORTS_STOP_SOURCES, STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES,
@@ -712,7 +712,8 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
             by[exc.category] = by.get(exc.category, 0) + 1
             deterministic = exc.category == "request_too_large"
             db.save_triage(conn, int(row["id"]), state="given_up" if deterministic else "provider_error",
-                        verdict=None, reasons=None, result=None, error_category=exc.category,
+                        verdict=None, reasons=[TRIAGE_GIVEN_UP] if deterministic else None,
+                        result=None, error_category=exc.category,
                         model=model, cost_usd=str(exc.cost), now=saved_at,
                         profile_version=profile_version)
             if deterministic:
@@ -735,7 +736,8 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
     # A trailing run counts nothing: no later verdict proves the provider was alive.
     if failed:
         tally["given_up"] += db.count_triage_failures(
-            conn, failed, now=clock() if clock is not None else now)
+            conn, failed, max_attempts=TRIAGE_ATTEMPTS, reasons=[TRIAGE_GIVEN_UP],
+            now=clock() if clock is not None else now)
     tally["waiting"] = db.count_waiting(conn)
     print(f"[triage] {tally['attempted']} attempted: {tally['kept']} kept, {tally['cut']} cut, "
           f"{tally['errors']} error(s), {tally['given_up']} given up (kept), "
