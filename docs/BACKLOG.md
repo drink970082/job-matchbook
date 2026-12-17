@@ -31,8 +31,17 @@ data before selecting it.
   workday and smartrecruiters stop a board (`detail_breaker`) when three in a row fail and
   so do the three read further down the same list page, for phenom a page of ten. What is
   listed after them is then never read. A 404, a 410 or an empty answer does not count. Not
-  observed. A rate limit that outlasts the waits (28 seconds without a `Retry-After`) and
-  returns at the same place on every pass does the same.
+  observed.
+- **A rate limit on detail calls can hide the rest of a phenom or smartrecruiters board** when it
+  outlasts the three waits (28 seconds without a `Retry-After`), or keeps coming back until the
+  board's two minutes of waiting are spent. One that follows the number of requests stops the
+  board at the same place on every pass. Simulated: of 1,000 phenom postings with 40 seconds of 429
+  after every 200 details, a pass reads 200; skipping the failures would read 781. Not observed.
+- **The waits for a rate limit on detail calls are bounded per board, not per pass.** Every
+  smartrecruiters board is on one host, and no board knows that the one before it was refused:
+  30 boards whose details are all refused wait 14 minutes in all, 45 with `Retry-After: 30`.
+  Once a board's two minutes are spent, its next three probes go out sooner than a `Retry-After`
+  asked. Simulated, not observed. A possible fix, untested: remember the host for the pass.
 - **Many always-challenged companies on one shared host slow the closures of the others:**
   with several of them at the head of the queue, `run_expire` takes the whole host as walled
   in some passes, so good and empty passes alternate. Simulated: of 20 companies with 10

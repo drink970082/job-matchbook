@@ -445,12 +445,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     phenom a 403 too), phenom and smartrecruiters wait before each of the three:
     `Retry-After`, else 4, 8, then 16 seconds, and at most about two minutes a board; a
     `Retry-After` above the pacer's cap ends the board at once. On Workday the pacer has
-    already waited. So a short rate limit costs a few descriptions, not the board. A dropped posting makes no call and does not
+    already waited. So a short rate limit costs a few descriptions; one that outlasts the three
+    waits, or comes back after the board's two minutes are spent, ends the board. A dropped posting makes no call and does not
     break a row; a 404, a 410 or an answer without a posting (phenom's status 404, Workday's
     null `jobPostingInfo`) is about one posting and does not count. The postings read are
     stored, and the rest of the board is neither stored, counted nor taken for absent, so a
     later pass reads it, unless that pass is stopped at the same place. The reason goes through `stopped` to the board's health:
-    `bot_wall`, `http_429` when the last failure was a rate limit, else `detail_breaker`. A
+    `bot_wall`, `http_429` when the last failure was a 429, else `detail_breaker`. A
     board too short to be cut that way gets the same health when no detail call was answered.
   - **Recipes.** `custom` (plain HTTP, `json` or `next-data`) and `browser` (headless
     Chromium and CSS selectors) fetch a board from a stored recipe with no per-site code;

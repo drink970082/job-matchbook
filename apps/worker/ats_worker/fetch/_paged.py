@@ -17,7 +17,7 @@ from ats_worker.util import DetailBreakerTripped, is_bot_wall
 
 # Postings read from further on before a board is given up.
 PROBES = 3
-# Seconds one board may wait, over all its probes, for a rate limit to pass.
+# Seconds of waiting for a rate limit to pass after which one board's probes wait no more.
 MAX_WAIT = 120.0
 
 
