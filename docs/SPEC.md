@@ -246,11 +246,16 @@ modules are pure and dependency-injected; real services are wired only in `run.p
 ### 7.1 Worker (`apps/worker/ats_worker/`)
 
 - **`run.py` — entry point and wiring.** Runs one pass (`--once`) or the daemon, and is
-  the one module that binds the real network callables, the provider backend and the clock.
+  the one module that binds the real network callables, the provider backend
+  (`providers.make_extractor`) and the clock.
   The pass is the sequence in `run_once`. Inputs: the flags that choose what runs (`--once`,
   `--run-now`, `--test-connection`) and on which files (`--db`, `--env`),
-  `.env` (`DB_PATH` and `OLLAMA_NUM_CTX`), and the database (the runtime settings and keys,
-  the candidate profile, the watchlist). There is no config file. Outputs: stored postings, stage results,
+  `.env` (`DB_PATH` alone), and the database (the runtime settings and keys,
+  the candidate profile, the watchlist). There is no config file, and no default database:
+  with neither `--db` nor `DB_PATH` (the environment's before `.env`'s; an empty one is not set)
+  the worker exits with status 2 and names `DB_PATH`, in every mode, before it opens or creates a
+  file; so it does for a path with no file, since only the web's schema step creates the database.
+  Outputs: stored postings, stage results,
   verdicts, and the pass record (§9 "Pass record"). Rules:
   - The daemon decides whether a pass is due at launch and at every hourly tick, on the hour,
     with one pure function (`pass_due`). The first line that applies decides:
@@ -541,21 +546,36 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question
   packs (one `choice` question each, the one that decides) and the native replies. The contract and the measured basis are
   [STAGES](STAGES.md) sections 2, 4 and 5.6.
-- **`usage.py` — quota telemetry (free).** `capture_usage(path, backend)`
+- **`usage.py` — quota telemetry (free).** `capture_usage(path, backend, logged_in)`
   GETs a subscription backend's own usage endpoint (up to four attempts, 2 / 8 / 20 s
-  apart, when a failure is retryable) and writes
-  a snapshot to `quota.json` in the shared db dir
-  (`{backend, plan_type, as_of, limits:[{key, used_percent, window_minutes, resets_at}]}`).
-  Best-effort: `capture_usage` never raises, and a failed fetch leaves the previous
-  snapshot in place (the web reads the file's mtime as its age). The write is atomic
-  (tmp + `os.replace`) and stamps an offset-aware `as_of`. Every route to a failed
-  capture prints its cause (status and reason, exception type, "not logged in", a
-  malformed or partial payload), for both fetchers. A
-  pass on a registry row with `quota=True` (`codex`, `claude-code`) calls it after the
-  requirements stage and before triage (never on an unconfirmed pass); the web quota bar (§7.2) shows the last snapshot written. A logged-out
-  codex publishes `auth_required` plus a ready-to-paste `login_command` (codex:
-  `codex login --device-auth`, prefixed with a non-default `CODEX_HOME`); a logged-out
-  claude publishes nothing.
+  apart; a 401 and a 404 are not retried) and writes its snapshot to `quota.json` in the
+  shared db dir: a map from backend, by its registry name (`codex`, `claude-code`), to
+  `{backend, plan_type, as_of, limits:[{key, used_percent, window_minutes, resets_at}]}`.
+  A capture replaces its own entry and keeps the others: the read, the change and the atomic
+  write (tmp + `os.replace`) hold a lock on the directory, so two captures at once both
+  stay. A file that is missing, broken or of another shape is replaced by the map.
+  Best-effort: `capture_usage` never raises and prints the cause of every failure (the type of
+  an exception, the keys of an unexpected answer; never a token, an account detail or the text
+  of either), and a
+  failed fetch leaves the stored entry, whose offset-aware `as_of` shows its age. The worker
+  is the only writer. A
+  pass captures each subscription provider it used (a registry row with `quota=True`: `codex`,
+  `claude-code`) once, after the last stage that uses it, also when triage raises; one that only a skipped triage stage
+  would use is not captured. An unconfirmed pass captures nothing. A logged-out backend
+  publishes `auth_required` plus a ready-to-paste
+  `login_command` (`codex login --device-auth`, `claude auth login`), prefixed with a
+  non-default `CODEX_HOME` or `CLAUDE_CONFIG_DIR`; its last numbers stay with their own
+  `as_of`. What the backend's own calls in the pass said last decides: `provider_auth` is a
+  logout, an answer is none. A 403 says neither (it can be about the plan), and a refused key or
+  token of the CLI's own (an API-key login, an environment variable) is logged with no notice,
+  since the subscription login would not replace it. With neither (no call, or other failures), no stored token and a
+  401 are a logout, with three exceptions that publish nothing: a refused claude access token
+  that has run out and can be renewed (the CLI does that at its next call), no claude
+  credentials file where the CLI does not need one (macOS keychain, a token or key in the
+  environment), and codex logged in with an API key, which has no subscription usage. The
+  notice goes with the next reading, with an answered call, or when the stored login is newer
+  than the one it is about (`login_mark`: the claude token's expiry, the date of codex's
+  `auth.json`).
   Endpoints:
   - **codex** — `GET https://chatgpt.com/backend-api/codex/usage`, bearer token +
     `chatgpt-account-id` from `$CODEX_HOME/auth.json`. Yields `plan_type` and
@@ -564,7 +584,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     the **weekly** window (10080 min). This is the budget the `codex` provider spends.
     chatgpt.com is behind Cloudflare, which 403s urllib's default `Python-urllib/3.x`
     (and a browser-looking `Mozilla/5.0`), so an honest client `User-Agent` is sent.
-  - **claude** — `GET https://api.anthropic.com/api/oauth/usage`, bearer token from
+  - **claude-code** — `GET https://api.anthropic.com/api/oauth/usage`, bearer token from
     `$CLAUDE_CONFIG_DIR/.credentials.json` + `anthropic-beta: oauth-2025-04-20`.
     Normalises the richer `limits[]` array (`kind`/`group`/`percent`/`resets_at`, plus
     `scope.model.display_name` for the model-scoped weekly row) and falls back to the
@@ -687,9 +707,11 @@ through Prisma and writes only through Server Actions.
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table
   name fails there.
-- **`app/api/quota/route.ts`** — serves the subscription quota snapshot the worker writes
-  (`quota.json` beside the database, §7.1 `usage.py`), with the file's mtime as
-  `as_of`; a missing or unreadable file is an empty `200`.
+- **`app/api/quota/route.ts`** — serves the quota snapshots of the subscriptions the stored
+  settings run the stages on, `{snapshots: [...]}`, from `quota.json` beside the database
+  (§7.1 `usage.py`), each with its own `as_of`. A used backend with no entry, and a missing,
+  broken or older file, is a snapshot with no numbers, never an error. The bar shows one
+  block per snapshot: the numbers, "No usage recorded yet", or the login command.
 - **Routes.** `/applications` (`/` redirects there), `/jobs`, `/sources`, `/activity` and
   `/settings`, each inside `AppShell`: the tab bar, the Jobs badge (kept postings first
   fetched in the last 24 hours) and, while setup is incomplete, the `Onboarding`
@@ -1707,6 +1729,7 @@ changes it.
 | A pass runs on the settings row stored when it starts | `apps/worker/tests/test_runtime_settings_pass.py::test_a_pass_runs_on_the_row_stored_when_it_starts` |
 | A NULL setting is its default, and no cap for a cap | `apps/worker/tests/test_settings.py::test_a_field_is_its_stored_value_or_its_default` |
 | A provider, base URL or key in `.env` or the environment is never used | `apps/worker/tests/test_runtime_settings_pass.py::test_a_key_or_provider_in_the_environment_is_never_used` |
+| With no database named, the worker stops before it opens or creates one | `apps/worker/tests/test_run.py::test_without_a_database_the_worker_stops_before_it_opens_or_creates_one` |
 | `make doctor` says when a stored provider has no key | `apps/worker/tests/test_doctor.py::test_the_settings_row_says_when_a_needed_key_is_missing` |
 | A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
 | No provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |

@@ -21,10 +21,9 @@ describe('windowLabel', () => {
 describe('backendLabel', () => {
     test('names which provider the numbers describe', () => {
         expect(backendLabel('codex')).toBe('Codex')
-        expect(backendLabel('claude')).toBe('Claude Code')
+        expect(backendLabel('claude-code')).toBe('Claude Code')
     })
-    test('an absent/unknown backend degrades to a neutral label, never a guess', () => {
-        expect(backendLabel(null)).toBe('Subscription')
+    test('an unknown backend degrades to a neutral label, never a guess', () => {
         expect(backendLabel('gemini')).toBe('Subscription')
     })
 })
