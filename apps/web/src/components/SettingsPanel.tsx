@@ -301,6 +301,8 @@ export function SettingsPanel() {
                     <ListEditor id="j-not" label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
                         placeholder="e.g. Sales engineering" help="One main duty in this list can be enough for a cut, even if the rest matches." />
                 </div>
+                <Help>The questions about these lists and about the years below were checked on a private sample
+                    before release.</Help>
                 <div className="max-w-xl space-y-1">
                     <Label htmlFor="j-max-years">{FIELD_LABELS.max_required_years}</Label>
                     <Input id="j-max-years" inputMode="numeric" className="w-24" value={d.maxYears} aria-describedby="j-max-years-help"

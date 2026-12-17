@@ -33,8 +33,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - Verdicts, pass records and audit rows stay as they are. The audit log can hold an old copy
     of the context, and of packs from before they were masked; no page or tool shows it.
   - The figures in STAGES section 5.6 are for an earlier text, another context and other questions
-    asked beside it. The questions as they are asked now were checked on a private sample before
-    release.
+    asked beside it. Both questions as they are asked now were checked on a private sample before
+    release, on the native backend.
   - The three lists stack on a narrow screen, where their boxes showed two letters.
 - **You set the years of experience a posting may require (#432)**: a new profile field, "Most
   years of experience a posting may require" (`max_required_years`, a whole number from 0 to
@@ -256,20 +256,28 @@ that.
    node24() { docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$DB:$DB" -w /repo node:24 node --no-warnings "$@"; }
    ```
 
-2. Dry run. It opens the database read-only, prints how many rows it keeps and deletes, and
+2. Take the script, which this version no longer carries, from git with the one module it
+   imports. A shallow clone needs `git fetch --unshallow` first.
+
+   ```bash
+   mkdir -p upgrade-384
+   git archive 4a26771 apps/web/prisma/delete-never-evaluated-384.mjs apps/web/src/lib/application-match.ts | tar -x -C upgrade-384
+   ```
+
+   Dry run. It opens the database read-only, prints how many rows it keeps and deletes, and
    ends with `Nothing was written. --apply would go through.` or `Nothing to do`. `REFUSED`
    gives the reason: an application with no posting matches one of the rows by URL (start the
    web, link them, stop it again), or a row has an override.
 
    ```bash
-   node24 apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db"
+   node24 upgrade-384/apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db"
    ```
 
 3. Apply, in one transaction that is checked before it commits. **Go on only when it prints
    `APPLIED` or `Nothing to do`**; a second run prints the second.
 
    ```bash
-   node24 apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db" --apply
+   node24 upgrade-384/apps/web/prisma/delete-never-evaluated-384.mjs "$DB/applications.db" --apply
    ```
 
 4. Save the custom packs and the custom triage context, if any are stored. They describe you, so
@@ -377,7 +385,7 @@ that.
    verdicts are never redone. A change made later applies only to postings that have no verdict
    yet. Then move the file of step 4 to a private place, or delete it.
 9. Start the worker: `docker compose up -d`, and for a native worker also `systemctl --user start
-   ats-worker`.
+   ats-worker`. Delete the directory `upgrade-384`, if step 2 made one.
 
 **Out of order.** A second run of steps 2 to 5 is safe: step 4 never writes over a saved
 file, and after step 5 it says `Nothing to save`. After step 5, steps 2 and 3 say

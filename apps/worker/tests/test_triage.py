@@ -650,6 +650,7 @@ def test_a_posting_with_a_floor_per_degree_is_asked_with_the_degree_the_rule_and
 
 @pytest.mark.parametrize("rule", [
     "alternative routes by degree", "take the lowest requirement among routes the candidate qualifies for",
+    "A required skill-specific floor ('3+ years of Python required') counts.",
     "Use the LOWER bound of a required range",
     "Caps ('up to 2 years', 'less than 2 years'), preferred/nice-to-have years",
     "substitutes for a DEGREE are not floors", "Never infer years from the title, level or duties",

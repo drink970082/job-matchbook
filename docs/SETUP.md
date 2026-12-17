@@ -188,8 +188,8 @@ progress.
 provider (`extract`) answers the same packs (it receives your profile), unvalidated, with the
 triage limit as its only cap: on a metered `api` provider that is up to two uncapped calls per
 posting per pass unless you set it. The figures in [STAGES](STAGES.md) section 5.6 are for an
-earlier text, another context and other questions asked beside it; the questions as they are asked
-now were checked on a private sample before release.
+earlier text, another context and other questions asked beside it; both questions as they are asked
+now were checked on a private sample before release, on `openrouter-native`.
 
 Triage cuts on required years only when you set "Most years of experience a posting may
 require" in the profile. Blank means no experience cut (and one call per posting instead of

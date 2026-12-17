@@ -791,9 +791,9 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   of 52; together they leave about a quarter of checked postings. Seven applications is a
   small recall sample. These figures are for an earlier text, another context (written for one
   candidate, where the questions now read the profile's fields, section 4.1) and other questions
-  asked beside it, so they do not carry over. The questions as they are asked now were checked on
-  a private sample before release. Ordering within `keep` was measured and tied publication-time
-  order.
+  asked beside it, so they do not carry over. Both questions as they are asked now were checked on
+  a private sample before release, on the native backend. Ordering within `keep` was measured and
+  tied publication-time order.
 
 ### 5.7 What a small model can and cannot do here
 
@@ -834,7 +834,7 @@ a false positive deletes a job.
 
 Open: sponsorship snippet windows on bullet lists; the local model's preferred-versus-
 required degree errors (section 5.1); the blind-but-live fork (section 3.9); the
-`claude-code` flags (section 3.4); the `extract` triage backend and the committed packs
-(section 4). Take one up only when changing that capability; a model change needs a new
+`claude-code` flags (section 3.4); the `extract` triage backend (section 4).
+Take one up only when changing that capability; a model change needs a new
 scoped question and representative evidence, not a repeat of an old passing run.
 [PROGRESS](PROGRESS.md) and [EVALUATION](EVALUATION.md) govern selection and acceptance.
