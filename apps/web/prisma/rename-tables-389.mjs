@@ -37,7 +37,7 @@ const COLUMNS = {
     audit_log: 'id at actor action entity entity_id payload',
     board_checks: 'id source slug name requested_at claimed_at finished_at reason',
     candidate_profile: 'id title_include title_exclude max_age_days locations work_authorization security_clearance ' +
-        'exclude_internships exclude_contract education experience max_required_years target_roles open_to ' +
+        'exclude_internships exclude_contract min_base_salary education experience max_required_years target_roles open_to ' +
         'not_interested version actor changed_at confirmed_at updated_at',
     connection_tests: 'id requested_at finished_at result_json',
     job_postings: 'id source external_id company_slug company_name job_title location job_url description verdict ' +

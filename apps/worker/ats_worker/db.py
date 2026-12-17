@@ -322,7 +322,7 @@ REQUIRED_SCHEMA = {
     "triage_verdicts": ("failed_attempts",),
     "watchlist": ("last_stored",),
     "pass_records": (),
-    "candidate_profile": ("max_required_years",),
+    "candidate_profile": ("max_required_years", "min_base_salary"),
 }
 
 

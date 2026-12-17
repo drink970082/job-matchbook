@@ -7,6 +7,23 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **You can set a minimum salary (#491)**: a new profile field, "Minimum annual base salary (USD)"
+  (`min_base_salary`, a whole number from 15,000), in Settings and MCP `set_candidate_profile`. The
+  requirements stage cuts a posting that states an annual base pay range in USD whose top is below
+  it, with a note such as "stated maximum USD 95,000 is below 100,000". Blank, the default, is no
+  salary check: the model is asked nothing about pay.
+  - Every other posting is kept: one with no salary, with a single figure ("from $95,000", "up to
+    $95,000"), with hourly pay, total compensation or another currency, and one whose range reaches
+    the minimum. Nothing is ordered by salary.
+  - The question goes into the call a posting already gets. If the minimum is your only
+    requirement the model has to read, each new posting now costs one call.
+  - The number applies to postings with no verdict yet. Those waiting for triage are checked again, at most
+    one call each, as after any changed requirement. **The first pass after the upgrade does that once even
+    if you set no minimum.**
+  - The database gets one column, `candidate_profile.min_base_salary`, and the worker does not start
+    without it: run `make db-push` (the compose `schema` service does it). On a database that still needs
+    "Upgrading past the never-evaluated postings", do not push: step 5 of that list adds it.
+  - The model's answer wraps its facts in `requirements`, not `screen`. It is never stored.
 - **The profile form saves only the fields you edited (#436)**: a Settings tab opened before
   another tab or your AI client changed the profile no longer puts the older values back. After a
   save the form shows what is stored, and names the fields that changed since it last showed them,
@@ -542,7 +559,7 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    **Go on only when it prints `Saved`, `Already saved` or `Nothing to save`.** Open the file and
    check that it holds your texts. Leave it there, unchanged, until step 5 is done; you need it in
    step 9.
-5. Drop the five columns and the table and add the new column, in one transaction. **This deletes
+5. Drop the five columns and the table and add the two new columns, in one transaction. **This deletes
    the custom packs and the custom triage context from the profile.** It stops unless the file of
    step 4 holds exactly what is stored. After it they are in that file and in the backup of step 1;
    old profile changes in the audit log can also hold a copy, which this list does not delete:
@@ -560,15 +577,16 @@ within the per-pass caps; lower the maximum posting age first if you do not want
        .filter(([table, column]) => has("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", table, column))
        .map(([table, column]) => `ALTER TABLE ${table} DROP COLUMN ${column}`)
    if (has("SELECT 1 FROM sqlite_master WHERE name = ?", "feed_unresolved")) changes.push("DROP TABLE feed_unresolved")
-   if (!has("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", "candidate_profile", "max_required_years"))
-       changes.push("ALTER TABLE candidate_profile ADD COLUMN max_required_years INTEGER")
+   for (const column of ["max_required_years", "min_base_salary"])
+       if (!has("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", "candidate_profile", column))
+           changes.push(`ALTER TABLE candidate_profile ADD COLUMN ${column} INTEGER`)
    for (const sql of changes) db.exec(sql)
    db.exec("COMMIT")
    console.log(changes.join("\n") || "Nothing to do")
    ' "$DB/applications.db" "$DB/custom-triage-texts.txt"
    ```
 
-   It prints each statement it ran: seven, or fewer when a part was done already. A second run
+   It prints each statement it ran: eight, or fewer when a part was done already. A second run
    prints `Nothing to do`. An error changes nothing: `step 3 is not done` and `step 4 is not done`
    mean go back to that step (4 also when its file is not what is stored); `DatabaseSync is not
    defined` means a new shell: run the two lines of step 1 and then step 4 again; `ENOENT` or

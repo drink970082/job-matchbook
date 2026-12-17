@@ -48,6 +48,13 @@ provider from its own environment, never from the stored settings:
 in a pass), `PROVIDER_API_BASE_URL` / `PROVIDER_API_KEY` for `api`, and `OLLAMA_HOST`. The report header
 names the model actually used.
 
+`REQUIREMENTS_EVAL_MIN_SALARY` sets the candidate's minimum salary. A change of the salary
+clause or check owes a run with it and one without, K=3 calls per corpus row each. Without it
+the prompt is the one a profile with no minimum gets, and rows drawn for `salary` are skipped.
+With it every row is asked about pay. The number is not in the prompt, so any minimum measures
+the same extraction: pick one that some labelled ranges reach and some do not. A salary cut on a
+row with no `salary_top` label fails the run and is listed for a person to read and label.
+
 ## Corpus inventory and interpretation
 
 Private corpora are gitignored and host-local. Counts describe the recorded artifacts,
@@ -75,6 +82,11 @@ proposing or spending on a run. Never repair ID-only labels by fuzzy title remap
   - A row labelled as a bar must carry that requirement's vocabulary in its own
     excerpt+title (`--selftest`'s `unsupportable_bars`); rebuild a truncated excerpt from
     a +/-780-character window on the match, not from `sponsorship_snippets`.
+  - The salary label is `salary_top` in `facts`, on a row drawn for any requirement: the top of
+    the annual base pay range in USD the excerpt states, or null when it states none that may
+    cut. No row has one yet. 15 rows name pay (six a range per year, six one figure, two hourly,
+    one weekly), and no range has a top below 100,000. Zero false cuts with a minimum cannot rest on
+    that alone: it needs rows with total compensation, another currency, and several ranges.
 - **Machine-labelled frames and seniority sets:** corpora of the retired fit scorer;
   no tool reads them.
 

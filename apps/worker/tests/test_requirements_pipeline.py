@@ -156,7 +156,7 @@ def test_deterministic_rows_finish_after_provider_cap(tmp_path):
 
         def extract(_prompt, _schema):
             provider_calls.append(True)
-            return {"screen": {}}
+            return {"requirements": {}}
 
         def requirements_fn(posting):
             return requirements_engine.evaluate_requirements(posting, extract=extract, candidate=candidate)
@@ -387,7 +387,7 @@ def test_an_exception_in_a_check_after_a_good_answer_is_the_stages_own(db_path, 
     monkeypatch.setattr(requirements_engine, check, broken)
     conn = db.connect(db_path)
     db.upsert_postings(conn, [make_posting("a", description="We will not sponsor visas.")], now=NOW)
-    tally = _run(conn, _engine(lambda _p, _s: {"screen": {}}), candidate=DEGREE)
+    tally = _run(conn, _engine(lambda _p, _s: {"requirements": {}}), candidate=DEGREE)
     assert (tally["attempted"], tally["errors_by_category"]) == (1, {"requirements_error": 1})
     assert tuple(conn.execute("SELECT error_category,error_message FROM requirements_verdicts").fetchone()) == (
         "requirements_error", "The requirements check failed; retry is pending.")

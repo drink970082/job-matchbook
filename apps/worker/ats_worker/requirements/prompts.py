@@ -17,11 +17,16 @@ def _sections(filename: str) -> dict[str, str]:
     return out
 
 _prompt = _sections("requirements_stage.txt")
-REQUIREMENTS_HEADER: str = _prompt["requirements_header"] + "\n"
+# The example answer names `salary` only when the candidate has a minimum: without one the
+# prompt and the schema ask nothing about pay (#491).
+_HEADER = _prompt["requirements_header"] + "\n"
+REQUIREMENTS_HEADER: str = _HEADER.replace("{salary_example}", "")
+REQUIREMENTS_HEADER_WITH_SALARY: str = _HEADER.replace("{salary_example}", _prompt["salary_example"])
 REQUIREMENTS_LIST_HEADER: str = _prompt["requirements_list_header"]
 REQUIREMENTS_C_DEGREE: str = _prompt["c_degree"]
 REQUIREMENTS_C_AUTHORIZATION: str = _prompt["c_authorization"]
 REQUIREMENTS_C_CLEARANCE: str = _prompt["c_clearance"]
+REQUIREMENTS_C_SALARY: str = _prompt["c_salary"]
 REQUIREMENTS_FOOTER: str = _prompt["requirements_footer"]
 
 # The most of a description the requirements stage sends, on every provider.
@@ -48,7 +53,7 @@ def job_block(posting: dict) -> str:
 def candidate_block(candidate, sponsorship_snippets=()) -> str:
     """Render the hard-requirement checklist for the requirements call, or '' if nothing
     is configured. Each configured structured field becomes one clause keyed to a
-    "screen" key the model returns a fact under (prose lives in prompts/requirements_stage.txt).
+    "requirements" key the model returns a fact under (prose lives in prompts/requirements_stage.txt).
     Only control flow + layout live here.
 
     `sponsorship_snippets` are the `sponsor` sentences CODE already retrieved from the
@@ -74,6 +79,8 @@ def candidate_block(candidate, sponsorship_snippets=()) -> str:
         clauses.append(REQUIREMENTS_C_AUTHORIZATION + "\n" + numbered)
     if clearance:
         clauses.append(REQUIREMENTS_C_CLEARANCE)
+    if candidate.get("min_base_salary") is not None:
+        clauses.append(REQUIREMENTS_C_SALARY)
 
     if not clauses:
         return ""
@@ -83,7 +90,7 @@ def candidate_block(candidate, sponsorship_snippets=()) -> str:
 REQUIREMENTS_SCHEMA = {
     "type": "object",
     "properties": {
-        "screen": {
+        "requirements": {
             "type": "object",
             "properties": {
                 "degree": {
@@ -122,6 +129,30 @@ REQUIREMENTS_SCHEMA = {
             "additionalProperties": False,
         },
     },
-    "required": ["screen"],
+    "required": ["requirements"],
     "additionalProperties": False,
 }
+
+# The words are enforced in `_stated_salary_top` too, as the authorization labels are.
+_SALARY_FACTS = {
+    "type": "object",
+    "properties": {
+        "minimum": {"type": ["number", "null"]},
+        "maximum": {"type": ["number", "null"]},
+        "period": {"type": "string", "enum": ["year", "month", "week", "day", "hour", "unknown"]},
+        "currency": {"type": "string"},
+        "pay": {"type": "string", "enum": ["base", "total", "unknown"]},
+    },
+    "required": ["minimum", "maximum", "period", "currency", "pay"],
+    "additionalProperties": False,
+}
+_facts = REQUIREMENTS_SCHEMA["properties"]["requirements"]
+REQUIREMENTS_SCHEMA_WITH_SALARY = {**REQUIREMENTS_SCHEMA, "properties": {"requirements": {
+    **_facts, "properties": {**_facts["properties"], "salary": _SALARY_FACTS},
+    "required": [*_facts["required"], "salary"]}}}
+
+def header_and_schema(candidate) -> tuple[str, dict]:
+    """The prompt header and the response schema for this candidate."""
+    if (candidate or {}).get("min_base_salary") is None:
+        return REQUIREMENTS_HEADER, REQUIREMENTS_SCHEMA
+    return REQUIREMENTS_HEADER_WITH_SALARY, REQUIREMENTS_SCHEMA_WITH_SALARY

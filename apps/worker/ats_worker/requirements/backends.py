@@ -138,7 +138,7 @@ def make_api_extract(*, base_url: str, api_key: str | None, model: str, http,
         body = {"model": model, "messages": [{"role": "user", "content": prompt}]}
         if strict[0]:
             body["response_format"] = {"type": "json_schema", "json_schema": {
-                "name": "screen", "strict": True, "schema": schema}}
+                "name": "answer", "strict": True, "schema": schema}}
         return http.post(f"{base_url}/chat/completions", json=body, headers=headers,
                          timeout=timeout)
 

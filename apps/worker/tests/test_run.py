@@ -75,7 +75,7 @@ def _stub_pass_record(monkeypatch):
 def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
     dbfile = bootstrap_confirmed_db(tmp_path / "codex-requirements.db")
     captured = {}
-    extract = lambda *_args: {"screen": {}}
+    extract = lambda *_args: {"requirements": {}}
     monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_args, **_kwargs: 0)
     monkeypatch.setattr(run.pipeline, "run_expire", lambda *_args, **_kwargs: 0)
     monkeypatch.setattr(run, "make_extractor", lambda *args, **kwargs: (

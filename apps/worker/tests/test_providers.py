@@ -50,12 +50,12 @@ def test_make_extractor_ollama_builds_a_working_extract(monkeypatch):
 
                 @staticmethod
                 def json():
-                    return {"response": '{"screen": {}}'}
+                    return {"response": '{"requirements": {}}'}
             return R()
 
     extract = make_extractor("ollama", env={"OLLAMA_HOST": "http://x:11434"},
                                 http=FakeHttp(), model="m")
-    assert extract("prompt", {}) == {"screen": {}}
+    assert extract("prompt", {}) == {"requirements": {}}
     assert calls == ["http://x:11434/api/generate"]
 
 

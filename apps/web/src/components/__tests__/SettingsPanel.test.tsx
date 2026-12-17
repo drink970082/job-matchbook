@@ -14,7 +14,7 @@ jest.mock('@/lib/profile-actions', () => ({
 const PROFILE = {
     title_include: ['engineer'], title_exclude: [], max_age_days: 0,
     locations: ['remote', 'Boston'], work_authorization: 'citizen', security_clearance: '',
-    exclude_internships: true, exclude_contract: false,
+    exclude_internships: true, exclude_contract: false, min_base_salary: null as number | null,
     education: [{ degree: "master's", field: 'CS' }], experience: [{ title: 'SWE', company: 'Acme', years: 2 }],
     target_roles: ['Backend'], open_to: [], not_interested: [],
     max_required_years: 2 as number | null, highest_degree: "master's", triage_configured: true,
@@ -26,6 +26,7 @@ const sent = (patch: Record<string, unknown>, stored: Record<string, unknown> = 
     waitFor(() => expect(jest.mocked(setCandidateProfile).mock.calls).toEqual([
         [patch, 'web', Object.fromEntries(Object.keys(patch).map((k) => [k, stored[k]]))]]))
 const YEARS = 'Most years of experience a posting may require'
+const SALARY = 'Minimum annual base salary (USD)'
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
 
 beforeEach(() => {
@@ -155,6 +156,33 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         expect(toast.error).toHaveBeenCalledWith(`"${YEARS}" must be empty or a whole number from 0 to 60`)
         expect(setCandidateProfile).not.toHaveBeenCalled()
         expect(screen.getByLabelText(YEARS)).toHaveValue(typed)
+    })
+
+    it.each([['100000', 100000], [' 100,000 ', 100000], ['1,250,000', 1250000]])('a minimum salary of %j is saved as %j', async (typed, stored) => {
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
+        const box = await screen.findByLabelText(SALARY)
+        expect(box).toHaveValue('')
+        fireEvent.change(box, { target: { value: typed } })
+        save()
+        await sent({ min_base_salary: stored })
+    })
+
+    it('a blank minimum salary clears the stored one', async () => {
+        jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, min_base_salary: 100000 } } as any)
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
+        const box = await screen.findByLabelText(SALARY)
+        expect(box).toHaveValue('100000')
+        fireEvent.change(box, { target: { value: '' } })
+        save()
+        await sent({ min_base_salary: null }, { ...PROFILE, min_base_salary: 100000 })
+    })
+
+    it.each(['100', '100k', '100,00', '99999.5', '-100000'])('a minimum salary of %j is refused before anything is sent', async (typed) => {
+        render(<SettingsPanel />, { wrapper: ShownProfileProvider })
+        fireEvent.change(await screen.findByLabelText(SALARY), { target: { value: typed } })
+        save()
+        expect(toast.error).toHaveBeenCalledWith(`"${SALARY}" must be empty or a whole number from 15000 to 10000000`)
+        expect(setCandidateProfile).not.toHaveBeenCalled()
     })
 
     it('text that is no number is refused also where no maximum is stored', async () => {

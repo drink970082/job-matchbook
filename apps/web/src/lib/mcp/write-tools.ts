@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { STATUSES } from '@/lib/constants'
-import { SECURITY_CLEARANCES, WORK_AUTHORIZATIONS } from '@/lib/candidate-profile'
+import { MAX_SALARY, MIN_SALARY, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS } from '@/lib/candidate-profile'
 import { todayISO } from '@/lib/utils'
 import { addApplication, appendApplicationNotes, updateApplicationStatus } from '@/lib/application-actions'
 import { clearOverride, markJobApplied, setOverride } from '@/lib/job-actions'
@@ -148,6 +148,10 @@ export function addWriteTools(server: McpServer) {
             exclude_internships: z.boolean().optional(),
             exclude_contract: z.boolean().optional()
                 .describe('Skip contract, part-time and temporary roles (decided from the job title).'),
+            min_base_salary: z.number().int().min(MIN_SALARY).max(MAX_SALARY).nullable().optional().describe('The lowest ' +
+                'annual base salary the operator accepts, in USD. Cuts a posting only when it states an annual base pay ' +
+                'range whose top is lower; no stated salary, a single figure, hourly pay, total compensation or another ' +
+                'currency is kept. null = no salary check.'),
             education: z.array(z.record(z.string(), z.string())).optional().describe('Rows of {degree, field}; ' +
                 "degree is one of none, high school, associate, bachelor's, master's, phd. The highest one is " +
                 "what the requirements stage compares against a posting's required degree; [] stops checking degree."),

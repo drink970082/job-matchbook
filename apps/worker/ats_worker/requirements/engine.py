@@ -5,12 +5,13 @@ import hashlib
 import json
 import re
 
-from ..profile_vocabulary import DEGREE_RANK, NEEDS_SPONSORSHIP, NO_CLEARANCE
+from ..profile_vocabulary import (DEGREE_RANK, LOWEST_ANNUAL_SALARY, NEEDS_SPONSORSHIP,
+                                  NO_CLEARANCE)
 from .errors import ModelResponseError
 from .errors import provider_failure_category
 
 from .location import location_verdict
-from .prompts import REQUIREMENTS_HEADER, REQUIREMENTS_SCHEMA, candidate_block, job_block
+from .prompts import candidate_block, header_and_schema, job_block
 
 NO_SPONSOR_PHRASES = (
     "will not sponsor", "does not sponsor", "do not sponsor", "cannot sponsor",
@@ -119,7 +120,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     (no résumé, no profile). Combines three signals into one verdict:
 
       1. The LLM extraction call (`extract`) reports structured JOB facts (required
-         degree, sponsorship, clearance) for whatever the candidate configured; CODE
+         degree, sponsorship, clearance, pay) for whatever the candidate configured; CODE
          (`_requirements_verdict`) applies the candidate's constraint. Skipped entirely when
          no candidate constraints are configured OR when `extract` is None
          (the provider `none`). A failure errs toward KEEP, never toward discard.
@@ -160,7 +161,8 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     provider_error_category = None
     if checklist and extract is not None:
         try:
-            data = extract(REQUIREMENTS_HEADER + checklist + "\n" + job, REQUIREMENTS_SCHEMA)
+            header, schema = header_and_schema(candidate)
+            data = extract(header + checklist + "\n" + job, schema)
             # A BLIND response is a provider failure, not a verdict. The adapters only check
             # that a dict came back, so a wrong model tag or a non-instruct model returns
             # valid JSON carrying nothing. Degree and clearance then self-suppress on absent data and the
@@ -171,10 +173,10 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
             # `verdict_block` decides what counts as an answer, and the SAME function
             # supplies `_requirements_verdict`'s reader — they cannot drift apart. It accepts the
             # flat shape the 4B emits about 1 call in 100, which is a real verdict and must
-            # not be discarded as silence. An empty `screen` dict, `sponsorship_labels:
+            # not be discarded as silence. An empty `requirements` dict, `sponsorship_labels:
             # null` and `[]` are answers too and stay on the floor, so a JD that literally
             # says "we do not sponsor work visas" is still caught with no model data (the
-            # four tests pinning the floor hand back a well-formed `screen` dict, and a
+            # four tests pinning the floor hand back a well-formed `requirements` dict, and a
             # broader check would contradict them).
             if verdict_block(data) is None:
                 raise ModelResponseError(f"blind response, no usable verdict: {data!r:.200}")
@@ -256,29 +258,29 @@ def _degree_stated(value) -> bool:
             or any(k in t for k in ("phd", "ph d", "doctora", "master", "bachelor",
                                     "associate", "high school", "diploma", "ged")))
 
-_REQUIREMENT_KEYS = ("degree", "authorization", "clearance")
+_REQUIREMENT_KEYS = ("degree", "authorization", "clearance", "salary")
 
 def verdict_block(data) -> dict | None:
     """The requirement dict inside a requirements response, or None if there isn't one.
 
     Accepts BOTH shapes, and the second one is not hypothetical: the local 4B drops the
-    `screen` wrapper on roughly 1 call in 100 and returns the requirement keys at the top
+    `requirements` wrapper on roughly 1 call in 100 and returns the requirement keys at the top
     level, carrying a complete and correct verdict. Treating that as no-answer threw a good
     verdict away and — once a blind response became a `provider_error` — aborted
     `make eval-requirements` outright on the first occurrence.
 
-      {"screen": {"degree": {...}, ...}}   the schema shape
+      {"requirements": {"degree": {...}, ...}}   the schema shape
       {"degree": {...}, "clearance": {...}}  the flat shape, same content
 
     None means genuinely nothing usable came back: not a dict, or a dict carrying neither a
-    `screen` object nor any requirement key. An EMPTY `screen` dict is an answer (the model
+    `requirements` object nor any requirement key. An EMPTY `requirements` dict is an answer (the model
     said nothing about anything), so it returns `{}` — falsy, but not None. Callers that
     care about the difference must test `is None`.
     """
     if not isinstance(data, dict):
         return None
-    if isinstance(data.get("screen"), dict):
-        return data["screen"]
+    if isinstance(data.get("requirements"), dict):
+        return data["requirements"]
     if any(isinstance(data.get(k), dict) for k in _REQUIREMENT_KEYS):
         return data
     return None
@@ -335,6 +337,12 @@ def _requirements_verdict(data: dict, candidate: dict, description: str = "",
          and isinstance(entry("clearance").get("requires_clearance"), bool),
          *_check_clearance(entry("clearance"), candidate.get("security_clearance"),
                            f"{description}\n{title}"))
+
+    minimum = candidate.get("min_base_salary")
+    salary = (None if minimum is None else
+              _check_salary(entry("salary"), minimum, f"{description}\n{title}"))
+    if salary is not None:   # else the posting keeps, with no entry
+        gate("salary", True, *salary)
 
     return {
         "requirements": clean,
@@ -522,7 +530,7 @@ def _check_authorization(cand_auth, description: str = "",
         return True, ""
     # NOTE, and it is an OPEN DESIGN FORK rather than an oversight (PROGRESS, requirements stage):
     # a live-but-blind response — `sponsorship_labels: null`, the key missing, or no
-    # `screen` object at all — reaches this floor and can discard, and it is NOT flagged
+    # `requirements` object at all — reaches this floor and can discard, and it is NOT flagged
     # `provider_error`. Four tests pin that on purpose: the floor is meant to be an
     # INDEPENDENT deterministic signal, like the location gate, so a JD that literally
     # says "we do not sponsor work visas" is still caught with no model data. The
@@ -551,6 +559,52 @@ def _check_clearance(entry: dict, cand_clearance, evidence: str = "") -> tuple[b
     if _flag(entry.get("requires_clearance")) and CLEARANCE_TOKENS.search(evidence or ""):
         return False, "requires security clearance"
     return True, ""
+
+# "95,000", "95000.00", "95k", "95.5 K"
+_AMOUNT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(k\b)?", re.IGNORECASE)
+
+# What stands where a range's upper end does: "- $95K", "to 95,000", "and USD 95,000". A bare
+# number is none ("R-123456"), nor is what follows "up to".
+_RANGE_TOP = re.compile(r"(?:[-\u2010-\u2015]|(?<!\bup )\bto\b|\band\b)\s*(?:USD|US)?\s*"
+                        r"(?=\$|\d{1,3},\d{3}|\d+(?:\.\d+)?\s*k\b)\$?\s*" + _AMOUNT.pattern, re.IGNORECASE)
+
+def _amount(number: str, thousands: str) -> int:
+    return round(float(number.replace(",", "")) * (1000 if thousands else 1))
+
+def _written_amounts(text: str) -> set[int]:
+    return {_amount(n, k) for n, k in _AMOUNT.findall(text)}
+
+def _check_salary(entry: dict, minimum: int, evidence: str = "") -> tuple[bool, str] | None:
+    """Fail only when the top of the stated range is below the minimum. None: nothing to
+    compare, or the posting also writes a range that reaches the minimum (another level or
+    place, or total pay), so the one the model read may not be the whole answer."""
+    top = _stated_salary_top(entry, evidence)
+    if top is None or top >= minimum:
+        return None if top is None else (True, "")
+    if any(_amount(n, k) >= minimum for n, k in _RANGE_TOP.findall(evidence)):
+        return None
+    return False, f"stated maximum USD {top:,} is below {minimum:,}"
+
+def _stated_salary_top(entry: dict, evidence: str = "") -> int | None:
+    """The top of the annual base pay range in USD the posting states, or None when it
+    states none or the answer may be something else: only this top can cut (#491).
+
+    Both ends have to be there: one figure alone ("from $95,000") is no range. Two checks
+    stand between a model's slip and a cut, and each can only keep. The top has to be written
+    in the posting (`evidence`, the text the model read), so a figure the model computed,
+    converted or copied from the prompt's example never counts. And it has to be one a year
+    of work can pay, so an hourly or a monthly figure called "year" does not count either.
+    """
+    if [str(entry.get(k) or "").strip().lower() for k in ("period", "currency", "pay")] != [
+            "year", "usd", "base"]:
+        return None
+    low, top = entry.get("minimum"), entry.get("maximum")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (low, top)):
+        return None
+    if not LOWEST_ANNUAL_SALARY <= top < float("inf") or not low < top:
+        return None
+    top = round(top)
+    return top if top in _written_amounts(evidence) else None
 
 def _is_non_fulltime(title: str) -> bool:
     """Contract/part-time/temporary named as the title's employment type (see above)."""

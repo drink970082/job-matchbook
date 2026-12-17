@@ -1179,6 +1179,7 @@ def test_a_categorized_requirements_failure_is_stored_on_the_requirements(tmp_pa
     (False, "ALTER TABLE watchlist RENAME COLUMN last_stored TO last_health", "make db-push"),
     (False, "ALTER TABLE triage_verdicts DROP COLUMN failed_attempts", "make db-push"),  # #317
     (False, "ALTER TABLE candidate_profile DROP COLUMN max_required_years", "make db-push"),  # #432
+    (False, "ALTER TABLE candidate_profile DROP COLUMN min_base_salary", "make db-push"),  # #491
 ])
 def test_the_daemon_refuses_to_start_on_a_schema_it_does_not_write(
         has_table, drop, fix, monkeypatch, tmp_path):

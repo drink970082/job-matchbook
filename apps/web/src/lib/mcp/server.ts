@@ -330,7 +330,7 @@ function addReadTools(server: McpServer) {
     server.registerTool('get_candidate_profile', {
         description: 'The one candidate profile every stage reads: scope (title_include, ' +
             'title_exclude, max_age_days), requirements (locations, work_authorization, ' +
-            'security_clearance, exclude_internships, exclude_contract, education, experience, ' +
+            'security_clearance, exclude_internships, exclude_contract, min_base_salary, education, experience, ' +
             'max_required_years; highest_degree derived) and preferences (target_roles, open_to, ' +
             'not_interested). Null until set. An edit ' +
             'applies to postings that have no verdict yet.',

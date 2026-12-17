@@ -26,7 +26,7 @@ const FIELD_LABELS: Record<ProfileField, string> = {
     max_age_days: 'Drop postings older than (days)', locations: 'Locations',
     work_authorization: 'Work authorization', security_clearance: 'Security clearance',
     exclude_internships: 'Exclude internships and co-ops', exclude_contract: 'Exclude contract / part-time / temporary',
-    education: 'Education', experience: 'Experience',
+    min_base_salary: 'Minimum annual base salary (USD)', education: 'Education', experience: 'Experience',
     max_required_years: 'Most years of experience a posting may require',
     target_roles: 'Target roles', open_to: 'Open to', not_interested: 'Not interested',
 }
@@ -67,7 +67,7 @@ function Choice({ id, value, onChange, options }: {
 interface Draft {
     title_include: string; title_exclude: string; max_age_days: string
     work_authorization: string; security_clearance: string; locations: string; remote: boolean
-    exclude_internships: boolean; exclude_contract: boolean
+    exclude_internships: boolean; exclude_contract: boolean; min_base_salary: string
     education: Education[]; experience: Experience[]; max_required_years: string
     target_roles: string[]; open_to: string[]; not_interested: string[]
 }
@@ -75,6 +75,7 @@ interface Draft {
 const draftFrom = (p: ProfileFields): Draft => ({
     ...p, title_include: p.title_include.join('\n'), title_exclude: p.title_exclude.join('\n'),
     max_age_days: String(p.max_age_days), max_required_years: String(p.max_required_years ?? ''),
+    min_base_salary: String(p.min_base_salary ?? ''),
     locations: p.locations.filter((l) => !isRemote(l)).join('\n'), remote: p.locations.some(isRemote),
 })
 const sameDraft = (f: ProfileField, a: Draft, b: Draft) =>
@@ -90,6 +91,7 @@ function valuesFrom(d: Draft, stored: ProfileFields): Record<ProfileField, unkno
         locations: unchanged ? stored.locations : [...places, ...(d.remote ? ['remote'] : [])],
         work_authorization: d.work_authorization, security_clearance: d.security_clearance,
         exclude_internships: d.exclude_internships, exclude_contract: d.exclude_contract,
+        min_base_salary: wholeNumber(d.min_base_salary.replace(/(\d),(?=\d{3}(,|\s*$))/g, '$1')),
         education: d.education, experience: d.experience, max_required_years: wholeNumber(d.max_required_years),
         target_roles: d.target_roles, open_to: d.open_to, not_interested: d.not_interested,
     }
@@ -318,6 +320,18 @@ export function SettingsPanel() {
                             <input type="checkbox" checked={d.exclude_contract} onChange={(e) => set('exclude_contract', e.target.checked)} />
                             Exclude contract / part-time / temporary
                         </label>
+                    </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="s-salary">{FIELD_LABELS.min_base_salary}</Label>
+                        <Input id="s-salary" inputMode="numeric" className="w-36" value={d.min_base_salary} aria-describedby="s-salary-help"
+                            placeholder="(do not check)" onChange={(e) => set('min_base_salary', e.target.value)} />
+                        <div id="s-salary-help">
+                            <Help>
+                                A posting is cut only when it states an annual base pay range in USD whose top is below this.
+                                One that states no salary, a single figure, hourly pay, total compensation or another
+                                currency is kept.
+                            </Help>
+                        </div>
                     </div>
                 </div>
             </section>

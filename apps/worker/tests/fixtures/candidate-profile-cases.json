@@ -17,6 +17,8 @@
     {"given": "", "read": "", "cuts": false},
     {"given": "   ", "read": "", "cuts": false}
   ],
+  "_salary_comment": "The minimum annual base salary in USD as both sides take it: null is no salary check. The refused values are in `invalid`.",
+  "min_base_salary": [null, 15000, 100000, 10000000],
   "derived": [
     {"name": "no background", "education": [],
      "highest_degree": ""},
@@ -52,7 +54,14 @@
     {"name": "a maximum over 60 years", "field": "max_required_years", "value": 61, "error": "max_required_years"},
     {"name": "a maximum that is no whole number", "field": "max_required_years", "value": 2.5, "error": "max_required_years"},
     {"name": "a maximum given as text", "field": "max_required_years", "value": "2", "error": "max_required_years"},
-    {"name": "a maximum given as true", "field": "max_required_years", "value": true, "error": "max_required_years"}
+    {"name": "a maximum given as true", "field": "max_required_years", "value": true, "error": "max_required_years"},
+    {"name": "a minimum salary in thousands", "field": "min_base_salary", "value": 100, "error": "min_base_salary"},
+    {"name": "a minimum salary of 0", "field": "min_base_salary", "value": 0, "error": "min_base_salary"},
+    {"name": "a minimum salary just under the lowest", "field": "min_base_salary", "value": 14999, "error": "min_base_salary"},
+    {"name": "a minimum salary over the limit", "field": "min_base_salary", "value": 10000001, "error": "min_base_salary"},
+    {"name": "a minimum salary that is no whole number", "field": "min_base_salary", "value": 100000.5, "error": "min_base_salary"},
+    {"name": "a minimum salary given as text", "field": "min_base_salary", "value": "100000", "error": "min_base_salary"},
+    {"name": "a minimum salary given as true", "field": "min_base_salary", "value": true, "error": "min_base_salary"}
   ],
   "_setup_comment": "The one setup rule (#227): the web's setupSteps, which MCP get_setup_status returns. `provider`: a default provider is stored (runtime_settings.provider_backend, #253). `row` is the stored candidate_profile row as raw columns (null = none); booleans are 0/1 as SQLite stores them.",
   "setup": [
@@ -66,6 +75,10 @@
      "row": {"education": "[]", "locations": "[]", "work_authorization": "", "security_clearance": "", "exclude_internships": 0, "exclude_contract": 1, "target_roles": "[\"Backend engineer\"]", "confirmed_at": null},
      "sources": 1, "has_posting": true, "provider": true,
      "steps": {"provider": true, "requirements": true, "triage": true, "sources": true, "first_fetch": true, "confirmed": false, "complete": false}},
+    {"name": "a minimum salary alone is a requirement",
+     "row": {"education": "[]", "locations": "[]", "work_authorization": "", "security_clearance": "", "exclude_internships": 0, "exclude_contract": 0, "min_base_salary": 100000, "target_roles": "[]", "confirmed_at": null},
+     "sources": 1, "has_posting": true, "provider": true,
+     "steps": {"provider": true, "requirements": true, "triage": false, "sources": true, "first_fetch": true, "confirmed": false, "complete": false}},
     {"name": "confirmed before the first fetch is not complete",
      "row": {"education": "[{\"degree\":\"bachelor's\",\"field\":\"CS\"}]", "locations": "[]", "work_authorization": "", "security_clearance": "", "exclude_internships": 0, "exclude_contract": 0, "target_roles": "[]", "confirmed_at": "2026-11-25T00:00:00.000Z"},
      "sources": 1, "has_posting": false, "provider": true,

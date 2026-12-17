@@ -23,7 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import db
-from .profile_vocabulary import DEGREE_RANK, VALID_SECURITY_CLEARANCE, VALID_WORK_AUTHORIZATION
+from .profile_vocabulary import (DEGREE_RANK, LOWEST_ANNUAL_SALARY, VALID_SECURITY_CLEARANCE,
+                                 VALID_WORK_AUTHORIZATION)
 
 # Ranked lowest first; the vocabulary the web form offers (candidate-profile.ts DEGREES).
 DEGREES = tuple(DEGREE_RANK[i] for i in sorted(DEGREE_RANK))
@@ -32,6 +33,7 @@ PACKS_DIR = Path(__file__).resolve().parent / "triage_packs"
 # Where yoe-pack.json takes the user's maximum; the text may use it any number of times.
 MAX_YEARS_SLOT = "{max_years}"
 MAX_REQUIRED_YEARS = 60  # the field's upper bound (web: candidate-profile.ts MAX_YEARS)
+MAX_BASE_SALARY = 10_000_000  # the field's upper bound (web: candidate-profile.ts MAX_SALARY)
 LIST_FIELDS = ("title_include", "title_exclude", "locations", "target_roles", "open_to",
                "not_interested")
 JSON_FIELDS = LIST_FIELDS + ("education", "experience")
@@ -67,6 +69,8 @@ class CandidateProfile:
     security_clearance: str = ""
     exclude_internships: bool = False
     exclude_contract: bool = False
+    # The lowest annual base salary to accept, in USD. None = no salary check.
+    min_base_salary: int | None = None
     education: tuple[dict, ...] = ()
     experience: tuple[dict, ...] = ()
     # The most years of experience a posting may require. None = no experience cut; 0 is a
@@ -86,14 +90,15 @@ class CandidateProfile:
 
     def requirements_candidate(self) -> dict | None:
         """The requirements the user set, or None when none is set: the requirements stage
-        then has nothing to check. Every key is always there; an unset one is blank, empty or
-        False, and a text of spaces only counts as unset."""
+        then has nothing to check. Every key is always there; an unset one is blank, empty,
+        False or None, and a text of spaces only counts as unset."""
         candidate = {"highest_degree": self.highest_degree,
                      "work_authorization": self.work_authorization,
                      "security_clearance": self.security_clearance,
                      "locations": list(self.locations),
                      "exclude_internships": self.exclude_internships,
-                     "exclude_contract": self.exclude_contract}
+                     "exclude_contract": self.exclude_contract,
+                     "min_base_salary": self.min_base_salary}
         is_set = any(v.strip() if isinstance(v, str) else v for v in candidate.values())
         return candidate if is_set else None
 
@@ -191,12 +196,17 @@ def from_row(row: dict) -> CandidateProfile:
                                   or not 0 <= max_years <= MAX_REQUIRED_YEARS):
         raise ProfileError("candidate_profile.max_required_years must be empty or a whole number "
                            f"from 0 to {MAX_REQUIRED_YEARS}")
+    min_salary = row.get("min_base_salary")
+    if min_salary is not None and (isinstance(min_salary, bool) or not isinstance(min_salary, int)
+                                   or not LOWEST_ANNUAL_SALARY <= min_salary <= MAX_BASE_SALARY):
+        raise ProfileError("candidate_profile.min_base_salary must be empty or a whole number "
+                           f"from {LOWEST_ANNUAL_SALARY} to {MAX_BASE_SALARY}")
     return CandidateProfile(
         **lists, max_age_days=int(row.get("max_age_days") or 0),
         work_authorization=_word(row, "work_authorization", VALID_WORK_AUTHORIZATION),
         security_clearance=_word(row, "security_clearance", VALID_SECURITY_CLEARANCE),
         exclude_internships=bool(row.get("exclude_internships")),
-        exclude_contract=bool(row.get("exclude_contract")),
+        exclude_contract=bool(row.get("exclude_contract")), min_base_salary=min_salary,
         education=tuple(education), experience=tuple(experience),
         max_required_years=max_years, version=int(row.get("version") or 1),
         confirmed_at=row.get("confirmed_at") or None)

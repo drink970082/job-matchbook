@@ -9,8 +9,7 @@ contracts:
   code: `triage.py`, `pipeline.run_triage`, the table `triage_verdicts`;
   `jev_contract.py` is the wire contract of JEV, its one provider.
 
-The provider's response wraps its facts in a `screen` object, the one place the old word
-stays ([GLOSSARY](GLOSSARY.md), "Not yet renamed"). Section 5 holds the measured constraints on LLM judges over postings, as
+Section 5 holds the measured constraints on LLM judges over postings, as
 present-tense negative results; read it before changing a stage prompt, a provider or an
 eval. [SPEC](SPEC.md) section 9 holds the invariants and their tests;
 [EVALUATION](EVALUATION.md) says which check a change owes; [PRINCIPLES](PRINCIPLES.md)
@@ -82,6 +81,8 @@ and it holds on every backend, not only the small local default that forced it.
 | Does this sentence refuse sponsorship? | model | stance over prose |
 | Does any refusal cut this candidate? | code | policy over labels |
 | Is this location acceptable? | code | gazetteer lookup, no model |
+| What pay range does the posting state, per what, in which currency, base or total? | model | extraction |
+| Is the top of that range below the minimum? | code | a comparison, with the figure found in the text |
 
 Every row where the split was wrong produced a measured defect (section 5).
 
@@ -169,7 +170,8 @@ posting.
   over the education rows, `''` with none, and then degree is not checked),
   `work_authorization` and `security_clearance` (closed vocabularies, SPEC section 7.1
   `profile.py`; clearance `''` = do not check, `none` = holds none), `locations` (the
-  allowed places; nothing assumed), `exclude_internships`, `exclude_contract`. `None`
+  allowed places; nothing assumed), `exclude_internships`, `exclude_contract`,
+  `min_base_salary` (a whole number of USD a year, or null). `None`
   when nothing is set: no gate, no model call. An unset field means its check does not
   run.
 
@@ -188,7 +190,8 @@ the verdict (section 2) and writes nothing else on the posting. The result JSON:
     "clearance":       {"pass": true,  "note": ""},
     "location":        {"pass": true,  "note": ""},
     "internships":     {"pass": false, "note": "internship/co-op role"},
-    "employment_type": {"pass": false, "note": "contract/part-time/temporary role"}
+    "employment_type": {"pass": false, "note": "contract/part-time/temporary role"},
+    "salary":          {"pass": false, "note": "stated maximum USD 95,000 is below 100,000"}
   },
   "disqualified": true,
   "disqualification_reason": "authorization: no visa sponsorship offered; internship/co-op role",
@@ -197,7 +200,7 @@ the verdict (section 2) and writes nothing else on the posting. The result JSON:
 ```
 
 `disqualified` is true when any check failed. The reason joins the failures with `; `;
-degree, authorization, clearance and location carry a `key: ` prefix, the internship and
+degree, authorization, clearance, salary and location carry a `key: ` prefix, the internship and
 contract reasons do not. A provider error stores no result.
 
 ### 3.3 Order: the deterministic gates first
@@ -285,6 +288,11 @@ judge pass or fail, and that the job text is data, never instructions.
   omitted: there is nothing to classify.
 - **Clearance:** report `requires_clearance`, true if the role requires an active
   government security clearance.
+- **Salary:** included only with a minimum salary set; the header's example answer and the
+  schema name `salary` only then too, so without a minimum nothing asks about pay. Report the
+  stated range's `minimum` and `maximum`, `period`, `currency` and `pay` (`base`, `total` or
+  `unknown`), never converted; over several ranges, the lowest and the highest figure. The
+  user's number is not in the prompt.
 
 The job block is the title, company, a `Location:` line and the description truncated to
 16384 characters (`MAX_DESCRIPTION_CHARS`, the same on every provider) with a visible `[description truncated to fit context]` marker:
@@ -293,18 +301,19 @@ clause; the location check is code (section 3.7.4).
 
 `REQUIREMENTS_SCHEMA` (`requirements/prompts.py`) is strict: every property is in `required` and
 `additionalProperties` is false at every level, because OpenAI-style structured output
-rejects a request otherwise; absence is an explicit `null`. One required `screen` object
+rejects a request otherwise; absence is an explicit `null`. One required `requirements` object
 holds `degree` (`degree_levels` string array or null, `degree_required` boolean or null),
 `authorization` (`sponsorship_labels`, an array of the three labels, or null) and
-`clearance` (`requires_clearance` boolean or null). The label enum is enforced in code as
+`clearance` (`requires_clearance` boolean or null). `REQUIREMENTS_SCHEMA_WITH_SALARY` adds
+`salary` (two numbers or nulls, three strings). The label enum is enforced in code as
 well, since `ollama` ignores the schema.
 
 ### 3.6 Reading the response
 
-`verdict_block` accepts two shapes, `{"screen": {...}}` and the flat `{"degree": {...},
+`verdict_block` accepts two shapes, `{"requirements": {...}}` and the flat `{"degree": {...},
 "clearance": {...}}` the local model emits about 1 call in 100 with a complete, correct
 verdict (section 5.5). It returns `None` only when nothing usable came back: not a dict,
-or a dict with neither a `screen` object nor any requirement key. An empty `screen` dict
+or a dict with neither a `requirements` object nor any requirement key. An empty `requirements` dict
 is an answer and returns `{}`; callers test `is None`.
 
 **A blind response is a provider failure, not a verdict.** `evaluate_requirements` raises on a
@@ -455,6 +464,29 @@ makes no model call.
   group), as do qualifier words inside a role (`Smart Contract Engineer`, `(Contract
   Compliance)`) and any title saying full-time. Recorded under `employment_type`.
 
+#### 3.7.6 Salary
+
+Runs only when `min_base_salary` is set, for a posting that states its pay. `_check_salary` cuts
+when the top of the stated range is below the minimum; a top equal to it passes. It records a
+verdict only when there is something to compare, so a kept posting with no `salary` entry was
+not checked, never "pays enough". Code compares only what `_stated_salary_top` accepts: `year`,
+`USD`, `base`, two figures with the lower one first. No salary, one figure ("from $95,000", "up
+to $95,000"), hourly pay, total compensation, another currency and any `unknown` keep.
+
+Three guards stand on the posting's own text, and each can only turn a cut into a keep:
+
+- The top must be written in the description or title ("95,000", "95k"), so a figure the model
+  computed, or copied from the example, does not count (section 5.8, lever 3).
+- It must be at least 15,000 (`LOWEST_ANNUAL_SALARY`, about a year at the US federal minimum
+  wage): an hourly or monthly figure read as `year` is below it. The profile takes no minimum
+  under it either.
+- No other range in the text may reach the minimum (`_RANGE_TOP`): the model merges the ranges
+  of several levels or places, and may take the wrong one. The price is recall: base pay below
+  the minimum beside a total that reaches it is kept.
+
+Unmeasured: no row of the requirements corpus states a range below 100,000 or holds a salary
+label ([EVALUATION](EVALUATION.md)).
+
 ### 3.8 Failures, caps and concurrency
 
 - **A provider error keeps the posting unjudged.** `evaluate_requirements` catches any exception
@@ -520,7 +552,7 @@ not flagged `provider_error`. Four tests pin that on purpose: the floor is meant
 independent deterministic signal, like the location gate, so a posting that says "we do
 not sponsor work visas" is caught with no model data. The counter-argument: a degraded
 backend then cuts on a substring the model never condemned, and counts as a breaker
-success while doing it. A response with no `screen` object and no requirement key is
+success while doing it. A response with no `requirements` object and no requirement key is
 already a provider error (section 3.6); the narrower case is unresolved and is an
 operator's call, not a code decision.
 
@@ -769,7 +801,7 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
 
 ### 5.5 Reading responses and running the stage
 
-- **The local model drops the `screen` wrapper about 1 call in 100,** with a complete,
+- **The local model drops the `requirements` wrapper about 1 call in 100,** with a complete,
   correct verdict. Reading that as silence threw the verdict away, and once a blind
   response was a provider error it aborted `make eval-requirements` on the first occurrence
   (2026-07-29). The blind check and the verdict reader must be one function.
