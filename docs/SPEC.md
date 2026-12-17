@@ -1004,7 +1004,8 @@ to other adapters.
   row's id instead ("Edited application 12"). A posting is named by its stored row. Rows with a
   table name or a decision word from an earlier version read as today's. The line shows the
   time of the write in the viewer's zone; a status change or a new application also names the day it is
-  for when that is another one. An application or a status change with no audit row (from before
+  for when that is another one. A status change stamped when it was made, on the server's day, names
+  none: with no date asked for, that day can be the viewer's tomorrow. An application or a status change with no audit row (from before
   they were audited) is on the Applications page only. No MCP tool reads the audit log.
 
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
