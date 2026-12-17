@@ -804,13 +804,17 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
     breaker = _Breaker()
     workers = max(1, int(requirements_workers))
 
+    def own_failure(exc):
+        print(f"[requirements] the stage's own code failed: {type(exc).__name__}")
+        return None, "requirements_error"
+
     def check(posting):
-        """(result, None), or (None, the error category). Exception text can hold job text
-        and is dropped."""
+        """(result, None), or (None, the error category). Exception text can hold job text,
+        so only the type is printed."""
         try:
             result = requirements_fn(posting)
-        except Exception:  # noqa: BLE001 — isolate one row
-            return None, "requirements_error"
+        except Exception as exc:  # noqa: BLE001 — isolate one row
+            return own_failure(exc)
         if not isinstance(result, dict):
             return None, "requirements_error"
         if result.get("provider_error"):
@@ -849,8 +853,8 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                 try:
                     needs_provider = requirements.requirements_need_provider(
                         row, extract=extract, candidate=candidate)
-                except Exception:  # noqa: BLE001 — fail this item visibly
-                    persist(row, None, "requirements_error")
+                except Exception as exc:  # noqa: BLE001 — fail this item visibly
+                    persist(row, *own_failure(exc))
                     continue
                 if not needs_provider:
                     persist(row, *check(row))

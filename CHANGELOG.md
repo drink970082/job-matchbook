@@ -16,7 +16,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   longer holds a passing `location` entry. A posting for which no other check reached an answer
   counts as `unknown` in the pass record, not as `passed`. Nothing stored is checked again.
 - **A location cut's note says "located in India", not "on-site in India" (#428)**: the old words
-  were false for "Remote - India" or a hybrid posting. The same postings are cut; a cut stored
+  were false for "Remote - India" or a hybrid posting. "Santiago, Chile" also names Chile now,
+  not the Dominican Republic. The same postings are cut; a cut stored
   before this keeps its words.
 - **The requirements stage stops calling a provider that dies in the middle of a pass (#442)**:
   after five failed calls in a row, as triage does. It stopped only when nothing had succeeded

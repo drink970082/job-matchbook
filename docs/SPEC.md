@@ -1627,6 +1627,7 @@ changes it.
 | An authorization cut's note says whether the labels or the phrase list made it; the check key is the same | `apps/worker/tests/test_requirements.py::test_an_authorization_cut_says_whether_the_labels_or_the_phrase_list_made_it` |
 | A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_requirements.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
 | Each failure kind of the requirements stage has one category and counts to the breaker | `apps/worker/tests/test_requirements_pipeline.py::test_each_failure_kind_has_one_word_and_counts_to_the_breaker` |
+| An exception in the stage's own check after a good answer is not the provider's failure | `apps/worker/tests/test_requirements_pipeline.py::test_an_exception_in_a_check_after_a_good_answer_is_the_stages_own` |
 | A provider that dies after a success is not called for every posting left; those keep their place with no attempt | `apps/worker/tests/test_requirements_pipeline.py::test_a_provider_that_dies_after_a_success_is_not_called_for_every_posting_left` |
 | With several workers failures are consecutive in completion order | `apps/worker/tests/test_requirements_pipeline.py::test_failures_are_consecutive_in_the_order_the_calls_complete` |
 | Postings that always fail stop no other | `apps/worker/tests/test_requirements_pipeline.py::test_postings_that_always_fail_stop_no_other_and_take_turns` |
@@ -1669,6 +1670,7 @@ changes it.
 | Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |
 | Location: a string with no evidence keeps the posting and leaves no `location` entry | `apps/worker/tests/test_requirements.py::test_an_unresolved_location_keeps_and_leaves_no_location_entry` |
+| Location: a cut's note names the country its first place is in | `apps/worker/tests/test_location.py::test_a_cut_names_the_country_the_first_place_is_in` |
 | Location: an entry present or absent makes no recheck and stops no triage | `apps/worker/tests/test_recheck_waiting.py::test_a_location_entry_present_or_absent_makes_no_recheck_and_stops_no_triage` |
 | Location: the residual leak set is pinned exactly | `apps/worker/tests/test_location.py::test_the_leak_set_is_pinned_exactly` |
 | One row per pass, written under the pass lock; a killed pass is abandoned | `apps/worker/tests/test_pass_records.py::test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass` |

@@ -179,13 +179,14 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
             # broader check would contradict them).
             if verdict_block(data) is None:
                 raise ModelResponseError(f"blind response, no usable verdict: {data!r:.200}")
-            result = _requirements_verdict(data, candidate or {}, description,
-                                     str(posting.get("job_title") or ""), snippets)
         except Exception as exc:  # noqa: BLE001 — exception may contain JD text
             print("[requirements] provider error, keeping posting unchecked")
-            result = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
             provider_error = True
             provider_error_category = provider_failure_category(exc)
+        else:
+            # Outside the `try`: what our own checks raise is not the provider's failure.
+            result = _requirements_verdict(data, candidate or {}, description,
+                                     str(posting.get("job_title") or ""), snippets)
 
     # Deterministic CODE gates (intern title + location string), hoisted into a
     # shared helper so the fetch-time pre-filter applies the SAME verdict. No LLM.

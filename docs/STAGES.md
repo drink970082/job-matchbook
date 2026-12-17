@@ -396,9 +396,9 @@ which reaches the human.
 #### 3.7.4 Location: no model
 
 `location_verdict` matches the board's location string against the candidate's `locations`.
-No model is involved, and it may cut on its own. A cut's note is "located in India": the
-first foreign country the string names, and nothing about the work arrangement, since `Remote -
-India` is cut too. Rows stored before #428 say "on-site in".
+No model is involved, and it may cut on its own. A cut's note is "located in India": where
+the first place named is, and nothing about the work arrangement, since `Remote - India` is cut
+too. A country the string names decides over the place's largest namesake (`Santiago, Chile`). Rows stored before #428 say "on-site in".
 
 - **Tier A:** a token that names a country (including aliases resolved through
   `_COUNTRY_ALIASES`: `UK`, `England`, `Scotland`, `LDN`, `UAE`) or a US state decides

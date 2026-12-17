@@ -378,6 +378,24 @@ def test_each_failure_kind_has_one_word_and_counts_to_the_breaker(db_path, fail,
     conn.close()
 
 
+@pytest.mark.parametrize("check", ["_check_degree", "_check_authorization", "_check_clearance"])
+@pytest.mark.parametrize("exc", [RuntimeError, TimeoutError])
+def test_an_exception_in_a_check_after_a_good_answer_is_the_stages_own(db_path, monkeypatch, capsys, check, exc):
+    """Through the real engine: the provider answered, our code raised."""
+    def broken(*_a, **_k):
+        raise exc("job text")
+    monkeypatch.setattr(requirements_engine, check, broken)
+    conn = db.connect(db_path)
+    db.upsert_postings(conn, [make_posting("a", description="We will not sponsor visas.")], now=NOW)
+    tally = _run(conn, _engine(lambda _p, _s: {"screen": {}}), candidate=DEGREE)
+    assert (tally["attempted"], tally["errors_by_category"]) == (1, {"requirements_error": 1})
+    assert tuple(conn.execute("SELECT error_category,error_message FROM requirements_verdicts").fetchone()) == (
+        "requirements_error", "The requirements check failed; retry is pending.")
+    out = capsys.readouterr().out
+    assert f"own code failed: {exc.__name__}" in out and "job text" not in out
+    conn.close()
+
+
 def test_a_preflight_failure_is_the_stages_own_and_no_failed_call(db_path, monkeypatch):
     conn = db.connect(db_path)
     db.upsert_postings(conn, [make_posting(str(i)) for i in range(8)], now=NOW)

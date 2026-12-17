@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
 import pycountry
 
@@ -465,6 +466,51 @@ def _allowed_entry_codes(entry) -> set[str]:
     return codes
 
 
+@lru_cache(maxsize=None)
+def _places_in(country: str) -> frozenset[str]:
+    """Folded names of every city (alternate names included) and subdivision in `country`,
+    whatever its size: the indexes above keep only the largest namesake."""
+    import geonamescache
+    names = {_fold(name) for c in geonamescache.GeonamesCache().get_cities().values()
+             if c["countrycode"] == country
+             for name in (c["name"], *(c.get("alternatenames") or []))}
+    return frozenset(names | {_fold(s.name) for s in pycountry.subdivisions
+                              if s.country_code == country})
+
+
+def _cut_country(evidence: list, location_str) -> str:
+    """The country a cut's note names: where the string's first place is. Decides no cut.
+
+    A city reads as its largest namesake, which is a guess: "Santiago, Chile" is not in the
+    Dominican Republic. So a later token that names a country (or a state or province, hence
+    its country) the place can be in decides; failing that, a country named right after it
+    and a comma, for a place the gazetteer lacks ("Caesarea, Israel")."""
+    first, kind, own = evidence[0]
+    if kind not in ("city", "subdivision"):
+        return own
+    later = []
+    for token, kind, code in evidence[1:]:
+        if kind in ("country", "us_state", "subdivision"):
+            later.append(code)
+            # "Tbilisi, Georgia", "Berlin, DE": a state's name or code that is a country's too.
+            if kind == "us_state" and _country_code(token):
+                later.append(_country_code(token))
+    if own in later:
+        return own
+    folded = _fold(first)
+    for code in later:
+        if not {folded, _strip_site_suffix(folded)}.isdisjoint(_places_in(code)):
+            return code
+    if len(evidence) > 1:
+        token, kind, code = evidence[1]
+        pair = re.escape(str(first).strip()) + r"\s*,\s*" + re.escape(str(token).strip())
+        # A city-state is as likely the next place of a list: "London, Singapore".
+        if (kind in ("country", "us_state") and _city_index().get(_fold(token)) != code
+                and re.search(pair, str(location_str))):
+            return code
+    return own
+
+
 def _tokenize(location_str) -> list[str]:
     """Split a board location string on its separators: commas, slashes, semicolons,
     pipes, the word ' or ', and a SPACE-PADDED dash (en/em too). A bare hyphen is NOT a
@@ -477,7 +523,7 @@ def _tokenize(location_str) -> list[str]:
 def location_verdict(location_str, allowed_locations) -> tuple[bool, str] | None:
     """Decide keep/discard for a posting's board `location` string against the candidate's
     `allowed_locations`, in CODE (no LLM). Returns `(keep, note)`, the note being "remote",
-    or "located in <Country>" on a discard: the first foreign place the string names. It says
+    or "located in <Country>" on a discard: where the first place named is (`_cut_country`). It says
     nothing of the work arrangement, since a remote or hybrid posting is cut by place too.
 
     None means the string gives no evidence either way. The posting keeps by policy (err
@@ -538,12 +584,12 @@ def location_verdict(location_str, allowed_locations) -> tuple[bool, str] | None
     phrase_only = [(t, c) for t, c in _phrase_countries(location_str)
                    if c not in {code for _, code in strong}]
     strong += phrase_only
-    # Evidence in TOKEN ORDER, so a discard names the first foreign place a human reading
-    # the string would see ("London, Montreal, Singapore" -> United Kingdom, not Singapore).
+    # Evidence in TOKEN ORDER, so a discard names where the first place a human reading the
+    # string would see is ("London, Montreal, Singapore" -> United Kingdom, not Singapore).
     # Phrase-only hits are appended last: they exist precisely because nothing tokenized.
-    evidence = [(t, c) for t, kind, c in classified
+    evidence = [(t, kind, c) for t, kind, c in classified
                 if kind in ("country", "us_state", "subdivision", "city", "region") and c]
-    evidence += phrase_only
+    evidence += [(t, "country", c) for t, c in phrase_only]
     weak = [(t, c) for t, kind, c in classified if kind in ("subdivision", "city", "region") and c]
     unknown = [t for t, kind, _c in classified if kind == "unknown"]
 
@@ -570,7 +616,7 @@ def location_verdict(location_str, allowed_locations) -> tuple[bool, str] | None
     # own, and it does so BEFORE the remote check: that ordering is the whole fix for
     # "Remote - India" (85 rows), while "Remote - US" keeps above.
     if strong:
-        return False, f"located in {_country_name(evidence[0][1])}"
+        return False, f"located in {_country_name(_cut_country(evidence, location_str))}"
 
     # (D) remote — reached only when nothing named a country.
     if said_remote:
@@ -583,7 +629,7 @@ def location_verdict(location_str, allowed_locations) -> tuple[bool, str] | None
     if weak:
         if unknown and len(weak) < 2:
             return None
-        return False, f"located in {_country_name(evidence[0][1])}"
+        return False, f"located in {_country_name(_cut_country(evidence, location_str))}"
 
     # (F) no evidence at all.
     return None

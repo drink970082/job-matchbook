@@ -259,6 +259,22 @@ def test_location_verdict(location, allowed, want_keep, want_note):
     assert note == want_note, (location, allowed)
 
 
+@pytest.mark.parametrize("location,allowed,country", [
+    ("Santiago, Chile", ALLOWED, "Chile"),
+    ("Santiago / Chile", ALLOWED, "Chile"),
+    ("Santiago, Valparaíso", ALLOWED, "Chile"),
+    ("Caesarea, Israel", ALLOWED, "Israel"),                     # not in the gazetteer
+    ("Portland, OR, USA", ["Canada"], "United States"),
+    ("London, Ontario, Canada", ["Japan"], "Canada"),
+    ("Tbilisi, Georgia", ["Canada"], "Georgia"),                 # reads as the US state too
+    ("Berlin, DE", ["Canada"], "Germany"),                       # so does Delaware's code
+    ("London, Montreal, Singapore", ALLOWED, "United Kingdom"),  # London is in neither
+    ("London, Singapore", ALLOWED, "United Kingdom"),
+])
+def test_a_cut_names_the_country_the_first_place_is_in(location, allowed, country):
+    assert loc.location_verdict(location, allowed) == (False, f"located in {country}")
+
+
 # --- no verdict ----------------------------------------------------------
 
 @pytest.mark.parametrize("location,want", [
