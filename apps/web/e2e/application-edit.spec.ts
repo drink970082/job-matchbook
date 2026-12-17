@@ -41,6 +41,39 @@ test('a notes edit made over newer notes is refused and keeps the typed text; th
     expect(await stored()).toMatchObject({ job_title: 'Engineer', notes: 'merged' })
 })
 
+test('an application in a category that is not configured can be filtered, and edited without losing it', async ({ page }) => {
+    await prisma.applications.update({ where: { id: (await stored()).id }, data: { category: 'Private Equity' } })
+    await page.goto('/applications')
+    const filter = page.getByRole('combobox').filter({ hasText: /All Category|Private Equity/ }).first()
+    await filter.click()
+    await expect(page.getByRole('option')).toHaveText(['All Category', 'SWE', 'Quant', 'Data', 'Others', 'Private Equity'])
+    await page.getByRole('option', { name: 'Private Equity' }).click()
+    const row = page.locator('tr', { hasText: 'Umbra Labs' })
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+    await row.getByRole('button', { name: 'Details' }).click()
+    const dialog = page.getByRole('dialog')
+    const edit = dialog.getByRole('button', { name: 'Edit' })
+    const save = async () => { await dialog.getByRole('button', { name: 'Save' }).click(); await expect(edit).toBeVisible() }
+    await edit.click()
+    await expect(dialog.getByLabel('Category')).toHaveValue('Private Equity')
+    await dialog.getByPlaceholder('Job Title').fill('Engineer II')
+    await save()
+    expect(await stored()).toMatchObject({ job_title: 'Engineer II', category: 'Private Equity' })
+
+    // Its last application leaves the category: the filter still says what it filters by.
+    await edit.click()
+    await dialog.getByLabel('Category').selectOption('SWE')
+    await save()
+    await page.keyboard.press('Escape')
+    await expect(page.getByText('No results.')).toBeVisible()
+    await expect(filter).toHaveText('Private Equity')
+    await filter.click()
+    await page.getByRole('option', { name: 'All Category' }).click()
+    await expect(row).toContainText('SWE')
+    await filter.click()
+    await expect(page.getByRole('option', { name: 'Private Equity' })).toHaveCount(0)
+})
+
 test('correcting the date applied makes the rejection after it current; a later date is refused', async ({ page }) => {
     await page.goto('/applications')
     const row = page.locator('tr', { hasText: 'Umbra Labs' })

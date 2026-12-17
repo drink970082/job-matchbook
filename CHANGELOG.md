@@ -7,6 +7,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The category menus include the categories already in use (#465)**: an import or your AI
+  client can store a category that is not in your list, and one you remove from the list stays on
+  its applications. The filter above the Applications table now lists these after your own, and
+  the edit form shows the application's category instead of the first one of the list. An
+  application with no category reads "No category" there. Adding an application and Mark
+  Applied offer your list, as before.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description

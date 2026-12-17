@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { ApplicationTable, formatAppliedDate } from '@/components/ApplicationTable'
 import userEvent from '@testing-library/user-event'
@@ -12,6 +12,7 @@ function renderTable(overrides: Partial<ComponentProps<typeof ApplicationTable>>
   const props: ComponentProps<typeof ApplicationTable> = {
     data: mockApps,
     categories: ['SWE', 'MLE', 'Others'],
+    categoriesInUse: [],
     total: 2,
     page: 0,
     size: 10,
@@ -24,8 +25,14 @@ function renderTable(overrides: Partial<ComponentProps<typeof ApplicationTable>>
     onUnlink: jest.fn(),
     ...overrides,
   }
-  render(<ApplicationTable {...props} />)
-  return props
+  const { rerender } = render(<ApplicationTable {...props} />)
+  return { ...props, update: (next: Partial<ComponentProps<typeof ApplicationTable>>) => rerender(<ApplicationTable {...props} {...next} />) }
+}
+
+// The category filter is a Radix menu, opened by a key.
+const openCategories = (shown: string) => {
+  fireEvent.keyDown(screen.getByText(shown, { selector: '[role=combobox] *' }).closest('[role=combobox]')!, { key: 'Enter' })
+  return screen.getAllByRole('option').map((o) => o.textContent)
 }
 
 describe('ApplicationTable', () => {
@@ -98,6 +105,19 @@ describe('ApplicationTable', () => {
     await userEvent.click(historyButtons[0])
 
     expect(onHistory).toHaveBeenCalledWith(1)
+  })
+
+  it('filters by any category in use: the configured ones first, then the others, and the chosen one while it is chosen', async () => {
+    const { onFilterChange, update } = renderTable({ categoriesInUse: ['MLE', 'Quant', 'mle'] })
+    expect(openCategories('All Category')).toEqual(['All Category', 'SWE', 'MLE', 'Others', 'Quant', 'mle'])
+    fireEvent.keyDown(screen.getByRole('option', { name: 'Quant' }), { key: 'Enter' })
+    await waitFor(() => expect(onFilterChange).toHaveBeenLastCalledWith(expect.objectContaining({ category: 'Quant' })))
+    // Its last application moved to another category: the menu still names the filter.
+    update({ categoriesInUse: ['MLE'], data: [], total: 0 })
+    expect(openCategories('Quant')).toEqual(['All Category', 'SWE', 'MLE', 'Others', 'Quant'])
+    fireEvent.keyDown(screen.getByRole('option', { name: 'All Category' }), { key: 'Enter' })
+    await waitFor(() => expect(onFilterChange).toHaveBeenLastCalledWith(expect.objectContaining({ category: 'all' })))
+    expect(openCategories('All Category')).not.toContain('Quant')
   })
 
   it('links the job title to its application URL in a new tab, and only http(s)', () => {

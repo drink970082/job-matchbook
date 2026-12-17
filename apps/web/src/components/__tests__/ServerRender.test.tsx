@@ -50,7 +50,7 @@ it('ApplicationTable drops this year from a date only after mount', () => {
     const props = {
         data: [{ id: 1, company_name: 'Acme', job_title: 'SWE', status: 'Applied', category: 'SWE',
             date_applied: `${year}-03-05`, notes: '' }] as any[],
-        categories: ['SWE'], total: 1, page: 0, size: 10, onPageChange: jest.fn(), onFilterChange: jest.fn(),
+        categories: ['SWE'], categoriesInUse: [], total: 1, page: 0, size: 10, onPageChange: jest.fn(), onFilterChange: jest.fn(),
         onStatusChange: jest.fn(), onDelete: jest.fn(), onHistory: jest.fn(), onLink: jest.fn(), onUnlink: jest.fn(),
     }
     expect(renderToString(<ApplicationTable {...props} />)).toContain(`Mar 5, ${year}`)

@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react'
 import { getApplication, getApplications, addApplication, updateApplicationStatus, deleteApplication, getApplicationHistory, deleteHistoryItem, updateApplicationDetails } from '@/lib/application-actions'
 import { getLinkSuggestions, unlinkApplication } from '@/lib/link-actions'
 import { getKPIs, getStatusFlow, getTimelineData } from '@/lib/analytics-actions'
+import { getCategoriesInUse } from '@/lib/category-actions'
 import { exportApplicationsCSV, importApplicationsCSV } from '@/lib/csv-actions'
 import { answer, tellWriteFailed } from '@/lib/answer'
 import { todayISO } from '@/lib/utils'
@@ -24,6 +25,7 @@ interface ApplicationsViewProps {
     initialStatusFlow: any[] | null
     initialTimeline: any[] | null
     categoryOptions: string[]
+    initialCategoriesInUse: string[]
 }
 
 // Importing the largest file the server takes (1 MB, 20,000 short rows) runs for 40 seconds.
@@ -37,6 +39,7 @@ export function ApplicationsView({
     initialStatusFlow,
     initialTimeline,
     categoryOptions,
+    initialCategoriesInUse,
 }: ApplicationsViewProps) {
     const [apps, setApps] = useState(initialApps)
     const [kpis, setKpis] = useState(initialKpis)
@@ -47,6 +50,7 @@ export function ApplicationsView({
     const [targetPage, setTargetPage] = useState(0)
     const [statusFlow, setStatusFlow] = useState(initialStatusFlow)
     const [timeline, setTimeline] = useState(initialTimeline)
+    const [categoriesInUse, setCategoriesInUse] = useState(initialCategoriesInUse)
     const [selectedApp, setSelectedApp] = useState<any>(null)
     const [historyData, setHistoryData] = useState<any[]>([])
     const openId = useRef<number | null>(null)
@@ -56,7 +60,8 @@ export function ApplicationsView({
     // Link to postings (#241): one application, or 'all' unlinked ones.
     const [linking, setLinking] = useState<number | 'all' | null>(null)
 
-    // What the last load of the table, or of the figures and charts, could not read. The page
+    // What the last load of the table, or of the figures, the charts and the category filter's
+    // list, could not read. The page
     // then keeps what it had and says so: old rows are not passed off as the answer.
     const [failed, setFailed] = useState({ list: false, charts: false })
     const loads = useRef({ list: 0, charts: 0 })
@@ -91,9 +96,9 @@ export function ApplicationsView({
     // After every write, also one whose answer was lost: the server runs a page's actions in
     // order, so this shows what the write stored.
     const refreshData = () => Promise.all([loadList(), load('charts', async () => {
-        const [newKpis, flow, time] = await Promise.all([
-            answer(getKPIs()), answer(getStatusFlow()), answer(getTimelineData())])
-        return () => { setKpis(newKpis); setStatusFlow(flow); setTimeline(time) }
+        const [newKpis, flow, time, inUse] = await Promise.all([
+            answer(getKPIs()), answer(getStatusFlow()), answer(getTimelineData()), answer(getCategoriesInUse())])
+        return () => { setKpis(newKpis); setStatusFlow(flow); setTimeline(time); setCategoriesInUse(inUse) }
     })])
 
     const handleFilterChange = useCallback(async (filters: any) => {
@@ -302,7 +307,7 @@ export function ApplicationsView({
                 <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
                     <p>
                         {failed.list && 'The applications could not be loaded: the table may be out of date, or not match its filters. '}
-                        {failed.charts && 'The figures and charts could not be loaded: they may be out of date.'}
+                        {failed.charts && 'The figures, charts and category filter could not be loaded: they may be out of date.'}
                     </p>
                     <Button variant="outline" size="sm" onClick={refreshData}>Load again</Button>
                 </div>
@@ -311,6 +316,7 @@ export function ApplicationsView({
                 apps={apps}
                 appsFailed={failed.list}
                 categoryOptions={categoryOptions}
+                categoriesInUse={categoriesInUse}
                 total={total}
                 page={page}
                 targetPage={targetPage}

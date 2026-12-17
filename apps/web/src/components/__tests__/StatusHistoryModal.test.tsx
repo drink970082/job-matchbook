@@ -1,6 +1,7 @@
 
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { StatusHistoryModal, type EditResult } from '../StatusHistoryModal'
+import { STATUSES } from '@/lib/constants'
 import userEvent from '@testing-library/user-event'
 
 describe('StatusHistoryModal', () => {
@@ -225,6 +226,40 @@ describe('StatusHistoryModal', () => {
         // The next edit starts from the newer text.
         await user.click(screen.getByRole('button', { name: /^edit$/i }))
         expect(screen.getByPlaceholderText('Notes...')).toHaveValue('newer')
+    })
+
+    const options = () => screen.getAllByRole('option').map((o) => o.textContent).filter((o) => !(STATUSES as readonly string[]).includes(o!))
+
+    it('shows a category that is not configured, or none, as it is, and a save of another field leaves it alone', async () => {
+        const user = userEvent.setup()
+        for (const [category, label] of [['Private Equity', 'Private Equity'], ['', 'No category'], [null, 'No category']]) {
+            const props = { ...makeProps(), application: { ...mockApplication, category } }
+            const { rerender, unmount } = render(<StatusHistoryModal {...props} />)
+            await user.click(screen.getByRole('button', { name: /^edit$/i }))
+            const select = screen.getByRole('combobox', { name: /category/i })
+            expect(select).toHaveDisplayValue(label!)
+            expect(options()).toEqual(['SWE', 'MLE', 'Others', label])
+            rerender(<StatusHistoryModal {...props} categories={['Others']} />)    // the list changed under the open form
+            expect(select).toHaveDisplayValue(label!)
+            await user.type(screen.getByPlaceholderText('Job Title'), '!')
+            await user.click(screen.getByRole('button', { name: /^save$/i }))
+            expect(props.onEditApplication.mock.calls).toEqual([[1, { job_title: 'SWE!' }]])
+            unmount()
+        }
+    })
+
+    it('keeps the chosen category when the configured list drops it under the open form', async () => {
+        const user = userEvent.setup()
+        const props = makeProps()
+        const { rerender } = render(<StatusHistoryModal {...props} />)
+        await user.click(screen.getByRole('button', { name: /^edit$/i }))
+        const select = screen.getByRole('combobox', { name: /category/i })
+        await user.selectOptions(select, 'MLE')
+        rerender(<StatusHistoryModal {...props} categories={['Others']} />)
+        expect(select).toHaveDisplayValue('MLE')
+        expect(options()).toEqual(['Others', 'SWE', 'MLE'])    // the stored one too, to go back to
+        await user.click(screen.getByRole('button', { name: /^save$/i }))
+        expect(props.onEditApplication.mock.calls).toEqual([[1, { category: 'MLE' }]])
     })
 
     it('saves nothing when nothing was changed', async () => {

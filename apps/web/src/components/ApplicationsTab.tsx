@@ -10,6 +10,7 @@ interface ApplicationsTabProps {
     apps: any[]
     appsFailed: boolean
     categoryOptions: string[]
+    categoriesInUse: string[]
     total: number
     page: number
     targetPage: number
@@ -34,6 +35,7 @@ export function ApplicationsTab({
     apps,
     appsFailed,
     categoryOptions,
+    categoriesInUse,
     total,
     page,
     targetPage,
@@ -70,6 +72,7 @@ export function ApplicationsTab({
                         data={apps}
                         failed={appsFailed}
                         categories={categoryOptions}
+                        categoriesInUse={categoriesInUse}
                         total={total}
                         page={page}
                         targetPage={targetPage}

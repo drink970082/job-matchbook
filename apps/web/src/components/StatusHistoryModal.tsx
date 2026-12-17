@@ -32,7 +32,7 @@ interface StatusHistoryModalProps {
         id: number
         company_name: string
         job_title: string
-        category: string
+        category: string | null
         application_url?: string | null
         date_applied?: string
         notes?: string | null
@@ -81,6 +81,11 @@ export function StatusHistoryModal({
     const [unknown, setUnknown] = useState<{ application: object; fields: string[]; notes: string[] } | null>(null)
     const [newStatus, setNewStatus] = useState<string>(STATUSES[0])
     const [newDate, setNewDate] = useState(todayISO())
+
+    // The configured categories, then the application's own and the chosen one when they are not
+    // among them (the list can change under an open form): a select whose value is not an option
+    // shows its first one. An old row can have none.
+    const categoryOptions = [...new Set([...categories, startForm.category, editForm.category])]
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault()
@@ -144,8 +149,8 @@ export function StatusHistoryModal({
                     onChange={(e) => setEditForm(prev => ({ ...prev, category: e.target.value }))}
                     className="flex h-8 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
-                    {categories.map((c) => (
-                        <option key={c} value={c}>{c}</option>
+                    {categoryOptions.map((c) => (
+                        <option key={c} value={c}>{c.trim() ? c : 'No category'}</option>
                     ))}
                 </select>
                 <Input

@@ -53,6 +53,7 @@ interface ApplicationTableProps {
     data: Application[]
     failed?: boolean // the last load failed: no rows is then not "No results."
     categories: string[]
+    categoriesInUse: string[]
     total: number
     page: number
     targetPage?: number // asked for, while `page` is the one shown
@@ -70,6 +71,7 @@ export function ApplicationTable({
     data,
     failed,
     categories,
+    categoriesInUse,
     total,
     page,
     targetPage,
@@ -88,6 +90,10 @@ export function ApplicationTable({
     const [historicalStatusFilter, setHistoricalStatusFilter] = useState('all')
     const [categoryFilter, setCategoryFilter] = useState('all')
     const [sort, setSort] = useState<ApplicationSort>({ sort: 'date', dir: 'desc' })
+
+    // The configured categories, then any other in use. The one filtered by stays listed when its
+    // last application moves to another: without it the menu would show no filter over its rows.
+    const filterCategories = [...new Set([...categories, ...categoriesInUse, categoryFilter])].filter((c) => c !== 'all')
 
     // Debounce search
     useEffect(() => {
@@ -148,7 +154,7 @@ export function ApplicationTable({
                     </SelectTrigger>
                     <SelectContent>
                         <SelectItem value="all">All Category</SelectItem>
-                        {categories.map((c) => (
+                        {filterCategories.map((c) => (
                             <SelectItem key={c} value={c}>{c}</SelectItem>
                         ))}
                     </SelectContent>

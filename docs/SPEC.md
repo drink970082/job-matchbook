@@ -1214,11 +1214,17 @@ to other adapters.
   so and stays until it is closed, the form opens again with what was typed, and the
   Applications page is read again (the category editor only keeps its list). Trying again is safe: an add finds its duplicate, an edit that is stored changes
   nothing, and a status already recorded is refused. A field of an unanswered edit is sent
-  again also when it was put back, because its change may be stored. When the list or the figures and charts
-  cannot be read again, the page keeps what it showed, says it may be out of date and offers
+  again also when it was put back, because its change may be stored. When the list, or the figures, charts and
+  category filter, cannot be read again, the page keeps what it showed, says it may be out of date and offers
   "Load again"; a list with no rows then does not read "No results". A page button moves the
   paging at the click and the label ("Showing 11-20") with the rows; a page that cannot be read
   gives the paging back to the rows shown.
+- **A category in use is offered where it is needed.** The table's filter lists the configured
+  categories, then every other one an application has (`getCategoriesInUse`, read again after
+  each write), and the one filtered by while it is chosen. The edit form lists the configured
+  categories, then the application's own ("No category" when it is blank) and the chosen one, also when the
+  configured list changes under the open form, so it shows what is stored and sends a category only when
+  the user changed it. The add form and Mark Applied offer the configured list.
 - **Correcting `date_applied` moves the first history row.** In the same transaction the
   `Applied` row written at creation is restamped from the new date by the creation rule, and
   the status is recomputed, so a status recorded between the two dates becomes current. The
@@ -1583,6 +1589,8 @@ changes it.
 | Quick page clicks add up, and the label keeps to the rows shown | `apps/web/src/components/__tests__/Views.test.tsx::two quick clicks on Next go two pages on; the label keeps to the rows shown until theirs arrive` |
 | The edit dialog does not close during a save | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::Escape during a save does not close it, so a refused save keeps what was typed` |
 | `deleteHistoryItem` recomputes the status in one transaction | `apps/web/src/__tests__/actions.int.test.ts::deleteHistoryItem atomically deletes and recomputes status` |
+| The category filter lists the configured categories, any other in use, and the one filtered by | `apps/web/src/components/__tests__/ApplicationTable.test.tsx::filters by any category in use: the configured ones first, then the others, and the chosen one while it is chosen` |
+| An application's category that is not configured shows as it is, and an edit of another field leaves it | `apps/web/src/components/__tests__/StatusHistoryModal.test.tsx::shows a category that is not configured, or none, as it is, and a save of another field leaves it alone` |
 | An add refuses a blank name, a bad date and an unknown status | `apps/web/src/__tests__/application-edit.int.test.ts::addApplication refuses a blank company or title, a bad date and an unknown status, and writes nothing` |
 | An edit checks only the fields it changes | `apps/web/src/__tests__/application-edit.int.test.ts::a row stored before these rules can have another field edited, sent alone or with the bad values unchanged` |
 | The add form keeps what was typed when nothing was added | `apps/web/src/components/__tests__/AddApplicationForm.test.tsx::keeps what was typed when the add was refused, and submits it again` |

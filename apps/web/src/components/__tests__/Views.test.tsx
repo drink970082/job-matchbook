@@ -8,6 +8,7 @@ import type { FunnelWindow } from '@/lib/intake-funnel'
 import * as applicationActions from '@/lib/application-actions'
 import * as analyticsActions from '@/lib/analytics-actions'
 import * as jobActions from '@/lib/job-actions'
+import * as categoryActions from '@/lib/category-actions'
 import * as csvActions from '@/lib/csv-actions'
 import * as linkActions from '@/lib/link-actions'
 import * as watchlistActions from '@/lib/watchlist-actions'
@@ -39,6 +40,7 @@ jest.mock('@/components/TimelineHeatmap', () => ({ TimelineHeatmap: () => <div d
 beforeEach(() => {
     ;(jobActions.getJobPostings as jest.Mock).mockResolvedValue({ data: [], total: 0 })
     ;(applicationActions.getApplications as jest.Mock).mockResolvedValue({ data: [], total: 0 })
+    ;(categoryActions.getCategoriesInUse as jest.Mock).mockResolvedValue([])
     ;(watchlistActions.getWatchlist as jest.Mock).mockResolvedValue({ data: [
         { id: 1, source: 'greenhouse', slug: 'acme', name: 'Acme', postings_30d: 12 },
     ], total: 1 })
@@ -51,6 +53,7 @@ const appProps = {
     initialStatusFlow: [],
     initialTimeline: [],
     categoryOptions: ['SWE', 'Others'],
+    initialCategoriesInUse: [],
 }
 const jobProps = { initialJobPostings: [], totalJobPostings: 0, categoryOptions: ['SWE', 'Others'], mode: 'triage' as const }
 
@@ -670,7 +673,7 @@ test('a failed load of the list is not "No results", and Load again recovers', a
     ;(analyticsActions.getTimelineData as jest.Mock).mockRejectedValueOnce(new Error('down'))
     fireEvent.click(screen.getByRole('button', { name: 'Load again' }))
     expect(await screen.findByText('Acme')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The figures and charts could not be loaded'))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The figures, charts and category filter could not be loaded'))
     expect(screen.getByRole('alert')).not.toHaveTextContent('the table')
     fireEvent.click(screen.getByRole('button', { name: 'Load again' }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())

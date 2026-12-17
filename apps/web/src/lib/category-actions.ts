@@ -42,6 +42,13 @@ export async function getCategories(): Promise<{ categories: string[]; configure
     }
 }
 
+// Every category an application has, configured or not (a CSV import and MCP store any label,
+// and a removed one relabels nothing). Blank is no category.
+export async function getCategoriesInUse(): Promise<string[]> {
+    const rows = await prisma.applications.groupBy({ by: ['category'], orderBy: { category: 'asc' } })
+    return rows.flatMap(({ category }) => (category?.trim() ? [category] : []))
+}
+
 export async function setCategories(list: string[]): Promise<{ success: true; data: string[] } | { success: false; error: string }> {
     // Trim, drop blanks, dedupe case-insensitively (first spelling wins). Order
     // is preserved — it's the dropdown order the user sees.
