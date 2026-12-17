@@ -167,8 +167,8 @@ posting.
 - **The candidate:** `CandidateProfile.requirements_candidate()`, read once per pass from the
   one `candidate_profile` row: `highest_degree` (derived: the highest `DEGREES` value
   over the education rows, `''` with none, and then degree is not checked),
-  `work_authorization` (a closed vocabulary, SPEC section 7.1 `profile.py`),
-  `security_clearance` (`''` = do not check; `none` = holds none), `locations` (the
+  `work_authorization` and `security_clearance` (closed vocabularies, SPEC section 7.1
+  `profile.py`; clearance `''` = do not check, `none` = holds none), `locations` (the
   allowed places; nothing assumed), `exclude_internships`, `exclude_contract`. `None`
   when nothing is set: no gate, no model call. An unset field means its check does not
   run.
@@ -382,8 +382,8 @@ section 3.8) and a posting the deterministic gates cut first (section 3.3).
 
 #### 3.7.3 Clearance
 
-Runs only when the candidate holds none (`security_clearance` blank skips it; any value
-other than `none` is assumed sufficient). It records a verdict only when
+Cuts only when the candidate holds none (`security_clearance` blank skips the check; any
+other value of the list is assumed sufficient). It records a verdict only when
 `requires_clearance` is an actual bool. `_check_clearance` honours `true` only when
 `CLEARANCE_TOKENS` (`clearance`, `top secret`, `secret`, `ts/sci` and its separator
 variants, `polygraph`) matches the description or the job title: an evidence floor on a

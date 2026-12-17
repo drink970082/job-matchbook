@@ -203,7 +203,7 @@ model candidate_profile {
   max_age_days          Int     @default(0) // 0 = off
   locations             String  @default("[]") // JSON string array
   work_authorization    String  @default("") // closed vocabulary (candidate-profile.ts WORK_AUTHORIZATIONS)
-  security_clearance    String  @default("")
+  security_clearance    String  @default("") // closed vocabulary (candidate-profile.ts SECURITY_CLEARANCES)
   exclude_internships   Boolean @default(false)
   exclude_contract      Boolean @default(false) // contract / part-time / temporary titles
   education             String  @default("[]") // JSON [{degree, field}]; degree is a DEGREES value

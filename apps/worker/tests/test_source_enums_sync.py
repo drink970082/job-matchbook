@@ -1,10 +1,10 @@
-"""Guard: board-source allowlists and the source error categories must not drift
-across the worker (config.py / fetch / source_check.py), the web (sources.ts,
-source-lifecycle.ts), and SPEC's hand-maintained source-coverage matrix.
+"""Guard: board-source allowlists, the profile's closed words and the source error categories
+must not drift across the worker (config.py / profile_vocabulary.py / fetch / source_check.py),
+the web (sources.ts, candidate-profile.ts, source-lifecycle.ts), and SPEC's hand-maintained source-coverage matrix.
 Mirrors test_schema_sync.py: text-parse the .ts/.md, import the Python modules.
 
 Scoped to the genuinely-duplicated + cheaply-comparable items (Ponytail):
-VALID_SOURCES, RECIPE_SOURCES, SOURCE_ERROR_CATEGORIES, TEASER_MEDIAN_CHARS, and the SPEC matrix. The scattered pipeline_status vocabulary and the full notify/matched
+VALID_SOURCES, RECIPE_SOURCES, WORK_AUTHORIZATIONS, SECURITY_CLEARANCES, SOURCE_ERROR_CATEGORIES, TEASER_MEDIAN_CHARS, and the SPEC matrix. The scattered pipeline_status vocabulary and the full notify/matched
 verdict-predicate SQL are NOT guarded here — see docs/PROGRESS.md.
 """
 from __future__ import annotations
@@ -19,20 +19,21 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from ats_worker import config, db, fetch
+from ats_worker import config, db, fetch, profile_vocabulary
 from ats_worker.source_check import SOURCE_ERROR_CATEGORIES, observation_error_category
 
 WORKER_PACKAGE = Path(__file__).parents[1] / "ats_worker"
 WEB_LIB = Path(__file__).parents[3] / "apps" / "web" / "src" / "lib"
 SOURCES_TS = WEB_LIB / "sources.ts"
+CANDIDATE_PROFILE_TS = WEB_LIB / "candidate-profile.ts"
 SOURCE_LIFECYCLE_TS = WEB_LIB / "source-lifecycle.ts"
 BOARD_HEALTH_TS = WEB_LIB / "board-health.ts"
 SPEC_MD = Path(__file__).parents[3] / "docs" / "SPEC.md"
 
 
-def _ts_array(name: str) -> list[str]:
-    m = re.search(rf"export const {name}\s*=\s*\[(.*?)\]", SOURCES_TS.read_text(), re.S)
-    assert m, f"{name} not found in sources.ts"
+def _ts_array(name: str, path: Path = SOURCES_TS) -> list[str]:
+    m = re.search(rf"export const {name}\s*=\s*\[(.*?)\]", path.read_text(), re.S)
+    assert m, f"{name} not found in {path.name}"
     return re.findall(r"'([^']+)'", m.group(1))
 
 
@@ -42,6 +43,14 @@ def test_valid_sources_match_web():
 
 def test_recipe_sources_match_web():
     assert list(config.RECIPE_SOURCES) == _ts_array("RECIPE_SOURCES")
+
+
+def test_the_profile_words_match_web():
+    # The degrees are compared through candidate-profile-cases.json, on both sides.
+    assert list(profile_vocabulary.VALID_WORK_AUTHORIZATION) == _ts_array(
+        "WORK_AUTHORIZATIONS", CANDIDATE_PROFILE_TS)
+    assert list(profile_vocabulary.VALID_SECURITY_CLEARANCE) == _ts_array(
+        "SECURITY_CLEARANCES", CANDIDATE_PROFILE_TS)
 
 
 def test_teaser_threshold_matches_web():

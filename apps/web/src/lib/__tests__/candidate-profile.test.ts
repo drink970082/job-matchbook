@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { DEGREES, highestDegree, profileView, requirementsConfigured, setupSteps, toColumn, validateProfilePatch } from '@/lib/candidate-profile'
+import { DEGREES, SECURITY_CLEARANCES, highestDegree, profileView, requirementsConfigured, setupSteps, toColumn, validateProfilePatch } from '@/lib/candidate-profile'
 
 // Shared with the worker (tests/test_profile.py): the derived degree and what both refuse.
 const CASES = JSON.parse(readFileSync(
@@ -8,6 +8,14 @@ const CASES = JSON.parse(readFileSync(
 
 test('the degree vocabulary is the worker one', () => {
     expect([...DEGREES]).toEqual(CASES.degrees)
+})
+
+test('the clearance vocabulary is the worker one', () => {
+    expect([...SECURITY_CLEARANCES]).toEqual(CASES.security_clearances)
+})
+
+test.each<[string, any]>(CASES.clearance.map((c: any) => [c.given, c]))('clearance %j is saved as the word the worker reads', (given, c: any) => {
+    expect(validateProfilePatch({ security_clearance: given })).toEqual({ security_clearance: c.read })
 })
 
 test.each<[string, any]>(CASES.derived.map((c: any) => [c.name, c]))('derived fields: %s', (_name, c: any) => {

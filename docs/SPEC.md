@@ -519,7 +519,12 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   `set_candidate_profile` and by the worker when it reads the stored row. It is closed
   because the requirements stage checks sponsorship for `needs visa sponsorship` alone: an
   off-vocabulary `F-1 OPT` would switch the sponsorship check off.
-  `profile_vocabulary.py` holds both vocabularies and imports nothing from the package, so
+  `security_clearance` is closed the same way, at the same two places: `none` | `confidential` |
+  `secret` | `top secret` | `ts/sci`, case-insensitive; blank = do not check it. Only `none`
+  cuts, and only a posting that requires a clearance; any other value counts as enough, since
+  levels are not compared. A typo of `none` would switch the check off. Settings shows a stored
+  value outside either list marked as not accepted, and saves nothing until another is chosen.
+  `profile_vocabulary.py` holds these vocabularies and imports nothing from the package, so
   the profile and the requirements stage can both import it.
 - **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
   provider: `triage.py` builds the requests, decides keep or cut and holds the two
@@ -807,7 +812,7 @@ assigning the older detail-check time to a possibly newer list-based source stat
 | List | Module |
 |---|---|
 | `STATUSES`, `ACTORS` | `constants.ts` |
-| `WORK_AUTHORIZATIONS`, `DEGREES` (§7.1 `profile.py`) | `candidate-profile.ts` |
+| `WORK_AUTHORIZATIONS`, `SECURITY_CLEARANCES`, `DEGREES` (§7.1 `profile.py`) | `candidate-profile.ts` |
 | `VALID_SOURCES`, `RECIPE_SOURCES` (mirror the worker's `config.py`, checked by `test_source_enums_sync.py`) | `sources.ts` |
 | `CHART_STATUSES` (the statuses and `No reply recorded`, which is never stored) and the status colors | `application-status.ts` |
 | `DEFAULT_CATEGORIES` | `category-actions.ts` |
@@ -1640,6 +1645,7 @@ changes it.
 | A launch just before a tick runs one pass, not two | `apps/worker/tests/test_schedule.py::test_a_launch_just_before_the_hour_runs_one_pass_not_two` |
 | Sponsorship: zero false disqualifications over the labeled corpus (`make eval-requirements`, manual) | (no test) |
 | Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
+| A stored clearance is read by value in any casing, only `none` cuts, and any other text is refused | `apps/worker/tests/test_profile.py::test_a_stored_clearance_reads_and_cuts_as_it_did_when_it_was_free_text` |
 | Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |
 | Location: the residual leak set is pinned exactly | `apps/worker/tests/test_location.py::test_the_leak_set_is_pinned_exactly` |

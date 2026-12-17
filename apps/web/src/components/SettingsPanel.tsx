@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { getCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import {
-    DEGREES, WORK_AUTHORIZATIONS, type Education, type Experience, type ProfileView,
+    DEGREES, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS, type Education, type Experience, type ProfileView,
     highestDegree, validateProfilePatch,
 } from '@/lib/candidate-profile'
 import { Help, ListEditor } from './ProfileEditors'
@@ -24,6 +24,7 @@ const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean)
 
 // How the form names the fields a validation error names by their column.
 const FIELD_LABELS: Record<string, string> = {
+    security_clearance: 'Security clearance',
     max_age_days: 'Drop postings older than (days)',
     max_required_years: 'Most years of experience a posting may require',
 }
@@ -36,21 +37,25 @@ const DEGREE_LABELS: Record<(typeof DEGREES)[number], string> = {
     none: 'No degree', 'high school': 'High school', associate: 'Associate',
     "bachelor's": "Bachelor's", "master's": "Master's", phd: 'PhD',
 }
-const CLEARANCES = [['none', 'I have none (skip postings that require one)'], ['secret', 'Secret'],
-    ['top secret', 'Top Secret'], ['ts/sci', 'TS/SCI']] as const
+const CLEARANCE_LABELS: Record<(typeof SECURITY_CLEARANCES)[number], string> = {
+    none: 'I have none (skip postings that require one)', confidential: 'Confidential', secret: 'Secret',
+    'top secret': 'Top Secret', 'ts/sci': 'TS/SCI',
+}
 
-// A select with "(do not check)" first; a stored value outside the options stays selectable.
+// A select with "(do not check)" first. A stored value outside the options is shown, marked:
+// the worker's passes fail on it, and Save refuses it until another is chosen.
 function Choice({ id, value, onChange, options }: {
     id: string; value: string; onChange: (v: string) => void; options: readonly (readonly [string, string])[]
 }) {
-    const known = options.some(([v]) => v.toLowerCase() === value.toLowerCase())
-    const selected = known ? options.find(([v]) => v.toLowerCase() === value.toLowerCase())![0] : value
+    const stored = value.trim().toLowerCase()
+    const known = !stored || options.some(([v]) => v === stored)
+    const selected = known ? stored : value
     return (
         <select id={id} value={selected} onChange={(e) => onChange(e.target.value)}
             className="flex h-9 w-full rounded-md border bg-transparent px-3 text-sm">
             <option value="">(do not check)</option>
             {options.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-            {!known && value && <option value={value}>{value}</option>}
+            {!known && <option value={value}>{value} (not accepted: choose another)</option>}
         </select>
     )
 }
@@ -204,8 +209,9 @@ export function SettingsPanel() {
                         <Help>With &quot;needs visa sponsorship&quot;, postings that say they will not sponsor are cut.</Help>
                     </div>
                     <div className="space-y-1">
-                        <Label htmlFor="s-clearance">Security clearance</Label>
-                        <Choice id="s-clearance" value={d.clearance} onChange={(v) => set('clearance', v)} options={CLEARANCES} />
+                        <Label htmlFor="s-clearance">{FIELD_LABELS.security_clearance}</Label>
+                        <Choice id="s-clearance" value={d.clearance} onChange={(v) => set('clearance', v)}
+                            options={SECURITY_CLEARANCES.map((c) => [c, CLEARANCE_LABELS[c]] as const)} />
                         <Help>Any clearance you hold counts as enough; levels are not compared yet.</Help>
                     </div>
                     <div className="space-y-1">

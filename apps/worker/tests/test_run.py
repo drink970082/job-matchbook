@@ -497,7 +497,7 @@ def test_run_once_empty_candidate_skips_requirements(monkeypatch, tmp_path):
     env = {"OLLAMA_HOST": "h", "ANTHROPIC_API_KEY": "k",
            "TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "c"}
     kw = _run_once_capturing_requirements(monkeypatch, tmp_path, env)["kwargs"]
-    assert kw["candidate"] is None                     # is_empty() -> no requirements call
+    assert kw["candidate"] is None                     # no requirement set -> no requirements call
     assert kw["num_ctx"] == 8192                        # default when env omits it
 
 

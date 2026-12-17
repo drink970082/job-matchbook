@@ -7,6 +7,19 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
+  or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
+  check off without a word. Settings offers Confidential now, which only the MCP description
+  named, and MCP `set_candidate_profile` takes exactly these words. What is cut is the same: only
+  `none` cuts, and only postings that require a clearance.
+  - **A value that Settings or the MCP description offered needs nothing from you**, in any casing
+    and with spaces around it: it reads and cuts as before. One stored with capitals ("Secret") has
+    the postings waiting for triage checked once more, up to one requirements call each.
+  - **Any other stored text ("ts-sci", "active Secret", a typo) fails every pass until you replace
+    it**: nothing is fetched or evaluated, and the Activity page says `profile_invalid`. Open
+    Settings: the value is marked "not accepted". Choose one from the list and save, or have your
+    AI client set `security_clearance`. The worker runs a pass at its next hourly check if one is
+    due. To avoid the failed pass, look at the field in Settings before you start the new worker.
 - **Each fixed word list lives with its owner (#390)**: `constants.ts` keeps the application
   statuses and the actors. The profile's words are in `candidate-profile.ts`, the board sources in
   `sources.ts`, the chart statuses and status colors in `application-status.ts`, the default
