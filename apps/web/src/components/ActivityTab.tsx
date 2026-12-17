@@ -58,7 +58,7 @@ export function ActivityTab({ status, initial, loadMore }: Props) {
     const [hasMore, setHasMore] = useState(initial.hasMore)
     const [loading, setLoading] = useState(false)
     const mounted = useNow() !== null
-    const pass = describePass(status.lastPass, Date.now(), status.lastFailure, status.passIntervalHours)
+    const pass = describePass(status.lastPass, Date.now(), status.lastFailure, status.passIntervalHours, status.lastOk)
 
     const more = async () => {
         setLoading(true)

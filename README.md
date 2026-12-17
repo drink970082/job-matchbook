@@ -29,7 +29,9 @@ scores or ranks a posting.
   description. Postings outside your title filters or maximum age are dropped and counted.
 - **Eliminate:** the requirements stage and the triage stage run on every pass after you
   confirm your candidate profile. A stored posting is in progress, kept, cut or closed;
-  the intake funnel shows how many were listed, dropped, cut (by reason) and kept.
+  the intake funnel on the Activity page (linked from Settings) shows how many were listed,
+  dropped, cut (by reason) and kept. When a pass fails, the worker stops or a stage is
+  skipped, every page says so.
 - **Work through your AI client (MCP):** the web app serves MCP over HTTP on a loopback
   port. Read tools list the postings of one state with their reasons (`list_jobs`), the
   full description in chunks, applications and the watchlist; a read-write key adds tools

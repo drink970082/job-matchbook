@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { backendLabel } from '@/lib/provider-settings'
 
 // Subscription quota bar, fed by /api/quota: one block per subscription the stored settings
 // use, from the snapshot the worker took at its last pass on that subscription. A budget
@@ -20,11 +21,6 @@ export interface Usage {
     as_of: string | null // ISO
     auth_required: boolean
     login_command: string | null // ready-to-paste re-login command, set with auth_required
-}
-
-const BACKEND_LABELS: Record<string, string> = { codex: 'Codex', 'claude-code': 'Claude Code' }
-export function backendLabel(backend: string): string {
-    return BACKEND_LABELS[backend] ?? 'Subscription'
 }
 
 // codex reports window_minutes, not a name — map the common ones to a friendly label.

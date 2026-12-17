@@ -95,8 +95,9 @@ states and is not shown.
 | Nothing wrongly cut | Every cut on a stored posting has a stated reason, is visible, and can be rescued | Triage is measured on one profile (0 of 7 real applications skipped) |
 | Nothing stale | Everything shown was on the company's board at the last successful check. This is not a claim that the employer is still hiring. | Absence closes postings only on greenhouse, lever, ashby, pinpoint and workable boards; a per-id recheck (50 postings a pass) closes a 404/410 on workday, smartrecruiters, oracle and jobvite |
 
-The **intake funnel** is the product's main view: listed -> out of scope -> cut by
-reason -> kept.
+The **intake funnel** shows the elimination as a whole: listed -> out of scope -> cut by
+reason -> kept. The web shows it on the Activity page, which Settings links to, and in the
+setup checklist before the confirmation; MCP returns it in `get_ats_overview`.
 
 ## Work authorization
 

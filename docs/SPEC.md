@@ -357,6 +357,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     a failure. `make doctor`'s `settings` row resolves the stored row with
     `settings.resolve` and names the providers, or the invalid setting, and reads `no` when
     a provider that needs a key has none stored; its `ollama` row asks the stored base URL.
+    While browser sources are on, its `browser extra` row names a missing `playwright`, else a
+    missing `playwright-stealth`.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
     web's `board_checks` rows: MCP `add_source`'s while they are younger than 40 s, then those of
     boards added in the Sources tab (#415), up to a day old, unless the board is off the list or a pass
@@ -456,7 +458,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     refusing response, rendered in Chromium or served as a 200, is not the wall: `_detail.hydrate` throws the
     page away and counts one failure for its breaker, since the next page may be clear. It is
     told by the challenge's running script alone (`_cf_chl_opt =`), never by its English
-    sentence, which a job description or a `<noscript>` can hold.
+    sentence, which a job description or a `<noscript>` can hold. On a `browser`
+    board's first list page it is `bot_wall`, since the recipe never saw the list: a failed
+    fetch when the later pages list nothing either. When they do, the first page is asked for
+    once more; if that lists nothing, what the later ones list is stored and the wall goes through `stopped`. On a later list page it only ends the list.
   - **A paged board stops whole.** phenom, workday and smartrecruiters make one detail call
     per posting (`fetch/_paged.py`). A bot wall ends the board for the pass, with a loud
     line, and so does a detail endpoint that is down. Three failed detail calls in a row (the
@@ -491,7 +496,9 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     when a `browser` row runs, and those rows run only with browser sources on. With
     the optional `playwright-stealth` extra the context is patched at creation
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
-    under-patches and is not used.
+    under-patches and is not used. Without the extra the context is not patched, and the
+    executor says so once in a pass that renders a browser board. It and `make doctor` look
+    for the extra the same way (`stealth.py`): one too old to have `Stealth` is missing.
   - **SSRF.** A URL taken from third-party HTML (a detail link, a pagination link, an
     embedded-board page) is checked with `util.is_safe_public_url` before it is fetched. It
     accepts only an authority that every HTTP client reads the same way: a plain or
@@ -755,9 +762,10 @@ through Prisma and writes only through Server Actions.
   §7.1 `run.py`), and adds the board only if it lists a posting; no answer in time is a
   refusal too. `add_source` and `remove_source` return the row with its recipe only as
   `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
-  applications per status and watchlist boards, and returns the Activity tab's last pass,
+  applications per status and watchlist boards, and returns the Activity page's last pass,
   last failure, 24h/7d counts and intake funnel (`getActivityStatus`); `last_pass` has the
-  page's `problem` and stage `lines` (`stage`, `text`, `warn`), from the same `describePass`. Each read calls
+  page's `problem` and stage `lines` (`stage`, `text`, `warn`), from the same `describePass`, and
+  `login_problem` names a subscription that needs a new login (§9 "The pass problem line"). Each read calls
   the action the web reads with (`getJobPostings`, `getJobPosting`, `getApplications`, `getApplication`,
   `getApplicationHistory`, `getLinkSuggestions`, `getWatchlist`, `getSetupStatus`,
   `getCandidateProfile`) and only shapes the result: description and notes bodies are
@@ -793,13 +801,14 @@ through Prisma and writes only through Server Actions.
   name fails there.
 - **`app/api/quota/route.ts`** — serves the quota snapshots of the subscriptions the stored
   settings run the stages on, `{snapshots: [...]}`, from `quota.json` beside the database
-  (§7.1 `usage.py`), each with its own `as_of`. A used backend with no entry, and a missing,
+  (§7.1 `usage.py`, read by `lib/quota.ts`), each with its own `as_of`. A used backend with no entry, and a missing,
   broken or older file, is a snapshot with no numbers, never an error. The bar shows one
   block per snapshot: the numbers, "No usage recorded yet", or the login command.
 - **Routes.** `/applications` (`/` redirects there), `/jobs`, `/sources`, `/activity` and
   `/settings`, each inside `AppShell`: the tab bar, the Jobs badge (kept postings first
-  fetched in the last 24 hours) and, while setup is incomplete, the `Onboarding`
-  checklist. Each page loads only its own data.
+  fetched in the last 24 hours), the pass problem line when the user has to act (§9) and, while
+  setup is incomplete, the `Onboarding` checklist. `/activity` has no tab: Settings and the pass
+  problem line link to it. Each page loads only its own data.
   - **Applications** (`ApplicationsView`): the tracker. Add, edit, status changes with
     history, delete, CSV import and export, link to postings and unlink, the KPI grid and two
     charts (the timeline heatmap and the status flow Sankey, hand-rolled in SVG). The status flow
@@ -830,7 +839,7 @@ through Prisma and writes only through Server Actions.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and the
     timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed.
-  - **Settings**: the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
+  - **Settings**: a link to Activity, the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
     form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
     makes no model call and asks no cost confirmation; a line beside it says what a changed
@@ -1289,7 +1298,11 @@ to other adapters.
   failed write of the record itself (a locked DB) is logged `health not recorded` and
   changes nothing else. A `browser` row skipped while browser sources are off is recorded
   `disabled`. One rule reads them as `health`, first match: `never_fetched` (status NULL),
-  `disabled`, `fetch_failed`, `empty` (listed 0); with `stored` 0, `details_failed` if any
+  `disabled`, `fetch_failed`, `stopped_listing` (a `custom` or `browser` board with a stored
+  posting listed 0: its recipe may match nothing any more, the page may not have loaded, or
+  no job is open, and the worker cannot tell which; stored postings are found by source and
+  slug, so a board added again under another slug reads `empty`), `empty` (any other board that listed 0);
+  with `stored` 0, `details_failed` if any
   detail failed, else `bodyless` if any came back bodyless, else `stored_zero` (each
   posting was dropped by the title or age filter, cut by the gate, or reported closed by
   its detail); with some stored, `details_failed` or `bodyless` when that cause is over
@@ -1660,7 +1673,9 @@ pass still reads `running` until the next pass starts or the interval elapses. T
 Settings forms, the setup checklist and the browser-source warning read the last pass through one
 function (`latestPass`, `lib/latest-pass.ts`). `describePass` (`lib/pass-record.ts`) alone decides
 what is a problem and writes one line per stage, with a warning flag, for the strip and MCP. A
-skipped stage or a failed board is a warning on its line, not a problem. The requirements line
+problem is what the user has to act on: also a stage skipped for any reason but the missing
+confirmation, read from the last `ok` pass while a newer one runs and has not reached the stage.
+A failed board, a failed feed download and a stage's errors are a warning on their line. The requirements line
 gives how many postings were checked and cut (a check by the rules alone makes no call), the
 provider calls, and what held back the deferred ones (the call cap or the breaker). It counts
 that stage alone: a posting the same requirements cut at fetch is not in it, and the intake funnel
@@ -1690,7 +1705,21 @@ them, and they are for a person who reads the row itself: `fetch`'s `cut`, `cut_
 rewritten and no reader knows the keys from before #320, #360 or #449: what such a record has under
 an old key is left out of the lines, never shown as 0.
 
-**Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page, MCP
+**The pass problem line** (`needsAction`, beside `describePass`; read by `lib/page-problem.ts`).
+Every page shows one line above its content, with a link to Activity, when the user has to act:
+the pass record's `problem`, and each subscription the worker found logged out (`auth_required`,
+§7.1 `usage.py`). Otherwise there is no line. While setup is incomplete it leaves out what the
+checklist says: no pass yet; `settings_invalid` while no provider is stored; a triage skipped for
+want of a target role while that step is open. An answer saved after that pass started also ends
+those two: the profile for the target role, and, during setup, the settings for
+`settings_invalid`. The worker starts no pass while its settings are invalid, so the age of that
+record does not call it stopped: during setup the line does so only once no pass has started for
+two hours after the save, plus the pass interval when an earlier pass can count for it. MCP
+`get_ats_overview` gives the same two parts as `last_pass.problem` and `login_problem`, without these
+exceptions: they say what the last pass found, and the checklist is another tool's answer
+(`get_setup_status`). A key added or a login renewed since shows with the next pass. A read that fails is logged and shows no line.
+
+**Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page and in the setup checklist, MCP
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
 `apps/web/src/__tests__/fixtures/intake-funnel-cases.json`): `latest_pass`, the newest pass with
 intake figures, and `last_7_days`, the passes started in that time. Each is a list of stages with
@@ -1854,6 +1883,8 @@ changes it.
 | The text of a challenge page served as a 200 is never stored as a description | `apps/worker/tests/test_rescued_description.py::test_a_challenge_served_as_a_200_is_no_answer_and_no_description` |
 | A job page that quotes the challenge's sentence, in its text or a `<noscript>`, is an ordinary page | `apps/worker/tests/test_rescued_description.py::test_a_page_that_quotes_the_challenge_is_an_ordinary_page` |
 | One challenged render is one failure, and the board goes on | `apps/worker/tests/test_rescued_description.py::test_a_challenged_render_is_one_failure_and_the_board_goes_on` |
+| A browser board whose list is a challenge page is `bot_wall`, not a board that lists nothing | `apps/worker/tests/test_browser.py::test_the_board_health_of_a_challenged_listing_is_bot_wall` |
+| A missing stealth extra is said once per pass | `apps/worker/tests/test_browser.py::test_a_missing_stealth_extra_is_said_once_a_pass` |
 | A render without the description's element is no answer | `apps/worker/tests/test_rescued_description.py::test_a_render_that_did_not_finish_is_no_answer` |
 | Rescued postings that fail on every pass keep no new posting out | `apps/worker/tests/test_rescued_description.py::test_rescued_postings_that_always_fail_keep_no_new_posting_out` |
 | The wall is recorded only on rescued postings the board listed | `apps/worker/tests/test_rescued_description.py::test_the_wall_is_recorded_only_on_postings_the_board_listed` |
@@ -1892,6 +1923,7 @@ changes it.
 | The web, the worker and the probe read the same board from a URL | `apps/worker/tests/test_board_url_cases.py::test_resolve_board_matches_the_shared_board_cases` |
 | A board stored under an older URL rule stays listed and removable | `apps/web/src/__tests__/watchlist.int.test.ts::a board stored under an older URL rule is still listed and can be removed` |
 | Each board's last-pass record reads as one health state | `apps/web/src/__tests__/watchlist.int.test.ts::getWatchlist returns the last-pass health of each board, as MCP does` |
+| MCP `list_sources` names every health state | `apps/web/src/__tests__/mcp.int.test.ts::sources, profile, setup status and link suggestions read through the web actions` |
 | The worker's and the web's teaser thresholds are the same | `apps/worker/tests/test_source_enums_sync.py::test_teaser_threshold_matches_web` |
 | The web's MCP `add_source` refuses a board the worker's check cannot verify, or that no worker answers | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source refuses, adding nothing, when no worker answers the board check` |
 | The daemon answers a board check with `verify_board`'s reason, once | `apps/worker/tests/test_board_check.py::test_a_recent_request_is_answered_with_the_verify_board_reason` |
@@ -2058,6 +2090,7 @@ changes it.
 | A provider, base URL or key in `.env` or the environment is never used | `apps/worker/tests/test_runtime_settings_pass.py::test_a_key_or_provider_in_the_environment_is_never_used` |
 | With no database named, the worker stops before it opens or creates one | `apps/worker/tests/test_run.py::test_without_a_database_the_worker_stops_before_it_opens_or_creates_one` |
 | `make doctor` says when a stored provider has no key | `apps/worker/tests/test_doctor.py::test_the_settings_row_says_when_a_needed_key_is_missing` |
+| `make doctor` names a missing browser extra while browser sources are on | `apps/worker/tests/test_doctor.py::test_the_browser_extra_row_names_what_is_missing` |
 | A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
 | No provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
 | A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |
@@ -2076,6 +2109,13 @@ changes it.
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
 | The overdue rule follows the longer of the stored interval and the last pass's | `apps/web/src/lib/__tests__/pass-record.test.ts::overdue follows the interval stored in Settings once it is the longer one` |
 | MCP `get_ats_overview` gives the problem and the stage lines the Activity strip shows | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview gives the problem and the stage lines the Activity page shows (#447)` |
+| Every page names a failed pass, a stopped or hung worker, a skipped stage and a logout | `apps/web/src/lib/__tests__/pass-record.test.ts::the user has to act on a failed pass, a stopped or hung worker, a skipped stage and a logout` |
+| No pass problem line for failing boards, a failed feed download or stage errors | `apps/web/src/lib/__tests__/pass-record.test.ts::a healthy pass with failing boards, a dead feed and stage errors asks nothing of the user` |
+| The pass problem line does not repeat the setup checklist | `apps/web/src/lib/__tests__/pass-record.test.ts::what the setup checklist already says is not repeated, the rest is` |
+| A worker that waits for valid settings is not called stopped | `apps/web/src/lib/__tests__/pass-record.test.ts::invalid settings during setup: the checklist says it, and the worker is not called stopped for waiting` |
+| A target role saved since ends the line about the triage skipped for want of one | `apps/web/src/lib/__tests__/pass-record.test.ts::a target role saved after the pass that skipped triage for want of one answers it` |
+| A failed read of the pass problem line does not break the page | `apps/web/src/__tests__/page-problem.int.test.ts::a read that fails shows no line and throws nothing` |
+| MCP `get_ats_overview` names a logged-out subscription as the page line does | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview names a logged-out subscription as the line on every page does (#448)` |
 | The requirements line gives the number cut and names the call cap | `apps/web/src/lib/__tests__/pass-record.test.ts::a finished pass: when, how long, what it ran with, one line per stage` |
 | The closures line warns once more than half of the checks were inconclusive | `apps/web/src/lib/__tests__/pass-record.test.ts::the closures line warns once more than half of the checks were inconclusive` |
 | A real pass writes the records the web's test reads, key for key | `apps/worker/tests/test_pass_record_cases.py::test_a_real_pass_writes_the_record_the_web_renders` |

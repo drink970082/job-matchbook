@@ -2,14 +2,18 @@
  * The MCP server inside the web app (#257): JSON-RPC over streamable HTTP against the
  * throwaway integration DB: the read tools, auth, errors and output bounding.
  */
-import { readFileSync } from 'node:fs'
+import { promises as fs, readFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
 import { handleMcpRequest } from '@/lib/mcp/server'
 import { startMcpListener } from '@/lib/mcp/listen'
 import { run } from '@/lib/mcp/result'
 import { getActivityStatus } from '@/lib/activity-actions'
 import { getActivityTimeline } from '@/lib/audit-actions'
+import { BOARD_HEALTH } from '@/lib/board-health'
 import { getJobPostings } from '@/lib/job-actions'
+import { pageProblem } from '@/lib/page-problem'
 import { describePass } from '@/lib/pass-record'
 import { prisma, resetDb } from '@/test-utils/db'
 import { READ, RW, call, instructions, listTools, post, rpc } from '@/test-utils/mcp'
@@ -476,6 +480,8 @@ test('sources, profile, setup status and link suggestions read through the web a
     expect(sources.sources.map((s: { has_recipe: boolean }) => s.has_recipe).sort()).toEqual([false, true])
     expect(JSON.stringify(sources)).not.toContain('s3cret')
     expect(sources.sources[0]).toHaveProperty('health')
+    const about = (await listTools(READ)).find((t) => t.name === 'list_sources')!.description!
+    expect(BOARD_HEALTH.filter((h) => !new RegExp(`\\b${h}\\b`).test(about))).toEqual([])
 
     expect((await call('get_candidate_profile')).data).toEqual({ candidate_profile: null })
     await prisma.candidate_profile.create({ data: { id: 1, max_required_years: 0, actor: 'web', updated_at: 'x' } })
@@ -523,27 +529,28 @@ test('get_ats_overview counts postings by state, applications by status, and car
 
 test('get_ats_overview gives the problem and the stage lines the Activity page shows (#447)', async () => {
     const shown = async () => {
-        const { lastPass, lastFailure, passIntervalHours } = await getActivityStatus()
-        const { problem, lines } = describePass(lastPass, Date.now(), lastFailure, passIntervalHours)
+        const { lastPass, lastFailure, passIntervalHours, lastOk } = await getActivityStatus()
+        const { problem, lines } = describePass(lastPass, Date.now(), lastFailure, passIntervalHours, lastOk)
         return { problem, lines }
     }
     const pass = (minutesAgo: number, status: string, counts: object, error_category: string | null = null) =>
         prisma.pass_records.create({ data: { started_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(), status,
             error_category, config_json: '{}', counts_json: JSON.stringify(counts) } })
-    // A pass that judged nothing for want of a key is `ok`: only its line says so.
+    // A pass that judged nothing for want of a key is `ok`: the problem and its line say so.
     await pass(30, 'ok', { fetch: { boards_attempted: 2, boards_failed: 0, inserted: 3 }, feed: {},
         closures: { checked: 4, closed: 0, inconclusive: 4, walled: 1 },
         requirements: { attempted: 3, passed: 2, cut: 1, unknown: 0, errors: 0, uncalled: 2, stopped: 'limit' },
         triage: { skipped: 'no_api_key', waiting: 2 } })
     const skipped = (await call('get_ats_overview')).data.last_pass
-    expect(skipped).toMatchObject({ status: 'ok', problem: null })
+    expect(skipped).toMatchObject({ status: 'ok', problem:
+        'Triage was skipped in the last pass (no_api_key: no OpenRouter key was stored; add one in Settings).' })
     expect(skipped.lines).toEqual([
         { stage: 'fetch', warn: false, text: 'Fetch: 2 boards, 0 failed; 3 new postings' },
         { stage: 'closures', warn: true, text: 'Closures: 0 closed of 4 re-checked, 4 inconclusive (a closed posting may still '
             + 'be shown as open); 1 not re-checked, their site is behind a bot wall' },
         { stage: 'requirements', warn: false,
             text: 'Requirements: 3 checked (1 cut), 3 provider calls, 0 errors, 2 deferred, stopped: call cap' },
-        { stage: 'triage', warn: true, text: 'Triage: skipped (no_api_key); 2 waiting' },
+        { stage: 'triage', warn: true, text: 'Triage: skipped (no_api_key: no OpenRouter key was stored; add one in Settings); 2 waiting' },
     ])
     expect(skipped).toMatchObject(await shown())
 
@@ -558,6 +565,22 @@ test('get_ats_overview gives the problem and the stage lines the Activity page s
     const running = (await call('get_ats_overview')).data.last_pass
     expect(running.problem).toMatch(/^A pass failed since the last finished one, 10m \d+s ago: settings_invalid/)
     expect(running.lines).toEqual((await shown()).lines)
+})
+
+test('get_ats_overview names a logged-out subscription as the line on every page does (#448)', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-quota-'))
+    process.env.QUOTA_FILE = path.join(dir, 'quota.json')
+    try {
+        await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'claude-code' } })
+        expect((await call('get_ats_overview')).data.login_problem).toBeNull()
+        await fs.writeFile(process.env.QUOTA_FILE, JSON.stringify({ 'claude-code': { auth_required: true } }))
+        const { login_problem } = (await call('get_ats_overview')).data
+        expect(login_problem).toBe('Claude Code needs a new login.')
+        expect(await pageProblem({ complete: false, steps: { provider: true, triage: true } })).toBe(login_problem)
+    } finally {
+        delete process.env.QUOTA_FILE
+        await fs.rm(dir, { recursive: true })
+    }
 })
 
 test('the listener serves /mcp on its own port', async () => {

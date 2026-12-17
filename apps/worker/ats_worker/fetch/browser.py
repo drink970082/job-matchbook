@@ -18,20 +18,23 @@ gated off the default cycle in run.py (browser sources, a runtime setting).
 """
 from __future__ import annotations
 
+from urllib.parse import urlsplit
+
 import requests
 from bs4 import BeautifulSoup
 
 from ats_worker.fetch import _detail
 from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._recipe import apply_css_fields
-from ats_worker.util import BROWSER_UA, is_safe_public_url
+from ats_worker.stealth import stealth_class
+from ats_worker.util import BROWSER_UA, BotWall, is_safe_public_url
 
 SOURCE = "browser"
 CAPABILITIES = Capabilities(
     stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
     # Pagination ends on a render that timed out or was walled.
     absence_closes=False,
-    reports_stop=True,       # a bot wall on a detail page
+    reports_stop=True,       # a bot wall on the first list page or on a detail page
     reports_textless=True)
 
 _INSTALL_HINT = (
@@ -81,6 +84,15 @@ def parse_jobs(pages: list[str], recipe: dict, company_name: str) -> list[dict]:
     return out
 
 
+_unpatched_said = False
+
+
+def pass_boundary() -> None:
+    """A pass starts or ends: the next unpatched render says so again."""
+    global _unpatched_said
+    _unpatched_said = False
+
+
 def _stealth_context(sync_playwright):
     """The playwright context manager, stealth-patched when the optional extra is
     installed.
@@ -94,14 +106,20 @@ def _stealth_context(sync_playwright):
     `enable_stealth=True` is this same library and nothing else, so it buys nothing a
     208 KB dependency does not.
 
-    Absent, the un-patched context is returned: the extra stays optional and the core
-    install, CI, and the no-network test gate stay Chromium-free.
+    Absent (`stealth_class`), the un-patched context is returned and one line a pass says
+    so: the extra stays optional and the core install, CI, and the no-network test gate
+    stay Chromium-free.
     """
-    try:
-        from playwright_stealth import Stealth
-    except ImportError:       # pragma: no cover - env-dependent, like playwright itself
+    global _unpatched_said
+    stealth = stealth_class()
+    if stealth is None:
+        if not _unpatched_said:
+            _unpatched_said = True
+            print("[browser] playwright-stealth is missing or too old: browser-source boards "
+                  "are rendered without it, and a site behind a bot wall may not answer "
+                  "(pip install -r requirements-browser.txt)")
         return sync_playwright()
-    return Stealth().use_sync(sync_playwright())
+    return stealth().use_sync(sync_playwright())
 
 
 def fetch(slug: str, company_name: str, recipe: dict,
@@ -162,7 +180,11 @@ def fetch(slug: str, company_name: str, recipe: dict,
             page.wait_for_timeout(500)
             return page.content()
 
-        postings = parse_jobs([render(recipe["url"], item_sel)], recipe, company_name)
+        first = render(recipe["url"], item_sel)
+        postings = parse_jobs([first], recipe, company_name)
+        # The first page alone says whether the recipe saw the board: a real page it matches
+        # nothing on stays an empty list, whatever the page after it is.
+        walled = not postings and _detail._is_challenge(BeautifulSoup(first, "html.parser"))
         seen = {p["external_id"] for p in postings}
         if ptype == "url":
             template, n = page_cfg["template"], page_cfg.get("start", 2)
@@ -185,6 +207,21 @@ def fetch(slug: str, company_name: str, recipe: dict,
                 n += 1
         elif ptype != "none":
             raise ValueError(f"browser recipe: unsupported page type {ptype!r}")
+        if walled:
+            wall = BotWall(None, urlsplit(recipe["url"]).hostname)
+            if not postings:
+                raise wall
+            # A later page got past the wall, so the first one is asked for once more.
+            try:
+                again = parse_jobs([render(recipe["url"], item_sel)], recipe, company_name)
+            except Exception:  # noqa: BLE001 -- an extra request never costs what is listed
+                again = []
+            postings = [p for p in again if p["external_id"] not in seen] + postings
+            if not again:       # whatever came back, the first page was never read
+                print(f"[fetch] {company_name}: the first list page is behind a bot wall; "
+                      "only the later pages' postings are stored")
+                if stopped is not None:
+                    stopped.append(wall)
 
         # Hydration through the shared stage, which owns the board-level breaker, the
         # stub gate and the SSRF re-check. A bot wall clears once for the listing but
