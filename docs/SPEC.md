@@ -709,7 +709,7 @@ through Prisma and writes only through Server Actions.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and one
     timeline of applications, status changes and audited writes.
-  - **Settings**: the AI provider (`ProviderSettings`, below), the sources
+  - **Settings**: the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
     form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
     makes no model call and asks no cost confirmation; a line beside it says what a changed
@@ -770,11 +770,17 @@ through Prisma and writes only through Server Actions.
     the form holds unsaved edits or shows no stored profile; the second case offers "Show
     it". Other pages do not show the profile: there it sends the version the page was last
     rendered with, and a refresh of that page moves it. After a refusal the form and the
-    checklist re-read what is stored. The second click of a double click does nothing. The
-    checklist carries copy-paste MCP
-    client configs from `apps/web/templates/mcp/`, each pointed at
+    checklist re-read what is stored. The second click of a double click does nothing. The AI client step links to the Settings
+    section below and holds no copy of it.
+  - **Connect an AI client** (`AiClientSettings`, the first section of Settings, at
+    `/settings#ai-client`, whether or not setup is complete): the copy-paste texts of
+    `apps/web/templates/mcp/` (`lib/mcp/templates.ts`). The connection templates each point at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
-    ChatGPT through the tunnel, the Codex CLI and Claude Code by a one-time terminal command).
+    ChatGPT through the tunnel, Claude Code, the Codex CLI and Gemini CLI by a one-time terminal
+    command) and show no key. The texts to give a client ("Set me up", "Log an application", "Update
+    statuses from my email") carry the rules of the server instructions in the user's words, since a
+    client may not show those. "Set me up" ends with `get_setup_status` and names the two
+    steps only the user can do, in the web: the AI provider and the confirmation.
 - **The fixed word lists**, each in its owner's module: §8, "Enums".
 - **`lib/db.ts`** — the process-singleton Prisma client. It sets no pragma: Prisma 6's
   SQLite connector already defaults `busy_timeout` to 5000 ms, the worker's value
@@ -1609,6 +1615,7 @@ changes it.
 | The import dialog stays open to list errors and warnings | `apps/web/src/components/__tests__/ImportCSVDialog.test.tsx::stays open and lists every error and warning; the next file clears the list` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
+| The texts Settings offers to copy carry the rules of the server instructions | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the texts to copy carry the rules of the server instructions (#477)` |
 | MCP serves no prompt, to either key | `apps/web/src/__tests__/mcp.int.test.ts::no prompt is served to either key (#476)` |
 | The write instructions carry the rules on duplicates, guessing, email text and the go-ahead | `apps/web/src/__tests__/mcp-write.int.test.ts::the write instructions carry the rules on duplicates, guessing, email text and the go-ahead (#476)` |
 | `list_jobs` says that a partial or failed read is never "no jobs" | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs says that a partial or failed read is not an empty one (#476)` |

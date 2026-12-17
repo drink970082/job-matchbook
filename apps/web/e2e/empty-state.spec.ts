@@ -27,3 +27,15 @@ test('/ lands on Applications, each tab is its own route, and a fresh install sh
     await page.reload()
     await expect(page.getByRole('link', { name: 'Settings', exact: true }).first()).toHaveAttribute('aria-current', 'page')
 })
+
+test('the checklist step opens "Connect an AI client" in Settings, which holds the commands and the texts', async ({ page }) => {
+    await page.goto('/jobs')
+    await page.getByText('Connect an AI client in').getByRole('link').click()
+    await expect(page).toHaveURL(/\/settings#ai-client$/)
+    const section = page.locator('#ai-client')
+    await expect(section.getByRole('heading', { name: 'Connect an AI client' })).toBeInViewport()
+    await section.getByText('Connection templates').click()
+    await expect(section.getByText('gemini mcp add --scope user')).toBeVisible()
+    await section.getByText('Texts to give your client').click()
+    await expect(section.getByText('Set me up in Job Matchbook.')).toBeVisible()
+})

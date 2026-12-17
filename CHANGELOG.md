@@ -7,6 +7,15 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Settings has "Connect an AI client" (#477)**: the connection commands and the texts to give
+  your client are there for good. They were only in the setup checklist, which goes away when
+  setup is complete; its step now links to the section.
+  - New: a command for Gemini CLI. Google serves it only to paid API keys and to Gemini Code
+    Assist Standard and Enterprise licenses since June 18, 2026.
+  - "Set me up" saves your profile and adds boards only once you agree, and ends by telling you
+    what is left to do in the web: choose the AI provider, and confirm the profile. "Log an
+    application" and "Update statuses from my email" say the rules your client has to keep: no
+    duplicate, no guess, and nothing written from your email before you confirm it.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description
