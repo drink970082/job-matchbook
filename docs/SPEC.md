@@ -416,9 +416,9 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     `discard`) name through `textless` each such posting whose detail was answered (a page read, a 404 or a 410) and
     has no text: that is stored as an inconclusive check (`incomplete_content`), and the posting
     is asked for again only after a new rescue. A page rendered in Chromium answers only when it has the
-    element the recipe reads the description from: one that was slow, or led to an unsafe address,
-    comes back without it. One whose call failed or was not reached is
-    asked for again on the next pass; when its board listed it and met the bot wall, its latest check says
+    element the recipe reads the description from, also an empty one: one that was slow, or led to an
+    unsafe address, mostly comes back without it. One whose call failed or was not reached is
+    asked for again on the next pass, which can miss it in the same way every time (BACKLOG); when its board listed it and met the bot wall, its latest check says
     `bot_wall` until then. A posting its board no longer lists stays without a description, and its
     checks stay as they are. The dialog and MCP say what a later pass can do, not that it will: they do not
     know whether the board is still on the watchlist or has a page to read.

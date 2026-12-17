@@ -27,6 +27,16 @@ data before selecting it.
   checked live 2026-11-23). Measured, with a recommendation
   per board type, in [the closure note](specs/2026-12-05-closure-coverage-research.md)
   (#329).
+- **A rescued posting can stay without a description on every pass.** Rescued ones are asked for last
+  and in the same order, so one is never reached when three before it fail every time, in Chromium also with
+  a page that is gone (a rendered 404 is a failure, not an answer); when three ordinary postings
+  in a row on a recipe or iCIMS board have no text; or when a phenom board's walk ends early, as on a
+  list throttled past its first page. New postings are not affected. Reproduced with fake
+  responses, not observed. A possible fix, untested: stamp a failed attempt and ask the least recently
+  tried first, and read the status of a rendered page.
+- **A rescued posting's one answer can be a poor one:** a slow page with an empty description element counts as
+  one that has none, until a new rescue; and where the list carries a teaser and the detail call
+  fails, the teaser is stored as the description.
 - **Six postings whose detail always fails can hide the rest of their board:** phenom,
   workday and smartrecruiters stop a board (`detail_breaker`) when three in a row fail and
   so do the three read further down the same list page, for phenom a page of ten. What is
