@@ -87,7 +87,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     `provider_error`, because that CLI prints its error on stdout. Triage failures still show
     `provider_unavailable`.
   - A job description that says "please log in" or "usage limit" no longer names the cause of a
-    failed `codex` call, which repeats the description in its error output.
+    failed `codex` call, which repeats the description in its error output. Nor does the model's
+    reasoning when the call is stopped, or an error answer (HTTP 400) that quotes the description.
   - The `[quota]` log lines no longer quote an exception or an answer, which could hold the token
     or the account's e-mail address: they name the exception's type and the answer's keys. **If you
     shared a worker log, look for `[quota]` lines in it.**

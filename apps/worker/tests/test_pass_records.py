@@ -1062,13 +1062,13 @@ def test_provider_failure_category_follows_the_cause_chain():
         assert provider_failure_category(exc) == "provider_unreachable"
 
 
-def _codex_category(prompt, after, *, echo=None):
+def _codex_category(prompt, after, *, echo=None, code=1):
     """The category of a codex call that fails with the stderr codex-cli prints: a header, the
     prompt word for word, then `after`."""
     stderr = f"OpenAI Codex\n--------\nuser\n{prompt if echo is None else echo}\n{after}"
     with pytest.raises(ModelResponseError) as info:
         backends.make_codex_extract(runner=lambda cmd, **_: subprocess.CompletedProcess(
-            cmd, 1, stdout="", stderr=stderr))(prompt, {})
+            cmd, code, stdout="", stderr=stderr))(prompt, {})
     return info.value.category
 
 
@@ -1106,6 +1106,32 @@ def test_echoed_text_never_names_the_cause_of_a_codex_failure(phrase, after):
     assert _codex_category("p", f"thinking\n{phrase}\n{after}") is None
     # An echo that is not word for word cannot be told from codex's own lines: no cause.
     assert _codex_category(f"a  b\n{phrase}", after, echo=f"a b\n{phrase}") is None
+    # The prompt twice, by a retry or by the model, whose own lines then follow the second.
+    prompt = f"Judge this.\n{phrase}"
+    assert _codex_category(prompt, f"{prompt}\n{after}") is None
+    assert _codex_category(prompt, f"codex\n{prompt}\n{phrase}\n{after}") is None
+
+
+REASONING = "**Looking**\n\nsome thought\nERROR: Not logged in\n"
+
+
+# As codex-cli 0.167.2 ends for SIGTERM, SIGKILL and SIGINT: the summary has no marker line.
+@pytest.mark.parametrize("code,after", [(-15, ""), (-9, ""), (1, "turn interrupted\n")])
+def test_a_reasoning_summary_never_names_the_cause_of_a_stopped_codex(code, after):
+    assert _codex_category("the prompt", REASONING + after, code=code) is None
+
+
+def test_codex_own_last_line_names_the_cause_after_a_reasoning_summary():
+    limit = "ERROR: You\u2019ve hit your usage limit. Try again later.\n"
+    assert _codex_category("the prompt", REASONING + limit * 2) == "quota_exhausted"
+    assert _codex_category("the prompt", f"the prompt\n{limit}") == "quota_exhausted"
+
+
+@pytest.mark.parametrize("indent", [None, 2])
+def test_a_400_that_quotes_the_prompt_names_no_cause(indent):
+    # codex prints the endpoint's body, with no status.
+    body = json.dumps({"error": {"message": "Invalid input: 'please log in'"}}, indent=indent)
+    assert _codex_category("the prompt", f"ERROR: {body}\n" * 2) is None
 
 
 def test_a_categorized_requirements_failure_is_stored_on_the_requirements(tmp_path):

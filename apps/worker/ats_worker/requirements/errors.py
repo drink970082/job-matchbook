@@ -90,12 +90,22 @@ def cli_failure_category(message: str) -> str | None:
     return None
 
 
-def codex_error(stderr: str, prompt: str) -> str:
-    """The last `ERROR: ` line `codex exec` wrote itself, else "". Its stderr is a header, the
-    prompt word for word (seen on long prompts and control characters too), then its errors and,
-    under a line `codex` or `thinking`, the model's text. Only what is between the prompt and
-    the model's text is read; with no such echo, nothing is."""
-    stderr, prompt = (t.replace("\r\n", "\n").replace("\r", "\n") for t in (stderr or "", prompt))
-    _, echo, rest = stderr.rpartition(prompt.strip() or "\0")
-    own = re.split(r"^(?:codex|thinking)$", rest, maxsplit=1, flags=re.M)[0] if echo else ""
-    return next((line for line in reversed(own.split("\n")) if line.startswith("ERROR: ")), "")
+def codex_error(returncode: int, stderr: str, prompt: str) -> str:
+    """The `ERROR: ` line a failed `codex exec` ends its stderr with, else "".
+
+    Its stderr is a header, the prompt word for word (seen on long prompts and control
+    characters too), then its errors mixed with the model's text: an answer under a line `codex`
+    or `thinking`, a reasoning summary under no marker at all (seen on 0.167.2). So only
+    the last line is codex's own, and only when it exited by itself: stopped by a signal, the
+    model's text can be last. Nothing is read with no word-for-word echo before it, after a
+    marker, or when the stderr ends in a second echo. Nor is an endpoint's raw JSON body, which
+    codex prints for an HTTP 400 and which can quote the prompt."""
+    if returncode <= 0:
+        return ""
+    stderr, prompt = (t.replace("\r\n", "\n").replace("\r", "\n").strip()
+                      for t in (stderr or "", prompt))
+    _, _, rest = stderr.partition(prompt or "\0")
+    if rest.endswith(prompt) or re.search(r"^(?:codex|thinking)$", rest, flags=re.M):
+        return ""
+    last = rest.rsplit("\n", 1)[-1]
+    return last if last.startswith("ERROR: ") and not last.startswith("ERROR: {") else ""

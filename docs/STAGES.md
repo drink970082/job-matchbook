@@ -467,12 +467,16 @@ makes no model call.
   included). `requirements_error` is the stage's own failure, never the provider's: its code
   raised, whatever the exception, or returned no object. A row stored before #442 can hold it
   for a provider failure; both are retried alike. Only exception types, status codes and the
-  CLI's own error message are read, never stored. For `codex` that is its last `ERROR: ` line
-  after the prompt, which it repeats word for word on stderr, and before any text of the
-  model; for `claude-code` the status in its result envelope (`is_error`; it leaves stderr
-  empty), or the envelope's text when there is no status and no output token. So posting text
-  never names a cause, also when it says "ERROR: Not logged in"
-  (`test_echoed_text_never_names_the_cause_of_a_codex_failure`). A status in the message
+  CLI's own error message are read, never stored. For `codex` that is the last line of its
+  stderr, if it exited by itself (a positive exit code) and the line starts with `ERROR: `.
+  Everything before that line can be the prompt, which it repeats word for word, or the
+  model's text: a reasoning summary has no marker line. An endpoint's raw JSON body, which it
+  prints for an HTTP 400, is not read. For `claude-code` the status in its result envelope
+  (`is_error`; it leaves stderr empty), or the envelope's text when there is no status and no
+  output token. So neither the echoed prompt nor the model's text names a cause, also when it
+  says "ERROR: Not logged in" (`test_echoed_text_never_names_the_cause_of_a_codex_failure`).
+  One way is left: an error of the endpoint that codex prints as one plain sentence with no
+  status is searched for phrases, also where it quotes the input. A status in the message
   decides alone, else phrases do; they are unverified against every CLI version, and a message
   that cannot be told from echoed text is a `provider_error`. `run_requirements` stores the
   row as `provider_error` and retries it on a later pass, oldest attempt first, after the
