@@ -115,7 +115,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
   stage does not bring back a posting dropped at intake.
 - The MCP tools and `/api/v1/watchlist` call the server actions the UI uses, so each rule has one
   implementation, and every write records its `actor` (`web` / `mcp`). The web is
-  read-only except Applications, Settings, Sources add/remove, and the Discovered Jobs
+  read-only except Applications, Settings, Sources add/remove, and the Jobs page's
   Mark Applied, "Not interested" and Rescue.
 - The product keeps no delivery state. A chat does not wake on database changes; a
   scheduled client task reads whatever the last pass stored. Application history is the
@@ -149,7 +149,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
                   ▼
    ┌───────────────────────────────────────────────────────────────────┐
    │  apps/web  (Next.js 14, Server Actions + /api/v1/watchlist)       │
-   │   Discovered Jobs tab  ──"Mark Applied"──►  Applications + charts  │
+   │   Jobs page            ──"Mark Applied"──►  Applications + charts  │
    └───────────────────────────────────────────────────────────────────┘
                   ▲
                   │  you (browser): triage, apply by hand, track
@@ -722,9 +722,20 @@ through Prisma and writes only through Server Actions.
     §9 "A failed write says what is known".
   - **Jobs** (`JobsView`): the stored postings in one state at a time, the kept list by
     default, newest posted first ("The kept list", §9). Its writes are Mark Applied (with
-    the link offer when an unlinked application matches), Not interested (a `cut`
-    override, on a kept or in-progress row) and Rescue (a `kept` override, on a cut row).
-    Each Undo restores the override that was there before, with its actor, else clears it.
+    the link offer when an unlinked application matches), Not interested (`cutJob`, on a kept
+    or in-progress row) and Rescue (on a cut row: `rescueJob`, §9 "Override writes"). The message after each, Undo included, names the state the posting is
+    then in. A row opens the detail dialog: the state with its reason, the source check and the
+    whole description in one scrolling area, and below it the row's actions, Not interested or
+    Rescue by the same rule (a closed posting offers neither) and the same Undo. A decision
+    that was stored, or that got no answer and so may have been, closes the dialog; a refused
+    decision, or one the server rolled back, leaves it open. An Undo of the posting it shows
+    closes it too, also when the Undo is refused, because the state shown may be out of date;
+    only an Undo the server rolled back leaves it open. Toasts stay
+    clickable over an open dialog. The dialog opens with the focus on the text; closing it
+    gives the focus back to the row's button, or to the list when the row is gone. A posting
+    whose URL is not http(s) has no link, in the row or the dialog. A search is sent 300 ms
+    after the last keystroke; the state, the date and "Search in JD" apply at once, with the
+    text typed so far. The rows of the older filters go at the first keystroke.
   - **Sources** (`SourcesTab`): the watchlist with each board's health; add by pasting a
     careers URL (resolved by `lib/board-url.ts`), remove after a confirm. A web add is not
     fetched: the row reads "Never fetched" until the next pass.
@@ -959,12 +970,13 @@ to other adapters.
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
   requirements stage (nothing the posting states failed a requirement) and triage did not cut
   it, or the human rescued it. MCP says so and leaves fit beyond that to the client. A posting kept
-  because triage failed for good on it is listed with the reason `triage_given_up`;
-  `getJobsMode` (triage configured in the profile: a target role) only picks the line above the list. The Jobs nav badge counts this
+  because triage failed for good on it is listed with the reason `triage_given_up`.
+  The line above the list is the same on every install; that triage is not set up is the setup
+  checklist's to say (§7.2). The Jobs nav badge counts this
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
   sort is newest posted.
 
-- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count; any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker reads `overrides` only to leave an overridden posting out of the waiting count and out of the requirements recheck (one whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried); otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested (web)", "Kept by you: Rescued (web)"; a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps are the stored values, or null when none is stored. The view is read-only except Mark Applied, Not interested and Rescue, which name one posting by id and not the view that offered it; no display component imports a server action, and `JobsView` wires exactly these (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
+- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count; any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker reads `overrides` only to leave an overridden posting out of the waiting count and out of the requirements recheck (one whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried); otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested", "Kept by you: Rescued" (the web's own two reasons; overrides stored by earlier versions end in "(web)"); a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps are the stored values, or null when none is stored. The view is read-only except Mark Applied, Not interested and Rescue, which name one posting by id and not the view that offered it; no display component imports a server action, and `JobsView` wires exactly these and Undo (`readonly-dashboard.test.ts`). Pending or failed list requests, and a search still waiting for its last keystroke, do not display a previous page as though it matched the current filters, in whatever order the answers come.
 
 - **Closure** is `source_state='closed'`, written by `run_expire` (only on an
   unambiguous 404/410 from the board's own per-job endpoint, never on a timeout, bot
@@ -1163,10 +1175,32 @@ to other adapters.
 **Web ↔ pipeline seam** (`lib/job-actions.ts`):
 
 - **Posting lists** (`getJobPostings`, `state` ∈ `in_progress`, `kept` (default), `cut`
-  or `closed`, one per list; `getStateCounts`; `getJobsMode`). `stage`, `bucket`, `minScore`,
+  or `closed`, one per list; `getStateCounts`). `stage`, `bucket`, `minScore`,
   `cause`, `triageStatus` and the `score` sort are rejected filter keys. Every row carries
   `state`, `verdict` (stored), `application_id`, `profile_version` and
   `triage {reasons, override}`.
+- **Override writes** (`setOverride`, `clearOverride`, `cutJob`, `rescueJob`, `undoOverride`) each run in
+  one transaction with their audit row and answer with the `state` the posting is in after the
+  write. An override on a closed or applied posting is stored and moves nothing: the answer is
+  `closed`, or null with an application. MCP `override_job` returns that `state` beside the
+  `override` it set or `cleared`.
+  - `cutJob` (the web's Not interested) and `rescueJob` (its Rescue) decide on what is stored,
+    not on the row the page loaded.
+  - `cutJob` stores a `cut` override. Over a cut already stored, by the web or over MCP, it
+    writes nothing, so that cut keeps its reason and actor: the message is "Already cut", with
+    Rescue in place of Undo. MCP `override_job` replaces any override.
+  - `rescueJob`: a `cut` verdict gets a `kept` override. A cut the human made over any other
+    verdict is cleared, so an unjudged posting goes back to in progress and waits for its
+    verdict. A posting that is not cut any more is left as it is, and no Undo is offered.
+  - `undoOverride` names one write by its audit row and puts back what that write replaced: the
+    earlier override with its reason, actor and time, else none. The audit row of the undo says
+    `web`. It is refused once anything else was decided on the posting (another tab, MCP, an
+    Undo already made), so it never takes back a newer decision, and when the audit row does
+    not say what was replaced. An Undo pressed from another page, or after coming back, has
+    the Jobs page on screen read its list again.
+  - The web gives each of these writes 10 seconds and reads the list again whatever the
+    answer; one with no answer says that it may have been stored ("A failed write says what
+    is known").
 - **`markJobApplied(id, category, actor?, { date?, createNew? })`** takes a posting in any state or
   none, so one that closed, was cut or got its verdict after the list loaded can still be marked:
   that the user applied is a fact. It refuses a missing posting, one that has an application
@@ -1354,7 +1388,7 @@ worker natively never gets a second one from `docker compose up`. Every service 
 
 - **A cut is rescued by an override, not by re-evaluation:** `kept` over a `cut` verdict makes the posting's
   state `kept` ("The posting state" above). It is set
-  through MCP `override_job` or the web's Rescue on a cut row. The Activity intake funnel counts cuts by reason.
+  through MCP `override_job` or the web's Rescue on a cut row ("Override writes"). The Activity intake funnel counts cuts by reason.
 - **A provider failure is not a verdict, and a dead provider circuit-breaks the
   requirements stage.** A failed call is stored as a retryable `provider_error` with a closed
   category, and the posting stays pending: it is retried oldest-attempt-first on a later
@@ -1544,11 +1578,24 @@ changes it.
 | Each state's list, its count and the default (`kept`) agree | `apps/web/src/__tests__/posting-state.int.test.ts::each state lists exactly its cases, the counts agree, and kept is the default` |
 | `kept` rescues a requirements cut into the kept list, and survives a content change | `apps/web/src/__tests__/posting-state.int.test.ts::a requirements cut rescued by kept enters the kept list and the badge` |
 | A posting can be marked applied whatever became of it since the list loaded, and then leaves every state | `apps/web/src/__tests__/posting-state.int.test.ts::a posting that closed, was cut or got its verdict after the list loaded can be marked applied, and leaves every state` |
+| Rescue clears a human cut over a verdict that is not `cut`, else writes `kept`; Undo restores the cut with its actor | `apps/web/src/__tests__/posting-state.int.test.ts::rescue of a human cut answers the stored verdict, or kept over a cut one; Undo restores the cut with its actor` |
+| Rescue leaves a posting that is not cut any more as it is | `apps/web/src/__tests__/posting-state.int.test.ts::rescue of a posting that is not cut any more writes nothing` |
+| An override on a closed or applied posting moves nothing, and the answer says so | `apps/web/src/__tests__/posting-state.int.test.ts::an override on a closed posting answers closed, and on an applied one no state` |
+| Not interested over a stored cut writes nothing, and Rescue still takes that cut back | `apps/web/src/__tests__/posting-state.int.test.ts::Not interested over a stored cut writes nothing; that cut, whoever made it, is still rescued` |
+| Undo is refused when the audit row does not say what was replaced | `apps/web/src/__tests__/posting-state.int.test.ts::Undo is refused when the audit row does not say what the write replaced` |
+| The dialog closes when its decision may have been stored, or was undone | `apps/web/src/components/__tests__/Views.test.tsx::the dialog closes when its decision may have been stored, or was undone; a rolled-back one leaves it open` |
+| A toast is clickable over an open dialog | `apps/web/e2e/discovered.spec.ts::a toast is clickable over an open dialog, which closes only when its own posting moved` |
+| Undo never takes back a newer decision | `apps/web/src/__tests__/posting-state.int.test.ts::Undo takes back only the last decision: a newer one, from another tab or MCP, stays` |
+| The message after a decision names the state the posting is in | `apps/web/src/components/__tests__/Views.test.tsx::the message after a decision names the state the action answered with` |
+| The detail dialog offers Not interested on an open posting, Rescue on a cut one, neither on a closed one | `apps/web/src/components/__tests__/JobDetailModal.test.tsx::offers the decision its state allows: cut what is open, rescue a cut, neither on a closed posting` |
+| A description can be read and decided on by keyboard in the dialog | `apps/web/e2e/discovered.spec.ts::a description can be read and decided on by keyboard in the dialog, in a small window too` |
 | The worker reads `overrides` only for the waiting count and the recheck | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
 | Each row shows the profile version its verdict was judged under | `apps/web/src/__tests__/posting-state.int.test.ts::each row shows the profile version its verdict was judged under` |
 | Retired stages, states and filter keys are rejected | `apps/web/src/__tests__/posting-state.int.test.ts::the filter rejects retired stages and keys` |
 | The Jobs view writes only Mark Applied, Not interested and Rescue | `apps/web/src/__tests__/readonly-dashboard.test.ts::the Jobs view wires only reads, Mark Applied, Not interested and Rescue from the job actions` |
 | The web lists every state; a cut shows its reason; Rescue and Undo | `apps/web/e2e/discovered.spec.ts::the state filter lists every state; a cut shows its reason; Rescue and Undo` |
+| A search is sent once, 300 ms after the last keystroke | `apps/web/src/components/__tests__/Views.test.tsx::is sent once, 300 ms after the last keystroke; the text shows and the old rows go at once` |
+| No row loaded for older filters shows under newer ones, in whatever order the answers come | `apps/web/src/components/__tests__/Views.test.tsx::slow and out-of-order answers: no row loaded for an older search shows under a newer one` |
 | Two Mark Applied calls at once record one application | `apps/web/src/__tests__/posting-state.int.test.ts::two Mark Applied calls at once record one application` |
 | Marking the last row of the last page applied steps back a page | `apps/web/e2e/apply-loop.spec.ts::marking the last row of the last page applied steps back to the page before it` |
 | The list is ordered by `posted_at` desc, then id desc | `apps/web/src/__tests__/actions.int.test.ts::getJobPostings sorts newest posted only` |
@@ -1642,7 +1689,7 @@ changes it.
 | A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
 | A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_requirements.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
 | A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
-| MCP sets and clears an override | `apps/web/src/__tests__/mcp-write.int.test.ts::override_job sets and clears through the action` |
+| MCP sets and clears an override, and answers with the resulting state | `apps/web/src/__tests__/mcp-write.int.test.ts::override_job sets and clears through the action` |
 | MCP `list_jobs` with no argument is the remaining set: kept, open, no application | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs with no argument is the remaining set: kept, open, not applied, newest posted first` |
 | MCP lists every cut with its reason in one call | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs(state=cut) is every cut with its reason, in one call` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
@@ -1774,7 +1821,7 @@ changes it.
   GPU; a hosted provider backend is one call per posting.
   Every page that reads the database (`/applications`, `/jobs`, `/sources`, `/activity`,
   `/settings`) is `force-dynamic` (no stale cache); the root page only redirects.
-- **Time zone:** the heatmap, the Discovered Jobs posted age and the Applications
+- **Time zone:** the heatmap, the Jobs posted age and the Applications
   date's current-year check use the browser's local "today", computed only after mount
   so the UTC server's HTML cannot disagree. A status's day is the browser's too (§9
   "Correcting `date_applied`").

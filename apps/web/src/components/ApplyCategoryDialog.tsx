@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { todayISO } from '@/lib/utils'
-import type { AppliedMatch } from './DiscoveredJobsTable'
+import type { InventoryPosting } from '@/lib/job-actions'
 import {
     Select,
     SelectContent,
@@ -25,17 +25,18 @@ interface ApplyCategoryDialogProps {
     categories: string[]
     companyName?: string
     jobTitle?: string
-    match?: AppliedMatch | null // an unlinked application that looks like this job (#241)
+    match?: InventoryPosting['applied_match'] // an unlinked application that looks like this job (#241)
     onConfirm: (category: string, date: string, createNew: boolean) => void | Promise<void>
     onLink: (applicationId: number) => void | Promise<void>
     onClose: () => void
+    onCloseAutoFocus?: (event: Event) => void
 }
 
 // Pick the application category and date when marking a discovered job applied (instead of
 // always defaulting to 'Others'). Defaults to the first category; editable later in
 // the Applications table. The category vocabulary is user-configured (passed in). When an
 // unlinked application already looks like this job, it offers linking that one instead.
-export function ApplyCategoryDialog({ open, categories, companyName, jobTitle, match, onConfirm, onLink, onClose }: ApplyCategoryDialogProps) {
+export function ApplyCategoryDialog({ open, categories, companyName, jobTitle, match, onConfirm, onLink, onClose, onCloseAutoFocus }: ApplyCategoryDialogProps) {
     const [category, setCategory] = useState<string>(categories[0] ?? '')
     const [date, setDate] = useState(todayISO())
     const [busy, setBusy] = useState(false)
@@ -65,7 +66,7 @@ export function ApplyCategoryDialog({ open, categories, companyName, jobTitle, m
 
     return (
         <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-            <DialogContent className="max-w-[420px]">
+            <DialogContent className="max-w-[420px]" onCloseAutoFocus={onCloseAutoFocus}>
                 <DialogHeader>
                     <DialogTitle>Mark applied</DialogTitle>
                 </DialogHeader>

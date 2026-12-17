@@ -1,3 +1,6 @@
+import type { InventoryPosting } from '@/lib/job-actions'
+import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
+
 /**
  * Test-data builders shaped to the Prisma models. Used as create() inputs in the
  * integration suite and as mock return values in unit tests. Override any field.
@@ -52,6 +55,41 @@ export function makeWatchlistRow(over: Record<string, unknown> = {}) {
         slug: 'acme',
         name: 'Acme',
         created_at: '2026-01-01T00:00:00.000Z',
+        ...over,
+    }
+}
+
+// A Jobs row as getJobPostings returns it.
+export function makeInventoryPosting(over: Partial<InventoryPosting> = {}): InventoryPosting {
+    return {
+        id: 1,
+        source: 'greenhouse',
+        external_id: 'e1',
+        company_slug: null,
+        company_name: 'Acme',
+        job_title: 'Engineer',
+        location: 'Remote',
+        job_url: 'https://example.com/jobs/1',
+        description: 'Build scalable services.',
+        verdict: 'kept',
+        verdict_at: null,
+        application_id: null,
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: null,
+        posted_at: null,
+        source_state: 'unknown',
+        source_last_seen_at: null,
+        source_absent_count: 0,
+        source_last_check_attempted_at: null,
+        source_last_checked_at: null,
+        source_last_check_outcome: 'not_checked',
+        source_last_check_error_category: null,
+        state: 'kept',
+        source_lifecycle: sourceLifecycleSummary({}),
+        reason: null,
+        profile_version: null,
+        applied_match: null,
+        override: null,
         ...over,
     }
 }

@@ -219,11 +219,18 @@ test('update_application_notes reads notes longer than one chunk whole, and refu
 test('override_job sets and clears through the action', async () => {
     const job = await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'cut' }) })
     const set = await write('override_job', { job_id: job.id, decision: 'kept', reason: 'wanted' })
-    expect(set.data).toMatchObject({ job_id: job.id, override: { decision: 'kept', reason: 'wanted', actor: 'mcp' } })
+    expect(set.data).toMatchObject({ job_id: job.id, override: { decision: 'kept', reason: 'wanted', actor: 'mcp' }, state: 'kept' })
     const rescued = (await call('get_job', { job_id: job.id }, RW)).data
     expect([rescued.state, rescued.reason]).toEqual(['kept', { by: 'human', codes: [], text: 'wanted' }])
     const cleared = await write('override_job', { job_id: job.id, decision: 'clear' })
-    expect(cleared.data).toMatchObject({ job_id: job.id, cleared: { decision: 'kept' } })
+    expect(cleared.data).toMatchObject({ job_id: job.id, cleared: { decision: 'kept' }, state: 'cut' })
+    // A closed or applied posting keeps its place, and the answer says so.
+    await prisma.job_postings.update({ where: { id: job.id }, data: { source_state: 'closed' } })
+    expect((await write('override_job', { job_id: job.id, decision: 'kept' })).data.state).toBe('closed')
+    const app = await prisma.applications.create({ data: makeApplication() })
+    await prisma.job_postings.update({ where: { id: job.id }, data: { application_id: app.id } })
+    expect((await write('override_job', { job_id: job.id, decision: 'clear' })).data).toEqual({
+        job_id: job.id, cleared: expect.objectContaining({ decision: 'kept' }), state: null })
     expect((await write('override_job', { job_id: job.id, decision: 'clear' })).text).toContain('has no override')
     for (const decision of ['maybe', 'keep', 'skip']) {
         expect((await write('override_job', { job_id: job.id, decision })).isError).toBe(true)
