@@ -40,6 +40,26 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   waits, the retries and the 30-second cap on a rate limit are as before. A Cloudflare
   challenge is named `bot_wall` there too, with no retry. On Workday a `Retry-After` of zero,
   or a date already past, now waits 2, 4, then 8 seconds, as phenom did, not half a second.
+- **A sponsorship cut says what made it (#425)**: "no visa sponsorship offered" when the model
+  read the posting's sentence as a refusal, "no visa sponsorship offered (matched by phrase)" when
+  the fixed phrase list did because the model gave no label. The same postings are cut, under the
+  same code `authorization`. A cut stored before this keeps its note, which names neither.
+- **A location that cannot be read is not a passed check (#428)**: "EMEA" or "London, ON" names no
+  country for certain, so the posting is kept, as before, but its stored requirements result no
+  longer holds a passing `location` entry. A posting for which no other check reached an answer
+  counts as `unknown` in the pass record, not as `passed`. Nothing stored is checked again.
+- **A location cut's note says "located in India", not "on-site in India" (#428)**: the old words
+  were false for "Remote - India" or a hybrid posting. "Santiago, Chile" also names Chile now,
+  not the Dominican Republic. The same postings are cut; a cut stored
+  before this keeps its words.
+- **The requirements stage stops calling a provider that dies in the middle of a pass (#442)**:
+  after five failed calls in a row, as triage does. It stopped only when nothing had succeeded
+  before, so a provider that died after one answer was called once for every posting left. The
+  postings not called stay in progress for the next pass, and the Activity page says
+  "stopped: breaker" ("stopped: limit" for the call cap).
+  - `provider_error` now always means a provider failure that names no cause, and
+    `requirements_error` a failure of the stage's own code. Failures already stored keep their word
+    and are retried as before.
 - **A requirements cut says what it found (#455)**: the Jobs page reads "Cut by the requirements
   stage: location, located in India" where it said "location" alone, and MCP has the same text in
   `reason.text` of `list_jobs` and `get_job`, which was null for these cuts. Postings cut before this
@@ -100,7 +120,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     `provider_error`, because that CLI prints its error on stdout. Triage failures still show
     `provider_unavailable`.
   - A job description that says "please log in" or "usage limit" no longer names the cause of a
-    failed `codex` call, which repeats the description in its error output.
+    failed `codex` call, which repeats the description in its error output. Nor does the model's
+    reasoning when the call is stopped, or an error answer (HTTP 400) that quotes the description.
   - The `[quota]` log lines no longer quote an exception or an answer, which could hold the token
     or the account's e-mail address: they name the exception's type and the answer's keys. **If you
     shared a worker log, look for `[quota]` lines in it.**

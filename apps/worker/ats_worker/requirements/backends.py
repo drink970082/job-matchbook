@@ -169,7 +169,8 @@ DEFAULT_CODEX_MODEL = PROVIDERS["codex"].default_model
 
 
 def _codex_failure(proc, prompt) -> dict:
-    return {"category": cli_failure_category(codex_error(proc.stderr, prompt))}
+    error = codex_error(proc.returncode, proc.stderr, prompt)
+    return {"category": cli_failure_category(error)}
 
 
 def _claude_failure(proc, _prompt) -> dict:

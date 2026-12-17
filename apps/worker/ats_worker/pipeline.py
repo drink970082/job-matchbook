@@ -23,12 +23,12 @@ a verdict, and triage that cannot run on a pass is retried on the next (run_tria
 from __future__ import annotations
 
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
+from queue import SimpleQueue
 
 from . import db, requirements
 from .triage import TRIAGE_ATTEMPTS, TRIAGE_GIVEN_UP, TriageError
-from .requirements.errors import provider_failure_category
 from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SOURCES,
                     REPORTS_STOP_SOURCES, STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES,
                     STUB_OBSERVES_SOURCES, detail_host, pass_boundary, recheck_id)
@@ -677,32 +677,36 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
 # --- requirements ---------------------------------------------------------------
 
 
-# A systemic provider outage looks like a run of failures with zero successes —
-# distinct from one bad posting, which fails alone among successes. N chosen so a
-# genuinely flaky-but-alive backend that lands even one success this pass never
-# trips. See docs/PRINCIPLES.md "the four kinds of uncertainty" (circuit break).
+# Consecutive failed calls that stop a stage for the rest of the pass. A dead provider
+# fails in a run; one bad posting fails alone among successes. See docs/PRINCIPLES.md
+# "the four kinds of uncertainty" (circuit break).
 _BREAKER_LIMIT = 5
 
 
-class _BackendBreaker:
-    """Trips once a stage has produced >= limit failures and ZERO successes this
-    pass — the signature of a dead backend, not a bad item. One success disarms it
-    for the pass. Per-pass (constructed fresh each run_requirements call)."""
+class _Breaker:
+    """The one rule both stages stop on: `_BREAKER_LIMIT` consecutive failed calls, in the
+    order the calls completed, whatever succeeded before them. One per stage and pass; once
+    tripped it stays tripped, also when a call already under way then succeeds.
 
-    def __init__(self, limit: int = _BREAKER_LIMIT) -> None:
-        self.limit = limit
-        self.successes = 0
-        self.failures = 0
+    A failure that points at the posting's own request names the posting. `own_failures`
+    lists those a later success proved to be the posting's: the run that tripped the breaker,
+    and a run no success ended, may be the provider's failure and are never listed.
+    """
 
-    def record_success(self) -> None:
-        self.successes += 1
+    def __init__(self) -> None:
+        self.tripped = False
+        self.own_failures: list[int] = []
+        self._run: list[int | None] = []   # failures since the last success
 
-    def record_failure(self) -> None:
-        self.failures += 1
+    def failure(self, posting_id: int | None = None) -> None:
+        self._run.append(posting_id)
+        if len(self._run) >= _BREAKER_LIMIT:
+            self.tripped = True
 
-    @property
-    def tripped(self) -> bool:
-        return self.successes == 0 and self.failures >= self.limit
+    def success(self) -> None:
+        if not self.tripped:
+            self.own_failures += [pid for pid in self._run if pid is not None]
+            self._run = []
 
 
 REQUIREMENTS_EVALUATOR_VERSION = "requirements-v1"
@@ -736,11 +740,9 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
     rows = db.get_triage_candidates(conn, requirements.candidate_hash(candidate))
     tally = {"attempted": 0, "kept": 0, "cut": 0, "errors": 0, "given_up": 0, "deferred": 0,
              "spent_usd": Decimal(0), "stopped": None, "errors_by_category": {}}
-    failed: list[int] = []      # counted failures, final
-    run: list[int | None] = []  # failures since the last success; None = not countable
+    breaker = _Breaker()
     for row in rows:
-        if len(run) >= _BREAKER_LIMIT:
-            run = []  # a dead backend: none of the run is the postings' fault
+        if breaker.tripped:
             tally["stopped"] = "breaker"
         elif limit is not None and tally["attempted"] >= limit:
             tally["stopped"] = "limit"
@@ -771,20 +773,18 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
                 tally["deferred"] = len(rows) - tally["attempted"]
                 break
             else:
-                run.append(None if exc.category == "provider_unavailable" else int(row["id"]))
+                breaker.failure(None if exc.category == "provider_unavailable" else int(row["id"]))
             continue
-        failed += [pid for pid in run if pid is not None]
-        run = []
+        breaker.success()
         tally["spent_usd"] += Decimal(out["cost_usd"])
         tally["kept" if out["verdict"] == "kept" else "cut"] += 1
         db.save_triage(conn, int(row["id"]), state="complete", verdict=out["verdict"],
                     reasons=out["reasons"], result=out["result"], error_category=None,
                     model=model, cost_usd=out["cost_usd"], now=saved_at,
                     profile_version=profile_version)
-    # A trailing run counts nothing: no later verdict proves the provider was alive.
-    if failed:
+    if breaker.own_failures:
         tally["given_up"] += db.count_triage_failures(
-            conn, failed, max_attempts=TRIAGE_ATTEMPTS, reasons=[TRIAGE_GIVEN_UP],
+            conn, breaker.own_failures, max_attempts=TRIAGE_ATTEMPTS, reasons=[TRIAGE_GIVEN_UP],
             now=clock() if clock is not None else now)
     tally["waiting"] = db.count_waiting(conn)
     print(f"[triage] {tally['attempted']} attempted: {tally['kept']} kept, {tally['cut']} cut, "
@@ -792,14 +792,6 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
           f"{tally['deferred']} deferred, {tally['waiting']} waiting, USD {tally['spent_usd']}"
           + (f", stopped: {tally['stopped']}" if tally["stopped"] else ""))
     return tally
-
-
-def _requirements_error_category(exc: Exception | None) -> str:
-    """Map failures to fixed safe categories; exception text may contain job data."""
-    if exc is None:
-        return "provider_error"
-    category = provider_failure_category(exc)
-    return "requirements_error" if category == "provider_error" else category
 
 
 def preview_gate(conn, *, now: str, candidate) -> dict:
@@ -833,8 +825,15 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
     result stores the hash of `candidate` and records `profile_version`; a disqualification
     is the final verdict `cut`, and a pass leaves the posting in progress for triage. ``limit`` reserves
     only actual extraction-provider calls; deterministic-only checks continue after the
-    cap. ``None`` explicitly removes that cap while retaining the provider breaker.
-    DB reads/writes stay on this thread while provider work may overlap.
+    cap. ``None`` explicitly removes that cap while retaining the breaker. DB reads/writes
+    stay on this thread while provider work may overlap; results are saved as calls complete.
+
+    A failed provider call is stored under the category `evaluate_requirements` gives it
+    (`provider_error` when it names no cause); the stage's own failure, on any path, is
+    `requirements_error`. Every provider call that ends without a result is a failure to the
+    breaker. Once it trips, no posting that needs a call gets one: they are counted `uncalled`
+    and stay as they were, with no attempt stored. `stopped` in the tally names what first
+    held a posting back, `limit` or `breaker`.
     """
     if limit is not None and limit <= 0:
         raise ValueError("requirements-stage provider-call limit must be positive")
@@ -847,94 +846,93 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
         "ON p.id=s.job_posting_id WHERE p.application_id IS NULL AND s.state='complete'"
     ).fetchone()[0]
     tally = {"attempted": 0, "passed": 0, "disqualified": 0, "unknown": 0,
-             "errors": 0, "saved": 0, "changed": 0, "uncalled": 0,
+             "errors": 0, "saved": 0, "changed": 0, "uncalled": 0, "stopped": None,
              "disqualified_by_reason": {}, "errors_by_category": {}}
-    breaker = _BackendBreaker()
+    breaker = _Breaker()
     workers = max(1, int(requirements_workers))
 
-    def invoke(posting):
-        try:
-            return requirements_fn(posting), None
-        except Exception as exc:  # noqa: BLE001 — isolate one row, discard unsafe text
-            return None, _requirements_error_category(exc)
+    def own_failure(exc):
+        print(f"[requirements] the stage's own code failed: {type(exc).__name__}")
+        return None, "requirements_error"
 
-    def persist(row, result, error_category, *, provider_attempted):
-        if error_category or (isinstance(result, dict) and result.get("provider_error")):
-            category = error_category or result.get("provider_error_category") \
-                or "provider_error"
-            state, stored = "provider_error", None
-            tally["errors"] += 1
-            if provider_attempted:
-                breaker.record_failure()
-        else:
-            if not isinstance(result, dict):
-                state, stored = "provider_error", None
-                category = "requirements_error"
-                tally["errors"] += 1
-                if provider_attempted:
-                    breaker.record_failure()
-            else:
-                state = "complete"
-                stored = {key: value for key, value in result.items()
-                          if key not in {"provider_error", "provider_error_category"}}
-                stored["candidate_hash"] = candidate_hash
-                category = None
-                if provider_attempted:
-                    breaker.record_success()
-                if result.get("disqualified"):
-                    tally["disqualified"] += 1
-                    _count_failed_checks(tally["disqualified_by_reason"], result)
-                else:
-                    checks = (result.get("requirements") or {}).values()
-                    has_verdict = any(isinstance(check, dict) and "pass" in check
-                                      for check in checks)
-                    tally["passed" if has_verdict else "unknown"] += 1
+    def check(posting):
+        """(result, None), or (None, the error category). Exception text can hold job text,
+        so only the type is printed."""
+        try:
+            result = requirements_fn(posting)
+        except Exception as exc:  # noqa: BLE001 — isolate one row
+            return own_failure(exc)
+        if not isinstance(result, dict):
+            return None, "requirements_error"
+        if result.get("provider_error"):
+            return None, result.get("provider_error_category") or "provider_error"
+        return result, None
+
+    def persist(row, result, category):
         if category is not None:
+            tally["errors"] += 1
             by = tally["errors_by_category"]
             by[category] = by.get(category, 0) + 1
-        saved_at = clock() if clock is not None else now
+        elif result.get("disqualified"):
+            tally["disqualified"] += 1
+            _count_failed_checks(tally["disqualified_by_reason"], result)
+        else:
+            checks = (result.get("requirements") or {}).values()
+            has_verdict = any(isinstance(c, dict) and "pass" in c for c in checks)
+            tally["passed" if has_verdict else "unknown"] += 1
         saved = db.save_requirements(
-            conn, int(row["id"]), state=state, result=stored,
+            conn, int(row["id"]), state="complete" if category is None else "provider_error",
+            result={**result, "candidate_hash": candidate_hash} if category is None else None,
             error_category=category, backend=backend, model=model, effort=effort,
-            evaluator_version=REQUIREMENTS_EVALUATOR_VERSION, now=saved_at,
-            profile_version=profile_version,
+            evaluator_version=REQUIREMENTS_EVALUATOR_VERSION,
+            now=clock() if clock is not None else now, profile_version=profile_version,
         )
         tally["saved" if saved else "changed"] += 1
 
     with ThreadPoolExecutor(max_workers=workers) as executor:
-        pending = []
+        completed: SimpleQueue = SimpleQueue()   # (row, future), in completion order
+        in_flight = 0
         cursor = 0
-        while cursor < len(rows) or pending:
-            while cursor < len(rows) and len(pending) < workers:
+        while cursor < len(rows) or in_flight:
+            while cursor < len(rows) and in_flight < workers:
                 row = rows[cursor]
                 cursor += 1
                 try:
                     needs_provider = requirements.requirements_need_provider(
                         row, extract=extract, candidate=candidate)
                 except Exception as exc:  # noqa: BLE001 — fail this item visibly
-                    persist(row, None, _requirements_error_category(exc),
-                            provider_attempted=False)
+                    persist(row, *own_failure(exc))
                     continue
-                if needs_provider:
-                    if breaker.tripped or (limit is not None and tally["attempted"] >= limit):
-                        tally["uncalled"] += 1
-                        continue
-                    tally["attempted"] += 1
-                    pending.append((row, executor.submit(invoke, row), True))
-                else:
-                    result, category = invoke(row)
-                    persist(row, result, category, provider_attempted=False)
+                if not needs_provider:
+                    persist(row, *check(row))
+                    continue
+                held = ("breaker" if breaker.tripped else
+                        "limit" if limit is not None and tally["attempted"] >= limit else None)
+                if held:
+                    tally["stopped"] = tally["stopped"] or held
+                    tally["uncalled"] += 1
+                    continue
+                tally["attempted"] += 1
+                in_flight += 1
+                executor.submit(check, row).add_done_callback(
+                    lambda future, row=row: completed.put((row, future)))
 
-            if pending:
-                row, future, provider_attempted = pending.pop(0)
+            if in_flight:
+                row, future = completed.get()
+                in_flight -= 1
                 result, category = future.result()
-                persist(row, result, category, provider_attempted=provider_attempted)
+                if category is None:
+                    breaker.success()
+                else:
+                    breaker.failure()
+                persist(row, result, category)
 
     remaining = len(db.get_requirements_candidates(conn, candidate_hash))
     print(f"[requirements] {tally['attempted']} provider call(s), {cached} cached, "
           f"{tally['passed']} pass, {tally['disqualified']} disqualified, "
           f"{tally['unknown']} unknown, {tally['errors']} error(s), "
-          f"{tally['uncalled']} provider call(s) deferred, {remaining} still eligible")
+          f"{tally['uncalled']} provider call(s) deferred, {remaining} still eligible"
+          + (f", stopped: {tally['stopped']}" if tally["stopped"] else ""))
     return tally
 
 

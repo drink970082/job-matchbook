@@ -102,11 +102,13 @@ data before selecting it.
   half the JD. The fix (split on line breaks too) changes every snippet, so it wants its
   own branch, a settled corpus and a before/after gate run. Snippets are also spliced
   into the prompt uncapped.
-- **`location_verdict`'s `resolved` / `ask_llm` are discarded:** its docstring says an
-  unresolved location must not be recorded as a pass, but `resolve_location` drops both
-  fields and `deterministic_requirements` always writes `location.pass`. Resolving it changes
-  requirements outcomes and a SPEC §9 clause. A free model fallback for the ~3% of strings the
-  gazetteer cannot resolve (location tiers 2-3) is unbuilt.
+- **Two foreign places outvote a lone US city:** with the USA allowed, `London; Manchester;
+  Chicago` and `Sydney, New South Wales / Chicago` are cut, though `location_verdict` promises
+  that a string naming several countries keeps when one is allowed. Tier B keeps only on the
+  readings with the most votes.
+- **A location the gazetteer cannot read is checked by nothing** (1.9% of rows in the committed
+  corpus): the posting keeps with no `location` entry. A free model fallback for those strings
+  is unbuilt.
 ## Web, docs and skills
 
 - `deleteApplication`, `deleteHistoryItem`, `exportApplicationsCSV`,
