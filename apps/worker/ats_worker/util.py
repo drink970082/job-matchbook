@@ -163,8 +163,8 @@ def is_safe_public_url(url: str | None) -> bool:
 
     Then it blocks `localhost` and every IP literal that is not a public unicast address,
     with the legacy IPv4 notations (decimal, octal, hex, short) that the OS resolver and
-    browsers accept without a DNS query. A DNS name is allowed as it is (rebinding is out of scope; see SPEC
-    section 11)."""
+    browsers accept without a DNS query. A DNS name is allowed as it is (rebinding is out of
+    scope; see SPEC section 11)."""
     m = _AUTHORITY_RE.match(url) if isinstance(url, str) else None
     if m is None:
         return False
