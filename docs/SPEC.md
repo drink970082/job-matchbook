@@ -1130,6 +1130,12 @@ to other adapters.
   `list_sources`), pinned by `worker/tests/fixtures/board-health-cases.json`. The worker
   stores the figures and reads no state from them; its health line flags a teaser by the
   same threshold.
+- **One rule reads a board from a URL (#413).** The web (`lib/board-url.ts`), the worker's
+  `resolve_board` and the onboard-board probe run the same cases
+  (`board-url-cases.json`). A first path segment that is a route on the source's hosts (`embed`,
+  `j`, `oneclick-ui`) names no board on any of them, and the two Workday host labels are plain
+  host labels as written. The rule reads pasted URLs only: a stored row is fetched by its
+  source and slug, listed and removable whatever today's rule says of its URL.
 - **Adds are verified where a fetch can run.** MCP `add_source` and onboard-board's
   `add_watched.py` read a known-ATS board's list once and add it only if it lists a
   posting, never making a per-posting detail call. `add_watched.py` runs on the host,
@@ -1564,6 +1570,8 @@ changes it.
 | Secret URL query values are redacted in a URL that parses and in one that does not, percent-encoded keys included | `apps/web/src/lib/__tests__/sanitize-url.test.ts::sanitizeUrl redacts secret query values in a URL that parses and in one that does not, percent-encoded keys included` |
 | A failing board records its category and the pass goes on | `apps/worker/tests/test_pipeline.py::test_a_failing_board_records_its_error_category_and_the_pass_goes_on` |
 | A board stopped early keeps what it walked and records the stopping error's category | `apps/worker/tests/test_phenom.py::test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error` |
+| The web, the worker and the probe read the same board from a URL | `apps/worker/tests/test_board_url_cases.py::test_resolve_board_matches_the_shared_board_cases` |
+| A board stored under an older URL rule stays listed and removable | `apps/web/src/__tests__/watchlist.int.test.ts::a board stored under an older URL rule is still listed and can be removed` |
 | Each board's last-pass record reads as one health state | `apps/web/src/__tests__/watchlist.int.test.ts::getWatchlist returns the last-pass health of each board, as MCP does` |
 | The worker's and the web's teaser thresholds are the same | `apps/worker/tests/test_source_enums_sync.py::test_teaser_threshold_matches_web` |
 | The web's MCP `add_source` refuses a board the worker's check cannot verify, or that no worker answers | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source refuses, adding nothing, when no worker answers the board check` |

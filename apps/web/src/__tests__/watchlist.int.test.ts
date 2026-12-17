@@ -42,6 +42,15 @@ test('the same slug on a different source is allowed', async () => {
 })
 
 
+// #413: the URL rule judges what is pasted, never what is stored.
+test('a board stored under an older URL rule is still listed and can be removed', async () => {
+    const { id } = await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'smartrecruiters', slug: 'oneclick-ui' }) })
+    expect(await addToWatchlist({ url: 'https://careers.smartrecruiters.com/oneclick-ui', name: 'X' })).toMatchObject({ success: false })
+    expect((await getWatchlist()).data).toMatchObject([{ id, source: 'smartrecruiters', slug: 'oneclick-ui' }])
+    expect((await removeFromWatchlist(id)).success).toBe(true)
+})
+
+
 test('remove deletes the row', async () => {
     const created = await prisma.watchlist.create({ data: makeWatchlistRow() })
     const res = await removeFromWatchlist(created.id)

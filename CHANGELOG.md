@@ -16,6 +16,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - A save with no edit writes nothing. On a new install it stored an empty profile.
   - A confirmation that gets no answer within 10 seconds says that it may not have happened,
     and the page is read again.
+- **The web reads a board URL exactly as the worker does (#413)**: the Sources form and MCP
+  `add_source` took `careers.smartrecruiters.com/oneclick-ui`, a page of the platform, for a
+  company, and a Workday host written with a percent-encoded or non-ASCII character. Boards already
+  on the watchlist are not touched.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description
