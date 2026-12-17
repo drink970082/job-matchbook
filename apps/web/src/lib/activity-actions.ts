@@ -2,68 +2,86 @@
 
 import { prisma } from '@/lib/db'
 import { Prisma } from '@prisma/client'
-import { funnelStarts, intakeFunnel, type FunnelPosting, type IntakeFunnel } from '@/lib/intake-funnel'
+import { hasIntake, intakeFunnel, type FunnelPosting, type IntakeFunnel } from '@/lib/intake-funnel'
 import { STATE_SQL } from '@/lib/posting-state.mjs'
-import { parseObject, type PassFailure, type PassRecord } from '@/lib/pass-record'
+import { getStateCounts } from '@/lib/job-actions'
+import { latestPass, NEWEST_FIRST } from '@/lib/latest-pass'
+import { parseObject, type PassFailure } from '@/lib/pass-record'
 import { DEFAULT_PASS_INTERVAL } from '@/lib/source-settings'
 
-// The Activity tab (#210): a system status strip and one merged timeline of who wrote
-// what (actor web | mcp), newest first.
+// The Activity page's status strip (#210): what the worker's passes did. What the user and the
+// AI client changed is audit-actions.ts.
 
 const DAY = 86_400_000
 const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
 
-// "Is it running, what did it cost": the latest pass record (`pass_records`, #249) plus
-// posting and triage counts from their own columns. `lib/pass-record.ts` turns the pass
+// What a pass spent on triage, as its record says it. None without a triage tally (the pass
+// was skipped, is running, or was killed in or before the stage) or with a value that is no amount.
+function spentUsd(counts: Record<string, any>): Prisma.Decimal {
+    const spent = String(counts.triage?.spent_usd ?? 0)
+    return new Prisma.Decimal(/^\d+(\.\d+)?(e[+-]?\d+)?$/i.test(spent) ? spent : 0)
+}
+
+// "Is it running, what did it cost": the latest pass record (`pass_records`, #249), what the
+// passes of the last 7 days spent, and posting counts. `lib/pass-record.ts` turns the pass
 // into the strip's lines.
 export async function getActivityStatus() {
-    const [run, settings, new24h, new7d, judged24h, failures24h, spend, waitingForTriage] = await Promise.all([
-        prisma.pass_records.findFirst({ orderBy: [{ started_at: 'desc' }, { id: 'desc' }] }),
+    const [lastPass, settings, new24h, new7d, states, week] = await Promise.all([
+        latestPass(),
         prisma.runtime_settings.findUnique({ where: { id: 1 }, select: { pass_interval_hours: true } }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(DAY) } } }),
         prisma.job_postings.count({ where: { created_at: { gte: iso(7 * DAY) } } }),
-        prisma.triage_verdicts.count({ where: { state: 'complete', last_attempted_at: { gte: iso(DAY) } } }),
-        prisma.triage_verdicts.count({ where: { state: 'provider_error', last_attempted_at: { gte: iso(DAY) } } }),
-        prisma.triage_verdicts.findMany({ where: { last_attempted_at: { gte: iso(7 * DAY) }, cost_usd: { not: null } },
-            select: { cost_usd: true } }),
-        // Passed the requirements stage, still in progress: triage has not judged them yet
-        // (#317). The pass record's triage line says why. One the human overrode is kept or
-        // cut, not waiting. The worker's db.count_waiting also requires the result to be readable
-        // JSON that is not disqualified; the worker stores no other complete result in progress.
-        prisma.job_postings.count({ where: { application_id: null, verdict: 'in_progress', source_state: { not: 'closed' },
-            requirements_verdict: { is: { state: 'complete' } }, override: { is: null } } }),
+        getStateCounts(),
+        weekPasses(),
     ])
-    const spend7d = spend.reduce((n, r) => n + (Number(r.cost_usd) || 0), 0)
+    const spend7d = week.reduce((sum, r) => sum.plus(spentUsd(r.counts)), new Prisma.Decimal(0))
     // A dead pass is marked failed only as the next one starts running, so the latest
     // row hides it: read the failures since the last ok pass separately.
-    const lastOk = await prisma.pass_records.findFirst({ where: { status: 'ok' }, orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-        select: { started_at: true } })
+    const lastOk = await prisma.pass_records.findFirst({ where: { status: 'ok' }, orderBy: NEWEST_FIRST, select: { started_at: true } })
     const failedSince = { status: 'failed', ...(lastOk ? { started_at: { gt: lastOk.started_at } } : {}) }
     const [failed, failedCount] = await Promise.all([
-        prisma.pass_records.findFirst({ where: failedSince, orderBy: [{ started_at: 'desc' }, { id: 'desc' }] }),
+        prisma.pass_records.findFirst({ where: failedSince, orderBy: NEWEST_FIRST }),
         prisma.pass_records.count({ where: failedSince }),
     ])
-    const funnel = await readIntakeFunnel()
+    const funnel = await readIntakeFunnel(week)
     const lastFailure: PassFailure | null = failed
         && { startedAt: failed.started_at, errorCategory: failed.error_category, since: failedCount }
-    const lastPass: PassRecord | null = run && {
-        startedAt: run.started_at, finishedAt: run.finished_at, status: run.status, errorCategory: run.error_category,
-        config: parseObject(run.config_json),
-        counts: parseObject(run.counts_json),
-    }
     return {
-        lastPass, lastFailure, passIntervalHours: settings?.pass_interval_hours ?? DEFAULT_PASS_INTERVAL, new24h, new7d, judged24h, failures24h,
-        spend7dUsd: Math.round(spend7d * 10_000) / 10_000, waitingForTriage, funnel,
+        lastPass, lastFailure, passIntervalHours: settings?.pass_interval_hours ?? DEFAULT_PASS_INTERVAL, new24h, new7d,
+        inProgress: states.in_progress, spend7dUsd: spend7d.toDecimalPlaces(4).toNumber(), funnel,
     }
 }
 
+type WeekPass = { started_at: string; status: string; counts: Record<string, any> }
+
+// The passes started in the last 7 days, oldest first: the window of the cost and the funnel.
+async function weekPasses(): Promise<WeekPass[]> {
+    const rows = await prisma.pass_records.findMany({ where: { started_at: { gte: iso(7 * DAY) } },
+        orderBy: [{ started_at: 'asc' }, { id: 'asc' }], select: { started_at: true, status: true, counts_json: true } })
+    return rows.map(({ counts_json, ...r }) => ({ ...r, counts: parseObject(counts_json) }))
+}
+
+// The newest pass with intake figures: mostly in the window, else the last one before it. The
+// SQL is `hasIntake` (lib/intake-funnel.ts).
+async function latestIntake(week: WeekPass[]): Promise<WeekPass | null> {
+    const recent = week.findLast((r) => hasIntake(r.counts))
+    if (recent) return recent
+    const [older] = await prisma.$queryRaw<{ started_at: string; status: string; counts_json: string }[]>`
+        SELECT started_at, status, counts_json FROM pass_records
+        WHERE CASE WHEN json_valid(counts_json) THEN json_type(counts_json, '$.fetch') = 'object'
+            AND json_type(counts_json, '$.feed') = 'object' END
+        ORDER BY started_at DESC, id DESC LIMIT 1`
+    return older ? { started_at: older.started_at, status: older.status, counts: parseObject(older.counts_json) } : null
+}
+
 // The intake funnel (#248) of the latest pass and the last 7 days: lib/intake-funnel.ts.
-export async function readIntakeFunnel(): Promise<IntakeFunnel> {
-    const now = Date.now()
-    const runs = (await prisma.pass_records.findMany({ orderBy: [{ started_at: 'asc' }, { id: 'asc' }],
-        select: { started_at: true, status: true, counts_json: true } }))
-        .map((r) => ({ started_at: r.started_at, status: r.status, counts: parseObject(r.counts_json) }))
-    const starts = funnelStarts(runs, now)
+export async function getIntakeFunnel(): Promise<IntakeFunnel> {
+    return readIntakeFunnel(await weekPasses())
+}
+
+async function readIntakeFunnel(week: WeekPass[]): Promise<IntakeFunnel> {
+    const latest = await latestIntake(week)
+    const starts = [...new Set([latest, ...week].flatMap((r) => (r && hasIntake(r.counts) ? [r.started_at] : [])))]
     // Each posting's state from the one derivation (lib/posting-state.mjs), and the
     // evidence its reason is read from (lib/posting-reason.ts), as MCP reads them.
     const rows = starts.length ? await prisma.$queryRaw<FunnelPosting[]>(Prisma.sql`
@@ -72,80 +90,5 @@ export async function readIntakeFunnel(): Promise<IntakeFunnel> {
         FROM job_postings p LEFT JOIN overrides o ON o.job_posting_id = p.id
             LEFT JOIN requirements_verdicts s ON s.job_posting_id = p.id
         WHERE p.created_at IN (${Prisma.join(starts)})`) : []
-    return intakeFunnel(runs, rows.map((r) => ({ ...r, applied: Boolean(r.applied) })), now)
-}
-
-export interface ActivityItem { key: string; at: string; text: string; actor: string }
-type Sortable = ActivityItem & { rank: number; id: number }
-
-const MAX_TAKE = 500
-
-// One list from three sources that share no key: applications (no creation stamp, so
-// `date_applied`), status changes (`timestamp`, the date the change happened) and
-// audit_log (`at`, write time). Offset paging over the merge: each source supplies its
-// newest offset+limit rows, which always cover the merged page.
-export async function getActivityTimeline(offset = 0, limit = 30) {
-    const off = Number.isInteger(offset) ? Math.max(offset, 0) : 0
-    const lim = Number.isInteger(limit) ? Math.min(Math.max(limit, 1), 100) : 30
-    const take = Math.min(off + lim + 1, MAX_TAKE)
-    const [applications, statusChanges, audits] = await Promise.all([
-        prisma.applications.findMany({ orderBy: [{ date_applied: 'desc' }, { id: 'desc' }], take,
-            select: { id: true, company_name: true, job_title: true, date_applied: true, actor: true } }),
-        // "Applied" is the row an application starts with; the application line covers it.
-        prisma.status_history.findMany({ where: { status: { not: 'Applied' } }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take,
-            select: { id: true, status: true, timestamp: true, actor: true,
-                applications: { select: { company_name: true, job_title: true } } } }),
-        // An application add or status change is already its own line above.
-        prisma.audit_log.findMany({ where: { NOT: { entity: 'applications', action: { in: ['add', 'status'] } } },
-            orderBy: [{ at: 'desc' }, { id: 'desc' }], take }),
-    ])
-    const jobIds = audits.filter((a) => a.entity === 'overrides').map((a) => a.entity_id)
-    const jobs = new Map((jobIds.length ? await prisma.job_postings.findMany({ where: { id: { in: jobIds } },
-        select: { id: true, company_name: true, job_title: true } }) : []).map((j) => [j.id, `${j.company_name} - ${j.job_title}`]))
-
-    // Ties (same-day applications) break by source, then id desc: the order each query
-    // fetched in, so a row cut off one source's `take` can never sort into the page.
-    const items: Sortable[] = [
-        ...applications.map((a) => ({ key: `a${a.id}`, rank: 0, id: a.id, at: a.date_applied, actor: a.actor,
-            text: `Applied to ${a.company_name} - ${a.job_title}` })),
-        ...statusChanges.map((h) => ({ key: `h${h.id}`, rank: 1, id: h.id, at: h.timestamp, actor: h.actor,
-            text: `${h.applications.company_name} - ${h.applications.job_title} -> ${h.status}` })),
-        ...audits.map((c) => ({ key: `c${c.id}`, rank: 2, id: c.id, at: c.at, actor: c.actor, text: auditText(c, jobs) })),
-    ].sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : x.rank - y.rank || y.id - x.id))
-    // Never page past MAX_TAKE: each source supplies at most that many rows, so deeper
-    // positions could be missing rows. `capped` tells the UI older activity is not shown.
-    const end = Math.min(off + lim, MAX_TAKE)
-    const page = items.slice(off, end).map(({ rank: _r, id: _i, ...item }) => item)
-    return { items: page, nextOffset: off + page.length,
-        hasMore: items.length > end && end < MAX_TAKE, capped: end >= MAX_TAKE && items.length > end }
-}
-
-// One plain-English line per audit row; the payload is the row as written (or {before, after}).
-function auditText(c: { entity: string; action: string; entity_id: number; payload: string }, jobs: Map<number, string>): string {
-    let p: any
-    try { p = JSON.parse(c.payload) } catch { p = null }
-    const row = p?.after ?? p ?? {}
-    switch (c.entity) {
-        case 'watchlist':
-            return `${c.action === 'remove' ? 'Removed' : 'Added'} board ${row.name ?? `${row.source}/${row.slug}`}`
-        case 'overrides': {
-            const job = jobs.get(c.entity_id) ?? `job ${c.entity_id}`
-            if (c.action === 'remove') return `Cleared the override on ${job}`
-            return row.decision === 'cut' ? `Cut ${job}` : `Kept ${job}`
-        }
-        case 'applications': {
-            const app = `${row.company_name} - ${row.job_title}`
-            if (c.action === 'remove') return `Deleted the application ${app}`
-            if (c.action === 'link') return `Linked ${app} to its posting`
-            if (c.action === 'unlink') return `Unlinked ${app} from its posting`
-            if (c.action === 'remove_history') return `Removed ${p.removed?.status} from the history of ${app}`
-            return `Edited ${app}`
-        }
-        case 'candidate_profile': return c.action === 'confirm' ? 'Confirmed the candidate profile' : 'Updated the candidate profile'
-        // One row, two forms: the source form's payload carries the pass interval column.
-        case 'runtime_settings': return 'pass_interval_hours' in row ? 'Updated the source settings' : 'Updated the AI provider settings'
-        // The payload names the key, never its value (#253).
-        case 'runtime_secrets': return `${{ add: 'Set', update: 'Replaced', remove: 'Cleared' }[c.action] ?? c.action} the ${p?.name} key${p?.reason === 'base_url_changed' ? ' (its base URL changed)' : ''}`
-        default: return `${c.action} ${c.entity}`
-    }
+    return intakeFunnel(latest, week, rows.map((r) => ({ ...r, applied: Boolean(r.applied) })))
 }

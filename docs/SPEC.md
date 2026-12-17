@@ -685,7 +685,7 @@ record, the loopback write API, and the MCP server. It reads the shared database
 through Prisma and writes only through Server Actions.
 
 - **`lib/*-actions.ts` — every mutation and aggregation**, one `'use server'` file per
-  domain (`activity-`, `analytics-`, `application-`, `category-`, `csv-`, `job-`, `link-`,
+  domain (`activity-`, `analytics-`, `application-`, `audit-`, `category-`, `csv-`, `job-`, `link-`,
   `profile-`, `provider-`, `setup-`, `source-settings-`, `watchlist-actions.ts`). Shared helpers live in
   `action-helpers.ts`, which is not `'use server'` so they are not endpoints. Each write
   takes an `actor` (`web` or `mcp`) and writes its `audit_log` row in the same
@@ -803,8 +803,8 @@ through Prisma and writes only through Server Actions.
     page asks for the answer every 2 s while one is open, for five minutes at most and only
     while it is on screen.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
-    (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and one
-    timeline of applications, status changes and audited writes.
+    (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and the
+    timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed.
   - **Settings**: the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
     form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
@@ -859,7 +859,9 @@ through Prisma and writes only through Server Actions.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
     `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`):
     a default provider stored, a hard requirement set, triage set up (a target role), a board watched, a posting fetched, the profile confirmed. The
-    AI client step is the one optional step.
+    AI client step is the one optional step. Between the first fetch and the confirmation its last
+    step shows the funnel of the latest pass, with the drops by title and age to judge the
+    title lists by, and how many postings are in progress (`intake`, with `in_progress`).
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
     without a hard requirement, is refused when a version other than the one it sends is
     stored, and sets `confirmed_at` once. On Settings it sends the version the profile form
@@ -1035,7 +1037,7 @@ to other adapters.
   per pass (and, on `unknown_charge`, an uncounted charge), shown as waiting. The pass
   record's triage tally names the skip or stop reason and `waiting`, the postings still
   in progress for triage after the stage (one owed a requirements recheck included, an
-  overridden one not); the Activity strip shows "Waiting for triage", and for
+  overridden one not); the Activity strip shows both in the pass's triage line, and for
   `no_profile` says to add a target role. A skip reason no version writes any more
   (`invalid_packs`) shows as stored. A committed pack that breaks its contract is a defect of
   the installed version: the pass fails (`crashed`) before any triage call, and its postings stay in
@@ -1044,6 +1046,17 @@ to other adapters.
 - **The audit log keeps what it stored.** Snapshots of the candidate profile written by
   earlier versions can hold a custom triage context. The Activity timeline shows a profile
   change as one line without its payload, and MCP and the worker read no profile snapshot.
+
+- **The timeline** (`getActivityTimeline`) reads `audit_log` alone, newest first by write time,
+  then by id. A page starts below the last row shown, so no row is skipped or repeated when many
+  share one time or others are written meanwhile; nothing limits how far back it goes. Every row is
+  one line made from its payload, and a payload that cannot be read or lacks a name gives the
+  row's id instead ("Edited application 12"). A posting is named by its stored row. Rows with a
+  table name or a decision word from an earlier version read as today's. The line shows the
+  time of the write in the viewer's zone; a status change or a new application also names the day it is
+  for when that is another one. A status change stamped when it was made, on the server's day, names
+  none: with no date asked for, that day can be the viewer's tomorrow. An application or a status change with no audit row (from before
+  they were audited) is on the Applications page only. No MCP tool reads the audit log.
 
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
   requirements stage (nothing the posting states failed a requirement) and triage did not cut
@@ -1215,7 +1228,7 @@ to other adapters.
   web's Sources page and MCP `add_source`/`remove_source` write it. An empty table
   fetches no board and is never refilled. Dedup on `(source, slug)`.
 - **Adds and removes are audited.** `addToWatchlist`/`removeFromWatchlist` write
-  an `audit_log` row (actor, full row as JSON) in the same transaction; the Activity tab
+  an `audit_log` row (actor, full row as JSON) in the same transaction; the timeline
   lists them, and the payload keeps what a re-add through MCP needs. The worker never
   reads `audit_log`.
 - **MCP never returns a recipe.** `list_sources`, `add_source` and `remove_source`
@@ -1603,7 +1616,13 @@ one (named by its `error_category`, even while a newer pass runs), a `running` r
 than the pass interval, no pass within the interval (the longer of the one the last pass ran
 on and the one stored in Settings) and an hour, or a last pass recorded in the future is shown
 as a problem. A killed
-pass still reads `running` until the next pass starts or the interval elapses. The
+pass still reads `running` until the next pass starts or the interval elapses. The strip, the
+Settings forms, the setup checklist and the browser-source warning read the last pass through one
+function (`latestPass`, `lib/latest-pass.ts`). The strip's figures: new postings of 24 hours and
+7 days; "In progress", every posting in that state (`getStateCounts`), also one the
+requirements stage could not judge; and "Triage cost, 7d", the sum of `spent_usd` over the passes
+started in the last 7 days, added as decimals, so a retry's earlier cost counts. A pass
+killed during triage, or stopped there by an error, has no triage tally, so what it spent is missing from the sum. The
 tallies use the glossary's words: the requirements gate's cuts at fetch are `cut` and
 `cut_by_reason` (per failed check), a feed's `cut`, triage's verdicts `kept` and `cut`;
 the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
@@ -1614,19 +1633,30 @@ No reader knows the keys from before #320 or #360.
 
 **Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page, MCP
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
-`worker/tests/fixtures/intake-funnel-cases.json`): for the latest pass and the passes
-started in the last 7 days, stages `dropped` (scope: `title`, `age`, `feed_gate` = the
-feed's own inactive/category gate), `new` (`already_stored`, `duplicate` in the feed, `unreadable`, `closed`, `unaccounted`), `in_progress` (`in_progress`), `cut` (`requirements`, `triage`, `human`, with `checks`: the
-requirements cuts' failed checks, a posting can fail several), `closed` (`closed`,
-`applied`), then `open`. Each stage has `input`, `reasons` and `output`; it takes the sum
-of its reasons, and its input is the previous stage's output. The first two come from the
-pass record; the rest are the current states (§9 "The posting state") of the postings
-those passes inserted (`created_at` = the pass's `started_at`): a `cut` is counted under its reason's `by`
-(`lib/posting-reason.ts`, as MCP reports it), `applied` is no state with an application,
-and `open` is the `kept` ones: for a single pass, the remaining set it stored. A pass counts once it
-recorded both `fetch` and `feed`; `passes_without_intake` counts the other finished ones.
-A stored listing is counted again by every pass that lists it. `unaccounted` is what a
-record leaves unexplained, and a posting whose verdict no code writes; records without the `already_stored` tally have one.
+`apps/web/src/__tests__/fixtures/intake-funnel-cases.json`): `latest_pass`, the newest pass with
+intake figures, and `last_7_days`, the passes started in that time. Each is a list of stages with
+`input`, `reasons` and `output`: a stage takes the sum of its reasons, its input is the previous
+stage's output, and the last output is `kept`. No figure is negative.
+
+- **`latest_pass`** (`started_at`, `stages`, `kept`) starts at the listings the pass saw. Its first two stages
+  come from the pass record: `dropped` (scope: `title`, `age`, `feed_gate` = the feed's own
+  inactive/category gate) and `new` (`already_stored`, `duplicate` in the feed, `unreadable`,
+  `closed`, `unaccounted`). Then the three stages below.
+- **`last_7_days`** (`passes`, `passes_without_intake`, `since`, `stored`, `stages`, `kept`) starts
+  at `stored`, the postings its passes stored: a listing counts again in every pass that lists
+  it, so a sum of listings over passes would be a sum of repeats.
+- **Where the postings are now**, in both: `in_progress` (`in_progress`), `cut` (`requirements`,
+  `triage`, `human`, with `checks`: the requirements cuts' failed checks, a posting can fail
+  several) and `closed` (`closed`, `applied`), then `kept`. They are the current states (§9 "The posting state",
+  overrides included) of the postings the passes inserted (`created_at` = the pass's
+  `started_at`): a `cut` is counted under its reason's `by` (`lib/posting-reason.ts`, as MCP
+  reports it), `applied` is no state with an application.
+- **A pass counts once it recorded both `fetch` and `feed`**; `passes_without_intake` counts the
+  other finished ones.
+- **`unaccounted`** is the listings the record does not explain, and a posting whose verdict no
+  code writes (which is not in `stored`). A board that fails after storing some postings is taken
+  out of the record while they stay stored: the first figure counts each of them as a listing. The two
+  are netted: in a pass that has both, such postings hide as many unexplained listings.
 
 ### Invariant → test traceability
 
@@ -1669,7 +1699,8 @@ changes it.
 | A pass on a schema the worker does not write fails before its first write | `apps/worker/tests/test_pass_records.py::test_a_pass_on_a_schema_it_does_not_write_writes_nothing` |
 | An oversized triage request keeps the posting at once with the reason | `apps/worker/tests/test_triage.py::test_an_oversized_request_is_kept_at_once_with_the_reason` |
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
-| The Activity strip counts the postings waiting for triage | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the postings waiting for triage (#317)` |
+| The Activity strip counts the postings in progress, whatever they wait for | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the new postings and the ones in progress, whatever they wait for` |
+| The 7-day triage cost is the sum of the pass records, and a record with no amount adds none | `apps/web/src/__tests__/activity.int.test.ts::the 7-day triage cost is the sum of what the passes of those days recorded` |
 | Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A profile edit re-queues no posting with a verdict | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
 | A requirement edit checks a waiting posting again before triage, whatever it waits for; an edit to other fields costs no call | `apps/worker/tests/test_recheck_waiting.py::test_a_requirement_edit_rechecks_the_waiting_posting_before_triage` |
@@ -1686,6 +1717,10 @@ changes it.
 | The preference question is sent the three preference lists by name, empty or not | `apps/worker/tests/test_profile.py::test_the_preference_question_reads_the_three_preference_lists_by_name_empty_or_not` |
 | An old profile snapshot's context or pack text reaches neither the Activity timeline nor MCP | `apps/web/src/__tests__/mcp.int.test.ts::an audited profile that held packs or a context shows as one line, never their text, on the web and MCP (#433)` |
 | The Activity strip says what to do without a target role, and still shows a skip reason no version writes | `apps/web/src/lib/__tests__/pass-record.test.ts::a skipped triage and what waits, a triage stopped early` |
+| The timeline has a line for every kind of audit row, earlier versions' included | `apps/web/src/__tests__/audit-timeline.int.test.ts::every kind of audit row reads as one line, the ones earlier versions wrote too` |
+| An audit row with an unreadable or empty payload still has its line | `apps/web/src/__tests__/audit-timeline.int.test.ts::a row whose payload cannot be read or names nothing still reads as a line, with its id` |
+| The timeline reads the audit log only | `apps/web/src/__tests__/audit-timeline.int.test.ts::only the audit log is read: an application or a status with no audit row has no line` |
+| A timeline page neither skips nor repeats a row | `apps/web/src/__tests__/audit-timeline.int.test.ts::pages neither skip nor repeat a row when many share one time and new ones are written between them` |
 | Stored triage answers reach neither MCP nor the web, whichever key holds them; the verdict and its reasons do | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
 | Triage cuts only on a weak preference or required years above the maximum | `apps/worker/tests/test_triage.py::test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum` |
 | The preference question states each rule: open to alone is not weak, not interested overrides, outside both lists is weak, the source is evidence | `apps/worker/tests/test_triage.py::test_the_preference_question_states_each_rule_of_what_is_cut` |
@@ -1955,8 +1990,12 @@ changes it.
 | The overdue rule follows the longer of the stored interval and the last pass's | `apps/web/src/lib/__tests__/pass-record.test.ts::overdue follows the interval stored in Settings once it is the longer one` |
 | A last pass recorded in the future is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a last pass recorded in the future is a problem: the worker runs none until then` |
 | An overlong `running` row is a problem | `apps/web/src/lib/__tests__/pass-record.test.ts::a running pass is fine within the pass interval and a problem past it` |
-| Each funnel stage's input is the previous stage's output (shared case) | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel matches the shared case and every stage takes the previous stage's output` |
-| The funnel's `open` (web and MCP `get_ats_overview`) is the kept postings its passes stored, the part of the remaining set (web list, MCP `list_jobs`) those passes added; its cuts count by the reason MCP gives | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel's open is the kept postings its passes stored, and its cuts are counted by the reason MCP gives` |
+| Each funnel stage's input is the previous stage's output | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel matches its case and every stage takes the previous stage's output` |
+| The funnel's `kept` (web and MCP `get_ats_overview`) is the kept postings its passes stored, the part of the remaining set (web list, MCP `list_jobs`) those passes added; its cuts count by the reason MCP gives | `apps/web/src/__tests__/intake-funnel.int.test.ts::the funnel's kept is the kept postings its passes stored, and its cuts are counted by the reason MCP gives` |
+| A listing several passes list counts once in the 7-day funnel | `apps/web/src/__tests__/intake-funnel.int.test.ts::a listing that several passes list counts once in the 7 days, as the posting one of them stored` |
+| A board that failed after storing postings makes no funnel figure negative | `apps/web/src/__tests__/intake-funnel.int.test.ts::postings of a board that failed after storing them count as listed, so nothing is negative` |
+| The funnel's latest pass is the newest one with intake figures, however old | `apps/web/src/__tests__/intake-funnel.int.test.ts::the latest pass is the newest one with intake figures, also when it is older than 7 days` |
+| Before the confirmation the checklist shows the latest pass, and counts every posting let through | `apps/web/src/components/__tests__/Views.test.tsx::after the first fetch the checklist shows the intake summary and confirms the profile (#227)` |
 | A recorded pass leaves nothing unaccounted | `apps/worker/tests/test_pass_records.py::test_run_fetch_counts_every_drop_by_cause` |
 | Every posting a pass inserts carries the pass's `started_at` | `apps/worker/tests/test_pass_records.py::test_every_posting_a_pass_inserts_carries_the_pass_started_at` |
 

@@ -1,5 +1,5 @@
 {
- "_doc": "Intake funnel (#248, #320): passes and postings read by the web (lib/intake-funnel.ts, src/__tests__/intake-funnel.int.test.ts), whose MCP get_ats_overview returns the same funnel. A pass counts once it recorded both fetch and feed; passes_without_intake are the other finished passes in the window. A posting belongs to the pass whose started_at is its created_at. Each stored posting sits in its state (lib/posting-state.mjs); a cut is counted under its reason's `by` (lib/posting-reason.ts: human when an override decides, requirements when the requirements result disqualified it, else triage), and `checks` counts the requirements cuts' failed checks. An applied posting leaves at the last stage with the closed ones; `open` is the kept postings. The older pass has no already_stored or inactive tally, so its remainder is unaccounted, and so is the posting whose verdict no code writes.",
+ "_doc": "Intake funnel (#248, #320, #450): passes and postings read by the web (lib/intake-funnel.ts, src/__tests__/intake-funnel.int.test.ts), whose MCP get_ats_overview returns the same funnel. A pass counts once it recorded both fetch and feed; passes_without_intake are the other finished passes in the window. A posting belongs to the pass whose started_at is its created_at. latest_pass starts at the pass's listings; last_7_days starts at `stored`, the postings its passes stored, so a listing that three passes list is not counted three times. Each stored posting sits in its state (lib/posting-state.mjs); a cut is counted under its reason's `by` (lib/posting-reason.ts: human when an override decides, requirements when the requirements result disqualified it, else triage), and `checks` counts the requirements cuts' failed checks. An applied posting leaves at the last stage with the closed ones; `kept` is the kept postings. The posting whose verdict no code writes is unaccounted in the latest pass and not in `stored`.",
  "now": "2026-11-24T12:00:00.000Z",
  "runs": [
   {
@@ -258,10 +258,8 @@
  ],
  "expected": {
   "latest_pass": {
-   "passes": 1,
-   "passes_without_intake": 0,
-   "since": "2026-11-24T05:00:00.000Z",
-   "open": 2,
+   "started_at": "2026-11-24T05:00:00.000Z",
+   "kept": 2,
    "stages": [
     {
      "stage": "dropped",
@@ -323,30 +321,9 @@
    "passes": 3,
    "passes_without_intake": 2,
    "since": "2026-11-17T12:00:00.000Z",
-   "open": 3,
+   "stored": 13,
+   "kept": 3,
    "stages": [
-    {
-     "stage": "dropped",
-     "input": 91,
-     "reasons": {
-      "title": 30,
-      "age": 8,
-      "feed_gate": 10
-     },
-     "output": 43
-    },
-    {
-     "stage": "new",
-     "input": 43,
-     "reasons": {
-      "already_stored": 12,
-      "duplicate": 1,
-      "unreadable": 8,
-      "closed": 1,
-      "unaccounted": 8
-     },
-     "output": 13
-    },
     {
      "stage": "in_progress",
      "input": 13,

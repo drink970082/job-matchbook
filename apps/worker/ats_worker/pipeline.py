@@ -201,8 +201,8 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
         except Exception as exc:  # noqa: BLE001 — one bad board must not abort the rest
             # Its stub gate counted drops before it failed, and its listings were never
             # counted: take the board back out of the tally (closures did happen). Rows it
-            # stored before failing stay stored; the intake funnel shows them as
-            # unaccounted rather than dropping good postings.
+            # stored before failing stay stored, and the intake funnel counts them as
+            # listed, rather than dropping good postings.
             tally.update({**before, "closed_by_absence": tally["closed_by_absence"],
                           "boards_failed": before["boards_failed"] + 1})
             print(f"[fetch] {c.get('source')}/{c.get('slug')}: skipped after error: {exc}")

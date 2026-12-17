@@ -1,13 +1,13 @@
 /**
  * The web's intake funnel (lib/intake-funnel.ts), the one implementation of the rule,
- * against the case in apps/worker/tests/fixtures/intake-funnel-cases.json, and its `open`
+ * against the case in fixtures/intake-funnel-cases.json, and its `kept`
  * and cut reasons against the remaining set and the cuts the web list and MCP read.
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { getActivityStatus } from '@/lib/activity-actions'
 import { getJobPostings } from '@/lib/job-actions'
-import type { FunnelWindow, IntakeFunnel } from '@/lib/intake-funnel'
+import type { IntakeFunnel, PassFunnel, WindowFunnel } from '@/lib/intake-funnel'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeApplication, makeJobPosting } from '@/test-utils/factories'
 import { READ, RW, call } from '@/test-utils/mcp'
@@ -20,22 +20,23 @@ interface Case {
     expected: IntakeFunnel
 }
 const CASE: Case = JSON.parse(readFileSync(
-    path.join(__dirname, '../../../worker/tests/fixtures/intake-funnel-cases.json'), 'utf8'))
+    path.join(__dirname, 'fixtures/intake-funnel-cases.json'), 'utf8'))
 
 beforeEach(resetDb)
 afterEach(() => jest.restoreAllMocks())
 afterAll(() => prisma.$disconnect())
 
-function expectReconciled(w: FunnelWindow) {
+function expectReconciled(w: PassFunnel | WindowFunnel) {
     let left = w.stages[0].input
     for (const s of w.stages) {
         expect([s.stage, s.input, s.output]).toEqual([s.stage, left, left - Object.values(s.reasons).reduce((a, b) => a + b, 0)])
         left = s.output
     }
-    expect(left).toBe(w.open)
+    expect(left).toBe(w.kept)
+    expect(w.stages.flatMap((s) => Object.values(s.reasons)).every((v) => v >= 0)).toBe(true)
 }
 
-test("the funnel matches the shared case and every stage takes the previous stage's output", async () => {
+test("the funnel matches its case and every stage takes the previous stage's output", async () => {
     for (const r of CASE.runs) {
         await prisma.pass_records.create({ data: { started_at: r.started_at, status: r.status, config_json: '{}',
             counts_json: typeof r.counts === 'string' ? r.counts : JSON.stringify(r.counts) } })
@@ -58,9 +59,10 @@ test("the funnel matches the shared case and every stage takes the previous stag
     expect(funnel).toEqual(CASE.expected)
     expectReconciled(funnel.latest_pass!)
     expectReconciled(funnel.last_7_days)
+    expect(funnel.last_7_days.stored).toBe(funnel.last_7_days.stages[0].input)
 })
 
-test("the funnel's open is the kept postings its passes stored, and its cuts are counted by the reason MCP gives", async () => {
+test("the funnel's kept is the kept postings its passes stored, and its cuts are counted by the reason MCP gives", async () => {
     process.env.ATS_API_KEY_READ = READ
     process.env.ATS_API_KEY_READ_WRITE = RW
     const started = new Date(Date.now() - 3_600_000).toISOString()
@@ -96,7 +98,7 @@ test("the funnel's open is the kept postings its passes stored, and its cuts are
     const { total } = await getJobPostings({ state: 'kept' })
     const overview = await call('get_ats_overview')
     const listed = await call('list_jobs', {})
-    expect([funnel.latest_pass!.open, funnel.last_7_days.open, overview.data.intake_funnel.latest_pass.open]).toEqual([2, 2, 2])
+    expect([funnel.latest_pass!.kept, funnel.last_7_days.kept, overview.data.intake_funnel.latest_pass.kept]).toEqual([2, 2, 2])
     // The remaining set holds those two and the earlier pass's one.
     expect([listed.data.total, total]).toEqual([3, 3])
     const cuts = (await call('list_jobs', { state: 'cut' })).data.items as { reason: { by: string } }[]
@@ -110,5 +112,48 @@ test("the funnel's open is the kept postings its passes stored, and its cuts are
 test('no pass recorded: no latest pass, an empty window', async () => {
     const { funnel } = await getActivityStatus()
     expect(funnel.latest_pass).toBeNull()
-    expect([funnel.last_7_days.passes, funnel.last_7_days.open]).toEqual([0, 0])
+    expect([funnel.last_7_days.passes, funnel.last_7_days.stored, funnel.last_7_days.kept]).toEqual([0, 0, 0])
+})
+
+const pass = (started_at: string, counts: unknown, status = 'ok') => prisma.pass_records.create({ data: {
+    started_at, status, config_json: '{}', counts_json: typeof counts === 'string' ? counts : JSON.stringify(counts) } })
+
+test('a listing that several passes list counts once in the 7 days, as the posting one of them stored', async () => {
+    const [first, second] = [2, 1].map((days) => new Date(Date.now() - days * 86_400_000).toISOString())
+    await pass(first, { fetch: { listed: 10, dropped_title: 7, inserted: 3, already_stored: 0 }, feed: {} })
+    await pass(second, { fetch: { listed: 10, dropped_title: 7, inserted: 0, already_stored: 3 }, feed: {} })
+    for (const id of ['a', 'b', 'c']) await prisma.job_postings.create({ data: makeJobPosting({ external_id: id, created_at: first }) })
+    const { funnel } = await getActivityStatus()
+    expect(funnel.last_7_days).toMatchObject({ passes: 2, stored: 3, kept: 0 })
+    expect(funnel.last_7_days.stages.map((s) => s.stage)).toEqual(['in_progress', 'cut', 'closed'])
+    expect(funnel.latest_pass!.stages.map((s) => [s.stage, s.input])).toEqual(
+        [['dropped', 10], ['new', 3], ['in_progress', 0], ['cut', 0], ['closed', 0]])
+})
+
+test('postings of a board that failed after storing them count as listed, so nothing is negative', async () => {
+    const started = new Date(Date.now() - 3_600_000).toISOString()
+    // The worker took the failed board's listings out of the record; its two postings stay stored.
+    await pass(started, { fetch: { boards_failed: 1, listed: 5, dropped_title: 4, inserted: 1, already_stored: 0 }, feed: {} })
+    for (const id of ['a', 'b', 'c']) await prisma.job_postings.create({ data: makeJobPosting({ external_id: id, created_at: started }) })
+    const { funnel } = await getActivityStatus()
+    expect(funnel.latest_pass!.stages.slice(0, 2)).toEqual([
+        { stage: 'dropped', input: 7, reasons: { title: 4, age: 0, feed_gate: 0 }, output: 3 },
+        { stage: 'new', input: 3, reasons: { already_stored: 0, duplicate: 0, unreadable: 0, closed: 0, unaccounted: 0 }, output: 3 }])
+    expectReconciled(funnel.latest_pass!)
+    expectReconciled(funnel.last_7_days)
+})
+
+test('the latest pass is the newest one with intake figures, also when it is older than 7 days', async () => {
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+    await pass(ago(30), { fetch: { listed: 1 }, feed: {} })
+    await pass(ago(20), { fetch: { listed: 2 }, feed: {} })
+    // None of these has them: killed before the feed, unreadable, of another shape.
+    await pass(ago(19), { fetch: { listed: 3 } }, 'failed')
+    for (const counts of ['not json', '', '[]', '5', { fetch: 1, feed: {} }, { fetch: {}, feed: [] }]) await pass(ago(18), counts)
+    await pass(ago(2), {}, 'failed')
+    await pass(ago(0), {}, 'running')
+    const { funnel } = await getActivityStatus()
+    expect([funnel.latest_pass!.stages[0].input, funnel.last_7_days.passes, funnel.last_7_days.passes_without_intake]).toEqual([2, 0, 1])
+    await pass(ago(1), { fetch: { listed: 4 }, feed: {} })
+    expect((await getActivityStatus()).funnel.latest_pass!.stages[0].input).toBe(4)
 })

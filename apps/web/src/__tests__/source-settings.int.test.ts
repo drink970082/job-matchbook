@@ -3,7 +3,7 @@
  * pass interval share the runtime_settings row with the AI provider, and neither form's
  * save touches the other's columns.
  */
-import { getActivityTimeline } from '@/lib/activity-actions'
+import { getActivityTimeline } from '@/lib/audit-actions'
 import { saveProviderSettings } from '@/lib/provider-actions'
 import { getSourceSettings, saveSourceSettings } from '@/lib/source-settings-actions'
 import { prisma, resetDb } from '@/test-utils/db'
