@@ -133,15 +133,16 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
     monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "_run_triage", lambda *_a, **_k: {"skipped": "no_profile"})
     monkeypatch.setattr(run, "in_container", lambda: True)
-    env = {"PROVIDER_API_KEY": "sk-SECRET-screen", "OPENROUTER_API_KEY": "or-SECRET-jev",
-           "PROVIDER_API_BASE_URL": "https://user:pw-SECRET@example.test/v1"}
+    for name, value in {"PROVIDER_API_KEY": "sk-SECRET-screen", "OPENROUTER_API_KEY": "or-SECRET-jev",
+                        "PROVIDER_API_BASE_URL": "https://user:pw-SECRET@example.test/v1"}.items():
+        monkeypatch.setenv(name, value)
     monkeypatch.setattr(run, "playwright_available", lambda: False)
     conn = db.connect(dbfile)
     conn.execute("INSERT INTO runtime_settings (id, browser_sources, pass_interval_hours, "
                  "feeds_enabled) VALUES (1, 1, 6, 0)")
     conn.commit()
     conn.close()
-    run_pass(dbfile, env=env, provider_backend="api", provider_model="m-1",
+    run_pass(dbfile, provider_backend="api", provider_model="m-1",
              provider_base_url="https://llm-SECRET.example/v1",
              requirements_call_cap=7, requirements_workers=2, triage_limit=9,
              triage_spend_cap_usd=0.25, triage_backend="openrouter-native")
@@ -1152,7 +1153,7 @@ def test_a_database_with_the_old_table_names_is_sent_to_the_upgrade_list(table, 
         raw.execute(f"ALTER TABLE {table} RENAME TO old_name")
         before = list(raw.iterdump())
     with pytest.raises(SystemExit) as info:
-        run.run_once(db_path=dbfile, env={})
+        run.run_once(db_path=dbfile)
     said = str(info.value.code)
     assert f"it has no {table} table" in said and "Do not push the schema" in said
     assert 'CHANGELOG.md, "Upgrading past the never-evaluated postings"' in said
@@ -1169,7 +1170,7 @@ def test_a_pass_on_a_schema_it_does_not_write_writes_nothing(tmp_path):
     with sqlite3.connect(dbfile) as raw:
         raw.execute("ALTER TABLE triage_verdicts DROP COLUMN failed_attempts")
     with pytest.raises(SystemExit, match="make db-push"):
-        run.run_once(db_path=dbfile, env={})
+        run.run_once(db_path=dbfile)
     conn = db.connect(dbfile)
     assert conn.execute("SELECT COUNT(*) FROM pass_records").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM job_postings").fetchone()[0] == 0

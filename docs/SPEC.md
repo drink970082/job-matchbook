@@ -246,11 +246,15 @@ modules are pure and dependency-injected; real services are wired only in `run.p
 ### 7.1 Worker (`apps/worker/ats_worker/`)
 
 - **`run.py` — entry point and wiring.** Runs one pass (`--once`) or the daemon, and is
-  the one module that binds the real network callables, the provider backend and the clock.
+  the one module that binds the real network callables, the provider backend
+  (`providers.make_extractor`) and the clock.
   The pass is the sequence in `run_once`. Inputs: the flags that choose what runs (`--once`,
   `--run-now`, `--test-connection`) and on which files (`--db`, `--env`),
-  `.env` (`DB_PATH` and `OLLAMA_NUM_CTX`), and the database (the runtime settings and keys,
-  the candidate profile, the watchlist). There is no config file. Outputs: stored postings, stage results,
+  `.env` (`DB_PATH` alone), and the database (the runtime settings and keys,
+  the candidate profile, the watchlist). There is no config file, and no default database:
+  with neither `--db` nor `DB_PATH` (the environment's before `.env`'s; an empty one is not set)
+  the worker exits with status 2 and names `DB_PATH`, in every mode, before it opens or creates a
+  file. Outputs: stored postings, stage results,
   verdicts, and the pass record (§9 "Pass record"). Rules:
   - The daemon decides whether a pass is due at launch and at every hourly tick, on the hour,
     with one pure function (`pass_due`). The first line that applies decides:
@@ -537,8 +541,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   Best-effort: `capture_usage` never raises and prints the cause of every failure, and a
   failed fetch leaves the stored entry, whose offset-aware `as_of` shows its age. The worker
   is the only writer. A
-  pass on a registry row with `quota=True` (`codex`, `claude-code`) calls it after the
-  requirements stage and before triage (never on an unconfirmed pass). A logged-out backend
+  pass captures each subscription provider it used (a registry row with `quota=True`: `codex`,
+  `claude-code`) once: the requirements stage's after that stage, and the triage stage's, when it
+  is another one, after triage unless the stage was skipped. An unconfirmed pass captures
+  nothing. A logged-out backend
   (no stored token, or a 401) publishes `auth_required` plus a ready-to-paste
   `login_command` (`codex login --device-auth`, `claude auth login`), prefixed with a
   non-default `CODEX_HOME` or `CLAUDE_CONFIG_DIR`; its last numbers stay with their own
@@ -1652,6 +1658,7 @@ changes it.
 | A pass runs on the settings row stored when it starts | `apps/worker/tests/test_runtime_settings_pass.py::test_a_pass_runs_on_the_row_stored_when_it_starts` |
 | A NULL setting is its default, and no cap for a cap | `apps/worker/tests/test_settings.py::test_a_field_is_its_stored_value_or_its_default` |
 | A provider, base URL or key in `.env` or the environment is never used | `apps/worker/tests/test_runtime_settings_pass.py::test_a_key_or_provider_in_the_environment_is_never_used` |
+| With no database named, the worker stops before it opens or creates one | `apps/worker/tests/test_run.py::test_without_a_database_the_worker_stops_before_it_opens_or_creates_one` |
 | `make doctor` says when a stored provider has no key | `apps/worker/tests/test_doctor.py::test_the_settings_row_says_when_a_needed_key_is_missing` |
 | A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
 | No provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |

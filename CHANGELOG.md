@@ -19,6 +19,24 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - A script that reads `quota.json` or `/api/quota` finds the snapshot under its provider's name, or
     in `snapshots`. The name `claude` is `claude-code`, and the field `codex_home` is gone:
     `login_command` holds it.
+- **The worker has no default database, reads no Ollama variable, and shows the quota of each
+  subscription a pass used (#443)**. The provider wiring moved out of `run.py`; requests,
+  verdicts and the stored model names are the same.
+  - **`--db` has no default.** With neither `--db` nor `DB_PATH`, the worker exits with status 2 and
+    names `DB_PATH` before it opens anything, `--test-connection` and the daemon included, and
+    `make doctor` fails its database row. It opened `apps/web/prisma/applications.db`, which no
+    install step creates. **A native worker needs `DB_PATH=<path of the web's database>` in
+    `apps/worker/.env`, or `--db` in its command line.** If the service unit passes `--db`, it
+    starts as before; set `DB_PATH` too, for `make doctor` and passes run by hand. The Docker
+    install sets it and needs nothing.
+  - **`OLLAMA_NUM_CTX` is no longer read** from `.env` or the environment: the context window asked
+    of Ollama is 8192 tokens, and each stage sends at most 16384 characters of a description to
+    any provider (only `openrouter-native` gets all of it), the values without the variable.
+    Delete the line from `apps/worker/.env`; a worker that ran with another value now runs with
+    these, and its new verdicts store `jd16384` in their model name.
+  - **The quota is read for the triage stage's subscription too**, when it is not the requirements
+    stage's: `codex` for one and `claude-code` for the other show two bars. One more free request
+    per pass; a triage stage that was skipped sends none. Nothing to do.
 - **The profile's fixed words have their own module (#427, #435)**: `profile_vocabulary.py` holds
   the degree ranks and the work-authorization values, and `config.Candidate` is gone. The
   prompt helpers other modules import have public names. No behavior change.

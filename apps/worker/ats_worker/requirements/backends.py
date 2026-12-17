@@ -7,7 +7,7 @@ Adapters behind the backend values (registry: ats_worker.providers):
   · CLI subprocess — codex (schema written to a file, `--output-schema`), claude-code
     (schema passed inline, `--json-schema` takes JSON text and errors on a bare path —
     verified behaviorally 2026-07-23, contrary to what the flag name suggests)
-  · none — no adapter at all; run.make_extractor returns None
+  · none — no adapter at all; providers.make_extractor returns None
 
 Every adapter returns the PARSED dict or raises ModelResponseError. Nothing here decides
 whether a posting is disqualified: the model only extracts JOB facts, and
@@ -29,6 +29,10 @@ from .errors import ModelResponseError
 from .errors import cli_failure_category
 from ats_worker.providers import PROVIDERS
 
+# The context window asked of Ollama, in tokens. Ollama drops what does not fit, so each
+# stage cuts the description well below it (MAX_DESCRIPTION_CHARS there).
+OLLAMA_NUM_CTX = 8192
+
 def _parse(raw: str, provider: str) -> dict:
     """Parse a provider's text response into the extraction dict, or raise."""
     try:
@@ -42,7 +46,7 @@ def _parse(raw: str, provider: str) -> dict:
 
 def make_ollama_extract(*, http, ollama_host: str, model: str | None = None,
                         temperature: float = 0.0, seed: int = 0,
-                        num_ctx: int = 8192, timeout: int = 180):
+                        num_ctx: int = OLLAMA_NUM_CTX, timeout: int = 180):
     """Build the `extract(prompt, schema) -> dict` callable for the local Ollama
     provider, the only free one.
 

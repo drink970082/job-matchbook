@@ -34,15 +34,10 @@ from . import db, triage, pipeline, profile, provider_check
 from . import settings as settings_mod
 from .fetch import board_has_listings, fetch_company, fetch_one_company
 from .feed import embedded_gh, simplify
-from .providers import PROVIDERS
+from .providers import PROVIDERS, make_extractor
 from .requirements import evaluate_requirements
 from .requirements.errors import ModelResponseError, provider_failure_category
 from .source_check import verify_board
-
-# The ONLY .env key an argparse default reads from os.environ (see run.main below). No
-# runtime setting and no provider key is read from .env or the environment: they are
-# stored in the web (settings.resolve, settings.stage_env).
-_ENV_ARGPARSE_KEYS = frozenset({"DB_PATH"})
 
 
 def capture_usage(*args, **kwargs):
@@ -52,20 +47,15 @@ def capture_usage(*args, **kwargs):
 
 # The subscription quota snapshot, next to the shared DB; the web's /api/quota reads it.
 QUOTA_FILE = "quota.json"
-def make_extractor(backend: str, *, env, http=None, model=None, effort=None,
-                   num_ctx: int = 8192):
-    """The `extract(prompt, schema) -> dict` callable for `backend`, or None for
-    `none` (deterministic gates only, LOW RECALL on sponsorship). `env` holds the base URL
-    and key the adapter reads (settings.stage_env). An unset `model` is the backend's
-    default (None lets the claude CLI pick)."""
-    provider = PROVIDERS.get(backend)
-    if provider is None:
-        raise ValueError(
-            f"unknown provider backend: {backend!r} (want one of {', '.join(PROVIDERS)})")
-    model = model or provider.default_model
-    if provider.model_required and not model:
-        raise ValueError(f"provider backend {backend} needs a model")
-    return provider.build(env, http, model, effort if provider.effort else None, num_ctx)
+
+
+def _capture_quota(db_path, backend: str) -> None:
+    """Refresh the quota bar (and its re-login notice) for a subscription the pass used:
+    one free GET, best effort by contract. No-op for any other provider."""
+    if backend in PROVIDERS and PROVIDERS[backend].quota:
+        capture_usage(os.path.join(os.path.dirname(os.path.realpath(db_path)), QUOTA_FILE),
+                      backend)
+
 
 # The feed fetches concurrently (pipeline.run_feed uses a thread pool). requests'
 # Session isn't safe to share across threads, so hand each worker thread its own
@@ -106,7 +96,7 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(_clock()))
 
 
-def run_once(*, db_path, env, settings: settings_mod.Settings | None = None) -> None:
+def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
     """Run fetch -> feed -> expire -> requirements -> triage exactly once (both stages run
     once the profile is confirmed). The requirements stage never sees the résumé or profile;
     triage through `extract` sends the triage profile and the highest degree to its provider.
@@ -264,14 +254,13 @@ def run_once(*, db_path, env, settings: settings_mod.Settings | None = None) -> 
         # The provider keys, read here and only into this pass's per-stage env dicts,
         # never os.environ (the codex CLI inherits it) and never the pass record.
         secrets = _read_secrets(conn)
-        num_ctx = int(env.get("OLLAMA_NUM_CTX", "8192"))
         requirements_extract = make_extractor(
             req.backend, env=settings_mod.stage_env(req, secrets), http=requests,
-            model=req.model, effort=req.effort, num_ctx=num_ctx)
+            model=req.model, effort=req.effort)
 
         def requirements_only_fn(posting):
             return evaluate_requirements(posting, extract=requirements_extract,
-                                   candidate=candidate, num_ctx=num_ctx)
+                                         candidate=candidate)
 
         record("requirements", pipeline.run_requirements(
             conn, now=now, requirements_fn=requirements_only_fn, extract=requirements_extract,
@@ -279,11 +268,7 @@ def run_once(*, db_path, env, settings: settings_mod.Settings | None = None) -> 
             effort=req.effort, limit=st.requirements_call_cap,
             requirements_workers=st.requirements_workers, clock=_now,
             profile_version=version))
-        # Refresh the quota bar (and its re-login notice) for the subscription the
-        # requirements stage just spent; one free GET, best-effort by contract.
-        if PROVIDERS[req.backend].quota:
-            capture_usage(os.path.join(
-                os.path.dirname(os.path.realpath(db_path)), QUOTA_FILE), req.backend)
+        _capture_quota(db_path, req.backend)
         # Triage runs on every confirmed pass (#317). When it cannot (nothing in the profile
         # to judge against, no key, a dead endpoint), the stage is skipped
         # with its reason, and the postings it would judge wait, counted.
@@ -299,13 +284,15 @@ def run_once(*, db_path, env, settings: settings_mod.Settings | None = None) -> 
         else:
             extract = requirements_extract if tri == req else make_extractor(
                 tri.backend, env=settings_mod.stage_env(tri, secrets), http=requests,
-                model=tri.model, effort=tri.effort, num_ctx=num_ctx)
+                model=tri.model, effort=tri.effort)
             triaged = _run_triage_extract(
                 conn, prof, extract=extract, limit=st.triage_limit, now=now,
-                max_description_chars=num_ctx * 2,
                 model=f"extract:{triage.EXTRACT_PROMPT_VERSION}:{tri.backend}:"
-                      f"{tri.model}:{tri.effort}:jd{num_ctx * 2}")
+                      f"{tri.model}:{tri.effort}:jd{triage.MAX_DESCRIPTION_CHARS}")
         record("triage", _waiting(conn, triaged))
+        # A skipped stage used no provider, and one capture a pass is enough for a shared one.
+        if tri is not None and tri.backend != req.backend and "skipped" not in triaged:
+            _capture_quota(db_path, tri.backend)
         db.finish_pass(conn, run_id, now=_now(), counts=counts)
     except BaseException as exc:
         if run_id is not None:
@@ -368,8 +355,7 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
     return {**tally, "model": resolved}
 
 
-def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, now: str,
-                     max_description_chars: int | None = None) -> dict:
+def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, now: str) -> dict:
     """`extract`: the packs through a requirements-stage provider. `model` names the
     backend, model and effort and is recorded on each verdict (provenance, never compared).
     The seam reports no cost: the triage limit is the only cap (unset = none)."""
@@ -384,8 +370,7 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
         conn, now=now, model=model, limit=limit, max_usd=Decimal("Infinity"), clock=_now,
         profile_version=prof.version if prof else None,
         candidate=prof.requirements_candidate() if prof else None,
-        triage_fn=lambda posting: triage.judge_extract(posting, inputs=inputs, extract=extract,
-                                                       max_description_chars=max_description_chars))
+        triage_fn=lambda posting: triage.judge_extract(posting, inputs=inputs, extract=extract))
     return {**tally, "model": model}
 
 
@@ -499,7 +484,7 @@ def in_container() -> bool:
     return os.path.exists("/.dockerenv")
 
 
-def check_providers(db_path, *, env, http=requests, build=None) -> list[dict]:
+def check_providers(db_path, *, http=requests, build=None) -> list[dict]:
     """Test connection (#253): one minimal call per stage under the settings a pass
     would resolve, through the adapter a pass builds (`make_extractor`, or the
     OpenRouter transport for `openrouter-native`) and with the key a pass would send."""
@@ -510,7 +495,6 @@ def check_providers(db_path, *, env, http=requests, build=None) -> list[dict]:
     finally:
         conn.close()
     build = build or make_extractor
-    num_ctx = int(env.get("OLLAMA_NUM_CTX", "8192"))
 
     def call(_stage, provider):
         if provider.backend == settings_mod.OPENROUTER_NATIVE:
@@ -522,8 +506,7 @@ def check_providers(db_path, *, env, http=requests, build=None) -> list[dict]:
             client.resolve_model()
             return
         extract = build(provider.backend, env=settings_mod.stage_env(provider, secrets),
-                        http=http, model=provider.model, effort=provider.effort,
-                        num_ctx=num_ctx)
+                        http=http, model=provider.model, effort=provider.effort)
         extract(provider_check.PROMPT, provider_check.SCHEMA)
 
     return provider_check.check(row, call=call)
@@ -536,7 +519,7 @@ CHECK_POLL_S = 5
 CHECK_KEEP_S = 86400
 
 
-def answer_connection_tests(db_path, *, env, http=requests, build=None, now=None) -> int:
+def answer_connection_tests(db_path, *, http=requests, build=None, now=None) -> int:
     """Answer the web's pending "Test connection" requests with one check; returns how
     many were answered. Nothing pending reads no settings and calls nothing. The requests
     are claimed before the provider calls, so a result that cannot be written is not
@@ -550,7 +533,7 @@ def answer_connection_tests(db_path, *, env, http=requests, build=None, now=None
         if not ids:
             return 0
         db.claim_connection_tests(conn, ids, now=_now())
-        result = check_providers(db_path, env=env, http=http, build=build)
+        result = check_providers(db_path, http=http, build=build)
         db.finish_connection_tests(conn, ids, result, now=_now())
         return len(ids)
     finally:
@@ -936,17 +919,11 @@ def _run_scheduler(job) -> None:  # pragma: no cover
 
 
 def main(argv=None) -> None:
-    # Load .env BEFORE the parser is built: the argparse default for --db reads
-    # os.environ, so a .env value
-    # has to be in os.environ by the time add_argument runs. setdefault = a real process
-    # env var (e.g. a shell-exported DB_PATH) still wins and an explicit CLI flag
-    # still overrides; --env is peeked first so a custom path is honored.
+    # --env is read first: the file gives --db its default. DB_PATH is the only name read
+    # from it, and nothing from it enters os.environ, which the CLI providers inherit.
     pre = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     pre.add_argument("--env", default=".env")
-    env = load_env(pre.parse_known_args(argv)[0].env)
-    for key, value in env.items():
-        if key in _ENV_ARGPARSE_KEYS:
-            os.environ.setdefault(key, value)
+    env_file = load_env(pre.parse_known_args(argv)[0].env)
 
     # allow_abbrev=False: an abbreviation is an unknown flag too, never read as another one.
     # exit_on_error=False: argparse's own message quotes the value in `--once=<value>`.
@@ -964,10 +941,9 @@ def main(argv=None) -> None:
                              "category per stage, and exit (non-zero on a failure). "
                              "Makes real provider calls")
     parser.add_argument("--env", default=".env")
-    # No install step creates ../web/prisma/applications.db: set DB_PATH (or --db) to the
-    # shared db/applications.db (SETUP Path A).
-    parser.add_argument("--db",
-                        default=os.environ.get("DB_PATH", "../web/prisma/applications.db"))
+    parser.add_argument("--db", default=os.environ.get("DB_PATH") or env_file.get("DB_PATH"),
+                        help="the database the web uses; without it DB_PATH, from the "
+                             "environment or else the --env file. There is no other default")
     try:
         args, unknown = parser.parse_known_args(argv)
     except argparse.ArgumentError as e:
@@ -983,6 +959,10 @@ def main(argv=None) -> None:
                      "The AI provider, models, effort, keys and caps are set in the web "
                      "(Settings, AI provider): remove these from the command line or the "
                      "service unit")
+    if not args.db:
+        # Before anything is opened: SQLite creates a file that is not there.
+        parser.error("no database is named: set DB_PATH in apps/worker/.env or the "
+                     "environment, or pass --db, to the path of the database the web uses")
     # `--run-now` forces the daemon's launch pass; `--once` runs a pass and exits. Asking
     # for both is asking for two different programs, and the likely intent (just run one
     # pass) is exactly `--once`. Fail rather than silently picking one.
@@ -992,7 +972,7 @@ def main(argv=None) -> None:
 
     if args.test_connection:
         print("test connection: one minimal call per stage")
-        if not _print_check(check_providers(args.db, env=env)):
+        if not _print_check(check_providers(args.db)):
             raise SystemExit(1)
         return
 
@@ -1010,7 +990,7 @@ def main(argv=None) -> None:
         # re-spends provider quota.
         try:
             with pass_lock(db_path=args.db):
-                run_once(db_path=args.db, env=env)
+                run_once(db_path=args.db)
         except settings_mod.SettingsInvalid as exc:
             # The pass record already says `failed / settings_invalid`. A hand run exits
             # non-zero with the setting named; the daemon logs it and checks every hour
@@ -1058,7 +1038,7 @@ def main(argv=None) -> None:
     # The web's "Test connection" requests and MCP add_source's board checks are answered
     # within seconds, beside the pass schedule (a pass need not be running), each on its
     # own thread so a slow board never holds a connection test.
-    _start_check_loop(lambda: answer_connection_tests(args.db, env=env))
+    _start_check_loop(lambda: answer_connection_tests(args.db))
     _start_check_loop(lambda: answer_board_checks(args.db))
 
     def schedule() -> tuple[int, dict]:

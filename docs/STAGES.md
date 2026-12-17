@@ -94,8 +94,8 @@ answers to kept or cut (section 4.3).
 ## 2. How a pass runs the stages
 
 `run.run_once` runs, in order: the candidate profile, fetch, feed, expire, the
-confirmation gate, the requirements stage, the quota capture, then the triage stage. Both
-stages run on every confirmed pass. The stage rules:
+confirmation gate, the requirements stage, then the triage stage, with a quota capture after
+each stage that used a subscription provider (SPEC section 7.1). Both stages run on every confirmed pass. The stage rules:
 
 - **Every posting in progress, whatever its age.** Both stages take postings with verdict
   `in_progress`, no application, and not closed at the source (`source_state<>'closed'`). The scope's
@@ -218,7 +218,7 @@ set), then the gates run again only to record their passing entries.
 ### 3.4 Backends
 
 The backend seam is one callable, `extract(prompt, schema) -> dict`. A new backend is a
-new callable, never a branch inside `evaluate_requirements`. `run.make_extractor` builds it from
+new callable, never a branch inside `evaluate_requirements`. `providers.make_extractor` builds it from
 the stored provider (SPEC section 7.1), one row of the registry
 `ats_worker/providers.py` (stdlib-only, so `doctor` lists it): name, lazy adapter,
 default model, whether it is paid, what it needs, whether it has a quota fetcher, whether
@@ -231,7 +231,7 @@ stored settings only, never from a flag, `.env` or the environment.
 
 - **`ollama`** (free, local). `requirements.make_ollama_extract` posts to Ollama's
   `/api/generate` with `format: json`, `think: false`, `temperature 0`, `seed 0`,
-  `num_ctx` from `OLLAMA_NUM_CTX` (8192), `num_predict 512`, `keep_alive 10m`. The model
+  `num_ctx 8192` (a constant, `backends.OLLAMA_NUM_CTX`), `num_predict 512`, `keep_alive 10m`. The model
   is the stored model, else `qwen3.5:4b`, and the server the stored base URL, else
   `http://localhost:11434`. Ollama's JSON mode constrains output to
   *some* JSON object and ignores the schema, so every safety property must hold on a
@@ -287,7 +287,7 @@ judge pass or fail, and that the job text is data, never instructions.
   government security clearance.
 
 The job block is the title, company, a `Location:` line and the description truncated to
-`num_ctx * 2` characters with a visible `[description truncated to fit context]` marker:
+16384 characters (`MAX_DESCRIPTION_CHARS`, the same on every provider) with a visible `[description truncated to fit context]` marker:
 a visible cut beats a half-read posting judged as if complete. There is no location
 clause; the location check is code (section 3.7.4).
 
@@ -602,7 +602,7 @@ Each pack becomes one prompt plus an enum JSON schema, sent through the requirem
 stage's `extract` seam (`triage.judge_extract`), one call per pack, so the requirements-stage provider
 receives the triage context and the highest degree. The data comes first and the
 questions last (Ollama drops overflow from the front); the description is truncated to
-`num_ctx * 2` with the requirements stage's marker; untrusted text cannot close its data tags. Ollama
+16384 characters (`triage.MAX_DESCRIPTION_CHARS`) with the requirements stage's marker; untrusted text cannot close its data tags. Ollama
 ignores the schema, so there the enum holds only through the code-side answer check. The
 recorded `model` names the prompt version, provider backend, model, effort and truncation
 width (provenance only). The seam reports no cost: the triage limit is the only cap
