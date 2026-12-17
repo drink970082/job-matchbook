@@ -521,26 +521,29 @@ The four inputs (`triage.INPUT_TEXTS`) come from the candidate profile's `triage
 - `profile_text`: the preference context sent as the preference question's
   `candidate_context` (the rendered target roles, open to, not interested, education and
   experience; or `custom_triage_context` verbatim).
-- `c_pack`: the preference pack. It must hold a `choice` question `preference` with a
+- `c_pack`: the preference pack. It holds one `choice` question, `preference`, with a
   `weak` criterion.
-- `yoe_pack`: the required-experience pack. It must hold a `choice` question
-  `required_yoe_for_candidate` with a `three_plus` or `above_candidate` criterion.
+- `yoe_pack`: the required-experience pack. It holds one `choice` question,
+  `required_yoe_for_candidate`, with a `three_plus` or `above_candidate` criterion.
 - `yoe_context`: education and experience facts only, sent with the experience question.
 
 The packs are the committed defaults (`ats_worker/triage_packs/preference-pack.json`,
 `yoe-pack.json`) unless `custom_packs` is set. `triage._pack` refuses a pack without its
-required question and skip key, since such a pack would keep everything. Invalid stored
-custom packs skip triage with a repair hint, and those postings wait (section 2). The
+required question and skip key, since such a pack would keep everything, and a pack with
+any other question. Invalid stored custom packs skip triage before any call; the log and
+the Activity strip say to clear them (Settings, or MCP `clear_custom_packs`), which falls
+back to the defaults, and the postings wait until then (section 2). The
 default experience pack uses `above_candidate`, so it fits any experience level; the
 defaults are unmeasured (#182).
 
 ### 4.2 Pack format
 
-A pack is `{"version": str, "questions": [...]}`; each question is `{"id", "type",
-"instructions"}`, plus `criteria` (an object of `key: description`) for `choice`, none for
-`noul`. `jev_contract.py` validates it, and accepts no other type, so a pack cannot ask
-for a number to order postings by. Questions other than the two required ones are answered
-and stored but do not change the verdict.
+A pack is `{"version": str, "questions": [question]}`, and its one question is `{"id",
+"type": "choice", "instructions", "criteria"}`, with `criteria` an object of `key:
+description`. `jev_contract.py` accepts no type but `choice`, so a pack cannot ask for a
+number to order postings by; `triage._pack` accepts no question but the one that decides,
+so no answer is stored that the verdict does not rest on. No code reads the stored
+answers; rows written under packs with more questions may hold more of them.
 
 ### 4.3 The decision
 
@@ -561,8 +564,8 @@ request carries the company, title, location, full description and the context.
   unreachable, the stage is skipped with a log line and a closed reason in the pass
   record; fetch and the requirements stage have already run.
 - `jev_contract.validate_jev_response` checks each reply exactly: the answer ids equal
-  the pack's, each answer has its question's type, a choice is inside the criteria with a
-  probability distribution over the complete criteria set summing to one, and the usage
+  the pack's, each answer is a `choice` inside the criteria with a probability
+  distribution (numbers from 0 to 1) over the complete criteria set summing to one, and the usage
   block has only known fields. A violation is `invalid_response`.
 - **Caps.** Sequential, no in-pass retries. The triage limit (Settings;
   unset = no cap) caps postings; the spend cap (Settings;
@@ -594,7 +597,7 @@ native-only, and there is no shadow mode, so every verdict it writes is final.
 ### 4.6 Storage
 
 One row per posting in `triage_verdicts`: state, verdict (`kept` or `cut`), reasons, the
-answers, the cost, the model and the `profile_version`. A completed verdict is the
+two answers, the cost, the model and the `profile_version`. A completed verdict is the
 posting's verdict; the requirements result is never touched. An override
 (`overrides`, set through MCP `override_job` or the web's "Not
 interested") is never written by the stage and changes none of its judgments: the stage reads it only to
@@ -769,7 +772,8 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   backend): the preference question skips 57-69% of checked postings per day with 0 of 7
   real applications skipped; the experience question agreed with a blind review on 50 of
   52; together they leave about a quarter of checked postings. Seven applications is a
-  small recall sample. Ordering within `keep` was measured and tied publication-time
+  small recall sample. The measured preference request held other questions beside that
+  one; the request that asks it alone (section 4.2) is not measured. Ordering within `keep` was measured and tied publication-time
   order.
 
 ### 5.7 What a small model can and cannot do here

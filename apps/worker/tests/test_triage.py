@@ -15,13 +15,19 @@ MODEL = "fake-jev-resolved-v1"
 C_PACK = {"version": "synthetic-c-v1", "questions": [
     {"id": "preference", "type": "choice", "instructions": "Synthetic preference.",
      "criteria": {"strong": "s", "plausible": "p", "weak": "w", "unknown": "u"}},
-    {"id": "domain", "type": "choice", "instructions": "Synthetic domain.",
-     "criteria": {"swe": "s", "unknown": "u"}},
 ]}
 YOE_PACK = {"version": "synthetic-yoe-v1", "questions": [
     {"id": "required_yoe_for_candidate", "type": "choice", "instructions": "Synthetic years.",
      "criteria": {"under_3": "a", "three_plus": "b", "not_stated": "c", "unclear": "d"}},
 ]}
+EXTRA_CHOICE = {"id": "domain", "type": "choice", "instructions": "Synthetic domain.",
+                "criteria": {"swe": "s", "unknown": "u"}}
+NOUL = {"id": "odds", "type": "noul", "instructions": "Synthetic odds."}
+
+
+def _with(pack, *extra):
+    """`pack` as a user may have stored it, with more questions than the deciding one."""
+    return {**pack, "questions": [*pack["questions"], *extra]}
 
 
 def _inputs():
@@ -43,7 +49,7 @@ def _reply(questions, picks, cost=0.0001):
 
 
 def fake_post(preference="plausible", yoe="not_stated", calls=None):
-    picks = {"preference": preference, "domain": "swe", "required_yoe_for_candidate": yoe}
+    picks = {"preference": preference, "required_yoe_for_candidate": yoe}
 
     def post(raw):
         body = json.loads(raw)
@@ -73,7 +79,8 @@ def test_assess_sends_both_questions_with_their_own_context():
     out = triage.assess(make_posting("1"), inputs=_inputs(), post=fake_post(calls=calls),
                      resolved_model=MODEL)
     assert out["verdict"] == "kept" and out["cost_usd"] == "0.0002"
-    assert out["result"]["yoe"] == {"required_yoe_for_candidate": "not_stated"}
+    assert out["result"] == {"policy_c": {"preference": "plausible"},
+                             "yoe": {"required_yoe_for_candidate": "not_stated"}}
     c_body, yoe_body = calls
     assert c_body["state"]["candidate_context"] == '{"profile":"synthetic"}'
     assert yoe_body["state"]["candidate_context"].startswith("Synthetic MS")
@@ -141,6 +148,24 @@ def test_inputs_require_both_questions():
     no_skip["questions"][0]["criteria"].pop("three_plus")
     with pytest.raises(ValueError, match="'above_candidate' or 'three_plus'"):
         triage.inputs_from_texts({**texts, "yoe_pack": json.dumps(no_skip)})
+
+
+@pytest.mark.parametrize("name,pack", [("c_pack", C_PACK), ("yoe_pack", YOE_PACK)])
+@pytest.mark.parametrize("damage", [
+    lambda pack: _with(pack, EXTRA_CHOICE),
+    lambda pack: {**pack, "questions": [EXTRA_CHOICE, *pack["questions"]]},
+    lambda pack: _with(pack, NOUL),
+    lambda pack: {**pack, "questions": [{**NOUL, "id": pack["questions"][0]["id"]}]},
+    # A cut criterion under another id: `decide` would look for an answer nobody asked for.
+    lambda pack: {**pack, "questions": [{**pack["questions"][0], "id": "renamed"}]},
+])
+def test_a_pack_holds_only_the_choice_question_that_decides(name, pack, damage):
+    """#430: an answer that decides nothing, or a number, is never asked for or stored."""
+    texts = {"profile_text": "{}", "c_pack": json.dumps(C_PACK),
+             "yoe_pack": json.dumps(YOE_PACK), "yoe_context": "ctx"}
+    triage.inputs_from_texts(texts)
+    with pytest.raises(ValueError, match="exactly one question|must be 'choice'"):
+        triage.inputs_from_texts({**texts, name: json.dumps(damage(pack))})
 
 
 class _Resp:
@@ -452,7 +477,7 @@ def test_a_profile_without_a_target_role_skips_triage(tmp_path, capsys):
 # --- extract: the packs on a requirements-stage provider ---------------------------------------------------
 
 def fake_extract(preference="plausible", yoe="not_stated", calls=None):
-    picks = {"preference": preference, "domain": "swe", "required_yoe_for_candidate": yoe}
+    picks = {"preference": preference, "required_yoe_for_candidate": yoe}
 
     def extract(prompt, schema):
         if calls is not None:
@@ -466,37 +491,37 @@ def test_assess_extract_asks_each_pack_in_its_own_call():
     out = triage.assess_extract(make_posting("a"), inputs=_inputs(),
                              extract=fake_extract("weak", "under_3", calls))
     assert out == {"verdict": "cut", "reasons": ["preference_weak"], "cost_usd": "0",
-                   "result": {"policy_c": {"preference": "weak", "domain": "swe"},
+                   "result": {"policy_c": {"preference": "weak"},
                               "yoe": {"required_yoe_for_candidate": "under_3"}}}
     (c_prompt, c_schema), (y_prompt, y_schema) = calls
-    assert set(c_schema["properties"]) == {"preference", "domain"}
-    assert c_schema["properties"]["preference"]["enum"] == ["strong", "plausible", "weak", "unknown"]
+    assert c_schema == {"type": "object", "additionalProperties": False, "required": ["preference"],
+                        "properties": {"preference": {
+                            "type": "string", "enum": ["strong", "plausible", "weak", "unknown"]}}}
+    assert "- preference (choice): Synthetic preference.\n    strong: s\n    plausible: p" in c_prompt
     assert '{"profile":"synthetic"}' in c_prompt and "Synthetic MS" not in c_prompt
     assert "Synthetic MS" in y_prompt and '{"profile":"synthetic"}' not in y_prompt
 
 
-def test_answer_schema_covers_choice_and_noul():
-    pack = {"version": "v", "questions": [
-        {"id": "c", "type": "choice", "instructions": "i", "criteria": {"lo": "x", "hi": "y"}},
-        {"id": "n", "type": "noul", "instructions": "i"}]}
-    props = triage.answer_schema(pack)["properties"]
-    assert props == {"c": {"type": "string", "enum": ["lo", "hi"]}, "n": {"type": "number"}}
-    assert triage._checked_answers({"c": "hi", "n": 0.5}, pack) == {"c": "hi", "n": 0.5}
-    for bad in ({"c": "mid", "n": 0.5}, {"c": 1, "n": 0.5}, {"c": "hi", "n": 1.5}):
-        with pytest.raises(triage.TriageError):
-            triage._checked_answers(bad, pack)
-
-
-@pytest.mark.parametrize("reply", [
-    {"preference": "maybe", "domain": "swe"},        # outside the criteria
-    {"preference": "weak"},                          # missing an answer
-    {"preference": ["weak"], "domain": "swe"},       # wrong type
-    "not an object",
+@pytest.mark.parametrize("bad_call,question", [(1, "preference"), (2, "required_yoe_for_candidate")])
+@pytest.mark.parametrize("damage", [
+    lambda q: {q: "maybe"},                          # outside the criteria
+    lambda q: {},                                    # missing the answer
+    lambda q: {q: "unclear" if q != "preference" else "weak", "domain": "swe"},  # one nothing asked for
+    lambda q: {q: ["weak"]},                         # wrong type
+    lambda q: {q: 0.5},
+    lambda q: "not an object",
 ])
-def test_assess_extract_rejects_a_bad_reply(reply):
+def test_assess_extract_rejects_a_bad_reply(bad_call, question, damage):
+    """The only guard on a provider that ignores the schema. Each call is refused on its own
+    reply: the other one is good, and a refused first reply stops before the second call."""
+    good, calls = fake_extract(), []
+
+    def extract(prompt, schema):
+        calls.append(prompt)
+        return damage(question) if len(calls) == bad_call else good(prompt, schema)
     with pytest.raises(triage.TriageError) as exc:
-        triage.assess_extract(make_posting("a"), inputs=_inputs(), extract=lambda p, s: reply)
-    assert exc.value.category == "invalid_response"
+        triage.assess_extract(make_posting("a"), inputs=_inputs(), extract=extract)
+    assert exc.value.category == "invalid_response" and len(calls) == bad_call
 
 
 def test_assess_extract_maps_provider_failure_and_oversize():
@@ -520,14 +545,6 @@ def test_run_triage_extract_records_the_backend_as_the_model(monkeypatch, tmp_pa
     done = [r for r in rows.values() if r["verdict"]]
     assert len(done) == 1 and done[0]["verdict"] == "cut"   # the triage limit caps postings
     assert done[0]["model"] == "extract:ollama:m:None"
-
-
-def test_extract_prompt_renders_choice_and_noul_questions():
-    pack = {"version": "v", "questions": [
-        {"id": "c", "type": "choice", "instructions": "Pick.", "criteria": {"lo": "x", "hi": "y"}},
-        {"id": "n", "type": "noul", "instructions": "Odds."}]}
-    prompt = triage.extract_prompt(make_posting("a"), pack, "ctx")
-    assert "    lo: x\n    hi: y" in prompt and "between 0 and 1" in prompt
 
 
 @pytest.mark.parametrize("backend,stage", [(None, "_run_triage_extract"),
@@ -563,6 +580,13 @@ def test_extract_prompt_neutralises_tags_and_truncates_the_jd():
 
 # --- the committed default packs run on a fresh install --------------------------
 
+def test_each_committed_pack_holds_only_the_question_that_decides():
+    packs = profile.default_packs()
+    assert [[(q["id"], q["type"]) for q in json.loads(packs[k])["questions"]]
+            for k in ("preference_pack", "yoe_pack")] == [
+        [(triage.PREFERENCE_Q, "choice")], [(triage.YOE_Q, "choice")]]
+
+
 def test_default_packs_run_through_extract_from_a_fresh_profile(tmp_path):
     conn = _passed_requirements_db(
         tmp_path, ["a", "b"], candidate=profile.from_row(dict(STRUCTURED)).requirements_candidate())
@@ -595,7 +619,42 @@ def test_invalid_custom_packs_skip_triage_with_a_repair_hint(tmp_path, capsys):
     _insert_profile(conn, target_roles='["x"]', custom_packs=json.dumps(
         {"preference_pack": json.dumps(C_PACK), "yoe_pack": json.dumps(no_skip)}))
     assert run._triage_inputs(profile.load(conn)) is None
-    assert "custom_packs=null" in capsys.readouterr().out
+    hint = capsys.readouterr().out
+    assert "clear_custom_packs=true" in hint and "Use the committed default packs instead" in hint
+
+
+@pytest.mark.parametrize("extra", [EXTRA_CHOICE, NOUL])
+@pytest.mark.parametrize("backend", ["native", "extract"])
+def test_a_stored_pack_with_an_extra_question_is_refused_before_any_call(
+        tmp_path, monkeypatch, capsys, backend, extra):
+    """#430: the posting waits; nothing is sent, stored or counted against it."""
+    cols = dict(STRUCTURED, custom_packs=json.dumps(
+        {"preference_pack": json.dumps(_with(C_PACK, extra)), "yoe_pack": json.dumps(YOE_PACK)}))
+    conn = _passed_requirements_db(
+        tmp_path, ["a"], candidate=profile.from_row(dict(cols)).requirements_candidate())
+    _insert_profile(conn, **cols)
+    prof = profile.load(conn)
+
+    def no_call(*_a, **_k):
+        raise AssertionError("no provider call")
+
+    def stage():
+        if backend == "extract":
+            return run._run_triage_extract(conn, prof, extract=no_call, limit=5, model="m", now=NOW)
+        monkeypatch.setattr(triage, "OpenRouterClient", no_call)
+        return run._run_triage(conn, prof, key="k", limit=5, max_usd=Decimal("1"), now=NOW)
+    assert stage() == {"skipped": "invalid_packs"}
+    assert "clear_custom_packs=true" in capsys.readouterr().out
+    assert _rows(conn) == {} and _verdicts(conn) == {"a": "in_progress"}
+    assert db.count_waiting(conn) == 1
+
+    # Clearing the packs, as the hint says, is all it takes.
+    conn.execute("UPDATE candidate_profile SET custom_packs=NULL")
+    conn.commit()
+    picks = {"preference": "strong", "required_yoe_for_candidate": "within_candidate"}
+    run._run_triage_extract(conn, profile.load(conn), limit=5, model="m", now=NOW,
+                            extract=lambda p, s: {k: picks[k] for k in s["properties"]})
+    assert _verdicts(conn) == {"a": "kept"}
 
 
 @pytest.mark.parametrize("extract", [False, True])

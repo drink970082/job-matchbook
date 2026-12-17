@@ -418,8 +418,10 @@ def _triage_inputs(prof):
         return triage.inputs_from_texts(texts)
     except ValueError as exc:
         print(f"[triage] the stored custom question packs are invalid ({exc}); skipping "
-              "triage. Clear them (set_candidate_profile custom_packs=null) to use the "
-              "committed default packs")
+              "triage; its postings wait. Clear them to use the committed default packs: "
+              "'Use the committed default packs instead' in Settings, or the MCP tool "
+              "set_candidate_profile with clear_custom_packs=true. That deletes their stored "
+              "text, so save a copy first")
         return None
 
 

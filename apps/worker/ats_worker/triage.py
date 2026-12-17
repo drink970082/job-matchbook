@@ -10,8 +10,8 @@ the human's override sits above it in the derived state. Contract and measured b
 The four inputs (INPUT_TEXTS) come from the candidate profile
 (`profile.CandidateProfile.triage_texts`):
   profile_text  the preference context, sent verbatim as C's candidate_context
-  c_pack        policy C pack (must contain a `preference` choice question)
-  yoe_pack      side pack (must contain `required_yoe_for_candidate`)
+  c_pack        policy C pack (one `choice` question, `preference`)
+  yoe_pack      side pack (one `choice` question, `required_yoe_for_candidate`)
   yoe_context   education/experience facts sent with the YOE question
 Any other triage provider (`extract`, see `assess_extract`) answers the same packs as a
 requirements-stage provider. HTTP is injected; nothing here reads the environment.
@@ -71,12 +71,16 @@ class TriageInputs:
 
 def _pack(text: str, name: str, required_question: str,
           skip_keys: set[str]) -> tuple[dict, NativeJevQuestionSet]:
-    """`decide` skips on `skip_keys`; a pack without one would silently keep everything."""
+    """The pack holds the one question `decide` reads and no other, so no answer is stored
+    that decides nothing (#430). `decide` skips on `skip_keys`; a pack without one would
+    silently keep everything."""
     value = json.loads(text)
     question_set = jev_question_set_from_value(value)
-    q = {q.id: q for q in question_set.questions}.get(required_question)
-    if q is None or q.question_type != "choice" or not skip_keys & set(dict(q.choice_criteria)):
-        raise ValueError(f"{name} needs a choice question {required_question!r} with a "
+    q = question_set.questions[0]
+    if (len(question_set.questions) != 1 or q.id != required_question
+            or not skip_keys & set(dict(q.choice_criteria))):
+        raise ValueError(f"{name} must hold exactly one question, the choice question "
+                         f"{required_question!r} with a "
                          f"{' or '.join(repr(k) for k in sorted(skip_keys))} criterion")
     return value, question_set
 
@@ -203,7 +207,7 @@ def assess(posting: dict, *, inputs: TriageInputs, post: Callable[[bytes], tuple
             error = TriageError("invalid_response")
             error.cost = cost
             raise error from None
-        answers.append({a.question_id: a.value for a in native.answers})
+        answers.append({a.question_id: a.choice for a in native.answers})
     verdict, reasons = decide(answers[0][PREFERENCE_Q], answers[1][YOE_Q])
     return {"verdict": verdict, "reasons": reasons, "cost_usd": str(cost),
             "result": {"policy_c": answers[0], "yoe": answers[1]}}
@@ -231,10 +235,7 @@ def extract_prompt(posting: dict, pack: dict, candidate_context: str,
     lines = []
     for q in pack["questions"]:
         lines.append(f"- {q['id']} ({q['type']}): {q['instructions']}")
-        if q["type"] == "choice":
-            lines += [f"    {k}: {v}" for k, v in q["criteria"].items()]
-        else:
-            lines.append("    answer a probability between 0 and 1")
+        lines += [f"    {k}: {v}" for k, v in q["criteria"].items()]
     # Data first, questions last: Ollama drops overflow from the front of the prompt.
     description = _truncate(posting.get("description") or "", max_description_chars or 0)
     return "\n".join([
@@ -248,13 +249,10 @@ def extract_prompt(posting: dict, pack: dict, candidate_context: str,
 
 
 def answer_schema(pack: dict) -> dict:
-    def one(q):
-        if q["type"] == "choice":
-            return {"type": "string", "enum": list(q["criteria"])}
-        return {"type": "number"}
     return {"type": "object", "additionalProperties": False,
             "required": [q["id"] for q in pack["questions"]],
-            "properties": {q["id"]: one(q) for q in pack["questions"]}}
+            "properties": {q["id"]: {"type": "string", "enum": list(q["criteria"])}
+                           for q in pack["questions"]}}
 
 
 def _checked_answers(value: Any, pack: dict) -> dict:
@@ -262,9 +260,7 @@ def _checked_answers(value: Any, pack: dict) -> dict:
         raise TriageError("invalid_response")
     for q in pack["questions"]:
         v = value[q["id"]]
-        ok = (isinstance(v, str) and v in q["criteria"] if q["type"] == "choice" else
-              type(v) in (int, float) and 0 <= v <= 1)
-        if not ok:
+        if not (isinstance(v, str) and v in q["criteria"]):
             raise TriageError("invalid_response")
     return value
 

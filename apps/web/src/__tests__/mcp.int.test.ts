@@ -203,6 +203,29 @@ test('the hash a requirements result stores of its candidate reaches neither MCP
     expect(JSON.stringify(read)).not.toMatch(/candidate_hash|feedfacecafe/)
 })
 
+test('a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)', async () => {
+    const ids: number[] = []
+    for (const [verdict, reasons] of [['kept', []], ['cut', ['preference_weak']]] as const) {
+        const job = await prisma.job_postings.create({ data: makeJobPosting({ external_id: verdict, verdict }) })
+        await prisma.triage_verdicts.create({ data: { job_posting_id: job.id, state: 'complete', verdict,
+            reasons_json: JSON.stringify(reasons), result_json: JSON.stringify({
+                policy_c: { preference: verdict === 'cut' ? 'weak' : 'strong', old_extra: 'old_pick', old_odds: 0.4321 },
+                yoe: { required_yoe_for_candidate: 'not_stated' } }),
+            profile_version: 1, last_attempted_at: 'x', created_at: 'x' } })
+        ids.push(job.id)
+    }
+    const read: unknown[] = [await getActivityStatus(), await call('get_ats_overview')]
+    for (const state of ['kept', 'cut'] as const) {
+        const page = await getJobPostings({ state })
+        expect(page.total).toBe(1)
+        read.push(page, await call('list_jobs', { state }))
+    }
+    const [kept, cut] = [await call('get_job', { job_id: ids[0] }), await call('get_job', { job_id: ids[1] })]
+    expect([kept.data.state, kept.data.reason]).toEqual(['kept', { by: 'triage', codes: [], text: null }])
+    expect([cut.data.state, cut.data.reason]).toEqual(['cut', { by: 'triage', codes: ['preference_weak'], text: null }])
+    expect(JSON.stringify([...read, kept, cut])).not.toMatch(/old_extra|old_pick|old_odds|0\.4321/)
+})
+
 test('no prompt is served to either key (#476)', async () => {
     const send = async (method: string, params: unknown, key: string) => (await handleMcpRequest(post(rpc(method, params), key))).json()
     for (const key of [READ, RW]) {

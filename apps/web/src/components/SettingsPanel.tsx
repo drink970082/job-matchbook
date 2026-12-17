@@ -300,10 +300,13 @@ export function SettingsPanel() {
                         : 'the committed defaults (not yet measured on real postings).'}
                 </p>
                 {stored?.packs === 'custom' && (
-                    <label className="flex items-center gap-2 text-sm">
-                        <input type="checkbox" checked={d.dropPacks} onChange={(e) => set('dropPacks', e.target.checked)} />
-                        Use the committed default packs instead
-                    </label>
+                    <div className="space-y-1">
+                        <label className="flex items-center gap-2 text-sm">
+                            <input type="checkbox" checked={d.dropPacks} onChange={(e) => set('dropPacks', e.target.checked)} />
+                            Use the committed default packs instead
+                        </label>
+                        <Help>Saving this deletes the stored packs; no copy of their text is kept.</Help>
+                    </div>
                 )}
                 {stored?.custom_triage_context ? (
                     <div className="space-y-3 rounded-md border p-3">

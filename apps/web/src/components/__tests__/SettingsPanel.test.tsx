@@ -135,6 +135,7 @@ describe('SettingsPanel (the one candidate profile form)', () => {
         jest.mocked(getCandidateProfile).mockResolvedValue({ ...LOADED, profile: { ...PROFILE, packs: 'custom' } } as any)
         render(<SettingsPanel />, { wrapper: ShownProfileProvider })
         expect(await screen.findByText('Question packs: your custom packs.')).toBeInTheDocument()
+        expect(screen.getByText(/deletes the stored packs; no copy of their text is kept/)).toBeInTheDocument()
         fireEvent.click(screen.getByLabelText('Use the committed default packs instead'))
         save()
         await waitFor(() => expect(setCandidateProfile).toHaveBeenCalledWith({ ...FIELDS, custom_packs: null }))

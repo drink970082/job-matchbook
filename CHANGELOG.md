@@ -7,6 +7,16 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Triage asks and stores only the two answers that decide (#430)**: a question pack holds
+  one `choice` question, `preference` or `required_yoe_for_candidate`. A pack with another
+  question, or a `noul` question (a number from 0 to 1), is refused. The default packs
+  already had that shape, so their requests, verdicts and reasons are unchanged. **Stored
+  custom packs with more questions stop triage**: every pass skips it as `invalid_packs`
+  before any triage call, and the postings wait in progress. The worker log and the Activity
+  page say what to do: "Use the committed default packs instead" in Settings, or MCP
+  `set_candidate_profile` with `clear_custom_packs` (the log named a parameter the tool does
+  not have). Clearing deletes the stored pack text and the audit log keeps no copy, so save it
+  first. Results stored before stay as they are.
 - **`--fetch-only` is gone (#440)**: a daemon started with it stored postings and never
   evaluated them. It is an unknown flag now and stops the worker at start, in a service unit too.
   Every pass runs both stages once the profile is confirmed; before that it still collects and
