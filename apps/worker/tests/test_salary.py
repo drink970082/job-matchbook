@@ -169,6 +169,16 @@ def test_an_open_upper_end_keeps(end):
     assert _cut(f"{RANGE}{end}, depending on experience.") is False
 
 
+@pytest.mark.parametrize("text,cut", [
+    ("Ohio: $80,000 - $95,000. New York: from $110,000.", False),
+    ("Ohio: $80,000 - $95,000. New York: starting at $110,000.", False),
+    ("Ohio: $80,000 - $95,000. New York: minimum of 110K.", False),
+    ("Minimum: $80,000 Maximum: $110,000", True), ("From $80,000 to $110,000", True)])
+def test_a_top_that_is_another_places_lower_bound_keeps(text, cut):
+    # A model that joins one place's range to another's "from" figure reads 80,000 - 110,000.
+    assert _cut(text, 80000, 110000, minimum=160000) is cut
+
+
 def test_a_figure_too_small_for_a_year_keeps():
     assert _cut("Pay: $7,000 - $8,000", 7000, 8000) is False
 

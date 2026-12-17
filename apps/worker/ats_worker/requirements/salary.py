@@ -54,6 +54,10 @@ _OPEN_END = re.compile(
     r"(?:\s*USD\b)?(?:\s*(?:/|per|an?\b)\s*(?:yr|year|annum)\b|\s*(?:annually|yearly)\b)?(?:\s+base(?:\s+(?:salary|pay))?\b)?"
     r"(?:\+|\s+\+(?:(?![^\S\n]*\w)|\s*DOE\b)|[\s,(]+(?:or|and)\s+(?:more|up(?!\s+to\b)|above|over|higher|greater|beyond)\b)",
     re.IGNORECASE)
+# No upper end, right before the figure read as the top: "from $110,000", "starting at 110K".
+_OPEN_START = re.compile(
+    r"\b(?:from|starting(?:\s+(?:at|from))?|at\s+least|no\s+less\s+than|minimum(?:\s+of)?|min\.?)"
+    r"[\s:]*(?:USD\s*|US\$|\$)?\s*$", re.IGNORECASE)
 _SENTENCE_END = re.compile(r"[.;!?]\s|\n")
 
 
@@ -119,6 +123,9 @@ def check_salary(entry: dict, minimum: int, text: str = "", location=None) -> tu
     if any(float(m[1]) * 1_000_000 > top for m in _MILLIONS.finditer(text)):
         return None
     if any(_OPEN_END.match(text, m.end()) for m in ends):
+        return None
+    if any(value == top and _OPEN_START.search(text[max(0, m.start() - 30):m.start()])
+           for value, m in figures):
         return None
     if _FOREIGN.search(text) or any(unicodedata.category(c) == "Sc" and c != "$" for c in text):
         return None

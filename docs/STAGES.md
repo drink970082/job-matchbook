@@ -490,7 +490,7 @@ keep. They are few and blunt on purpose:
   pay. Figures above 1,000,000, or ten times the minimum if that is more, are funding or revenue.
   "401k" is the pension plan, never a figure.
 - **The upper end is closed**: no "+", "/yr+", "or more", "and up", "or greater" or the like after the
-  range. "$95,000 + bonus" is an addition and still cuts.
+  range, and no "from", "starting at", "at least" or "minimum" right before the figure read as its top. "$95,000 + bonus" is an addition and still cuts.
 - **No other currency**: no other symbol, "CA$" or "A$", and none of seven codes (CAD, AUD, NZD,
   SGD, HKD, EUR, GBP) in the text. Unless the line of the range says USD, also no place outside the
   US in the `location` string, and no place in the text that writes its own money "$" (Canada,
