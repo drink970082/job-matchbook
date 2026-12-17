@@ -1,7 +1,9 @@
 // The latest worker pass (`pass_records`, #249) as the Activity strip and MCP
 // `get_ats_overview` show it: when it ran, whether it finished, what it ran with, and one line
-// per stage. Pure, so the strip can judge "running too long" against the browser's clock. The config
+// per stage; and `needsAction`, the line above every page when the user has to act (#448).
+// Pure, so the strip can judge "running too long" against the browser's clock. The config
 // shape is the worker's (run.py `_pass_config`; docs/SPEC.md §9 "Pass record").
+import { backendLabel } from '@/lib/provider-settings'
 
 // What the worker writes into `counts_json` (run.py `record`, the stage tallies of pipeline.py). A
 // stage the pass has not reached is absent, a skipped one has `skipped`, and a record of an earlier
@@ -47,10 +49,23 @@ export interface PassRecord {
 // a failure is never the latest row while that next pass runs.
 export interface PassFailure { startedAt: string; errorCategory: string | null; since: number }
 
+// What `describePass` and `needsAction` are told (lib/latest-pass.ts reads it).
+export interface PassHealth {
+    lastPass: PassRecord | null
+    lastFailure: PassFailure | null
+    // The counts of the newest `ok` pass, read only while a newer one runs or has failed.
+    lastOkCounts: PassCounts | null
+    passIntervalHours: number
+    settingsSavedAt: string | null
+}
+
 export interface StageLine { stage: string; text: string; warn: boolean }
 
 export interface PassView {
+    // What the user has to act on. A failed board or a stage's errors are warnings on their line.
     problem: string | null
+    // The code the problem is from, when it has one: `never`, a failure's category, a skip's reason.
+    cause: string | null
     state: string
     ranWith: string
     lines: StageLine[]
@@ -71,8 +86,14 @@ const FAILURE_HINT: Record<string, string> = {
 
 // What to do about a triage skip whose code alone does not say it.
 const TRIAGE_SKIP_HINT: Record<string, string> = {
-    no_profile: 'the profile has no target role to judge against; add one in Settings',
+    no_api_key: 'no OpenRouter key was stored; add one in Settings',
+    context_too_large: 'the candidate profile alone was too long for a request; shorten it in Settings',
+    no_profile: 'the profile had no target role to judge against; add one in Settings',
 }
+
+// The skip of both stages before the profile is confirmed (the worker's GATE_SKIPPED). It is no
+// problem: the setup checklist asks for the confirmation, and the next pass after it evaluates.
+const GATE_SKIPPED = 'profile not confirmed'
 
 // What held back the calls of the requirements stage, as the worker's `stopped` names it.
 const REQUIREMENTS_STOP: Record<string, string> = { limit: 'call cap' }
@@ -99,13 +120,14 @@ function errors(t: { errors?: number; errors_by_category?: Count }): string {
     return `${n(t.errors)} errors${by ? ` (${by})` : ''}`
 }
 
+const skipText = (reason: string) => `${reason}${TRIAGE_SKIP_HINT[reason] ? `: ${TRIAGE_SKIP_HINT[reason]}` : ''}`
 const failureText = (cat: string) => `${cat}${FAILURE_HINT[cat] ? ` (${FAILURE_HINT[cat]})` : ''}`
 
 // `intervalHours` is the pass interval stored in Settings, which the worker schedules on.
 export function describePass(pass: PassRecord | null, now: number, failure: PassFailure | null = null,
-    intervalHours = DEFAULT_INTERVAL_HOURS): PassView {
+    intervalHours = DEFAULT_INTERVAL_HOURS, lastOkCounts: PassCounts | null = null): PassView {
     if (!pass) {
-        return { problem: 'No pass recorded yet: the worker has not run against this database.', state: 'never',
+        return { problem: 'No pass recorded yet: the worker has not run against this database.', cause: 'never', state: 'never',
             ranWith: '', lines: [] }
     }
     const { config: cfg, counts: c } = pass
@@ -114,9 +136,11 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
 
     let state: string
     let problem: string | null = null
+    let cause: string | null = null
     if (pass.status === 'failed') {
         const cat = pass.errorCategory ?? 'unknown'
         state = `failed: ${cat}`
+        cause = cat
         problem = `Last pass failed: ${failureText(cat)}.`
     } else if (pass.status === 'running') {
         state = `running for ${duration(age)}`
@@ -136,13 +160,22 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     if (counted && age < -SLACK_MS) {
         problem = `The last pass is recorded in the future (${pass.startedAt}): the clock was wrong when it ran or is wrong now, `
             + 'and the worker runs no pass until then. The worker log names the row.'
+        cause = null
     }
     if (!problem && failure && pass.status !== 'failed') {
         const when = `${duration(now - Date.parse(failure.startedAt))} ago`
         const lead = failure.since > 1
             ? `${failure.since} passes failed since the last finished one, the latest ${when}`
             : `A pass failed since the last finished one, ${when}`
-        problem = `${lead}: ${failureText(failure.errorCategory ?? 'unknown')}.`
+        cause = failure.errorCategory ?? 'unknown'
+        problem = `${lead}: ${failureText(cause)}.`
+    }
+    // A running pass has not reached its stages yet: the last `ok` one still says what was skipped.
+    for (const stage of ['requirements', 'triage'] as const) {
+        const tally = c[stage] ?? (pass.status === 'running' ? lastOkCounts?.[stage] : undefined)
+        if (problem || !tally?.skipped || tally.skipped === GATE_SKIPPED) continue
+        cause = tally.skipped
+        problem = `${stage === 'triage' ? 'Triage' : 'The requirements stage'} was skipped in the last pass (${skipText(cause)}).`
     }
 
     const ran: string[] = []
@@ -193,8 +226,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     const t = c.triage
     const waiting = typeof t?.waiting === 'number' ? `; ${t.waiting} waiting` : ''
     if (t?.skipped) {
-        lines.push({ stage: 'triage', warn: true, text: `Triage: skipped (${t.skipped}`
-            + `${TRIAGE_SKIP_HINT[t.skipped] ? `: ${TRIAGE_SKIP_HINT[t.skipped]}` : ''})${waiting}` })
+        lines.push({ stage: 'triage', warn: true, text: `Triage: skipped (${skipText(t.skipped)})${waiting}` })
     } else if (t) {
         lines.push({ stage: 'triage', warn: n(t.errors) > 0 || !!t.stopped,
             text: `Triage: ${n(t.attempted)} attempted (${n(t.kept)} kept, ${n(t.cut)} cut), ${errors(t)}, `
@@ -203,5 +235,35 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     } else {
         lines.push({ stage: 'triage', warn: false, text: `Triage: ${absent}` })
     }
-    return { problem, state, ranWith: ran.join('; '), lines }
+    return { problem, cause, state, ranWith: ran.join('; '), lines }
+}
+
+// The subscriptions that need a new login, as the page line and MCP say it.
+export const loginProblem = (loggedOut: string[]): string | null => loggedOut.length
+    ? `${loggedOut.map(backendLabel).join(' and ')} ${loggedOut.length > 1 ? 'need' : 'needs'} a new login.`
+    : null
+
+// The setup checklist's answer, as far as the rule below needs it (lib/setup-actions.ts).
+export interface SetupState { complete: boolean; steps: { provider: boolean; triage: boolean } }
+
+// Whether the user has to act, in one line for the top of every page; null is nothing to do. It
+// is `describePass`'s problem, less what the setup checklist on the same page already says, and
+// a subscription's logout.
+export function needsAction(health: PassHealth, loggedOut: string[], setup: SetupState, now: number): string | null {
+    const { lastPass, lastFailure, lastOkCounts, passIntervalHours } = health
+    let { problem, cause } = describePass(lastPass, now, lastFailure, passIntervalHours, lastOkCounts)
+    if (!setup.complete && onChecklist(cause, health, setup)) {
+        // A worker that then stopped is still news.
+        problem = lastPass && describePass({ ...lastPass, status: lastPass.status === 'failed' ? 'ok' : lastPass.status, counts: {} },
+            now, null, passIntervalHours).problem
+    }
+    return [problem, loginProblem(loggedOut)].filter(Boolean).join(' ') || null
+}
+
+function onChecklist(cause: string | null, { lastFailure, settingsSavedAt }: PassHealth, { steps }: SetupState): boolean {
+    if (cause === 'never') return true
+    if (cause === 'no_profile') return !steps.triage
+    // Until the provider is set every pass fails so, and a failure from before it was is answered.
+    return cause === 'settings_invalid' && (!steps.provider
+        || (!!lastFailure && !!settingsSavedAt && Date.parse(lastFailure.startedAt) < Date.parse(settingsSavedAt)))
 }

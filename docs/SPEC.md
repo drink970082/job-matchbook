@@ -754,7 +754,8 @@ through Prisma and writes only through Server Actions.
   `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
   applications per status and watchlist boards, and returns the Activity tab's last pass,
   last failure, 24h/7d counts and intake funnel (`getActivityStatus`); `last_pass` has the
-  page's `problem` and stage `lines` (`stage`, `text`, `warn`), from the same `describePass`. Each read calls
+  page's `problem` and stage `lines` (`stage`, `text`, `warn`), from the same `describePass`, and
+  `login_problem` names a subscription that needs a new login (§9 "The pass problem line"). Each read calls
   the action the web reads with (`getJobPostings`, `getJobPosting`, `getApplications`, `getApplication`,
   `getApplicationHistory`, `getLinkSuggestions`, `getWatchlist`, `getSetupStatus`,
   `getCandidateProfile`) and only shapes the result: description and notes bodies are
@@ -790,13 +791,14 @@ through Prisma and writes only through Server Actions.
   name fails there.
 - **`app/api/quota/route.ts`** — serves the quota snapshots of the subscriptions the stored
   settings run the stages on, `{snapshots: [...]}`, from `quota.json` beside the database
-  (§7.1 `usage.py`), each with its own `as_of`. A used backend with no entry, and a missing,
+  (§7.1 `usage.py`, read by `lib/quota.ts`), each with its own `as_of`. A used backend with no entry, and a missing,
   broken or older file, is a snapshot with no numbers, never an error. The bar shows one
   block per snapshot: the numbers, "No usage recorded yet", or the login command.
 - **Routes.** `/applications` (`/` redirects there), `/jobs`, `/sources`, `/activity` and
   `/settings`, each inside `AppShell`: the tab bar, the Jobs badge (kept postings first
-  fetched in the last 24 hours) and, while setup is incomplete, the `Onboarding`
-  checklist. Each page loads only its own data.
+  fetched in the last 24 hours), the pass problem line when the user has to act (§9) and, while
+  setup is incomplete, the `Onboarding` checklist. `/activity` has no tab: Settings and the pass
+  problem line link to it. Each page loads only its own data.
   - **Applications** (`ApplicationsView`): the tracker. Add, edit, status changes with
     history, delete, CSV import and export, link to postings and unlink, the KPI grid and two
     charts (the timeline heatmap and the status flow Sankey, hand-rolled in SVG). The status flow
@@ -827,7 +829,7 @@ through Prisma and writes only through Server Actions.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and the
     timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed.
-  - **Settings**: the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
+  - **Settings**: a link to Activity, the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
     form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
     makes no model call and asks no cost confirmation; a line beside it says what a changed
@@ -1651,7 +1653,9 @@ pass still reads `running` until the next pass starts or the interval elapses. T
 Settings forms, the setup checklist and the browser-source warning read the last pass through one
 function (`latestPass`, `lib/latest-pass.ts`). `describePass` (`lib/pass-record.ts`) alone decides
 what is a problem and writes one line per stage, with a warning flag, for the strip and MCP. A
-skipped stage or a failed board is a warning on its line, not a problem. The requirements line
+problem is what the user has to act on: also a stage skipped for any reason but the missing
+confirmation, read from the last `ok` pass while a newer one runs and has not reached the stage.
+A failed board, a failed feed download and a stage's errors are a warning on their line. The requirements line
 gives how many postings were checked and cut (a check by the rules alone makes no call), the
 provider calls, and what held back the deferred ones (the call cap or the breaker). It counts
 that stage alone: a posting the same requirements cut at fetch is not in it, and the intake funnel
@@ -1681,7 +1685,18 @@ them, and they are for a person who reads the row itself: `fetch`'s `cut`, `cut_
 rewritten and no reader knows the keys from before #320, #360 or #449: what such a record has under
 an old key is left out of the lines, never shown as 0.
 
-**Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page, MCP
+**The pass problem line** (`needsAction`, beside `describePass`; read by `lib/page-problem.ts`).
+Every page shows one line above its content, with a link to Activity, when the user has to act:
+the pass record's `problem`, and each subscription the worker found logged out (`auth_required`,
+§7.1 `usage.py`). Otherwise there is no line. While setup is incomplete it leaves out what the
+checklist says: no pass yet; `settings_invalid` while no provider is stored, or when the settings
+were saved after that pass started; a triage skipped for want of a target role while that step is
+open. A worker that has stopped is still named. MCP `get_ats_overview` gives the same two parts as
+`last_pass.problem` and `login_problem`, without that exception: the checklist is another tool's
+answer (`get_setup_status`). The line says what the last pass found, so a key added or a login
+renewed since shows with the next pass. A read that fails is logged and shows no line.
+
+**Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page and in the setup checklist, MCP
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
 `apps/web/src/__tests__/fixtures/intake-funnel-cases.json`): `latest_pass`, the newest pass with
 intake figures, and `last_7_days`, the passes started in that time. Each is a list of stages with
@@ -2056,6 +2071,11 @@ changes it.
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
 | The overdue rule follows the longer of the stored interval and the last pass's | `apps/web/src/lib/__tests__/pass-record.test.ts::overdue follows the interval stored in Settings once it is the longer one` |
 | MCP `get_ats_overview` gives the problem and the stage lines the Activity strip shows | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview gives the problem and the stage lines the Activity page shows (#447)` |
+| Every page names a failed pass, a stopped or hung worker, a skipped stage and a logout | `apps/web/src/lib/__tests__/pass-record.test.ts::the user has to act on a failed pass, a stopped or hung worker, a skipped stage and a logout` |
+| No pass problem line for failing boards, a failed feed download or stage errors | `apps/web/src/lib/__tests__/pass-record.test.ts::a healthy pass with failing boards, a dead feed and stage errors asks nothing of the user` |
+| The pass problem line does not repeat the setup checklist, and still names a stopped worker | `apps/web/src/lib/__tests__/pass-record.test.ts::what the setup checklist already says is not repeated, the rest is` |
+| A failed read of the pass problem line does not break the page | `apps/web/src/__tests__/page-problem.int.test.ts::a read that fails shows no line and throws nothing` |
+| MCP `get_ats_overview` names a logged-out subscription as the page line does | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview names a logged-out subscription as the line on every page does (#448)` |
 | The requirements line gives the number cut and names the call cap | `apps/web/src/lib/__tests__/pass-record.test.ts::a finished pass: when, how long, what it ran with, one line per stage` |
 | The closures line warns once more than half of the checks were inconclusive | `apps/web/src/lib/__tests__/pass-record.test.ts::the closures line warns once more than half of the checks were inconclusive` |
 | A real pass writes the records the web's test reads, key for key | `apps/worker/tests/test_pass_record_cases.py::test_a_real_pass_writes_the_record_the_web_renders` |

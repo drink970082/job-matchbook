@@ -16,6 +16,8 @@ export const REQUIREMENTS_BACKENDS = PROVIDER_BACKENDS
 export const TRIAGE_BACKENDS = [...PROVIDER_BACKENDS, 'openrouter-native'] as const
 // The subscription CLIs: they need the CLI and its login on the worker's host.
 export const SUBSCRIPTION_BACKENDS = ['codex', 'claude-code']
+const BACKEND_LABELS: Record<string, string> = { codex: 'Codex', 'claude-code': 'Claude Code' }
+export const backendLabel = (backend: string) => BACKEND_LABELS[backend] ?? 'Subscription'
 const URL_BACKENDS = ['api', 'ollama']
 
 // The subscriptions the stored row runs the stages on: a stage without its own provider uses

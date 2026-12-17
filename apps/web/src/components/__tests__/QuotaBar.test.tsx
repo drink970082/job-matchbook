@@ -1,4 +1,5 @@
-import { windowLabel, formatResetsIn, backendLabel } from '@/components/QuotaBar'
+import { windowLabel, formatResetsIn } from '@/components/QuotaBar'
+import { backendLabel } from '@/lib/provider-settings'
 
 describe('windowLabel', () => {
     test('maps the known windows to friendly names', () => {

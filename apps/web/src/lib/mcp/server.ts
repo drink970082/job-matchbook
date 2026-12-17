@@ -12,7 +12,8 @@ import { getCandidateProfile } from '@/lib/profile-actions'
 import { getSetupStatus } from '@/lib/setup-actions'
 import { getWatchlist } from '@/lib/watchlist-actions'
 import { getActivityStatus } from '@/lib/activity-actions'
-import { describePass } from '@/lib/pass-record'
+import { describePass, loginProblem } from '@/lib/pass-record'
+import { loggedOutBackends } from '@/lib/quota'
 import { sanitizeUrl } from '@/lib/sanitize-url'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
 import { addWriteTools } from '@/lib/mcp/write-tools'
@@ -305,21 +306,24 @@ function addReadTools(server: McpServer) {
             '`stored`, the new postings its passes stored (stages in_progress, cut, closed). Cuts are by ' +
             'reason {requirements, triage, human}; `kept` is how many of those postings are kept now. ' +
             'A pass with status ok can have done part of its work: tell the operator of last_pass.problem ' +
-            '(null when none) and of each of last_pass.lines, one per stage, with warn true. The requirements line ' +
+            '(what they have to act on, a skipped stage included; null when none), of login_problem (a ' +
+            'subscription that needs a new login, with the command on the Activity page; null when none) ' +
+            'and of each of last_pass.lines, one per stage, with warn true. The requirements line ' +
             'leaves out the postings the requirements cut at fetch; the funnel counts both, but ' +
             'only of the postings its own passes stored, so do not subtract one from the other. ' +
             'generated_at is when this was read, not source freshness.',
         annotations: READ_ONLY,
     }, () => run(async () => {
-        const [states, statuses, sources, activity] = await Promise.all([
+        const [states, statuses, sources, activity, loggedOut] = await Promise.all([
             getStateCounts(),
             prisma.applications.groupBy({ by: ['status'], _count: true, orderBy: { status: 'asc' } }),
             prisma.watchlist.count(),
             getActivityStatus(),
+            loggedOutBackends(),
         ])
         const { lastPass: pass, lastFailure: failure } = activity
         // As the Activity page calls it.
-        const { problem, lines } = describePass(pass, Date.now(), failure, activity.passIntervalHours)
+        const { problem, lines } = describePass(pass, Date.now(), failure, activity.passIntervalHours, activity.lastOkCounts)
         return {
             state_counts: states,
             application_status_counts: Object.fromEntries(statuses.map((r) => [r.status, r._count])),
@@ -328,6 +332,7 @@ function addReadTools(server: McpServer) {
             new_7d: activity.new7d,
             last_pass: pass && { started_at: pass.startedAt, finished_at: pass.finishedAt, status: pass.status,
                 error_category: pass.errorCategory, problem, lines },
+            login_problem: loginProblem(loggedOut),
             last_failure: failure && { started_at: failure.startedAt, error_category: failure.errorCategory,
                 failed_passes: failure.since },
             intake_funnel: activity.funnel,
