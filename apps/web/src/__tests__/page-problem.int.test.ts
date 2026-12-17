@@ -34,6 +34,21 @@ test('the line follows the passes: failing boards say nothing, a skip and a fail
     expect(await pageProblem(DONE)).toBeNull()
 })
 
+test('an answer stored after the pass ends the line: the target role, and the settings during setup', async () => {
+    const updated_at = new Date(Date.now() - HOUR).toISOString()
+    await pass(2, 'ok', { triage: { skipped: 'no_profile', waiting: 2 } })
+    expect(await pageProblem(DONE)).toMatch(/no_profile/)
+    await prisma.candidate_profile.create({ data: { id: 1, target_roles: '["Engineer"]', actor: 'web', updated_at } })
+    expect(await pageProblem(DONE)).toBeNull()
+
+    await prisma.pass_records.deleteMany()
+    await pass(72, 'failed', {}, 'settings_invalid')
+    const setup = { complete: false, steps: { provider: true, triage: true } }
+    expect(await pageProblem(setup)).toMatch(/settings_invalid/)
+    await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'codex', updated_at } })
+    expect(await pageProblem(setup)).toBeNull()
+})
+
 test('a logged-out subscription is named only while the settings use it', async () => {
     await pass(1, 'ok')
     await fs.writeFile(process.env.QUOTA_FILE!, JSON.stringify({ codex: { backend: 'codex', auth_required: true } }))

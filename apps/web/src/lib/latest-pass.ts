@@ -19,22 +19,24 @@ export async function latestPass(): Promise<PassRecord | null> {
 // The newest pass with what decides whether it is a problem (lib/pass-record.ts). After an `ok`
 // pass nothing older counts, so the two reads of the older ones are not made.
 export async function passHealth(): Promise<PassHealth> {
-    const [lastPass, settings] = await Promise.all([
+    const [lastPass, settings, profile] = await Promise.all([
         latestPass(),
         prisma.runtime_settings.findUnique({ where: { id: 1 }, select: { pass_interval_hours: true, updated_at: true } }),
+        prisma.candidate_profile.findUnique({ where: { id: 1 }, select: { updated_at: true } }),
     ])
-    const health = { lastPass, lastFailure: null, lastOkCounts: null,
-        passIntervalHours: settings?.pass_interval_hours ?? DEFAULT_PASS_INTERVAL, settingsSavedAt: settings?.updated_at ?? null }
+    const health = { lastPass, lastFailure: null, lastOk: null,
+        passIntervalHours: settings?.pass_interval_hours ?? DEFAULT_PASS_INTERVAL, settingsSavedAt: settings?.updated_at ?? null,
+        profileSavedAt: profile?.updated_at ?? null }
     if (!lastPass || lastPass.status === 'ok') return health
     // A dead pass is marked failed only as the next one starts running, so the latest
     // row hides it: read the failures since the last ok pass separately.
-    const lastOk = await prisma.pass_records.findFirst({ where: { status: 'ok' }, orderBy: NEWEST_FIRST,
+    const ok = await prisma.pass_records.findFirst({ where: { status: 'ok' }, orderBy: NEWEST_FIRST,
         select: { started_at: true, counts_json: true } })
-    const failedSince = { status: 'failed', ...(lastOk ? { started_at: { gt: lastOk.started_at } } : {}) }
+    const failedSince = { status: 'failed', ...(ok ? { started_at: { gt: ok.started_at } } : {}) }
     const [failed, since] = await Promise.all([
         prisma.pass_records.findFirst({ where: failedSince, orderBy: NEWEST_FIRST }),
         prisma.pass_records.count({ where: failedSince }),
     ])
-    return { ...health, lastOkCounts: lastOk && parseObject(lastOk.counts_json),
+    return { ...health, lastOk: ok && { startedAt: ok.started_at, counts: parseObject(ok.counts_json) },
         lastFailure: failed && { startedAt: failed.started_at, errorCategory: failed.error_category, since } }
 }

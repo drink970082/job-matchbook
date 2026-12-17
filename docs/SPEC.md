@@ -752,7 +752,7 @@ through Prisma and writes only through Server Actions.
   §7.1 `run.py`), and adds the board only if it lists a posting; no answer in time is a
   refusal too. `add_source` and `remove_source` return the row with its recipe only as
   `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
-  applications per status and watchlist boards, and returns the Activity tab's last pass,
+  applications per status and watchlist boards, and returns the Activity page's last pass,
   last failure, 24h/7d counts and intake funnel (`getActivityStatus`); `last_pass` has the
   page's `problem` and stage `lines` (`stage`, `text`, `warn`), from the same `describePass`, and
   `login_problem` names a subscription that needs a new login (§9 "The pass problem line"). Each read calls
@@ -1689,12 +1689,15 @@ an old key is left out of the lines, never shown as 0.
 Every page shows one line above its content, with a link to Activity, when the user has to act:
 the pass record's `problem`, and each subscription the worker found logged out (`auth_required`,
 §7.1 `usage.py`). Otherwise there is no line. While setup is incomplete it leaves out what the
-checklist says: no pass yet; `settings_invalid` while no provider is stored, or when the settings
-were saved after that pass started; a triage skipped for want of a target role while that step is
-open. A worker that has stopped is still named. MCP `get_ats_overview` gives the same two parts as
-`last_pass.problem` and `login_problem`, without that exception: the checklist is another tool's
-answer (`get_setup_status`). The line says what the last pass found, so a key added or a login
-renewed since shows with the next pass. A read that fails is logged and shows no line.
+checklist says: no pass yet; `settings_invalid` while no provider is stored; a triage skipped for
+want of a target role while that step is open. An answer saved after that pass started also ends
+those two: the profile for the target role, and, during setup, the settings for
+`settings_invalid`. The worker starts no pass while its settings are invalid, so the age of that
+record does not call it stopped: during setup the line does so only once no pass has started for
+two hours after the save, plus the pass interval when an earlier pass can count for it. MCP
+`get_ats_overview` gives the same two parts as `last_pass.problem` and `login_problem`, without these
+exceptions: they say what the last pass found, and the checklist is another tool's answer
+(`get_setup_status`). A key added or a login renewed since shows with the next pass. A read that fails is logged and shows no line.
 
 **Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page and in the setup checklist, MCP
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
@@ -2073,7 +2076,9 @@ changes it.
 | MCP `get_ats_overview` gives the problem and the stage lines the Activity strip shows | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview gives the problem and the stage lines the Activity page shows (#447)` |
 | Every page names a failed pass, a stopped or hung worker, a skipped stage and a logout | `apps/web/src/lib/__tests__/pass-record.test.ts::the user has to act on a failed pass, a stopped or hung worker, a skipped stage and a logout` |
 | No pass problem line for failing boards, a failed feed download or stage errors | `apps/web/src/lib/__tests__/pass-record.test.ts::a healthy pass with failing boards, a dead feed and stage errors asks nothing of the user` |
-| The pass problem line does not repeat the setup checklist, and still names a stopped worker | `apps/web/src/lib/__tests__/pass-record.test.ts::what the setup checklist already says is not repeated, the rest is` |
+| The pass problem line does not repeat the setup checklist | `apps/web/src/lib/__tests__/pass-record.test.ts::what the setup checklist already says is not repeated, the rest is` |
+| A worker that waits for valid settings is not called stopped | `apps/web/src/lib/__tests__/pass-record.test.ts::invalid settings during setup: the checklist says it, and the worker is not called stopped for waiting` |
+| A target role saved since ends the line about the triage skipped for want of one | `apps/web/src/lib/__tests__/pass-record.test.ts::a target role saved after the pass that skipped triage for want of one answers it` |
 | A failed read of the pass problem line does not break the page | `apps/web/src/__tests__/page-problem.int.test.ts::a read that fails shows no line and throws nothing` |
 | MCP `get_ats_overview` names a logged-out subscription as the page line does | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview names a logged-out subscription as the line on every page does (#448)` |
 | The requirements line gives the number cut and names the call cap | `apps/web/src/lib/__tests__/pass-record.test.ts::a finished pass: when, how long, what it ran with, one line per stage` |

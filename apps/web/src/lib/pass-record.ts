@@ -49,14 +49,17 @@ export interface PassRecord {
 // a failure is never the latest row while that next pass runs.
 export interface PassFailure { startedAt: string; errorCategory: string | null; since: number }
 
+export type OkPass = Pick<PassRecord, 'startedAt' | 'counts'>
+
 // What `describePass` and `needsAction` are told (lib/latest-pass.ts reads it).
 export interface PassHealth {
     lastPass: PassRecord | null
     lastFailure: PassFailure | null
-    // The counts of the newest `ok` pass, read only while a newer one runs or has failed.
-    lastOkCounts: PassCounts | null
+    // The newest `ok` pass, read only while a newer one runs or has failed.
+    lastOk: OkPass | null
     passIntervalHours: number
     settingsSavedAt: string | null
+    profileSavedAt: string | null
 }
 
 export interface StageLine { stage: string; text: string; warn: boolean }
@@ -64,8 +67,8 @@ export interface StageLine { stage: string; text: string; warn: boolean }
 export interface PassView {
     // What the user has to act on. A failed board or a stage's errors are warnings on their line.
     problem: string | null
-    // The code the problem is from, when it has one: `never`, a failure's category, a skip's reason.
-    cause: string | null
+    // The pass a failure or a skip is from, and its code: the failure's category or the skip's reason.
+    cause: { code: string; startedAt: string } | null
     state: string
     ranWith: string
     lines: StageLine[]
@@ -125,9 +128,9 @@ const failureText = (cat: string) => `${cat}${FAILURE_HINT[cat] ? ` (${FAILURE_H
 
 // `intervalHours` is the pass interval stored in Settings, which the worker schedules on.
 export function describePass(pass: PassRecord | null, now: number, failure: PassFailure | null = null,
-    intervalHours = DEFAULT_INTERVAL_HOURS, lastOkCounts: PassCounts | null = null): PassView {
+    intervalHours = DEFAULT_INTERVAL_HOURS, lastOk: OkPass | null = null): PassView {
     if (!pass) {
-        return { problem: 'No pass recorded yet: the worker has not run against this database.', cause: 'never', state: 'never',
+        return { problem: 'No pass recorded yet: the worker has not run against this database.', cause: null, state: 'never',
             ranWith: '', lines: [] }
     }
     const { config: cfg, counts: c } = pass
@@ -136,11 +139,11 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
 
     let state: string
     let problem: string | null = null
-    let cause: string | null = null
+    let cause: PassView['cause'] = null
     if (pass.status === 'failed') {
         const cat = pass.errorCategory ?? 'unknown'
         state = `failed: ${cat}`
-        cause = cat
+        cause = { code: cat, startedAt: pass.startedAt }
         problem = `Last pass failed: ${failureText(cat)}.`
     } else if (pass.status === 'running') {
         state = `running for ${duration(age)}`
@@ -167,15 +170,16 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
         const lead = failure.since > 1
             ? `${failure.since} passes failed since the last finished one, the latest ${when}`
             : `A pass failed since the last finished one, ${when}`
-        cause = failure.errorCategory ?? 'unknown'
-        problem = `${lead}: ${failureText(cause)}.`
+        cause = { code: failure.errorCategory ?? 'unknown', startedAt: failure.startedAt }
+        problem = `${lead}: ${failureText(cause.code)}.`
     }
     // A running pass has not reached its stages yet: the last `ok` one still says what was skipped.
     for (const stage of ['requirements', 'triage'] as const) {
-        const tally = c[stage] ?? (pass.status === 'running' ? lastOkCounts?.[stage] : undefined)
-        if (problem || !tally?.skipped || tally.skipped === GATE_SKIPPED) continue
-        cause = tally.skipped
-        problem = `${stage === 'triage' ? 'Triage' : 'The requirements stage'} was skipped in the last pass (${skipText(cause)}).`
+        const from = pass.status === 'running' && !c[stage] ? lastOk : pass
+        const skipped = from?.counts[stage]?.skipped
+        if (problem || !from || !skipped || skipped === GATE_SKIPPED) continue
+        cause = { code: skipped, startedAt: from.startedAt }
+        problem = `${stage === 'triage' ? 'Triage' : 'The requirements stage'} was skipped in the last pass (${skipText(skipped)}).`
     }
 
     const ran: string[] = []
@@ -247,23 +251,30 @@ export const loginProblem = (loggedOut: string[]): string | null => loggedOut.le
 export interface SetupState { complete: boolean; steps: { provider: boolean; triage: boolean } }
 
 // Whether the user has to act, in one line for the top of every page; null is nothing to do. It
-// is `describePass`'s problem, less what the setup checklist on the same page already says, and
-// a subscription's logout.
+// is `describePass`'s problem, less what the setup checklist on the same page already says or
+// the user has answered since, and a subscription's logout.
 export function needsAction(health: PassHealth, loggedOut: string[], setup: SetupState, now: number): string | null {
-    const { lastPass, lastFailure, lastOkCounts, passIntervalHours } = health
-    let { problem, cause } = describePass(lastPass, now, lastFailure, passIntervalHours, lastOkCounts)
-    if (!setup.complete && onChecklist(cause, health, setup)) {
-        // A worker that then stopped is still news.
-        problem = lastPass && describePass({ ...lastPass, status: lastPass.status === 'failed' ? 'ok' : lastPass.status, counts: {} },
-            now, null, passIntervalHours).problem
+    const { problem, cause } = describePass(health.lastPass, now, health.lastFailure, health.passIntervalHours, health.lastOk)
+    const answeredAt = (savedAt: string | null) => !!cause && !!savedAt && Date.parse(cause.startedAt) < Date.parse(savedAt)
+    let line = problem
+    if (!health.lastPass && !setup.complete) line = null
+    // Without a target role the checklist asks for one; with one saved since, the next pass judges.
+    if (cause?.code === 'no_profile' && (!setup.steps.triage || answeredAt(health.profileSavedAt))) line = null
+    // The worker starts no pass while its settings are invalid, so the age of that record says
+    // nothing about the worker until they are saved.
+    if (cause?.code === 'settings_invalid' && !setup.complete) {
+        if (!setup.steps.provider) line = null
+        else if (answeredAt(health.settingsSavedAt)) line = notStartedSince(health, now)
     }
-    return [problem, loginProblem(loggedOut)].filter(Boolean).join(' ') || null
+    return [line, loginProblem(loggedOut)].filter(Boolean).join(' ') || null
 }
 
-function onChecklist(cause: string | null, { lastFailure, settingsSavedAt }: PassHealth, { steps }: SetupState): boolean {
-    if (cause === 'never') return true
-    if (cause === 'no_profile') return !steps.triage
-    // Until the provider is set every pass fails so, and a failure from before it was is answered.
-    return cause === 'settings_invalid' && (!steps.provider
-        || (!!lastFailure && !!settingsSavedAt && Date.parse(lastFailure.startedAt) < Date.parse(settingsSavedAt)))
+// The settings are saved and no pass has started since. The worker looks every hour; when a pass
+// before the failure counts for the interval, it can also wait that long.
+function notStartedSince({ lastPass, lastFailure, lastOk, passIntervalHours, settingsSavedAt }: PassHealth, now: number): string | null {
+    if (lastPass?.status !== 'failed') return null
+    const since = now - Date.parse(settingsSavedAt!)
+    const wait = lastOk || (lastFailure?.since ?? 0) > 1 ? passIntervalHours * HOUR : 0
+    return since > wait + 2 * HOUR
+        ? `No pass has started since the settings were saved ${duration(since)} ago: the worker may be stopped.` : null
 }

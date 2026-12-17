@@ -323,7 +323,7 @@ function addReadTools(server: McpServer) {
         ])
         const { lastPass: pass, lastFailure: failure } = activity
         // As the Activity page calls it.
-        const { problem, lines } = describePass(pass, Date.now(), failure, activity.passIntervalHours, activity.lastOkCounts)
+        const { problem, lines } = describePass(pass, Date.now(), failure, activity.passIntervalHours, activity.lastOk)
         return {
             state_counts: states,
             application_status_counts: Object.fromEntries(statuses.map((r) => [r.status, r._count])),

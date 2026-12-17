@@ -255,7 +255,7 @@ test('a record of before #449 says nothing of what it has under another name', (
 // The line above every page (#448).
 const DONE = { complete: true, steps: { provider: true, triage: true } }
 const health = (lastPass: PassRecord | null, over: Partial<PassHealth> = {}): PassHealth => ({ lastPass, lastFailure: null,
-    lastOkCounts: null, passIntervalHours: 6, settingsSavedAt: null, ...over })
+    lastOk: null, passIntervalHours: 6, settingsSavedAt: null, profileSavedAt: null, ...over })
 const failed = (errorCategory: string) => health(pass({ status: 'failed', errorCategory, counts: {} }),
     { lastFailure: { startedAt: START, errorCategory, since: 1 } })
 const NO_KEY = { ...COUNTS, triage: { skipped: 'no_api_key', waiting: 14 } }
@@ -275,7 +275,7 @@ test('the user has to act on a failed pass, a stopped or hung worker, a skipped 
 })
 
 test('a skipped stage stays the problem while the next pass has not reached it', () => {
-    const running = (counts: object) => health(pass({ status: 'running', finishedAt: null, counts }), { lastOkCounts: NO_KEY })
+    const running = (counts: object) => health(pass({ status: 'running', finishedAt: null, counts }), { lastOk: { startedAt: new Date(at(-6)).toISOString(), counts: NO_KEY } })
     expect(needsAction(running({ fetch: COUNTS.fetch }), [], DONE, at(1))).toMatch(/^Triage was skipped/)
     expect(needsAction(running({ triage: COUNTS.triage }), [], DONE, at(1))).toBeNull()
 })
@@ -293,15 +293,51 @@ test('what the setup checklist already says is not repeated, the rest is', () =>
     for (const setup of [open(true), DONE]) expect(needsAction(health(pass({ counts: gated })), [], setup, at(1))).toBeNull()
     const noRole = health(pass({ counts: { triage: { skipped: 'no_profile', waiting: 1 } } }))
     expect(needsAction(noRole, [], open(true, false), at(1))).toBeNull()
-    expect(needsAction(noRole, [], open(true), at(1))).toMatch(/no_profile/)
-
-    // Every pass fails so until the provider is set, and no pass has run since it was.
-    const unset = failed('settings_invalid')
-    expect(needsAction(unset, [], open(false), at(1))).toBeNull()
-    expect(needsAction({ ...unset, settingsSavedAt: new Date(at(0.5)).toISOString() }, [], open(true), at(1))).toBeNull()
-    expect(needsAction({ ...unset, settingsSavedAt: new Date(at(-1)).toISOString() }, [], open(true), at(1))).toMatch(/settings_invalid/)
-    expect(needsAction(unset, [], DONE, at(1))).toMatch(/settings_invalid/)
-    // Hiding that failure does not hide a worker that stopped after it, nor any other failure.
-    expect(needsAction(unset, [], open(false), at(8))).toMatch(/the worker may be stopped/)
+    expect(needsAction(noRole, [], DONE, at(1))).toMatch(/no_profile/)
+    // An overdue pass is named whatever it skipped.
+    expect(needsAction(noRole, [], open(true, false), at(8))).toMatch(/the worker may be stopped/)
     expect(needsAction(failed('crashed'), [], open(false), at(1))).toBe('Last pass failed: crashed.')
+})
+
+const saved = (hours: number) => new Date(at(hours)).toISOString()
+
+test('a target role saved after the pass that skipped triage for want of one answers it', () => {
+    const counts = { triage: { skipped: 'no_profile', waiting: 1 } }
+    const line = (lastPass: PassRecord, over: Partial<PassHealth>) => needsAction(health(lastPass, over), [], DONE, at(1))
+    expect(line(pass({ counts }), { profileSavedAt: saved(0.5) })).toBeNull()
+    expect(line(pass({ counts }), { profileSavedAt: saved(-1) })).toMatch(/no_profile/)
+    // While the next pass runs, the save is after the pass that skipped, not after the running one.
+    const running = pass({ status: 'running', finishedAt: null, counts: {} })
+    const lastOk = { startedAt: saved(-6), counts }
+    expect(line(running, { lastOk, profileSavedAt: saved(-1) })).toBeNull()
+    expect(line(running, { lastOk, profileSavedAt: saved(-7) })).toMatch(/no_profile/)
+    // It answers no other skip.
+    expect(line(pass({ counts: NO_KEY }), { profileSavedAt: saved(0.5) })).toMatch(/no_api_key/)
+})
+
+// The worker starts no pass while the settings are invalid (run.py pass_due), so that record
+// grows old beside a healthy worker.
+test('invalid settings during setup: the checklist says it, and the worker is not called stopped for waiting', () => {
+    const setup = (provider: boolean) => ({ complete: false, steps: { provider, triage: true } })
+    const unset = failed('settings_invalid')
+    const line = (over: Partial<PassHealth>, hours: number, provider = true) => needsAction({ ...unset, ...over }, [], setup(provider), at(hours))
+    for (const hours of [1, 26, 72]) expect(line({}, hours, false)).toBeNull()
+    // Saved since: the next hourly check runs a pass, so only a longer silence says stopped.
+    const settingsSavedAt = saved(72)
+    expect(line({ settingsSavedAt }, 72.1)).toBeNull()
+    expect(line({ settingsSavedAt }, 73.5)).toBeNull()
+    expect(line({ settingsSavedAt }, 75)).toBe('No pass has started since the settings were saved 3h 0m ago: the worker may be stopped.')
+    // An earlier pass that counts can make the worker wait for the interval (6h).
+    const lastOk = { startedAt: saved(-1), counts: COUNTS }
+    expect(line({ settingsSavedAt, lastOk }, 75)).toBeNull()
+    expect(line({ settingsSavedAt, lastOk }, 81)).toMatch(/the worker may be stopped/)
+    // The pass that answers it is running.
+    const running = pass({ status: 'running', startedAt: saved(72.5), finishedAt: null, counts: {} })
+    expect(line({ settingsSavedAt, lastPass: running }, 75)).toBeNull()
+    expect(line({ settingsSavedAt, lastPass: running }, 80)).toMatch(/it may be hung/)
+    // Not answered: saved before that pass, or setup is complete.
+    expect(line({ settingsSavedAt: saved(-1) }, 1)).toMatch(/settings_invalid/)
+    expect(needsAction(unset, [], DONE, at(1))).toMatch(/settings_invalid/)
+    // Recorded in the future, it holds no pass back.
+    for (const provider of [true, false]) expect(line({}, -5, provider) ?? '').not.toMatch(/runs no pass until then/)
 })

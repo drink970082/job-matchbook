@@ -546,7 +546,7 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
         checks: { authorization: 29, degree: 1 }, output: 3 }
     const latest_pass = { started_at: '2026-11-24T05:00:00.000Z', kept: 3, stages: [
         { stage: 'dropped', input: 1070, reasons: { title: 1019, age: 8, feed_gate: 10 } as Record<string, number>, output: 33 }, cut] }
-    const status = { lastPass, lastFailure, lastOkCounts: null, settingsSavedAt: null, passIntervalHours: 24, new24h: 3, new7d: 40, inProgress: 7, spend7dUsd: 0.0042,
+    const status = { lastPass, lastFailure, lastOk: null, settingsSavedAt: null, profileSavedAt: null, passIntervalHours: 24, new24h: 3, new7d: 40, inProgress: 7, spend7dUsd: 0.0042,
         funnel: { latest_pass, last_7_days: { passes: 4, passes_without_intake: 1, since: '2026-11-20T05:00:00.000Z', stored: 33, kept: 3, stages: [cut] } } }
     const initial = { items: [
         { id: 9, at: '2026-11-19T12:00:00Z', actor: 'web', text: 'Updated the candidate profile' },

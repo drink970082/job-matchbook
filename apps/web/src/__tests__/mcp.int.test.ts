@@ -526,8 +526,8 @@ test('get_ats_overview counts postings by state, applications by status, and car
 
 test('get_ats_overview gives the problem and the stage lines the Activity page shows (#447)', async () => {
     const shown = async () => {
-        const { lastPass, lastFailure, passIntervalHours, lastOkCounts } = await getActivityStatus()
-        const { problem, lines } = describePass(lastPass, Date.now(), lastFailure, passIntervalHours, lastOkCounts)
+        const { lastPass, lastFailure, passIntervalHours, lastOk } = await getActivityStatus()
+        const { problem, lines } = describePass(lastPass, Date.now(), lastFailure, passIntervalHours, lastOk)
         return { problem, lines }
     }
     const pass = (minutesAgo: number, status: string, counts: object, error_category: string | null = null) =>

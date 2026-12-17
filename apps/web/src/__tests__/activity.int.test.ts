@@ -21,7 +21,7 @@ test('the status strip counts the new postings and the ones in progress, whateve
     await prisma.overrides.create({ data: { job_posting_id: rescued.id, decision: 'kept', actor: 'web', created_at: now } })
     await posting('closed', { source_state: 'closed' })
     await posting('kept', { verdict: 'kept', verdict_at: now })
-    expect(await getActivityStatus()).toEqual({ lastPass: null, lastFailure: null, lastOkCounts: null, settingsSavedAt: null, passIntervalHours: 24, new24h: 4, new7d: 4,
+    expect(await getActivityStatus()).toEqual({ lastPass: null, lastFailure: null, lastOk: null, settingsSavedAt: null, profileSavedAt: null, passIntervalHours: 24, new24h: 4, new7d: 4,
         inProgress: 2, spend7dUsd: 0, funnel: expect.objectContaining({ latest_pass: null }) })
 })
 
