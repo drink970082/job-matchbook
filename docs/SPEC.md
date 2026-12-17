@@ -700,13 +700,15 @@ through Prisma and writes only through Server Actions.
     §9 "A failed write says what is known".
   - **Jobs** (`JobsView`): the stored postings in one state at a time, the kept list by
     default, newest posted first ("The kept list", §9). Its writes are Mark Applied (with
-    the link offer when an unlinked application matches), Not interested (`cutJob`, on a kept or in-progress row) and Rescue (on a cut row: `rescueJob`, §9
-    "Override writes"). The message after each, Undo included, names the state the posting is
+    the link offer when an unlinked application matches), Not interested (`cutJob`, on a kept
+    or in-progress row) and Rescue (on a cut row: `rescueJob`, §9 "Override writes"). The message after each, Undo included, names the state the posting is
     then in. A row opens the detail dialog: the state with its reason, the source check and the
     whole description in one scrolling area, and below it the row's actions, Not interested or
     Rescue by the same rule (a closed posting offers neither) and the same Undo. A decision
-    that was stored, or that got no answer and so may have been, closes the dialog, and so does
-    an Undo of the posting it shows; a refused or failed one leaves it open. Toasts stay
+    that was stored, or that got no answer and so may have been, closes the dialog; a refused
+    decision, or one the server rolled back, leaves it open. An Undo of the posting it shows
+    closes it too, also when the Undo is refused, because the state shown may be out of date;
+    only an Undo the server rolled back leaves it open. Toasts stay
     clickable over an open dialog. The dialog opens with the focus on the text; closing it
     gives the focus back to the row's button, or to the list when the row is gone. A posting
     whose URL is not http(s) has no link, in the row or the dialog. A search is sent 300 ms
