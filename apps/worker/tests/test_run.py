@@ -710,9 +710,9 @@ def test_a_scheduled_pass_is_skipped_instead_of_dying(monkeypatch, tmp_path, cap
     monkeypatch.setattr(run.db, "connect", lambda path: type("C", (), {"close": lambda self: None})())
     monkeypatch.setattr(run.db, "schema_problem", lambda conn: None)
     monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: None)
-    monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: None)  # launch pass too
+    monkeypatch.setattr(run, "last_counted_start", lambda conn, **_: None)  # launch pass too
     monkeypatch.setattr(run.db, "profile_confirmed_at", lambda conn: None)
-    monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn, **_: False)
+    monkeypatch.setattr(run, "first_fetch_owed", lambda conn, **_: False)
     monkeypatch.setattr(run.db, "latest_pass_failure", lambda conn: None)
 
     db = str(tmp_path / "applications.db")
@@ -783,9 +783,9 @@ def _daemon_harness(monkeypatch, schedule_hours=4, with_ticks=False, last_starte
     monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: dict(stored))
     if last_started == "recent":
         last_started = _stamp(NOW - (schedule_hours - 1) * 3600)
-    monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: last_started)
+    monkeypatch.setattr(run, "last_counted_start", lambda conn, **_: last_started)
     monkeypatch.setattr(run.db, "profile_confirmed_at", lambda conn: None)
-    monkeypatch.setattr(run.db, "first_fetch_owed", lambda conn, **_: False)
+    monkeypatch.setattr(run, "first_fetch_owed", lambda conn, **_: False)
     monkeypatch.setattr(run.db, "latest_pass_failure", lambda conn: None)
     monkeypatch.setattr(run, "_clock", lambda: NOW)
     if with_ticks:
@@ -857,7 +857,7 @@ def test_the_startup_line_names_the_tick_that_runs_the_next_pass(monkeypatch, tm
 
     def record(**kw):
         passes.append(kw)
-        monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: _stamp(NOW))
+        monkeypatch.setattr(run, "last_counted_start", lambda conn, **_: _stamp(NOW))
     monkeypatch.setattr(run, "run_once", record)
     monkeypatch.setattr(run, "_clock", lambda: NOW + 120)
     run.main(["--env", str(tmp_path / "none.env")])
@@ -882,7 +882,7 @@ def test_run_now_forces_the_launch_pass_only_never_an_hourly_tick(monkeypatch, t
     started, passes, order, ticks, _ = _daemon_harness(monkeypatch, 24, with_ticks=True)
     launch = _stamp(NOW)
     run.main(["--run-now", "--env", str(tmp_path / "none.env")])
-    monkeypatch.setattr(run.db, "last_pass_started", lambda conn, **_: launch)
+    monkeypatch.setattr(run, "last_counted_start", lambda conn, **_: launch)
     for hour in range(1, 24):
         monkeypatch.setattr(run, "_clock", lambda: NOW + hour * 3600)
         ticks[0]()

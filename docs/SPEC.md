@@ -272,7 +272,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
        future: a pass runs (the catch-up), so postings are judged within an hour of
        confirming (the confirmation gate below).
     6. No posting is stored and a watchlist board added since the last counted pass started
-       has no fetch record (`db.first_fetch_owed`: the setup checklist sets the provider
+       has no fetch record (`first_fetch_owed`: the setup checklist sets the provider
        before the board, so the first counted pass can find an empty watchlist): a pass
        runs. A fetch writes the board's `last_fetch_status` whether it succeeds or fails,
        and a pass killed before reaching a board still had it on its watchlist, so each
@@ -280,7 +280,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     7. The stored interval has passed since the last counted pass started: a pass runs.
   - A **counted** pass is a pass record row of any status except `failed` with
     `settings_invalid` or `profile_invalid`: those stop before any fetch or provider call
-    (`db.last_pass_started`). A crashed, killed or running pass counts, so a restart loop runs
+    (`last_counted_start`). A crashed, killed or running pass counts, so a restart loop runs
     at most one pass that does work per interval.
   - The interval is counted in clock hours from the hour the last counted pass started in, so
     there is no fixed time of day: after a pass at 14:20 the next one at 6 h is at the 20:00
@@ -480,9 +480,11 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   server-rendered HTML.
 - **`db.py` — SQLite access.** Connects with WAL and a 5000 ms `busy_timeout`, and holds
   every row read and write a pass makes; it issues no DDL. Every mutator takes an explicit
-  `now`. An insert dedups on `(source, external_id)` and never replaces stored content: a
-  repeated identity updates only its source availability and last-seen time. A stage
-  result is saved in a transaction that re-checks that the posting is still eligible.
+  `now`. The number of failed attempts that ends triage (`triage.py`) and the failures that
+  do not count as a pass (`run.py`) are arguments. An insert dedups on
+  `(source, external_id)` and never replaces stored content: a repeated identity updates
+  only its source availability and last-seen time. A stage result is saved in a transaction
+  that re-checks that the posting is still eligible.
 - **`requirements/` — the requirements stage.** The engine (`evaluate_requirements`,
   `deterministic_requirements`), the prompt and schema (`prompts/requirements_stage.txt`,
   `requirements/prompts.py`), the location resolver, the closed provider-error categories,

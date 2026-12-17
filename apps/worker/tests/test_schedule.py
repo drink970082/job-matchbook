@@ -97,7 +97,7 @@ def test_a_pass_that_may_have_done_work_waits_out_the_interval_whatever_became_o
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     db.start_pass(conn, now=_ago(1), config={})
     conn.execute("UPDATE pass_records SET status=?, error_category=?", (status, category))
-    last = db.last_pass_started(conn)
+    last = run.last_counted_start(conn)
     conn.close()
     assert not run.pass_due(NOW, 24, last_started=last)[0]
     assert run.pass_due(NOW + 23 * 3600, 24, last_started=last)[0]

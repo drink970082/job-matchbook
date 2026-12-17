@@ -37,6 +37,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - **The quota is read for the triage stage's subscription too**, when it is not the requirements
     stage's: `codex` for one and `claude-code` for the other show two bars. One more free request
     per pass; a triage stage that was skipped sends none. Nothing to do.
+- **`db.py` reads and writes rows; the rules are with their areas (#386)**: how many failed
+  attempts end triage, and the reason stored then, are in `triage.py`; which failed passes do not
+  count, and whether a board is owed its first fetch, are in `run.py`. The unused `upsert_setting`
+  is deleted. No behavior change.
 - **The profile's fixed words have their own module (#427, #435)**: `profile_vocabulary.py` holds
   the degree ranks and the work-authorization values, and `config.Candidate` is gone. The
   prompt helpers other modules import have public names. No behavior change.

@@ -252,7 +252,7 @@ def test_confirming_during_fetch_waits_for_the_catch_up_pass(
 
     conn = db.connect(dbfile)
     assert run.pass_due(run._epoch("2026-12-04T11:00:00.000Z"), 24,
-                        last_started=db.last_pass_started(conn),
+                        last_started=run.last_counted_start(conn),
                         confirmed_at=db.profile_confirmed_at(conn))[0]
     conn.close()
     clock["now"] = "2026-12-04T11:00:00.000Z"

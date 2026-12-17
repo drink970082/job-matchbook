@@ -307,6 +307,9 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
 
 GATE_SKIPPED = "profile not confirmed"
 
+# A pass that fails one of these stops before any fetch or provider call.
+NO_WORK_FAILURES = ("settings_invalid", "profile_invalid")
+
 
 def _pass_failure_category(exc: BaseException) -> str:
     """The pass record's category for a pass that raised (db.PASS_FAILURE_CATEGORIES):
@@ -424,7 +427,7 @@ def _no_work_failure_recorded(conn) -> str | None:
     `profile_invalid`), when the newest pass row already records that failure; else
     None. Checks the settings and the profile as `run_once` reads them."""
     latest = db.latest_pass_failure(conn)
-    if latest not in db.NO_WORK_FAILURES:
+    if latest not in NO_WORK_FAILURES:
         return None
     try:
         settings_mod.resolve(db.get_runtime_settings(conn), requirements=True, triage=True)
@@ -788,6 +791,28 @@ def _interval_passed(last: float, now: float, hours: int, tz: tzinfo | None) -> 
             and now - last >= hours * 3600 / 2)
 
 
+def last_counted_start(conn) -> str | None:
+    """When the newest pass that may have done work started: a pass that failed with a
+    `NO_WORK_FAILURES` category does not count. None with no such pass."""
+    return db.last_pass_started(conn, except_failures=NO_WORK_FAILURES)
+
+
+def first_fetch_owed(conn) -> bool:
+    """No posting is stored and a board the next pass would fetch (`db.get_watchlist`) has
+    no fetch record yet and was added no earlier than the newest counted pass started
+    (`last_counted_start`). A fetch writes
+    `last_fetch_status` whether it succeeds or fails, and a pass that started after the
+    board was added had it on its watchlist even if it was killed before reaching it, so
+    each added board is owed at most one pass. Both times are UTC ISO strings compared as
+    text: canonical `...T..:..:..sssZ`, and a legacy `+00:00` row orders the same to the
+    second (only within one second can the two forms compare out of order)."""
+    if db.has_postings(conn):
+        return False
+    unfetched = db.unfetched_boards(conn, added_since=last_counted_start(conn) or "")
+    return bool(unfetched) and any(
+        (c["source"], c["slug"]) in unfetched for c in db.get_watchlist(conn))
+
+
 def pass_due(now: float, hours: int, *, last_started: str | None,
              confirmed_at: str | None = None, first_fetch_owed: bool = False,
              recorded_failure: str | None = None, run_now: bool = False,
@@ -795,7 +820,7 @@ def pass_due(now: float, hours: int, *, last_started: str | None,
     """Whether the daemon runs a pass at `now`, and why. The one schedule rule, asked at
     launch and at every hourly tick; the first line that applies decides.
 
-    `last_started` is the newest counted pass (`db.last_pass_started`), whatever became of
+    `last_started` is the newest counted pass (`last_counted_start`), whatever became of
     it, so a pass that crashed or was killed waits out the interval too. `recorded_failure`
     is the category a pass would fail with before any work when the newest row already
     records it. `tz` is the zone the hours are counted in, None for the process's."""
@@ -1046,9 +1071,9 @@ def main(argv=None) -> None:
         conn = db.connect(args.db)
         try:
             return pass_interval(conn), {
-                "last_started": db.last_pass_started(conn),
+                "last_started": last_counted_start(conn),
                 "confirmed_at": db.profile_confirmed_at(conn),
-                "first_fetch_owed": db.first_fetch_owed(conn),
+                "first_fetch_owed": first_fetch_owed(conn),
                 "recorded_failure": _no_work_failure_recorded(conn)}
         finally:
             conn.close()
