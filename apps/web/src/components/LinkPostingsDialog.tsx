@@ -90,7 +90,7 @@ export function LinkPostingsDialog({ open, applicationId, onClose, onLinked }: L
                                                 <a href={safeHref(s.job_url)} target="_blank" rel="noopener noreferrer" className="hover:underline">{s.job_title}</a>
                                             )}
                                             <div className="text-xs text-muted-foreground">
-                                                {[MATCH_LABEL[s.match], s.company_name, s.location, s.posted_at && `posted ${s.posted_at}`,
+                                                {[MATCH_LABEL[s.match], s.company_name, s.location, s.posted_at ? `posted ${s.posted_at}` : `first seen ${s.created_at.slice(0, 10)}`,
                                                     s.source_state === 'closed' && 'closed'].filter(Boolean).join(', ')}
                                             </div>
                                         </div>

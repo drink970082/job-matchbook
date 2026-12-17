@@ -32,7 +32,7 @@ export const POSTINGS = [
             'We are looking for a Backend Engineer to design, build, and operate backend ' +
             "systems using Python and AWS. You'll partner with the platform team to scale " +
             'services, write tests, and ship production code that supports our core product.',
-        verdict: 'kept', created_at: '2026-01-02T00:00:00.000Z',
+        verdict: 'kept', created_at: '2026-01-02T00:00:00.000Z', posted_at: '2025-12-30',
         requirements: '{"disqualified":false,"requirements":{"location":{"pass":true}}}',
         triage: { verdict: 'kept', reasons_json: '[]' },
     },

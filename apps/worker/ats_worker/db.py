@@ -78,8 +78,9 @@ def upsert_postings(conn: sqlite3.Connection, postings, *, now: str) -> int:
                 "location": p.get("location"),
                 "job_url": p["job_url"],
                 "description": p["description"],
-                # posted_at is date-only; fall back to the scrape day so it's never null.
-                "posted_at": (p.get("posted_at") or now)[:10],
+                # Date-only, and NULL when the source gives none: created_at says when the
+                # posting was first seen, and a reader that needs one day takes that (#472).
+                "posted_at": (p.get("posted_at") or "")[:10] or None,
                 "created_at": now,
             },
         )

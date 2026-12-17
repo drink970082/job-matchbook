@@ -71,6 +71,12 @@ export function postedAgo(posted: string | null | undefined, now = Date.now()): 
     return days == null ? '' : days <= 0 ? 'today' : `${days}d ago`
 }
 
+// How old a posting is, and since what: its posted date, or, when the source gives none, the
+// day it was first seen (#472). That is the day the list is ordered and filtered on.
+export function ageLine(job: Pick<InventoryPosting, 'posted_at' | 'created_at'>, now = Date.now()): string {
+    return job.posted_at ? postedAgo(job.posted_at, now) : `first seen ${postedAgo(job.created_at, now)}`
+}
+
 // The viewer's local date N days ago: the same days postedAgo counts, so the filter
 // and the row age agree.
 export function localDateDaysAgo(n: number, now = Date.now()): string {
@@ -155,7 +161,8 @@ export function DiscoveredJobsTable({
                                 </TableCell>
                                 <TableCell className="whitespace-normal break-words">{job.company_name}</TableCell>
                                 <TableCell className="whitespace-normal break-words text-muted-foreground">{job.location}</TableCell>
-                                <TableCell className="text-muted-foreground" title={job.posted_at ?? undefined}>{now != null && postedAgo(job.posted_at, now)}</TableCell>
+                                <TableCell className="whitespace-normal text-muted-foreground"
+                                    title={job.posted_at ?? `No posted date; first seen ${job.created_at.slice(0, 10)}`}>{now != null && ageLine(job, now)}</TableCell>
                                 <TableCell className="text-right">
                                     <div className="flex justify-end gap-0.5">
                                         {safeHref(job.job_url) !== '#' && (

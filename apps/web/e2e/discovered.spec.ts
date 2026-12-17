@@ -11,6 +11,7 @@ test('the Jobs page lists the remaining set by default, as job-board rows', asyn
     await expect(page.getByLabel('State')).toHaveValue('kept')
     const acme = page.locator('tr', { hasText: 'Acme Robotics' })
     await expect(acme).toBeVisible()
+    await expect(acme.getByTitle('2025-12-30')).toHaveText(/^\d+d ago$/)
     await expect(acme.getByRole('link', { name: 'Apply: Backend Engineer' })).toHaveAttribute('href', 'https://acme.example/jobs/1')
     for (const hidden of ['Globex Analytics', 'Recent Synthetic Systems', 'Initech Cloud', 'Umbrella Labs', 'Older Synthetic Company 01']) {
         await expect(page.getByText(hidden)).toHaveCount(0)
@@ -61,9 +62,11 @@ test('the state filter lists every state; a cut shows its reason; Rescue and Und
 
     // In progress: the 31 postings triage has not judged, the 30 older rows among them.
     await state.selectOption('in_progress')
-    await expect(page.locator('tr', { hasText: 'Older Synthetic Company 30' })).toBeVisible()
+    await expect(page.locator('tr', { hasText: 'Older Synthetic Company 01' })).toBeVisible()
     await expect(page.locator('tr', { hasText: 'Acme Robotics' })).toHaveCount(0)
     await expect(page.getByText(/of 31/)).toBeVisible()
+    // None has a posted date: the age says first seen, and the order is by that day, not by id.
+    await expect(page.locator('tbody tr').first()).toContainText(/Recent Synthetic Systems.*first seen \d+d ago/)
 
     await state.selectOption('closed')
     const umbrella = page.locator('tr', { hasText: 'Umbrella Labs' })

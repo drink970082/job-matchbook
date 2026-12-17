@@ -102,11 +102,10 @@ def test_upsert_stores_board_posted_at(db_path):
     assert row["posted_at"] == "2026-04-17"
 
 
-def test_upsert_falls_back_to_scrape_date_when_no_posted_at(db_path):
+def test_upsert_stores_no_posted_at_when_the_source_gives_none(db_path):
     conn = db.connect(db_path)
-    db.upsert_postings(conn, [posting("2")], now=NOW)   # make_posting has no posted_at
-    row = all_postings(conn)[0]
-    assert row["posted_at"] == NOW[:10]                 # "2026-06-04"
+    db.upsert_postings(conn, [posting("2"), posting("3", posted_at=None), posting("4", posted_at="")], now=NOW)
+    assert [(r["posted_at"], r["created_at"]) for r in all_postings(conn)] == [(None, NOW)] * 3
 
 
 # --- get_notifiable (verdict-based notify gate) ---------------------------

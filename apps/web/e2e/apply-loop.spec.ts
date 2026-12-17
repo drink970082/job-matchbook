@@ -75,12 +75,12 @@ test('marking the last row of the last page applied steps back to the page befor
     await expect(page.getByText(/1.25 of 26/)).toBeVisible()
     await page.getByRole('button', { name: 'Page 2' }).click()
     await expect(page.locator('tbody tr')).toHaveCount(1)
-    const last = page.locator('tr', { hasText: 'Recent Synthetic Systems' })
+    const last = page.locator('tr', { hasText: 'Older Synthetic Company 30' })
 
     // From the detail view, which opens the same dialog.
     await last.getByTitle('View JD').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Mark Applied' }).click()
-    await expect(page.getByRole('dialog')).toContainText('Recent Synthetic Systems')
+    await expect(page.getByRole('dialog')).toContainText('Older Synthetic Company 30')
     await page.getByRole('dialog').getByRole('button', { name: 'Mark Applied' }).click()
 
     await expect(page.getByText(/1.25 of 25/)).toBeVisible()

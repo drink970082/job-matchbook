@@ -48,7 +48,7 @@ model job_postings {
   override        overrides?
   created_at      String
   updated_at      String?
-  posted_at       String? // board posting date normalized to YYYY-MM-DD; scrape-date fallback when the board gives none; null only on legacy pre-backfill rows
+  posted_at       String? // the date the source gives, as YYYY-MM-DD; null when it gives none: the web then shows the day of created_at as first seen. Rows stored before #472 can hold that day here
   source_state                    String  @default("unknown") // unknown | available | closed; only closed makes the state closed (unknown is a default nothing writes, read as not closed)
   source_last_seen_at             String? // latest exact identity seen in a listing or detail response
   source_absent_count             Int     @default(0) // consecutive successful, non-empty board lists without this id; 3 closes it

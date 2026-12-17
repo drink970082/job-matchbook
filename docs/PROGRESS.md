@@ -14,6 +14,9 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- `feat/posted-date-and-rescued-description`: #472 (no posted date says first seen) and #441
+  (a rescued posting with no description is fetched), in one PR.
+
 ## Do next — the pick order
 
 1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's
@@ -32,6 +35,12 @@ Still owed for [#389](https://github.com/drink970082/job-matchbook/issues/389) a
 never-evaluated postings", step 6). After it, delete the script, its test
 `rename-tables.int.test.ts` and this entry, and let step 6 take the script from git, as step 2
 does.
+
+Still owed for [#472](https://github.com/drink970082/job-matchbook/issues/472): the run of
+`apps/web/prisma/clear-first-stored-dates-472.mjs` on the live install (CHANGELOG, "Upgrading
+past the stored posted date"). After it, delete the script, its test
+`clear-first-stored-dates.int.test.ts` and this entry, and let the CHANGELOG step take the
+script from git.
 
 **Pick rule.** Take the next unblocked item; a ticket whose dependency is unmet waits. An
 extension candidate needs the operator's selection before any code; agent-invoked

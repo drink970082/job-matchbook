@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { useState } from 'react'
 import { makeInventoryPosting } from '@/test-utils/factories'
-import { DiscoveredJobsTable, localDateDaysAgo, postedAgo, reasonLine, type JobTableFilters } from '@/components/DiscoveredJobsTable'
+import { DiscoveredJobsTable, ageLine, localDateDaysAgo, postedAgo, reasonLine, type JobTableFilters } from '@/components/DiscoveredJobsTable'
 import type { PostingReason } from '@/lib/posting-reason'
 
 const mockJobs = [
@@ -39,6 +39,17 @@ test('postedAgo renders a relative age in local days, matching the filter cutoff
   expect(localDateDaysAgo(1, now)).toBe('2026-06-03')
   expect(postedAgo(localDateDaysAgo(7, now), now)).toBe('7d ago')
   expect(postedAgo(null, now)).toBe('')
+})
+
+// #472: the day it was first seen is the one the list is ordered and filtered on.
+test('a posting with no posted date says when it was first seen', () => {
+  const now = new Date(2026, 5, 4, 12).getTime()
+  expect(ageLine({ posted_at: '2026-06-01', created_at: '2026-06-04T00:00:00.000Z' }, now)).toBe('3d ago')
+  expect(ageLine({ posted_at: null, created_at: '2026-06-01T23:30:00.000Z' }, now)).toBe('first seen 3d ago')
+  expect(ageLine({ posted_at: null, created_at: '2026-06-04T01:00:00.000Z' }, now)).toBe('first seen today')
+  renderTable()
+  expect(screen.getByTitle('2026-06-01')).toHaveTextContent(/^\d+d ago$/)
+  expect(screen.getByTitle('No posted date; first seen 2026-01-01')).toHaveTextContent(/^first seen \d+d ago$/)
 })
 
 test('a row is a job-board row: title link, company, location, Apply via safeHref', () => {

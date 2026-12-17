@@ -142,6 +142,17 @@ test('list_jobs with no argument is the remaining set: kept, open, not applied, 
     }
 })
 
+test('a posting with no posted date has posted_at null beside created_at, and counts from the day it was first stored', async () => {
+    const job = await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'kept', created_at: '2026-11-05T08:00:00.000Z' }) })
+    const dates = { id: job.id, posted_at: null, created_at: '2026-11-05T08:00:00.000Z' }
+    expect((await call('list_jobs', { posted_since: '2026-11-05' })).data.items).toEqual([expect.objectContaining(dates)])
+    expect((await call('list_jobs', { posted_since: '2026-11-06' })).data.total).toBe(0)
+    expect((await call('get_job', { job_id: job.id })).data).toMatchObject(dates)
+    const app = await prisma.applications.create({ data: makeApplication() })
+    const { data } = await call('suggest_application_links', { application_id: app.id })
+    expect(data.applications[0].suggestions[0]).toMatchObject({ job_id: job.id, posted_at: null, created_at: dates.created_at })
+})
+
 test('list_jobs(state=cut) is every cut with its reason, in one call', async () => {
     await seedStates()
     const { data } = await call('list_jobs', { state: 'cut' })

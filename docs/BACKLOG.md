@@ -9,7 +9,7 @@ data before selecting it.
 ## Relevant to the source/tool product
 
 - **JD quality:** thin/bodyless Microsoft and recipe rows, detail-fetch failures and
-  date fallbacks need per-source observation. Full-JD quality feeds the requirements stage, triage and
+  missing posted dates need per-source observation. Full-JD quality feeds the requirements stage, triage and
   the MCP reader alike.
 - **Usage telemetry:** the quota snapshot (`quota.json`) fails intermittently with 403 on the
   codex endpoint. It is a display, not a spend limit; triage's limit is the spend cap in

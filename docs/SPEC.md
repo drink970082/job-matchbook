@@ -394,7 +394,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     date, and so is any date before 2000-01-01: a placeholder (`0`, `0001-01-01`) or a
     misread number, which would make the age rule drop a fresh posting. A recipe `detail`
     that gives no date leaves the list call's. `max_age_days` keeps a posting with no
-    date, and `upsert_postings` stores the scrape day as its `posted_at`. A
+    date, and `upsert_postings` stores its `posted_at` as NULL (§9 "The posted date"). A
     workday list stub is dated from its relative prose ("Posted 30+ Days Ago"); a form
     that does not parse leaves it undated.
   - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, icims,
@@ -692,7 +692,7 @@ through Prisma and writes only through Server Actions.
   `applied_match`; never the stored `verdict` or `verdict_at`, and none of the web's
   display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set;
   an applied posting is in no state, so in no list), a literal metadata `search` and
-  `posted_since`, newest posted first. `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and their searches
+  `posted_since`, newest posted first (§9 "The posted date"). `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and their searches
   are literal (`%` and `_` match themselves, as in the web); history is
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
   an invalid argument) is returned as a tool error; any other is logged by type and
@@ -979,10 +979,21 @@ to other adapters.
   because triage failed for good on it is listed with the reason `triage_given_up`.
   The line above the list is the same on every install; that triage is not set up is the setup
   checklist's to say (§7.2). The Jobs nav badge counts this
-  view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
+  view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds the posted day; the only
   sort is newest posted.
 
-- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count; any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker reads `overrides` only to leave an overridden posting out of the waiting count and out of the requirements recheck (one whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried); otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested", "Kept by you: Rescued" (the web's own two reasons; overrides stored by earlier versions end in "(web)"); a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps are the stored values, or null when none is stored. The view is read-only except Mark Applied, Not interested and Rescue, which name one posting by id and not the view that offered it; no display component imports a server action, and `JobsView` wires exactly these and Undo (`readonly-dashboard.test.ts`). Pending or failed list requests, and a search still waiting for its last keystroke, do not display a previous page as though it matched the current filters, in whatever order the answers come.
+- **The posted date** (#472). `posted_at` is the date the source gives, `YYYY-MM-DD`, or NULL
+  when it gives none. The **posted day** is `posted_at`, else the first ten characters of
+  `created_at`, the UTC day the posting was first stored; both are the same kind of text, so
+  they compare as dates. The list is ordered by it and then by id, both descending (a total
+  order: a page neither skips nor repeats a row), and `postedSince` (MCP `posted_since`) bounds
+  it, so a posting with no date neither sinks nor drops out. The web never calls that day a
+  posted date: the row says "first seen 3d ago", the link dialog "first seen 2026-06-01". MCP
+  returns `posted_at: null` beside `created_at`. No stage reads either date. A row stored
+  before #472 can hold the day it was first stored as its `posted_at`; the script of CHANGELOG
+  "Upgrading past the stored posted date" clears it only where the source never gives a date.
+
+- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count; any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker reads `overrides` only to leave an overridden posting out of the waiting count and out of the requirements recheck (one whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried); otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested", "Kept by you: Rescued" (the web's own two reasons; overrides stored by earlier versions end in "(web)"); a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is the posted day, newest first, then id ("The posted date"). Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps are the stored values, or null when none is stored. The view is read-only except Mark Applied, Not interested and Rescue, which name one posting by id and not the view that offered it; no display component imports a server action, and `JobsView` wires exactly these and Undo (`readonly-dashboard.test.ts`). Pending or failed list requests, and a search still waiting for its last keystroke, do not display a previous page as though it matched the current filters, in whatever order the answers come.
 
 - **Closure** is `source_state='closed'`, written by `run_expire` (only on an
   unambiguous 404/410 from the board's own per-job endpoint, never on a timeout, bot
@@ -1024,8 +1035,7 @@ to other adapters.
   one would; a recipe detail field that overwrites `job_title`, `location` or
   `posted_at` is judged on the list value. workday and smartrecruiters honor only
   `drop`. A verdict outside the three hydrates.
-- **A posting with no date passes `max_age_days`** and is stored with the scrape day as
-  its `posted_at`, so its age counts from the first pass that saw it. Text that is not a
+- **A posting with no date passes `max_age_days`** and is stored with no `posted_at`. Text that is not a
   date and a date before 2000-01-01 are no date (§7.1 `fetch/`).
   `max_age_days` is the one age setting: a stored posting is evaluated whatever its age.
 - **Each posting is evaluated once.** A stored verdict never leaves its value; a profile
@@ -1578,7 +1588,7 @@ changes it.
 | Where the stub carries what its detail would, a stub-gated board stores the verdicts an ungated one would | `apps/worker/tests/test_pipeline.py::test_run_fetch_gated_batch_matches_the_ungated_statuses` |
 | workday honors only `drop`: a `discard` hydrates rather than storing a stub | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_hydrates_a_discard_instead_of_storing_it` |
 | A stub-gate verdict outside the three hydrates | `apps/worker/tests/test_phenom.py::test_stub_gate_fails_open_on_an_unknown_verdict` |
-| A posting with no date is stored with the scrape day as `posted_at` | `apps/worker/tests/test_db.py::test_upsert_falls_back_to_scrape_date_when_no_posted_at` |
+| A posting with no date is stored with `posted_at` NULL | `apps/worker/tests/test_db.py::test_upsert_stores_no_posted_at_when_the_source_gives_none` |
 | A placeholder date in a recipe's detail does not age out a fresh posting | `apps/worker/tests/test_custom.py::test_a_placeholder_detail_date_does_not_drop_a_fresh_posting` |
 | Board text that is not a date is read as no date | `apps/worker/tests/test_fetch.py::test_every_reader_stores_a_real_date_or_none` |
 | With no hard requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
@@ -1623,6 +1633,9 @@ changes it.
 | Two Mark Applied calls at once record one application | `apps/web/src/__tests__/posting-state.int.test.ts::two Mark Applied calls at once record one application` |
 | Marking the last row of the last page applied steps back a page | `apps/web/e2e/apply-loop.spec.ts::marking the last row of the last page applied steps back to the page before it` |
 | The list is ordered by `posted_at` desc, then id desc | `apps/web/src/__tests__/actions.int.test.ts::getJobPostings sorts newest posted only` |
+| A posting with no posted date is ordered, paged and filtered by the day it was first stored | `apps/web/src/__tests__/actions.int.test.ts::a posting with no posted date is ordered, paged and filtered by the day it was first stored` |
+| The web says "first seen" for a posting with no posted date | `apps/web/src/components/__tests__/DiscoveredJobsTable.test.tsx::a posting with no posted date says when it was first seen` |
+| MCP returns a missing posted date as null, beside `created_at` | `apps/web/src/__tests__/mcp.int.test.ts::a posting with no posted date has posted_at null beside created_at, and counts from the day it was first stored` |
 | A link is refused, not re-pointed | `apps/web/src/__tests__/link.int.test.ts::a link is refused, not re-pointed, and the same pair twice changes nothing` |
 | A feed ingests only the surfaced ids, under the board's source | `apps/worker/tests/test_feed_pipeline.py::test_run_feed_keeps_only_surfaced_ids_and_counts_unresolved` |
 | A failed feed download costs the feed, not the pass | `apps/worker/tests/test_pass_records.py::test_a_failed_feed_download_is_recorded_and_the_pass_goes_on` |
