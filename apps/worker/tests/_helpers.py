@@ -126,7 +126,7 @@ def link_application(conn, posting_id: int) -> int:
 class FakeResponse:
     """Mimics a requests.Response: json()/text + a raise_for_status that can
     raise an injected exception (to exercise error propagation). Also exposes
-    the redirect-shaped surface (`status_code`, `headers`, `is_redirect`) that
+    the redirect-shaped surface (`status_code`, `headers`, `is_redirect`, `cookies`) that
     `util.get_redirect_safe` inspects, defaulted to a plain 200 non-redirect."""
 
     def __init__(self, payload=None, *, text="", raise_exc=None,
@@ -137,6 +137,7 @@ class FakeResponse:
         self.status_code = status_code
         self.headers = headers or {}
         self.is_redirect = is_redirect
+        self.cookies = {}
 
     def raise_for_status(self):
         if self._raise_exc is not None:

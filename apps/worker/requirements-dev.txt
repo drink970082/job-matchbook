@@ -6,6 +6,7 @@
 # test_requirements.py). To actually RUN the worker, install requirements.txt.
 # Install with:  pip install -r requirements-dev.txt
 requests>=2.31
+idna>=3
 beautifulsoup4>=4.12
 # Recipe validation against apps/web/src/lib/recipe.schema.json (ats_worker/recipe_schema.py).
 jsonschema>=4.18

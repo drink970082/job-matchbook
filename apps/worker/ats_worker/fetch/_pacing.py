@@ -28,6 +28,8 @@ from datetime import timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlparse
 
+from ats_worker.util import get_redirect_safe
+
 # Workday publishes no rate limit. 0.5s caps one tenant at 2 req/s, about what a
 # serial fetch issues anyway at typical latency; it only spaces bursts.
 MIN_INTERVAL = 0.5
@@ -96,7 +98,7 @@ class HostPacer:
             cached = self._slot(host, delay)
             if cached is not None:
                 return cached
-            resp = getattr(http, method)(url, **kwargs)
+            resp = get_redirect_safe(http, url, method=method, **kwargs)
             if getattr(resp, "status_code", None) != 429:
                 return resp
             wait = retry_after(resp, self._wall())

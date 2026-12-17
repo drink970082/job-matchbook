@@ -7,7 +7,12 @@ U+00A0, which the whitespace-collapse must fold to a normal space.
 """
 from __future__ import annotations
 
+import random
+from urllib.parse import urlsplit
+
 import pytest
+import requests
+import urllib3
 
 from ats_worker.util import (get_redirect_safe, html_to_text, is_safe_public_url,
                              join_present, to_iso_date)
@@ -120,6 +125,125 @@ def test_is_safe_public_url_blocks_legacy_ipv4_and_dotless_bypasses():
     assert is_safe_public_url("https://boards.greenhouse.io/x") is True  # still allowed
 
 
+# Each URL with the host the WHATWG URL parser (a browser) reads in it, None when it reads
+# none; urllib, urllib3 and requests read another one in some of them, or none.
+_AMBIGUOUS = [
+    ("http://10.0.0.5\\@example.com/", "10.0.0.5"),
+    ("http://10.0.0.5\\.example.com/", "10.0.0.5"),
+    ("http://example.com\\@10.0.0.5/", "example.com"),
+    ("http:\\\\10.0.0.5\\x", "10.0.0.5"),
+    ("http:/\\10.0.0.5/", "10.0.0.5"),
+    ("http:/10.0.0.5/", "10.0.0.5"),
+    ("http:10.0.0.5/", "10.0.0.5"),
+    ("http:///10.0.0.5/", "10.0.0.5"),
+    ("http://example.com@10.0.0.5/", "10.0.0.5"),
+    ("http://example.com:80@10.0.0.5/", "10.0.0.5"),
+    ("http://a@example.com@10.0.0.5/", "10.0.0.5"),
+    ("http://@example.com/", "example.com"),
+    ("http://10.0.0.5:80\\@example.com/", "10.0.0.5"),
+    ("http://10.0.\t0.5/", "10.0.0.5"),
+    ("http://10.0.0.5\n/", "10.0.0.5"),
+    ("ht\ttp://10.0.0.5/", "10.0.0.5"),
+    ("\x01http://10.0.0.5/", "10.0.0.5"),
+    ("http://exam ple.com/", None),
+    ("http://example.com\x00.example.org/", None),
+    ("http://%31%30.0.0.5/", "10.0.0.5"),
+    ("http://10.0.0.5%2f.example.com/", None),
+    ("http://\uff11\uff10.0.0.5/", "10.0.0.5"),                   # full-width digits
+    ("http://10\u30020\u30020\u30025/", "10.0.0.5"),              # ideographic full stops
+    ("http://\U0001fbf1\U0001fbf0.0.0.5/", "10.0.0.5"),           # segmented digits
+    ("http://\u24dbocalhost/", "localhost"),                     # circled letter
+    ("http://loca\u00adlhost/", "localhost"),                    # soft hyphen
+    ("http://example.com\uff0f.example.org/", None),             # full-width solidus
+    ("http://127.0x.0x.1/", "127.0.0.1"),                        # "0x" is a zero there
+    ("http://0x/", "0.0.0.0"),
+    ("http://10.0.0.5./", "10.0.0.5"),
+    ("http://1.2.3.08/", None),
+    ("http://example.com.1/", None),
+    ("http://1.2.3.4.5/", None),
+    ("http://[::ffff:10.0.0.5]/", "[::ffff:a00:5]"),
+    ("http://[8.8.8.8]/", None),
+    ("http://[::1]example.com/", None),
+    ("http://[v1.x]/", None),
+    ("http://[::1/", None),
+    ("http://a..b/", "a..b"),
+    ("http://.example.com/", ".example.com"),
+    ("http://example.com:80:81/", None),
+    ("http://example.com:x/", None),
+    ("http://LOCALHOST/", "localhost"),
+    ("http://a.localhost/", "a.localhost"),
+    ("//10.0.0.5/", None),
+    ("http://", None),
+]
+
+
+@pytest.mark.parametrize("url", [u for u, _ in _AMBIGUOUS], ids=ascii)
+def test_is_safe_public_url_refuses_a_host_that_is_internal_or_read_in_two_ways(url):
+    assert is_safe_public_url(url) is False
+
+
+@pytest.mark.parametrize("value", [None, "", 5, {"a": 1}, ["http://example.com"], b"http://example.com"])
+def test_is_safe_public_url_refuses_what_is_not_text(value):
+    assert is_safe_public_url(value) is False
+
+
+@pytest.mark.parametrize("url,host", [
+    ("https://boards.greenhouse.io/x", "boards.greenhouse.io"),
+    ("HTTPS://Boards.Greenhouse.IO/x", "boards.greenhouse.io"),
+    (" https://example.com/x\n", "example.com"),                # as scraped
+    ("https://example.com", "example.com"),
+    ("https://example.com.", "example.com."),
+    ("https://example.com:8443/x", "example.com"),
+    ("https://example.com:/x", "example.com"),
+    ("https://example.com?next=//a@b", "example.com"),
+    ("https://example.com#//a@b", "example.com"),
+    ("https://example.com/a\\@b", "example.com"),                # after the authority
+    ("https://acme_co.wd5.myworkdayjobs.com/x", "acme_co.wd5.myworkdayjobs.com"),
+    ("https://-a-.example.com/", "-a-.example.com"),
+    ("https://1.example.com/", "1.example.com"),
+    ("https://8.8.8.8:8443/x", "8.8.8.8"),
+    ("https://134744072/", "134744072"),                        # 8.8.8.8
+    ("https://[2606:4700::1111]/x", "[2606:4700::1111]"),
+    ("https://[2606:4700::1111]:8443", "[2606:4700::1111]"),
+    ("https://xn--mller-kva.example/", "xn--mller-kva.example"),
+    ("https://m\u00fcller.example/jobs", "xn--mller-kva.example"),
+    ("https://M\u00dcLLER.example/jobs", "xn--mller-kva.example"),
+    ("https://\u6c42\u4eba.example/", "xn--gmqu33e.example"),
+], ids=ascii)
+def test_is_safe_public_url_allows_a_public_host_and_requests_connects_to_it(url, host):
+    assert is_safe_public_url(url) is True
+    sent = requests.Request("GET", url, params={"q": 1}).prepare().url
+    assert urllib3.util.parse_url(sent).host == host
+    assert urlsplit(sent).hostname == host.strip("[]")
+
+
+def test_is_safe_public_url_accepts_only_what_the_parsers_agree_on():
+    """Hosts and the characters that split an authority, joined at random. Whatever passes
+    the check must be the same public host for urllib and for what `requests` sends."""
+    rng = random.Random(0)
+    hosts = ["10.0.0.5", "127.1", "localhost", "example.com", "8.8.8.8", "[::1]",
+             "[2606:4700::1111]", "m\u00fcller.example", "0x7f.1", "\uff11\uff10.0.0.5"]
+    joins = ["", "/", "\\", "@", "#", "?", ":", ":80", ".", "%2f", "\t", "\n", "\r", " ", "\x00",
+             "\x0b", "\xa0", "\x85", "\u2028", ";", "&", "[", "]", "\uff0f", "\uff20", "\u3002"]
+    internal = {"10.0.0.5", "127.1", "localhost", "::1", "0x7f.1"}
+    accepted = 0
+    for _ in range(30_000):
+        url = rng.choice(["http://", "http://", "http://", "http:/", "http:", "http:\\\\", " http://"])
+        for _ in range(rng.randint(1, 3)):
+            url += rng.choice(hosts) + rng.choice(joins)
+        if not is_safe_public_url(url):
+            continue
+        accepted += 1
+        try:
+            sent = requests.Request("GET", url).prepare().url
+        except requests.RequestException:
+            continue   # never sent
+        connects_to = urllib3.util.parse_url(sent).host.strip("[]").rstrip(".")
+        assert urlsplit(sent).hostname.rstrip(".") == connects_to, ascii(url)
+        assert connects_to not in internal, ascii(url)
+    assert accepted > 500
+
+
 # --- get_redirect_safe: per-hop redirect re-validation --------------------
 
 def test_get_redirect_safe_follows_a_legit_redirect_to_a_public_target():
@@ -149,6 +273,35 @@ def test_get_redirect_safe_refuses_redirect_to_internal_target_without_requestin
 
     assert len(sess.calls) == 1  # only the initial (safe) hop was requested
     assert not any("169.254.169.254" in c[1] for c in sess.calls)
+
+
+@pytest.mark.parametrize("location", [
+    "//10.0.0.5/", "//10.0.0.5\\@example.com/", "http://10.0.0.5\\@example.com/", "http:10.0.0.5/",
+    "http:/10.0.0.5/", "http:///10.0.0.5/", "http://example.com@10.0.0.5/", "http://127.1/", "http://[::1]/",
+    "\\\\10.0.0.5/", "/\\10.0.0.5/", "///10.0.0.5/", "ftp://example.com/", "file:///etc/passwd",
+])
+def test_get_redirect_safe_never_leaves_for_a_location_that_hides_its_host(location):
+    redirect = FakeResponse(status_code=302, is_redirect=True, headers={"location": location})
+    sess = FakeSession(responses=[redirect, FakeResponse()])
+    try:
+        get_redirect_safe(sess, "https://example.com/start", timeout=5)
+    except ValueError:
+        pass
+    assert {urllib3.util.parse_url(url).host for _, url, _ in sess.calls} == {"example.com"}
+
+
+@pytest.mark.parametrize("status,method,body", [
+    (301, "GET", None), (302, "GET", None), (303, "GET", None), (307, "POST", {"a": 1}), (308, "POST", {"a": 1})])
+def test_get_redirect_safe_repeats_a_post_only_for_307_and_308(status, method, body):
+    redirect = FakeResponse(status_code=status, is_redirect=True, headers={"location": "/b?p=1"})
+    sess = FakeSession(responses=[redirect, FakeResponse()])
+
+    get_redirect_safe(sess, "https://example.com/a", method="post", timeout=5,
+                      params={"p": 1}, json={"a": 1}, headers={"H": "h"})
+
+    sent, url, kwargs = sess.calls[1]
+    assert (sent, url, kwargs.get("json"), kwargs["headers"]) == (method, "https://example.com/b?p=1", body, {"H": "h"})
+    assert "params" not in kwargs
 
 
 def test_get_redirect_safe_raises_after_too_many_redirects():

@@ -432,9 +432,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
     under-patches and is not used.
   - **SSRF.** A URL taken from third-party HTML (a detail link, a pagination link, an
-    embedded-board page) is checked with `util.is_safe_public_url` before it is fetched;
-    `util.get_redirect_safe` re-checks every redirect hop on the feed and `custom` paths,
-    and the `browser` path checks each navigation and the post-redirect `page.url` (§11).
+    embedded-board page) is checked with `util.is_safe_public_url` before it is fetched. It
+    accepts only an authority that every HTTP client reads the same way: a plain or
+    internationalized host name or an IP literal, and a port; no user info.
+    `util.get_redirect_safe` re-checks every redirect hop on the `custom` path, the feed's
+    embedded-board lookup, and every adapter whose slug reaches the request host (§11);
+    the `browser` path checks each navigation and the post-redirect `page.url`. The other
+    adapters and the feed's list request a fixed host and follow its redirects unchecked.
 
   **Source coverage matrix.** *Adapter* = can fetch a JD; *feed router* = `resolve_url`
   maps the host; *watchlist* = enumerable per-board source (in `VALID_SOURCES`).
@@ -1756,8 +1760,8 @@ changes it.
     (public at check time, internal at fetch), (c) a hostname that statically
     resolves internal (e.g. `metadata.google.internal`). Accepted for a single-user
     worker fetching a curated board list with `browser` sources gated off by
-    default; the feed/custom paths re-validate every redirect hop before it is
-    requested (`util.get_redirect_safe`, §7.1).
+    default; plain-HTTP requests to a host that data chose re-validate every redirect
+    hop before it is requested (`util.get_redirect_safe`, §7.1).
   - **JD prompt-injection can skew a requirements or triage verdict.** A hostile JD can
     talk the model into a wrong answer, and code decides the verdict from it; a triage
     verdict is final. Whether it can reach

@@ -112,6 +112,8 @@ def test_workday_fetch_pages_and_enriches_via_detail():
     detail_payload = load("workday_detail.json")
 
     class FakeResp:
+        is_redirect = False
+
         def __init__(self, data):
             self._data = data
 
@@ -126,13 +128,13 @@ def test_workday_fetch_pages_and_enriches_via_detail():
             self.posts = []
             self.gets = []
 
-        def post(self, url, json=None, headers=None, timeout=None):
+        def post(self, url, json=None, headers=None, timeout=None, **_kw):
             self.posts.append((url, json))
             if json["offset"] == 0:
                 return FakeResp(list_payload)
             return FakeResp({"total": 2, "jobPostings": []})
 
-        def get(self, url, headers=None, timeout=None):
+        def get(self, url, headers=None, timeout=None, **_kw):
             self.gets.append(url)
             return FakeResp(detail_payload)
 
@@ -152,6 +154,8 @@ def test_workday_fetch_one_pulls_only_the_surfaced_job():
     detail_payload = load("workday_detail.json")
 
     class FakeResp:
+        is_redirect = False
+
         def __init__(self, data):
             self._data = data
 
@@ -166,7 +170,7 @@ def test_workday_fetch_one_pulls_only_the_surfaced_job():
             self.gets = []
             self.posts = []
 
-        def get(self, url, headers=None, timeout=None):
+        def get(self, url, headers=None, timeout=None, **_kw):
             self.gets.append(url)
             return FakeResp(detail_payload)
 
@@ -218,7 +222,7 @@ def test_stored_workday_row_rechecks_at_a_well_formed_job_url():
     gets = []
 
     class Sess:
-        def get(self, url, headers=None, timeout=None):
+        def get(self, url, headers=None, timeout=None, **_kw):
             gets.append(url)
             return _Resp(load("workday_detail.json"))
 
@@ -255,6 +259,8 @@ def test_workday_fetch_one_missing_args_returns_none():
 
 
 class _Resp:
+    is_redirect = False
+
     def __init__(self, data, *, raise_exc=None):
         self._data = data
         self._raise_exc = raise_exc
@@ -285,13 +291,13 @@ class _PagedSession:
         self.posts = []
         self.gets = []
 
-    def post(self, url, json=None, headers=None, timeout=None):
+    def post(self, url, json=None, headers=None, timeout=None, **_kw):
         idx = len(self.posts)
         self.posts.append((url, json))
         total, paths = self._pages[idx] if idx < len(self._pages) else (0, [])
         return _Resp({"total": total, "jobPostings": _stubs(paths)})
 
-    def get(self, url, headers=None, timeout=None):
+    def get(self, url, headers=None, timeout=None, **_kw):
         self.gets.append(url)
         for p in self._bad:
             if url.endswith(p):
@@ -379,13 +385,13 @@ def test_workday_fetch_skips_empty_external_id():
             self.posts = []
             self.gets = []
 
-        def post(self, url, json=None, headers=None, timeout=None):
+        def post(self, url, json=None, headers=None, timeout=None, **_kw):
             self.posts.append((url, json))
             if json["offset"] == 0:
                 return _Resp({"total": 2, "jobPostings": _stubs(["/job/a/R1", "/job/a/R2"])})
             return _Resp({"total": 2, "jobPostings": []})
 
-        def get(self, url, headers=None, timeout=None):
+        def get(self, url, headers=None, timeout=None, **_kw):
             self.gets.append(url)
             if url.endswith("/job/a/R1"):
                 # has a real GUID
@@ -440,6 +446,8 @@ class _WdGateSession:
         self.gets = []
 
     class _Resp:
+        is_redirect = False
+
         def __init__(self, data):
             self._data = data
 
@@ -449,12 +457,12 @@ class _WdGateSession:
         def json(self):
             return self._data
 
-    def post(self, url, json=None, headers=None, timeout=None):
+    def post(self, url, json=None, headers=None, timeout=None, **_kw):
         if json["offset"] == 0:
             return self._Resp(load("workday_list.json"))
         return self._Resp({"total": 2, "jobPostings": []})
 
-    def get(self, url, headers=None, timeout=None):
+    def get(self, url, headers=None, timeout=None, **_kw):
         self.gets.append(url)
         return self._Resp(load("workday_detail.json"))
 

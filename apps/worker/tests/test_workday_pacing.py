@@ -33,6 +33,8 @@ class Clock:
 
 
 class Resp:
+    is_redirect = False
+
     def __init__(self, status=200, data=None, headers=None):
         self.status_code = status
         self.headers = headers or {}
@@ -53,7 +55,7 @@ class Session:
     def __init__(self, clock, scripts):
         self.clock, self.scripts, self.sent = clock, scripts, []
 
-    def get(self, url, headers=None, timeout=None):
+    def get(self, url, headers=None, timeout=None, **_kw):
         host = url.split("/")[2].split(".")[0]
         self.sent.append((self.clock.now(), host))
         script = self.scripts.get(host, [Resp()])
@@ -122,7 +124,7 @@ def test_board_list_post_is_paced_and_retried(clock):
     posts = []
 
     class Board:
-        def post(self, url, json=None, headers=None, timeout=None):
+        def post(self, url, json=None, headers=None, timeout=None, **_kw):
             posts.append(clock.now())
             if len(posts) == 1:
                 return Resp(429, headers={"Retry-After": "3"})
