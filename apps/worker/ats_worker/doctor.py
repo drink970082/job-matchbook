@@ -29,7 +29,6 @@ Check = namedtuple("Check", "label ok detail core")
 # lazily, so requiring it here would
 # false-fail a `--once` user on the default ollama provider.
 _WORKER_DEPS = ("requests", "bs4", "pycountry", "geonamescache")
-_DEFAULT_DB = "../web/prisma/applications.db"   # matches run.py --db default
 
 
 def _env_file(path: str) -> dict:
@@ -62,7 +61,10 @@ def _dep_row(find_spec) -> Check:
                  else f"missing {', '.join(missing)} — run: make setup", core=True)
 
 
-def _db_row(db_path: str, connect) -> Check:
+def _db_row(db_path: str | None, connect) -> Check:
+    if not db_path:
+        return Check("database", False, "DB_PATH is not set, and the worker has no default: put "
+                     "the path of the database the web uses in apps/worker/.env", core=True)
     if not os.path.exists(db_path):
         return Check("database", False, f"{db_path} not found — run: make setup", core=True)
     try:
@@ -131,7 +133,7 @@ def _backend_row() -> Check:
                  f"fails settings_invalid. Choices: {choices}", core=False)
 
 
-def _settings_row(db_path: str, connect) -> tuple[Check, tuple]:
+def _settings_row(db_path: str | None, connect) -> tuple[Check, tuple]:
     """The providers a pass would use, by the pass's own `settings.resolve` over the stored
     row, and whether each has the key it needs; and those providers (none on a failure).
     Reads which keys are stored and for which base URL, never a key's value."""
@@ -141,7 +143,7 @@ def _settings_row(db_path: str, connect) -> tuple[Check, tuple]:
         from . import settings  # lazy: it imports providers, which may be missing a dep
     except ImportError as exc:
         return no(f"cannot resolve: {exc} — run: make setup")
-    if not os.path.exists(db_path):
+    if not db_path or not os.path.exists(db_path):
         return no("no database")
     try:
         conn = connect(db_path)
@@ -209,8 +211,9 @@ def format_report(checks) -> str:
 
 def main(argv=None) -> int:
     # The process environment wins, as in run.main: both must open the same database.
-    env = {**_env_file(".env"), **os.environ}
-    db_path = env.get("DB_PATH", _DEFAULT_DB)
+    env_file = _env_file(".env")
+    env = {**env_file, **os.environ}
+    db_path = os.environ.get("DB_PATH") or env_file.get("DB_PATH")
 
     def http_get(url):
         import requests  # lazy: requests itself may be the missing dep

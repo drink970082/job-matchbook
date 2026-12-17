@@ -60,8 +60,9 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-# EDIT: your checkout. The worker resolves .env and the default --db
-# (../web/prisma/applications.db) relative to this directory.
+# EDIT: your checkout. The worker reads .env in this directory. It must set DB_PATH, the
+# database the web uses (SETUP, Path B), unless ExecStart passes `--db`: there is no default, and
+# without either the unit ends in `failed`.
 WorkingDirectory=/home/YOU/ats/apps/worker
 # EDIT: the interpreter that has requirements.txt installed. `/usr/bin/python3` is right
 # only if you installed there; a pyenv/conda/venv user must give the absolute path to
@@ -70,8 +71,8 @@ WorkingDirectory=/home/YOU/ats/apps/worker
 # No flag here sets a provider, a model, a cap or a key: they are stored in the web (Settings,
 # AI provider), and so are the sources and the pass interval. The worker refuses to start on a
 # flag it does not know, so a unit or a drop-in that still carries one (`--provider-backend`,
-# `--requirements-call-cap`, `--triage-backend`, `--fetch-only`, ...) ends in `failed`. `--db` and `--env`
-# name other files than the defaults; `--run-now` runs a pass at every start.
+# `--requirements-call-cap`, `--triage-backend`, `--fetch-only`, ...) ends in `failed`. `--db` names
+# the database instead of DB_PATH, `--env` another file than .env; `--run-now` runs a pass at every start.
 ExecStart=/usr/bin/python3 -m ats_worker.run
 
 # LOAD-BEARING. The pipeline's progress lines are plain `print()` with no flush=, so under

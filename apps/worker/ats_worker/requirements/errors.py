@@ -14,12 +14,13 @@ PROVIDER_ERROR_CATEGORIES = frozenset({
 
 class ModelResponseError(RuntimeError):
     """A model provider returned output that cannot be used safely. `category`, when
-    the raiser knows the cause, is one of PROVIDER_ERROR_CATEGORIES."""
+    the raiser knows the cause, is one of PROVIDER_ERROR_CATEGORIES. `forbidden`: the cause
+    is a 403, which can be about the plan or the model and so is no proof of a logout."""
 
-    def __init__(self, *args, category: str | None = None):
+    def __init__(self, *args, category: str | None = None, forbidden: bool = False):
         super().__init__(*args)
         assert category is None or category in PROVIDER_ERROR_CATEGORIES
-        self.category = category
+        self.category, self.forbidden = category, forbidden
 
 
 _UNREACHABLE_NAMES = {"ConnectionError", "ConnectTimeout", "NewConnectionError",
@@ -59,8 +60,7 @@ def provider_failure_category(exc: BaseException | None) -> str:
     return "provider_error"
 
 
-# Phrases, not bare words: stderr can echo prompt text, and a JD says "401(k)" and
-# "sales quota". A status number only counts next to an HTTP/status/error word.
+# Phrases, not bare words. A status number only counts next to an HTTP/status/error word.
 _STATUS = r"(?:http|status|error|code)[\s:/=.\d]*\b{}\b"
 _CLI_QUOTA = re.compile("|".join((
     r"usage limit", r"rate[ -]limit(?:ed| exceeded| reached)?\b", r"insufficient_quota",
@@ -68,18 +68,32 @@ _CLI_QUOTA = re.compile("|".join((
 _CLI_AUTH = re.compile("|".join((
     r"not logged in", r"please (?:log ?in|sign in)", r"login required", r"run `?\S+ login",
     r"unauthori[sz]ed", r"authentication (?:failed|required|error)",
-    r"token (?:has )?expired", _STATUS.format(401))))
-_CLI_TAIL_LINES = 5
+    r"token (?:has )?expired", r"token (?:was |has been )?revoked", r"please run /login",
+    r"log out and sign in again", _STATUS.format(401))))
+_CLI_STATUS = re.compile(r"\bstatus:? (\d{3})\b")
 
 
-def cli_failure_category(stderr: str) -> str | None:
-    """Best-effort cause of a non-zero CLI exit, read from the last few stderr lines
-    only (stdout carries model output, earlier stderr can echo the prompt). The markers
-    are not verified against every CLI version; no match leaves the failure
-    uncategorized (`provider_error`)."""
-    text = "\n".join((stderr or "").strip().lower().splitlines()[-_CLI_TAIL_LINES:])
+def cli_failure_category(message: str) -> str | None:
+    """Best-effort cause in a CLI's own error message. Pass nothing that can hold text of a
+    prompt or an answer. A status the message names decides alone; the phrases are not
+    verified against every CLI version. No match leaves the failure uncategorized
+    (`provider_error`)."""
+    text = message.lower()
+    if status := _CLI_STATUS.search(text):
+        return {"401": "provider_auth", "429": "quota_exhausted"}.get(status[1])
     if _CLI_QUOTA.search(text):
         return "quota_exhausted"
     if _CLI_AUTH.search(text):
         return "provider_auth"
     return None
+
+
+def codex_error(stderr: str, prompt: str) -> str:
+    """The last `ERROR: ` line `codex exec` wrote itself, else "". Its stderr is a header, the
+    prompt word for word (seen on long prompts and control characters too), then its errors and,
+    under a line `codex` or `thinking`, the model's text. Only what is between the prompt and
+    the model's text is read; with no such echo, nothing is."""
+    stderr, prompt = (t.replace("\r\n", "\n").replace("\r", "\n") for t in (stderr or "", prompt))
+    _, echo, rest = stderr.rpartition(prompt.strip() or "\0")
+    own = re.split(r"^(?:codex|thinking)$", rest, maxsplit=1, flags=re.M)[0] if echo else ""
+    return next((line for line in reversed(own.split("\n")) if line.startswith("ERROR: ")), "")

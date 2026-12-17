@@ -74,7 +74,7 @@ code), or the board shape of step 5 (without it the board's URL is not recognize
    sources (Settings). The worker reads them from the database at every pass and writes
    none of them; there is no config file. The requirements stage records a verdict per posting in
    `requirements_verdicts` and never deletes one.
-2. `.env` — copy `.env.example` → `.env`: `DB_PATH`, and optionally `OLLAMA_NUM_CTX`. No
+2. `.env` — copy `.env.example` → `.env`: `DB_PATH`, which is required. No
    provider, key or cap is read from it or from a flag; there is no default provider.
 
 ## Run
