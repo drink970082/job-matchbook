@@ -14,6 +14,9 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- `feat/worker-bot-wall-and-breaker`: #400, #398, #397 (the bot wall, one throttle, the
+  breaker of the paged adapters). Being built.
+
 ## Do next — the pick order
 
 1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's

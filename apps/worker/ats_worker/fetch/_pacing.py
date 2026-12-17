@@ -1,8 +1,6 @@
-"""Per-host request pacing with bounded 429 retry (#273).
+"""Per-host request pacing with bounded 429 retry (#273), and the bot wall (#400).
 
-Workday throttles per tenant host and answers 429 well before a pass is done: the
-fetch stage spends the budget, then expire's re-checks get 429 for nearly every row.
-So every Workday request goes through one `HostPacer`, which
+Every Workday request goes through the one `PACER`, which
 
 - spaces requests to the same host by MIN_INTERVAL (other hosts are not held back),
 - on 429 waits Retry-After (delta-seconds or an HTTP-date) when given, else
@@ -14,7 +12,11 @@ So every Workday request goes through one `HostPacer`, which
   Retry-After above MAX_DELAY, or one that cannot be read, is not clamped and retried:
   retrying sooner than the server asked is not compliance (DEC-7). The host gives up at
   once and cools for that long (at least COOLDOWN, at most MAX_COOLDOWN). So the time
-  one throttled tenant costs a pass is bounded per host.
+  one throttled tenant costs a pass is bounded per host,
+- raises `BotWall` on a Cloudflare challenge (`util.is_bot_wall`), at once: no wait answers
+  it. The host then gets no request for the rest of the pass, in any stage: every later one
+  raises `BotWall` with `remembered` set. The next pass asks the host again. Outside a pass
+  (the add-a-board check) a wall is remembered for COOLDOWN.
 
 Thread-safe: the feed calls fetch_one from a thread pool. A slot is reserved under
 the lock and slept for outside it; the cooldown is re-checked after the sleep.
@@ -28,7 +30,7 @@ from datetime import timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlparse
 
-from ats_worker.util import get_redirect_safe
+from ats_worker.util import BotWall, get_redirect_safe, is_bot_wall
 
 # Workday publishes no rate limit. 0.5s caps one tenant at 2 req/s, about what a
 # serial fetch issues anyway at typical latency; it only spaces bursts.
@@ -70,25 +72,42 @@ class HostPacer:
         self._clock, self._sleep, self._wall = clock, sleep, wall
         self._lock = threading.Lock()
         self._next: dict[str, float] = {}        # host -> earliest next send
-        self._cooling: dict[str, tuple[float, object]] = {}  # host -> (until, 429 resp)
+        self._cooling: dict[str, tuple[float, object]] = {}  # host -> (until, its answer)
+        self._in_pass = False
+
+    def pass_boundary(self, *, started: bool) -> None:
+        """A pass starts, or has made its last board request: forget every wall. While a
+        pass runs, a wall found is remembered until the next boundary. A rate limit's
+        cooldown is the server's to end, so it stays."""
+        with self._lock:
+            self._in_pass = started
+            self._cooling = {h: c for h, c in self._cooling.items() if not is_bot_wall(c[1])}
+
+    def _cooled(self, host: str):
+        """What the host answers while it cools down (its last 429), or None; raises for a
+        walled host. Called with the lock held."""
+        until, resp = self._cooling.get(host, (0.0, None))
+        if resp is None or until <= self._clock():
+            return None
+        if is_bot_wall(resp):
+            raise BotWall(resp, host, remembered=True)
+        return resp
 
     def _slot(self, host: str, delay: float = 0.0):
         """Reserve the host's next send slot and wait for it; None to send, or the
         cached 429 while the host is cooling down."""
         with self._lock:
+            cached = self._cooled(host)
+            if cached is not None:
+                return cached
             now = self._clock()
-            cooling = self._cooling.get(host)
-            if cooling and cooling[0] > now:
-                return cooling[1]
             last = self._next.get(host)
             at = max(now + delay, now if last is None else last + MIN_INTERVAL)
             self._next[host] = at
         if at > now:
             self._sleep(at - now)
             with self._lock:   # another thread may have cooled the host meanwhile
-                cooling = self._cooling.get(host)
-                if cooling and cooling[0] > self._clock():
-                    return cooling[1]
+                return self._cooled(host)
         return None
 
     def request(self, http, method: str, url: str, **kwargs):
@@ -99,6 +118,11 @@ class HostPacer:
             if cached is not None:
                 return cached
             resp = get_redirect_safe(http, url, method=method, **kwargs)
+            if is_bot_wall(resp):
+                with self._lock:
+                    self._cooling[host] = (
+                        math.inf if self._in_pass else self._clock() + COOLDOWN, resp)
+                raise BotWall(resp, host)
             if getattr(resp, "status_code", None) != 429:
                 return resp
             wait = retry_after(resp, self._wall())
@@ -110,3 +134,7 @@ class HostPacer:
         with self._lock:
             self._cooling[host] = (self._clock() + cool, resp)
         return resp
+
+
+# One for the process, so a host that cools in one stage is left alone in the next.
+PACER = HostPacer()

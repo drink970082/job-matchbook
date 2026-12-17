@@ -76,29 +76,24 @@ Every inconclusive row's stored category accounts for it exactly:
   own statement, and a relisted posting reopens through the list. A paused requisition
   also reads `active: false`; it cannot be applied to while paused.
 
-### Workday (3,968 open, 82 kept): needs an operator decision
+### Workday (3,968 open, 82 kept): the wall is accepted
 
 - **Signal that would work:** the CXS detail returns a JSON 404 for a missing `/job/` path
   (checked live 2026-11-23, BACKLOG). With a working list, absence keyed by `externalPath`
   (which the stored `job_url` ends in; `recheck_id` already derives it) would also be
   complete, since `paged_details` raises on a failed page and stops at `total`.
 - **Why nothing works today:** both paths sit behind the Cloudflare challenge for this
-  client. Whether the wall keys on the `python-requests` user agent or on the address is
-  unknown; finding out means sending a changed identity, which principle 8 lists as a smell
-  and N6 rules out as evasion. The `custom` and `browser` adapters already send
-  `BROWSER_UA` by default, so the repo's line is not the user agent as such; it is
-  changing identity to get past a refusal.
-- **Operator decision:** (a) accept Workday as uncloseable from this host and say so
-  (board health already names `http_429`; the docs should call it a wall, not a rate
-  limit), or (b) authorize one measured test of a standing, non-rotating user agent for
-  Workday and decide from the result whether that is inside N6. Either way, stop spending
-  the recheck budget on it (next item).
+  client. The wall keys on the client, not on the address or the user-agent string:
+  measured 2026-12-06 on one board, `BROWSER_UA` over plain HTTP got the same page.
+- **Decided:** Workday is uncloseable from plain HTTP, and the product says so: board
+  health and the check category name `bot_wall`, and the recheck spends none of its budget
+  on a walled host. Reading the boards through the browser is #401.
 
 ### Recheck queue (all per-id sources): implement
 
-- **Recommendation: implement** a per-source share of the 50-row budget (round robin by
-  source, or skip a source for the rest of the pass once its host is cooling in the
-  pacer). Over the 14 passes one walled source took 96% of the checks; oracle and jobvite, whose
+- **Built for walls:** a board behind the bot wall is passed over without taking from the
+  50-row budget.
+- **Still open:** a per-source share of the budget, for a host that fails otherwise. Over the 14 passes one walled source took 96% of the checks; oracle and jobvite, whose
   checks are honest, get almost none. No closure rule changes, so no new false-closure
   risk.
 
@@ -153,8 +148,8 @@ detail pages sit behind the same walls (Citadel's Cloudflare). No safe signal.
 |---|---|---|
 | iCIMS | implement: per-id recheck, 410/404 closes | low (measured 410 vs 200) |
 | SmartRecruiters | implement: `active: false` closes in `run_expire` | low (board's own field; relist reopens) |
-| Recheck queue | implement: per-source share of the budget | none (no rule change) |
-| Workday | operator: accept the wall, or authorize one identity test | n/a until a signal gets through |
+| Recheck queue | walled boards are passed over; a per-source share is open | none (no rule change) |
+| Workday | the wall is accepted and named; #401 reads it through the browser | n/a until a signal gets through |
 | Custom | operator: per-board `complete_list` opt-in + total guard | in the opt-in; capped and filtered recipes must stay out |
 | Phenom | keep never-closed; measure completeness first | high today (Microsoft list state unknown) |
 | Browser | keep never-closed | n/a (no signal) |

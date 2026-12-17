@@ -11,6 +11,7 @@ import { addToWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
 import { nameFromSlug, resolveBoardUrl } from '@/lib/board-url'
 import { toast } from 'sonner'
 import { Trash2 } from 'lucide-react'
+import { errorCategoryLabel } from '@/lib/source-lifecycle'
 import { BOARD_HEALTH, type BoardHealth, reachedHydration } from '@/lib/board-health'
 
 export interface WatchlistRow {
@@ -42,6 +43,11 @@ const HEALTH_LABEL: Record<BoardHealth, string> = {
 }
 const ATTENTION: readonly BoardHealth[] = ['fetch_failed', 'empty', 'details_failed', 'bodyless', 'stored_zero', 'teaser']
 
+const FAILED_HINT: Record<string, string> = {
+    bot_wall: 'The site answers the worker with a Cloudflare challenge page: not a rate limit and not a wrong slug. ' +
+        'The worker does not try to get around it, and asks once more on each pass',
+}
+
 function LastFetch({ s }: { s: WatchlistRow }) {
     const at = s.last_fetched_at ? `Last pass ${s.last_fetched_at}`
         : `Fetched on the next worker pass${s.source === 'browser' ? ' if browser sources are on' : ''}`
@@ -52,8 +58,8 @@ function LastFetch({ s }: { s: WatchlistRow }) {
         never_fetched: ['Never fetched', 'text-muted-foreground', at],
         disabled: ['Not fetched: browser sources are off', 'text-muted-foreground',
             'The worker skips browser-recipe boards unless browser sources are on (Settings, Sources)'],
-        fetch_failed: [`Fetch failed: ${s.last_fetch_status}`, 'text-red-600',
-            `${at}. A 404 is usually a wrong slug, or the company moved platforms`],
+        fetch_failed: [`Fetch failed: ${errorCategoryLabel(s.last_fetch_status)}`, 'text-red-600',
+            `${at}. ${FAILED_HINT[s.last_fetch_status ?? ''] ?? 'A 404 is usually a wrong slug, or the company moved platforms'}`],
         empty: ['Board listed nothing', 'text-amber-600', `${at}. Usually a wrong slug, or the company moved platforms`],
         details_failed: [`Detail pages failing: ${s.last_detail_failed} of ${reached}`, 'text-red-600',
             `${at}. The board listed ${s.last_fetched}, but their detail requests returned nothing: throttled or down, not a wrong slug`],

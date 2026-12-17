@@ -75,10 +75,16 @@ def _http(status: int) -> Exception:
     return requests.HTTPError("x", response=SimpleNamespace(status_code=status))
 
 
+def _wall(status: int) -> Exception:
+    return requests.HTTPError("x", response=SimpleNamespace(
+        status_code=status, text="<script>window._cf_chl_opt = {}</script>",
+        headers={"Server": "cloudflare", "Content-Type": "text/html; charset=UTF-8"}))
+
+
 CATEGORY_CASES = [
     (_http(403), "http_403"), (_http(404), "http_404"), (_http(410), "http_410"),
     (_http(429), "http_429"), (_http(500), "http_5xx"), (_http(599), "http_5xx"),
-    (_http(418), "http_error"),
+    (_http(418), "http_error"), (_wall(429), "bot_wall"), (_wall(403), "bot_wall"),
     (requests.ReadTimeout("x"), "timeout"), (requests.ConnectionError("x"), "connection_error"),
     (ValueError("x"), "malformed_response"), (json.JSONDecodeError("x", "", 0), "malformed_response"),
     (RuntimeError("x"), "refresh_error"),

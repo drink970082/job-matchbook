@@ -804,7 +804,7 @@ def test_run_fetch_counts_id_less_stubs_and_lost_details(tmp_path):
              {"job_title": "Sales Manager", "location": "Remote"},
              {"job_title": "Account Executive", "location": "Remote"}]
 
-    def fetch_fn(source, slug, name, *, keep, now):
+    def fetch_fn(source, slug, name, *, keep, now, stopped):
         passed = [s for s in stubs if keep(s) != "drop"]
         return [make_posting("w1")] if passed else []   # the second detail GET failed
 

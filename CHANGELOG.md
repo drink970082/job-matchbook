@@ -7,6 +7,21 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A Workday board behind a bot wall says so, and is no longer retried (#400)**: most Workday
+  sites answer the worker with a Cloudflare challenge page sent as HTTP 429 or 403. It was read
+  as a rate limit: four requests and about 14 seconds of waiting per board on every pass, and
+  `http_429` as the board's health. It is now the category `bot_wall`, in the board's
+  `last_fetch_status`, in a posting's latest check, and as "blocked by a bot wall" in the web.
+  The worker does not try to get around it.
+  - One request per walled site per pass, over the board fetch, the feed and the closure
+    re-check. The next pass asks again.
+  - The re-check's 50 postings per pass go to boards that answer. A walled board's postings
+    keep their place in the queue and are never closed by it. The first pass after the upgrade
+    checks postings of other boards that have waited behind Workday's.
+  - A board that meets the wall part-way keeps the postings already read; a later pass adds the
+    rest.
+  - A real rate limit is retried as before. A block page and a site's own 403 stay `http_403`.
+  - A saved script that looks for `http_429` to find these boards needs `bot_wall`.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description

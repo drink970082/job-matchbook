@@ -65,7 +65,7 @@ class Session:
 @pytest.fixture
 def clock(monkeypatch):
     c = Clock()
-    monkeypatch.setattr(workday, "_PACER", _pacing.HostPacer(clock=c.now, sleep=c.sleep))
+    monkeypatch.setattr(_pacing, "PACER", _pacing.HostPacer(clock=c.now, sleep=c.sleep))
     return c
 
 
@@ -194,7 +194,7 @@ _WALL = 1784851200.0
 
 
 def test_a_date_form_retry_after_within_the_cap_is_waited_and_retried(clock):
-    workday._PACER._wall = lambda: _WALL
+    _pacing.PACER._wall = lambda: _WALL
     sess = Session(clock, {"acme": [
         Resp(429, headers={"Retry-After": "Fri, 24 Jul 2026 00:00:07 GMT"}), Resp()]})
     assert _one(A, sess) is not None
@@ -203,7 +203,7 @@ def test_a_date_form_retry_after_within_the_cap_is_waited_and_retried(clock):
 
 
 def test_a_date_form_retry_after_over_the_cap_gives_up_and_cools(clock):
-    workday._PACER._wall = lambda: _WALL
+    _pacing.PACER._wall = lambda: _WALL
     sess = Session(clock, {"acme": [
         Resp(429, headers={"Retry-After": "Fri, 24 Jul 2026 00:10:00 GMT"}), Resp()]})
     with pytest.raises(requests.HTTPError):
@@ -228,7 +228,7 @@ def test_a_host_that_cools_while_a_request_waits_is_not_sent(clock):
             with pytest.raises(requests.HTTPError):
                 _one(A, other)
 
-    workday._PACER._sleep = sleep
+    _pacing.PACER._sleep = sleep
     _one(A, mine)                      # first send, no wait
     with pytest.raises(requests.HTTPError) as exc:
         _one(A, mine)                  # waits 0.5s; acme cools meanwhile

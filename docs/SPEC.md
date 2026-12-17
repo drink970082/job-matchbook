@@ -413,6 +413,19 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     the error through `stopped` (`fetch.REPORTS_STOP_SOURCES`): `run_fetch` stores those
     postings, records the error's category as the board's health, and counts no absence
     from the short list. The other adapters do not retry.
+  - **Bot wall.** Most Workday tenants answer this client with a Cloudflare challenge page,
+    as a 429 or a 403. It is not a rate limit, and the worker does not try to get around it
+    (principle 8): it says so. `util.is_bot_wall` takes a response for the wall only when
+    every fact holds: status 403 or 429, `Server: cloudflare`, `text/html`, no
+    `Retry-After`, and the challenge itself (the `cf-mitigated: challenge` header, or text
+    only that page carries). Cloudflare's own rate-limit (1015) and block (1020) pages share
+    all but the last, so anything short of it keeps its HTTP category, and a 429 its retries.
+    Any board's failure with such a response has the category `bot_wall`. On Workday the
+    pacer raises `BotWall` at once, with no wait and no retry, and sends that host nothing
+    more for the rest of the pass, in the board fetch, the feed and the re-check; the next
+    pass asks again (`run_fetch` starts that period and `run_expire` ends it). A Workday
+    board that meets the wall past its first list page keeps the postings already walked
+    and reports the wall through `stopped`; the rest is left for a later pass.
   - **Recipes.** `custom` (plain HTTP, `json` or `next-data`) and `browser` (headless
     Chromium and CSS selectors) fetch a board from a stored recipe with no per-site code;
     a board a recipe cannot express is a `browser` recipe, never a new adapter.
@@ -594,7 +607,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     category and leaves it live, because wrongly closing a live posting costs the user a
     job while a missed dead link costs one stale row. So greenhouse, lever, ashby,
     pinpoint and workable close by absence, workday, smartrecruiters, oracle and jobvite by
-    a 404 or 410, and phenom, icims, custom and browser never close.
+    a 404 or 410, and phenom, icims, custom and browser never close. A bot wall is a fact
+    about the host: the check that met it is stored inconclusive (`bot_wall`), the board's
+    other postings are passed over unasked, and none of them loses its place in the queue
+    or counts toward the 50.
   - **`run_feed`** is specified in §9 "Feed ingestion". Its network calls run in a thread
     pool; every database read and write stays on the calling thread, as in `run_requirements`.
   - **`run_requirements`** and **`run_triage`**: the evaluation lifecycle in
@@ -1093,7 +1109,7 @@ to other adapters.
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= stored= new= bodyless= detail_failed= desc_median=` line
   prints, or a failed fetch's closed error category with NULL counts, and the pass goes on
-  to the next board (PRINCIPLES 6). A board stopped early (phenom past its first page)
+  to the next board (PRINCIPLES 6). A board stopped early (phenom or workday past its first page)
   stores what it walked and records the stopping error's category with the figures; the
   web Sources tab shows it as `fetch_failed` (any status but `ok`), though its postings
   were stored. `fetched` is what the board listed (a stub-gate board: the stubs the gate
@@ -1511,6 +1527,10 @@ changes it.
 | An inconclusive check stores only a category of that list | `apps/worker/tests/test_source_enums_sync.py::test_every_inconclusive_check_stores_a_known_category` |
 | `source_lifecycle` returns a stored timestamp as it is | `apps/web/src/lib/__tests__/source-lifecycle.test.ts::returns a stored timestamp as it is, or null when none is stored` |
 | The third consecutive successful, non-empty list without an id closes it | `apps/worker/tests/test_closure.py::test_dropped_id_closes_after_third_successful_pass_not_second` |
+| A Cloudflare challenge is the bot wall; a rate limit, a block page or a 403 of the site's own is not | `apps/worker/tests/test_bot_wall.py::test_what_is_not_the_wall` |
+| A walled host gets one request per pass, over the board fetch, the feed and the re-check | `apps/worker/tests/test_bot_wall.py::test_one_wall_costs_a_pass_one_request_over_its_three_stages` |
+| A walled host's postings keep their place in the re-check queue and take none of its batch | `apps/worker/tests/test_bot_wall.py::test_the_batch_goes_to_the_boards_that_answer` |
+| A wall in the middle of a board closes nothing, and a later pass stores the rest | `apps/worker/tests/test_bot_wall.py::test_a_wall_in_the_middle_of_a_board_keeps_what_was_walked_and_a_later_pass_completes_it` |
 | A failed or empty list never counts toward absence | `apps/worker/tests/test_closure.py::test_failed_and_empty_fetches_do_not_advance_the_count` |
 | A list from a board stopped early never counts toward absence | `apps/worker/tests/test_closure.py::test_a_board_stopped_early_counts_no_absence` |
 | A relisted posting reopens | `apps/worker/tests/test_closure.py::test_relisting_resets_the_count_and_reopens` |

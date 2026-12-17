@@ -73,6 +73,13 @@ test('tells apart a failed fetch, nothing stored, teasers and a board never fetc
         expect.stringContaining('Moved Co'), expect.stringContaining('Teaser Co'), expect.stringContaining('Throttled Co')])
 })
 
+test('a board behind a bot wall is named so, and not as a wrong slug', () => {
+    render(<SourcesTab sources={[row(1, { name: 'Walled Co', health: 'fetch_failed', last_fetch_status: 'bot_wall', last_fetched: null })]} />)
+    const text = screen.getByText('Fetch failed: blocked by a bot wall')
+    expect(text).toHaveAttribute('title', expect.stringContaining('not a rate limit and not a wrong slug'))
+    expect(text).not.toHaveAttribute('title', expect.stringContaining('A 404'))
+})
+
 test('sorts by postings', () => {
     render(<SourcesTab sources={[row(1), row(2), row(3)]} />)
     fireEvent.click(screen.getByRole('button', { name: /Postings \(30d\)/ }))

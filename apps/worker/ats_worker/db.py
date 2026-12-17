@@ -579,20 +579,26 @@ def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, max_attempts
         raise
 
 
-def get_recheck_candidates(conn: sqlite3.Connection, sources, limit: int) -> list[dict]:
+def get_recheck_candidates(conn: sqlite3.Connection, sources) -> list[dict]:
     """Open postings with no application from per-listing sources, least-recently
-    checked first — the expiry re-check queue (pipeline.run_expire). A live check
-    stamps source_last_check_attempted_at (`touch`), so the queue rotates itself
-    without touching updated_at, which orders the requirements and triage queues."""
+    checked first — the expiry re-check queue, whole: pipeline.run_expire takes its batch
+    from the head and passes over a walled host's rows. A check stamps
+    source_last_check_attempted_at, so the queue rotates itself without touching
+    updated_at, which orders the requirements and triage queues. A check the bot wall
+    answered said nothing about the posting and does not move it: such a row stands where
+    its last conclusive check put it."""
     sources = list(sources)
-    if not sources or limit <= 0:
+    if not sources:
         return []
     placeholders = ",".join("?" for _ in sources)
     rows = conn.execute(
-        "SELECT * FROM job_postings WHERE application_id IS NULL "
+        "SELECT id,source,external_id,company_name,company_slug,job_url FROM job_postings "
+        "WHERE application_id IS NULL "
         f"AND source_state<>'closed' AND source IN ({placeholders}) "
-        "ORDER BY COALESCE(source_last_check_attempted_at,updated_at,'') ASC, id ASC LIMIT ?",
-        [*sources, limit],
+        "ORDER BY COALESCE(CASE WHEN source_last_check_error_category='bot_wall' "
+        "THEN source_last_checked_at ELSE source_last_check_attempted_at END,updated_at,'') "
+        "ASC, id ASC",
+        sources,
     ).fetchall()
     return [dict(row) for row in rows]
 
@@ -615,7 +621,7 @@ def record_check_inconclusive(conn, posting_id: int, *, now: str, category: str)
     """A detail check that proved nothing (transient error, no usable key, or the
     adapter declined with None): stamp the attempt and an allow-listed error category
     (source_check.SOURCE_ERROR_CATEGORIES) so the row rotates to the back of
-    get_recheck_candidates' queue. Never 'found', never closed; source_state and
+    get_recheck_candidates' queue (but for `bot_wall`, see there). Never 'found', never closed; source_state and
     updated_at are left alone."""
     conn.execute(
         "UPDATE job_postings SET source_last_check_attempted_at=?,"

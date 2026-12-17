@@ -1,4 +1,4 @@
-import { sourceLifecycleSummary } from '../source-lifecycle'
+import { errorCategoryLabel, sourceLifecycleSummary } from '../source-lifecycle'
 
 describe('source lifecycle summary', () => {
     const posting = {
@@ -23,6 +23,11 @@ describe('source lifecycle summary', () => {
 
     it('reads a state nothing writes as unknown', () => {
         expect(sourceLifecycleSummary({ ...posting, source_state: 'gone' }).state).toBe('unknown')
+    })
+
+    it('keeps the bot_wall category, and labels it', () => {
+        expect(sourceLifecycleSummary({ ...posting, source_last_check_error_category: 'bot_wall' }).last_check_error_category).toBe('bot_wall')
+        expect(['bot_wall', 'http_429', null].map(errorCategoryLabel)).toEqual(['blocked by a bot wall', 'http_429', null])
     })
 
     it('keeps the expiry sweep no_recheck_key category', () => {

@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { ExternalLink, CheckCircle2 } from 'lucide-react'
 import { safeHref } from '@/lib/utils'
 import { reasonLine, type JobPosting } from './DiscoveredJobsTable'
+import { errorCategoryLabel } from '@/lib/source-lifecycle'
 
 interface JobDetailModalProps {
     isOpen: boolean
@@ -77,7 +78,7 @@ export function JobDetailModal({ isOpen, onClose, job, onMarkApplied }: JobDetai
                             <p className="text-xs text-muted-foreground">
                                 {job.source_lifecycle.last_check_outcome === 'inconclusive'
                                     ? `Latest detail attempt inconclusive${job.source_lifecycle.last_check_error_category
-                                        ? ` (${job.source_lifecycle.last_check_error_category})` : ''}` +
+                                        ? ` (${errorCategoryLabel(job.source_lifecycle.last_check_error_category)})` : ''}` +
                                         (job.source_lifecycle.last_check_attempted_at
                                             ? ` · Attempted ${sourceDate(job.source_lifecycle.last_check_attempted_at)}` : '') +
                                         (job.source_lifecycle.last_checked_at

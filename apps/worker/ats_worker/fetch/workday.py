@@ -17,10 +17,10 @@ from urllib.parse import urlparse
 
 import requests
 
+from ats_worker.fetch import _pacing
 from ats_worker.fetch._capabilities import Capabilities, StubGate
-from ats_worker.fetch._pacing import HostPacer
 from ats_worker.fetch._paged import paged_details
-from ats_worker.util import html_to_text, slug_url, to_iso_date
+from ats_worker.util import BotWall, html_to_text, slug_url, to_iso_date
 
 SOURCE = "workday"
 CAPABILITIES = Capabilities(
@@ -34,6 +34,7 @@ CAPABILITIES = Capabilities(
         # The list stub dates itself in relative prose ("Posted 30+ Days Ago"), so
         # parse_stub needs the clock to turn it into a date the max-age gate can read.
         needs_now=True),
+    reports_stop=True,   # a bot wall past the first list page
     # Stubs carry jobReqId, not the stored GUID, and a failed detail drops the row.
     # run_expire's per-id check still closes these rows (through `recheck_id`: fetch_one
     # takes the job path).
@@ -41,8 +42,8 @@ CAPABILITIES = Capabilities(
 _CXS = "https://{tenant}.{dc}.myworkdayjobs.com/wday/cxs/{tenant}/{site}"
 _JSON = {"Content-Type": "application/json"}
 PAGE = 20  # Workday hard-caps the list page size at 20
-# Every Workday request goes through this: per-host spacing + bounded 429 retry (#273).
-_PACER = HostPacer()
+# Every request goes through `_pacing.PACER`: most tenants answer this client with a
+# Cloudflare challenge (a bot wall, not a rate limit), which is named and left alone.
 
 # The list stub's only date is prose: "Posted 30+ Days Ago" / "Posted 5 Days Ago".
 # Match just that English "N[+] Day(s) Ago" form; the number is a LOWER bound on age
@@ -145,13 +146,14 @@ def fetch_one(slug: str, external_id: str, company_name: str,
                          f"got {external_id!r}")
     cxs = _cxs(slug)
     http = session or requests
-    resp = _PACER.request(http, "get", cxs + external_id, headers=_JSON, timeout=timeout)
+    resp = _pacing.PACER.request(http, "get", cxs + external_id, headers=_JSON, timeout=timeout)
     resp.raise_for_status()
     return parse_job(resp.json(), company_name)
 
 
 def fetch(slug: str, company_name: str, session: requests.Session | None = None,
-          timeout: int = 20, keep=None, now=None) -> list[dict]:
+          timeout: int = 20, keep=None, now=None,
+          stopped: list | None = None) -> list[dict]:
     """List a workday board. `keep(stub) -> 'drop' | ...` is an OPTIONAL fetch-cost
     gate: the list stub already carries the title, so a title/age-rejected posting
     can skip its detail GET (the dominant cost — one per posting on boards that run
@@ -161,11 +163,13 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
     stub, but a workday stub has no GUID — `parse_job` takes external_id from the
     detail payload — so the row would key on jobReqId and a later hydration would
     insert a SECOND row under the GUID. Every non-'drop' verdict therefore falls
-    through and hydrates, which is also the fail-open path for a broken predicate."""
+    through and hydrates, which is also the fail-open path for a broken predicate.
+
+    `stopped`: see `_paged.paged_details`."""
     cxs = _cxs(slug)
 
     def _page(http, offset):
-        resp = _PACER.request(
+        resp = _pacing.PACER.request(
             http, "post", cxs + "/jobs",
             json={"appliedFacets": {}, "limit": PAGE, "offset": offset, "searchText": ""},
             headers=_JSON, timeout=timeout,
@@ -180,11 +184,14 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
         if keep is not None and keep(parse_stub(stub, company_name, now)) == "drop":
             return None       # never stored, no detail call, no id to reconcile
         try:
-            detail = _PACER.request(http, "get", cxs + stub["externalPath"],
-                                    headers=_JSON, timeout=timeout)
+            detail = _pacing.PACER.request(http, "get", cxs + stub["externalPath"],
+                                           headers=_JSON, timeout=timeout)
             detail.raise_for_status()
             return parse_job(detail.json(), company_name)
+        except BotWall:
+            raise             # the whole host: ends the board
         except Exception:
             return None
 
-    return paged_details(session, fetch_page=_page, build_row=_row)
+    return paged_details(session, fetch_page=_page, build_row=_row,
+                         label=f"{SOURCE}/{slug}", stopped=stopped)

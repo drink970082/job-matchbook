@@ -31,12 +31,12 @@ from .triage import TRIAGE_ATTEMPTS, TRIAGE_GIVEN_UP, TriageError
 from .requirements.errors import provider_failure_category
 from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SOURCES,
                     REPORTS_STOP_SOURCES, STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES,
-                    STUB_OBSERVES_SOURCES, recheck_id)
+                    STUB_OBSERVES_SOURCES, pass_boundary, recheck_id)
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
 from .scope import prefilter_postings
 from .source_check import observation_error_category
-from .util import to_iso_date
+from .util import BotWall, to_iso_date
 
 
 # --- fetch ----------------------------------------------------------------
@@ -70,6 +70,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     """
     if fetch_fn is None:
         raise ValueError("run_fetch requires an injected fetch_fn (wired in run.py)")
+    pass_boundary(started=True)   # the pass's first stage that asks a board
     tally = counts if counts is not None else {}
     tally.update({"boards_attempted": 0, "boards_failed": 0, "listed": 0,
                   "dropped_title": 0, "dropped_age": 0, "cut": 0,
@@ -583,6 +584,11 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
 
     Per-LISTING sources only: they already have a per-job endpoint, so the check is
     one honest request with a real status. Board sources would need an invented one.
+    A bot wall is a fact about the host, not the posting: the row that met it is recorded
+    inconclusive, the board's other rows are passed over unasked, and none of them, that
+    one included, loses its place in the queue (db.get_recheck_candidates) or counts
+    toward `limit`. So a walled host costs a pass at most one request here, none when an
+    earlier stage already met the wall, and the batch goes to boards that answer.
     `recheck_id_fn(row)` gives the key fetch_one takes (workday: the job path, not the
     stored GUID); a row with none is skipped, recorded inconclusive.
     Err toward alive — only a 404/410 closes a row (`_gone`). Any other error is
@@ -592,9 +598,16 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
     the operator a job while a missed dead link costs one stale row.
     `counts`, when given, gets the pass-record tallies: checked, closed, inconclusive.
     """
-    expired = skipped = found = 0
-    rows = db.get_recheck_candidates(conn, sorted(detail_sources), limit)
-    for row in rows:
+    expired = skipped = found = met_wall = passed_over = 0
+    left = limit
+    walled: set[tuple] = set()   # (source, slug)
+    for row in db.get_recheck_candidates(conn, sorted(detail_sources)):
+        if left <= 0:
+            break
+        if (row["source"], row["company_slug"]) in walled:
+            passed_over += 1
+            continue
+        left -= 1
         key = recheck_id_fn(row)
         if not key:
             db.record_check_inconclusive(conn, row["id"], now=now, category="no_recheck_key")
@@ -607,9 +620,16 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
             if _gone(exc):
                 db.mark_source_closed(conn, row["id"], now=now)
                 expired += 1
-            else:
-                db.record_check_inconclusive(conn, row["id"], now=now,
-                                             category=observation_error_category(exc))
+                continue
+            if observation_error_category(exc) == "bot_wall":
+                walled.add((row["source"], row["company_slug"]))
+                left += 1
+                if isinstance(exc, BotWall) and exc.remembered:   # nothing was sent
+                    passed_over += 1
+                    continue
+                met_wall += 1
+            db.record_check_inconclusive(conn, row["id"], now=now,
+                                         category=observation_error_category(exc))
             continue
         if posting is None:
             # The adapter declined (no usable payload): alive by default, but the
@@ -621,9 +641,14 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
             found += 1
     if skipped:
         print(f"[expire] skipped {skipped} row(s) with no recheck key")
+    if walled:
+        print(f"[expire] {len(walled)} board(s) behind a bot wall: {passed_over} posting(s) "
+              "passed over, still in the queue")
+    pass_boundary(started=False)   # the pass's last stage that asks a board
+    checked = limit - left + met_wall
     if counts is not None:
-        counts.update({"checked": len(rows), "closed": expired,
-                       "inconclusive": len(rows) - expired - found})
+        counts.update({"checked": checked, "closed": expired,
+                       "inconclusive": checked - expired - found})
     return expired
 
 
