@@ -23,6 +23,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     status on the same day is refused, and the message names the history row that has it. A second
     reading of the same mail leaves no duplicate. To take back a wrong status, delete it in the
     history; choosing the earlier one again on the day it was recorded is refused.
+- **MCP `list_jobs` can search description text (#479)**: `search_descriptions: true` also looks for
+  `search` in the descriptions, as "Search in JD" does on the Jobs page. Off by default.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description

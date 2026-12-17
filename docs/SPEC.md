@@ -671,7 +671,8 @@ through Prisma and writes only through Server Actions.
   "The posting state"), `profile_version`, the redacted `job_url` (the apply URL),
   `applied_match`; never the stored `verdict` or `verdict_at`, and none of the web's
   display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set;
-  an applied posting is in no state, so in no list), a literal metadata `search` and
+  an applied posting is in no state, so in no list), a literal `search` in title,
+  company and location (and in the description with `search_descriptions`, off by default) and
   `posted_since`, newest posted first. `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and their searches
   are literal (`%` and `_` match themselves, as in the web); history is
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
@@ -1638,6 +1639,7 @@ changes it.
 | A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
 | MCP sets and clears an override | `apps/web/src/__tests__/mcp-write.int.test.ts::override_job sets and clears through the action` |
 | MCP `list_jobs` with no argument is the remaining set: kept, open, no application | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs with no argument is the remaining set: kept, open, not applied, newest posted first` |
+| MCP `list_jobs` searches description text only when asked | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs finds a word of the description only with search_descriptions, as literal text (#479)` |
 | MCP lists every cut with its reason in one call | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs(state=cut) is every cut with its reason, in one call` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |

@@ -181,6 +181,23 @@ test('list_jobs lists the other states, pages, searches literally and refuses an
     }
 })
 
+test('list_jobs finds a word of the description only with search_descriptions, as literal text (#479)', async () => {
+    const posting = (external_id: string, description: string) => prisma.job_postings.create({ data: makeJobPosting({
+        external_id, job_title: external_id, verdict: 'kept', description }) })
+    await posting('golang', 'You will write Golang services. 100% remote.')
+    await posting('other', 'You will write services in Go. 100 remote days.')
+    const found = async (args: Record<string, unknown>) => titles((await call('list_jobs', args)).data.items)
+    expect(await found({ search: 'write golang' })).toEqual([])
+    expect(await found({ search: 'write golang', search_descriptions: false })).toEqual([])
+    expect(await found({ search: 'write golang', search_descriptions: true })).toEqual(['golang'])
+    expect(await found({ search: '100%', search_descriptions: true })).toEqual(['golang'])
+    // The other fields are still searched, and no description comes back.
+    const { data } = await call('list_jobs', { search: 'other', search_descriptions: true })
+    expect(titles(data.items)).toEqual(['other'])
+    expect(JSON.stringify(data)).not.toContain('write services')
+    expect((await call('list_jobs', { search: 'x', search_descriptions: 'yes' })).isError).toBe(true)
+})
+
 test('the hash a requirements result stores of its candidate reaches neither MCP nor the web (#470)', async () => {
     const started_at = new Date().toISOString()
     await prisma.pass_records.create({ data: { started_at, status: 'ok', config_json: '{}',

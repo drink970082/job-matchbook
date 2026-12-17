@@ -153,6 +153,9 @@ function addReadTools(server: McpServer) {
             state: z.enum(POSTING_STATES).default('kept').describe('One posting state; kept is the remaining set.'),
             search: z.string().max(MAX_SEARCH_CHARS).optional()
                 .describe('Literal substring in title, company or location.'),
+            search_descriptions: z.boolean().default(false)
+                .describe('True: `search` also matches in the description text. It finds that exact text, not its ' +
+                    'meaning or another spelling, so a posting without the word is not thereby ruled out.'),
             posted_since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
                 .describe('YYYY-MM-DD: postings posted on or after this date.'),
             page: z.number().int().min(0).max(Math.floor(MAX_OFFSET / MAX_PAGE_SIZE)).default(0)
@@ -160,8 +163,9 @@ function addReadTools(server: McpServer) {
             limit: z.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE).describe('Page size, at most 100.'),
         },
         annotations: READ_ONLY,
-    }, ({ state, search, posted_since, page, limit }) => run(async () => {
-        const { data: rows, total } = await getJobPostings({ state, search, postedSince: posted_since, page, size: limit })
+    }, ({ state, search, search_descriptions, posted_since, page, limit }) => run(async () => {
+        const { data: rows, total } = await getJobPostings({ state, search,
+            searchScope: search_descriptions ? 'all_text' : 'metadata', postedSince: posted_since, page, size: limit })
         return { state, items: rows.map(postingView), total, page, limit, has_more: (page + 1) * limit < total }
     }))
 
