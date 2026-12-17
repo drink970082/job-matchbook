@@ -27,9 +27,11 @@ data before selecting it.
   checked live 2026-11-23). Measured, with a recommendation
   per board type, in [the closure note](specs/2026-12-05-closure-coverage-research.md)
   (#329).
-- **Three postings in a row whose detail always fails hide the rest of their board:**
-  phenom, workday and smartrecruiters stop a board there on every pass (`detail_breaker`),
-  so what is listed after them is never read. A 404 or 410 does not count. Not observed.
+- **Six postings whose detail always fails can hide the rest of their board:** phenom,
+  workday and smartrecruiters stop a board (`detail_breaker`) when three in a row fail and
+  so do the three read further down the same list page, for phenom a page of ten. What is
+  listed after them is then never read. A 404, a 410 or an empty answer does not count. Not
+  observed.
 - **A listed posting can close as absent on pinpoint and workable.** Both close by absence,
   and their `parse_jobs` skips a posting without a `url` (pinpoint) or `shortcode` (workable).
   A stored posting whose board stops giving that field for 3 lists closes while it is still

@@ -91,8 +91,8 @@ Every inconclusive row's stored category accounts for it exactly:
 
 ### Recheck queue (all per-id sources): implement
 
-- **Built for walls:** a board behind the bot wall is passed over without taking from the
-  50-row budget.
+- **Built for walls:** a host behind the bot wall is asked once and its other postings
+  passed over. Up to ten such requests a pass come on top of the 50-row budget.
 - **Still open:** a per-source share of the budget, for a host that fails otherwise. Over
   the 14 passes one walled source took 96% of the checks; oracle and jobvite, whose
   checks are honest, get almost none. No closure rule changes, so no new false-closure

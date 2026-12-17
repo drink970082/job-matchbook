@@ -13,6 +13,8 @@ html_to_text. The canonical apply URL is jobs.smartrecruiters.com/{slug}/{id}.
 """
 from __future__ import annotations
 
+from urllib.parse import urlparse
+
 import requests
 
 from ats_worker.fetch._capabilities import Capabilities, StubGate
@@ -102,6 +104,10 @@ def fetch_one(slug: str, external_id: str, company_name: str,
     if _explicitly_inactive(payload):
         return None
     return parse_job(payload, slug, company_name)
+
+
+def detail_host(slug: str) -> str:
+    return urlparse(API).hostname
 
 
 def has_listings(slug: str, session: requests.Session | None = None,

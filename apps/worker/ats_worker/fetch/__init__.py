@@ -125,6 +125,17 @@ def recheck_id(row) -> str | None:
     return own(row) if own is not None else row["external_id"]
 
 
+def detail_host(source: str, slug: str) -> str:
+    """The host `fetch_one` asks for a board's postings: every per-listing adapter's
+    `detail_host(slug)`. Boards behind one host share its bot wall. A slug the adapter
+    cannot read stands for itself, as its fetch_one then raises before any request."""
+    own = getattr(ADAPTERS.get(source), "detail_host", None)
+    try:
+        return own(slug) if own is not None else f"{source}/{slug}"
+    except ValueError:
+        return f"{source}/{slug}"
+
+
 def pass_boundary(*, started: bool) -> None:
     """Tell the fetch layer that a pass starts or has made its last board request: a host
     found behind the bot wall is left alone for exactly that long (_pacing.py)."""
@@ -135,7 +146,7 @@ __all__ = [
     "ADAPTERS", "ABSENCE_CLOSURE_SOURCES", "DETAIL_SOURCES", "REPORTS_INACTIVE_SOURCES",
     "REPORTS_STOP_SOURCES",
     "STUB_GATE_SOURCES", "STUB_GATE_NOW_SOURCES", "STUB_OBSERVES_SOURCES",
-    "board_has_listings", "fetch_company", "fetch_one_company", "pass_boundary",
+    "board_has_listings", "detail_host", "fetch_company", "fetch_one_company", "pass_boundary",
     "recheck_id",
     "ashby", "greenhouse", "lever", "workday", "pinpoint", "smartrecruiters",
     "workable", "icims", "phenom", "custom", "browser", "oracle", "jobvite",

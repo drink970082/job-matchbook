@@ -129,6 +129,10 @@ def recheck_id(row) -> str | None:
     return "/job/" + "/".join(tail)
 
 
+def detail_host(slug: str) -> str:
+    return urlparse(_cxs(slug)).hostname
+
+
 def fetch_one(slug: str, external_id: str, company_name: str,
               session: requests.Session | None = None,
               timeout: int = 20) -> dict | None:
@@ -189,7 +193,10 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
             resp = _pacing.PACER.request(http, "get", cxs + stub["externalPath"],
                                          headers=_JSON, timeout=timeout)
             resp.raise_for_status()
-            return parse_job(resp.json(), company_name)
+            payload = resp.json()
+            if payload.get("jobPostingInfo") is None:
+                return None   # answered: this posting is not there
+            return parse_job(payload, company_name)
         return detail(job)    # m1: None skips one bad posting
 
     return paged_details(session, fetch_page=_page, build_row=_row,

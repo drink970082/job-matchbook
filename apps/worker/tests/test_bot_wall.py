@@ -6,11 +6,11 @@ import pytest
 import requests
 
 from ats_worker import db, pipeline
-from ats_worker.fetch import (_pacing, board_has_listings, fetch_company, fetch_one_company,
-                              greenhouse, workday)
+from ats_worker.fetch import (DETAIL_SOURCES, _pacing, board_has_listings, detail_host,
+                              fetch_company, fetch_one_company, greenhouse, workday)
 from ats_worker.source_check import observation_error_category, verify_board
 from ats_worker.util import BotWall, is_bot_wall
-from tests._helpers import NOW, insert_boards, make_posting
+from tests._helpers import NOW, insert_boards, make_posting, run_pass
 from tests._walls import (BLOCKED_HTML, CF_HTML, CHALLENGE_HTML, ORIGIN_403_HTML, RATE_LIMITED_HTML,
                           Clock, Resp, challenge, json_429)
 
@@ -163,6 +163,22 @@ def test_outside_a_pass_the_wall_is_remembered_for_the_cooldown_only(clock):
     assert "bot wall" in listed[0] and listed[1] == listed[0] and listed[2] is None
 
 
+def test_a_pass_that_dies_ends_the_memory_of_a_wall(clock, db_path, monkeypatch):
+    # Else the daemon's add-a-board check would be refused until the next pass.
+    http = Hosts(acme=[challenge(), _detail(1)])
+
+    def dies(*_a, **_k):
+        _pacing.PACER.pass_boundary(started=True)
+        with pytest.raises(BotWall):
+            workday.fetch_one(ACME, "/job/X/R1", "Acme", session=http)
+        raise RuntimeError("mid-pass")
+    monkeypatch.setattr(pipeline, "run_fetch", dies)
+    with pytest.raises(RuntimeError, match="mid-pass"):
+        run_pass(db_path, provider_backend="ollama")
+    clock.t += _pacing.COOLDOWN + 1
+    assert workday.fetch_one(ACME, "/job/X/R1", "Acme", session=http)
+
+
 def test_the_next_pass_does_not_forget_a_rate_limit(clock):
     http = Hosts(acme=[json_429(**{"Retry-After": "600"})])
     for _ in range(2):
@@ -170,6 +186,22 @@ def test_the_next_pass_does_not_forget_a_rate_limit(clock):
         with pytest.raises(requests.HTTPError):
             workday.fetch_one(ACME, "/job/X/R1", "Acme", session=http)
     assert len(http.sent) == 1
+
+
+def test_a_late_rate_limit_does_not_forget_the_wall(clock):
+    # Two threads on one host: the wall answers one while the other's 429 is on its way.
+    def answer(method, path, body):
+        if path.endswith("R1"):
+            with pytest.raises(BotWall):
+                workday.fetch_one(ACME, "/job/X/R2", "Acme", session=http)
+            return json_429(**{"Retry-After": "600"})
+        return challenge()
+    http = Hosts(acme=answer)
+    with pytest.raises(requests.HTTPError):
+        workday.fetch_one(ACME, "/job/X/R1", "Acme", session=http)
+    with pytest.raises(BotWall) as err:
+        workday.fetch_one(ACME, "/job/X/R3", "Acme", session=http)
+    assert err.value.remembered and len(http.sent) == 2
 
 
 # --- a whole pass ----------------------------------------------------------
@@ -214,6 +246,7 @@ def test_one_wall_costs_a_pass_one_request_over_its_three_stages(clock, db_path)
     conn = db.connect(db_path)
     _watch(conn, ACME, "acme/wd5/Interns")
     _store(conn, ACME, "R1", "R2", "R3")
+    db.record_check_inconclusive(conn, _stored(conn)["R2"]["id"], now=NOW, category="http_429")
     before = _stored(conn)
     http = Hosts(acme=[challenge()])
     feed = [f"https://acme.wd5.myworkdayjobs.com/Other/job/X/R{n}" for n in (7, 8)]
@@ -224,8 +257,12 @@ def test_one_wall_costs_a_pass_one_request_over_its_three_stages(clock, db_path)
     assert len(http.sent) == 1
     assert _health(conn)[0] == _health(conn, "acme/wd5/Interns")[0] == "bot_wall"
     assert counts["feed"]["unresolved_by_reason"] == {"detail_fetch_failed": 2}
-    assert counts["expire"] == {"checked": 0, "closed": 0, "inconclusive": 0}
-    assert {i: tuple(r) for i, r in _stored(conn).items()} == {i: tuple(r) for i, r in before.items()}
+    assert counts["expire"] == {"checked": 0, "closed": 0, "inconclusive": 0, "walled": 3}
+    # Nothing was asked about them, yet each says why it was not checked, not an old 429.
+    check = {"source_last_check_attempted_at": PASSES[0], "source_last_check_outcome": "inconclusive",
+             "source_last_check_error_category": "bot_wall"}
+    assert {i: dict(r) for i, r in _stored(conn).items()} == {i: {**dict(r), **check} for i, r in before.items()}
+    assert [r["external_id"] for r in db.get_recheck_candidates(conn, ["workday"])] == ["R1", "R2", "R3"]
 
 
 def test_the_batch_goes_to_the_boards_that_answer(clock, db_path, capsys):
@@ -236,13 +273,11 @@ def test_the_batch_goes_to_the_boards_that_answer(clock, db_path, capsys):
                  Resp(404, {}) if path.endswith("R20") else _detail(1))
     counts = _run_pass(conn, http, PASSES[0], boards=(), limit=2)["expire"]
     assert [h for h, _ in http.sent] == ["acme", "beta", "beta"]
-    assert counts == {"checked": 3, "closed": 1, "inconclusive": 1}
-    assert "1 board(s) behind a bot wall: 9 posting(s) passed over" in capsys.readouterr().out
+    assert counts == {"checked": 3, "closed": 1, "inconclusive": 1, "walled": 9}
+    assert "1 site(s) behind a bot wall: 9 posting(s) passed over" in capsys.readouterr().out
     rows = _stored(conn)
-    asked = rows["R0"]
-    assert (asked["source_last_check_outcome"], asked["source_last_check_error_category"]) == \
-        ("inconclusive", "bot_wall")
-    assert rows["R1"]["source_last_check_attempted_at"] is None
+    assert {(rows[f"R{n}"]["source_last_check_outcome"], rows[f"R{n}"]["source_last_check_error_category"])
+            for n in range(10)} == {("inconclusive", "bot_wall")}
     assert {r["source_state"] for i, r in rows.items() if i != "R20"} == {"available"}
     # Every posting of the walled host stands where it stood, the one that asked included.
     queue = [r["external_id"] for r in db.get_recheck_candidates(conn, ["workday"])]
@@ -263,6 +298,86 @@ def test_a_walled_posting_keeps_the_place_of_its_last_conclusive_check(db_path):
     db.record_check_inconclusive(conn, ids["a"], now=PASSES[4], category="bot_wall")
     db.record_check_inconclusive(conn, ids["b"], now=PASSES[4], category="timeout")
     assert [r["external_id"] for r in db.get_recheck_candidates(conn, ["workday"])] == ["a", "c", "b"]
+
+
+def _tenants(n):
+    return [f"t{i}/wd1/Jobs" for i in range(n)]
+
+
+def test_the_re_check_asks_a_bounded_number_of_walled_hosts(clock, db_path):
+    """400 walled tenants off the watchlist, ahead in the queue of one that answers."""
+    conn = db.connect(db_path)
+    for i, slug in enumerate(_tenants(400)):
+        _store(conn, slug, f"R{i}", f"S{i}")
+    _store(conn, BETA, *[f"B{n}" for n in range(60)], now="2026-12-01T00:00:00.000Z")
+    http = Hosts(beta=[_detail(1)], **{f"t{i}": [challenge()] for i in range(400)})
+    most = 50 + pipeline.WALL_ASKS
+    asked = []
+    for day in range(1, 13):
+        http.sent.clear()
+        counts = _run_pass(conn, http, f"2026-12-{day:02}T08:00:00.000Z", boards=())["expire"]
+        assert len(http.sent) == counts["checked"] <= most
+        assert counts["checked"] == counts["inconclusive"] + sum(h == "beta" for h, _ in http.sent)
+        asked.append([h for h, _ in http.sent])
+    # The first passes meet 50 tenants new to them, and ask 10 known ones again.
+    assert len(asked[0]) == most and len({h for p in asked[:6] for h in p}) == most + 5 * 50
+    # All known: the batch is the answering board's, and the walled ones take turns.
+    assert [p.count("beta") for p in asked[-3:]] == [50] * 3
+    turns = [h for p in asked[-3:] for h in p if h != "beta"]
+    assert len(turns) == len(set(turns)) == 3 * pipeline.WALL_ASKS
+    assert counts["walled"] == 800 - pipeline.WALL_ASKS
+    assert {r["source_state"] for r in _stored(conn).values()} == {"available"}
+
+
+def test_a_wall_that_came_down_is_found_again(clock, db_path):
+    conn = db.connect(db_path)
+    for i, slug in enumerate(_tenants(40)):
+        _store(conn, slug, f"R{i}")
+    http = Hosts(**{f"t{i}": [challenge()] for i in range(40)})
+    _run_pass(conn, http, PASSES[0], boards=())
+    http.scripts["t39"] = [Resp(404)]
+    for now in PASSES[1:5]:
+        _run_pass(conn, http, now, boards=())
+    assert [i for i, r in _stored(conn).items() if r["source_state"] == "closed"] == ["R39"]
+
+
+def test_boards_behind_one_walled_host_cost_one_request(db_path):
+    # smartrecruiters serves every company from one host, and does not go through the pacer.
+    conn = db.connect(db_path)
+    db.upsert_postings(conn, [make_posting(str(n), source="smartrecruiters", company_slug=f"co{n}")
+                              for n in range(300)], now=NOW)
+
+    class Walled:
+        sent = 0
+
+        def get(self, url, **kw):
+            self.sent += 1
+            return challenge(403)
+    http, counts = Walled(), {}
+    pipeline.run_expire(conn, now=PASSES[0], counts=counts, detail_fetch_fn=lambda s, sl, e, n:
+                        fetch_one_company(s, sl, e, n, session=http))
+    assert http.sent == 1
+    assert counts == {"checked": 1, "closed": 0, "inconclusive": 1, "walled": 299}
+
+
+@pytest.mark.parametrize("source, slug, key", [
+    ("workday", ACME, "/job/X/R1"), ("smartrecruiters", "acme", "1"), ("jobvite", "acme", "1"),
+    ("oracle", "acme.fa.oraclecloud.com/CX", "1")])
+def test_detail_host_is_the_host_fetch_one_asks(clock, source, slug, key):
+    hosts = []
+
+    class Session:
+        def get(self, url, **kw):
+            hosts.append(url.split("/")[2])
+            return Resp(503)
+    with pytest.raises(requests.HTTPError):
+        fetch_one_company(source, slug, key, "Acme", session=Session())
+    assert hosts == [detail_host(source, slug)]
+
+
+def test_every_per_listing_source_names_its_detail_host():
+    assert DETAIL_SOURCES == {"workday", "smartrecruiters", "jobvite", "oracle"}   # the cases above
+    assert detail_host("workday", "not a slug") == "workday/not a slug"
 
 
 def test_a_wall_met_on_another_source_is_asked_once_per_board(db_path):

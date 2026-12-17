@@ -993,7 +993,7 @@ def test_run_expire_counts_checked_and_closed(tmp_path):
 
     counts: dict = {}
     assert pipeline.run_expire(conn, now=NOW, detail_fetch_fn=detail, counts=counts) == 1
-    assert counts == {"checked": 2, "closed": 1, "inconclusive": 0}
+    assert counts == {"checked": 2, "closed": 1, "inconclusive": 0, "walled": 0}
 
 
 def test_run_requirements_counts_disqualifications_by_check(tmp_path):

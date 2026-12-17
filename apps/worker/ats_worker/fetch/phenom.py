@@ -172,7 +172,10 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
             resp = _pacing.PACER.request(http, "get", detail_url, throttle=(), timeout=timeout,
                                          params={"domain": domain, "position_id": pid})
             resp.raise_for_status()
-            return _require_ok(resp.json()).get("jobDescription")
+            env = resp.json()
+            if isinstance(env, dict) and env.get("status") == 404:
+                return None   # answered: this posting is not there
+            return _require_ok(env).get("jobDescription")
         # One bad detail: keep the posting (the search has title/loc/url), no description.
         return parse_position(pos, company_name, detail(description) or "", base_url=base_url)
 

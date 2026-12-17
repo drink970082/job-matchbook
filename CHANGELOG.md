@@ -13,21 +13,26 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   `http_429` as the board's health. It is now the category `bot_wall`, in the board's
   `last_fetch_status`, in a posting's latest check, and as "blocked by a bot wall" in the web.
   The worker does not try to get around it.
-  - One request per walled site per pass, over the board fetch, the feed and the closure
+  - One request per walled Workday site per pass, over the board fetch, the feed and the closure
     re-check. The next pass asks again.
-  - The re-check's 50 postings per pass go to boards that answer. A walled board's postings
-    keep their place in the queue and are never closed by it. The first pass after the upgrade
+  - The re-check's 50 postings per pass go to boards that answer. It asks at most ten walled
+    sites on top of them; with more, the sites take turns over the passes. A walled board's
+    postings keep their place in the queue, show `bot_wall` as their latest check instead of
+    an old `http_429`, and are never closed by it. The pass's Closures line counts them: "312
+    not re-checked, their site is behind a bot wall". The first pass after the upgrade
     checks postings of other boards that have waited behind Workday's.
   - A board that meets the wall part-way keeps the postings already read; a later pass adds the
     rest.
   - A real rate limit is retried as before. A block page and a site's own 403 stay `http_403`.
   - A saved script that looks for `http_429` to find these boards needs `bot_wall`.
-- **A board whose detail pages are down stops after three failures (#397)**: on phenom, Workday
+- **A board whose detail pages are down stops after six failures (#397)**: on phenom, Workday
   and SmartRecruiters each posting costs one detail request, and a board of 800 postings made
-  800 failing ones. After three failures in a row the board stops for the pass, the log says so,
-  and the board's health is the new category `detail_breaker` ("detail pages failing, stopped
-  early"). What was read before is stored; the rest is not stored and not taken for closed, and
-  a later pass reads it. A few scattered failures, or a posting that answers 404, stop nothing.
+  800 failing ones. After three failures in a row the worker tries three postings further down
+  the list; when those fail too the board stops for the pass, the log says so, and the board's
+  health is the new category `detail_breaker` ("detail pages failing, stopped early"), or
+  `http_429` when it was a rate limit. What was read before is stored; the rest is not stored
+  and not taken for closed, and a later pass reads it. A few bad postings, side by side or
+  scattered, or a posting that answers 404, stop nothing.
   - The board's figures, and the pass's `listed`, count only what was read, so they drop on a
     pass that stops a board.
 - **phenom uses the same request pacing as Workday (#398)**: its requests to one host are at

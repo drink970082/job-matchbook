@@ -1,5 +1,5 @@
-"""#397: a detail endpoint that fails for every posting ends a paged board after three calls,
-through the three real adapters and run_fetch. What was not read is not stored, not counted
+"""#397: a detail endpoint that fails for every posting ends a paged board after six calls, and a
+few bad postings do not, through the three real adapters and run_fetch. What was not read is not stored, not counted
 and not absent; a later pass reads it whole."""
 from __future__ import annotations
 
@@ -97,12 +97,13 @@ def test_a_dead_detail_endpoint_stops_the_board_and_a_later_pass_completes_it(co
         board.details.clear()
         clock.t += 3600                                      # a rate limit's cooldown is over
         counts = _pass(conn, board, now)
-        assert set(board.details) <= set(range(33))          # not one request per posting
+        assert len(set(board.details)) <= 36                 # 30 answered, 3 failed, 3 probes
     out = capsys.readouterr().out
-    assert out.count("STOPPED for this pass after 33 of 250 postings (3 consecutive detail failures") == 4
+    assert out.count("STOPPED for this pass after 36 of 250 postings (6 detail calls failed in a row") == 4
     health = _health(conn)
-    assert (health["last_fetch_status"], health["last_fetched"], health["last_stored"]) == ("detail_breaker", 33, 30)
-    assert counts["listed"] == 33 == counts["already_stored"] + counts["detail_failed"] + counts["bodyless"]
+    assert (health["last_fetch_status"], health["last_fetched"], health["last_stored"]) == (
+        "http_429" if answer == "429" else "detail_breaker", 36, 30)
+    assert counts["listed"] == 36 == counts["already_stored"] + counts["detail_failed"] + counts["bodyless"]
     stored = _titles(conn)
     assert set(stored) == {*range(30), 999} and all(stored.values())
     tail = conn.execute("SELECT * FROM job_postings WHERE external_id='tail'").fetchone()
@@ -127,6 +128,46 @@ def test_scattered_detail_failures_do_not_stop_the_board(conn, source):
     assert set(_titles(conn)) == set(range(120)) and all(_titles(conn).values())
 
 
+@pytest.mark.parametrize("bad", [{10, 11, 12}, {8, 9, 10}, {0, 1, 2}, {127, 128, 129}, {40, 41, 42, 43, 44, 129},
+                                 {n for n in range(130) if n % 20 in (5, 6, 7)},
+                                 {n for n in range(130) if n % 20 in (0, 1, 2, 19)}], ids=str)
+def test_a_few_bad_neighbours_hide_nothing_of_a_healthy_board(conn, source, bad):
+    # On every pass, and at no cost: the postings probed further on are not asked twice.
+    board = Board(source, 130, lambda n: Resp(503) if n in bad else None)
+    for now in PASSES[:3]:
+        board.details.clear()
+        counts = _pass(conn, board, now)
+        assert sorted(board.details) == list(range(130))
+        assert (_health(conn)["last_fetch_status"], counts["listed"], counts["detail_failed"] + counts["bodyless"]) == (
+            "ok", 130, len(bad))
+    assert set(_titles(conn)) == set(range(130)) - bad and all(_titles(conn).values())
+    ids = [r["job_title"] for r in conn.execute("SELECT job_title FROM job_postings ORDER BY id")]
+    assert ids == sorted(ids, key=lambda t: int(t.split()[1]))          # still in list order
+
+
+def test_an_endpoint_that_dies_after_a_probe_was_answered_keeps_that_posting(conn, source):
+    board = Board(source, 100, lambda n: Resp(503) if len(board.details) not in (4, 5) else None)
+    counts = _pass(conn, board, PASSES[0])
+    assert len(board.details) == 11                     # 3, an answered probe, one more; then 6
+    assert (_health(conn)["last_fetch_status"], counts["listed"], counts["inserted"]) == ("detail_breaker", 11, 2)
+
+
+def test_a_short_board_with_no_answered_detail_is_named(conn, source):
+    board = Board(source, 4, lambda n: Resp(503))
+    counts = _pass(conn, board, PASSES[0])
+    assert (_health(conn)["last_fetch_status"], counts["listed"], len(board.details)) == ("detail_breaker", 4, 4)
+
+
+@pytest.mark.parametrize("source, empty", [
+    ("workday", {"jobPostingInfo": None}), ("phenom", {"status": 404, "data": None})])
+def test_an_answered_but_empty_detail_is_not_a_failure(conn, source, empty):
+    insert_boards(conn, [{"source": source, "slug": SLUGS[source], "name": "Acme"}])
+    board = Board(source, 40, lambda n: Resp(data=empty) if n < 30 else None)
+    _pass(conn, board, PASSES[0])
+    assert (_health(conn)["last_fetch_status"], len(board.details)) == ("ok", 40)
+    assert set(_titles(conn)) == set(range(30, 40))
+
+
 @pytest.mark.parametrize("status", [404, 410])
 def test_a_run_of_removed_postings_does_not_stop_the_board(conn, source, status):
     # The list still shows them; the endpoint answers, so the board is healthy.
@@ -140,7 +181,8 @@ def test_a_dropped_posting_between_two_failures_does_not_break_the_row(conn, sou
     # It makes no detail call: the failed calls are still consecutive.
     board = Board(source, 40, lambda n: Resp(503))
     _pass(conn, board, PASSES[0], title_exclude=["Engineer 1", "Engineer 3"])
-    assert board.details == [0, 2, 4]
+    assert board.details[:3] == [0, 2, 4] and len(board.details) == 6
+    assert not {1, 3} & set(board.details)
     assert _health(conn)["last_fetch_status"] == "detail_breaker"
 
 

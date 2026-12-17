@@ -134,7 +134,8 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     }
     if (c.expire) {
         lines.push({ stage: 'expire', warn: false,
-            text: `Closures: ${n(c.expire.closed)} closed of ${n(c.expire.checked)} re-checked, ${n(c.expire.inconclusive)} inconclusive` })
+            text: `Closures: ${n(c.expire.closed)} closed of ${n(c.expire.checked)} re-checked, ${n(c.expire.inconclusive)} inconclusive` +
+                (n(c.expire.walled) > 0 ? `; ${n(c.expire.walled)} not re-checked, their site is behind a bot wall` : '') })
     }
 
     const s = c.requirements

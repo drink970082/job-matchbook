@@ -32,7 +32,7 @@ import requests
 from . import config as config_mod
 from . import db, triage, pipeline, profile, provider_check
 from . import settings as settings_mod
-from .fetch import board_has_listings, fetch_company, fetch_one_company
+from .fetch import board_has_listings, fetch_company, fetch_one_company, pass_boundary
 from .feed import embedded_gh, simplify
 from .providers import PROVIDERS, make_extractor
 from .requirements import evaluate_requirements
@@ -333,6 +333,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
             _capture_quota(db_path, uncaptured, logins.get(uncaptured))
         raise
     finally:
+        pass_boundary(started=False)   # also when the pass died before run_expire said so
         conn.close()
 
 

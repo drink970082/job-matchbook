@@ -31,7 +31,7 @@ from .triage import TRIAGE_ATTEMPTS, TRIAGE_GIVEN_UP, TriageError
 from .requirements.errors import provider_failure_category
 from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SOURCES,
                     REPORTS_STOP_SOURCES, STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES,
-                    STUB_OBSERVES_SOURCES, pass_boundary, recheck_id)
+                    STUB_OBSERVES_SOURCES, detail_host, pass_boundary, recheck_id)
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
 from .scope import prefilter_postings
@@ -565,6 +565,9 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
 # bounds the extra network the expiry pass costs. ponytail: fixed cap, no config
 # key; raise it here if a backlog ever needs draining faster.
 EXPIRE_BATCH = 50
+# How many walled hosts a pass asks again, and how many walls it meets, before they cost
+# the batch. Hosts behind a wall that came down are found at this rate per pass.
+WALL_ASKS = 10
 
 
 def _gone(exc) -> bool:
@@ -584,11 +587,16 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
 
     Per-LISTING sources only: they already have a per-job endpoint, so the check is
     one honest request with a real status. Board sources would need an invented one.
-    A bot wall is a fact about the host, not the posting: the row that met it is recorded
-    inconclusive, the board's other rows are passed over unasked, and none of them, that
-    one included, loses its place in the queue (db.get_recheck_candidates) or counts
-    toward `limit`. So a walled host costs a pass at most one request here, none when an
-    earlier stage already met the wall, and the batch goes to boards that answer.
+    A bot wall is a fact about the host (`detail_host`), not the posting. The row that met
+    it stands for the host's other rows: they are passed over unasked, all are recorded
+    inconclusive (`bot_wall`), and none loses its place in the queue
+    (db.get_recheck_candidates). So a walled host costs a pass at most one request here,
+    none when the pacer already remembers the wall. The first WALL_ASKS such requests come
+    on top of `limit`, so the batch goes to boards that answer; any more count toward it.
+    The hosts known to be walled (their latest check met the wall) take turns: the
+    WALL_ASKS asked longest ago may be asked again, the rest wait for a later pass, unasked
+    and unstamped. A call therefore sends at most `limit` + WALL_ASKS checks, however many
+    hosts are walled.
     `recheck_id_fn(row)` gives the key fetch_one takes (workday: the job path, not the
     stored GUID); a row with none is skipped, recorded inconclusive.
     Err toward alive — only a 404/410 closes a row (`_gone`). Any other error is
@@ -596,18 +604,30 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
     Every outcome rotates the row to the back of the queue, so a row that always
     errors cannot pin the head of it; wrongly expiring a live match costs
     the operator a job while a missed dead link costs one stale row.
-    `counts`, when given, gets the pass-record tallies: checked, closed, inconclusive.
+    `counts`, when given, gets the pass-record tallies: checked, closed, inconclusive, and
+    `walled`, the postings passed over.
     """
-    expired = skipped = found = met_wall = passed_over = 0
+    queue = db.get_recheck_candidates(conn, sorted(detail_sources))
+    latest: dict[str, tuple] = {}    # host -> (its latest check, whether that met the wall)
+    for row in queue:
+        host = row["host"] = detail_host(row["source"], row["company_slug"] or "")
+        if row["source_last_check_attempted_at"]:
+            latest[host] = max(latest.get(host, ("", False)), (
+                row["source_last_check_attempted_at"],
+                row["source_last_check_error_category"] == "bot_wall"))
+    known = sorted((at, host) for host, (at, wall) in latest.items() if wall)
+    waiting = {host for _, host in known[WALL_ASKS:]}
+    walled: set[str] = set()
+    asked: set[int] = set()
+    expired = skipped = found = met_wall = 0
     left = limit
-    walled: set[tuple] = set()   # (source, slug)
-    for row in db.get_recheck_candidates(conn, sorted(detail_sources)):
+    for row in queue:
         if left <= 0:
             break
-        if (row["source"], row["company_slug"]) in walled:
-            passed_over += 1
+        if row["host"] in walled or row["host"] in waiting:
             continue
         left -= 1
+        asked.add(row["id"])
         key = recheck_id_fn(row)
         if not key:
             db.record_check_inconclusive(conn, row["id"], now=now, category="no_recheck_key")
@@ -622,12 +642,13 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
                 expired += 1
                 continue
             if observation_error_category(exc) == "bot_wall":
-                walled.add((row["source"], row["company_slug"]))
-                left += 1
+                walled.add(row["host"])
                 if isinstance(exc, BotWall) and exc.remembered:   # nothing was sent
-                    passed_over += 1
+                    asked.remove(row["id"])
+                    left += 1
                     continue
                 met_wall += 1
+                left += met_wall <= WALL_ASKS
             db.record_check_inconclusive(conn, row["id"], now=now,
                                          category=observation_error_category(exc))
             continue
@@ -641,14 +662,15 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
             found += 1
     if skipped:
         print(f"[expire] skipped {skipped} row(s) with no recheck key")
-    if walled:
-        print(f"[expire] {len(walled)} board(s) behind a bot wall: {passed_over} posting(s) "
-              "passed over, still in the queue")
+    behind = [r for r in queue if r["id"] not in asked and r["host"] in walled | waiting]
+    db.record_checks_walled(conn, [r["id"] for r in behind if r["host"] in walled], now=now)
+    if behind:
+        print(f"[expire] {len(walled | waiting)} site(s) behind a bot wall: {len(behind)} "
+              "posting(s) passed over, still in the queue")
     pass_boundary(started=False)   # the pass's last stage that asks a board
-    checked = limit - left + met_wall
     if counts is not None:
-        counts.update({"checked": checked, "closed": expired,
-                       "inconclusive": checked - expired - found})
+        counts.update({"checked": len(asked), "closed": expired,
+                       "inconclusive": len(asked) - expired - found, "walled": len(behind)})
     return expired
 
 

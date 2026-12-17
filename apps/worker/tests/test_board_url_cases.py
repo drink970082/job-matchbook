@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from ats_worker.feed.resolve import resolve_board, resolve_url
+from tests._walls import Resp, challenge
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "board-url-cases.json").read_text())["cases"]
 PROBE = Path(__file__).resolve().parents[3] / ".claude/skills/onboard-board/scripts/probe.py"
@@ -133,8 +134,20 @@ def test_the_probe_verifies_through_the_adapters_list_check():
     hits, misses = probe.verify(boards, has_listings=listed)
     assert seen == boards
     assert hits == [("lever", "acme"), ("workday", "t/wd1/site")]
-    assert [(s, slug) for s, slug, _ in misses] == [("lever", "empty"), ("ashby", "down")]
+    assert [(s, slug) for s, slug, *_ in misses] == [("lever", "empty"), ("ashby", "down")]
     assert "lists no postings" in misses[0][2] and "timeout" in misses[1][2]
+
+
+def _listed(listing):
+    def has_listings(_source, slug, _name):
+        if slug == "down":
+            raise TimeoutError
+        if "walled" in slug:
+            challenge(403).raise_for_status()
+        if slug == "gone":
+            Resp(404).raise_for_status()
+        return slug in listing
+    return has_listings
 
 
 @pytest.mark.parametrize("url, page, listing, verdict", [
@@ -150,6 +163,8 @@ def test_the_probe_verifies_through_the_adapters_list_check():
     ("https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Ext/jobs", "https://zed.wd1.myworkdayjobs.com/X", set(), "platform=workday -> find or confirm the site for slug acme/wd5/{site}"),
     ("https://acme.com/careers", "https://jobs.lever.co/down /wp-json/", set(), "plain-http ->"),
     ("https://acme.com/careers", "https://jobs.lever.co/down", set(), "platform? -> the page embeds lever slug=down, but could not verify"),
+    ("https://acme.com/careers", "https://careers-walled.icims.com/jobs", set(), "platform? -> the page embeds icims slug=careers-walled, but the board's site answers the worker with a bot wall"),
+    ("https://acme.com/careers", "https://jobs.lever.co/gone", set(), "plain-http? ->"),   # a 404 is no lead
     ("https://acme.com/careers", "https://acme.wd5.myworkdayjobs.com/favicon.ico", set(), "platform=workday -> find or confirm the site for slug acme/wd5/{site}"),
     ("https://acme.com/careers", "https://jobs.lever.co/acme/1", set(), "plain-http? ->"),
     ("https://acme.com/c?utm_source=jobs.lever.co/other", "/wp-json/", set(), "plain-http ->"),
@@ -158,7 +173,7 @@ def test_the_probe_verifies_through_the_adapters_list_check():
 ])
 def test_the_probe_verdict(monkeypatch, capsys, url, page, listing, verdict):
     real = probe.verify
-    monkeypatch.setattr(probe, "verify", lambda boards: real(boards, has_listings=lambda _s, slug, _n: 1 / 0 if slug == "down" else slug in listing))
+    monkeypatch.setattr(probe, "verify", lambda boards: real(boards, has_listings=_listed(listing)))
     monkeypatch.setattr(probe, "get", lambda _url: SimpleNamespace(status_code=200, text=page))
     monkeypatch.setattr(probe.sys, "argv", ["probe.py", url])
     probe.main()

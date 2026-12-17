@@ -286,7 +286,9 @@ def is_bot_wall(resp) -> bool:
 
 
 class DetailBreakerTripped(RuntimeError):
-    """A board's detail calls failed in a row, so the rest of the board was left unread."""
+    """A board's detail calls failed, so the rest of the board was left unread. `response`:
+    the last failure's, when that was a rate limit, so the board's health names it."""
+    response = None
 
 
 class BotWall(HTTPError):

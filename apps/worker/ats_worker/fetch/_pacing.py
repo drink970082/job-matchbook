@@ -141,7 +141,9 @@ class HostPacer:
             delay = wait if wait is not None and wait > 0 else min(BACKOFF * 2 ** attempt,
                                                                   MAX_DELAY)
         with self._lock:
-            self._cooling[host] = (self._clock() + cool, resp)
+            until, held = self._cooling.get(host, (0.0, None))
+            if not (is_bot_wall(held) and until > self._clock()):   # another thread's wall stays
+                self._cooling[host] = (self._clock() + cool, resp)
         return resp
 
 

@@ -46,7 +46,7 @@ const ATTENTION: readonly BoardHealth[] = ['fetch_failed', 'empty', 'details_fai
 const FAILED_HINT: Record<string, string> = {
     bot_wall: 'The site answers the worker with a Cloudflare challenge page: not a rate limit and not a wrong slug. ' +
         'The worker does not try to get around it, and asks once more on each pass',
-    detail_breaker: 'Three detail requests in a row failed, so the worker stopped reading this board for the pass. ' +
+    detail_breaker: 'Its detail requests kept failing, further down the list too, so the worker stopped reading this board for the pass. ' +
         'What it read before is stored; a later pass reads the rest. Throttled or down, not a wrong slug',
 }
 

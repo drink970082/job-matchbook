@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+from urllib.parse import urlparse
 
 import requests
 
@@ -69,6 +70,10 @@ def parse_page(html_text: str, slug: str, external_id: str,
         "description": html_to_text(ld.get("description")),
         "posted_at": to_iso_date(ld.get("datePosted")),
     }
+
+
+def detail_host(slug: str) -> str:
+    return urlparse(PAGE).hostname
 
 
 def fetch_one(slug: str, external_id: str, company_name: str,

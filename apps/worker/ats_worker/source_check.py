@@ -48,22 +48,28 @@ def observation_error_category(exc: Exception) -> str:
 def verify_board(has_listings, source: str, slug: str, name: str) -> str | None:
     """Check a board once before it joins the watchlist (#231). None when the board lists
     at least one posting; otherwise the reason to reject it, so a wrong slug or a company
-    that moved ATS never becomes a silent zero row.
+    that moved ATS never becomes a silent zero row."""
+    return check_board(has_listings, source, slug, name)[1]
+
+
+def check_board(has_listings, source: str, slug: str, name: str) -> tuple[str | None, str | None]:
+    """(the category of the error that kept the list from being read, `verify_board`'s
+    reason). No category: the list was read, or the source is not checked here.
 
     `has_listings` has `fetch.board_has_listings`' shape: it reads the board's list
     alone, never a per-posting detail call."""
     if source in RECIPE_SOURCES:
-        return f"{source} boards are not verified here: add them with the onboard-board skill"
+        return None, f"{source} boards are not verified here: add them with the onboard-board skill"
     try:
         listed = has_listings(source, slug, name)
     except Exception as exc:  # noqa: BLE001 - any failure leaves the board unverified
         category = observation_error_category(exc)
         if category == "http_404":
-            return "board not found (HTTP 404): check the slug, or the company moved ATS"
+            return category, "board not found (HTTP 404): check the slug, or the company moved ATS"
         if category == "bot_wall":
-            return ("the board's site answers the worker with a bot wall (a Cloudflare "
-                    "challenge): the worker cannot read it")
-        return f"could not verify the board ({category}); try again later"
+            return category, ("the board's site answers the worker with a bot wall (a "
+                              "Cloudflare challenge): the worker cannot read it")
+        return category, f"could not verify the board ({category}); try again later"
     if not listed:
-        return "board lists no postings: check the slug, or the company moved ATS"
-    return None
+        return None, "board lists no postings: check the slug, or the company moved ATS"
+    return None, None

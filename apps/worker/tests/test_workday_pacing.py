@@ -154,7 +154,7 @@ def test_expire_records_a_throttled_tenant_inconclusive_and_still_checks_others(
     pipeline.run_expire(
         conn, now=LATER, counts=counts,
         detail_fetch_fn=lambda s, sl, e, n: workday.fetch_one(sl, e, n, session=sess))
-    assert counts == {"checked": 3, "closed": 0, "inconclusive": 2}
+    assert counts == {"checked": 3, "closed": 0, "inconclusive": 2, "walled": 0}
     cats = {r["external_id"]: (r["source_last_check_outcome"],
                                r["source_last_check_error_category"])
             for r in conn.execute("SELECT * FROM job_postings")}
