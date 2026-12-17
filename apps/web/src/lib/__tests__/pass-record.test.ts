@@ -9,7 +9,7 @@ const COUNTS = {
     fetch: { boards_attempted: 168, boards_failed: 31, inserted: 12 },
     feed: { simplify: { listings: 900, resolved: 40, inserted: 5 } },
     expire: { checked: 50, closed: 2, inconclusive: 47 },
-    requirements: { attempted: 69, errors: 2, uncalled: 4, errors_by_category: { provider_auth: 2 } },
+    requirements: { attempted: 69, errors: 2, uncalled: 4, stopped: 'limit', errors_by_category: { provider_auth: 2 } },
     triage: { attempted: 262, kept: 100, cut: 160, given_up: 1, deferred: 0, errors: 2, spent_usd: '0.067', stopped: null,
         errors_by_category: { provider_unreachable: 2 }, waiting: 2 },
 }
@@ -31,7 +31,7 @@ test('a finished pass: when, how long, what it ran with, one line per stage', ()
         'Fetch: 168 boards, 31 failed; 12 new postings',
         'Feed simplify: 900 listings, 40 resolved; 5 new postings',
         'Closures: 2 closed of 50 re-checked, 47 inconclusive',
-        'Requirements: 69 checked, 2 errors (provider_auth 2), 4 deferred by the call cap',
+        'Requirements: 69 checked, 2 errors (provider_auth 2), 4 deferred, stopped: limit',
         'Triage: 262 attempted (100 kept, 160 cut), 2 errors (provider_unreachable 2), 1 given up (kept), '
             + '0 deferred, USD 0.067; 2 waiting',
     ])
@@ -121,6 +121,15 @@ test('a pass before the profile is confirmed names what it would run with and wh
                 text: 'Requirements: skipped (profile not confirmed); the current profile would cut 4 waiting posting(s)' },
             { stage: 'triage', warn: true, text: 'Triage: skipped (profile not confirmed)' },
         ] })
+})
+
+test('a requirements stage the breaker stopped says so; a pass from before it was recorded names no cause', () => {
+    const line = (requirements: object) => describePass(pass({ counts: { requirements } }), at(1)).lines
+        .find((l) => l.stage === 'requirements')
+    const dead = { attempted: 6, errors: 5, uncalled: 40, errors_by_category: { provider_error: 4, requirements_error: 1 } }
+    expect(line({ ...dead, stopped: 'breaker' })).toEqual({ stage: 'requirements', warn: true,
+        text: 'Requirements: 6 checked, 5 errors (provider_error 4, requirements_error 1), 40 deferred, stopped: breaker' })
+    expect(line(dead)?.text).toMatch(/40 deferred$/)
 })
 
 test('a skipped triage and what waits, a triage stopped early', () => {

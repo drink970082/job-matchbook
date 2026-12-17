@@ -309,6 +309,33 @@ def test_a_waiting_posting_without_a_hash_is_checked_once(conn):
     assert sorted(_triage(conn, CANDIDATE)[0]) == ["a", "b", "c"]
 
 
+def test_a_location_entry_present_or_absent_makes_no_recheck_and_stops_no_triage(conn):
+    """A result stored before #428 holds a passing entry for a location that gave no
+    evidence; one stored since holds none. Neither is a failure nor an outdated check."""
+    _seed(conn, "old", "new")
+    conn.execute("UPDATE job_postings SET location='London, ON'")
+    conn.commit()
+    _check(conn, CANDIDATE)
+    assert "location" not in json.loads(_rows(conn)["new"]["result_json"])["requirements"]
+    conn.execute("UPDATE requirements_verdicts SET result_json=json_set(result_json, "
+                 "'$.requirements.location', json('{\"pass\":true,\"note\":\"\"}')) WHERE job_posting_id=1")
+    conn.commit()
+    before = _rows(conn)
+    calls, tally = _check(conn, CANDIDATE)
+    assert (calls, tally["saved"], _rows(conn)) == ([], 0, before)
+    assert sorted(_triage(conn, CANDIDATE)[0]) == ["new", "old"]
+
+
+def test_a_posting_whose_only_check_gave_no_evidence_counts_as_unknown_and_goes_to_triage(conn):
+    _seed(conn, "a", "b")
+    conn.execute("UPDATE job_postings SET location='EMEA' WHERE external_id='a'")
+    conn.commit()
+    only_places = {**CANDIDATE, "highest_degree": ""}
+    calls, tally = _check(conn, only_places)
+    assert (calls, tally["passed"], tally["unknown"], tally["disqualified"]) == ([], 1, 1, 0)
+    assert sorted(_triage(conn, only_places)[0]) == ["a", "b"]
+
+
 def test_an_edit_undone_before_the_next_pass_costs_nothing(conn):
     _seed(conn, "a")
     _check(conn, CANDIDATE)

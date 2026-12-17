@@ -1,4 +1,4 @@
-"""The location gate's own tier: `resolve_location` / `location_verdict` unit cases, plus
+"""The location gate's own tier: `location_verdict` unit cases, plus
 the committed live corpus that gates the one-directional invariant.
 
 Stage-level wiring (does the gate reach `evaluate_requirements`, does it cost an Ollama call)
@@ -11,15 +11,19 @@ from pathlib import Path
 
 import pytest
 
-from ats_worker.requirements import location as requirements_location
 from ats_worker.requirements import location as loc
 
 ALLOWED = ["remote", "USA"]   # frozen: the corpus was measured under exactly this
 
 
+def _gate(location, allowed=ALLOWED):
+    """What the gate does with the posting: no verdict keeps it."""
+    return loc.location_verdict(location, allowed) or (True, "")
+
+
 # --- the committed live corpus -------------------------------------------
 #
-# Labels come from an INDEPENDENT oracle, never from resolve_location — see the
+# Labels come from an INDEPENDENT oracle, never from location_verdict — see the
 # fixture's `_readme`. A corpus labeled by the code under test only asserts that the
 # code agrees with itself.
 
@@ -68,9 +72,8 @@ def test_no_us_eligible_string_is_ever_discarded():
     and still reaches the human. That asymmetry is why the whole gate errs toward keep,
     and it is the one property that must survive every future widening of the resolver.
     """
-    offenders = [(r["s"], r["n"], requirements_location.resolve_location(r["s"], ALLOWED)[1])
-                 for r in _corpus() if r["expect"] == "keep"
-                 and not requirements_location.resolve_location(r["s"], ALLOWED)[0]]
+    offenders = [(r["s"], r["n"], _gate(r["s"])[1])
+                 for r in _corpus() if r["expect"] == "keep" and not _gate(r["s"])[0]]
     assert not offenders, (
         f"{sum(n for _, n, _ in offenders)} live rows would be silently deleted: "
         f"{offenders[:10]}")
@@ -78,7 +81,7 @@ def test_no_us_eligible_string_is_ever_discarded():
 
 def test_the_leak_set_is_pinned_exactly():
     leaks = [(r["s"], r["n"]) for r in _corpus() if r["expect"] == "discard"
-             and requirements_location.resolve_location(r["s"], ALLOWED)[0]]
+             and _gate(r["s"])[0]]
     rows = sum(n for _, n in leaks)
     assert (len(leaks), rows) == (LEAK_CEILING_STRINGS, LEAK_CEILING_ROWS), (
         f"leak set moved to {len(leaks)} strings / {rows} rows: {sorted(leaks)}")
@@ -100,7 +103,7 @@ def test_a_discard_always_names_a_country_the_string_actually_mentions():
             continue
         if len(loc._tokenize(r["s"])) != 1:
             continue
-        keep, note = requirements_location.resolve_location(r["s"], ALLOWED)
+        keep, note = _gate(r["s"])
         if keep:
             continue
         want = pycountry.countries.get(alpha_2=r["foreign"][0])
@@ -119,52 +122,52 @@ def test_a_discard_always_names_a_country_the_string_actually_mentions():
 
     # (1) informal country names — 116 rows. pycountry knows "GB", not "UK"; the alias
     # table existed but was consulted only for the ALLOWED list, never for a token.
-    ("UK", ["remote", "USA"], False, "on-site in United Kingdom"),
-    ("LDN", ["remote", "USA"], False, "on-site in United Kingdom"),
-    ("Great Britain - London", ["remote", "USA"], False, "on-site in United Kingdom"),
-    ("Edinburgh, Scotland", ["remote", "USA"], False, "on-site in United Kingdom"),
-    ("Dubai, UAE", ["remote", "USA"], False, "on-site in United Arab Emirates"),
+    ("UK", ["remote", "USA"], False, "located in United Kingdom"),
+    ("LDN", ["remote", "USA"], False, "located in United Kingdom"),
+    ("Great Britain - London", ["remote", "USA"], False, "located in United Kingdom"),
+    ("Edinburgh, Scotland", ["remote", "USA"], False, "located in United Kingdom"),
+    ("Dubai, UAE", ["remote", "USA"], False, "located in United Arab Emirates"),
     # ...and the same table fixes the mirror bug: an operator who allows "UK" used to get
     # allowed_codes {"US"} and had every UK role discarded.
     ("London", ["UK", "USA"], True, ""),
 
     # (2) the remote hint fired BEFORE any country resolved — 85 rows.
-    ("Remote - India", ["remote", "USA"], False, "on-site in India"),
-    ("Remote - Canada", ["remote", "USA"], False, "on-site in Canada"),
-    ("France, Remote", ["remote", "USA"], False, "on-site in France"),
+    ("Remote - India", ["remote", "USA"], False, "located in India"),
+    ("Remote - Canada", ["remote", "USA"], False, "located in Canada"),
+    ("France, Remote", ["remote", "USA"], False, "located in France"),
     ("Remote - US", ["remote", "USA"], True, "remote"),
     ("Remote", ["remote", "USA"], True, "remote"),
 
     # (3) US-namesake collision — 53 rows. `Ontario` resolved to Ontario, California.
-    ("Toronto, Ontario, CAN", ["remote", "USA"], False, "on-site in Canada"),
-    ("Toronto, Ontario", ["remote", "USA"], False, "on-site in Canada"),
-    ("Ottawa, Ontario, Canada", ["remote", "USA"], False, "on-site in Canada"),
+    ("Toronto, Ontario, CAN", ["remote", "USA"], False, "located in Canada"),
+    ("Toronto, Ontario", ["remote", "USA"], False, "located in Canada"),
+    ("Ottawa, Ontario, Canada", ["remote", "USA"], False, "located in Canada"),
     ("Ontario, CA", ["remote", "USA"], True, ""),   # ...and Ontario, California still keeps
 
     # (4) diacritics — 32 rows. The gazetteer stores Montréal/São Paulo/Zürich; boards
     # write ASCII. 6,449 of 30,699 city keys carry non-ASCII.
-    ("Montreal", ["remote", "USA"], False, "on-site in Canada"),
-    ("Sao Paulo", ["remote", "USA"], False, "on-site in Brazil"),
-    ("Zurich", ["remote", "USA"], False, "on-site in Switzerland"),
-    ("Mexico City, México", ["remote", "USA"], False, "on-site in Mexico"),
+    ("Montreal", ["remote", "USA"], False, "located in Canada"),
+    ("Sao Paulo", ["remote", "USA"], False, "located in Brazil"),
+    ("Zurich", ["remote", "USA"], False, "located in Switzerland"),
+    ("Mexico City, México", ["remote", "USA"], False, "located in Mexico"),
 
     # (5) foreign subdivisions the city gazetteer does not carry — 25 rows.
-    ("Gurugram, Haryana", ["remote", "USA"], False, "on-site in India"),
-    ("Hyderabad, Telangana", ["remote", "USA"], False, "on-site in India"),
-    ("Bengaluru, Karnataka", ["remote", "USA"], False, "on-site in India"),
+    ("Gurugram, Haryana", ["remote", "USA"], False, "located in India"),
+    ("Hyderabad, Telangana", ["remote", "USA"], False, "located in India"),
+    ("Bengaluru, Karnataka", ["remote", "USA"], False, "located in India"),
 
     # (6) no separator at all — the tokenizer never split these, so nothing resolved.
     # A bare space/hyphen must NOT become a separator ("Winston-Salem", "Trinidad and
     # Tobago"), so a phrase-level scan catches them instead.
-    ("Remote Canada", ["remote", "USA"], False, "on-site in Canada"),
-    ("Remote Poland", ["remote", "USA"], False, "on-site in Poland"),
-    ("India-Pune", ["remote", "USA"], False, "on-site in India"),
+    ("Remote Canada", ["remote", "USA"], False, "located in Canada"),
+    ("Remote Poland", ["remote", "USA"], False, "located in Poland"),
+    ("India-Pune", ["remote", "USA"], False, "located in India"),
     ("Winston-Salem, NC", ["remote", "USA"], True, ""),
 
     # (7) region acronyms resolving to same-named villages. Right verdict, WRONG country:
     # `APAC` is a town in Uganda. A population floor cannot fix this (Apac UG 67,700 >
     # Zug CH 30,542) — only a stoplist can.
-    ("APAC - India - Pune", ["remote", "USA"], False, "on-site in India"),
+    ("APAC - India - Pune", ["remote", "USA"], False, "located in India"),
     ("EMEA", ["remote", "USA"], True, ""),
     ("Multiple Locations", ["remote", "USA"], True, ""),
     # A region that CONTAINS the US is not vague — it is weak US evidence (err toward keep).
@@ -179,7 +182,7 @@ def test_a_discard_always_names_a_country_the_string_actually_mentions():
     # (9) multi-country strings keep by construction — the test is `any allowed`, never
     # `all`. This single choice is what preserves the zero-false-discard invariant.
     ("New York City, London, Singapore", ["remote", "USA"], True, ""),
-    ("London, Montreal, Singapore", ["remote", "USA"], False, "on-site in United Kingdom"),
+    ("London, Montreal, Singapore", ["remote", "USA"], False, "located in United Kingdom"),
 
     # --- tier 1.5 (2026-07-30, same day): three deterministic passes that took the
     # escalation set from 3.1% of rows to 1.0% without moving the leak ceiling. Built
@@ -188,32 +191,32 @@ def test_a_discard_always_names_a_country_the_string_actually_mentions():
 
     # (10) geonamescache `alternatenames` — 141k keys the primary index discarded.
     ("NYC", ["remote", "USA"], True, ""),
-    ("Bangalore", ["remote", "USA"], False, "on-site in India"),
-    ("Gurgaon", ["remote", "USA"], False, "on-site in India"),
-    ("Frankfurt", ["remote", "USA"], False, "on-site in Germany"),
+    ("Bangalore", ["remote", "USA"], False, "located in India"),
+    ("Gurgaon", ["remote", "USA"], False, "located in India"),
+    ("Frankfurt", ["remote", "USA"], False, "located in Germany"),
     # ...but a SHORT alias needs a big city behind it, or facility codes collide: `MOD`
     # is an alternate name for a small US place, and it made this row keep as US-eligible
     # while naming India twice.
-    ("Sanand - 303A - AT/SSD/MOD, India", ["remote", "USA"], False, "on-site in India"),
+    ("Sanand - 303A - AT/SSD/MOD, India", ["remote", "USA"], False, "located in India"),
 
     # (11) site-code formats with no separator the tokenizer recognises. Splitting on
     # `- . /` up front would shred "Winston-Salem", so it only retries a token that
     # already resolved to nothing.
-    ("FR-Paris", ["remote", "USA"], False, "on-site in France"),
-    ("PL-Warsaw-Lixa C", ["remote", "USA"], False, "on-site in Poland"),
-    ("NO-Oslo-MSO", ["remote", "USA"], False, "on-site in Norway"),
+    ("FR-Paris", ["remote", "USA"], False, "located in France"),
+    ("PL-Warsaw-Lixa C", ["remote", "USA"], False, "located in Poland"),
+    ("NO-Oslo-MSO", ["remote", "USA"], False, "located in Norway"),
     # A 2-letter prefix that is BOTH a US state code and a country code reads as the
     # country only when another part corroborates it...
-    ("DE-Germany-Remote", ["remote", "USA"], False, "on-site in Germany"),
-    ("CO-Colombia-Remote", ["remote", "USA"], False, "on-site in Colombia"),
-    ("CA-Toronto-York St 24/25", ["remote", "USA"], False, "on-site in Canada"),
+    ("DE-Germany-Remote", ["remote", "USA"], False, "located in Germany"),
+    ("CO-Colombia-Remote", ["remote", "USA"], False, "located in Colombia"),
+    ("CA-Toronto-York St 24/25", ["remote", "USA"], False, "located in Canada"),
     # ...and stays the STATE when nothing does: VA is Virginia here, not the Holy See.
     ("USA.VA.Reston", ["remote", "USA"], True, ""),
 
     # (12) trailing facility nouns, stripped only after every index missed.
     ("San Francisco HQ", ["remote", "USA"], True, ""),
     ("New York City Office", ["remote", "USA"], True, ""),
-    ("London Office", ["remote", "USA"], False, "on-site in United Kingdom"),
+    ("London Office", ["remote", "USA"], False, "located in United Kingdom"),
 
     # --- preserved: cases earlier eras paid for, which the rebuild must not break.
     ("London, ON", ["Canada", "USA", "remote"], True, ""),      # D8: Canadian London
@@ -222,77 +225,84 @@ def test_a_discard_always_names_a_country_the_string_actually_mentions():
     ("885 GEORGIA ST W:VANCOUVER", ["remote", "USA"], True, ""),  # ...and in free text too
     ("Chicago, IL", ["USA"], True, ""),                    # US postal code, not Israel
     # #206: no country is assumed - only listed places count.
-    ("New York, NY", ["Canada"], False, "on-site in United States"),
-    ("New York, NY", ["remote"], False, "on-site in United States"),
+    ("New York, NY", ["Canada"], False, "located in United States"),
+    ("New York, NY", ["remote"], False, "located in United States"),
     # A listed state or city resolves to its country (#206 review): never a false discard.
     ("San Francisco, CA", ["California"], True, ""),
     ("Austin, TX", ["Texas"], True, ""),
     ("Brooklyn, NY", ["New York"], True, ""),
     ("Boston, MA", ["Boston, MA"], True, ""),
     ("Seattle, Washington, United States", ["Seattle, WA"], True, ""),
-    ("Bangalore, India", ["California"], False, "on-site in India"),
+    ("Bangalore, India", ["California"], False, "located in India"),
     # A region keeps when it contains a listed country.
     ("Remote - North America", ["Canada", "remote"], True, "remote"),
     ("Americas", ["Mexico"], True, ""),
     ("Atlanta, GA", ["Georgia"], True, ""),             # state AND country: both count
     ("Toronto, Ontario, Canada", ["North America"], True, ""),
-    ("San Francisco, CA", ["Bay Area"], False, "on-site in United States"),  # no guessed country
-    ("Manila, Philippines", ["Bay Area"], False, "on-site in Philippines"),
-    ("Austin, TX", ["Ontario"], False, "on-site in United States"),
+    ("San Francisco, CA", ["Bay Area"], False, "located in United States"),  # no guessed country
+    ("Manila, Philippines", ["Bay Area"], False, "located in Philippines"),
+    ("Austin, TX", ["Ontario"], False, "located in United States"),
     ("Austin, TX", ["US Remote"], True, ""),
     ("Washington, D.C.", ["Washington D.C."], True, ""),
     ("Arlington, VA", ["Washington, DC"], True, ""),
-    ("Casablanca, Morocco", ["Boston, MA"], False, "on-site in Morocco"),
-    ("Bangalore, India", ["Indianapolis, IN"], False, "on-site in India"),
+    ("Casablanca, Morocco", ["Boston, MA"], False, "located in Morocco"),
+    ("Bangalore, India", ["Indianapolis, IN"], False, "located in India"),
     ("Sydney, NSW, Australia", ["New South Wales"], True, ""),
-    ("London, UK", ["New South Wales"], False, "on-site in United Kingdom"),
+    ("London, UK", ["New South Wales"], False, "located in United Kingdom"),
     ("Sacramento, CA", ["USA"], True, ""),                 # CA=California, not Canada
     ("", ["remote", "USA"], True, ""),
     (None, ["remote", "USA"], True, ""),
 ])
-def test_resolve_location(location, allowed, want_keep, want_note):
-    passed, note = requirements_location.resolve_location(location, allowed)
+def test_location_verdict(location, allowed, want_keep, want_note):
+    passed, note = _gate(location, allowed)
     assert passed is want_keep, (location, allowed)
     assert note == want_note, (location, allowed)
 
 
-# --- the tier-1/tier-2 seam ----------------------------------------------
+@pytest.mark.parametrize("location,allowed,country", [
+    ("Santiago, Chile", ALLOWED, "Chile"),
+    ("Santiago / Chile", ALLOWED, "Chile"),
+    ("Santiago, Valparaíso", ALLOWED, "Chile"),
+    ("Caesarea, Israel", ALLOWED, "Israel"),                     # not in the gazetteer
+    ("Portland, OR, USA", ["Canada"], "United States"),
+    ("London, Ontario, Canada", ["Japan"], "Canada"),
+    ("Tbilisi, Georgia", ["Canada"], "Georgia"),                 # reads as the US state too
+    ("Berlin, DE", ["Canada"], "Germany"),                       # so does Delaware's code
+    ("London, Montreal, Singapore", ALLOWED, "United Kingdom"),  # London is in neither
+    ("London, Singapore", ALLOWED, "United Kingdom"),
+])
+def test_a_cut_names_the_country_the_first_place_is_in(location, allowed, country):
+    assert loc.location_verdict(location, allowed) == (False, f"located in {country}")
 
-@pytest.mark.parametrize("location,want_resolved,want_ask", [
-    ("Bangalore, India", True, False),      # Tier A decided
-    ("Sunnyvale, CA, USA", True, False),    # Tier A decided
-    ("Montreal", True, False),              # Tier B, corroborated (nothing unresolvable)
-    ("Remote", True, False),                # vague only -> the remote rule decided
-    ("EMEA", False, False),                 # nothing to resolve, and no model can help
-    ("NYC", True, False),                   # tier 1.5: the alias index resolves it now
-    ("London, ON", False, True),            # lone city + unresolvable region
+
+# --- no verdict ----------------------------------------------------------
+
+@pytest.mark.parametrize("location,want", [
+    ("Bangalore, India", (False, "located in India")),   # Tier A
+    ("Sunnyvale, CA, USA", (True, "")),                  # Tier A
+    ("Montreal", (False, "located in Canada")),          # Tier B, corroborated
+    ("Remote", (True, "remote")),                        # vague, but the remote rule decides
+    ("NYC", (True, "")),                                 # the alias index
+    ("", (True, "")),
+    ("EMEA", None),
+    ("London, ON", None),                                # lone city + unresolvable region
     # Bangalore resolves, but "Bagmane Tridib" does not, so corroboration still withholds
     # — the SAME rule that protects "London, ON". Exempting unambiguous city names was
     # measured (26 rows) and REJECTED: it discarded "1067 Energy, Coast, and Environment
     # Building" as Tanzania (via "Coast") and an Israeli site as Italy. A rule that gains
     # 26 rows by inventing false discards is not a gain.
-    ("Bangalore - Bagmane Tridib", False, True),
-    ("Penn State University Park", False, True),   # still genuinely a judgement call
+    ("Bangalore - Bagmane Tridib", None),
+    ("Penn State University Park", None),
 ])
-def test_location_verdict_marks_what_escalates(location, want_resolved, want_ask):
-    """`resolved` is what gates whether a location verdict is RECORDED at all, and
-    `ask_llm` is what tier 2 keys off. Both matter on cost: if `ask_llm` widens, every
-    pass makes an extra Ollama call per posting; if it narrows to nothing, tier 2 is
-    dead code."""
-    verdict = loc.location_verdict(location, ALLOWED)
-    assert verdict["resolved"] is want_resolved, location
-    assert verdict["ask_llm"] is want_ask, location
-    if not verdict["resolved"]:
-        assert verdict["keep"] is True, "an undecided location must still KEEP"
+def test_a_location_with_no_evidence_gets_no_verdict(location, want):
+    assert loc.location_verdict(location, ALLOWED) == want, location
 
 
-def test_the_escalation_rate_stays_inside_its_budget():
-    """Tier 2's per-pass cost, in rows rather than distinct strings — the call count is
-    what the operator pays in wall-clock."""
+def test_few_live_strings_are_left_with_no_verdict():
+    """The share of live rows the gazetteer cannot read, counted in rows."""
     rows = _corpus()
-    total = sum(r["n"] for r in rows)
-    asked = sum(r["n"] for r in rows if loc.location_verdict(r["s"], ALLOWED)["ask_llm"])
-    assert asked / total < 0.06, f"{asked}/{total} rows would escalate to the model"
+    silent = sum(r["n"] for r in rows if loc.location_verdict(r["s"], ALLOWED) is None)
+    assert silent / sum(r["n"] for r in rows) < 0.03, silent
 
 
 def test_token_country_resolves_states_countries_and_cities():
