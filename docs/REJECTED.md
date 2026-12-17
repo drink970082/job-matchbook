@@ -6,7 +6,7 @@
 > live delta in [`PROGRESS.md`](./PROGRESS.md).
 >
 > **Read the entry for your block before proposing a redesign of it.** Entries are named
-> by block rather than tagged (`Fetch capability registry…`, `Screen shape changes…`,
+> by block rather than tagged (`A central source registry…`, `Screen shape changes…`,
 > `Orchestration-layer shapes…`). Negative results about LLM judgment over postings
 > (batching, model selection) are in
 > [STAGES section 5](./STAGES.md#5-measured-history).
@@ -88,7 +88,9 @@
   (1) *The failure it prevents is already loud*: forgetting
   `VALID_SOURCES` refuses the board when it is added; forgetting `RECIPE_SOURCES` reds
   `test_recipe_sources_match_web`; `DETAIL_SOURCES` is **derived**
-  (`hasattr(m, "fetch_one")`) and cannot be forgotten. (2) *One field would be an
+  (`hasattr(m, "fetch_one")`) and cannot be forgotten; and the optional
+  keyword arguments of `fetch` can be read from its signature, which is how
+  `test_capabilities.py` checks the declarations. (2) *One field would be an
   outright second source of truth*: feed routability lives in
   `feed/resolve.py:resolve_url`, a URL-pattern parser, not a registry — Pinpoint has
   an adapter and a watchlist row but no host route — so a `feed_enabled: bool` would

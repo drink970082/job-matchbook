@@ -63,9 +63,10 @@ MCP `add_source` adds known-ATS boards only, after one fetch shows the board lis
 
 `test_source_enums_sync.py` fails CI if the source lists in steps 2, 3 and 6 disagree. An
 adapter without `CAPABILITIES`, or with an unknown capability, fails at import, and
-`test_capabilities.py` fails if the declaration and the kwargs of `fetch` disagree (a
-stub-gated adapter also needs a board there). Nothing checks step 4 (a feed-only adapter
-without a route is dead code).
+`test_capabilities.py` fails if the declaration and the kwargs of `fetch` disagree. A
+stub-gated adapter also needs a board there and a line in `test_closure.py`'s `STUB_SEEN`.
+Nothing checks that the route of step 4 exists (a feed-only adapter without one is dead
+code), or the board shape of step 5 (without it the board's URL is not recognized).
 
 ## Inputs (you provide)
 
