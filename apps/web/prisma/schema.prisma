@@ -31,7 +31,7 @@ model applications {
 
 model job_postings {
   id              Int           @id @default(autoincrement())
-  source          String // any VALID_SOURCES board (src/lib/constants.ts, 11 watchlist-capable) or feed-only oracle | jobvite
+  source          String // any VALID_SOURCES board (src/lib/sources.ts, 11 watchlist-capable) or feed-only oracle | jobvite
   external_id     String // id returned by the board
   company_slug    String? // board slug this posting came from (per-board counts and absence closure; null on legacy rows)
   company_name    String
@@ -140,7 +140,7 @@ model status_history {
 // no board.
 model watchlist {
   id         Int    @id @default(autoincrement())
-  source     String // one of VALID_SOURCES (src/lib/constants.ts) — the 11 watchlist-capable boards
+  source     String // one of VALID_SOURCES (src/lib/sources.ts) — the 11 watchlist-capable boards
   slug       String // board identifier (workday packs tenant/datacenter/site)
   name       String // display name
   recipe     String? // JSON recipe for source=custom|browser (declarative fetch); NULL for platform/known-ATS rows
@@ -202,7 +202,7 @@ model candidate_profile {
   title_exclude         String  @default("[]") // JSON string array, whole-word match
   max_age_days          Int     @default(0) // 0 = off
   locations             String  @default("[]") // JSON string array
-  work_authorization    String  @default("") // closed vocabulary (constants.ts WORK_AUTHORIZATIONS)
+  work_authorization    String  @default("") // closed vocabulary (candidate-profile.ts WORK_AUTHORIZATIONS)
   security_clearance    String  @default("")
   exclude_internships   Boolean @default(false)
   exclude_contract      Boolean @default(false) // contract / part-time / temporary titles

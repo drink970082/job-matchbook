@@ -7,6 +7,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Each fixed word list lives with its owner (#390)**: `constants.ts` keeps the application
+  statuses and the actors. The profile's words are in `candidate-profile.ts`, the board sources in
+  `sources.ts`, the chart statuses and status colors in `application-status.ts`, the default
+  categories in `category-actions.ts`. No behavior change.
 - **The watchlist and the pass record have their glossary names in the database, and board
   health says stored, not kept (#389, #414)**: the table `watched_companies` is `watchlist`,
   `worker_runs` is `pass_records`, and the column `last_kept` is `last_stored`. **Stop the

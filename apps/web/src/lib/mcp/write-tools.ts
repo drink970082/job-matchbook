@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { STATUSES, WORK_AUTHORIZATIONS } from '@/lib/constants'
+import { STATUSES } from '@/lib/constants'
+import { WORK_AUTHORIZATIONS } from '@/lib/candidate-profile'
 import { todayISO } from '@/lib/utils'
 import { addApplication, appendApplicationNotes, updateApplicationStatus } from '@/lib/application-actions'
 import { clearOverride, markJobApplied, setOverride } from '@/lib/job-actions'

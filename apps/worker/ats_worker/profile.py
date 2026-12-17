@@ -26,7 +26,7 @@ from . import config as config_mod
 from . import db
 from .requirements.engine import DEGREE_RANK
 
-# Ranked lowest first; the vocabulary the web form offers (constants.ts DEGREES).
+# Ranked lowest first; the vocabulary the web form offers (candidate-profile.ts DEGREES).
 DEGREES = tuple(DEGREE_RANK[i] for i in sorted(DEGREE_RANK))
 
 PACKS_DIR = Path(__file__).resolve().parent / "triage_packs"

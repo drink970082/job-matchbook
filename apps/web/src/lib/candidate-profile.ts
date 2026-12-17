@@ -4,8 +4,16 @@
 // The worker's counterpart is apps/worker/ats_worker/profile.py; both run
 // worker/tests/fixtures/candidate-profile-cases.json.
 
-import { DEGREES, WORK_AUTHORIZATIONS } from '@/lib/constants'
 import { Refusal } from '@/lib/refusal'
+
+// candidate.work_authorization's closed vocabulary; must match the worker's
+// config.VALID_WORK_AUTHORIZATION (the requirements stage reads the value by substring).
+export const WORK_AUTHORIZATIONS = ['citizen', 'permanent resident', 'authorized-no-sponsorship', 'needs visa sponsorship'] as const
+
+// candidate_profile education degrees, ranked lowest first; must match the worker's
+// profile.DEGREES (the requirements stage's DEGREE_RANK), which compares the highest one by rank.
+// Pinned on both sides by worker/tests/fixtures/candidate-profile-cases.json.
+export const DEGREES = ['none', 'high school', 'associate', "bachelor's", "master's", 'phd'] as const
 
 export type Degree = (typeof DEGREES)[number]
 export interface Education { degree: Degree; field: string }

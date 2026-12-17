@@ -1,5 +1,5 @@
 """Guard: board-source allowlists and the source error categories must not drift
-across the worker (config.py / fetch / source_check.py), the web (constants.ts,
+across the worker (config.py / fetch / source_check.py), the web (sources.ts,
 source-lifecycle.ts), and SPEC's hand-maintained source-coverage matrix.
 Mirrors test_schema_sync.py: text-parse the .ts/.md, import the Python modules.
 
@@ -23,15 +23,16 @@ from ats_worker import config, db, fetch
 from ats_worker.source_check import SOURCE_ERROR_CATEGORIES, observation_error_category
 
 WORKER_PACKAGE = Path(__file__).parents[1] / "ats_worker"
-CONSTANTS_TS = Path(__file__).parents[3] / "apps" / "web" / "src" / "lib" / "constants.ts"
-SOURCE_LIFECYCLE_TS = CONSTANTS_TS.with_name("source-lifecycle.ts")
-BOARD_HEALTH_TS = CONSTANTS_TS.with_name("board-health.ts")
+WEB_LIB = Path(__file__).parents[3] / "apps" / "web" / "src" / "lib"
+SOURCES_TS = WEB_LIB / "sources.ts"
+SOURCE_LIFECYCLE_TS = WEB_LIB / "source-lifecycle.ts"
+BOARD_HEALTH_TS = WEB_LIB / "board-health.ts"
 SPEC_MD = Path(__file__).parents[3] / "docs" / "SPEC.md"
 
 
 def _ts_array(name: str) -> list[str]:
-    m = re.search(rf"export const {name}\s*=\s*\[(.*?)\]", CONSTANTS_TS.read_text(), re.S)
-    assert m, f"{name} not found in constants.ts"
+    m = re.search(rf"export const {name}\s*=\s*\[(.*?)\]", SOURCES_TS.read_text(), re.S)
+    assert m, f"{name} not found in sources.ts"
     return re.findall(r"'([^']+)'", m.group(1))
 
 

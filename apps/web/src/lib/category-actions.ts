@@ -1,7 +1,23 @@
 'use server'
 
 import { prisma } from '@/lib/db'
-import { DEFAULT_CATEGORIES } from '@/lib/constants'
+
+// Default application-category vocabulary — the SEED / fallback for a fresh install.
+// Users pick their own labels at onboarding or via the Categories editor (stored in
+// the app_settings table; getCategories/setCategories below), so this list is
+// only what shows before they choose. Categories are free-form; keep an 'Others'
+// catch-all. Broad and cross-industry on purpose — the app is not tech-only.
+const DEFAULT_CATEGORIES = [
+  'Software Engineering',
+  'Data & Analytics',
+  'Product',
+  'Design',
+  'Finance',
+  'Marketing',
+  'Operations',
+  'Sales',
+  'Others',
+] as const
 
 // --- Categories (DB-backed vocabulary the user picks at onboarding) ----------
 // The application-category list lives in one app_settings row (key='categories',

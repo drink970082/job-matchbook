@@ -111,8 +111,10 @@ elimination and cannot start a pass. A human applies by hand.
 
 - **Prisma owns the schema** (`apps/web/prisma/schema.prisma`). The worker reads and
   writes rows but issues **no DDL**. Change the schema there, then `make db-push`.
-  Status/category enums live in `apps/web/src/lib/constants.ts`. A posting's state is derived
-  in one SQL expression, `apps/web/src/lib/posting-state.mjs`; the web, MCP and the funnel
+  Each fixed word list lives with its owner in `apps/web/src/lib/`: the application statuses
+  and the actors in `constants.ts`, the profile's words in `candidate-profile.ts`, the board
+  sources in `sources.ts`, the chart statuses and status colors in `application-status.ts`,
+  the default categories in `category-actions.ts`. A posting's state is derived in one SQL expression, `apps/web/src/lib/posting-state.mjs`; the web, MCP and the funnel
   all read it.
 - **Worker modules are pure and dependency-injected.** Real services are wired in
   `ats_worker/run.py`; tests mock everything, with no network and no keys.

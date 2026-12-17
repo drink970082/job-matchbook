@@ -760,9 +760,7 @@ through Prisma and writes only through Server Actions.
     client configs from `apps/web/templates/mcp/`, each pointed at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, the Codex CLI and Claude Code by a one-time terminal command).
-- **`lib/constants.ts`** — `STATUSES`, `DEFAULT_CATEGORIES` (the seed of the editable
-  category list in `app_settings`), `VALID_SOURCES` (mirrors the worker, checked by
-  `test_source_enums_sync.py`). Extend statuses or sources here.
+- **The fixed word lists**, each in its owner's module: §8, "Enums".
 - **`lib/db.ts`** — the process-singleton Prisma client. It sets no pragma: Prisma 6's
   SQLite connector already defaults `busy_timeout` to 5000 ms, the worker's value
   (`db-pragma.int.test.ts`).
@@ -802,7 +800,15 @@ current positive source observation and its last-seen time from the last conclus
 exact-ID detail-check time; a newer inconclusive attempt shows its attempt time without
 assigning the older detail-check time to a possibly newer list-based source state.
 
-**Enums** (single source: `apps/web/src/lib/constants.ts`):
+**Enums** (one list each, in `apps/web/src/lib/`):
+
+| List | Module |
+|---|---|
+| `STATUSES`, `ACTORS` | `constants.ts` |
+| `WORK_AUTHORIZATIONS`, `DEGREES` (§7.1 `profile.py`) | `candidate-profile.ts` |
+| `VALID_SOURCES`, `RECIPE_SOURCES` (mirror the worker's `config.py`, checked by `test_source_enums_sync.py`) | `sources.ts` |
+| `CHART_STATUSES` (the statuses and `No reply recorded`, which is never stored) and the status colors | `application-status.ts` |
+| `DEFAULT_CATEGORIES` | `category-actions.ts` |
 
 Every status, verdict and state column is a plain `String`: the database checks no
 vocabulary, and the code that writes a value owns it. That the worker issues no DDL is
@@ -812,7 +818,7 @@ a convention held by review and by the schema-drift guard, not by the database.
   `Accepted`; terminals `Rejected`, `Withdrew`.
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
   in `app_settings` (key `categories`) and is edited in-app (the **Application categories**
-  section of `/settings`). `DEFAULT_CATEGORIES` in `constants.ts` (Software
+  section of `/settings`). `DEFAULT_CATEGORIES` (Software
   Engineering, Data & Analytics, Product, Design, Finance, Marketing, Operations, Sales,
   Others) is only the seed/fallback before the user chooses. Category values are free-form
   labels — nothing in the pipeline reads them.

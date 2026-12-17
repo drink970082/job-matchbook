@@ -49,7 +49,7 @@ MCP `add_source` adds known-ATS boards only, after one fetch shows the board lis
    `ADAPTERS` line; add it to `STUB_GATE_SOURCES` or
    `STUB_GATE_NOW_SOURCES` only if its `fetch` takes that kwarg.
 3. If it is watchlist-capable: `config.VALID_SOURCES` (and `RECIPE_SOURCES` if it
-   takes a recipe), mirrored in the web's `src/lib/constants.ts`.
+   takes a recipe), mirrored in the web's `src/lib/sources.ts`.
 4. If the discovery feed should reach it (always, for a feed-only source): a host
    route in `feed/resolve.py:resolve_url`.
 5. If it is watchlist-capable and its board URL names the slug: a board shape in

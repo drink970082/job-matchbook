@@ -27,7 +27,7 @@ def test_from_row_refuses_what_the_web_refuses(case):
 
 def test_degree_vocabulary_is_the_requirements_ranking():
     # The derived degree is compared by the requirements stage's own matcher, so every DEGREES value
-    # must rank at its position; the web offers the same list (constants.ts DEGREES).
+    # must rank at its position; the web offers the same list (candidate-profile.ts DEGREES).
     assert [_degree_rank(d) for d in profile.DEGREES] == list(range(len(profile.DEGREES)))
     assert list(profile.DEGREES) == CASES["degrees"]
 

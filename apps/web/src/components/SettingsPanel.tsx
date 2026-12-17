@@ -7,9 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { getCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
-import { DEGREES, WORK_AUTHORIZATIONS } from '@/lib/constants'
 import {
-    type Education, type Experience, type ProfileView,
+    DEGREES, WORK_AUTHORIZATIONS, type Education, type Experience, type ProfileView,
     highestDegree, validateProfilePatch,
 } from '@/lib/candidate-profile'
 import { Help, ListEditor } from './ProfileEditors'

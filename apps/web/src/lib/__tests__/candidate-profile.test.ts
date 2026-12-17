@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { DEGREES } from '@/lib/constants'
-import { highestDegree, profileView, requirementsConfigured, setupSteps, toColumn, validateProfilePatch } from '@/lib/candidate-profile'
+import { DEGREES, highestDegree, profileView, requirementsConfigured, setupSteps, toColumn, validateProfilePatch } from '@/lib/candidate-profile'
 
 // Shared with the worker (tests/test_profile.py): the derived degree and what both refuse.
 const CASES = JSON.parse(readFileSync(
