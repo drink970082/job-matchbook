@@ -6,41 +6,14 @@ import { Input } from '@/components/ui/input'
 import { Pagination } from './Pagination'
 import { safeHref } from '@/lib/utils'
 import { useNow } from '@/lib/use-now'
-import type { JobPostingsFilter, PostingState } from '@/lib/job-actions'
+import type { InventoryPosting, JobPostingsFilter, PostingState } from '@/lib/job-actions'
 import type { PostingReason } from '@/lib/posting-reason'
-import type { SourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { ExternalLink, FileText, CheckCircle2, EyeOff, LifeBuoy } from 'lucide-react'
-
-// The human's override (the posting's state is JobPosting.state, lib/posting-state.mjs).
-export interface JobOverride { decision: string; reason: string | null; actor: string | null; set_at: string | null }
-
-// An unlinked application this posting matches (#241, lib/application-match.ts: url or title).
-export interface AppliedMatch { id: number; match: 'url' | 'title'; company_name: string; job_title: string; date_applied: string }
-
-export interface JobPosting {
-    id: number
-    source: string
-    company_name: string
-    job_title: string
-    location?: string | null
-    job_url: string
-    description?: string | null
-    application_id?: number | null
-    posted_at?: string | null
-    created_at?: string | null
-    state?: PostingState | null
-    verdict?: string
-    profile_version?: number | null
-    reason?: PostingReason | null
-    override?: JobOverride | null
-    applied_match?: AppliedMatch | null
-    source_lifecycle?: SourceLifecycleSummary
-}
 
 export type JobTableFilters = Omit<JobPostingsFilter, 'page' | 'size'>
 
 interface DiscoveredJobsTableProps {
-    data: JobPosting[]
+    data: InventoryPosting[]
     total: number
     page: number
     size: number
@@ -65,11 +38,17 @@ const BY: Record<PostingReason['by'], string> = { requirements: 'the requirement
 
 // A kept or cut posting's stored reason in one line: who decided, and on what. A kept
 // posting nothing cut has none to show.
-export function reasonLine(state: JobPosting['state'], reason: PostingReason | null | undefined): string | null {
+export function reasonLine(state: PostingState | null, reason: PostingReason | null): string | null {
     if (!reason || (state !== 'cut' && state !== 'kept')) return null
     const detail = [...reason.codes, reason.text].filter(Boolean).join(', ')
     if (state === 'kept' && reason.by === 'triage' && !detail) return null
     return `${state === 'cut' ? 'Cut' : 'Kept'} by ${BY[reason.by]}${detail ? `: ${detail}` : ''}`
+}
+
+// The one override a posting's state offers, in the row and in the detail dialog: a cut can
+// be rescued, anything open can be cut, and nothing moves a closed posting.
+export function offeredDecision(state: PostingState | null): 'rescue' | 'cut' | null {
+    return state === 'cut' ? 'rescue' : state === 'closed' ? null : 'cut'
 }
 
 const WITHIN: { value: string; label: string }[] = [
@@ -98,7 +77,7 @@ const UNSEEN_DAYS = 7
 // How many days ago a kept posting was last seen, when it was neither seen at its source nor
 // conclusively checked in the last 7: it may be closed. Null when there is nothing to say. With
 // no sighting recorded, the last one known is when it was stored.
-export function unseenDays(job: JobPosting, now: number): number | null {
+export function unseenDays(job: InventoryPosting, now: number): number | null {
     if (job.state !== 'kept') return null
     const age = (at: string | null | undefined) => (now - Date.parse(at ?? '')) / DAY_MS
     const seen = age(job.source_lifecycle?.last_seen_at ?? job.created_at)
@@ -113,7 +92,7 @@ export function localDateDaysAgo(n: number, now = Date.now()): string {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-// Discovered Jobs as a job board (#207): title, company, location, posted age, actions.
+// The Jobs list as a job board (#207): title, company, location, posted age, actions.
 export function DiscoveredJobsTable({
     data, total, page, size, filters, loading, loadError,
     onPageChange, onFilterChange, onMarkApplied, onViewJD, onNotInterested, onRescue,
@@ -209,12 +188,12 @@ export function DiscoveredJobsTable({
                                             title="Mark applied" aria-label={`Mark applied: ${job.job_title}`} onClick={() => onMarkApplied(job.id)}>
                                             <CheckCircle2 className="h-3.5 w-3.5" />
                                         </Button>
-                                        {job.state === 'cut' ? (
+                                        {offeredDecision(job.state) === 'rescue' ? (
                                             <Button variant="ghost" size="icon" className="h-7 w-7" title="Rescue"
                                                 aria-label={`Rescue: ${job.job_title}`} onClick={() => onRescue(job.id)}>
                                                 <LifeBuoy className="h-3.5 w-3.5" />
                                             </Button>
-                                        ) : job.state !== 'closed' && (
+                                        ) : offeredDecision(job.state) === 'cut' && (
                                             <Button variant="ghost" size="icon" className="h-7 w-7" title="Not interested"
                                                 aria-label={`Not interested: ${job.job_title}`} onClick={() => onNotInterested(job.id)}>
                                                 <EyeOff className="h-3.5 w-3.5" />

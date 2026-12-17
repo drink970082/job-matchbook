@@ -1,5 +1,5 @@
 // A stored posting's state (docs/GLOSSARY.md "State"), derived here and nowhere else: the
-// Discovered Jobs list and its counts, MCP and the intake funnel select this expression.
+// Jobs list and its counts, MCP and the intake funnel select this expression.
 //
 // Aliases: `p` is job_postings, `o` the posting's overrides row (LEFT JOIN). First match:
 //   - an application is linked: no state (NULL), in no list;

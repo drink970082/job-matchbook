@@ -60,6 +60,13 @@ test('updateApplicationDetails refuses a blank company or title and a bad date, 
     expect(await snapshot()).toBe(before)
 })
 
+test('a blank category put back after a save with a lost answer is stored blank, not as Others', async () => {
+    const { id } = await prisma.applications.create({ data: makeApplication({ category: null }) })
+    expect(await updateApplicationDetails(id, { category: 'SWE' })).toEqual({ success: true })
+    expect(await updateApplicationDetails(id, { category: '' })).toEqual({ success: true })
+    expect((await appOf(id)).category).toBe('')
+})
+
 test('a row stored before these rules can have another field edited, sent alone or with the bad values unchanged', async () => {
     const bad = { company_name: ' ', job_title: '', date_applied: '1/5/2026' }
     const { id } = await prisma.applications.create({ data: makeApplication(bad) })

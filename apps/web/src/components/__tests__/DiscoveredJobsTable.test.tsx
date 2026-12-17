@@ -1,19 +1,15 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { useState } from 'react'
+import { makeInventoryPosting } from '@/test-utils/factories'
 import { DiscoveredJobsTable, localDateDaysAgo, postedAgo, reasonLine, type JobTableFilters } from '@/components/DiscoveredJobsTable'
+import type { PostingReason } from '@/lib/posting-reason'
 
-const mockJobs: any[] = [
-  {
-    id: 1, source: 'greenhouse', company_name: 'Acme', job_title: 'Backend Engineer', location: 'Remote',
-    job_url: 'https://acme.example/jobs/1', description: 'x'.repeat(600),
-    posted_at: '2026-06-01', created_at: '2026-06-03T00:00:00.000Z',
-    state: 'kept', verdict: 'kept', profile_version: 2,
-    reason: { by: 'triage', codes: [], text: null }, override: null,
-  },
-  {
-    id: 2, source: 'lever', company_name: 'Globex', job_title: 'ML Engineer', location: 'NYC',
-    job_url: 'javascript:alert(1)', posted_at: null,
-  },
+const mockJobs = [
+  makeInventoryPosting({
+    job_title: 'Backend Engineer', job_url: 'https://acme.example/jobs/1', posted_at: '2026-06-01', profile_version: 2,
+    reason: { by: 'triage', codes: [], text: null },
+  }),
+  makeInventoryPosting({ id: 2, company_name: 'Globex', job_title: 'ML Engineer', location: 'NYC', job_url: 'javascript:alert(1)' }),
 ]
 
 const BASE: JobTableFilters = { search: '', searchScope: 'metadata' }
@@ -96,16 +92,15 @@ test('row actions call back with the posting id', () => {
 })
 
 test('a cut row shows who cut it and why, and offers Rescue instead of Not interested', () => {
-  const cut = (id: number, title: string, reason: any) => ({
-    id, source: 's', company_name: 'C', job_title: title, job_url: `https://c.test/${id}`, state: 'cut' as const, reason })
+  const cut = (id: number, job_title: string, reason: PostingReason) => makeInventoryPosting({ id, job_title, state: 'cut', reason })
   const props = renderTable({ filters: { ...BASE, state: 'cut' }, data: [
     cut(1, 'Req', { by: 'requirements', codes: ['degree'], text: null }),
     cut(2, 'Tri', { by: 'triage', codes: ['preference_weak'], text: null }),
-    cut(3, 'Hum', { by: 'human', codes: [], text: 'Not interested (web)' }),
+    cut(3, 'Hum', { by: 'human', codes: [], text: 'Not interested' }),
   ] })
   expect(screen.getByText('Cut by the requirements stage: degree')).toBeInTheDocument()
   expect(screen.getByText('Cut by triage: preference_weak')).toBeInTheDocument()
-  expect(screen.getByText('Cut by you: Not interested (web)')).toBeInTheDocument()
+  expect(screen.getByText('Cut by you: Not interested')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /^Not interested/ })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Rescue: Tri' }))
   expect(props.onRescue).toHaveBeenCalledWith(2)
@@ -119,7 +114,7 @@ test('reasonLine: a kept posting shows a rescue or a reason code, never an empty
 })
 
 test('a closed row offers neither Rescue nor Not interested', () => {
-  renderTable({ data: [{ id: 4, source: 's', company_name: 'C', job_title: 'Gone', job_url: 'https://c.test/4', state: 'closed' as const }] })
+  renderTable({ data: [makeInventoryPosting({ id: 4, state: 'closed' })] })
   expect(screen.queryByRole('button', { name: /Rescue|Not interested/ })).not.toBeInTheDocument()
 })
 

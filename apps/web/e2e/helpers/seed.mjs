@@ -5,10 +5,10 @@
 import { PrismaClient } from '@prisma/client'
 import { DATABASE_URL } from './db-path.mjs'
 
-// A candidate profile with a target role exists, so Discovered Jobs states the triage line
-// (#207): only Acme (verdict kept) is in the kept list. Globex (cut by triage), Recent
-// Synthetic (in progress), Initech (cut by the requirements stage), Umbrella (closed at its
-// source) and the 30 older rows (in progress) are not.
+// A candidate profile with a target role exists, so triage is set up (#207): only Acme
+// (verdict kept) is in the kept list. Globex (cut by triage), Recent Synthetic (in progress),
+// Initech (cut by the requirements stage), Umbrella (closed at its source) and the 30 older
+// rows (in progress) are not.
 // `requirements` and `triage` are created as related rows in seed().
 export const POSTINGS = [
     {
@@ -78,7 +78,7 @@ export const WATCHLIST = [
 // Every spec drives an ALREADY-CONFIGURED install. Without a stored categories
 // row the dashboard treats the DB as a first run and auto-opens the category
 // picker (Dashboard.tsx), whose overlay swallows the very first tab click — so
-// omitting this fails every spec on `getByRole('button', {name:/Discovered Jobs/})`.
+// omitting this fails every spec on `getByRole('button', {name:/Jobs/})`.
 const CATEGORIES = {
     key: 'categories',
     value: JSON.stringify(['SWE', 'Quant', 'Data', 'Others']),
@@ -166,6 +166,15 @@ export async function closePosting(companyName, url = DATABASE_URL) {
     const prisma = client(url)
     try {
         await prisma.job_postings.updateMany({ where: { company_name: companyName }, data: { source_state: 'closed' } })
+    } finally {
+        await prisma.$disconnect()
+    }
+}
+
+export async function setDescription(companyName, description, url = DATABASE_URL) {
+    const prisma = client(url)
+    try {
+        await prisma.job_postings.updateMany({ where: { company_name: companyName }, data: { description } })
     } finally {
         await prisma.$disconnect()
     }

@@ -20,8 +20,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   client go through every application still at Applied, search your mail from the day you applied,
   and propose what it finds in batches. No message found is reported, never recorded.
   - **A status is recorded once per day for an application**, in the web and over MCP: the same
-    status on the same day is refused, and the message names the history row that has it. A second
-    reading of the same mail leaves no duplicate. To take back a wrong status, delete it in the
+    status on the same day is refused, and the message names the history row that has it and the
+    current status. A second reading of the same mail, with the same date, leaves no duplicate, in whatever time
+    zone the server runs; a change your client records without a date is on the server's day (`TZ`). To take back a wrong status, delete it in the
     history; choosing the earlier one again on the day it was recorded is refused.
 - **MCP `list_jobs` can search description text (#479)**: `search_descriptions: true` also looks for
   `search` in the descriptions, as "Search in JD" does on the Jobs page. Off by default.
@@ -35,6 +36,52 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   the source last listed a posting, and to check its page before recommending an old one.
   - On the Jobs page a kept posting says "Last seen 12d ago" when it was neither seen at its source
     nor confirmed by a check in the last 7 days. What is listed, and its order, is the same.
+- **A requirements cut says what it found (#455)**: the Jobs page reads "Cut by the requirements
+  stage: location, located in India" where it said "location" alone, and MCP has the same text in
+  `reason.text` of `list_jobs` and `get_job`, which was null for these cuts. Postings cut before this
+  version show it too; a stored "on-site in India" reads "located in India", since it was also said
+  of remote and hybrid postings. The codes and the counts by reason are the same. The text can come from a
+  model or the posting: it is one line of plain text, at most 300 characters for each failed
+  requirement, and the MCP descriptions tell the client to treat it as data.
+- **The Applications table never ends on an empty page (#467)**: deleting the only application of
+  the last page shows the page before it. The table no longer reads its rows a second time right
+  after the page opens. After the browser's Back or Forward, and when a change made on the Jobs
+  page ends while this one opens or later, the rows, figures and charts are read again. Before, an
+  application marked on a slow connection could be missing until a reload.
+- **The category menus include the categories already in use (#465)**: an import or your AI
+  client can store a category that is not in your list, and one you remove from the list stays on
+  its applications. The filter above the Applications table now lists these after your own, and
+  the edit form shows the application's category instead of the first one of the list. An
+  application with no category reads "No category" there. Adding an application and Mark
+  Applied offer your list, as before.
+- **The Jobs search waits for you to stop typing (#456)**: it is sent 300 ms after the last
+  keystroke instead of at each one. The other filters apply at once, with the text typed so far.
+- **The Jobs page has one name and plainer words (#458)**: its title is "Jobs", as the tab says.
+  The message after a cut is "Cut: not interested" (it said "Hidden"), and the stored reasons are
+  "Not interested" and "Rescued", without "(web)", which repeated who decided; reasons already
+  stored keep their text. The line above the list is always the same: that triage is not set up
+  is said by the setup checklist, on every page.
+- **Read a description and decide in one place (#457)**: the detail dialog on the Jobs page has Not
+  interested (kept, in progress) and Rescue (cut), with the same Undo as the row. The
+  description has the height that is left instead of a small box of its own, and the actions
+  stay in view under it. The dialog opens with the keyboard on the text and gives the focus
+  back when it closes. "Open Posting" is gone for a posting whose address is not http(s), as
+  in the table, and so is the "Applied" badge, which no listed posting could show.
+- **Rescuing your own cut gives the posting back its verdict (#454)**: Rescue on the Jobs page
+  always stored "kept", so a posting you had cut before it was judged became kept by you,
+  whatever triage would say. Rescue now clears your cut when the product did not cut the posting:
+  an unjudged one is in progress again. On a posting the product cut it keeps it, as before.
+  - Each message names the state the posting is in afterwards, Undo included: "Rescued: it is in
+    progress, not judged yet". A posting that closed, or that you applied to, keeps its place.
+  - Undo takes back its own action only. When something newer was decided on the posting, in
+    another tab or over MCP, it changes nothing and says so. The Activity page shows an Undo as
+    made in the web, also when it restores an override your AI client had set.
+  - Not interested on a posting that is already cut, from a second tab or an old list, changes
+    nothing: it says "Already cut" and offers Rescue.
+  - A message can be clicked while a dialog is open, on every page.
+  - **MCP `override_job` answers with `state`**, where the posting is after the write (`closed`,
+    or null with an application, when the override moves nothing). Its name and inputs are
+    unchanged.
 - **The quota bar shows every subscription the settings use, and a logged-out Claude Code says
   so (#419)**: `quota.json` holds one entry per provider (`codex`, `claude-code`) instead of one
   in all, and the Activity page shows each with its own "as of" time, from the snapshot and no
@@ -151,9 +198,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     postings" do it in that order.
   - **Without a target role triage does not run**: postings that pass the requirements wait in
     progress, nothing is cut or kept for it and no attempt is counted. The Activity page says
-    to add a target role (it showed only the code `no_profile`), and so do the setup
-    checklist, which comes back, and the Jobs page. A profile that had only a custom context
-    is in that state after the upgrade.
+    to add a target role (it showed only the code `no_profile`), and so does the setup
+    checklist, which comes back. A profile that had only a custom context is in that state
+    after the upgrade.
   - MCP `set_candidate_profile` refuses a parameter it does not have, these four included, with
     an error that names it, and changes nothing. It dropped one silently when another field came
     with it. The other tools still ignore an unknown parameter.

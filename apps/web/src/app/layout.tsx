@@ -26,7 +26,8 @@ export default function RootLayout({
             disableTransitionOnChange
         >
             {children}
-            <Toaster richColors position="top-right" theme="system" />
+            {/* An open dialog turns pointer events off on the body; toasts stay clickable. */}
+            <Toaster richColors position="top-right" theme="system" className="pointer-events-auto" />
         </ThemeProvider>
       </body>
     </html>
