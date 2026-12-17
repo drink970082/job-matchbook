@@ -66,6 +66,18 @@ export async function writeInitialHistory(tx: Prisma.TransactionClient,
     }
 }
 
+// Audit rows with their payload parsed. One that cannot be read is left out: it must not stop a write.
+function withPayload<T extends { payload: string }>(rows: T[]) {
+    return rows.flatMap((row) => {
+        try {
+            const payload = JSON.parse(row.payload)
+            return payload && typeof payload === 'object' ? [{ ...row, payload }] : []
+        } catch {
+            return []
+        }
+    })
+}
+
 // The Applied row writeInitialHistory wrote for this application, or null when the stored
 // data does not single it out (#474). Nothing on the row marks it, so it is:
 // - the row an earlier date edit moved, which that edit's audit row names; else
@@ -77,9 +89,8 @@ export async function writeInitialHistory(tx: Prisma.TransactionClient,
 async function firstAppliedRow(tx: Prisma.TransactionClient, app: { id: number; date_applied: string }) {
     const applied = await tx.status_history.findMany({ where: { application_id: app.id, status: 'Applied' } })
     if (!applied.length) return null
-    const writes = (await tx.audit_log.findMany({ orderBy: { id: 'asc' },
+    const writes = withPayload(await tx.audit_log.findMany({ orderBy: { id: 'asc' },
         where: { entity: 'applications', entity_id: app.id, action: { in: ['add', 'update'] } } }))
-        .map((w) => ({ ...w, payload: JSON.parse(w.payload) }))
     const movedId = writes.findLast((w) => w.payload.moved)?.payload.moved.after.id
     if (movedId !== undefined) return applied.find((h) => h.id === movedId) ?? null
 
@@ -91,18 +102,19 @@ async function firstAppliedRow(tx: Prisma.TransactionClient, app: { id: number; 
     return matches.length === 1 ? matches[0] : null
 }
 
-// The application's history row with this status on this day, or undefined. A row stands for the
-// day its history shows (historyDay) and for the day it was recorded for. The two differ when that
-// day had not begun in UTC, so the row was stamped now: the audit row of a status change keeps the
-// day (none does from before #478), and a creation's rows stand for date_applied.
+// The application's history row with this status on this day, or undefined. The audit row of a
+// status change keeps the day it was recorded for (`day`), and the row is on that day only: its
+// stamp can show a neighbouring one, in another zone or when the day had not begun in UTC. A row
+// with no such day (from before #478, a creation's, an import's) is on the day its history shows
+// (historyDay), and a creation's rows on date_applied too.
 export async function rowOfDay(tx: Prisma.TransactionClient, app: { id: number; date_applied: string }, status: string, day: string, timeZone?: string) {
     const rows = await tx.status_history.findMany({ where: { application_id: app.id, status }, orderBy: { id: 'asc' } })
-    const shown = rows.find((row) => historyDay(row.timestamp, timeZone) === day)
-    if (shown || !rows.length) return shown
-    const writes = await tx.audit_log.findMany({ where: { entity: 'applications', entity_id: app.id, action: 'status' } })
-    const recorded = new Set(writes.map((w) => JSON.parse(w.payload)).filter((p) => p.day === day).map((p) => p.history.id))
+    if (!rows.length) return undefined
+    const writes = withPayload(await tx.audit_log.findMany({ where: { entity: 'applications', entity_id: app.id, action: 'status' } }))
+    const recorded = new Map(writes.filter((w) => w.payload.day).map((w) => [w.payload.history?.id, w.payload.day]))
     const first = app.date_applied === day ? await firstAppliedRow(tx, app) : null
-    return rows.find((row) => recorded.has(row.id) || row.timestamp === first?.timestamp)
+    return rows.find((row) => recorded.has(row.id) ? recorded.get(row.id) === day
+        : historyDay(row.timestamp, timeZone) === day || row.timestamp === first?.timestamp)
 }
 
 // Server Actions take arbitrary arguments: a zone this machine does not know counts as none.

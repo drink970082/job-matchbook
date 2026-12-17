@@ -1343,10 +1343,11 @@ to other adapters.
   has on the same day, naming that row: the same change sent again, after a lost answer or a
   second reading of the same mail; it names the current status too, which may not be the one
   expected. The `Applied` row written at creation counts. The day asked for is the date given, else
-  today in the zone of whoever asks (the web sends its own; MCP gets the server's, `TZ`). A row is
-  on that day when the history shows it there (`historyDay`, in the same zone) or it was recorded for
-  it (`day` in the change's audit row, `date_applied` for a creation's rows): a date that has not begun in
-  UTC is stamped now, so its row can show the day before (`rowOfDay`).
+  today in the zone of whoever asks (the web sends its own; MCP gets the server's, `TZ`). A
+  status change's row is on the day it was recorded for (`day` in its audit row) and no other: a
+  date that has not begun in UTC is stamped now, and an evening west of UTC is the next day there, so
+  the history can show a neighbouring day. A row with no such day is on the day the history shows
+  (`historyDay`, in the same zone), and a creation's rows on `date_applied` too (`rowOfDay`).
   So a status left and taken up again on one day is refused too: the later row, if it was
   wrong, is deleted instead. Only this action checks it: a creation, a CSV import and a move of
   the first row write what they did. Otherwise it, in one transaction,
@@ -1708,6 +1709,8 @@ changes it.
 | A status is recorded once per day; another day is another row | `apps/web/src/__tests__/application-edit.int.test.ts::a status is recorded once per day: the same change sent again writes nothing, another day does (#478)` |
 | The day compared is the one of whoever asks | `apps/web/src/__tests__/application-edit.int.test.ts::the day of a status stamped when it was made is the asker's (#478)` |
 | A date stamped now because it had not begun on the server is that date when sent again | `apps/web/src/__tests__/application-edit.int.test.ts::a date that had not begun on the server is that date when it is sent again (#478)` |
+| A row recorded for one day does not block the neighbouring day its stamp shows | `apps/web/src/__tests__/application-edit.int.test.ts::an evening click is the day it was made for, and leaves the next day free (#478)` |
+| An audit row that cannot be read does not stop a status change | `apps/web/src/__tests__/application-edit.int.test.ts::an audit row that is not valid JSON does not stop a status change (#478)` |
 | The refusal of a repeated status names the current one | `apps/web/src/__tests__/application-edit.int.test.ts::the refusal names the current status when it is not the one sent, and how to correct it works (#478)` |
 | CSV import is outside the once-per-day rule | `apps/web/src/__tests__/application-edit.int.test.ts::CSV import writes its rows as before, the status on the date applied included (#478)` |
 | An add that a navigation drops opens the form again with its text | `apps/web/e2e/application-edit.spec.ts::an add that a navigation drops gives the form back with its text; the retry adds it once` |

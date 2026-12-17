@@ -404,6 +404,37 @@ test('a date that had not begun on the server is that date when it is sent again
     }
 })
 
+test('an evening click is the day it was made for, and leaves the next day free (#478)', async () => {
+    const send = (id: number, status: string, date: string) => call('update_application_status', { application_id: id, status, date }, RW)
+    const id = await add('2026-12-01')
+    try {
+        at('2026-12-11T01:00:00.000Z')                                  // 20:00 on Dec 10 in New York
+        expect((await updateApplicationStatus(id, 'Screening', undefined, 'web', 'America/New_York')).success).toBe(true)
+        at('2026-12-12T15:00:00.000Z')
+        expect((await updateApplicationStatus(id, 'Interviewing', '2026-12-12')).success).toBe(true)
+        // The mail of that same day is the same change; one dated the next day is another.
+        expect((await send(id, 'Screening', '2026-12-10')).text).toContain('Screening on 2026-12-10 is already recorded')
+        expect((await send(id, 'Screening', '2026-12-11')).isError).toBe(false)
+        expect((await send(id, 'Screening', '2026-12-11')).text).toContain('Screening on 2026-12-11 is already recorded')
+    } finally {
+        jest.useRealTimers()
+    }
+})
+
+test('an audit row that is not valid JSON does not stop a status change (#478)', async () => {
+    const id = await add('2026-11-01')
+    await updateApplicationStatus(id, 'Screening', '2026-11-10')
+    await updateApplicationStatus(id, 'Interviewing', '2026-11-12')
+    for (const action of ['add', 'status']) {
+        for (const payload of ['{"day":', 'null']) {
+            await prisma.audit_log.create({ data: { entity: 'applications', entity_id: id, action, payload, actor: 'web', at: new Date().toISOString() } })
+        }
+    }
+    expect(await updateApplicationStatus(id, 'Screening', '2026-11-10')).toEqual(await recorded(id, 'Screening', '2026-11-10'))
+    expect((await updateApplicationStatus(id, 'Applied', '2026-11-01')).success).toBe(false)
+    expect((await updateApplicationStatus(id, 'Screening', '2026-11-13')).success).toBe(true)
+})
+
 test('the refusal names the current status when it is not the one sent, and how to correct it works (#478)', async () => {
     const id = await add('2026-11-01')
     await updateApplicationStatus(id, 'Rejected', '2026-11-10')

@@ -21,9 +21,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   and propose what it finds in batches. No message found is reported, never recorded.
   - **A status is recorded once per day for an application**, in the web and over MCP: the same
     status on the same day is refused, and the message names the history row that has it and the
-    current status. A second reading of the same mail, with the same date, leaves no duplicate, in whatever time
-    zone the server runs; a change your client records without a date is on the server's day (`TZ`). To take back a wrong status, delete it in the
-    history; choosing the earlier one again on the day it was recorded is refused.
+    current status. A second reading of the same mail, with the same date, leaves no duplicate, in
+    whatever time zone the server runs. Two exceptions: a status recorded before this version counts
+    on the day your history shows, which can be a day off; and a change your client records without
+    a date is on the server's day (`TZ`). To take back a wrong status, delete it in the history; choosing the earlier one again on the day it was recorded is refused.
 - **MCP `list_jobs` can search description text (#479)**: `search_descriptions: true` also looks for
   `search` in the descriptions, as "Search in JD" does on the Jobs page. Off by default.
 - **An unexpected MCP failure is logged whole (#480)**: the client is told to check the server, and
