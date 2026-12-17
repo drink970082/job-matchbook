@@ -1,11 +1,14 @@
 """Guard: board-source allowlists, the profile's closed words and the source error categories
 must not drift across the worker (config.py / profile_vocabulary.py / fetch / source_check.py),
-the web (sources.ts, candidate-profile.ts, source-lifecycle.ts), and SPEC's hand-maintained source-coverage matrix.
+the web (sources.ts, candidate-profile.ts, source-lifecycle.ts), and SPEC's
+hand-maintained source-coverage matrix.
 Mirrors test_schema_sync.py: text-parse the .ts/.md, import the Python modules.
 
 Scoped to the genuinely-duplicated + cheaply-comparable items (Ponytail):
-VALID_SOURCES, RECIPE_SOURCES, WORK_AUTHORIZATIONS, SECURITY_CLEARANCES, SOURCE_ERROR_CATEGORIES, TEASER_MEDIAN_CHARS, and the SPEC matrix. The scattered pipeline_status vocabulary and the full notify/matched
-verdict-predicate SQL are NOT guarded here — see docs/PROGRESS.md.
+VALID_SOURCES, RECIPE_SOURCES, WORK_AUTHORIZATIONS, SECURITY_CLEARANCES,
+SOURCE_ERROR_CATEGORIES, TEASER_MEDIAN_CHARS, and the SPEC matrix. The scattered
+pipeline_status vocabulary and the full notify/matched verdict-predicate SQL are NOT guarded
+here — see docs/PROGRESS.md.
 """
 from __future__ import annotations
 

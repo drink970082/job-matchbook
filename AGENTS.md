@@ -114,7 +114,8 @@ elimination and cannot start a pass. A human applies by hand.
   Each fixed word list lives with its owner in `apps/web/src/lib/`: the application statuses
   and the actors in `constants.ts`, the profile's words in `candidate-profile.ts`, the board
   sources in `sources.ts`, the chart statuses and status colors in `application-status.ts`,
-  the default categories in `category-actions.ts`. A posting's state is derived in one SQL expression, `apps/web/src/lib/posting-state.mjs`; the web, MCP and the funnel
+  the default categories in `category-actions.ts`. A posting's state is derived
+  in one SQL expression, `apps/web/src/lib/posting-state.mjs`; the web, MCP and the funnel
   all read it.
 - **Worker modules are pure and dependency-injected.** Real services are wired in
   `ats_worker/run.py`; tests mock everything, with no network and no keys.

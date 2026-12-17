@@ -478,7 +478,8 @@ def _check_authorization(cand_auth, description: str = "",
 
     Floor: `NO_SPONSOR_PHRASES` runs only when there is no answer to read — the provider
     `none`, `sponsorship_labels` null or missing, or no snippet retrieved. A provider error
-    skips it: `evaluate_requirements` then never calls this function (STAGES 3.8). Silence and a miscounted answer are deliberately NOT the same thing: a model that returned
+    skips it: `evaluate_requirements` then never calls this function (STAGES 3.8). Silence
+    and a miscounted answer are deliberately NOT the same thing: a model that returned
     labels answered the question, and letting a bad *count* fall through to a blunt
     substring scan of the whole description is where BOTH long-standing IMC false
     positives came from (`without sponsorship` matching inside *"or are eligible to work

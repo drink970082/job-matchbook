@@ -15,15 +15,23 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   - **A value that Settings or the MCP description offered needs nothing from you**, in any casing
     and with spaces around it: it reads and cuts as before. One stored with capitals ("Secret") has
     the postings waiting for triage checked once more, up to one requirements call each.
-  - **Any other stored text ("ts-sci", "active Secret", a typo) fails every pass until you replace
-    it**: nothing is fetched or evaluated, and the Activity page says `profile_invalid`. Open
-    Settings: the value is marked "not accepted". Choose one from the list and save, or have your
-    AI client set `security_clearance`. The worker runs a pass at its next hourly check if one is
-    due. To avoid the failed pass, look at the field in Settings before you start the new worker.
+  - **Any other stored text ("ts-sci", "active Secret", a typo) stops the passes until you replace
+    it**: the next pass fails, is recorded once, and no other runs, so nothing is fetched or
+    evaluated. The Activity page says `profile_invalid`. Open Settings: the value is marked "not
+    accepted". Choose one from the list and save, or have your AI client set
+    `security_clearance`. The worker then runs a pass at its next hourly check if one is due.
+  - If a pass is due when the new worker first starts, the worker exits with a traceback.
+    Compose and the systemd example start it again. **A worker you started by hand in a shell
+    stays down: start it again after you correct the value.** To avoid all this, look at the field
+    in Settings before you start the new worker.
 - **Each fixed word list lives with its owner (#390)**: `constants.ts` keeps the application
   statuses and the actors. The profile's words are in `candidate-profile.ts`, the board sources in
   `sources.ts`, the chart statuses and status colors in `application-status.ts`, the default
   categories in `category-actions.ts`. No behavior change.
+- **`db.py` reads and writes rows; the rules are with their areas (#386)**: how many failed
+  attempts end triage, and the reason stored then, are in `triage.py`; which failed passes do not
+  count, and whether a board is owed its first fetch, are in `run.py`. The unused `upsert_setting`
+  is deleted. No behavior change.
 - **The profile's fixed words have their own module (#427, #435)**: `profile_vocabulary.py` holds
   the degree ranks and the work-authorization values, and `config.Candidate` is gone. The
   prompt helpers other modules import have public names. No behavior change.
