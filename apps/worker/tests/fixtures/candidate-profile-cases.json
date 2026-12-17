@@ -1,22 +1,17 @@
 {
-  "_comment": "Shared by the worker (tests/test_profile.py, ats_worker/profile.py) and the web (src/lib/__tests__/candidate-profile.test.ts, src/lib/candidate-profile.ts): the derived fields and the values both sides refuse. Synthetic data only.",
+  "_comment": "Shared by the worker (tests/test_profile.py, ats_worker/profile.py) and the web (src/lib/__tests__/candidate-profile.test.ts, src/lib/candidate-profile.ts): the derived degree and the values both sides refuse. Synthetic data only.",
   "degrees": ["none", "high school", "associate", "bachelor's", "master's", "phd"],
   "derived": [
-    {"name": "no background", "education": [], "experience": [],
-     "highest_degree": "", "total_years": 0},
-    {"name": "highest over unordered rows; years summed without float noise",
+    {"name": "no background", "education": [],
+     "highest_degree": ""},
+    {"name": "highest over unordered rows",
      "education": [{"degree": "bachelor's", "field": "CS"}, {"degree": "phd", "field": "Math"},
                    {"degree": "master's", "field": "CS"}],
-     "experience": [{"title": "SWE", "company": "A", "years": 1.1},
-                    {"title": "TA", "company": "U", "years": 2.2}],
-     "highest_degree": "phd", "total_years": 3.3},
+     "highest_degree": "phd"},
     {"name": "no degree still checks degree", "education": [{"degree": "none", "field": ""}],
-     "experience": [{"title": "", "company": "", "years": 0.125}, {"title": "", "company": "", "years": 0.125}],
-     "highest_degree": "none", "total_years": 0.25},
-    {"name": "whole years", "education": [{"degree": "associate", "field": ""}, {"degree": "high school", "field": ""}],
-     "experience": [{"title": "Dev", "company": "B", "years": 2}, {"title": "Dev", "company": "C", "years": 0.5},
-                    {"title": "Dev", "company": "D", "years": 0.5}],
-     "highest_degree": "associate", "total_years": 3}
+     "highest_degree": "none"},
+    {"name": "unordered, below a bachelor's", "education": [{"degree": "associate", "field": ""}, {"degree": "high school", "field": ""}],
+     "highest_degree": "associate"}
   ],
   "invalid": [
     {"name": "unknown key in an education entry", "field": "education",
@@ -32,7 +27,12 @@
     {"name": "years over 60", "field": "experience",
      "value": [{"title": "SWE", "company": "A", "years": 61}], "error": "years"},
     {"name": "a list field that is not a list of strings", "field": "title_include",
-     "value": [1], "error": "title_include"}
+     "value": [1], "error": "title_include"},
+    {"name": "a negative maximum of years", "field": "max_required_years", "value": -1, "error": "max_required_years"},
+    {"name": "a maximum over 60 years", "field": "max_required_years", "value": 61, "error": "max_required_years"},
+    {"name": "a maximum that is no whole number", "field": "max_required_years", "value": 2.5, "error": "max_required_years"},
+    {"name": "a maximum given as text", "field": "max_required_years", "value": "2", "error": "max_required_years"},
+    {"name": "a maximum given as true", "field": "max_required_years", "value": true, "error": "max_required_years"}
   ],
   "_setup_comment": "The one setup rule (#227): the web's setupSteps, which MCP get_setup_status returns. `provider`: a default provider is stored (runtime_settings.provider_backend, #253). `row` is the stored candidate_profile row as raw columns (null = none); booleans are 0/1 as SQLite stores them.",
   "setup": [

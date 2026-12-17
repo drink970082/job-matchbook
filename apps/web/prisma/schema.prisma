@@ -191,8 +191,8 @@ model app_settings {
 
 // The candidate profile (#224): one row, id=1, the only candidate input the worker
 // reads. Fetch reads the search scope, the requirements stage the hard requirements and background,
-// triage the background, preferences and packs. Highest degree and total years are
-// derived from the background rows, never stored. Written by the web and MCP only; the
+// triage the background, maximum required years, preferences and packs. The highest degree is
+// derived from the education rows, never stored. Written by the web and MCP only; the
 // worker reads it. `version` bumps on every actual change; `changed_at` is the last
 // change after the row was first written (null = never changed). `confirmed_at` is the confirmation gate (#227): until the web
 // checklist sets it, a pass runs no requirements stage or triage.
@@ -208,6 +208,7 @@ model candidate_profile {
   exclude_contract      Boolean @default(false) // contract / part-time / temporary titles
   education             String  @default("[]") // JSON [{degree, field}]; degree is a DEGREES value
   experience            String  @default("[]") // JSON [{title, company, years}]
+  max_required_years    Int? // most years of experience a posting may require (0-60), triage cuts above it; null = no experience cut, 0 = any required years are too many
   target_roles          String  @default("[]") // JSON string array
   open_to               String  @default("[]") // JSON string array
   not_interested        String  @default("[]") // JSON string array

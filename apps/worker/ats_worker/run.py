@@ -109,7 +109,7 @@ def _now() -> str:
 def run_once(*, db_path, env, settings: settings_mod.Settings | None = None) -> None:
     """Run fetch -> feed -> expire -> requirements -> triage exactly once (both stages run
     once the profile is confirmed). The requirements stage never sees the résumé or profile;
-    triage through `extract` sends the triage profile and experience context to its provider.
+    triage through `extract` sends the triage profile and the highest degree to its provider.
 
     The runtime settings are the stored `runtime_settings` row, read at the start of this
     pass, else the defaults (settings.resolve). No stored provider, or an invalid
@@ -418,8 +418,10 @@ def _triage_inputs(prof):
         return triage.inputs_from_texts(texts)
     except ValueError as exc:
         print(f"[triage] the stored custom question packs are invalid ({exc}); skipping "
-              "triage. Clear them (set_candidate_profile custom_packs=null) to use the "
-              "committed default packs")
+              "triage; its postings wait. Clear them to use the committed default packs: "
+              "'Use the committed default packs instead' in Settings, or the MCP tool "
+              "set_candidate_profile with clear_custom_packs=true. That deletes their stored "
+              "text, so save a copy first")
         return None
 
 

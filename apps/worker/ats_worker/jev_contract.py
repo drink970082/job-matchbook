@@ -1,8 +1,8 @@
 """Native OpenRouter System One JEV question and response contracts.
 
-Validates a triage question pack and the provider's reply to it, keeping JEV's Choice
-and Noul values intact. A pack question is a `choice` or a `noul`; no type yields a
-score or an order (direction N2).
+Validates a triage question pack and the provider's reply to it. A pack question is a
+`choice` and an answer is one of its criteria: no pack can ask for a number, so no answer
+is a score or an order (direction N1, N2).
 """
 
 from __future__ import annotations
@@ -19,14 +19,13 @@ class JevContractError(ValueError):
 
 _ID_RE = re.compile(r"[a-z][a-z0-9_-]{0,63}\Z")
 _SET_KEYS = {"version", "questions"}
-_COMMON_QUESTION_KEYS = {"id", "type", "instructions"}
+_QUESTION_KEYS = {"id", "type", "instructions", "criteria"}
 
 
 @dataclass(frozen=True)
 class NativeJevQuestion:
     id: str
-    question_type: str
-    choice_criteria: tuple[tuple[str, str], ...] = ()
+    choice_criteria: tuple[tuple[str, str], ...]
 
 
 @dataclass(frozen=True)
@@ -37,17 +36,7 @@ class NativeJevQuestionSet:
 @dataclass(frozen=True)
 class ValidatedNativeJevAnswer:
     question_id: str
-    question_type: str
-    choice: str | None = None
-    noul: int | float | None = None
-
-    @property
-    def value(self) -> str | int | float:
-        if self.question_type == "choice":
-            assert self.choice is not None
-            return self.choice
-        assert self.noul is not None
-        return self.noul
+    choice: str
 
 
 @dataclass(frozen=True)
@@ -88,30 +77,25 @@ def jev_question_set_from_value(value: Any) -> NativeJevQuestionSet:
         path = f"question_set.questions[{index}]"
         if not isinstance(raw, dict):
             raise JevContractError(f"{path} must be an object")
-        question_type = raw.get("type")
-        if not isinstance(question_type, str) or question_type not in {"choice", "noul"}:
-            raise JevContractError(f"{path}.type is unsupported")
-        required = _COMMON_QUESTION_KEYS | ({"criteria"} if question_type == "choice" else set())
-        if set(raw) != required:
+        if raw.get("type") != "choice":
+            raise JevContractError(f"{path}.type must be 'choice'")
+        if set(raw) != _QUESTION_KEYS:
             raise JevContractError(f"{path} has an invalid object shape")
         question_id = _text(raw["id"], f"{path}.id")
         if _ID_RE.fullmatch(question_id) is None or question_id in seen:
             raise JevContractError(f"{path}.id is invalid or duplicated")
         seen.add(question_id)
         _text(raw["instructions"], f"{path}.instructions")
-        if question_type == "choice":
-            criteria = raw["criteria"]
-            if not isinstance(criteria, dict) or not criteria:
-                raise JevContractError(f"{path}.criteria must be a non-empty object")
-            checked: list[tuple[str, str]] = []
-            for key, description in criteria.items():
-                criterion_id = _text(key, f"{path}.criteria key")
-                if len(criterion_id) > 128:
-                    raise JevContractError(f"{path}.criteria key is too long")
-                checked.append((criterion_id, _text(description, f"{path}.criteria.{criterion_id}")))
-            questions.append(NativeJevQuestion(question_id, question_type, tuple(checked)))
-        else:
-            questions.append(NativeJevQuestion(question_id, question_type))
+        criteria = raw["criteria"]
+        if not isinstance(criteria, dict) or not criteria:
+            raise JevContractError(f"{path}.criteria must be a non-empty object")
+        checked: list[tuple[str, str]] = []
+        for key, description in criteria.items():
+            criterion_id = _text(key, f"{path}.criteria key")
+            if len(criterion_id) > 128:
+                raise JevContractError(f"{path}.criteria key is too long")
+            checked.append((criterion_id, _text(description, f"{path}.criteria.{criterion_id}")))
+        questions.append(NativeJevQuestion(question_id, tuple(checked)))
     return NativeJevQuestionSet(tuple(questions))
 
 
@@ -154,15 +138,8 @@ def validate_jev_response(
     validated: list[ValidatedNativeJevAnswer] = []
     for question in question_set.questions:
         answer = _object(raw_answers[question.id], f"response.answers.{question.id}")
-        if answer.get("type") != question.question_type:
-            raise JevContractError(f"response.answers.{question.id}.type differs from its question")
-        if question.question_type == "noul":
-            if set(answer) != {"type", "noul"}:
-                raise JevContractError(f"response.answers.{question.id} has an invalid Noul shape")
-            validated.append(
-                ValidatedNativeJevAnswer(question.id, "noul", noul=_number(answer["noul"], f"answers.{question.id}.noul", minimum=0.0, maximum=1.0))
-            )
-            continue
+        if answer.get("type") != "choice":
+            raise JevContractError(f"response.answers.{question.id}.type must be 'choice'")
         if set(answer) != {"type", "choice", "probabilities", "confidence"}:
             raise JevContractError(f"response.answers.{question.id} has an invalid Choice shape")
         _number(answer["confidence"], f"answers.{question.id}.confidence", minimum=0.0, maximum=1.0)
@@ -171,7 +148,7 @@ def validate_jev_response(
         if choice not in criteria:
             raise JevContractError(f"answers.{question.id}.choice is outside the frozen criteria")
         _check_probabilities(answer["probabilities"], set(criteria), f"answers.{question.id}.probabilities")
-        validated.append(ValidatedNativeJevAnswer(question.id, "choice", choice=choice))
+        validated.append(ValidatedNativeJevAnswer(question.id, choice))
 
     _validate_native_usage(payload.get("usage"))
     return ValidatedNativeAssessment(tuple(validated))

@@ -498,13 +498,15 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   highest `DEGREES` value over the education rows, `''` with none, so degree is then not
   checked); `None` when nothing is set (no gate, no requirements call). Triage reads
   `triage_texts()`: the background and preferences rendered as the context (the #206
-  form's exact bytes: `profile_text` a JSON document of target roles, open to, not
-  interested, education and experience; `yoe_context` three lines ending in the derived
-  total years, the sum of the experience rows), or `custom_triage_context` verbatim when
-  set; the committed default packs (`ats_worker/triage_packs/`) unless `custom_packs` is
+  form's exact bytes: a JSON document of target roles, open to, not interested, education
+  and experience) and the highest degree for the experience question, or
+  `custom_triage_context` verbatim when set; `max_required_years`, the most years of
+  experience a posting may require (a whole number from 0 to 60; NULL = no experience cut
+  and no experience question; 0 = any required years are too many; never derived from the
+  experience rows), rendered into that question; the committed default packs (`ats_worker/triage_packs/`) unless `custom_packs` is
   set. Triage has nothing to judge, and is skipped with a log line, without a target role
   or a custom context. `DEGREES` (`none`, `high school`, `associate`, `bachelor's`,
-  `master's`, `phd`) is the requirements stage's own `DEGREE_RANK`; the web derives both fields with
+  `master's`, `phd`) is the requirements stage's own `DEGREE_RANK`; the web derives the highest degree with
   the same rule, and both sides run `tests/fixtures/candidate-profile-cases.json`. A
   malformed or off-vocabulary stored row raises (`profile.ProfileError`) and fails the
   pass. The worker never writes the row: the web (Settings, onboarding) and MCP
@@ -518,7 +520,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
 - **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
   provider: `triage.py` builds the requests, decides keep or skip and holds the two
   transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question
-  packs and the native replies. The contract and the measured basis are
+  packs (one `choice` question each, the one that decides) and the native replies. The contract and the measured basis are
   [STAGES](STAGES.md) sections 2, 4 and 5.6.
 - **`usage.py` — quota telemetry (free).** `capture_usage(path, backend)`
   GETs a subscription backend's own usage endpoint (up to four attempts, 2 / 8 / 20 s
@@ -695,9 +697,10 @@ through Prisma and writes only through Server Actions.
     makes no model call and asks no cost confirmation; a line beside it says what a changed
     requirement costs (§9 "A posting waiting for triage"). The profile form holds the
     search scope, the hard requirements, the background (education rows with a degree
-    select, experience rows; the derived highest degree and total years shown), the
-    preferences (target roles / open to / not interested) and triage (default or custom
-    packs, with "use the default packs"; a stored custom context is edited as the JSON it
+    select, experience rows; the derived highest degree shown), the
+    preferences (target roles / open to / not interested), the most years of experience a posting may
+    require (blank = no experience cut, told apart from 0) and triage (default or custom
+    packs, with "use the default packs", which deletes the stored text and says so; a stored custom context is edited as the JSON it
     is: one input per string/number, nested objects and lists, `{id, text}` entries as
     one row, list entries added or removed, with the raw text under Advanced; an unedited
     context keeps its stored bytes, an edit keeps compact JSON compact). One Save sends every field through `setCandidateProfile` (actor
@@ -898,7 +901,8 @@ to other adapters.
   per pass (and, on `unknown_charge`, an uncounted charge), shown as waiting. The pass
   record's triage tally names the skip or stop reason and `waiting`, the postings still
   in progress for triage after the stage (one owed a requirements recheck included, an
-  overridden one not); the Activity strip shows "Waiting for triage".
+  overridden one not); the Activity strip shows "Waiting for triage", and for
+  `invalid_packs` says how to clear the custom packs.
 
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
   requirements stage (nothing the posting states failed a requirement) and triage did not cut
@@ -960,8 +964,8 @@ to other adapters.
 - **A posting waiting for triage is checked under the current requirements first.** It has no
   verdict yet. When the `candidate_hash` of its requirements result is not the current
   candidate's, or is missing, the requirements stage checks it again, and triage does not
-  take it until that check passes. An edit only to fields no requirement reads leaves the
-  hash, and so the result, as it is. A recheck that fails is stored and retried as any
+  take it until that check passes. An edit only to fields that stage does not read, the maximum
+  required years among them, leaves the hash, and so the result, as it is. A recheck that fails is stored and retried as any
   provider error; one the call cap or the breaker defers waits for the next pass. A closed
   or applied posting is not checked again, nor is an overridden one whose result completed;
   an overridden one whose last result is a provider error is still retried.
@@ -1442,7 +1446,16 @@ changes it.
 | A completed result is not checked again while its posting is closed, applied or overridden | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
 | The candidate hash reaches neither MCP nor the web | `apps/web/src/__tests__/mcp.int.test.ts::the hash a requirements result stores of its candidate reaches neither MCP nor the web (#470)` |
 | A completed triage `kept` or `cut` is the verdict and touches nothing else | `apps/worker/tests/test_triage.py::test_run_triage_persists_verdicts_and_leaves_lifecycle_alone` |
-| Triage skips only on a weak preference or a YOE skip key | `apps/worker/tests/test_triage.py::test_decide_skips_only_weak_preference_or_three_plus_years` |
+| A triage pack holds only the `choice` question that decides | `apps/worker/tests/test_triage.py::test_a_pack_holds_only_the_choice_question_that_decides` |
+| A stored pack with another question is refused before any triage call; its postings wait until the packs are cleared | `apps/worker/tests/test_triage.py::test_a_stored_pack_with_an_extra_question_is_refused_before_any_call` |
+| The Activity strip says how to clear invalid packs | `apps/web/src/lib/__tests__/pass-record.test.ts::a skipped triage and what waits, a triage stopped early` |
+| Stored answers that decided nothing reach neither MCP nor the web | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
+| Triage cuts only on a weak preference or required years above the maximum | `apps/worker/tests/test_triage.py::test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum` |
+| Without a maximum the experience question is not asked, and the preference answer alone settles the posting | `apps/worker/tests/test_triage.py::test_without_a_maximum_one_question_is_asked_and_settles_the_posting` |
+| The experience question carries the highest degree, the rule for floors per degree and the maximum | `apps/worker/tests/test_triage.py::test_a_posting_with_a_floor_per_degree_is_asked_with_the_degree_the_rule_and_the_maximum` |
+| An unset maximum and 0 are two values in the worker | `apps/worker/tests/test_profile.py::test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero` |
+| An unset maximum and 0 are two values in the web and MCP; null clears it | `apps/web/src/__tests__/candidate-profile.int.test.ts::the maximum required years is set, kept by other edits, 0 and unset apart, and cleared with null` |
+| A stored custom pack is asked as stored, whatever the maximum | `apps/worker/tests/test_triage.py::test_a_stored_custom_pack_still_cuts_with_its_own_criterion` |
 | A result is saved only while its posting is still in progress with no application | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
 | Concurrent requirements calls write on the calling thread | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_saves_sample_clock_after_each_result_on_the_db_thread` |
 | `now` is injected per run | (no test) |

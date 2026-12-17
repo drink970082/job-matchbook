@@ -2,8 +2,8 @@ Set me up in this job-search tool. Call get_setup_status and get_candidate_profi
 Then interview me, one question at a time, for my candidate profile: the job titles to
 look at, my hard requirements (work authorization, security clearance, every country or
 state I will work in, whether remote counts, internships, contract roles), my education
-and experience, and the roles I want, am open to, and do not want. Save them with
-set_candidate_profile. Ask which companies I want watched and add their boards with
+and experience, the most years of experience a posting may require, and the roles I want,
+am open to, and do not want. Save them with set_candidate_profile. Ask which companies I want watched and add their boards with
 add_source. Do not assume anything about me; leave a field blank if I do not give one.
 After the first fetch, walk me through the intake from get_setup_status; I confirm
 the profile myself in the web's setup checklist before anything is evaluated.
