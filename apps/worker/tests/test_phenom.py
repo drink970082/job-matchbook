@@ -8,8 +8,10 @@ import pytest
 import requests
 
 from ats_worker import db, pipeline
-from ats_worker.fetch import phenom
-from ats_worker.util import POSTING_FIELDS
+from ats_worker.fetch import _pacing, phenom
+from ats_worker.source_check import observation_error_category
+from ats_worker.util import POSTING_FIELDS, BotWall
+from tests._walls import Clock, challenge
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SEARCH = json.loads((FIXTURES / "phenom_search.json").read_text())
@@ -260,6 +262,20 @@ _PAGE1 = {"status": 200, "data": {"count": SEARCH["data"]["count"], "positions":
 ]}}
 
 
+# Wall clock 2026-07-24T00:00:00Z; an HTTP-date Retry-After is read against it.
+_WALL = 1784851200.0
+
+
+@pytest.fixture
+def waits(monkeypatch):
+    """The pacer's waits, in order, without its spacing (test_requests_to_one_host_are_spaced)."""
+    slept: list[float] = []
+    monkeypatch.setattr(_pacing, "MIN_INTERVAL", 0.0)
+    monkeypatch.setattr(_pacing, "PACER", _pacing.HostPacer(
+        clock=lambda: sum(slept), sleep=slept.append, wall=lambda: _WALL))
+    return slept
+
+
 class _ThrottledSearchSession:
     """Search: start=0 serves the fixture page (2 positions); the NEXT page answers
     429 `throttles` times before serving _PAGE1 and then an empty page. Details
@@ -294,57 +310,47 @@ class _ThrottledSearchSession:
         return _Resp({"status": 200, "data": {"count": SEARCH["data"]["count"], "positions": []}})
 
 
-def test_search_429_is_retried_and_pagination_resumes():
-    waits: list[float] = []
+def test_search_429_is_retried_and_pagination_resumes(waits):
     sess = _ThrottledSearchSession(throttles=1)
-    out = phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append)
+    out = phenom.fetch(SLUG, "Microsoft", session=sess)
 
     assert len(out) == 3                      # 2 from page 0 + 1 from the retried page
     assert sess.starts == [0, 2, 2, 3]        # the 429'd page is re-requested, not skipped
-    assert waits == [phenom.RETRY_BASE_WAIT]  # backed off exactly once
+    assert waits == [_pacing.BACKOFF]  # backed off exactly once
 
 
-def test_persistent_429_mid_pagination_keeps_the_pages_already_collected():
-    waits: list[float] = []
+def test_persistent_429_mid_pagination_keeps_the_pages_already_collected(waits):
     sess = _ThrottledSearchSession(throttles=99)
-    out = phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append)
+    out = phenom.fetch(SLUG, "Microsoft", session=sess)
 
     assert len(out) == 2                                    # page 0 survives; board not lost
     assert all(o["description"] for o in out)               # and is fully hydrated
-    assert sess.rate_limited == phenom.RETRY_ATTEMPTS + 1   # bounded: one try + N retries
-    assert len(waits) == phenom.RETRY_ATTEMPTS              # then it gives up, no hang
-    assert all(w <= phenom.RETRY_MAX_WAIT for w in waits)
+    assert sess.rate_limited == _pacing.RETRIES + 1   # bounded: one try + N retries
+    assert len(waits) == _pacing.RETRIES              # then it gives up, no hang
+    assert all(w <= _pacing.MAX_DELAY for w in waits)
 
 
-def test_retry_after_header_is_honored_over_the_default_backoff():
-    waits: list[float] = []
+def test_retry_after_header_is_honored_over_the_default_backoff(waits):
     sess = _ThrottledSearchSession(throttles=1, retry_after="7")
-    out = phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append)
+    out = phenom.fetch(SLUG, "Microsoft", session=sess)
 
     assert waits == [7.0]
     assert len(out) == 3
 
 
 @pytest.mark.parametrize("header", ["", "-5"])
-def test_an_empty_or_past_retry_after_falls_back_to_the_backoff(header):
+def test_an_empty_or_past_retry_after_falls_back_to_the_backoff(header, waits):
     # Nothing to honor: no wait was stated, or its time has passed.
-    waits: list[float] = []
     sess = _ThrottledSearchSession(throttles=1, retry_after=header)
-    out = phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append)
+    out = phenom.fetch(SLUG, "Microsoft", session=sess)
 
-    assert waits == [phenom.RETRY_BASE_WAIT]
+    assert waits == [_pacing.BACKOFF]
     assert len(out) == 3
 
 
-# Wall clock 2026-07-24T00:00:00Z; the HTTP-date form is read against it.
-_WALL = 1784851200.0
-
-
-def test_a_date_form_retry_after_within_the_cap_is_waited_and_retried():
-    waits: list[float] = []
+def test_a_date_form_retry_after_within_the_cap_is_waited_and_retried(waits):
     sess = _ThrottledSearchSession(throttles=1, retry_after="Fri, 24 Jul 2026 00:00:20 GMT")
-    out = phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append,
-                       clock=lambda: _WALL)
+    out = phenom.fetch(SLUG, "Microsoft", session=sess)
 
     assert waits == [20.0]
     assert len(out) == 3
@@ -352,17 +358,15 @@ def test_a_date_form_retry_after_within_the_cap_is_waited_and_retried():
 
 @pytest.mark.parametrize("header", ["3600", "Fri, 24 Jul 2026 01:00:00 GMT", "soon", "nan"])
 @pytest.mark.parametrize("throttle_first_page", [False, True])
-def test_a_retry_after_over_the_cap_or_unreadable_stops_the_board(header, throttle_first_page):
+def test_a_retry_after_over_the_cap_or_unreadable_stops_the_board(header, throttle_first_page, waits):
     # Retrying sooner than the server asked is not compliance (DEC-7): no clamped
     # retry - the board stops for this pass, loudly. With no `stopped` list to report
     # into (or on the first page, with nothing to keep) the raise carries the status
     # the board-health record categorizes.
-    waits: list[float] = []
     sess = _ThrottledSearchSession(throttles=99, retry_after=header,
                                    throttle_first_page=throttle_first_page)
     with pytest.raises(requests.HTTPError) as err:
-        phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append,
-                     clock=lambda: _WALL)
+        phenom.fetch(SLUG, "Microsoft", session=sess)
 
     assert waits == []
     assert sess.rate_limited == 1
@@ -370,15 +374,13 @@ def test_a_retry_after_over_the_cap_or_unreadable_stops_the_board(header, thrott
 
 
 @pytest.mark.parametrize("header", ["3600", "soon"])
-def test_a_retry_after_over_the_cap_keeps_the_pages_already_walked(header):
+def test_a_retry_after_over_the_cap_keeps_the_pages_already_walked(header, waits):
     # Page 0 succeeds, the next page answers 429 with a wait the pass will not give:
     # the board stops paginating but returns what it walked, and reports the
     # stopping error into `stopped` for board health.
-    waits: list[float] = []
     stopped: list = []
     sess = _ThrottledSearchSession(throttles=99, retry_after=header)
-    out = phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append,
-                       clock=lambda: _WALL, stopped=stopped)
+    out = phenom.fetch(SLUG, "Microsoft", session=sess, stopped=stopped)
 
     assert [o["external_id"] for o in out] == [str(p["id"]) for p in SEARCH["data"]["positions"]]
     assert all(o["description"] for o in out)
@@ -391,8 +393,7 @@ def test_a_retry_after_over_the_cap_on_the_first_page_still_raises():
     stopped: list = []
     sess = _ThrottledSearchSession(throttles=99, retry_after="3600", throttle_first_page=True)
     with pytest.raises(requests.HTTPError):
-        phenom.fetch(SLUG, "Microsoft", session=sess, sleep=lambda _s: None,
-                     stopped=stopped)
+        phenom.fetch(SLUG, "Microsoft", session=sess, stopped=stopped)
     assert stopped == []
 
 
@@ -409,7 +410,7 @@ def test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error(db_path
 
     def fetch_fn(source, slug, name, **kw):
         if source == "phenom":
-            return phenom.fetch(slug, name, session=sess, sleep=lambda _s: None, **kw)
+            return phenom.fetch(slug, name, session=sess, **kw)
         return [fine]
 
     pipeline.run_fetch(conn, [{"source": "phenom", "slug": SLUG, "name": "Microsoft"},
@@ -424,17 +425,16 @@ def test_a_long_retry_after_keeps_the_walked_pages_and_records_the_error(db_path
     assert stored == {"g1", *(str(p["id"]) for p in SEARCH["data"]["positions"])}
 
 
-def test_persistent_429_on_the_very_first_page_raises_and_terminates():
+def test_persistent_429_on_the_very_first_page_raises_and_terminates(waits):
     # Nothing collected yet, so there is nothing to salvage: fail loudly (the
     # pipeline's per-company try/except isolates it) rather than report an empty
     # board. Still bounded - it must not retry forever.
-    waits: list[float] = []
     sess = _ThrottledSearchSession(throttles=99, throttle_first_page=True)
     with pytest.raises(requests.HTTPError):
-        phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append)
+        phenom.fetch(SLUG, "Microsoft", session=sess)
 
-    assert sess.rate_limited == phenom.RETRY_ATTEMPTS + 1
-    assert len(waits) == phenom.RETRY_ATTEMPTS
+    assert sess.rate_limited == _pacing.RETRIES + 1
+    assert len(waits) == _pacing.RETRIES
 
 
 # --- HTTP 403 mid-pagination: the SAME throttle, wearing a different status code ---
@@ -443,40 +443,37 @@ def test_persistent_429_on_the_very_first_page_raises_and_terminates():
 # Probed cold on 2026-07-31, those exact offsets return 200 — so it is not the offset
 # and not a missing page; it is a WAF tripping on the pass's cumulative request volume.
 
-def test_search_403_mid_pagination_is_retried_like_a_429():
-    waits: list[float] = []
+def test_search_403_mid_pagination_is_retried_like_a_429(waits):
     sess = _ThrottledSearchSession(throttles=1, status=403)
-    out = phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append)
+    out = phenom.fetch(SLUG, "Microsoft", session=sess)
 
     assert len(out) == 3
     assert sess.starts == [0, 2, 2, 3]        # re-requested, not skipped
-    assert waits == [phenom.RETRY_BASE_WAIT]
+    assert waits == [_pacing.BACKOFF]
 
 
-def test_persistent_403_mid_pagination_keeps_the_pages_already_collected():
+def test_persistent_403_mid_pagination_keeps_the_pages_already_collected(waits):
     # The whole point: before this, a 403 raised and the board yielded NOTHING.
-    waits: list[float] = []
     sess = _ThrottledSearchSession(throttles=99, status=403)
-    out = phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append)
+    out = phenom.fetch(SLUG, "Microsoft", session=sess)
 
     assert len(out) == 2                                    # page 0 survives
-    assert sess.rate_limited == phenom.RETRY_ATTEMPTS + 1   # bounded
-    assert len(waits) == phenom.RETRY_ATTEMPTS
+    assert sess.rate_limited == _pacing.RETRIES + 1   # bounded
+    assert len(waits) == _pacing.RETRIES
 
 
-def test_a_403_on_the_first_page_still_raises():
+def test_a_403_on_the_first_page_still_raises(waits):
     # Nothing to salvage, and a board that refuses from the very first request is a
     # block, not a throttle — it must not be reported as an empty board. The retry
     # budget is pinned here too: a permanently-403 board must cost a BOUNDED amount of
     # the serial fetch loop before it gives up, never an open-ended one.
-    waits: list[float] = []
     sess = _ThrottledSearchSession(throttles=99, throttle_first_page=True, status=403)
     with pytest.raises(requests.HTTPError):
-        phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append)
+        phenom.fetch(SLUG, "Microsoft", session=sess)
 
-    assert sess.rate_limited == phenom.RETRY_ATTEMPTS + 1
-    assert len(waits) == phenom.RETRY_ATTEMPTS
-    assert all(w <= phenom.RETRY_MAX_WAIT for w in waits)
+    assert sess.rate_limited == _pacing.RETRIES + 1
+    assert len(waits) == _pacing.RETRIES
+    assert all(w <= _pacing.MAX_DELAY for w in waits)
 
 
 def test_a_salvaged_board_says_so(capsys):
@@ -484,7 +481,7 @@ def test_a_salvaged_board_says_so(capsys):
     # paginator just stops and run_fetch logs only on an exception. Silence would turn
     # a loud failure every pass into a silent truncation every pass.
     sess = _ThrottledSearchSession(throttles=99, status=403)
-    phenom.fetch(SLUG, "Microsoft", session=sess, sleep=lambda _s: None)
+    phenom.fetch(SLUG, "Microsoft", session=sess)
 
     out = capsys.readouterr().out
     assert out.count("TRUNCATED") == 1        # once per board per pass, never per page
@@ -492,7 +489,7 @@ def test_a_salvaged_board_says_so(capsys):
     assert "start=2" in out and "HTTP 403" in out
 
 
-def test_non_429_search_error_is_not_retried():
+def test_non_429_search_error_is_not_retried(waits):
     class _ServerErrorSession:
         def __init__(self):
             self.calls = 0
@@ -501,23 +498,58 @@ def test_non_429_search_error_is_not_retried():
             self.calls += 1
             return _Resp(None, status_code=500)
 
-    waits: list[float] = []
     sess = _ServerErrorSession()
     with pytest.raises(requests.HTTPError):
-        phenom.fetch(SLUG, "Microsoft", session=sess, sleep=waits.append)
+        phenom.fetch(SLUG, "Microsoft", session=sess)
     assert sess.calls == 1                     # no backoff budget spent on a 500
     assert waits == []
 
 
-def test_backoff_sleeps_with_time_sleep_by_default(monkeypatch):
-    # The wait mechanism is injected like the http session (default = the real one),
-    # so run.py needs no wiring and the suite never sleeps for real.
-    calls: list[float] = []
-    monkeypatch.setattr(phenom.time, "sleep", calls.append)
-    out = phenom.fetch(SLUG, "Microsoft", session=_ThrottledSearchSession(throttles=1))
+def test_requests_to_one_host_are_spaced_and_a_throttled_detail_is_not_retried(monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(_pacing, "PACER", _pacing.HostPacer(clock=clock.now, sleep=clock.sleep))
+    sent = []
 
-    assert calls == [phenom.RETRY_BASE_WAIT]
-    assert len(out) == 3
+    class Session(_ThrottledSearchSession):
+        def get(self, url, params=None, **kw):
+            sent.append((clock.t, url.rsplit("/", 1)[1]))
+            if url.endswith("_details") and len(sent) == 2:
+                return _Resp(None, status_code=429)
+            return super().get(url, params=params, **kw)
+
+    out = phenom.fetch(SLUG, "Microsoft", session=Session(throttles=0))
+    assert [bool(o["description"]) for o in out] == [False, True, True]
+    assert [u for _, u in sent] == ["search", "position_details", "position_details",
+                                    "search", "position_details", "search"]
+    assert {round(b - a, 3) for (a, _), (b, _) in zip(sent, sent[1:])} == {_pacing.MIN_INTERVAL}
+
+
+class _WalledSession(_ThrottledSearchSession):
+    """The challenge page from search page `page` on, or on every detail call."""
+
+    def __init__(self, page=None):
+        super().__init__(throttles=0)
+        self.page, self.sent = page, 0
+
+    def get(self, url, params=None, **kw):
+        self.sent += 1
+        if (params.get("start", -1) >= self.page) if self.page is not None else url.endswith("_details"):
+            return challenge(403)
+        return super().get(url, params=params, **kw)
+
+
+@pytest.mark.parametrize("page, kept, sent", [(2, 2, 4), (None, 0, 2)], ids=["search", "details"])
+def test_a_bot_wall_past_the_first_page_is_not_retried_and_goes_to_stopped(waits, page, kept, sent, capsys):
+    stopped: list = []
+    sess = _WalledSession(page)
+    out = phenom.fetch(SLUG, "Microsoft", session=sess, stopped=stopped)
+    assert (len(out), sess.sent, waits) == (kept, sent, [])
+    assert all(o["description"] for o in out)
+    assert [observation_error_category(e) for e in stopped] == ["bot_wall"]
+    assert f"[fetch] phenom/{SLUG}: bot wall" in capsys.readouterr().out
+    _pacing.PACER.pass_boundary(started=True)   # with nothing to report into, it raises
+    with pytest.raises(BotWall):
+        phenom.fetch(SLUG, "Microsoft", session=_WalledSession(page))
 
 
 def _keep_india(stub):

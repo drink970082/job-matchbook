@@ -239,7 +239,7 @@ def test_the_failed_attempts_that_end_triage_are_the_callers_number(db_path):
 def test_the_work_queues_return_dicts(db_path):
     conn = db.connect(db_path)
     db.upsert_postings(conn, [posting("1", source="smartrecruiters")], now=NOW)
-    [recheck] = db.get_recheck_candidates(conn, ["smartrecruiters"], 10)
+    [recheck] = db.get_recheck_candidates(conn, ["smartrecruiters"])
     [requirements] = db.get_requirements_candidates(conn, "hash")
-    assert type(recheck) is dict and recheck == requirements
-    assert db.get_recheck_candidates(conn, [], 10) == []
+    assert type(recheck) is type(requirements) is dict and recheck["id"] == requirements["id"]
+    assert db.get_recheck_candidates(conn, []) == []

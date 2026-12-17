@@ -67,6 +67,10 @@ def parse_job(detail_payload: dict, slug: str, external_id: str,
     }
 
 
+def detail_host(slug: str) -> str:
+    return _split_slug(slug)[0]
+
+
 def fetch_one(slug: str, external_id: str, company_name: str,
               session: requests.Session | None = None,
               timeout: int = 20) -> dict | None:
