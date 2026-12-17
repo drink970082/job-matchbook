@@ -118,7 +118,8 @@ not circumvent.
   server-rendered list its iframe loads; ByteDance/TikTok through a `custom` recipe;
   greenhouse embed-token *dropped* with the reason recorded. A 429 gets a bounded wait on
   the same identity that honors `Retry-After`, and a `Retry-After` longer than the cap
-  stops the board instead of being retried sooner (phenom, the Workday pacer).
+  stops the board instead of being retried sooner (`fetch/_pacing.py`, for Workday and
+  phenom). A bot wall gets no retry at all, and board health names it.
 - *Smell:* CAPTCHA solving, logging in, proxies or IP rotation, retrying a 403/429
   without bound, sooner than `Retry-After` asks, or under a changed identity (user agent,
   session, address), "just parse the internal Next.js payload" for a walled source.

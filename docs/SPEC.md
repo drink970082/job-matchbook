@@ -406,20 +406,53 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     carries, and a stored smartrecruiters stub would have no description. A stub-gated
     requirements cut on the others is stored with an empty description and never
     re-hydrated (`upsert_postings` never replaces a stored posting).
-  - **Throttling.** Every Workday request goes through one per-host pacer
-    (`fetch/_pacing.py`): requests to one tenant host are spaced, a 429 is retried a
-    bounded number of times honoring `Retry-After`, and a host still throttled is answered
-    429 locally for a cooldown, so one tenant costs a pass a bounded time. phenom retries
-    its search page the same way and reads a 403 past the first page as a throttle (a WAF
+  - **Throttling.** Every Workday and phenom request goes through one per-host pacer
+    (`fetch/_pacing.py`), which spaces the requests to one host. A 429 on any Workday
+    request or on a phenom search page is retried a bounded number of times honoring
+    `Retry-After`, and a host still throttled is answered locally for a cooldown, so one
+    host costs a pass a bounded time. A `Retry-After` over 30 s, or one that cannot be
+    read, is not retried: retrying sooner than the server asked is not compliance with a
+    rate limit. phenom differs in two ways. Its search reads a 403 as a throttle too (a WAF
     tripping on the pass's request volume: the same offsets return 200 from a fresh
-    session); still throttled, it keeps the pages already walked and says the board was
-    cut short; on the first page it raises. On both, a `Retry-After` over 30 s, or one that
-    cannot be read, is not retried: the host (workday) or the board (phenom) stops for the
-    pass, since retrying sooner than the server asked is not compliance with a rate limit.
-    A phenom board stopped past its first page keeps the pages already walked and reports
-    the error through `stopped` (`fetch.REPORTS_STOP_SOURCES`): `run_fetch` stores those
-    postings, records the error's category as the board's health, and counts no absence
-    from the short list. The other adapters do not retry.
+    session). And past the first page it keeps the pages already walked and says the board
+    was cut short; when `Retry-After` was the reason it also reports the error through
+    `stopped` (`fetch.REPORTS_STOP_SOURCES`): `run_fetch` stores those postings, records the
+    error's category as the board's health, and counts no absence from the short list. On
+    the first page it raises. A phenom detail call is spaced but not retried. The other
+    adapters do not retry.
+  - **Bot wall.** Most Workday tenants answer this client with a Cloudflare challenge page,
+    as a 429 or a 403. It is not a rate limit, and the worker does not try to get around it
+    (principle 8): it says so. `util.is_bot_wall` takes a response for the wall only when
+    every fact holds: status 403 or 429, `Server: cloudflare`, `text/html`, no
+    `Retry-After`, and the challenge itself (the `cf-mitigated: challenge` header, or text
+    only that page carries). Cloudflare's own rate-limit (1015) and block (1020) pages share
+    all but the last, so anything short of it keeps its HTTP category, and a 429 its retries.
+    Any board's failure with such a response has the category `bot_wall`. On Workday and
+    phenom the pacer raises `BotWall` at once, with no wait and no retry, and sends that host
+    nothing more for the rest of the pass, in the board fetch, the feed and the re-check; the
+    next pass asks again (`run_fetch` starts that period and `run_expire` ends it, or
+    `run_once` when the pass dies first). A phenom,
+    workday or smartrecruiters board that meets the wall past its first list page stops
+    there, as the next item says.
+  - **A paged board stops whole.** phenom, workday and smartrecruiters make one detail call
+    per posting (`fetch/_paged.py`). A bot wall ends the board for the pass, with a loud
+    line, and so does a detail endpoint that is down. Three failed detail calls in a row (the
+    number of the `_detail` breaker) raise the suspicion; the worker then reads up to three
+    postings spread over the rest of the list page (of the next page, when that one is
+    done). One answer, and the walk goes on, with no posting asked twice; three more
+    failures, and the board ends. So a dead endpoint costs a board six detail calls, and a
+    few bad neighbours cost only themselves. When the failures are a rate limit (429, on
+    phenom a 403 too), phenom and smartrecruiters wait before each of the three:
+    `Retry-After`, else 4, 8, then 16 seconds, and at most about two minutes a board; a
+    `Retry-After` above the pacer's cap ends the board at once. On Workday the pacer has
+    already waited. So a short rate limit costs a few descriptions; one that outlasts the three
+    waits, or comes back after the board's two minutes are spent, ends the board. A dropped posting makes no call and does not
+    break a row; a 404, a 410 or an answer without a posting (phenom's status 404, Workday's
+    null `jobPostingInfo`) is about one posting and does not count. The postings read are
+    stored, and the rest of the board is neither stored, counted nor taken for absent, so a
+    later pass reads it, unless that pass is stopped at the same place. The reason goes through `stopped` to the board's health:
+    `bot_wall`, `http_429` when the last failure was a 429, else `detail_breaker`. A
+    board too short to be cut that way gets the same health when no detail call was answered.
   - **Recipes.** `custom` (plain HTTP, `json` or `next-data`) and `browser` (headless
     Chromium and CSS selectors) fetch a board from a stored recipe with no per-site code;
     a board a recipe cannot express is a `browser` recipe, never a new adapter.
@@ -616,7 +649,21 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     category and leaves it live, because wrongly closing a live posting costs the user a
     job while a missed dead link costs one stale row. So greenhouse, lever, ashby,
     pinpoint and workable close by absence, workday, smartrecruiters, oracle and jobvite by
-    a 404 or 410, and phenom, icims, custom and browser never close.
+    a 404 or 410, and phenom, icims, custom and browser never close. A bot wall is a fact
+    about the site, not the posting. A board whose posting met it is asked nothing more in
+    that pass. Its whole host (the adapter's `detail_host`; every smartrecruiters or jobvite
+    board shares one) is taken as walled when the pacer remembers the wall, or when three of
+    its boards met it and nothing on the host answered (any outcome but a wall is an answer, a
+    timeout too), so a company that is always
+    challenged does not stop the others. The postings passed over keep their place in the
+    queue and the time of their last attempt, and their latest check becomes inconclusive,
+    `bot_wall`; the one that was asked goes to the back. A host whose open postings all say
+    `bot_wall` is known to be walled: it is asked through one posting, of the board asked
+    longest ago, and one more wall confirms it. Such hosts take turns, the one asked longest
+    ago first, until a pass has met ten walls. The first ten walls come on top of the 50 and
+    any more count toward it, so the re-check sends at most 60 checks a pass, however many
+    hosts are walled; one the pacer remembers costs nothing. The pass record counts the
+    postings passed over (`walled`), and the Activity strip names them.
   - **`run_feed`** is specified in §9 "Feed ingestion". Its network calls run in a thread
     pool; every database read and write stays on the calling thread, as in `run_requirements`.
   - **`run_requirements`** and **`run_triage`**: the evaluation lifecycle in
@@ -1189,7 +1236,7 @@ to other adapters.
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= stored= new= bodyless= detail_failed= desc_median=` line
   prints, or a failed fetch's closed error category with NULL counts, and the pass goes on
-  to the next board (PRINCIPLES 6). A board stopped early (phenom past its first page)
+  to the next board (PRINCIPLES 6). A board stopped early (phenom, workday or smartrecruiters, once its first list page was read)
   stores what it walked and records the stopping error's category with the figures; the
   web Sources tab shows it as `fetch_failed` (any status but `ok`), though its postings
   were stored. `fetched` is what the board listed (a stub-gate board: the stubs the gate
@@ -1695,6 +1742,17 @@ changes it.
 | An inconclusive check stores only a category of that list | `apps/worker/tests/test_source_enums_sync.py::test_every_inconclusive_check_stores_a_known_category` |
 | `source_lifecycle` returns a stored timestamp as it is | `apps/web/src/lib/__tests__/source-lifecycle.test.ts::returns a stored timestamp as it is, or null when none is stored` |
 | The third consecutive successful, non-empty list without an id closes it | `apps/worker/tests/test_closure.py::test_dropped_id_closes_after_third_successful_pass_not_second` |
+| A Cloudflare challenge is the bot wall; a rate limit, a block page or a 403 of the site's own is not | `apps/worker/tests/test_bot_wall.py::test_what_is_not_the_wall` |
+| A walled Workday host gets one request per pass, over the board fetch, the feed and the re-check | `apps/worker/tests/test_bot_wall.py::test_one_wall_costs_a_pass_one_request_over_its_three_stages` |
+| The re-check sends a bounded number of checks however many hosts are walled, and the walled ones take turns | `apps/worker/tests/test_bot_wall.py::test_the_re_check_asks_a_bounded_number_of_walled_hosts` |
+| A shared host that is wholly walled costs the re-check three requests, then one a pass | `apps/worker/tests/test_bot_wall.py::test_a_wholly_walled_shared_host_costs_three_requests_then_one_a_pass` |
+| A company that is always challenged does not stop the re-check of the others on its host | `apps/worker/tests/test_bot_wall.py::test_challenged_companies_do_not_stop_the_others_on_their_host` |
+| A pass that dies ends the memory of a wall | `apps/worker/tests/test_bot_wall.py::test_a_pass_that_dies_ends_the_memory_of_a_wall` |
+| A walled host's postings keep their place in the re-check queue and take none of its batch | `apps/worker/tests/test_bot_wall.py::test_the_batch_goes_to_the_boards_that_answer` |
+| A wall in the middle of a board closes nothing, and a later pass stores the rest | `apps/worker/tests/test_bot_wall.py::test_a_wall_in_the_middle_of_a_board_keeps_what_was_walked_and_a_later_pass_completes_it` |
+| A dead detail endpoint stops a paged board after six calls; the rest is not stored, and a later pass reads it whole | `apps/worker/tests/test_paged.py::test_a_dead_detail_endpoint_stops_the_board_and_a_later_pass_completes_it` |
+| A few neighbouring postings whose detail always fails hide nothing of their board | `apps/worker/tests/test_paged.py::test_a_few_bad_neighbours_hide_nothing_of_a_healthy_board` |
+| Scattered detail failures never stop a board | `apps/worker/tests/test_paged.py::test_scattered_detail_failures_do_not_stop_the_board` |
 | A failed or empty list never counts toward absence | `apps/worker/tests/test_closure.py::test_failed_and_empty_fetches_do_not_advance_the_count` |
 | A list from a board stopped early never counts toward absence | `apps/worker/tests/test_closure.py::test_a_board_stopped_early_counts_no_absence` |
 | A relisted posting reopens | `apps/worker/tests/test_closure.py::test_relisting_resets_the_count_and_reopens` |
