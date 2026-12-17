@@ -7,6 +7,35 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The 7-day intake funnel starts at the new postings, and its last figure is "kept" (#450)**:
+  a listing counted again in every pass that listed it, so the first lines of "Last 7 days" were sums of
+  repeats. They are gone: it starts at "New postings stored". "Latest pass" still has every line, from the
+  listings seen. "unaccounted" is never negative now: postings stored by a board that then failed
+  count as listed. The note under the table said that your own cuts and rescues are not in
+  the figures; they always were.
+  - The setup checklist shows the latest pass, where the drops by your title lists are, and counts every
+    posting let through so far instead of the last 7 days'.
+  - **Upgrading: MCP `get_ats_overview` has another `intake_funnel`.** A saved prompt or script that reads
+    it needs these changes; the tool's description names the new fields. `open` is `kept` in both
+    parts. `latest_pass` has `started_at` where it had `since`, and no `passes` or `passes_without_intake`.
+    `last_7_days` has `stored`, and no `dropped` and `new` stages: find a stage by its name, not its place.
+    `get_setup_status.intake` is the same funnel with `in_progress` added. Reload an Activity page
+    that was open during the update.
+- **The figures above the Activity page come from the pass records (#452)**: "Triage cost, 7d" adds what
+  each pass of the last 7 days says it spent. It read the last attempt on each posting,
+  so a retry hid the cost of the attempt before it. What a pass spent before it was killed
+  or failed during triage is not recorded, so it is missing. "In progress" replaces "Waiting for triage" and counts every posting
+  in that state, also one the requirements stage has not judged; how many wait for
+  triage is in the triage line of the last pass. "Triage judged, 24h" and "Triage failures, 24h" are gone: each
+  pass's line has both.
+- **The Activity timeline is the list of what was changed (#451)**: one line for each change you
+  or your AI client made, newest first by when it was made, as far back as the record goes. Before, it mixed them
+  with the applications by date applied and stopped after 500 lines. Each line shows its
+  date and time in your zone; a new application and a status change also name the day they are for when
+  it is another one: "Acme - Engineer -> Interviewing (on 2026-11-10)". An application or a status from before
+  changes were recorded is no longer here; it is on the Applications page as before, and no data
+  is deleted. A rescue of your own cut reads "Took back the decision to cut", a cleared
+  override too, and a change whose record cannot be read shows its number instead of "undefined".
 - **A Workday board behind a bot wall says so, and is no longer retried (#400)**: most Workday
   sites answer the worker with a Cloudflare challenge page sent as HTTP 429 or 403. It was read
   as a rate limit: four requests and about 14 seconds of waiting per board on every pass, and
