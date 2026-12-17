@@ -5,7 +5,7 @@ test.beforeEach(async () => {
     await seed()
 })
 
-test('Discovered Jobs lists the remaining set by default, as job-board rows', async ({ page }) => {
+test('the Jobs page lists the remaining set by default, as job-board rows', async ({ page }) => {
     await page.goto('/jobs')
     await expect(page.getByText(/A posting still waiting for triage is in progress/)).toBeVisible()
     await expect(page.getByLabel('State')).toHaveValue('kept')
@@ -85,7 +85,7 @@ test('the state filter lists every state; a cut shows its reason; Rescue and Und
     await initech.getByRole('button', { name: 'Rescue: Platform Engineer' }).click()
     await expect(initech).toHaveCount(0)
     await state.selectOption('kept')
-    await expect(page.locator('tr', { hasText: 'Initech Cloud' })).toContainText('Kept by you: Rescued (web)')
+    await expect(page.locator('tr', { hasText: 'Initech Cloud' })).toContainText('Kept by you: Rescued')
 })
 
 test('rescuing your own cut of an unjudged posting puts it back in progress', async ({ page }) => {

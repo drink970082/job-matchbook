@@ -3,7 +3,7 @@
  * reads the same through one posting (`getJobPosting`, what MCP get_job reads), the list's
  * state filter (`getJobPostings`), the counts (`getStateCounts`, MCP get_ats_overview) and the badge.
  */
-import { clearOverride, getJobPosting, getJobPostings, getJobsMode, getNewJobsCount, getStateCounts, markJobApplied, rescueJob, setOverride, undoOverride } from '@/lib/job-actions'
+import { clearOverride, getJobPosting, getJobPostings, getNewJobsCount, getStateCounts, markJobApplied, rescueJob, setOverride, undoOverride } from '@/lib/job-actions'
 import { POSTING_STATES } from '@/lib/posting-state.mjs'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeJobPosting } from '@/test-utils/factories'
@@ -86,7 +86,7 @@ test('a requirements cut rescued by kept enters the kept list and the badge', as
     expect(data[0].override).toMatchObject({ decision: 'kept', reason: 'wrong cut', actor: 'web' })
     expect(await getNewJobsCount()).toBe(1)
     // Not interested cuts it again.
-    await setOverride(p.id, 'cut', 'Not interested (web)')
+    await setOverride(p.id, 'cut', 'Not interested')
     expect((await getJobPostings({})).data).toEqual([])
     expect(await setOverride(p.id, 'keep', undefined)).toEqual({ success: false, error: 'decision must be kept or cut' })
 })
@@ -97,7 +97,7 @@ test('rescue of a human cut answers the stored verdict, or kept over a cut one; 
     for (const { verdict, rescued, override } of [
         { verdict: 'in_progress', rescued: 'in_progress', override: null },
         { verdict: 'kept', rescued: 'kept', override: null },
-        { verdict: 'cut', rescued: 'kept', override: { decision: 'kept', reason: 'Rescued (web)', actor: 'web' } },
+        { verdict: 'cut', rescued: 'kept', override: { decision: 'kept', reason: 'Rescued', actor: 'web' } },
     ]) {
         const p = await posting({ external_id: verdict, verdict })
         expect(await setOverride(p.id, 'cut', 'not for me', 'mcp')).toMatchObject({ success: true, state: 'cut' })
@@ -155,7 +155,7 @@ test('an override on a closed posting answers closed, and on an applied one no s
 
 test('Undo takes back only the last decision: a newer one, from another tab or MCP, stays', async () => {
     const p = await posting({ verdict: 'kept' })
-    const cut: any = await setOverride(p.id, 'cut', 'Not interested (web)')
+    const cut: any = await setOverride(p.id, 'cut', 'Not interested')
     await setOverride(p.id, 'kept', 'operator wants it', 'mcp')
     expect(await undoOverride(p.id, cut.change)).toEqual({ success: false, error: 'the decision has changed since', state: 'kept' })
     expect((await getJobPosting(p.id))?.override).toMatchObject({ decision: 'kept', reason: 'operator wants it', actor: 'mcp' })
@@ -226,12 +226,4 @@ test('the filter rejects retired stages and keys', async () => {
     for (const state of ['all', 'for_you', 'keep', 'skip', 'discarded', 'pending', 'other', 'removed']) {
         await expect(getJobPostings({ state } as any)).rejects.toThrow('Unsupported posting state')
     }
-})
-
-test('the mode line follows whether triage is configured in the profile', async () => {
-    expect(await getJobsMode()).toBe('requirements')
-    await prisma.candidate_profile.create({ data: { id: 1, actor: 'config', updated_at: 'x' } })
-    expect(await getJobsMode()).toBe('requirements')
-    await prisma.candidate_profile.update({ where: { id: 1 }, data: { target_roles: '["Engineer"]' } })
-    expect(await getJobsMode()).toBe('triage')
 })

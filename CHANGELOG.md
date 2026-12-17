@@ -7,6 +7,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The Jobs page has one name and plainer words (#458)**: its title is "Jobs", as the tab says.
+  The message after a cut is "Cut: not interested" (it said "Hidden"), and the stored reasons are
+  "Not interested" and "Rescued", without "(web)", which repeated who decided; reasons already
+  stored keep their text. The line above the list is always the same: that triage is not set up
+  is said by the setup checklist, on every page.
 - **Read a description and decide in one place (#457)**: the detail dialog on the Jobs page has Not
   interested (kept, in progress) and Rescue (cut), with the same Undo as the row. The
   description has the height that is left instead of a small box of its own, and the actions
@@ -72,9 +77,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     postings" do it in that order.
   - **Without a target role triage does not run**: postings that pass the requirements wait in
     progress, nothing is cut or kept for it and no attempt is counted. The Activity page says
-    to add a target role (it showed only the code `no_profile`), and so do the setup
-    checklist, which comes back, and the Jobs page. A profile that had only a custom context
-    is in that state after the upgrade.
+    to add a target role (it showed only the code `no_profile`), and so does the setup
+    checklist, which comes back. A profile that had only a custom context is in that state
+    after the upgrade.
   - MCP `set_candidate_profile` refuses a parameter it does not have, these four included, with
     an error that names it, and changes nothing. It dropped one silently when another field came
     with it. The other tools still ignore an unknown parameter.

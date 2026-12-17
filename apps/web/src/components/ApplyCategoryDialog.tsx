@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { todayISO } from '@/lib/utils'
-import type { AppliedMatch } from './DiscoveredJobsTable'
+import type { InventoryPosting } from '@/lib/job-actions'
 import {
     Select,
     SelectContent,
@@ -25,7 +25,7 @@ interface ApplyCategoryDialogProps {
     categories: string[]
     companyName?: string
     jobTitle?: string
-    match?: AppliedMatch | null // an unlinked application that looks like this job (#241)
+    match?: InventoryPosting['applied_match'] // an unlinked application that looks like this job (#241)
     onConfirm: (category: string, date: string, createNew: boolean) => void | Promise<void>
     onLink: (applicationId: number) => void | Promise<void>
     onClose: () => void

@@ -2,16 +2,16 @@
 
 import { useCallback, useRef, useState } from 'react'
 import { getJobPostings, markJobApplied, rescueJob, setOverride, undoOverride } from '@/lib/job-actions'
-import type { PostingState } from '@/lib/job-actions'
+import type { InventoryPosting, PostingState } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
 import { answer, tellWriteFailed } from '@/lib/answer'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { DiscoveredJobsTable, type AppliedMatch, type JobTableFilters } from './DiscoveredJobsTable'
+import { DiscoveredJobsTable, type JobTableFilters } from './DiscoveredJobsTable'
 import { JobDetailModal } from './JobDetailModal'
 import { ApplyCategoryDialog } from './ApplyCategoryDialog'
 import { toast } from 'sonner'
 
-// Page size for the Discovered Jobs table (must match the /jobs page's initial load,
+// Page size for the Jobs table (must match the /jobs page's initial load,
 // which calls getJobPostings with the action's default size).
 const JOB_PAGE_SIZE = 25
 const DEFAULT_JOB_FILTERS: JobTableFilters = { search: '', searchScope: 'metadata' }
@@ -27,23 +27,22 @@ type Decided = Awaited<ReturnType<typeof setOverride | typeof rescueJob>>
 const where = (state: PostingState | null) => (state ? WHERE[state] : 'it is under Applications')
 
 interface JobsViewProps {
-    initialJobPostings: any[]
+    initialJobPostings: InventoryPosting[]
     totalJobPostings: number
     categoryOptions: string[]
-    mode: 'triage' | 'requirements'
 }
 
-// The /jobs page: the Discovered Jobs table over one state at a time, JD modal and the
+// The /jobs page: the postings table over one state at a time, JD modal and the
 // Mark-applied flow.
-export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions, mode }: JobsViewProps) {
-    const [jobPostings, setJobPostings] = useState<any[]>(initialJobPostings)
+export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions }: JobsViewProps) {
+    const [jobPostings, setJobPostings] = useState(initialJobPostings)
     const [totalJobs, setTotalJobs] = useState(totalJobPostings)
     const [jobsLoading, setJobsLoading] = useState(false)
     const [jobsError, setJobsError] = useState(false)
     const [jobFilters, setJobFilters] = useState<JobTableFilters>(DEFAULT_JOB_FILTERS)
     const [jobPage, setJobPage] = useState(0)
-    const [selectedJob, setSelectedJob] = useState<any>(null)
-    const [applyJob, setApplyJob] = useState<any>(null)
+    const [selectedJob, setSelectedJob] = useState<InventoryPosting | null>(null)
+    const [applyJob, setApplyJob] = useState<InventoryPosting | null>(null)
     const jobRequestVersion = useRef(0)
     const jobViewRef = useRef({ filters: DEFAULT_JOB_FILTERS, page: 0 })
 
@@ -111,7 +110,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
     }
 
     const handleViewJD = (id: number) => {
-        const job = jobPostings.find((j: any) => j.id === id)
+        const job = jobPostings.find((j) => j.id === id)
         if (job) {
             rememberOpener()
             setSelectedJob(job)
@@ -121,19 +120,22 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
     // Mark Applied now opens a dialog to pick the application category (instead of
     // always defaulting to 'Others'). The actual apply happens on confirm.
     const handleMarkApplied = (id: number) => {
+        const job = selectedJob?.id === id ? selectedJob : jobPostings.find((j) => j.id === id)
+        if (!job) return
         // From the detail dialog the opener stays the row's button: the dialog is gone on return.
         if (!selectedJob) rememberOpener()
-        setApplyJob(jobPostings.find((j: any) => j.id === id) || { id })
+        setApplyJob(job)
         setSelectedJob(null)
     }
 
     // A reply that lands after the dialog was cancelled or moved to another job leaves it alone.
-    const settleApply = (jobId: number, next: any) => setApplyJob((cur: any) => (cur?.id === jobId ? next(cur) : cur))
+    const settleApply = (jobId: number, next: (cur: InventoryPosting) => InventoryPosting | null) =>
+        setApplyJob((cur) => (cur?.id === jobId ? next(cur) : cur))
 
     const finishApply = async (jobId: number, result: { success: boolean; error?: string }, done: string) => {
         if (result.success) {
             toast.success(done)
-            setSelectedJob((cur: any) => (cur?.id === jobId ? null : cur))
+            setSelectedJob((cur) => (cur?.id === jobId ? null : cur))
         } else {
             // E.g. an AI client recorded the application since this loaded.
             toast.error(result.error)
@@ -146,8 +148,8 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         if (!applyJob) return
         const result = await markJobApplied(applyJob.id, category, 'web', { date, createNew }).catch(writeFailed)
         // An application was recorded since this list loaded: offer linking it (#241).
-        const match: AppliedMatch | undefined = 'match' in result ? result.match : undefined
-        if (match) return settleApply(applyJob.id, (cur: any) => ({ ...cur, applied_match: match }))
+        const match = 'match' in result ? result.match : undefined
+        if (match) return settleApply(applyJob.id, (cur) => ({ ...cur, applied_match: match }))
         await finishApply(applyJob.id, result, 'Marked as applied')
     }
 
@@ -169,7 +171,7 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
             if (result.success) {
                 const { state, change } = result
                 // Decided from the detail dialog: close it, unless it shows another posting by now.
-                setSelectedJob((cur: any) => (cur?.id === id ? null : cur))
+                setSelectedJob((cur) => (cur?.id === id ? null : cur))
                 toast.success(message(state, change != null),
                     change == null ? undefined : { action: { label: 'Undo', onClick: () => handleUndo(id, change) } })
             } else {
@@ -197,19 +199,17 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
         }
         await refreshAfterDecision()
     }
-    const handleNotInterested = (id: number) => decide(id, () => setOverride(id, 'cut', 'Not interested (web)'),
-        (state) => (state === 'cut' ? 'Hidden: not interested' : `Not interested: ${where(state)}`))
+    const handleNotInterested = (id: number) => decide(id, () => setOverride(id, 'cut', 'Not interested'),
+        (state) => (state === 'cut' ? 'Cut: not interested' : `Not interested: ${where(state)}`))
     const handleRescue = (id: number) => decide(id, () => rescueJob(id),
         (state, changed) => `${changed ? 'Rescued' : 'Nothing to rescue'}: ${where(state)}`)
 
     return (
         <Card>
             <CardHeader className="pb-3">
-                <CardTitle className="text-lg">Discovered Jobs</CardTitle>
+                <CardTitle className="text-lg">Jobs</CardTitle>
                 <p className="text-sm text-muted-foreground">
-                    {mode === 'triage'
-                        ? 'Kept lists the postings nothing cut. A posting still waiting for triage is in progress.'
-                        : 'Triage is not set up: add target roles in Settings. Postings that passed your hard requirements wait for it, in progress.'}
+                    Kept lists the postings nothing cut. A posting still waiting for triage is in progress.
                 </p>
             </CardHeader>
             <CardContent>

@@ -115,7 +115,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
   stage does not bring back a posting dropped at intake.
 - The MCP tools and `/api/v1/watchlist` call the server actions the UI uses, so each rule has one
   implementation, and every write records its `actor` (`web` / `mcp`). The web is
-  read-only except Applications, Settings, Sources add/remove, and the Discovered Jobs
+  read-only except Applications, Settings, Sources add/remove, and the Jobs page's
   Mark Applied, "Not interested" and Rescue.
 - The product keeps no delivery state. A chat does not wake on database changes; a
   scheduled client task reads whatever the last pass stored. Application history is the
@@ -149,7 +149,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
                   ▼
    ┌───────────────────────────────────────────────────────────────────┐
    │  apps/web  (Next.js 14, Server Actions + /api/v1/watchlist)       │
-   │   Discovered Jobs tab  ──"Mark Applied"──►  Applications + charts  │
+   │   Jobs page            ──"Mark Applied"──►  Applications + charts  │
    └───────────────────────────────────────────────────────────────────┘
                   ▲
                   │  you (browser): triage, apply by hand, track
@@ -924,12 +924,13 @@ to other adapters.
 - **The kept list** (`state` `kept`, the default; #207) is the remaining set: it passed the
   requirements stage (nothing the posting states failed a requirement) and triage did not cut
   it, or the human rescued it. MCP says so and leaves fit beyond that to the client. A posting kept
-  because triage failed for good on it is listed with the reason `triage_given_up`;
-  `getJobsMode` (triage configured in the profile: a target role) only picks the line above the list. The Jobs nav badge counts this
+  because triage failed for good on it is listed with the reason `triage_given_up`.
+  The line above the list is the same on every install; that triage is not set up is the setup
+  checklist's to say (§7.2). The Jobs nav badge counts this
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds `posted_at`; the only
   sort is newest posted.
 
-- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count; any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker reads `overrides` only to leave an overridden posting out of the waiting count and out of the requirements recheck (one whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried); otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested (web)", "Kept by you: Rescued (web)"; a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps are the stored values, or null when none is stored. The view is read-only except Mark Applied, Not interested and Rescue, which name one posting by id and not the view that offered it; no display component imports a server action, and `JobsView` wires exactly these and Undo (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
+- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count; any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). The worker reads `overrides` only to leave an overridden posting out of the waiting count and out of the requirements recheck (one whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried); otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested", "Kept by you: Rescued" (the web's own two reasons; overrides stored by earlier versions end in "(web)"); a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is `posted_at desc, id desc`. Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The table and detail modal show source state/check timing; a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps are the stored values, or null when none is stored. The view is read-only except Mark Applied, Not interested and Rescue, which name one posting by id and not the view that offered it; no display component imports a server action, and `JobsView` wires exactly these and Undo (`readonly-dashboard.test.ts`). Pending or failed list requests do not display a previous page as though it matched the current filters.
 
 - **Closure** is `source_state='closed'`, written by `run_expire` (only on an
   unambiguous 404/410 from the board's own per-job endpoint, never on a timeout, bot
@@ -1128,7 +1129,7 @@ to other adapters.
 **Web ↔ pipeline seam** (`lib/job-actions.ts`):
 
 - **Posting lists** (`getJobPostings`, `state` ∈ `in_progress`, `kept` (default), `cut`
-  or `closed`, one per list; `getStateCounts`; `getJobsMode`). `stage`, `bucket`, `minScore`,
+  or `closed`, one per list; `getStateCounts`). `stage`, `bucket`, `minScore`,
   `cause`, `triageStatus` and the `score` sort are rejected filter keys. Every row carries
   `state`, `verdict` (stored), `application_id`, `profile_version` and
   `triage {reasons, override}`.
@@ -1760,7 +1761,7 @@ changes it.
   GPU; a hosted provider backend is one call per posting.
   Every page that reads the database (`/applications`, `/jobs`, `/sources`, `/activity`,
   `/settings`) is `force-dynamic` (no stale cache); the root page only redirects.
-- **Time zone:** the heatmap, the Discovered Jobs posted age and the Applications
+- **Time zone:** the heatmap, the Jobs posted age and the Applications
   date's current-year check use the browser's local "today", computed only after mount
   so the UTC server's HTML cannot disagree. A status's day is the browser's too (§9
   "Correcting `date_applied`").

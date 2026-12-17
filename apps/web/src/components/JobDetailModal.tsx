@@ -11,11 +11,12 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ExternalLink, CheckCircle2, EyeOff, LifeBuoy } from 'lucide-react'
 import { safeHref } from '@/lib/utils'
-import { offeredDecision, reasonLine, type JobPosting } from './DiscoveredJobsTable'
+import type { InventoryPosting, PostingState } from '@/lib/job-actions'
+import { offeredDecision, reasonLine } from './DiscoveredJobsTable'
 
 interface JobDetailModalProps {
     onClose: () => void
-    job: JobPosting
+    job: InventoryPosting
     onMarkApplied: (id: number) => void
     onNotInterested: (id: number) => void
     onRescue: (id: number) => void
@@ -23,11 +24,11 @@ interface JobDetailModalProps {
 }
 
 // The web label of each state: the stored word, in words (GLOSSARY "State").
-const STATE_LABEL: Record<NonNullable<JobPosting['state']>, string> = {
+const STATE_LABEL: Record<PostingState, string> = {
     in_progress: 'in progress', kept: 'kept', cut: 'cut', closed: 'closed',
 }
 
-function sourceDate(value?: string | null): string | null {
+function sourceDate(value: string | null): string | null {
     return value ? value.slice(0, 10) : null
 }
 
@@ -66,32 +67,30 @@ export function JobDetailModal({ onClose, job, onMarkApplied, onNotInterested, o
                         </div>
                     )}
 
-                    {job.source_lifecycle && (
-                        <div className="rounded-md border p-3 space-y-1.5">
-                            <div className="text-xs font-semibold text-muted-foreground">Source evidence</div>
-                            {job.source_lifecycle.state !== 'unknown' && (
-                                <div className="flex flex-wrap items-center gap-2 text-sm">
-                                    <Badge variant="outline">{job.source_lifecycle.state === 'available'
-                                        ? 'Available at source' : 'Confirmed closed'}</Badge>
-                                </div>
-                            )}
-                            <p className="text-xs text-muted-foreground">
-                                {job.source_lifecycle.last_check_outcome === 'inconclusive'
-                                    ? `Latest detail attempt inconclusive${job.source_lifecycle.last_check_error_category
-                                        ? ` (${job.source_lifecycle.last_check_error_category})` : ''}` +
-                                        (job.source_lifecycle.last_check_attempted_at
-                                            ? ` · Attempted ${sourceDate(job.source_lifecycle.last_check_attempted_at)}` : '') +
-                                        (job.source_lifecycle.last_checked_at
-                                            ? ` · Last conclusive detail check ${sourceDate(job.source_lifecycle.last_checked_at)}`
-                                            : ' · no prior conclusive detail check')
-                                    : job.source_lifecycle.last_checked_at
-                                        ? `Last conclusive detail check ${sourceDate(job.source_lifecycle.last_checked_at)}`
-                                        : 'No conclusive detail check'}
-                                {job.source_lifecycle.last_seen_at &&
-                                    ` · Last seen ${sourceDate(job.source_lifecycle.last_seen_at)}`}
-                            </p>
-                        </div>
-                    )}
+                    <div className="rounded-md border p-3 space-y-1.5">
+                        <div className="text-xs font-semibold text-muted-foreground">Source evidence</div>
+                        {job.source_lifecycle.state !== 'unknown' && (
+                            <div className="flex flex-wrap items-center gap-2 text-sm">
+                                <Badge variant="outline">{job.source_lifecycle.state === 'available'
+                                    ? 'Available at source' : 'Confirmed closed'}</Badge>
+                            </div>
+                        )}
+                        <p className="text-xs text-muted-foreground">
+                            {job.source_lifecycle.last_check_outcome === 'inconclusive'
+                                ? `Latest detail attempt inconclusive${job.source_lifecycle.last_check_error_category
+                                    ? ` (${job.source_lifecycle.last_check_error_category})` : ''}` +
+                                    (job.source_lifecycle.last_check_attempted_at
+                                        ? ` · Attempted ${sourceDate(job.source_lifecycle.last_check_attempted_at)}` : '') +
+                                    (job.source_lifecycle.last_checked_at
+                                        ? ` · Last conclusive detail check ${sourceDate(job.source_lifecycle.last_checked_at)}`
+                                        : ' · no prior conclusive detail check')
+                                : job.source_lifecycle.last_checked_at
+                                    ? `Last conclusive detail check ${sourceDate(job.source_lifecycle.last_checked_at)}`
+                                    : 'No conclusive detail check'}
+                            {job.source_lifecycle.last_seen_at &&
+                                ` · Last seen ${sourceDate(job.source_lifecycle.last_seen_at)}`}
+                        </p>
+                    </div>
 
                     <div className="space-y-2">
                         <h3 className="font-medium text-sm">Job Description</h3>

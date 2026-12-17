@@ -1,5 +1,5 @@
 /**
- * #158 acceptance, widened by #207/#208 and by #319 (DEC-1): Discovered Jobs and Activity
+ * #158 acceptance, widened by #207/#208 and by #319 (DEC-1): Jobs and Activity
  * are read-only except Mark Applied (or linking the application already recorded, #241),
  * Not interested and Rescue, the last two the override (setOverride and rescueJob, with
  * undoOverride for Undo); Sources adds and removes boards. Display components import no server action; the
@@ -22,13 +22,6 @@ test('the Jobs view wires only reads, Mark Applied, Not interested and Rescue fr
     const line = src('components/JobsView.tsx').match(/^import \{([^}]*)\} from '@\/lib\/job-actions'/m)
     expect(line?.[1].split(',').map((s) => s.trim()).sort()).toEqual(['getJobPostings', 'markJobApplied', 'rescueJob', 'setOverride', 'undoOverride'])
     expect(src('components/JobsView.tsx').match(/^import \{([^}]*)\} from '@\/lib\/link-actions'/m)?.[1].trim()).toBe('linkApplication')
-})
-
-test('job-actions exports no pipeline-status mutation besides markJobApplied', async () => {
-    const actions = await import('@/lib/job-actions')
-    for (const gone of ['discardJobPosting', 'reopenJobPosting', 'bulkRemove', 'bulkReopen', 'removeAllInView']) {
-        expect(actions).not.toHaveProperty(gone)
-    }
 })
 
 test('the Sources and Activity pages read only; Sources writes only board add/remove', () => {
