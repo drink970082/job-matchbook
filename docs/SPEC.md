@@ -399,20 +399,20 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     carries, and a stored smartrecruiters stub would have no description. A stub-gated
     requirements cut on the others is stored with an empty description and never
     re-hydrated (`upsert_postings` never replaces a stored posting).
-  - **Throttling.** Every Workday request goes through one per-host pacer
-    (`fetch/_pacing.py`): requests to one tenant host are spaced, a 429 is retried a
-    bounded number of times honoring `Retry-After`, and a host still throttled is answered
-    429 locally for a cooldown, so one tenant costs a pass a bounded time. phenom retries
-    its search page the same way and reads a 403 past the first page as a throttle (a WAF
+  - **Throttling.** Every Workday and phenom request goes through one per-host pacer
+    (`fetch/_pacing.py`), which spaces the requests to one host. A 429 on any Workday
+    request or on a phenom search page is retried a bounded number of times honoring
+    `Retry-After`, and a host still throttled is answered locally for a cooldown, so one
+    host costs a pass a bounded time. A `Retry-After` over 30 s, or one that cannot be
+    read, is not retried: retrying sooner than the server asked is not compliance with a
+    rate limit. phenom differs in two ways. Its search reads a 403 as a throttle too (a WAF
     tripping on the pass's request volume: the same offsets return 200 from a fresh
-    session); still throttled, it keeps the pages already walked and says the board was
-    cut short; on the first page it raises. On both, a `Retry-After` over 30 s, or one that
-    cannot be read, is not retried: the host (workday) or the board (phenom) stops for the
-    pass, since retrying sooner than the server asked is not compliance with a rate limit.
-    A phenom board stopped past its first page keeps the pages already walked and reports
-    the error through `stopped` (`fetch.REPORTS_STOP_SOURCES`): `run_fetch` stores those
-    postings, records the error's category as the board's health, and counts no absence
-    from the short list. The other adapters do not retry.
+    session). And past the first page it keeps the pages already walked and says the board
+    was cut short; when `Retry-After` was the reason it also reports the error through
+    `stopped` (`fetch.REPORTS_STOP_SOURCES`): `run_fetch` stores those postings, records the
+    error's category as the board's health, and counts no absence from the short list. On
+    the first page it raises. A phenom detail call is spaced but not retried. The other
+    adapters do not retry.
   - **Bot wall.** Most Workday tenants answer this client with a Cloudflare challenge page,
     as a 429 or a 403. It is not a rate limit, and the worker does not try to get around it
     (principle 8): it says so. `util.is_bot_wall` takes a response for the wall only when
@@ -420,11 +420,11 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     `Retry-After`, and the challenge itself (the `cf-mitigated: challenge` header, or text
     only that page carries). Cloudflare's own rate-limit (1015) and block (1020) pages share
     all but the last, so anything short of it keeps its HTTP category, and a 429 its retries.
-    Any board's failure with such a response has the category `bot_wall`. On Workday the
-    pacer raises `BotWall` at once, with no wait and no retry, and sends that host nothing
+    Any board's failure with such a response has the category `bot_wall`. On Workday and
+    phenom the pacer raises `BotWall` at once, with no wait and no retry, and sends that host nothing
     more for the rest of the pass, in the board fetch, the feed and the re-check; the next
-    pass asks again (`run_fetch` starts that period and `run_expire` ends it). A Workday
-    board that meets the wall past its first list page keeps the postings already walked
+    pass asks again (`run_fetch` starts that period and `run_expire` ends it). A board of
+    theirs that meets the wall past its first list page keeps the postings already walked
     and reports the wall through `stopped`; the rest is left for a later pass.
   - **Recipes.** `custom` (plain HTTP, `json` or `next-data`) and `browser` (headless
     Chromium and CSS selectors) fetch a board from a stored recipe with no per-site code;

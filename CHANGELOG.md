@@ -22,6 +22,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     rest.
   - A real rate limit is retried as before. A block page and a site's own 403 stay `http_403`.
   - A saved script that looks for `http_429` to find these boards needs `bot_wall`.
+- **phenom uses the same request pacing as Workday (#398)**: its requests to one host are at
+  least half a second apart, so a large board that answered faster takes longer to read. The
+  waits, the retries and the 30-second cap on a rate limit are as before. A Cloudflare
+  challenge is named `bot_wall` there too, with no retry. On Workday a `Retry-After` of zero,
+  or a date already past, now waits 2, 4, then 8 seconds, as phenom did, not half a second.
 - **Security clearance is a fixed list (#434)**: `none`, `confidential`, `secret`, `top secret`
   or `ts/sci`, or blank for "do not check". It was free text, so a typo of `none` switched the
   check off without a word. Settings offers Confidential now, which only the MCP description

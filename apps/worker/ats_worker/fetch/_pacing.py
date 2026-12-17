@@ -1,14 +1,15 @@
 """Per-host request pacing with bounded 429 retry (#273), and the bot wall (#400).
 
-Every Workday request goes through the one `PACER`, which
+Every Workday and phenom request goes through the one `PACER`, which
 
 - spaces requests to the same host by MIN_INTERVAL (other hosts are not held back),
-- on 429 waits Retry-After (delta-seconds or an HTTP-date) when given, else
+- on 429 (or on what the caller counts as a throttle: `throttle`) waits Retry-After
+  (delta-seconds or an HTTP-date) when it states a wait still to come, else
   BACKOFF * 2**attempt (capped at MAX_DELAY), and retries up to RETRIES times
   (delivery uncertainty: RETRY, PRINCIPLES),
 - after the last 429 returns that response, so the caller's raise_for_status reports
   http_429 and the row stays alive and inconclusive (KEEP), and answers every request
-  to that host with the same 429, without sending it, for COOLDOWN seconds. A
+  to that host with the same answer, without sending it, for COOLDOWN seconds. A
   Retry-After above MAX_DELAY, or one that cannot be read, is not clamped and retried:
   retrying sooner than the server asked is not compliance (DEC-7). The host gives up at
   once and cools for that long (at least COOLDOWN, at most MAX_COOLDOWN). So the time
@@ -32,7 +33,7 @@ from urllib.parse import urlparse
 
 from ats_worker.util import BotWall, get_redirect_safe, is_bot_wall
 
-# Workday publishes no rate limit. 0.5s caps one tenant at 2 req/s, about what a
+# Workday and phenom publish no rate limit. 0.5s caps one host at 2 req/s, about what a
 # serial fetch issues anyway at typical latency; it only spaces bursts.
 MIN_INTERVAL = 0.5
 BACKOFF = 2.0      # first wait when a 429 carries no Retry-After; doubles per retry
@@ -46,8 +47,7 @@ def retry_after(resp, now: float) -> float | None:
     """Seconds the server asked to wait before the next request: None when it sent no
     `Retry-After`; the delta-seconds value; or the time from wall-clock `now` (epoch
     seconds) to an HTTP-date. Anything else (garbage, nan, inf) is math.inf, so a value
-    that cannot be read counts as longer than any cap, never as zero. Shared by the
-    Workday pacer and phenom."""
+    that cannot be read counts as longer than any cap, never as zero."""
     raw = (getattr(resp, "headers", None) or {}).get("Retry-After")
     text = "" if raw is None else str(raw).strip()
     if not text:
@@ -72,7 +72,7 @@ class HostPacer:
         self._clock, self._sleep, self._wall = clock, sleep, wall
         self._lock = threading.Lock()
         self._next: dict[str, float] = {}        # host -> earliest next send
-        self._cooling: dict[str, tuple[float, object]] = {}  # host -> (until, its answer)
+        self._cooling: dict[str, tuple[float, object]] = {}  # host -> (until, answer)
         self._in_pass = False
 
     def pass_boundary(self, *, started: bool) -> None:
@@ -110,7 +110,15 @@ class HostPacer:
                 return self._cooled(host)
         return None
 
-    def request(self, http, method: str, url: str, **kwargs):
+    def over_cap(self, resp) -> bool:
+        """Whether the server asked for a longer wait than a request gets, or for one that
+        cannot be read."""
+        wait = retry_after(resp, self._wall())
+        return wait is not None and wait > MAX_DELAY
+
+    def request(self, http, method: str, url: str, *, throttle=(429,), **kwargs):
+        """`throttle`: the statuses that are waited on, retried, and cool the host when
+        they last. Empty: the request is only spaced, and any answer is the caller's."""
         host = urlparse(url).hostname or ""
         delay, cool = 0.0, COOLDOWN
         for attempt in range(RETRIES + 1):
@@ -123,14 +131,15 @@ class HostPacer:
                     self._cooling[host] = (
                         math.inf if self._in_pass else self._clock() + COOLDOWN, resp)
                 raise BotWall(resp, host)
-            if getattr(resp, "status_code", None) != 429:
+            if getattr(resp, "status_code", None) not in throttle:
                 return resp
             wait = retry_after(resp, self._wall())
-            if wait is not None and wait > MAX_DELAY:
+            if self.over_cap(resp):
                 cool = max(COOLDOWN, min(wait, MAX_COOLDOWN))
                 break   # the server asked for longer than a pass should wait
-            delay = min(BACKOFF * 2 ** attempt if wait is None else max(wait, 0.0),
-                        MAX_DELAY)
+            # Zero or a time already past states no wait: back off as if none was sent.
+            delay = wait if wait is not None and wait > 0 else min(BACKOFF * 2 ** attempt,
+                                                                  MAX_DELAY)
         with self._lock:
             self._cooling[host] = (self._clock() + cool, resp)
         return resp

@@ -97,6 +97,13 @@ def test_429_without_retry_after_backs_off_exponentially_and_bounded(clock):
     assert gaps == [_pacing.BACKOFF, 2 * _pacing.BACKOFF]
 
 
+@pytest.mark.parametrize("value", ["", "0", "-5"])
+def test_a_retry_after_that_states_no_wait_backs_off(clock, value):
+    sess = Session(clock, {"acme": [Resp(429, headers={"Retry-After": value}), Resp()]})
+    _one(A, sess)
+    assert clock.slept == [_pacing.BACKOFF]
+
+
 def test_retry_after_at_the_cap_is_still_waited_and_retried(clock):
     sess = Session(clock, {"acme": [Resp(429, headers={"Retry-After": "30"}), Resp()]})
     _one(A, sess)
