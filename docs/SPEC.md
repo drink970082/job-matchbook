@@ -461,7 +461,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     sentence, which a job description or a `<noscript>` can hold. On a `browser`
     board's first list page it is `bot_wall`, since the recipe never saw the list: a failed
     fetch when the later pages list nothing either. When they do, the first page is asked for
-    once more; still walled, what the later ones list is stored and the wall goes through `stopped`. On a later list page it only ends the list.
+    once more; if that lists nothing, what the later ones list is stored and the wall goes through `stopped`. On a later list page it only ends the list.
   - **A paged board stops whole.** phenom, workday and smartrecruiters make one detail call
     per posting (`fetch/_paged.py`). A bot wall ends the board for the pass, with a loud
     line, and so does a detail endpoint that is down. Three failed detail calls in a row (the

@@ -184,10 +184,7 @@ def fetch(slug: str, company_name: str, recipe: dict,
         postings = parse_jobs([first], recipe, company_name)
         # The first page alone says whether the recipe saw the board: a real page it matches
         # nothing on stays an empty list, whatever the page after it is.
-        def is_walled(content: str, listed: list[dict]) -> bool:
-            return not listed and _detail._is_challenge(BeautifulSoup(content, "html.parser"))
-
-        walled = is_walled(first, postings)
+        walled = not postings and _detail._is_challenge(BeautifulSoup(first, "html.parser"))
         seen = {p["external_id"] for p in postings}
         if ptype == "url":
             template, n = page_cfg["template"], page_cfg.get("start", 2)
@@ -215,10 +212,12 @@ def fetch(slug: str, company_name: str, recipe: dict,
             if not postings:
                 raise wall
             # A later page got past the wall, so the first one is asked for once more.
-            first = render(recipe["url"], item_sel)
-            again = parse_jobs([first], recipe, company_name)
+            try:
+                again = parse_jobs([render(recipe["url"], item_sel)], recipe, company_name)
+            except Exception:  # noqa: BLE001 -- an extra request never costs what is listed
+                again = []
             postings = [p for p in again if p["external_id"] not in seen] + postings
-            if is_walled(first, again):     # what the later pages list is kept
+            if not again:       # whatever came back, the first page was never read
                 print(f"[fetch] {company_name}: the first list page is behind a bot wall; "
                       "only the later pages' postings are stored")
                 if stopped is not None:
