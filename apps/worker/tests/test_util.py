@@ -183,6 +183,28 @@ def test_is_safe_public_url_refuses_a_host_that_is_internal_or_read_in_two_ways(
     assert is_safe_public_url(url) is False
 
 
+@pytest.mark.parametrize("ip", [
+    "[64:ff9b::a00:5]", "[64:ff9b::8.8.8.8]", "[64:ff9b:1::a00:5]",      # NAT64
+    "[::a00:5]", "[::8.8.8.8]",                                         # IPv4-compatible
+    "[::ffff:0:a00:5]", "[::ffff:0:8.8.8.8]",                           # IPv4-translated
+    "[::ffff:a00:5]", "[::ffff:8.8.8.8]",                               # IPv4-mapped
+    "[2002:a00:5::]", "[2002:808:808::]", "[2001:0:a00:5::]",           # 6to4, Teredo
+    "[fec0::1]", "[fe80::1]", "[fc00::1]", "[fd00::1]", "[::]", "[::1]", "[2001:db8::1]",
+    "[ff02::1]", "[ff0e::1]", "224.0.0.1", "239.255.255.250", "232.1.1.1", "3758096385",
+    "0.0.0.0", "100.64.0.1", "172.16.0.1", "192.168.1.1", "198.18.0.1", "240.0.0.1", "255.255.255.255",
+])
+def test_is_safe_public_url_refuses_an_ip_that_is_not_public_unicast(ip):
+    assert is_safe_public_url(f"http://{ip}/") is False
+
+
+@pytest.mark.parametrize("ip", [
+    "1.1.1.1", "8.8.8.8", "93.184.215.14", "172.32.0.1", "223.255.255.254",
+    "[2001:4860:4860::8888]", "[2606:4700:4700::1111]", "[2620:fe::fe]", "[2a00:1450:4009::200e]", "[2400:cb00::1]",
+])
+def test_is_safe_public_url_allows_a_public_unicast_ip(ip):
+    assert is_safe_public_url(f"http://{ip}/") is True
+
+
 @pytest.mark.parametrize("value", [None, "", 5, {"a": 1}, ["http://example.com"], b"http://example.com"])
 def test_is_safe_public_url_refuses_what_is_not_text(value):
     assert is_safe_public_url(value) is False

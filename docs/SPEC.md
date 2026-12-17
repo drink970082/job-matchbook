@@ -434,10 +434,11 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - **SSRF.** A URL taken from third-party HTML (a detail link, a pagination link, an
     embedded-board page) is checked with `util.is_safe_public_url` before it is fetched. It
     accepts only an authority that every HTTP client reads the same way: a plain or
-    internationalized host name or an IP literal, and a port; no user info.
+    internationalized host name or a public unicast IP literal, and a port; no user info.
     `util.get_redirect_safe` re-checks every redirect hop on the `custom` path, the feed's
     embedded-board lookup, and every adapter whose slug reaches the request host (§11);
-    the `browser` path checks each navigation and the post-redirect `page.url`. The other
+    for the rest a hop is the request `requests` would send, so credentials stay on their host.
+    The `browser` path checks each navigation and the post-redirect `page.url`. The other
     adapters and the feed's list request a fixed host and follow its redirects unchecked.
 
   **Source coverage matrix.** *Adapter* = can fetch a JD; *feed router* = `resolve_url`

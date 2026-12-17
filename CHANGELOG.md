@@ -9,9 +9,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 - **The worker validates the host before a request and re-checks redirect targets**: the check on
   outgoing URLs accepts only a host that every HTTP client reads the same way, so a URL with user
-  info or a malformed host is refused. Phenom, iCIMS, Pinpoint, Workday and Oracle boards now check
-  each redirect before following it, at most 5, as recipe boards did. `idna`, which `requests`
-  already installs, is a direct dependency.
+  info or a malformed host is refused, and so is an IP literal that is not public unicast. Phenom, iCIMS, Pinpoint, Workday and Oracle boards now check
+  each redirect before following it, at most 5, as recipe boards did. A
+  redirect no longer carries an `Authorization` or `Cookie` header of a recipe to another host.
+  `idna`, which `requests` already installs, is a direct dependency.
 - **`--fetch-only` is gone (#440)**: a daemon started with it stored postings and never
   evaluated them. It is an unknown flag now and stops the worker at start, in a service unit too.
   Every pass runs both stages once the profile is confirmed; before that it still collects and
