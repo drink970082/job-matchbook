@@ -15,8 +15,8 @@ from requests.cookies import RequestsCookieJar, extract_cookies_to_jar
 from requests.sessions import SessionRedirectMixin
 from requests.structures import CaseInsensitiveDict
 
-# Canonical fields every adapter must produce. Aligned with the Prisma
-# job_postings model (worker writes a subset; scoring fills the rest).
+# The adapter contract: the keys of every posting dict an adapter returns, each a
+# job_postings column. The worker and the stages write the other columns.
 POSTING_FIELDS = (
     "source",
     "external_id",

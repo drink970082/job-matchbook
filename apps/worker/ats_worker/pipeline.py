@@ -596,7 +596,7 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
 # --- expire ---------------------------------------------------------------
 
 # Per-pass re-check budget — one detail fetch each, so this is the only knob that
-# bounds the extra network the expiry pass costs. ponytail: fixed cap, no config
+# bounds the extra network the closures re-check costs. Fixed cap, no config
 # key; raise it here if a backlog ever needs draining faster.
 EXPIRE_BATCH = 50
 # How many walls a pass meets before they cost the batch, and before no more known walled
@@ -801,7 +801,7 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
     pass. No attempt is counted for the provider's fault (`provider_unavailable`), for a
     run no later verdict ends (the tail of the queue, a pass with no verdict, the run that
     tripped the breaker), for `unknown_charge` (the charge, not
-    the posting, is what failed) or for a posting the caps never reached (DEC-2 (b)).
+    the posting, is what failed) or for a posting the caps never reached.
     """
     if limit is not None and limit <= 0:
         raise ValueError("triage limit must be positive")

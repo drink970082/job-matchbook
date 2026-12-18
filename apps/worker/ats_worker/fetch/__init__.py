@@ -147,7 +147,7 @@ def pass_boundary(*, started: bool) -> None:
 
 __all__ = [
     "ADAPTERS", "ABSENCE_CLOSURE_SOURCES", "DETAIL_SOURCES", "REPORTS_INACTIVE_SOURCES",
-    "REPORTS_STOP_SOURCES", "REPORTS_TEXTLESS_SOURCES",
+    "RECIPE_SOURCES", "REPORTS_STOP_SOURCES", "REPORTS_TEXTLESS_SOURCES",
     "STUB_GATE_SOURCES", "STUB_GATE_NOW_SOURCES", "STUB_OBSERVES_SOURCES",
     "board_has_listings", "detail_host", "fetch_company", "fetch_one_company", "pass_boundary",
     "recheck_id",

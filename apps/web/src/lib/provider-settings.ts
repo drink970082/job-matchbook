@@ -8,11 +8,11 @@ export const DEFAULT_BASE_URL: Record<string, string> = { api: 'https://api.open
 export const DEFAULT_MODEL: Record<string, string> = { ollama: 'qwen3.5:4b', codex: 'gpt-5.6-luna' }
 export const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 
-// What the form offers. `none` (no model call) is for the worker's tests: never offered,
-// and refused in a stored row by both sides (DEC-8); triage has no `off` (DEC-2 (a)); `openrouter-native` is the triage stage's own
-// provider only (the worker refuses it in any other slot).
+// What the form offers: the default provider and the requirements stage's take
+// PROVIDER_BACKENDS. `none` (no model call) is for the worker's tests: never offered, and
+// refused in a stored row by both sides; triage has no `off`; `openrouter-native` is the
+// triage stage's own provider only (the worker refuses it in any other slot).
 export const PROVIDER_BACKENDS = ['ollama', 'codex', 'claude-code', 'api'] as const
-export const REQUIREMENTS_BACKENDS = PROVIDER_BACKENDS
 export const TRIAGE_BACKENDS = [...PROVIDER_BACKENDS, 'openrouter-native'] as const
 // The subscription CLIs: they need the CLI and its login on the worker's host.
 export const SUBSCRIPTION_BACKENDS = ['codex', 'claude-code']

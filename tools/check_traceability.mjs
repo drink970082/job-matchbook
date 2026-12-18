@@ -58,14 +58,14 @@ function problem(cells, files, read) {
     const text = read(path)
     const found = path.endsWith('.py') ? pytestRuns(text, name)
         // Plain test( / it( only: no modifier, so .skip, .todo and xit never match.
-        // ponytail: a describe.skip around a test is not seen; read the block if that appears.
+        // A describe.skip around a test is not seen; read the block if that appears.
         : new RegExp(`(?<![.\\w])(?:test|it)\\(\\s*(['"\`])${escape(name)}\\1`).test(text)
     return found ? null : `${path} has no running test named "${name}"`
 }
 
 // The pytest function exists and no decorator directly above it is @pytest.mark.skip
 // (skipif is a condition, so it counts as running).
-// ponytail: a module-level `pytestmark = pytest.mark.skip` is not seen.
+// A module-level `pytestmark = pytest.mark.skip` is not seen.
 function pytestRuns(text, name) {
     const lines = text.split('\n')
     const at = lines.findIndex((l) => new RegExp(`^\\s*(?:async\\s+)?def\\s+${escape(name)}\\s*\\(`).test(l))

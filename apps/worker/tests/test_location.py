@@ -68,7 +68,7 @@ def test_the_corpus_is_labeled_the_way_the_gate_assumes():
 def test_no_us_eligible_string_is_ever_discarded():
     """THE gate. Zero tolerance, no `<=`.
 
-    A discarded posting is reviewed by nobody; a leaked one costs a single paid fit call
+    A discarded posting is reviewed by nobody; a leaked one goes on to triage
     and still reaches the human. That asymmetry is why the whole gate errs toward keep,
     and it is the one property that must survive every future widening of the resolver.
     """

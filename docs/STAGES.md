@@ -610,17 +610,17 @@ Unmeasured with a provider. The requirements corpus states no range with a top b
   run in a thread pool (Concurrent calls in Settings; unset = 1). Each result is persisted
   with its own posting as its call completes.
 
-### 3.9 The open design fork
+### 3.9 The phrase floor on a reply with no labels
 
-A live response that is not blind but carries no labels (`sponsorship_labels: null`, or
-the key missing, with a snippet retrieved) reaches the phrase floor and can cut, and is
-not flagged `provider_error`. Four tests pin that on purpose: the floor is meant to be an
-independent deterministic signal, like the location gate, so a posting that says "we do
-not sponsor work visas" is caught with no model data. The counter-argument: a degraded
-backend then cuts on a substring the model never condemned, and counts as a breaker
-success while doing it. A response with no `requirements` object and no requirement key is
-already a provider error (section 3.6); the narrower case is unresolved and is an
-operator's call, not a code decision.
+A live reply that carries no labels (`sponsorship_labels: null`, or the key missing) goes to
+the phrase floor, which can cut, and the posting is not stored `provider_error`. The floor
+is an independent deterministic signal, like the location gate: a posting that says "we do
+not sponsor work visas" is cut with no model data. Four tests pin it. It has two reaches.
+Every phrase in `NO_SPONSOR_PHRASES` contains "sponsor", and a snippet is retrieved around
+every sentence that does, so the floor can match only when a snippet was retrieved and the
+reply carried no labels, or when the provider is `none`. Such a cut counts as a breaker
+success. A reply with no `requirements` object and no requirement key is a provider error
+(section 3.6), and the floor does not run on one.
 
 ---
 
@@ -957,8 +957,8 @@ a false positive deletes a job.
 ## 6. Open questions
 
 Open: sponsorship snippet windows on bullet lists; the local model's preferred-versus-
-required degree errors (section 5.1); the blind-but-live fork (section 3.9); the
-`claude-code` flags (section 3.4); the `extract` triage backend (section 4).
+required degree errors (section 5.1); the `claude-code` flags (section 3.4); the `extract`
+triage backend (section 4).
 Take one up only when changing that capability; a model change needs a new
 scoped question and representative evidence, not a repeat of an old passing run.
 [PROGRESS](PROGRESS.md) and [EVALUATION](EVALUATION.md) govern selection and acceptance.

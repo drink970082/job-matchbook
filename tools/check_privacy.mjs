@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-// ponytail: path deny-list only — no content/entropy scan for stray API keys.
+// Path deny-list only — no content/entropy scan for stray API keys.
 // Add one if a key ever lands in source; a path list has no false positives.
 const RULES = [
     // `.env` followed by end-or-a-dot: catches every suffixed variant (.env.local,
