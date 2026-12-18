@@ -113,7 +113,6 @@ function postingView(p: NonNullable<Awaited<ReturnType<typeof getJobPosting>>>) 
         job_url: url(p.job_url),
         posted_at: p.posted_at,
         created_at: p.created_at,
-        updated_at: p.updated_at,
         state: p.state,
         reason: p.reason,
         profile_version: p.profile_version,

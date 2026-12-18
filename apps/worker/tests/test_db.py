@@ -80,12 +80,6 @@ def test_refetch_does_not_clobber_a_judged_applied_posting(db_path):
     assert row["created_at"] == NOW              # original insert time kept
 
 
-def test_insert_leaves_updated_at_null(db_path):
-    conn = db.connect(db_path)
-    db.upsert_postings(conn, [posting("1")], now=NOW)
-    assert _one(conn)["updated_at"] is None
-
-
 def test_null_location_round_trips(db_path):
     conn = db.connect(db_path)
     db.upsert_postings(conn, [posting("1", location=None)], now=NOW)
@@ -242,3 +236,19 @@ def test_the_work_queues_return_dicts(db_path):
     [requirements] = db.get_requirements_candidates(conn, "hash")
     assert type(recheck) is type(requirements) is dict and recheck["id"] == requirements["id"]
     assert db.get_recheck_candidates(conn, []) == []
+
+
+def test_the_stage_queues_take_new_postings_highest_id_first(db_path):
+    # Id order, whatever the posted or stored dates say (#387).
+    conn = db.connect(db_path)
+    db.upsert_postings(conn, [posting("a", posted_at="2026-06-03"), posting("b", posted_at="2026-05-01"),
+                              posting("c", posted_at="2026-05-20")], now=NOW)
+    conn.execute("UPDATE job_postings SET created_at=? WHERE external_id='a'", (LATER,))
+    conn.commit()
+    order = lambda rows: [r["external_id"] for r in rows]
+    assert order(db.get_requirements_candidates(conn, "hash")) == ["c", "b", "a"]
+    for p in all_postings(conn):
+        db.save_requirements(conn, p["id"], state="complete", result={"candidate_hash": "hash"},
+                             error_category=None, backend="t", model=None, effort=None,
+                             evaluator_version="v", now=NOW)
+    assert order(db.get_triage_candidates(conn, "hash")) == ["c", "b", "a"]

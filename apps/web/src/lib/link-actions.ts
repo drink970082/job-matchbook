@@ -92,7 +92,7 @@ export async function unlinkApplication(applicationId: number, actor: Actor = 'w
             if (!app) throw new Refusal('Application not found')
             const { job_posting: job, ...row } = app
             if (!job) throw new Refusal(`Application ${applicationId} is not linked to a posting`)
-            await tx.job_postings.update({ where: { id: job.id }, data: { application_id: null, updated_at: new Date().toISOString() } })
+            await tx.job_postings.update({ where: { id: job.id }, data: { application_id: null } })
             await tx.audit_log.create({ data: applicationAudit(actor, 'unlink', applicationId, { ...row, job_posting: job }) })
             return job.id
         })

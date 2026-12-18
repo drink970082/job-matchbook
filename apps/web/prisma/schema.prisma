@@ -47,7 +47,6 @@ model job_postings {
   triage_verdict  triage_verdicts?
   override        overrides?
   created_at      String
-  updated_at      String?
   posted_at       String? // the date the source gives, as YYYY-MM-DD; null when it gives none: the web then shows the day of created_at as first seen. Rows stored before #472 can hold that day here
   source_state                    String  @default("unknown") // unknown | available | closed; only closed makes the state closed (unknown is a default nothing writes, read as not closed)
   source_last_seen_at             String? // latest exact identity seen in a listing or detail response

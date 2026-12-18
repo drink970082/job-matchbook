@@ -96,12 +96,12 @@ test('linking from web and from MCP produces the same rows but the actor', async
         const log = await prisma.audit_log.findFirstOrThrow({ orderBy: { id: 'desc' } })
         const payload = JSON.parse(log.payload)
         expect([after.application_id, log.entity_id, log.actor]).toEqual([app.id, app.id, via])
-        rows.push({ verdict: after.verdict, touched: after.updated_at !== null,
+        rows.push({ verdict: after.verdict,
             audit: [log.entity, log.action], before: [payload.job_posting.id === p.id, payload.job_posting.application_id],
             application: (await prisma.applications.findUniqueOrThrow({ where: { id: app.id } })).last_updated })
     }
     expect(rows[0]).toEqual(rows[1])
-    expect(rows[0]).toMatchObject({ verdict: 'kept', touched: true, audit: ['applications', 'link'], before: [true, null] })
+    expect(rows[0]).toMatchObject({ verdict: 'kept', audit: ['applications', 'link'], before: [true, null] })
     expect((await getActivityTimeline()).items.map((i) => i.text)).toContain('Linked Co web - Engineer to its posting')
 })
 

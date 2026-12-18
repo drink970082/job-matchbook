@@ -598,8 +598,8 @@ Unmeasured with a provider. The requirements corpus states no range with a top b
   breaker still applies. Deferred postings stay in progress for a later pass. The order is
   rechecks of waiting postings that have not failed since the edit (section 2; oldest check
   first); then the postings whose last check failed (a failed recheck or a provider error),
-  oldest attempt first, in turns with the new postings, newest first: one failed, one new.
-  The group that leads changes after every pass that made a call (`db.REQUIREMENTS_LEAD_KEY`
+  oldest attempt first, in turns with the new postings, the latest stored first (by id): one
+  failed, one new. The group that leads changes after every pass that made a call (`db.REQUIREMENTS_LEAD_KEY`
   in `app_settings`), a failed one first. An edit queues a fixed number of rechecks, so they
   delay new postings by a bounded number of passes. Under any cap, 1 included, new postings
   get at least every other first call, whatever the failures are. At a cap of 1 nothing can

@@ -3,28 +3,19 @@
  * reads the same through one posting (`getJobPosting`, what MCP get_job reads), the list's
  * state filter (`getJobPostings`), the counts (`getStateCounts`, MCP get_ats_overview) and the badge.
  */
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { clearOverride, cutJob, getJobPosting, getJobPostings, getNewJobsCount, getStateCounts, markJobApplied, rescueJob, setOverride, undoOverride } from '@/lib/job-actions'
 import { POSTING_STATES } from '@/lib/posting-state.mjs'
 import { prisma, resetDb } from '@/test-utils/db'
 import { makeJobPosting } from '@/test-utils/factories'
 
-type Case = { name: string; verdict: string; source_state: string; override: string | null; applied?: boolean; state: string | null }
+type Case = { name: string; verdict: string; source_state: string; override: string | null; applied: boolean; state: string | null }
 // First match: an application -> no state; closed; the override; the verdict, where a value no
-// code writes -> no state.
-const CASES: Case[] = [
-    { name: 'in progress', verdict: 'in_progress', source_state: 'available', override: null, state: 'in_progress' },
-    { name: 'kept, source state unknown', verdict: 'kept', source_state: 'unknown', override: null, state: 'kept' },
-    { name: 'cut', verdict: 'cut', source_state: 'available', override: null, state: 'cut' },
-    { name: 'cut rescued', verdict: 'cut', source_state: 'available', override: 'kept', state: 'kept' },
-    { name: 'kept cut by the human', verdict: 'kept', source_state: 'available', override: 'cut', state: 'cut' },
-    { name: 'in progress cut by the human', verdict: 'in_progress', source_state: 'available', override: 'cut', state: 'cut' },
-    { name: 'kept then closed', verdict: 'kept', source_state: 'closed', override: null, state: 'closed' },
-    { name: 'rescued then closed', verdict: 'cut', source_state: 'closed', override: 'kept', state: 'closed' },
-    { name: 'unknown verdict', verdict: 'no_such_verdict', source_state: 'available', override: null, state: null },
-    { name: 'unknown verdict, closed', verdict: 'no_such_verdict', source_state: 'closed', override: null, state: 'closed' },
-    { name: 'kept and applied', verdict: 'kept', source_state: 'available', override: null, applied: true, state: null },
-    { name: 'cut, rescued and applied', verdict: 'cut', source_state: 'closed', override: 'kept', applied: true, state: null },
-]
+// code writes -> no state. The worker's stage queues answer for the same rows (#391,
+// apps/worker/tests/test_posting_state_cases.py).
+const CASES: Case[] = JSON.parse(readFileSync(
+    path.join(__dirname, '../../../worker/tests/fixtures/posting-state-cases.json'), 'utf8')).cases
 
 beforeEach(resetDb)
 afterAll(() => prisma.$disconnect())

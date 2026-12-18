@@ -41,7 +41,7 @@ const COLUMNS = {
         'not_interested version actor changed_at confirmed_at updated_at',
     connection_tests: 'id requested_at finished_at result_json',
     job_postings: 'id source external_id company_slug company_name job_title location job_url description verdict ' +
-        'verdict_at application_id created_at updated_at posted_at source_state source_last_seen_at source_absent_count ' +
+        'verdict_at application_id created_at posted_at source_state source_last_seen_at source_absent_count ' +
         'source_last_check_attempted_at source_last_checked_at source_last_check_outcome source_last_check_error_category',
     overrides: 'id job_posting_id decision reason actor created_at',
     pass_records: 'id started_at finished_at status error_category config_json counts_json',

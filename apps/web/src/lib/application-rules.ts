@@ -174,7 +174,7 @@ export async function linkPosting(tx: Prisma.TransactionClient, applicationId: n
     const { job_posting: linked, ...row } = app
     if (linked) throw new Refusal(`Application ${applicationId} is already linked to job ${linked.id}`)
     const updated = await tx.job_postings.updateMany({ where: { id: jobId, application_id: null }, data: {
-        application_id: applicationId, updated_at: new Date().toISOString() } })
+        application_id: applicationId } })
     if (updated.count !== 1) throw new Refusal(`Job ${jobId} was linked by another write`)
     await tx.audit_log.create({ data: applicationAudit(actor, 'link', applicationId, { ...row, job_posting: job }) })
 }
