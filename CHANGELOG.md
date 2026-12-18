@@ -14,11 +14,20 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   first, then the oldest attempt, each by id.
   - The column `job_postings.updated_at` goes: nothing reads it, and only a link or an unlink wrote it.
     MCP `get_job` and the posting fields of other tools no longer return `updated_at`. This version runs
-    with the column still there. To drop it, run `make db-push` (the compose `schema` service does it). A
-    database where an application was ever linked or unlinked holds a time there, and the push refuses:
-    when its warning names `job_postings.updated_at` and nothing else, back up `db/` with the stack
-    stopped and push with `--accept-data-loss` (docs/SETUP.md, "Upgrading"). On a database that still
-    needs "Upgrading past the never-evaluated postings", do not push: step 5 of that list drops it.
+    with the column still there, but a database where an application was ever linked or unlinked holds
+    a time in it, and the push refuses to drop it. In Docker the `schema` service then fails and the worker
+    does not start. So drop it yourself before the push: stop the stack, back up `db/`, set `DB` and
+    `node24` as step 1 of "Upgrading past the never-evaluated postings" says, and run
+
+    ```bash
+    node24 -e 'const { DatabaseSync } = require("node:sqlite")
+    new DatabaseSync(process.argv[1]).exec("ALTER TABLE job_postings DROP COLUMN updated_at")' "$DB/applications.db"
+    ```
+
+    then `make db-push` (or start the compose stack), which has nothing left to drop there. Pushing with
+    `--accept-data-loss` instead rebuilds the table, and SQLite then gives a new posting the id of the
+    newest one ever deleted. On a database that still needs "Upgrading past the never-evaluated
+    postings", do not push: step 5 of that list drops it.
 - **A posting whose requirements check keeps failing goes on to triage (#471)**: the requirements stage
   gives up on a posting after the third failure that can be its own (no cause named, the stage's own
   code, a timeout). Each one counts when the provider next answers another posting, in that pass or a
