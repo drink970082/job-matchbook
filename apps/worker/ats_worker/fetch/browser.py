@@ -163,9 +163,10 @@ def fetch(slug: str, company_name: str, recipe: dict,
                 # the handler — see _block_unsafe_navigation's docstring), so a
                 # public href that redirects to an internal host would otherwise
                 # be scraped. Discard the response so an internal target's body
-                # never reaches a posting's description. (Residual: the single
-                # read-only redirect GET still fires before we discard here —
-                # accepted; browser sources are gated off by default.)
+                # never reaches a posting's description. (Residual: the read-only
+                # redirect GET still fires before we discard here, twice for a list
+                # page, which is asked for again when it adds nothing — accepted;
+                # browser sources are gated off by default.)
                 return ""
             # A Cloudflare "Just a moment" JS challenge auto-clears in a few seconds;
             # wait for the expected element rather than a fixed sleep (a fixed 3s left
@@ -180,8 +181,10 @@ def fetch(slug: str, company_name: str, recipe: dict,
             if settle and wait_sel:
                 # The selector can match the server's cards before the client replaces them:
                 # Citadel serves page 1's cards for any `?page=N` and swaps in page N about
-                # 0.5s later, sometimes after `load`. Read too early, pagination stops at
-                # page 1. So a list page is read once its cards held still for a second.
+                # 0.3 to 1.3s later, sometimes after `load`. Read too early, pagination stops
+                # at page 1. So a list page is read once its cards held still for 2s, longer
+                # than the slowest swap measured; at most 15 reads, so cards that never hold
+                # still cost 30s, not a hang.
                 last = None
                 for _ in range(15):
                     try:
@@ -192,7 +195,7 @@ def fetch(slug: str, company_name: str, recipe: dict,
                     if now == last:
                         break
                     last = now
-                    page.wait_for_timeout(1000)
+                    page.wait_for_timeout(2000)
             page.wait_for_timeout(500)
             return page.content()
 

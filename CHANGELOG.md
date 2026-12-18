@@ -13,8 +13,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   description from `[data-career-details-description]`; the watchlist rows are updated at deploy.
   Live with the stealth context: Citadel Securities lists 79 of its 79 postings and Citadel 66 of 66,
   and detail pages give 1,957-3,872 characters. Two executor changes were needed for that: a list
-  page is read once its cards held still for a second (the client swaps page N in for the server's
-  page-1 cards up to about 1.3s after they appear), and a page that adds nothing is asked for once
+  page is read once its cards held still for 2s (the client swaps page N in for the server's
+  page-1 cards up to about 1.3s after they appear; a browser list page costs 2s more for it), and a page that adds nothing is asked for once
   more after a 5s pause (Citadel Securities answers 403 to the scripts of the second page load). The
   fixtures are captured from the current pages.
 - **The candidate profile form uses the glossary's words (#437)**: the component is

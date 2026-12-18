@@ -153,11 +153,11 @@ class _FakePage:
         pass
 
     def wait_for_timeout(self, ms, *a, **kw):
-        """`rendered_map` (url -> html) models a page the client re-renders 0.7s after it
-        loaded, the slowest swap measured on Citadel: until then content() is the
-        server's HTML."""
+        """`rendered_map` (url -> html) models a page the client re-renders 1.8s after it
+        loaded, later than the slowest swap measured on Citadel (1.3s) plus the executor's
+        final 0.5s wait: until then content() is the server's HTML."""
         self._waited += ms
-        if self._waited >= 700:
+        if self._waited >= 1800:
             self._current = self._rendered_map.get(self.url, self._current)
 
     def eval_on_selector_all(self, selector, expression):
@@ -379,6 +379,19 @@ def test_browser_fetch_reads_a_page_after_the_client_renders_it(monkeypatch):
     assert [j["external_id"] for j in jobs] == [
         "client-execution-trading", "reg-reporting-software-engineer",
         "kdb-q-engineer", "rates-trading-intern-europe"]
+
+
+def test_cards_that_never_hold_still_are_read_at_most_15_times(monkeypatch):
+    class Restless(_FakePage):
+        reads = 0
+
+        def eval_on_selector_all(self, selector, expression):
+            Restless.reads += 1
+            return str(Restless.reads)      # a counter in a card: never the same twice
+    page = Restless({_GUARD_RECIPE_BASE["url"]: '<a class="job" href="https://example.com/job/1">One</a>'})
+    _install_fake_playwright(monkeypatch, page)
+    assert len(browser.fetch("slug", "Acme", _GUARD_RECIPE_BASE)) == 1
+    assert Restless.reads == 15
 
 
 def test_parse_jobs_dedups_across_pages():

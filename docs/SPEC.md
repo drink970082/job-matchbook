@@ -501,9 +501,9 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     under-patches and is not used. Without the extra the context is not patched, and the
     executor says so once in a pass that renders a browser board. It and `make doctor` look
     for the extra the same way (`stealth.py`): one too old to have `Stealth` is missing.
-    A browser list page is read once its cards held still for a second, since a client can
-    replace the server's cards after they match (Citadel's `?page=N` shows page 1's cards
-    first). A page that adds no posting is asked for once more after a 5s pause before the
+    A browser list page is read once its cards held still for 2s (at most 15 reads), since a
+    client can replace the server's cards after they match (Citadel's `?page=N` shows page 1's
+    cards first, for up to 1.3s). A page that adds no posting is asked for once more after a 5s pause before the
     list ends: Citadel Securities refuses the scripts of a page load that comes too soon
     after the first.
   - **SSRF.** A URL taken from third-party HTML (a detail link, a pagination link, an
