@@ -28,7 +28,7 @@ Check = namedtuple("Check", "label ok detail core")
 # Imports needed to run one fetch -> requirements pass; a miss means `make setup` was
 # skipped. `apscheduler` (cron daemon only) is deliberately excluded — it imports
 # lazily, so requiring it here would
-# false-fail a `--once` user on the default ollama provider.
+# false-fail a `--once` user.
 _WORKER_DEPS = ("requests", "bs4", "pycountry", "geonamescache")
 
 

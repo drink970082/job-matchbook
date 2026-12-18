@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import {
-    INITIAL_CAPS, keyBaseUrls, PROVIDER_BACKENDS, REQUIREMENTS_BACKENDS, secretName, subscriptionBackends, TRIAGE_BACKENDS,
+    INITIAL_CAPS, keyBaseUrls, PROVIDER_BACKENDS, secretName, subscriptionBackends, TRIAGE_BACKENDS,
     unvalidated, validateProviderRow,
 } from '@/lib/provider-settings'
 
@@ -24,7 +24,6 @@ test.each<[string, any]>([...CASES.invalid, ...CASES.web_invalid].map((c: any) =
 
 test('the form offers no none for the requirements stage and no off for triage', () => {
     expect(PROVIDER_BACKENDS).not.toContain('none')
-    expect(REQUIREMENTS_BACKENDS).not.toContain('none')
     expect(TRIAGE_BACKENDS).not.toContain('none')
     expect(TRIAGE_BACKENDS).not.toContain('off')
     expect(TRIAGE_BACKENDS).toContain('openrouter-native')
