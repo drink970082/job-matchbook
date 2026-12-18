@@ -403,10 +403,9 @@ def get_requirements_candidates(conn: sqlite3.Connection, candidate_hash: str) -
     (#470) and that have not failed a recheck since, oldest check first. Then the postings
     whose last check failed (a failed recheck, or a provider error), oldest attempt first,
     taking turns with the postings never checked, newest first: one failed, one new, and so
-    on (#471). A failed one leads, unless a failure still waits for an answer to count
-    (`failure_pending`): then a new one does. So the lead changes from pass to pass while a
-    posting keeps failing, and under any call cap, 1 included, neither group holds the
-    other back for good.
+    on (#471). The group that leads changes after each pass that made a call
+    (`REQUIREMENTS_LEAD_KEY`), a failed one first: so under any call cap, 1 included, neither
+    group holds the other back for good, whatever the failures are.
 
     Any other completed result is never re-queued, an overridden posting is not re-checked
     (its provider error is still retried), and a posting closed at the source is never
@@ -429,10 +428,28 @@ def get_requirements_candidates(conn: sqlite3.Connection, candidate_hash: str) -
         f"WHERE {_PENDING} AND s.id IS NULL "
         "ORDER BY COALESCE(p.updated_at,'') DESC, p.id DESC"
     ).fetchall()
-    awaiting = conn.execute("SELECT 1 FROM requirements_verdicts WHERE failure_pending LIMIT 1").fetchone()
-    lead, follow = (fresh, failed) if awaiting else (failed, fresh)
+    lead, follow = (fresh, failed) if requirements_lead(conn) == "new" else (failed, fresh)
     turns = [row for pair in zip_longest(lead, follow) for row in pair if row is not None]
     return [dict(row) for row in (*rechecks, *turns)]
+
+
+# The `app_settings` row that says which group leads the requirements turns on the next pass:
+# `failed` (the default) or `new`. The worker's own state, not a setting.
+REQUIREMENTS_LEAD_KEY = "requirements_lead"
+
+
+def requirements_lead(conn: sqlite3.Connection) -> str:
+    row = conn.execute("SELECT value FROM app_settings WHERE key=?", (REQUIREMENTS_LEAD_KEY,)).fetchone()
+    return "new" if row and row[0] == "new" else "failed"
+
+
+def pass_requirements_lead(conn: sqlite3.Connection, *, now: str) -> None:
+    """After a pass that made a call: the other group leads the next one."""
+    after = "failed" if requirements_lead(conn) == "new" else "new"
+    conn.execute("INSERT INTO app_settings (key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) "
+                 "DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+                 (REQUIREMENTS_LEAD_KEY, after, now))
+    conn.commit()
 
 
 def _settle(conn: sqlite3.Connection, posting_id: int, verdict: str, *, now: str) -> None:
@@ -533,11 +550,12 @@ def void_requirements_failures(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def count_requirements_failures(conn: sqlite3.Connection, *, max_attempts: int,
+def count_requirements_failures(conn: sqlite3.Connection, *, max_attempts: int, candidate_hash: str,
                                 posting_ids=None) -> list[int]:
     """Count the failures waiting for an answer (of `posting_ids` only, when given), one
-    attempt each. Returns the postings still in progress whose last check failed and that
-    reached `max_attempts`: the caller gives up on them (pipeline.run_requirements)."""
+    attempt each; one made under another candidate is dropped, not counted. Returns the
+    postings still in progress whose last check failed and that reached `max_attempts` under
+    this candidate: the caller gives up on them (pipeline.run_requirements)."""
     only = ""
     args: tuple = ()
     if posting_ids is not None:
@@ -547,14 +565,16 @@ def count_requirements_failures(conn: sqlite3.Connection, *, max_attempts: int,
         only, args = f" AND job_posting_id IN ({','.join('?' * len(ids))})", tuple(ids)
     try:
         conn.execute("BEGIN IMMEDIATE")
+        conn.execute("UPDATE requirements_verdicts SET failure_pending=0 WHERE failure_pending "
+                     "AND failure_candidate_hash IS NOT ?", (candidate_hash,))
         counted = [r[0] for r in conn.execute(
             f"SELECT job_posting_id FROM requirements_verdicts WHERE failure_pending{only}", args)]
         conn.execute("UPDATE requirements_verdicts SET failed_attempts=failed_attempts+1,"
                      f"failure_pending=0 WHERE failure_pending{only}", args)
         done = [r[0] for r in conn.execute(
             "SELECT p.id FROM job_postings p JOIN requirements_verdicts s ON s.job_posting_id=p.id "
-            "WHERE (s.state='provider_error' OR s.error_category IS NOT NULL) "
-            f"AND s.failed_attempts>=? AND {_PENDING} ORDER BY p.id", (max_attempts,))
+            "WHERE (s.state='provider_error' OR s.error_category IS NOT NULL) AND s.failed_attempts>=? "
+            f"AND s.failure_candidate_hash IS ? AND {_PENDING} ORDER BY p.id", (max_attempts, candidate_hash))
             if r[0] in set(counted)]
         conn.commit()
         return done

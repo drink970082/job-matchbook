@@ -555,9 +555,11 @@ Unmeasured with a provider. The requirements corpus states no range with a top b
   (`errors.OWN_FAILURE_CATEGORIES`). `provider_auth`, `quota_exhausted`,
   `provider_unreachable` and `executable_missing` never count.
   - It waits (`failure_pending`) for the stage's next answer, in completion order, in the
-    same pass or a later one, and counts then. An outage-category failure or a breaker trip
-    before that answer voids every failure still waiting: they may be the provider's. This is
-    stricter than triage, which counts a failure an answer ends whatever failed between.
+    same pass or a later one, and counts then. An outage-category failure, a breaker trip, or
+    the end of a pass in which a call was made and none answered voids every failure still
+    waiting: they may be the provider's. This is stricter than triage, which counts a failure
+    an answer ends whatever failed between. A failure waiting under other requirements is
+    dropped when the next answer comes.
   - The stage's own failure on a posting that needs no call (`requirements_need_provider`
     or the check itself raising) involves no provider and counts at once.
   - Counts belong to one candidate (`failure_candidate_hash`): a failure under another
@@ -567,9 +569,11 @@ Unmeasured with a provider. The requirements corpus states no range with a top b
     `deterministic`, under the current candidate, and makes no further call for it in the
     pass. The phrase floor does not run: uncertainty keeps, it never cuts. The posting goes to
     triage, and its reason carries `requirements_given_up` before triage's codes.
-  - The cost: a provider that fails on and off with no named cause (an HTTP 5xx or 529, a CLI
-    error no phrase matches: all `provider_error`) can give up a posting that is not at fault,
-    which then skips the model's checks. A `timeout` counts because a call that runs out of
+  - The cost: a failure of the provider with no named cause (an HTTP 5xx or 529, a CLI error
+    no phrase matches: all `provider_error`), or a `timeout`, counts like the posting's own
+    whenever an answer to another posting follows it before an outage failure, a trip or the
+    end of a pass with no answer. A provider that fails that way on and off can give up a
+    posting that is not at fault, which then skips the model's checks. A `timeout` counts because a call that runs out of
     time while another answers is the posting's own length more often than an outage.
   - Five or more postings that always fail, with no new posting between them, trip the
     breaker on every pass, so none counts until new postings arrive to take turns with them.
@@ -595,11 +599,12 @@ Unmeasured with a provider. The requirements corpus states no range with a top b
   rechecks of waiting postings that have not failed since the edit (section 2; oldest check
   first); then the postings whose last check failed (a failed recheck or a provider error),
   oldest attempt first, in turns with the new postings, newest first: one failed, one new.
-  A failed one leads, unless a failure still waits for an answer: then a new one leads. An
-  edit queues a fixed number of rechecks, so they delay new postings by a bounded number of
-  passes. Under any cap, 1 included, a posting that keeps failing and the new postings take
-  the lead in turn from pass to pass, so neither holds the other back, and the new posting's
-  answer counts the failure before it.
+  The group that leads changes after every pass that made a call (`db.REQUIREMENTS_LEAD_KEY`
+  in `app_settings`), a failed one first. An edit queues a fixed number of rechecks, so they
+  delay new postings by a bounded number of passes. Under any cap, 1 included, new postings
+  get at least every other first call, whatever the failures are. At a cap of 1 nothing can
+  answer after a failure in its pass, so a posting that always fails is never given up there:
+  it takes every other call.
 - **Concurrency.** Read-serial, network-parallel, write-serial: every database call stays
   on the calling thread (SQLite connections are not thread-safe); only provider calls
   run in a thread pool (Concurrent calls in Settings; unset = 1). Each result is persisted

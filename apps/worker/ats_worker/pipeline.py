@@ -993,13 +993,16 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                 tally["given_up"] += 1
                 gave_up.add(posting_id)
 
+    answered = False
+
     def failed_without_a_call(row, category):
         """No provider was involved: the stage's own failure is the posting's, counted now."""
         persist(row, None, category)
         if category in OWN_FAILURE_CATEGORIES:
             db.mark_requirements_failure(conn, int(row["id"]), candidate_hash)
             give_up(db.count_requirements_failures(
-                conn, max_attempts=REQUIREMENTS_ATTEMPTS, posting_ids=[int(row["id"])]))
+                conn, max_attempts=REQUIREMENTS_ATTEMPTS, candidate_hash=candidate_hash,
+                posting_ids=[int(row["id"])]))
 
     with ThreadPoolExecutor(max_workers=workers) as executor:
         completed: SimpleQueue = SimpleQueue()   # (row, future), in completion order
@@ -1050,12 +1053,18 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                 if tripped:
                     continue        # a call under way when the breaker tripped proves nothing
                 if category is None:
-                    give_up(db.count_requirements_failures(conn, max_attempts=REQUIREMENTS_ATTEMPTS))
+                    answered = True
+                    give_up(db.count_requirements_failures(conn, max_attempts=REQUIREMENTS_ATTEMPTS,
+                                                           candidate_hash=candidate_hash))
                 elif breaker.tripped or category not in OWN_FAILURE_CATEGORIES:
                     db.void_requirements_failures(conn)
                 else:
                     db.mark_requirements_failure(conn, int(row["id"]), candidate_hash)
 
+    if tally["attempted"]:
+        if not answered:    # every call failed: an outage, as far as the stage can tell
+            db.void_requirements_failures(conn)
+        db.pass_requirements_lead(conn, now=now)
     remaining = len(db.get_requirements_candidates(conn, candidate_hash))
     print(f"[requirements] {tally['attempted']} provider call(s), {cached} cached, "
           f"{tally['passed']} pass, {tally['cut']} cut, "

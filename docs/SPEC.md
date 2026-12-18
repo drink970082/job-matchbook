@@ -973,7 +973,8 @@ a convention held by review and by the schema-drift guard, not by the database.
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
   `Accepted`; terminals `Rejected`, `Withdrew`.
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
-  in `app_settings` (key `categories`) and is edited in-app (the **Application categories**
+  in `app_settings` (key `categories`; the worker's own key `requirements_lead` is no setting)
+  and is edited in-app (the **Application categories**
   section of `/settings`). `DEFAULT_CATEGORIES` (Software
   Engineering, Data & Analytics, Product, Design, Finance, Marketing, Operations, Sales,
   Others) is only the seed/fallback before the user chooses. Category values are free-form
@@ -1594,20 +1595,23 @@ worker natively never gets a second one from `docker compose up`. Every service 
   category, and the posting stays pending; a failed recheck keeps the result it rechecks, so
   the posting still waits for triage (and is counted waiting), and stores only the category.
   A posting whose last check failed is retried oldest attempt first on a later pass, in
-  turns with the new postings; a failed one leads unless a failure still waits for an answer,
-  so under any call cap, 1 included, neither holds the other back for good. **The third
-  counted failure gives up** (#471): a failure counts one attempt
+  turns with the new postings; the group that leads changes after every pass that made a call
+  (`app_settings` key `requirements_lead`), so under any call cap, 1 included, neither holds
+  the other back. **The third counted failure gives up** (#471): a failure counts one attempt
   (`requirements_verdicts.failed_attempts`) only when it can be the posting's own
   (`provider_error`, `requirements_error`, `timeout`; never an outage, a login or a quota
-  failure), at the stage's next answer in this pass or a later one (`failure_pending`); an
-  outage failure or a breaker trip first voids it. The stage's own failure where no call is
-  made counts at once. Counts made under another candidate are dropped
-  (`failure_candidate_hash`). The stage then stores a complete result of the deterministic
-  gates alone, marked `given_up`, backend `deterministic`, under the current candidate: no
-  model checked the posting, the sponsorship phrase floor does not run, and it goes to
-  triage. Its reason carries the code `requirements_given_up` before triage's. A complete
-  result clears the count. A provider that fails on and off with no named cause can give up a
-  posting that is not at fault ([STAGES](STAGES.md) section 3.8). A
+  failure), at the stage's next answer in this pass or a later one (`failure_pending`). An
+  outage failure, a breaker trip, or the end of a pass in which no call answered voids it
+  first; a failure made under other requirements (`failure_candidate_hash`) is dropped and
+  the count starts again. The stage's own failure where no call is made counts at once. The
+  stage then stores a complete result of the deterministic gates alone, marked `given_up`,
+  backend `deterministic`, under the current candidate: no model checked the posting, the
+  sponsorship phrase floor does not run, and it goes to triage. Its reason carries the code
+  `requirements_given_up` before triage's. A complete result clears the count. Limits: at a
+  call cap of 1 no answer can follow a failure in its pass, so a posting that always fails
+  is never given up (it takes every other call); and an uncategorized failure of the
+  provider (an HTTP 5xx or 529, a CLI error no phrase matches) that an answer follows counts
+  like the posting's own ([STAGES](STAGES.md) section 3.8). A
   **deterministic** gate (location, intern, contract) that disqualified the posting still
   stands. One breaker rule stops a stage's calls for the rest of the pass, in both stages:
   `_BREAKER_LIMIT` (five) consecutive failed calls, in the order they complete, whatever
@@ -1813,10 +1817,11 @@ changes it.
 | A failed recheck never reaches triage, keeps its result, is counted waiting and is retried | `apps/worker/tests/test_recheck_waiting.py::test_a_failed_recheck_never_reaches_triage_waits_and_is_retried` |
 | The third counted requirements failure gives up: the gates alone, `given_up`, then triage | `apps/worker/tests/test_recheck_waiting.py::test_the_third_counted_failure_gives_up_and_the_posting_goes_to_triage_unchecked` |
 | Only a requirements failure that can be the posting's own counts; an outage, a login or a quota failure never does | `apps/worker/tests/test_recheck_waiting.py::test_only_a_failure_that_can_be_the_postings_own_counts` |
-| A requirements failure no answer follows does not count | `apps/worker/tests/test_recheck_waiting.py::test_a_failure_no_later_answer_follows_counts_nothing` |
-| At a call cap of 1 new postings go on and a posting that always fails is given up | `apps/worker/tests/test_recheck_waiting.py::test_at_a_call_cap_of_1_new_postings_go_on_and_a_failing_posting_is_given_up` |
+| A requirements failure alone in its pass never counts | `apps/worker/tests/test_recheck_waiting.py::test_a_failure_alone_in_its_pass_never_counts` |
+| A pass in which no requirements call answered counts no failure, then or later | `apps/worker/tests/test_recheck_waiting.py::test_a_pass_in_which_no_call_answered_counts_nothing` |
+| At a call cap of 1 new postings get every other call, whatever the failure | `apps/worker/tests/test_recheck_waiting.py::test_at_a_call_cap_of_1_new_postings_get_every_other_call` |
 | An outage before the next answer voids a waiting requirements failure | `apps/worker/tests/test_recheck_waiting.py::test_an_outage_before_the_next_answer_voids_a_waiting_failure` |
-| A requirements edit starts the failure count again | `apps/worker/tests/test_recheck_waiting.py::test_a_requirements_edit_starts_the_count_again` |
+| A failure waiting under other requirements is dropped and gives nothing up; the count starts again | `apps/worker/tests/test_recheck_waiting.py::test_a_failure_waiting_under_other_requirements_is_dropped_and_gives_nothing_up` |
 | The stage's own failure with no call counts at once | `apps/worker/tests/test_recheck_waiting.py::test_the_stages_own_failure_with_no_call_counts_at_once` |
 | With two workers a timeout that completes last counts at the next answer | `apps/worker/tests/test_recheck_waiting.py::test_with_two_workers_a_timeout_that_completes_last_counts_at_the_next_answer` |
 | The requirements failures that trip the breaker count nothing | `apps/worker/tests/test_recheck_waiting.py::test_the_run_that_trips_the_breaker_counts_nothing` |

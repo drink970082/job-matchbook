@@ -10,7 +10,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **A posting whose requirements check keeps failing goes on to triage (#471)**: the requirements stage
   gives up on a posting after the third failure that can be its own (no cause named, the stage's own
   code, a timeout). Each one counts when the provider next answers another posting, in that pass or a
-  later one, unless an outage failure or a breaker trip comes first. An outage, a login or a quota
+  later one, unless an outage failure, a breaker trip or a pass in which no call answered comes first. An outage, a login or a quota
   failure never counts. The location and title rules still apply, the sponsorship phrase list does
   not, and triage judges the posting: nothing is cut for a check that did not run. Before, such a
   posting stayed in progress for good and cost a call on every pass.
@@ -18,12 +18,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
     requirements stage says how many it gave up on.
   - A posting whose check failed is retried in turns with the new ones, and the two take the lead
     in turn from pass to pass, so a call cap the new postings use up no longer leaves it behind for
-    good, and a cap of 1 no longer lets it hold the new ones back. A failed recheck after a
+    good, and new postings get at least every other call. At a call cap of 1 a posting that always
+    fails is never given up: it takes every other call. A failed recheck after a
     requirement edit keeps the result it rechecks: the posting is counted waiting again. A
     requirement edit starts the count again.
-  - The cost: a provider that fails on and off with no named cause (an HTTP 5xx, a CLI error the
-    worker cannot read) can give up a posting that is not at fault; it then goes to triage without
-    the model's checks. Five or more postings that always fail, with no new posting between them,
+  - The cost: a provider failure that names no cause (an HTTP 5xx or 529, a CLI error the worker
+    cannot read) or a timeout counts like the posting's own when an answer to another posting
+    follows it. A provider that fails that way on and off can give up a posting that is not at
+    fault; it then goes to triage without the model's checks. Five or more postings that always fail, with no new posting between them,
     trip the breaker on every pass and count nothing until new postings arrive.
   - The database gets three columns, `requirements_verdicts.failed_attempts`, `failure_pending` and
     `failure_candidate_hash`, and the worker does not start without them: run `make db-push` (the
