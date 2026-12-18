@@ -2055,7 +2055,7 @@ changes it.
 | The worker's SQL fixture matches `schema.prisma` | `apps/worker/tests/test_schema_sync.py::test_schema_sql_matches_prisma_models` |
 | The fixture guard fails when it reads nothing from a side | `apps/worker/tests/test_schema_sync.py::test_the_guard_fails_when_it_reads_nothing` |
 | The fixture guard sees a one-line or unquoted table, and an index on one side only | `apps/worker/tests/test_schema_sync.py::test_the_guard_sees_a_one_line_unquoted_table_and_an_index_on_one_side` |
-| The worker issues no DDL | (no test) |
+| The worker issues no DDL | `apps/worker/tests/test_schema_sync.py::test_the_worker_issues_no_ddl` |
 | A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
 | A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
 | An authorization cut's note says whether the labels or the phrase list made it; the check key is the same | `apps/worker/tests/test_requirements.py::test_an_authorization_cut_says_whether_the_labels_or_the_phrase_list_made_it` |

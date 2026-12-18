@@ -11,6 +11,7 @@ fixture, so how its SQL is written does not matter.
 """
 from __future__ import annotations
 
+import ast
 import re
 import sqlite3
 from pathlib import Path
@@ -98,3 +99,38 @@ def test_the_guard_fails_when_it_reads_nothing(prisma, sql):
 def test_the_guard_sees_a_one_line_unquoted_table_and_an_index_on_one_side(extra, drift):
     sql = _sql_facts(SCHEMA_SQL.read_text() + extra)
     assert sql ^ _prisma_facts(PRISMA.read_text()) == {drift}
+
+
+_DDL = re.compile(r"\b(?:CREATE|ALTER|DROP)\s+(?:(?:UNIQUE|TEMP|TEMPORARY|VIRTUAL)\s+)?"
+                  r"(?:TABLE|INDEX|VIEW|TRIGGER)\b", re.I)
+
+
+def _ddl_in(source: str) -> list[str]:
+    """The DDL in the string literals of `source`: comments are not read, implicitly
+    concatenated literals are one, and an f-string's placeholders read as a word."""
+    nodes = list(ast.walk(ast.parse(source)))
+    parts = {id(v) for n in nodes if isinstance(n, ast.JoinedStr) for v in n.values}
+    found = []
+    for node in nodes:
+        if isinstance(node, ast.JoinedStr):
+            text = " x ".join(v.value for v in node.values if isinstance(v, ast.Constant))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in parts:
+            text = node.value
+        else:
+            continue
+        found += _DDL.findall(text)
+    return found
+
+
+def test_the_worker_issues_no_ddl():
+    """Prisma owns the schema. SQL reaches sqlite only as a string, so a DDL statement in
+    any module would be in one of these literals."""
+    assert _ddl_in('db.execute("CREATE TABLE t (x TEXT)")') == ["CREATE TABLE"]
+    assert _ddl_in('db.execute("alter table t " "add column y")') == ["alter table"]
+    assert _ddl_in('db.execute(f"DROP INDEX {name}")') == ["DROP INDEX"]
+    assert _ddl_in('# DROP TABLE t\nx = "drop the table"') == []
+    package = Path(__file__).parents[1] / "ats_worker"
+    files = sorted(package.rglob("*.py"))
+    assert len(files) > 20, "the guard read no worker module"
+    found = {str(f.relative_to(package)): d for f in files if (d := _ddl_in(f.read_text("utf8")))}
+    assert found == {}
