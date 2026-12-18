@@ -158,8 +158,8 @@ def test_a_host_without_systemd_reports_the_daemon_row_soft_rather_than_crashing
 
 
 def test_the_daemon_dep_row_flags_apscheduler_before_the_unit_crash_loops():
-    # apscheduler is deliberately out of _WORKER_DEPS (`--once` never imports it), so a
-    # checkout installed from requirements-dev alone passes every other row and then
+    # apscheduler is deliberately out of _WORKER_DEPS (`--once` never imports it), so an
+    # install without it passes every other row and then
     # crash-loops as a systemd unit ~2.5 min after a clean `enable`. Soft, because a
     # hand-run workflow genuinely does not need it.
     [row] = [c for c in _run(find_spec=lambda n: None if n == "apscheduler" else object())

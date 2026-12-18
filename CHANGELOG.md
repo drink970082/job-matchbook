@@ -18,6 +18,13 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   posting again. The glossary gains **background** (the education and experience rows). The worker runs the shared
   fixture's setup cases for the requirements and triage steps, and its unused `profile.JSON_FIELDS`
   is gone.
+- **CI runs the scheduler tests, and the coverage floors hold what is covered (#486)**:
+  `requirements-dev.txt` carries `apscheduler`, so the four tests of the daemon's scheduler wiring
+  import it instead of skipping themselves in CI, and `_run_scheduler` is no longer excluded from
+  coverage. The worker's floor is 95% (measured 97.6); the web's is 94% statements and lines, 91%
+  branches and 88% functions (measured 97.8, 94.2, 91.4). A new test fails when a string in any
+  worker module holds `CREATE`, `ALTER` or `DROP` of a table, index, view or trigger.
+
 - **`run.py` keeps the command line and the wiring of a pass (#444)**: the schedule is
   `schedule.py`, the pass lock `lock.py`, and the daemon's polls for connection tests and board
   checks `polls.py`. Nothing the worker does changes.
