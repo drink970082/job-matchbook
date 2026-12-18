@@ -133,15 +133,15 @@
       "examples": [
         {
           "url": "https://www.citadelsecurities.com/careers/open-opportunities/",
-          "item": "a.careers-listing-card",
-          "page": { "type": "url", "template": "https://www.citadelsecurities.com/careers/open-opportunities/page/{n}/", "start": 2 },
+          "item": "a[data-career-card]",
+          "page": { "type": "url", "template": "https://www.citadelsecurities.com/careers/open-opportunities/?page={n}", "start": 2 },
           "fields": {
-            "title": "h2",
-            "location": ".careers-listing-card__location",
+            "title": "h3",
+            "location": "[data-career-card-content] p",
             "url": { "attr": "href" },
             "external_id": { "attr": "href", "extract": "details/([^/]+)/" }
           },
-          "detail": { "url_field": "job_url", "fields": { "description": ".single-job-post-description" } }
+          "detail": { "url_field": "job_url", "fields": { "description": "[data-career-details-description]" } }
         }
       ]
     },
