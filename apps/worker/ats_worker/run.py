@@ -19,7 +19,6 @@ import logging
 import os
 import re
 import sys
-import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -214,33 +213,32 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
         record("fetch", fetch_counts)
 
         # Discovery feeds: broad listing streams resolved back to boards. Runs
-        # before the requirements stage so feed-discovered 'new' rows are checked this same pass.
+        # before the requirements stage so the postings the feed stores are checked this same pass.
         feed_counts: dict = {}
         for feed in st.feeds:
             if not feed.enabled:
                 continue
-            if feed.name == "simplify":
-                pipeline.run_feed(
-                    conn, now=now, counts=feed_counts.setdefault(feed.name, {}),
-                    feed_fn=simplify.fetch,
-                    keep_categories=feed.categories, feed_name=feed.name,
-                    # Bind a per-thread Session + shorter timeout into the network fns
-                    # so the concurrent fetches reuse connections and don't stall long.
-                    fetch_fn=lambda s, sl, n: fetch_company(
-                        s, sl, n, session=_feed_session(), timeout=_FEED_TIMEOUT),
-                    detail_fetch_fn=lambda s, sl, e, n: fetch_one_company(
-                        s, sl, e, n, session=_feed_session(), timeout=_FEED_TIMEOUT),
-                    resolve_embedded_fn=lambda url: embedded_gh.resolve_embedded(
-                        url, session=_feed_session(), timeout=_FEED_TIMEOUT),
-                    # The same three coarse filters run_fetch gets above. The feed
-                    # is the firehose (~18k listings), so this is where they save
-                    # the most: without them the majority of what the feed's own
-                    # gate passes is material this profile already refuses.
-                    title_filter=list(scope.title_include),
-                    title_exclude=list(scope.title_exclude),
-                    max_age_days=scope.max_age_days,
-                    candidate=gate_candidate, profile_version=version,
-                )
+            pipeline.run_feed(
+                conn, now=now, counts=feed_counts.setdefault(feed.name, {}),
+                feed_fn=simplify.fetch,
+                keep_categories=feed.categories, feed_name=feed.name,
+                # Bind a per-thread Session + shorter timeout into the network fns
+                # so the concurrent fetches reuse connections and don't stall long.
+                fetch_fn=lambda s, sl, n: fetch_company(
+                    s, sl, n, session=_feed_session(), timeout=_FEED_TIMEOUT),
+                detail_fetch_fn=lambda s, sl, e, n: fetch_one_company(
+                    s, sl, e, n, session=_feed_session(), timeout=_FEED_TIMEOUT),
+                resolve_embedded_fn=lambda url: embedded_gh.resolve_embedded(
+                    url, session=_feed_session(), timeout=_FEED_TIMEOUT),
+                # The same three coarse filters run_fetch gets above. The feed
+                # is the firehose (~18k listings), so this is where they save
+                # the most: without them the majority of what the feed's own
+                # gate passes is material this profile already refuses.
+                title_filter=list(scope.title_include),
+                title_exclude=list(scope.title_exclude),
+                max_age_days=scope.max_age_days,
+                candidate=gate_candidate, profile_version=version,
+            )
         record("feed", feed_counts)
 
         # Re-check a capped batch of live postings and expire the dead ones, so a
@@ -637,9 +635,6 @@ def _print_check(rows) -> bool:
 # job with a sanitized env, resolves a different one than an interactive shell that
 # exports TMPDIR — so both would acquire and both would check the same rows, which
 # is the failure that costs provider quota. The DB path is what they DO agree on.
-# Only used when no db path is available (tests); real passes go through
-# `_lock_path_for`.
-_LOCK_PATH = Path(tempfile.gettempdir()) / "ats-worker-pass.lock"
 
 
 def _lock_path_for(db_path) -> Path:
@@ -713,14 +708,8 @@ def pass_lock(path=None, db_path=None):
     needs no write access, so refusing there would trade a working guard for a broken
     daemon (see the PermissionError branch).
     """
-    # `is None`, not `or`, on both: a falsy path ("" from an unset env var, say) would
-    # otherwise silently fall back to the process-wide default and lock the real
-    # /tmp file — the one case where a caller asking for an isolated lock must not
-    # quietly get the shared one. An explicit `path` still wins over `db_path` so a
-    # test can point the lock anywhere.
-    if path is None:
-        path = _LOCK_PATH if db_path is None else _lock_path_for(db_path)
-    path = Path(path)
+    # An explicit `path` wins over `db_path`, so a test can point the lock anywhere.
+    path = Path(path) if path is not None else _lock_path_for(db_path)
     _flags = os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW
     try:
         # O_NOFOLLOW: the temp dir is world-writable and sticky, so refuse to follow a

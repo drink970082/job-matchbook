@@ -39,7 +39,7 @@
 # exactly like an unexplained gap in the job feed.
 
 [Unit]
-Description=job-matchbook worker (fetch -> requirements [-> triage])
+Description=job-matchbook worker (fetch -> requirements -> triage)
 Documentation=https://github.com/drink970082/job-matchbook/blob/main/docs/SPEC.md
 # NOTE this orders against nothing in practice: the USER manager has no
 # `network-online.target`, and even in the system manager `After=` without a matching

@@ -7,6 +7,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The worker's dead branches and stale text are gone (#445)**: the requirements stage exports its
+  deterministic gate on a posting (`requirements.deterministic_gate`), which the fetch-time gate, the
+  dry run before confirmation and a given-up posting call. The pass lock has no fallback path in the
+  temp dir: a pass always locks beside its database. The feed loop no longer tests for the one feed
+  there is. The example service unit names triage as a stage, not an optional one.
 - **The stage queues take new postings in the order they were stored, latest first (#387)**: the
   requirements stage and triage order the postings they have not tried by id, the latest stored first,
   as they nearly always did. A posting whose application was unlinked no longer goes to the front: its

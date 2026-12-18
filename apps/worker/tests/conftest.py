@@ -8,17 +8,10 @@ from tests._helpers import bootstrap_db
 
 
 @pytest.fixture(autouse=True)
-def _isolated_pass_lock(tmp_path, monkeypatch):
-    """Every test that reaches run.main() takes the pass lock for real, so point the
-    no-db fallback at a per-test temp file: the suite must not contend with a live
-    pass on this host (nor leave a lock behind in the shared temp dir). A test that
-    reaches main() is already isolated by its `--db`, which is where the real lock is
-    keyed; this covers the paths that never name one. Tests that exercise the lock
-    itself pass their own path explicitly."""
-    monkeypatch.setattr(run, "_LOCK_PATH", tmp_path / "pass.lock")
-    # And name a database for `main`, whose --db takes DB_PATH from the environment, else from
-    # the --env file. A test that calls main() without --db would otherwise open the one the
-    # operator's environment or `.env` names.
+def _isolated_main(tmp_path, monkeypatch):
+    """Name a database for `main`, whose --db takes DB_PATH from the environment, else from
+    the --env file. A test that calls main() without --db would otherwise open the one the
+    operator's environment or `.env` names, and take the pass lock beside it."""
     default_db = tmp_path / "default-applications.db"
     default_db.touch()                      # `main` refuses a file that is not there
     monkeypatch.setenv("DB_PATH", str(default_db))

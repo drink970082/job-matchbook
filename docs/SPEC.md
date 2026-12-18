@@ -561,7 +561,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   closures before both stages, and a result a call paid for is kept for when the source lists it
   again. The stage queues take the postings never tried by id, the latest stored first.
 - **`requirements/` — the requirements stage.** The engine (`evaluate_requirements`,
-  `deterministic_requirements`), the prompt and schema (`prompts/requirements_stage.txt`,
+  `deterministic_requirements`, and `deterministic_gate`, which runs it on an empty result), the prompt and schema (`prompts/requirements_stage.txt`,
   `requirements/prompts.py`), the location resolver, the closed provider-error categories,
   and the backend adapters behind one `extract(prompt, schema) -> dict` seam;
   `providers.py` is the registry of the five providers. Inputs: a
@@ -668,7 +668,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   Rules:
   - **`run_fetch`** records each board's listing before any filter
     (`db.record_board_listing`), applies the scope filter and then, when hard requirements
-    are set and the profile is confirmed, the deterministic requirements gate (`requirements.deterministic_requirements`, the
+    are set and the profile is confirmed, the deterministic requirements gate (`requirements.deterministic_gate`, the
     requirements stage's own code) before the upsert: a gate miss is stored with its requirements
     result (backend `deterministic`) and the verdict `cut`, and makes no model call. A posting with no
     description is not stored: it is counted (`bodyless`, in the pass record and on the

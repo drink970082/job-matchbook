@@ -728,9 +728,8 @@ def test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir(tmp_path, monkeypatch):
     db = tmp_path / "applications.db"
     db.touch()
     with run.pass_lock(db_path=db):
-        monkeypatch.setattr(run, "_LOCK_PATH", tmp_path / "some-other-tmp" / "pass.lock")
         with pytest.raises(run.PassInProgress):
-            with run.pass_lock(db_path=str(db)):   # str vs Path, and a moved TMPDIR
+            with run.pass_lock(db_path=str(db)):   # str vs Path
                 pytest.fail("two passes acquired the same db — quota spent twice")
 
     # ...and a relative path naming the same file is still the same lock.
