@@ -20,10 +20,10 @@ const config: Config = {
         '!src/**/__tests__/**',
     ],
     coveragePathIgnorePatterns: ['/node_modules/', '/src/test-utils/'],
-    // Baseline floor set a few points under the first measurement; ratchet UP as
-    // component tests are added, never down. Catches regressions immediately.
+    // A few points under the measured values (97.8 / 94.2 / 91.4 / 97.8, #486);
+    // ratchet UP as tests are added, never down.
     coverageThreshold: {
-        global: { statements: 58, branches: 78, functions: 52, lines: 58 },
+        global: { statements: 94, branches: 91, functions: 88, lines: 94 },
     },
 }
 

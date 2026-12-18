@@ -2,8 +2,8 @@
 (`next_pass_at`), the interval it is counted in, and the hourly trigger. `main` in run.py
 asks it at launch and at every tick.
 
-APScheduler is imported lazily inside `_run_scheduler`, so the test environment, which
-lacks apscheduler, can still import and exercise this module.
+APScheduler is imported lazily inside `_run_scheduler`, so `--once` runs on an install
+without it.
 """
 from __future__ import annotations
 
@@ -152,13 +152,10 @@ def pass_interval(conn) -> int:
 MISFIRE_GRACE_S = 3599
 
 
-def _run_scheduler(job) -> None:  # pragma: no cover
-    """Block on the hourly scheduler. Not covered, and deliberately thin.
-
-    `requirements-dev.txt` excludes apscheduler by design and CI installs only the dev
-    requirements, so the suite cannot import this. Everything decidable without
-    apscheduler — the schedule rule, the tick, the `--run-now` sequencing — is tested
-    through `pass_due`, `pass_interval` and `main` instead; what is left here is wiring.
+def _run_scheduler(job) -> None:
+    """Block on the hourly scheduler. Deliberately thin: the schedule rule, the tick and
+    the `--run-now` sequencing are tested through `pass_due`, `pass_interval` and `main`;
+    what is left here is wiring, tested against a fake `BlockingScheduler`.
     `job` (main's tick) decides at every firing whether a pass runs.
     """
     from apscheduler.schedulers.blocking import BlockingScheduler

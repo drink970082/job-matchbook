@@ -161,8 +161,8 @@ For the `ollama` provider, run `ollama pull qwen3.5:4b && ollama serve` on the h
 first; no other backend needs Ollama. For anything unattended, install the systemd user
 unit (`deploy/ats-worker.service.example`) instead of a shell: a shell-run daemon dies
 with the terminal, is not restarted, and does not appear in `make doctor`'s daemon row.
-The daemon needs `apscheduler` from `requirements.txt`, which `requirements-dev.txt`
-omits (`--once` never imports it); `make doctor` flags that on its `daemon dep` row.
+The daemon needs `apscheduler` from `requirements.txt` (`--once` never imports it);
+`make doctor` flags a missing one on its `daemon dep` row.
 The daemon checks on the hour, every hour, whether a pass is due, and says at startup when
 the next one is expected:
 

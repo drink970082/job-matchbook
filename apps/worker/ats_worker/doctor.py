@@ -96,9 +96,9 @@ def _daemon_dep_row(find_spec) -> Check:
     """`apscheduler` — needed ONLY by the daemon, which is why it is not in _WORKER_DEPS.
 
     Reported because the failure is otherwise invisible until it is expensive: `--once`
-    never imports it, so a checkout set up from requirements-dev alone passes every other
-    row, installs cleanly as a systemd unit, and then crash-loops into `failed` a couple
-    of minutes later — after `systemd-analyze verify` has said nothing is wrong.
+    never imports it, so an install without it passes every other row, installs cleanly as
+    a systemd unit, and then crash-loops into `failed` a couple of minutes later — after
+    `systemd-analyze verify` has said nothing is wrong.
     """
     ok = _has(find_spec, "apscheduler")
     return Check("daemon dep", ok,
