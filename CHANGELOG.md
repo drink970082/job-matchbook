@@ -7,6 +7,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The two one-shot upgrade scripts leave the tree**: `rename-tables-389.mjs` and
+  `clear-first-stored-dates-472.mjs` and their tests are deleted, now that both have run on the
+  live install. Their upgrade steps take them from git at `43e20e7`.
 - **A Workday board behind the bot wall is read through its career page (#401)**: with browser
   sources on and Playwright installed, a Workday board whose list answers plain HTTP with the
   Cloudflare challenge is read again in Chromium, not failed. The worker opens the board's career
@@ -652,11 +655,15 @@ after its step 6, while the worker and the web are stopped.
 
 1. Stop the worker and the web, and back up the directory of the database, as step 1 of that list
    says. Set `DB` and `node24` in your shell with the lines given there.
-2. Dry run, then apply. The dry run opens the database read-only; both print counts only.
+2. Take the script, which this version no longer carries, from git (a shallow clone needs
+   `git fetch --unshallow` first). Dry run, then apply. The dry run opens the database
+   read-only; both print counts only. Delete the directory `upgrade-472` afterwards.
 
    ```bash
-   node24 apps/web/prisma/clear-first-stored-dates-472.mjs "$DB/applications.db"
-   node24 apps/web/prisma/clear-first-stored-dates-472.mjs "$DB/applications.db" --apply
+   mkdir -p upgrade-472
+   git archive 43e20e7 apps/web/prisma/clear-first-stored-dates-472.mjs | tar -x -C upgrade-472
+   node24 upgrade-472/apps/web/prisma/clear-first-stored-dates-472.mjs "$DB/applications.db"
+   node24 upgrade-472/apps/web/prisma/clear-first-stored-dates-472.mjs "$DB/applications.db" --apply
    ```
 
    It clears the date of iCIMS, Oracle, Pinpoint, SmartRecruiters and Workable postings, and of
@@ -870,9 +877,13 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    read-only, prints how many rows each table has and how many audit rows it rewrites, and ends
    with `Nothing was written. --apply would go through.` or `Nothing to do`.
 
+   The script is no longer in this version: take it from git, as step 2 does.
+
    ```bash
-   node24 apps/web/prisma/rename-tables-389.mjs "$DB/applications.db"
-   node24 apps/web/prisma/rename-tables-389.mjs "$DB/applications.db" --apply
+   mkdir -p upgrade-384
+   git archive 43e20e7 apps/web/prisma/rename-tables-389.mjs | tar -x -C upgrade-384
+   node24 upgrade-384/apps/web/prisma/rename-tables-389.mjs "$DB/applications.db"
+   node24 upgrade-384/apps/web/prisma/rename-tables-389.mjs "$DB/applications.db" --apply
    ```
 
    The second is one transaction, and before it commits it compares every row of every table
@@ -921,7 +932,7 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    verdicts are never redone. A change made later applies only to postings that have no verdict
    yet. Then move the file of step 4 to a private place, or delete it.
 10. Start the worker: `docker compose up -d`, and for a native worker also `systemctl --user start
-    ats-worker`. Delete the directory `upgrade-384`, if step 2 made one.
+    ats-worker`. Delete the directory `upgrade-384`, if step 2 or 6 made one.
 
 **Out of order.** A second run of steps 2 to 6 is safe: step 4 never writes over a saved file,
 and after step 5 it says `Nothing to save`. After step 5, steps 2 and 3 say `REFUSED` (`unknown
