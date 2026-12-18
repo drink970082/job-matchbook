@@ -288,6 +288,7 @@ def test_the_daemon_registers_an_hourly_cron_trigger(monkeypatch):
 
     class FakeScheduler:
         def add_job(self, job, trigger, **kw):
+            captured["job"] = job
             captured["trigger"] = trigger
             captured["kw"] = kw
 
@@ -296,8 +297,11 @@ def test_the_daemon_registers_an_hourly_cron_trigger(monkeypatch):
 
     monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
 
-    schedule._run_scheduler(lambda: None)
+    def tick():
+        pass
+    schedule._run_scheduler(tick)
 
+    assert captured["job"] is tick      # the tick it was given, not a stand-in
     trigger = captured["trigger"]
     assert type(trigger).__name__ == "CronTrigger"
     assert str(trigger) == "cron[minute='0']"

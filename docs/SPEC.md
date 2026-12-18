@@ -974,7 +974,7 @@ assigning the older detail-check time to a possibly newer list-based source stat
 
 Every status, verdict and state column is a plain `String`: the database checks no
 vocabulary, and the code that writes a value owns it. That the worker issues no DDL is
-a convention held by review and by the schema-drift guard, not by the database.
+held by a test (`test_the_worker_issues_no_ddl`), not by the database.
 
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
   `Accepted`; terminals `Rejected`, `Withdrew`.
