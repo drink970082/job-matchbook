@@ -400,7 +400,7 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
 
 def _context_too_large(inputs, *, extract: bool) -> bool:
     """The candidate profile alone overflows a triage request: a configuration fault, so
-    the stage is skipped and no posting is charged an attempt (DEC-2 (b))."""
+    the stage is skipped and no posting is charged an attempt."""
     if not triage.context_too_large(inputs, extract=extract):
         return False
     print(f"[triage] the candidate profile alone is over the {triage.MAX_REQUEST_BYTES}-byte "

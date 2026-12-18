@@ -801,7 +801,7 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
     pass. No attempt is counted for the provider's fault (`provider_unavailable`), for a
     run no later verdict ends (the tail of the queue, a pass with no verdict, the run that
     tripped the breaker), for `unknown_charge` (the charge, not
-    the posting, is what failed) or for a posting the caps never reached (DEC-2 (b)).
+    the posting, is what failed) or for a posting the caps never reached.
     """
     if limit is not None and limit <= 0:
         raise ValueError("triage limit must be positive")

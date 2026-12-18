@@ -46,9 +46,9 @@ ERROR_CATEGORIES = frozenset({"provider_error", "provider_unavailable", "request
                               "invalid_response", "unknown_charge"})
 # HTTP statuses that point at the request itself: a counted attempt on that posting.
 # Every other non-200 (429, 5xx, 401, 402, 403, ...) is the provider's fault:
-# `provider_unavailable`, never an attempt (DEC-2 (b)).
+# `provider_unavailable`, never an attempt.
 REQUEST_FAULT_STATUSES = frozenset({400, 413, 422})
-# DEC-2 (c): a posting with this many counted failed attempts is given up and kept.
+# A posting with this many counted failed attempts is given up and kept.
 TRIAGE_ATTEMPTS = 3
 # The reason code a posting kept without a triage verdict carries.
 TRIAGE_GIVEN_UP = "triage_given_up"
