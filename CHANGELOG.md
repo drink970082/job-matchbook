@@ -7,6 +7,22 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A posting whose requirements check keeps failing goes on to triage (#471)**: the requirements stage
+  gives up on a posting after the third failure that can be its own (no cause named, the stage's own
+  code, a timeout), each one followed by an answer to another posting in the same pass. An outage, a
+  login or a quota failure never counts. The location and title rules still apply, the sponsorship
+  phrase list does not, and triage judges the posting: nothing is cut for a check that did not run. Before,
+  such a posting stayed in progress for good and cost a call on every pass.
+  - Its reason, in the web and MCP, starts with `requirements_given_up`. The Activity line of the
+    requirements stage says how many it gave up on.
+  - A posting whose check failed is retried in turns with the new ones, a failed one first, so a
+    call cap the new postings use up no longer leaves it behind for good. A failed recheck after a
+    requirement edit keeps the result it rechecks: the posting is counted waiting again.
+  - With a call cap of 1, a posting whose check always fails takes the one call on every pass.
+  - The database gets one column, `requirements_verdicts.failed_attempts`, and the worker does not
+    start without it: run `make db-push` (the compose `schema` service does it). On a database that
+    still needs "Upgrading past the never-evaluated postings", do not push: step 5 of that list adds
+    it, also when you ran step 5 before this version.
 - **You can set a minimum salary (#491)**: a new profile field, "Minimum annual base salary (USD)"
   (`min_base_salary`, a whole number from 15,000), in Settings and MCP `set_candidate_profile`. The
   requirements stage cuts a posting that states an annual base pay range in USD whose top is below
@@ -725,7 +741,7 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    **Go on only when it prints `Saved`, `Already saved` or `Nothing to save`.** Open the file and
    check that it holds your texts. Leave it there, unchanged, until step 5 is done; you need it in
    step 9.
-5. Drop the five columns and the table and add the two new columns, in one transaction. **This deletes
+5. Drop the five columns and the table and add the three new columns, in one transaction. **This deletes
    the custom packs and the custom triage context from the profile.** It stops unless the file of
    step 4 holds exactly what is stored. After it they are in that file and in the backup of step 1;
    old profile changes in the audit log can also hold a copy, which this list does not delete:
@@ -746,13 +762,15 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    for (const column of ["max_required_years", "min_base_salary"])
        if (!has("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", "candidate_profile", column))
            changes.push(`ALTER TABLE candidate_profile ADD COLUMN ${column} INTEGER`)
+   if (!has("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", "requirements_verdicts", "failed_attempts"))
+       changes.push("ALTER TABLE requirements_verdicts ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0")
    for (const sql of changes) db.exec(sql)
    db.exec("COMMIT")
    console.log(changes.join("\n") || "Nothing to do")
    ' "$DB/applications.db" "$DB/custom-triage-texts.txt"
    ```
 
-   It prints each statement it ran: eight, or fewer when a part was done already. A second run
+   It prints each statement it ran: nine, or fewer when a part was done already. A second run
    prints `Nothing to do`. An error changes nothing: `step 3 is not done` and `step 4 is not done`
    mean go back to that step (4 also when its file is not what is stored); `DatabaseSync is not
    defined` means a new shell: run the two lines of step 1 and then step 4 again; `ENOENT` or

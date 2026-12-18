@@ -64,14 +64,15 @@ model job_postings {
 
 // The requirements stage's result for one posting: complete (a cut sets
 // job_postings.verdict `cut`; its reason is result_json.disqualification_reason), or a
-// provider failure retried on a later pass.
+// provider failure retried on a later pass. A failed recheck keeps the complete result.
 model requirements_verdicts {
   id                Int          @id @default(autoincrement())
   job_posting_id    Int          @unique
   state             String       // complete | provider_error
   result_json       String?      // nested requirements result; null on provider error
-  error_category    String?
+  error_category    String?      // the latest failure; on a complete row, of a recheck that failed since
   error_message     String?      // fixed sanitized summary; never provider output
+  failed_attempts   Int          @default(0) // failed checks of the posting's own request (never an outage, login or quota) since the last complete result; the third gives up: result_json.given_up
   backend           String
   model             String?
   effort            String?

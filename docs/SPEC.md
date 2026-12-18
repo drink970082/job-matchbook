@@ -1020,7 +1020,8 @@ for the human's. `lib/posting-reason.ts` derives it once, for a kept or a cut po
 override decides; `requirements` with the failed checks when the requirements result
 disqualified a cut, and as `text` those checks' notes ("located in India"), joined with "; " in
 the order of the codes, `null` when none has one; else `triage` with its reason codes (`triage_given_up` when it gave
-up). A note can hold text a model or the posting wrote, also one stored by an earlier version: it
+up), after `requirements_given_up` when the requirements stage gave up on it (no model checked its
+requirements). A note can hold text a model or the posting wrote, also one stored by an earlier version: it
 is put on one line without control or invisible characters (zero-width joiners and non-joiners
 stay, a run of them as one, as some scripts and emoji need them), cut after 300 characters, shown as
 plain text in the web, and named untrusted data in the MCP instructions and `list_jobs`. A location note stored
@@ -1590,8 +1591,20 @@ worker natively never gets a second one from `docker compose up`. Every service 
   through MCP `override_job` or the web's Rescue on a cut row ("Override writes"). The Activity intake funnel counts cuts by reason.
 - **A provider failure is not a verdict, and a dead provider circuit-breaks the
   requirements stage.** A failed call is stored as a retryable `provider_error` with a closed
-  category, and the posting stays pending: it is retried oldest-attempt-first on a later
-  pass, with no attempt limit (triage's attempt limit is "Triage outcomes" above). A
+  category, and the posting stays pending; a failed recheck keeps the result it rechecks, so
+  the posting still waits for triage (and is counted waiting), and stores only the category.
+  A posting whose last check failed is retried oldest attempt first on a later pass, in
+  turns with the new postings, a failed one first, so a call cap the new postings use up
+  holds back neither. **The third counted failure gives up** (#471): a failure counts one
+  attempt (`requirements_verdicts.failed_attempts`) only when it can be the posting's own
+  (`provider_error`, `requirements_error`, `timeout`; never an outage, a login or a quota
+  failure) and a later call in the same pass answers, as in triage ("Triage outcomes" above).
+  The stage then stores a complete result of the deterministic gates alone, marked
+  `given_up`, backend `deterministic`, under the current candidate: no model checked the
+  posting, the sponsorship phrase floor does not run, and it goes to triage. Its reason
+  carries the code `requirements_given_up` before triage's. A complete result clears the
+  count. A failure no later answer follows counts nothing, so with a call cap of 1 a posting
+  that always fails is retried first on every pass and never given up. A
   **deterministic** gate (location, intern, contract) that disqualified the posting still
   stands. One breaker rule stops a stage's calls for the rest of the pass, in both stages:
   `_BREAKER_LIMIT` (five) consecutive failed calls, in the order they complete, whatever
@@ -1677,7 +1690,8 @@ problem is what the user has to act on: also a stage skipped for any reason but 
 confirmation, read from the last `ok` pass while a newer one runs and has not reached the stage.
 A failed board, a failed feed download and a stage's errors are a warning on their line. The requirements line
 gives how many postings were checked and cut (a check by the rules alone makes no call), the
-provider calls, and what held back the deferred ones (the call cap or the breaker). It counts
+provider calls, how many it gave up on (`given_up`, absent from a record of before #471), and what
+held back the deferred ones (the call cap or the breaker). It counts
 that stage alone: a posting the same requirements cut at fetch is not in it, and the intake funnel
 counts both, but only of the postings its own passes stored. The closures
 line warns when more than half of its checks were inconclusive; a posting passed over behind a
@@ -1793,7 +1807,14 @@ changes it.
 | A profile edit re-queues no posting with a verdict | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
 | A requirement edit checks a waiting posting again before triage, whatever it waits for; an edit to other fields costs no call | `apps/worker/tests/test_recheck_waiting.py::test_a_requirement_edit_rechecks_the_waiting_posting_before_triage` |
 | The candidate hash covers the requirements and nothing else, and ignores order | `apps/worker/tests/test_recheck_waiting.py::test_the_hash_changes_with_the_requirements_and_nothing_else` |
-| A failed recheck never reaches triage and is retried | `apps/worker/tests/test_recheck_waiting.py::test_a_failed_recheck_never_reaches_triage_and_is_retried` |
+| A failed recheck never reaches triage, keeps its result, is counted waiting and is retried | `apps/worker/tests/test_recheck_waiting.py::test_a_failed_recheck_never_reaches_triage_waits_and_is_retried` |
+| The third counted requirements failure gives up: the gates alone, `given_up`, then triage | `apps/worker/tests/test_recheck_waiting.py::test_the_third_counted_failure_gives_up_and_the_posting_goes_to_triage_unchecked` |
+| Only a requirements failure that can be the posting's own counts; an outage, a login or a quota failure never does | `apps/worker/tests/test_recheck_waiting.py::test_only_a_failure_that_can_be_the_postings_own_counts` |
+| A requirements failure no later answer follows counts nothing | `apps/worker/tests/test_recheck_waiting.py::test_a_failure_no_later_answer_follows_counts_nothing` |
+| The requirements failures that trip the breaker count nothing | `apps/worker/tests/test_recheck_waiting.py::test_the_run_that_trips_the_breaker_counts_nothing` |
+| Giving up never cuts on the sponsorship phrases | `apps/worker/tests/test_recheck_waiting.py::test_giving_up_never_cuts_on_the_sponsorship_phrases` |
+| A failed recheck under a call cap new postings use up is retried and given up | `apps/worker/tests/test_recheck_waiting.py::test_a_failed_recheck_under_a_cap_new_postings_use_up_is_retried_and_given_up` |
+| A posting given up by the requirements stage says so in its reason | `apps/web/src/lib/__tests__/posting-reason.test.ts::a posting no model checked the requirements of says so before the triage codes (#471)` |
 | Rechecks take the call cap before new postings; a free cut takes none | `apps/worker/tests/test_recheck_waiting.py::test_rechecks_take_the_call_cap_before_new_postings_and_a_free_cut_takes_none` |
 | A waiting posting whose result has no hash is checked once | `apps/worker/tests/test_recheck_waiting.py::test_a_waiting_posting_without_a_hash_is_checked_once` |
 | A completed result is not checked again while its posting is closed, applied or overridden | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |

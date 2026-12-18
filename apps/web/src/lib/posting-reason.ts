@@ -2,8 +2,9 @@
 // else: which stage decided, and from what it stored. The human's override decides when
 // there is one (its own text); a cut with a disqualifying requirements result is the
 // requirements stage's (the checks it failed, and their notes as text); any other kept or cut posting is triage's
-// (its reason codes, `triage_given_up` when it gave up). In progress, closed and no state
-// have no reason. The intake funnel counts each cut under its `by`.
+// (its reason codes, `triage_given_up` when it gave up), after `requirements_given_up` when no
+// model checked its requirements (#471). In progress, closed and no state have no reason. The
+// intake funnel counts each cut under its `by`.
 
 export interface PostingReason {
     by: 'requirements' | 'triage' | 'human'
@@ -24,6 +25,11 @@ const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === '
 
 export function disqualified(raw: string | null): boolean {
     try { return JSON.parse(raw ?? '')?.disqualified === true } catch { return false }
+}
+
+// The requirements stage gave up on the posting: only the deterministic checks ran.
+function requirementsGivenUp(raw: string | null): boolean {
+    try { return JSON.parse(raw ?? '')?.given_up === true } catch { return false }
 }
 
 // The failed checks of a stored requirements result, by check; none when it cannot be read.
@@ -78,5 +84,6 @@ export function postingReason(p: ReasonEvidence): PostingReason | null {
     if (p.state === 'cut' && disqualified(p.requirements_result_json)) {
         return { by: 'requirements', codes: failedChecks(p.requirements_result_json), text: failedNotes(p.requirements_result_json) }
     }
-    return { by: 'triage', codes: triageReasons(p.triage_state, p.triage_reasons_json), text: null }
+    const unchecked = requirementsGivenUp(p.requirements_result_json) ? ['requirements_given_up'] : []
+    return { by: 'triage', codes: [...unchecked, ...triageReasons(p.triage_state, p.triage_reasons_json)], text: null }
 }

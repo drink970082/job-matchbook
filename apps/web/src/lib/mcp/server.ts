@@ -42,7 +42,7 @@ const INSTRUCTIONS =
     "listed it: check the job_url before recommending one not seen recently. kept means nothing the posting states failed one of the operator's " +
     'requirements (for example sponsorship, location, degree, clearance; a requirement the ' +
     'posting does not mention is not a cut, so it is not confirmed either) and triage did not ' +
-    'cut it against their preferences (reason triage_given_up: triage never judged it), or the ' +
+    'cut it against their preferences (triage_given_up or requirements_given_up: that stage never judged it), or the ' +
     'operator rescued it (reason by human); how well it fits beyond that is for you to judge. ' +
     'list_jobs pages kept by default, and list_jobs(state=cut) every cut ' +
     'with its reason (by requirements, triage or human, and the codes and text). The product never ' +
@@ -152,7 +152,7 @@ function addReadTools(server: McpServer) {
             'day it was first stored (never ranked). ' +
             'The default, kept, is the remaining set: not known to be closed, not applied to, not cut, ' +
             "so nothing it states failed the operator's requirements and triage did not cut it " +
-            '(triage_given_up: never judged), or the operator rescued it. source_lifecycle.last_seen_at is when its source last listed it, and ' +
+            '(triage_given_up: never judged; requirements_given_up: no model checked its requirements), or the operator rescued it. source_lifecycle.last_seen_at is when its source last listed it, and ' +
             'last_checked_at when a check of its own page last gave a clear answer: check the job_url before ' +
             'recommending one with neither recently. ' +
             'cut lists every cut with its reason; in_progress the postings still being evaluated; ' +

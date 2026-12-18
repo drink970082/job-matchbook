@@ -49,6 +49,7 @@ CREATE TABLE "requirements_verdicts" (
     "result_json" TEXT,
     "error_category" TEXT,
     "error_message" TEXT,
+    "failed_attempts" INTEGER NOT NULL DEFAULT 0,
     "backend" TEXT NOT NULL,
     "model" TEXT,
     "effort" TEXT,

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from itertools import zip_longest
 
 from .config import RECIPE_SOURCES
 from .requirements.errors import PROVIDER_ERROR_CATEGORIES
@@ -351,7 +352,7 @@ def fill_description(conn: sqlite3.Connection, posting_id: int, description: str
 
 # What this worker needs of the schema; it refuses a database without it.
 REQUIRED_SCHEMA = {
-    "requirements_verdicts": (),
+    "requirements_verdicts": ("failed_attempts",),
     "triage_verdicts": ("failed_attempts",),
     "watchlist": ("last_stored",),
     "pass_records": (),
@@ -396,35 +397,39 @@ _OVERRIDDEN = "EXISTS (SELECT 1 FROM overrides o WHERE o.job_posting_id=p.id)"
 
 
 def get_requirements_candidates(conn: sqlite3.Connection, candidate_hash: str) -> list[dict]:
-    """Return eligible requirements work under the candidate `candidate_hash` identifies:
-    postings waiting for triage whose result was checked against another one (#470),
-    oldest check first; then pending rows with no result, newest-first; then provider
-    errors, oldest attempt first. Any other completed result is never re-queued, an
-    overridden posting is not re-checked (its provider error is still retried), and a posting closed at the source is never
+    """Return eligible requirements work under the candidate `candidate_hash` identifies.
+
+    First the postings waiting for triage whose result was checked against another candidate
+    (#470) and that have not failed a recheck since, oldest check first. Then the postings
+    whose last check failed (a failed recheck, or a provider error), oldest attempt first,
+    taking turns with the postings never checked, newest first: one failed, one new, and so
+    on, a failed one first (#471). So new postings that use up the call cap every pass
+    neither hold a failed one back nor are held back by one, and the new posting after a
+    failed one is the later answer that lets its failure count (pipeline._Breaker).
+
+    Any other completed result is never re-queued, an overridden posting is not re-checked
+    (its provider error is still retried), and a posting closed at the source is never
     checked.
     """
-    # First, so that new postings using up the call cap every pass do not hold them back. That
-    # lasts until a recheck fails: it is then a provider error in the last group, behind the
-    # new postings, and under such a cap can wait there indefinitely (#471).
-    outdated = conn.execute(
-        "SELECT p.* FROM job_postings p "
+    outdated = (f"SELECT p.* FROM job_postings p JOIN requirements_verdicts s ON s.job_posting_id=p.id "
+                f"WHERE {_WAITING} AND {_CHECKED_HASH} IS NOT ? AND NOT {_OVERRIDDEN} ")
+    rechecks = conn.execute(outdated + "AND s.error_category IS NULL "
+                            "ORDER BY s.last_attempted_at ASC, p.id ASC", (candidate_hash,)).fetchall()
+    failed = conn.execute(
+        f"SELECT f.* FROM ({outdated} AND s.error_category IS NOT NULL "
+        "UNION ALL SELECT p.* FROM job_postings p "
         "JOIN requirements_verdicts s ON s.job_posting_id=p.id "
-        f"WHERE {_WAITING} AND {_CHECKED_HASH} IS NOT ? AND NOT {_OVERRIDDEN} "
-        "ORDER BY s.last_attempted_at ASC, p.id ASC", (candidate_hash,)
-    ).fetchall()
+        f"WHERE {_PENDING} AND s.state='provider_error') f "
+        "JOIN requirements_verdicts t ON t.job_posting_id=f.id "
+        "ORDER BY t.last_attempted_at ASC, f.id ASC", (candidate_hash,)).fetchall()
     fresh = conn.execute(
         "SELECT p.* FROM job_postings p "
         "LEFT JOIN requirements_verdicts s ON s.job_posting_id=p.id "
         f"WHERE {_PENDING} AND s.id IS NULL "
         "ORDER BY COALESCE(p.updated_at,'') DESC, p.id DESC"
     ).fetchall()
-    errors = conn.execute(
-        "SELECT p.* FROM job_postings p "
-        "JOIN requirements_verdicts s ON s.job_posting_id=p.id "
-        f"WHERE {_PENDING} AND s.state='provider_error' "
-        "ORDER BY s.last_attempted_at ASC, p.id ASC"
-    ).fetchall()
-    return [dict(row) for row in (*outdated, *fresh, *errors)]
+    turns = [row for pair in zip_longest(failed, fresh) for row in pair if row is not None]
+    return [dict(row) for row in (*rechecks, *turns)]
 
 
 def _settle(conn: sqlite3.Connection, posting_id: int, verdict: str, *, now: str) -> None:
@@ -439,7 +444,9 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
                    evaluator_version: str, now: str, profile_version: int | None = None) -> bool:
     """Persist one requirements result if the posting is still pending, with the profile
     version it ran under. A completed disqualification sets the verdict `cut`; a
-    completed pass leaves the posting in progress for triage.
+    completed pass leaves the posting in progress for triage, and clears the failed attempts.
+    A failed recheck keeps the complete result it rechecks, so the posting still waits for
+    triage: only its category and attempt time are stored.
 
     The result, the verdict and the eligibility check share a short transaction. Provider errors
     deliberately carry only a fixed message and a closed category; raw provider output
@@ -467,6 +474,13 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
         if eligible is None:
             conn.rollback()
             return False
+        if state == "provider_error" and conn.execute(
+                "SELECT 1 FROM requirements_verdicts WHERE job_posting_id=? AND state='complete'",
+                (posting_id,)).fetchone():
+            conn.execute("UPDATE requirements_verdicts SET error_category=?,last_attempted_at=?,"
+                         "updated_at=? WHERE job_posting_id=?", (safe_category, now, now, posting_id))
+            conn.commit()
+            return True
         conn.execute(
             "INSERT INTO requirements_verdicts "
             "(job_posting_id,state,result_json,error_category,error_message,backend,model,"
@@ -480,6 +494,7 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
             "evaluator_version=excluded.evaluator_version,"
             "last_attempted_at=excluded.last_attempted_at,"
             "completed_at=excluded.completed_at,"
+            "failed_attempts=CASE WHEN excluded.state='complete' THEN 0 ELSE failed_attempts END,"
             "profile_version=excluded.profile_version,"
             "updated_at=excluded.updated_at",
             (posting_id, state, result_json, safe_category, error_message, backend, model,
@@ -490,6 +505,30 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
             _settle(conn, posting_id, "cut", now=now)
         conn.commit()
         return True
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def count_requirements_failures(conn: sqlite3.Connection, posting_ids, *, max_attempts: int) -> list[int]:
+    """Count one failed attempt on each posting whose last check failed (the caller decides
+    which failures count). Returns the postings still in progress that reached
+    `max_attempts`: the caller gives up on them (pipeline.run_requirements)."""
+    ids = [int(i) for i in posting_ids]
+    if not ids:
+        return []
+    marks = ",".join("?" * len(ids))
+    failed = "(state='provider_error' OR error_category IS NOT NULL)"
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("UPDATE requirements_verdicts SET failed_attempts=failed_attempts+1 "
+                     f"WHERE {failed} AND job_posting_id IN ({marks})", ids)
+        done = [r[0] for r in conn.execute(
+            "SELECT p.id FROM job_postings p WHERE p.id IN (SELECT job_posting_id FROM "
+            f"requirements_verdicts WHERE {failed} AND failed_attempts>=? AND job_posting_id "
+            f"IN ({marks})) AND {_PENDING} ORDER BY p.id", (max_attempts, *ids))]
+        conn.commit()
+        return done
     except Exception:
         conn.rollback()
         raise
