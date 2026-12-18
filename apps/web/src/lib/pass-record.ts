@@ -26,7 +26,7 @@ export interface PassCounts {
         // Before the profile is confirmed: `skipped` and a dry run.
         skipped?: string; checked?: number; would_cut?: number; would_cut_by_reason?: Count
         attempted?: number; passed?: number; cut?: number; unknown?: number; cut_by_reason?: Count
-        errors?: number; errors_by_category?: Count; uncalled?: number; stopped?: string | null
+        errors?: number; errors_by_category?: Count; given_up?: number; uncalled?: number; stopped?: string | null
     }
     triage?: {
         skipped?: string; waiting?: number; model?: string
@@ -220,8 +220,11 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
             // A check by the rules alone makes no call, so a pass can cut more than it called for. A
             // record of before #449 has no `cut`: saying none was cut would be false.
             text: 'Requirements: '
-                + (typeof s.cut === 'number' ? `${n(s.passed) + n(s.unknown) + s.cut} checked (${s.cut} cut), ` : '')
-                + `${n(s.attempted)} provider calls, ${errors(s)}, ${n(s.uncalled)} deferred`
+                + (typeof s.cut === 'number' ? `${n(s.passed) + n(s.unknown) + n(s.given_up) + s.cut} checked (${s.cut} cut), ` : '')
+                + `${n(s.attempted)} provider calls, ${errors(s)}, `
+                // A record of before #471 has no `given_up`.
+                + (typeof s.given_up === 'number' ? `${s.given_up} given up (no model check), ` : '')
+                + `${n(s.uncalled)} deferred`
                 + (s.stopped ? `, stopped: ${REQUIREMENTS_STOP[s.stopped] ?? s.stopped}` : '') }
         : { stage: 'requirements', warn: false, text: `Requirements: ${absent}` })
 

@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from ats_worker import db, run, settings
+from ats_worker import db, profile, requirements, run, settings
 from ats_worker.triage import TriageError
 from ats_worker.util import BotWall
 from tests._helpers import (
@@ -68,6 +68,8 @@ def _extractor(*_a, **_k):
     def extract(prompt, schema):
         if "The provider fails" in prompt:
             raise ConnectionRefusedError("no model server")
+        if "The request fails" in prompt:
+            raise ValueError("an answer that names no cause")
         if "Needs a PhD" in prompt:
             return {"requirements": {"degree": {"degree_required": True, "degree_levels": ["phd"]}}}
         return {"requirements": {}}
@@ -115,6 +117,14 @@ def test_a_real_pass_writes_the_record_the_web_renders(case, monkeypatch, tmp_pa
     write_profile(conn, confirmed=case != "unconfirmed", title_include=["engineer"], max_age_days=30, locations=["USA", "Remote"],
                   education=[{"degree": "master's", "field": ""}], target_roles=["Backend engineer"])
     _stored(conn)
+    if case == "normal":    # its own check failed twice before: a third counted failure gives up
+        db.upsert_postings(conn, [make_posting("stuck", description="The request fails. " * 20)], now=NOW)
+        conn.execute("INSERT INTO requirements_verdicts (job_posting_id, state, error_category, failed_attempts, "
+                     "failure_candidate_hash, backend, evaluator_version, last_attempted_at, created_at) SELECT id, "
+                     "'provider_error', 'provider_error', 2, ?, 'ollama', 'requirements-v2', '2020-01-01', '2020-01-01' "
+                     "FROM job_postings WHERE external_id='stuck'",
+                     (requirements.candidate_hash(profile.load(conn).requirements_candidate()),))
+        conn.commit()
     if case != "triage_skipped":
         conn.execute("INSERT INTO runtime_secrets (name, value, base_url, updated_at) "
                      "VALUES ('openrouter', 'k', ?, 'x')", (settings.OPENROUTER_BASE_URL,))

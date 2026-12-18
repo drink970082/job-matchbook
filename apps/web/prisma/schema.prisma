@@ -64,14 +64,17 @@ model job_postings {
 
 // The requirements stage's result for one posting: complete (a cut sets
 // job_postings.verdict `cut`; its reason is result_json.disqualification_reason), or a
-// provider failure retried on a later pass.
+// provider failure retried on a later pass. A failed recheck keeps the complete result.
 model requirements_verdicts {
   id                Int          @id @default(autoincrement())
   job_posting_id    Int          @unique
   state             String       // complete | provider_error
   result_json       String?      // nested requirements result; null on provider error
-  error_category    String?
+  error_category    String?      // the latest failure; on a complete row, of a recheck that failed since
   error_message     String?      // fixed sanitized summary; never provider output
+  failed_attempts   Int          @default(0) // counted failures of the posting's own check (never an outage, login or quota) since the last complete result, under one candidate; the third gives up: result_json.given_up
+  failure_pending   Boolean      @default(false) // its last failure was its own and counts at the stage's next answer, unless an outage failure or a breaker trip comes first
+  failure_candidate_hash String? // the candidate (requirements.candidate_hash) its failures were made under; a failure under another resets the count
   backend           String
   model             String?
   effort            String?
@@ -179,10 +182,10 @@ model audit_log {
   @@index([entity, id])
 }
 
-// Key-value store for web-app user preferences. The code writes one key, 'categories',
-// whose `value` is a JSON string array: the user-chosen application category vocabulary
-// (src/lib/category-actions.ts getCategories/setCategories). A worker pass never reads it;
-// MCP returns the categories value only.
+// Key-value store. The web writes one key, 'categories', whose `value` is a JSON string
+// array: the user-chosen application category vocabulary (src/lib/category-actions.ts
+// getCategories/setCategories); MCP returns that value only. The worker keeps one key of its
+// own, 'requirements_lead', which group of the requirements queue goes first; it is no setting.
 model app_settings {
   key        String  @id
   value      String

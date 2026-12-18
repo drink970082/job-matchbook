@@ -13,6 +13,11 @@ PROVIDER_ERROR_CATEGORIES = frozenset({
     "provider_auth", "provider_unreachable", "quota_exhausted",
 })
 
+# The failures that can be the posting's own request or answer, and so count an attempt when a
+# later call in the same pass answers (#471): no cause named, the stage's own code on this
+# posting, a call that ran out of time. An outage, a login or a quota failure never counts.
+OWN_FAILURE_CATEGORIES = frozenset({"provider_error", "requirements_error", "timeout"})
+
 
 class ModelResponseError(RuntimeError):
     """A model provider returned output that cannot be used safely. `category`, when

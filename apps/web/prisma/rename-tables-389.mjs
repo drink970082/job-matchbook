@@ -45,7 +45,7 @@ const COLUMNS = {
         'source_last_check_attempted_at source_last_checked_at source_last_check_outcome source_last_check_error_category',
     overrides: 'id job_posting_id decision reason actor created_at',
     pass_records: 'id started_at finished_at status error_category config_json counts_json',
-    requirements_verdicts: 'id job_posting_id state result_json error_category error_message backend model effort ' +
+    requirements_verdicts: 'id job_posting_id state result_json error_category error_message failed_attempts failure_pending failure_candidate_hash backend model effort ' +
         'evaluator_version last_attempted_at completed_at profile_version created_at updated_at',
     runtime_secrets: 'name value base_url updated_at',
     runtime_settings: 'id provider_backend provider_base_url provider_model provider_effort requirements_backend ' +

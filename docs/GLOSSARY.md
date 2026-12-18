@@ -75,8 +75,11 @@ application is in no state.
 - **kept**: evaluation finished and nothing cut it, or the human rescued it, and it
   is not known to be closed. That is less than open: a source can drop a posting before the
   product learns of it. A posting triage gave up on is kept with the reason `triage_given_up`.
-  - **given up**: triage's outcome on a posting it failed on for good: the request is too
-    large, or three counted attempts failed. Never a provider outage.
+  - **given up**: a stage's outcome on a posting it failed on for good. Triage: the request
+    is too large, or three counted attempts failed; the posting is kept. The requirements
+    stage: three counted attempts failed; only the deterministic checks decide, the reason
+    `requirements_given_up` says no model checked the requirements, and triage judges it.
+    Never a provider outage.
 - **cut**: see above.
 - **closed**: the source no longer lists it.
 

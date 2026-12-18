@@ -66,6 +66,19 @@ test('triage codes count only once triage settled, and a malformed list reads as
     expect(triaged('complete', '"preference_weak"')).toEqual(triage([]))
 })
 
+test('a posting no model checked the requirements of says so before the triage codes (#471)', () => {
+    const givenUp = '{"requirements":{"location":{"pass":true,"note":""}},"disqualified":false,"given_up":true}'
+    const reason = (state: string, triage_state: string, triage_reasons_json: string) =>
+        postingReason(cut(givenUp, { state, triage_state, triage_reasons_json }))
+    expect(reason('kept', 'complete', '[]')).toEqual(triage(['requirements_given_up']))
+    expect(reason('kept', 'given_up', '["triage_given_up"]')).toEqual(triage(['requirements_given_up', 'triage_given_up']))
+    expect(reason('cut', 'complete', '["preference_weak"]')).toEqual(triage(['requirements_given_up', 'preference_weak']))
+    expect(reason('kept', 'complete', '[]')).not.toEqual(postingReason(cut(givenUp.replace('true}', '"true"}'), {
+        state: 'kept', triage_state: 'complete', triage_reasons_json: '[]' })))
+    expect(postingReason(cut(givenUp, { state: 'kept', override_decision: 'kept', override_reason: 'mine' })))
+        .toEqual({ by: 'human', codes: [], text: 'mine' })
+})
+
 test("the human's override decides when it matches the state, whatever the stored result", () => {
     const disqualifying = '{"requirements":{"degree":{"pass":false}},"disqualified":true}'
     expect(postingReason(cut(disqualifying, { override_decision: 'cut', override_reason: 'Not interested' })))

@@ -200,16 +200,17 @@ test('the stage lines of the records a real pass writes (#449)', () => {
     const feed = ['feed', false, 'Feed simplify: 11 listings, 3 resolved; 1 new postings']
     const closures = ['closures', true, 'Closures: 1 closed of 8 re-checked, 5 inconclusive (a closed posting may still be shown as '
         + 'open); 1 not re-checked, their site is behind a bot wall']
-    const requirements = 'Requirements: 8 checked (2 cut), 8 provider calls, 1 errors (provider_unreachable 1), '
+    const requirements = 'Requirements: 8 checked (2 cut), 8 provider calls, '
     expect(shown).toEqual({
-        normal: [fetched, feed, closures, ['requirements', true, requirements + '1 deferred, stopped: call cap'],
+        normal: [fetched, feed, closures, ['requirements', true, requirements + '2 errors (provider_error 1, '
+            + 'provider_unreachable 1), 1 given up (no model check), 2 deferred, stopped: call cap'],
             ['triage', true, 'Triage: 4 attempted (2 kept, 1 cut), 1 errors (request_too_large 1), 1 given up (kept), '
                 + '2 deferred, USD 0.0063, stopped: limit; 2 waiting']],
         unconfirmed: [fetched, feed, closures,
             ['requirements', true, 'Requirements: skipped (profile not confirmed); the current profile would cut 2 waiting posting(s)'],
             ['triage', true, 'Triage: skipped (profile not confirmed)']],
         triage_skipped: [fetched, ['feed', true, 'Feed simplify: download failed (timeout)'], closures,
-            ['requirements', true, requirements + '0 deferred'], ['triage', true, 'Triage: skipped (no_api_key: no OpenRouter key was stored; add one in Settings); 6 waiting']],
+            ['requirements', true, requirements + '1 errors (provider_unreachable 1), 0 given up (no model check), 0 deferred'], ['triage', true, 'Triage: skipped (no_api_key: no OpenRouter key was stored; add one in Settings); 6 waiting']],
     })
 })
 

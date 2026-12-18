@@ -426,11 +426,14 @@ def test_a_provider_that_dies_after_a_success_is_not_called_for_every_posting_le
     tally = _run(conn, fn, candidate=DEGREE)
     assert calls == ["19", "18", "17", "16", "15", "14"]
     assert (tally["passed"], tally["errors"], tally["uncalled"], tally["stopped"]) == (1, 5, 14, "breaker")
-    # The postings not called stay in the queue, first in line, with no attempt stored.
+    # The postings not called stay in the queue with no attempt stored, newest first; the
+    # failed ones take turns with them, oldest attempt first, and after a pass that made a
+    # call the other group leads (#471).
     assert conn.execute("SELECT COUNT(*) FROM requirements_verdicts").fetchone()[0] == 6
     fn, calls = _failing()
     assert _run(conn, fn, candidate=DEGREE)["stopped"] is None
-    assert calls[:14] == ids[13::-1] and len(calls) == 19
+    assert calls[:10] == ["13", "14", "12", "15", "11", "16", "10", "17", "09", "18"]
+    assert calls[10:] == ids[8::-1]
     conn.close()
 
 

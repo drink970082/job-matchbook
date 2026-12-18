@@ -106,7 +106,8 @@ each subscription provider after the last stage that uses it (SPEC section 7.1).
   the same transaction as its result: a requirements cut is `cut`; a completed
   triage verdict is `kept` or `cut`; a posting triage fails for good on is `kept`, its
   triage row `given_up` with the reason. Passing the requirements stage is no verdict: the
-  posting stays `in_progress` for triage. A verdict once set never changes.
+  posting stays `in_progress` for triage, and so does one the requirements stage gave up on
+  (section 3.8). A verdict once set never changes.
   No verdict re-queues: a profile edit, a content change, a model or pack change applies
   only to postings evaluated afterwards. `evaluator_version`, backend, model and
   `profile_version` are recorded on each result and never compared.
@@ -116,7 +117,7 @@ each subscription provider after the last stage that uses it (SPEC section 7.1).
   postings whose hash is the current candidate's; a waiting posting with another hash, or
   none, goes back to the requirements stage. So an edit to a field no requirement reads
   costs no call, and an edit to one costs at most one call per waiting posting (a failed
-  one is retried, section 3.8), none where the deterministic gates cut it or no clause is left to ask. A release that changes the
+  one keeps its result, still waits, and is retried, section 3.8), none where the deterministic gates cut it or no clause is left to ask. A release that changes the
   function or the keys it covers re-checks every waiting posting once. A closed or
   applied posting is left alone, and so is an overridden one whose result completed (a
   provider error under an override is still retried); it is checked if it is in progress again.
@@ -129,6 +130,9 @@ each subscription provider after the last stage that uses it (SPEC section 7.1).
   the posting stays `in_progress`, no attempt is counted, and the pass record's triage tally
   names the reason and `waiting`, the postings still in progress for triage, those owed a
   requirements recheck included.
+- **When the requirements check fails for good, triage judges the posting** (#471). The third
+  counted failure of its check gives up: the deterministic gates alone decide, and no model
+  checked its requirements (section 3.8).
 - **When triage fails for good, the posting is kept** (DEC-2 (c)). `request_too_large`
   is deterministic (the request is built locally, and the same posting is always too
   large): kept at once. `provider_error` (an HTTP 400, 413 or 422: the request itself)
@@ -197,10 +201,12 @@ result JSON:
   },
   "disqualified": true,
   "disqualification_reason": "authorization: no visa sponsorship offered; internship/co-op role",
-  "candidate_hash": "31bf..."      // what it was checked against (section 2); not on a fetch-time cut
+  "candidate_hash": "31bf...",     // what it was checked against (section 2); not on a fetch-time cut
+  "given_up": true                 // only when the stage gave up (section 3.8): the gates' entries alone
 }
 ```
 
+`failed_attempts` counts the counted failures since the last complete result (section 3.8).
 `disqualified` is true when any check failed. The reason joins the failures with `; `;
 degree, authorization, clearance, salary and location carry a `key: ` prefix, the internship and
 contract reasons do not. A provider error stores no result.
@@ -540,7 +546,37 @@ Unmeasured with a provider. The requirements corpus states no range with a top b
   also where it quotes the input. A status in the message decides alone, else phrases do; they
   are unverified against every CLI version, and a message that cannot be told from echoed text
   is a `provider_error`. `run_requirements` stores the row as `provider_error` and retries it
-  on a later pass, oldest attempt first, after the fresh postings.
+  on a later pass (Caps, below). A failed recheck keeps the complete result it rechecks and
+  stores only the category: the posting still waits for triage, is counted `waiting`, and
+  stays a recheck.
+- **The third counted failure gives up** (#471). A failure counts one attempt
+  (`failed_attempts`) only when it can be the posting's own: `provider_error` (no cause
+  named), `requirements_error` (the stage's own code on this posting) or `timeout`
+  (`errors.OWN_FAILURE_CATEGORIES`). `provider_auth`, `quota_exhausted`,
+  `provider_unreachable` and `executable_missing` never count.
+  - It waits (`failure_pending`) for the stage's next answer, in completion order, in the
+    same pass or a later one, and counts then. An outage-category failure, a breaker trip, or
+    the end of a pass in which a call was made and none answered voids every failure still
+    waiting: they may be the provider's. This is stricter than triage, which counts a failure
+    an answer ends whatever failed between. A failure waiting under other requirements is
+    dropped when the next answer comes.
+  - The stage's own failure on a posting that needs no call (`requirements_need_provider`
+    or the check itself raising) involves no provider and counts at once.
+  - Counts belong to one candidate (`failure_candidate_hash`): a failure under another
+    starts the count again, and a complete result clears it.
+  - At the third (`REQUIREMENTS_ATTEMPTS`) the stage stores a complete result of the
+    deterministic gates alone (none, if they raise on the posting), `given_up: true`, backend
+    `deterministic`, under the current candidate, and makes no further call for it in the
+    pass. The phrase floor does not run: uncertainty keeps, it never cuts. The posting goes to
+    triage, and its reason carries `requirements_given_up` before triage's codes.
+  - The cost: a failure of the provider with no named cause (an HTTP 5xx or 529, a CLI error
+    no phrase matches: all `provider_error`), or a `timeout`, counts like the posting's own
+    whenever an answer to another posting follows it before an outage failure, a trip or the
+    end of a pass with no answer. A provider that fails that way on and off can give up a
+    posting that is not at fault, which then skips the model's checks. A `timeout` counts because a call that runs out of
+    time while another answers is the posting's own length more often than an outage.
+  - Five or more postings that always fail, with no new posting between them, trip the
+    breaker on every pass, so none counts until new postings arrive to take turns with them.
 - **The phrase floor does not run on a provider error.** It is deterministic but blunt,
   and on a dead backend nothing overrules it, so an outage would cut exactly the
   postings this design keeps. `authorization` is left absent instead.
@@ -555,17 +591,20 @@ Unmeasured with a provider. The requirements corpus states no range with a top b
   tally counts them as `uncalled`, and `stopped` says what first held one back: `breaker` or
   `limit` (the call cap). Failures are retried oldest attempt first, so five postings that always
   fail cost a pass five calls and take turns with the others. `extract=None` (`none`) is not a provider error.
-  Which failures count as an attempt is triage's own rule (section 2).
+  Which failures count as an attempt is each stage's own rule (section 2, and the give-up above).
 - **Caps.** The call cap (Settings, AI provider;
   must be positive; unset = no cap) caps provider calls per pass; results that need no
   provider call do not spend it and are processed after the cap. Without a cap the
-  breaker still applies. Deferred postings stay in progress for a later pass. There is no per-row retry
-  budget. The order is rechecks of waiting postings (section 2; oldest check first), new
-  postings, then provider errors. An edit queues a fixed number of rechecks, so they delay
-  new postings by a bounded number of passes. A recheck is first only until it fails: it is
-  then a provider error behind the new postings, and where new postings use up the cap on
-  every pass it can wait indefinitely, as any failed check can
-  ([#471](https://github.com/drink970082/job-matchbook/issues/471)).
+  breaker still applies. Deferred postings stay in progress for a later pass. The order is
+  rechecks of waiting postings that have not failed since the edit (section 2; oldest check
+  first); then the postings whose last check failed (a failed recheck or a provider error),
+  oldest attempt first, in turns with the new postings, newest first: one failed, one new.
+  The group that leads changes after every pass that made a call (`db.REQUIREMENTS_LEAD_KEY`
+  in `app_settings`), a failed one first. An edit queues a fixed number of rechecks, so they
+  delay new postings by a bounded number of passes. Under any cap, 1 included, new postings
+  get at least every other first call, whatever the failures are. At a cap of 1 nothing can
+  answer after a failure in its pass, so a posting that always fails is never given up there:
+  it takes every other call.
 - **Concurrency.** Read-serial, network-parallel, write-serial: every database call stays
   on the calling thread (SQLite connections are not thread-safe); only provider calls
   run in a thread pool (Concurrent calls in Settings; unset = 1). Each result is persisted

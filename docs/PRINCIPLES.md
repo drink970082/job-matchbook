@@ -39,7 +39,8 @@ set over MCP and does not own elimination. Neither is a deterministic source fac
 kept, not cut. Scope: *opportunity* uncertainty only — see
 [the four kinds of uncertainty](#the-four-kinds-of-uncertainty). A posting triage
 gives up on (its request over the size limit, or three failed attempts on its request) is
-kept with the reason `triage_given_up`.
+kept with the reason `triage_given_up`; one the requirements stage gives up on (three failed
+attempts) is not cut for the checks no model ran, and goes to triage.
 - *Why:* a lost job is unrecoverable and invisible; a wrong cut costs one rescue
   (`override_job` over MCP), because every cut is stored with its reason.
 - *In this repo:* requirements parse failure → keep; a location string that resolves to no
