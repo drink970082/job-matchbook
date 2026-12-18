@@ -248,7 +248,9 @@ modules are pure and dependency-injected; real services are wired only in `run.p
 - **`run.py` — entry point and wiring.** Runs one pass (`--once`) or the daemon, and is
   the one module that binds the real network callables, the provider backend
   (`providers.make_extractor`) and the clock.
-  The pass is the sequence in `run_once`. Inputs: the flags that choose what runs (`--once`,
+  The pass is the sequence in `run_once`; the schedule rule is `schedule.py`, the pass lock
+  `lock.py`, and the polls that answer the web's connection tests and board checks `polls.py`,
+  each covered by the rules below. Inputs: the flags that choose what runs (`--once`,
   `--run-now`, `--test-connection`) and on which files (`--db`, `--env`),
   `.env` (`DB_PATH` alone), and the database (the runtime settings and keys,
   the candidate profile, the watchlist). There is no config file, and no default database:
@@ -1631,7 +1633,7 @@ worker natively never gets a second one from `docker compose up`. Every service 
   finds a hand pass running is refused by `pass_lock`, skipped (logged at `WARNING`) and
   decided again at the next tick.
 
-- **Two pipeline passes never overlap on the same database.** `run.pass_lock` wraps the
+- **Two pipeline passes never overlap on the same database.** `lock.pass_lock` wraps the
   whole pass in a non-blocking exclusive `flock` on `<resolved db>.pass.lock`, beside the
   DB: the resource it protects is that DB and its provider accounts (a temp-dir lock
   does not hold across `PrivateTmp=yes` units), and two DBs may run at once. `resolve()`
@@ -2074,9 +2076,9 @@ changes it.
 | An unexpected MCP failure is logged on the server; the client gets the fixed message | `apps/web/src/__tests__/mcp.int.test.ts::a database failure reaches the caller as the fixed message, never driver text` |
 | The log of a refused database argument holds none of the call's values | `apps/web/src/__tests__/mcp.int.test.ts::the log of a refused database argument says what is wrong, without the values it was called with (#480)` |
 | MCP lists every cut with its reason in one call | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs(state=cut) is every cut with its reason, in one call` |
-| A second pass on one database is refused, never queued | `apps/worker/tests/test_run.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
+| A second pass on one database is refused, never queued | `apps/worker/tests/test_lock.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
-| The pass lock is keyed on the resolved database path | `apps/worker/tests/test_run.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |
+| The pass lock is keyed on the resolved database path | `apps/worker/tests/test_lock.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |
 | An old environment name starts the worker and changes no setting | `apps/worker/tests/test_runtime_settings_pass.py::test_an_old_environment_name_starts_the_worker_and_changes_no_setting` |
 | A removed flag, or an abbreviation of one, stops `--once` and the daemon before any pass | `apps/worker/tests/test_run.py::test_a_removed_flag_or_its_abbreviation_refuses_the_start` |
 | A refused scheduled pass is skipped and the daemon stays scheduled | `apps/worker/tests/test_run.py::test_a_scheduled_pass_is_skipped_instead_of_dying` |

@@ -78,7 +78,7 @@ const HOUR = 3_600_000
 // The worker's default `schedule_hours`, for a record that does not carry its own.
 const DEFAULT_INTERVAL_HOURS = 24
 // How far past the interval a working worker can start the next pass: it ticks hourly, and
-// the day a clock goes back has 25 hours (the worker's run.py `pass_due`).
+// the day a clock goes back has 25 hours (the worker's schedule.py `pass_due`).
 const SLACK_MS = HOUR
 
 const FAILURE_HINT: Record<string, string> = {
@@ -158,7 +158,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
         problem = `No pass started in ${duration(age)} (the pass interval is ${due}h): the worker may be stopped.`
     }
     // The worker runs no pass while the newest one starts after its clock. A pass that failed
-    // before any work does not count there (run.py NO_WORK_FAILURES).
+    // before any work does not count there (schedule.py NO_WORK_FAILURES).
     const counted = !(pass.status === 'failed' && ['settings_invalid', 'profile_invalid'].includes(pass.errorCategory ?? ''))
     if (counted && age < -SLACK_MS) {
         problem = `The last pass is recorded in the future (${pass.startedAt}): the clock was wrong when it ran or is wrong now, `

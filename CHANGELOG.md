@@ -7,6 +7,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **`run.py` keeps the command line and the wiring of a pass (#444)**: the schedule is
+  `schedule.py`, the pass lock `lock.py`, and the daemon's polls for connection tests and board
+  checks `polls.py`. Nothing the worker does changes.
 - **The worker's dead branches and stale text are gone (#445)**: the requirements stage exports its
   deterministic gate on a posting (`requirements.deterministic_gate`), which the fetch-time gate, the
   dry run before confirmation and a given-up posting call. The pass lock has no fallback path in the

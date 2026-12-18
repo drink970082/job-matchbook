@@ -1,7 +1,6 @@
 """TDD for the entrypoint: --once runs the three stages in order, env plumbing."""
 from __future__ import annotations
 
-import errno
 import os
 import sqlite3
 import time
@@ -10,7 +9,7 @@ from contextlib import suppress
 import pytest
 
 from ats_worker import db as dbmod
-from ats_worker import run
+from ats_worker import run, schedule
 from ats_worker import requirements as requirements_mod
 from ats_worker.requirements.errors import ModelResponseError
 from tests._helpers import (
@@ -563,201 +562,7 @@ def test_without_a_database_the_worker_stops_before_it_opens_or_creates_one(
     assert sorted(tmp_path.rglob("*")) == files
 
 
-# --- one pass at a time (the host pass lock) ---------------------------------
-
-def test_a_second_pass_is_refused_while_the_first_holds_the_lock(tmp_path):
-    # The real race: a hand-run pass landing inside a scheduled one. The second
-    # acquisition must fail IMMEDIATELY (no blocking, no queueing) and name the holder.
-    # Two fds on one file conflict under flock even inside one process, so this needs
-    # no subprocess.
-    lock = tmp_path / "pass.lock"
-    with run.pass_lock(lock):
-        with pytest.raises(run.PassInProgress) as exc:
-            with run.pass_lock(lock):
-                pytest.fail("a second pass acquired a lock the first one holds")
-    assert str(os.getpid()) in str(exc.value)      # says WHICH process holds it
-    assert "quota" in str(exc.value)               # and why a duplicate pass matters
-
-    with run.pass_lock(lock):                      # released on normal exit
-        pass
-
-
-def test_a_stale_lockfile_does_not_wedge_the_pipeline(tmp_path):
-    # Host killed mid-pass: the file survives with a dead pid in it, but the kernel
-    # dropped the flock with the process. The next pass must take it with no operator
-    # deleting anything by hand.
-    #
-    # This has to be a REAL subprocess that is REALLY killed. Writing a dead pid into a
-    # file nobody ever flocked would pass against a plain PID-file implementation too,
-    # and kernel-release-on-death is the entire reason flock was chosen over one.
-    import subprocess
-    import sys
-    lock = tmp_path / "pass.lock"
-    holder = subprocess.Popen(
-        [sys.executable, "-c",
-         "import fcntl,os,sys\n"
-         "fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o644)\n"
-         "fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
-         "os.ftruncate(fd, 0); os.write(fd, f'{os.getpid()}\\n'.encode())\n"
-         "print('held', flush=True)\n"
-         "sys.stdin.read()\n",
-         str(lock)],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    try:
-        assert holder.stdout.readline().strip() == "held"
-        with pytest.raises(run.PassInProgress):     # genuinely held by another process
-            with run.pass_lock(lock):
-                pytest.fail("took a lock another process holds")
-        holder.kill()                               # SIGKILL: no cleanup can run
-        holder.wait(timeout=10)
-    finally:
-        if holder.poll() is None:
-            holder.kill()
-            holder.wait(timeout=10)
-
-    assert lock.exists()                            # nothing unlinked it
-    assert lock.read_text().strip() == str(holder.pid)   # ... and it still names the dead pid
-    with run.pass_lock(lock):                       # taken anyway, no manual cleanup
-        assert lock.read_text().strip() == str(os.getpid())
-
-
-def test_an_unopenable_lock_is_not_reported_as_contention(tmp_path):
-    # A root-owned leftover from one sudo run, a 0600 file, a missing TMPDIR: each makes
-    # os.open fail forever, and "never unlinked" means nothing self-heals. The one thing
-    # it must NOT do is claim a pass is already running, which would send the operator
-    # hunting a process that does not exist.
-    lock = tmp_path / "missing-dir" / "pass.lock"
-    with pytest.raises(RuntimeError) as exc:
-        with run.pass_lock(lock):
-            pytest.fail("opened a lock under a directory that does not exist")
-    assert not isinstance(exc.value, run.PassInProgress)
-    assert str(lock) in str(exc.value)              # names the path to fix
-    assert "--db" in str(exc.value)
-
-
-def test_an_unwritable_lock_still_guards_the_pass(tmp_path, capsys):
-    # The expensive shape of the same failure: one accidental `sudo python -m
-    # ats_worker.run` leaves a root-owned lock file that is never unlinked. flock needs
-    # no write access, so refusing here would trade a WORKING guard for a daemon that
-    # stays `active (running)`, reports a healthy schedule and never completes a pass —
-    # the RuntimeError would be raised inside the APScheduler job, where the executor
-    # catches and logs it. Degrade to a read-only hold instead.
-    lock = tmp_path / "pass.lock"
-    lock.write_text("999\n")
-    lock.chmod(0o444)
-    with run.pass_lock(lock):
-        # still exclusive: a second pass is refused, which is the whole point
-        with pytest.raises(run.PassInProgress):
-            with run.pass_lock(lock):
-                pytest.fail("two passes held an unwritable lock at once")
-    out = capsys.readouterr().out
-    assert "read-only" in out                    # the degradation is announced,
-    assert "NOT recorded" in out                 # and so is the lost pid diagnostic
-
-
-def test_an_unreadable_lock_fails_loud_instead_of_degrading(tmp_path, monkeypatch):
-    # The read-only fallback exists for a lock we can still READ. One we cannot open at
-    # all has nothing to degrade to, so it must fail loud like any other unopenable
-    # lock — never silently proceed without a guard, and never claim contention.
-    lock = tmp_path / "pass.lock"
-    lock.write_text("1\n")
-    real_open = os.open
-
-    def denied(p, flags, *a, **kw):     # both modes refused, as for a 0600 file
-        if str(p) == str(lock):         # owned by another user
-            raise PermissionError(errno.EACCES, "Permission denied")
-        return real_open(p, flags, *a, **kw)
-
-    monkeypatch.setattr(run.os, "open", denied)
-    with pytest.raises(RuntimeError) as exc:
-        with run.pass_lock(lock):
-            pytest.fail("held a lock that could not be opened in either mode")
-    assert not isinstance(exc.value, run.PassInProgress)
-    assert str(lock) in str(exc.value)
-    assert "--db" in str(exc.value)
-
-
-def test_a_contender_never_names_a_dead_pid_as_the_holder(tmp_path):
-    # The lock file is never unlinked, so its pid outlives the process that wrote it.
-    # A read-only holder cannot overwrite it at all, and even a writable one has a
-    # window between taking the flock and writing — so the bytes alone would make a
-    # contender report a corpse as the running pass and send the operator hunting a
-    # process that does not exist. That is the very "is this pid the same process"
-    # guessing game flock exists to avoid.
-    lock = tmp_path / "pass.lock"
-    lock.write_text("999999\n")                  # a pid that is not running
-    lock.chmod(0o444)                            # force the read-only hold
-    with run.pass_lock(lock):
-        with pytest.raises(run.PassInProgress) as exc:
-            with run.pass_lock(lock):
-                pytest.fail("two passes held the lock at once")
-    assert "pid unknown" in str(exc.value)
-    assert "999999" not in str(exc.value)
-
-
-def test_a_contender_names_the_holder_when_the_pid_is_live(tmp_path):
-    # The diagnostic still works in the normal case — the liveness check must not
-    # turn every contention message into a useless "unknown".
-    lock = tmp_path / "pass.lock"
-    with run.pass_lock(lock):
-        with pytest.raises(run.PassInProgress) as exc:
-            with run.pass_lock(lock):
-                pytest.fail("two passes held the lock at once")
-    assert f"pid {os.getpid()}" in str(exc.value)
-
-
-def test_a_filesystem_without_flock_is_not_reported_as_contention(monkeypatch, tmp_path):
-    # NFS without lockd, some FUSE mounts: flock raises ENOLCK/ENOSYS rather than
-    # EWOULDBLOCK. Reporting that as contention refuses EVERY pass forever while telling
-    # the operator one is already running — a permanent silent outage.
-    def no_locks(fd, op):
-        raise OSError(errno.ENOLCK, "No locks available")
-    monkeypatch.setattr(run.fcntl, "flock", no_locks)
-    with pytest.raises(RuntimeError) as exc:
-        with run.pass_lock(tmp_path / "pass.lock"):
-            pytest.fail("took a lock on a filesystem that cannot lock")
-    assert not isinstance(exc.value, run.PassInProgress)
-    assert "not contention" in str(exc.value)
-
-
-def test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir(tmp_path, monkeypatch):
-    # THE MONEY CASE. A systemd unit with PrivateTmp=yes, or a cron job with a sanitized
-    # env, resolves a different temp dir than an interactive shell that exports TMPDIR.
-    # Keyed on the temp dir, both passes acquired and both checked the same rows on
-    # the paid backend. Keyed on the db, the second one is refused however TMPDIR moves.
-    db = tmp_path / "applications.db"
-    db.touch()
-    with run.pass_lock(db_path=db):
-        with pytest.raises(run.PassInProgress):
-            with run.pass_lock(db_path=str(db)):   # str vs Path
-                pytest.fail("two passes acquired the same db — quota spent twice")
-
-    # ...and a relative path naming the same file is still the same lock.
-    monkeypatch.chdir(tmp_path)
-    with run.pass_lock(db_path=db):
-        with pytest.raises(run.PassInProgress):
-            with run.pass_lock(db_path="applications.db"):
-                pytest.fail("a relative --db dodged the guard")
-
-    # Two checkouts pointed at two DBs are genuinely independent and must NOT block.
-    other = tmp_path / "other" / "applications.db"
-    other.parent.mkdir()
-    other.touch()
-    with run.pass_lock(db_path=db):
-        with run.pass_lock(db_path=other):
-            pass
-
-    assert run._lock_path_for(db) == tmp_path / "applications.db.pass.lock"
-
-
-def test_the_lock_is_released_when_the_pass_raises(tmp_path):
-    lock = tmp_path / "pass.lock"
-    with pytest.raises(ValueError):
-        with run.pass_lock(lock):
-            raise ValueError("boom")
-    with run.pass_lock(lock):
-        pass
-
+# --- one pass at a time: main and the pass lock (the lock itself: test_lock.py) ---------
 
 def test_main_once_refuses_to_start_inside_another_pass(monkeypatch, tmp_path):
     # End of the wiring: a refused pass runs NOTHING (no fetch, no paid score) and
@@ -900,7 +705,7 @@ def test_the_hourly_tick_reads_the_stored_interval_at_every_firing(monkeypatch, 
 def test_an_interval_that_is_not_a_whole_number_cannot_crash_the_daemon(monkeypatch, tmp_path, capsys):
     # A hand-written 1.5 divides 24. `resolve` refuses it, so the daemon starts on the
     # default, says why once, and every tick stays on 24h.
-    monkeypatch.setattr(run, "_last_schedule_problem", [None])
+    monkeypatch.setattr(schedule, "_last_schedule_problem", [None])
     started, passes, order, ticks, stored = _daemon_harness(
         monkeypatch, 1.5, with_ticks=True, last_started=_stamp(NOW - 3 * 3600))
     run.main(["--env", str(tmp_path / "none.env")])
@@ -1024,81 +829,6 @@ def test_a_contended_run_now_logs_and_still_starts_the_scheduler(monkeypatch, tm
     assert passes == []                 # the startup pass was refused...
     assert started == [1]               # ...and the daemon came up anyway
     assert "skipping this pass" in caplog.text
-
-
-# --- the scheduler wiring itself -------------------------------------------
-# `_run_scheduler` is `# pragma: no cover` because CI installs requirements-dev.txt only,
-# which excludes apscheduler. That is an install choice, not a hard constraint: apscheduler
-# IS a declared runtime dependency, so where it is importable these run and close the gap
-# that pragma leaves. Without them, replacing the CronTrigger with the old interval trigger
-# — reverting the entire feature — keeps the suite green.
-
-def test_the_daemon_registers_an_hourly_cron_trigger(monkeypatch):
-    # The wiring assertion: a tick on the hour (the job decides whether a pass is due). An
-    # `interval` trigger would fire hourly from the launch minute instead.
-    pytest.importorskip("apscheduler")
-    captured = {}
-
-    class FakeScheduler:
-        def add_job(self, job, trigger, **kw):
-            captured["trigger"] = trigger
-            captured["kw"] = kw
-
-        def start(self):
-            captured["started"] = True
-
-    import apscheduler.schedulers.blocking as blocking
-    monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
-
-    run._run_scheduler(lambda: None)
-
-    trigger = captured["trigger"]
-    assert type(trigger).__name__ == "CronTrigger"
-    assert str(trigger) == "cron[minute='0']"
-    assert captured["started"] is True
-
-
-def test_the_daemon_sets_the_misfire_grace_that_apscheduler_defaults_to_one_second(monkeypatch):
-    # The only non-default of the three. APScheduler drops a missed tick after ONE SECOND
-    # otherwise, and the deleted eager pass used to hide that by always running at startup.
-    pytest.importorskip("apscheduler")
-    captured = {}
-
-    class FakeScheduler:
-        def add_job(self, job, trigger, **kw): captured.update(kw)
-        def start(self): pass
-
-    import apscheduler.schedulers.blocking as blocking
-    monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
-
-    # Ticks missed in a suspend coalesce into the newest, which is under an hour old.
-    run._run_scheduler(lambda: None)
-    assert captured["misfire_grace_time"] == 3599 and captured["coalesce"] is True
-
-
-def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
-    # Without this the scheduler's misfire warnings and job tracebacks fall to
-    # logging.lastResort: message and level only, no timestamp and no logger name, which
-    # is exactly what makes a journald log unreadable next to the pipeline's own output.
-    pytest.importorskip("apscheduler")
-    import logging as _logging
-
-    class FakeScheduler:
-        def add_job(self, job, trigger, **kw): pass
-        def start(self): pass
-
-    import apscheduler.schedulers.blocking as blocking
-    monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
-
-    root = _logging.getLogger()
-    saved = root.handlers[:]
-    try:
-        root.handlers = []
-        run._run_scheduler(lambda: None)
-        assert root.handlers, "the daemon installed no handler"
-        assert "%(asctime)s" in root.handlers[0].formatter._fmt
-    finally:
-        root.handlers = saved
 
 
 # --- candidate profile (#224): the stored row is the only candidate input -----------

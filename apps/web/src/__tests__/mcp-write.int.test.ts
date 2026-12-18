@@ -318,7 +318,7 @@ test('set_candidate_profile writes only the given fields', async () => {
 
 // --- sources --------------------------------------------------------------------------------
 
-// The worker daemon's side of the board check (run.answer_board_checks), faked: answer every
+// The worker daemon's side of the board check (polls.answer_board_checks), faked: answer every
 // open request with `reason(row)` (null = the board lists a posting).
 async function withWorker<T>(reason: (row: { source: string; slug: string }) => string | null, run: () => Promise<T>) {
     let stop = false

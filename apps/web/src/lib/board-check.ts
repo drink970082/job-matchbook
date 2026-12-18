@@ -2,7 +2,7 @@ import { prisma } from '@/lib/db'
 
 // The board check (#231): the web cannot fetch a board (the adapters are the worker's), so it
 // asks the worker daemon, as "Test connection" does. One `board_checks` row; the daemon's poll
-// reads the board's list once (run.answer_board_checks, source_check.verify_board) and writes
+// reads the board's list once (polls.answer_board_checks, source_check.verify_board) and writes
 // `reason`, NULL when the board lists a posting. MCP add_source waits for the answer before it
 // adds (`checkBoard`); the Sources tab adds first and shows the answer on the row
 // (`checkState`, #415). Not 'use server': the client imports only the type.

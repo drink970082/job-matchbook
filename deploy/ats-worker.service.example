@@ -95,7 +95,7 @@ RestartSec=30s
 # change. Uncomment to pin it (SPEC §7.1).
 #Environment=TZ=America/New_York
 
-# NOTHING to pin for the pass lock: `run.pass_lock` keys on the resolved `--db`
+# NOTHING to pin for the pass lock: `lock.pass_lock` keys on the resolved `--db`
 # (`<db>.pass.lock`, beside the DB), so this daemon and a hand-run `--once` find the same
 # file whatever TMPDIR says and whether or not PrivateTmp is on. The one requirement is
 # that both name the same database — which `resolve()` handles for a relative path or a

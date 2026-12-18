@@ -8,7 +8,7 @@ import time
 import pytest
 import requests
 
-from ats_worker import db, pipeline, run
+from ats_worker import db, pipeline, polls
 from ats_worker.fetch import (DETAIL_SOURCES, _pacing, board_has_listings, detail_host,
                               fetch_company, fetch_one_company, greenhouse, workday)
 from ats_worker.source_check import observation_error_category, verify_board
@@ -191,7 +191,7 @@ def test_a_board_added_in_the_web_behind_a_wall_is_answered_so_and_shares_the_pa
         conn.execute("INSERT INTO board_checks(source,slug,name,requested_at) VALUES('workday',?,'A',?)", (slug, PASSES[0]))
         conn.commit()
         now = calendar.timegm(time.strptime(PASSES[0], "%Y-%m-%dT%H:%M:%S.000Z"))
-        assert run.answer_board_checks(db_path, now=now, has_listings=lambda *a: board_has_listings(*a, session=http)) == 1
+        assert polls.answer_board_checks(db_path, now=now, has_listings=lambda *a: board_has_listings(*a, session=http)) == 1
         return conn.execute("SELECT reason FROM board_checks ORDER BY id DESC").fetchone()[0]
     _pacing.PACER.pass_boundary(started=True)
     with pytest.raises(BotWall):

@@ -104,7 +104,7 @@ export async function clearProviderKey(name: KeyName) {
 }
 
 // "Test connection": the web never holds a key, so the worker makes the calls. A request
-// is one row; the worker daemon answers it within seconds (run.answer_connection_tests).
+// is one row; the worker daemon answers it within seconds (polls.answer_connection_tests).
 export async function requestConnectionTest() {
     const { id } = await prisma.connection_tests.create({ data: { requested_at: now() }, select: { id: true } })
     return { id }

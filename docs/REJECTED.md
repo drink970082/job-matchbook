@@ -122,7 +122,7 @@
   illegal transition has occurred).
   (b) *Per-row `claimed_by` / `claim_expires_at` lease columns.* APScheduler cannot
   overlap itself (`max_instances=1`), so the only real race is a hand-run pass inside a
-  scheduled one on a single host — and `run.pass_lock` (a non-blocking, stale-safe
+  scheduled one on a single host — and `lock.pass_lock` (a non-blocking, stale-safe
   `flock`, SPEC §7.1) is ~15 lines against a per-row lease protocol. The lockfile is
   worth it because a duplicated provider call costs real quota or money.
   (c) *Per-stage `stage_runs` tables and per-gate metrics.* One record per pass is kept

@@ -1,4 +1,4 @@
-"""The schedule rule (`run.pass_due`, #439): every state it decides, and simulations of the
+"""The schedule rule (`schedule.pass_due`, #439): every state it decides, and simulations of the
 hourly ticks over weeks of jitter, suspends, restarts and both daylight saving changes."""
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from ats_worker import db, run
+from ats_worker import db, run, schedule
 from tests._helpers import bootstrap_db
 
 INTERVALS = (1, 2, 3, 4, 6, 8, 12, 24)
@@ -55,7 +55,7 @@ def _ago(hours: float) -> str:
      "--run-now"),
 ])
 def test_each_state_has_one_answer_and_says_why(state, due, why):
-    got, text = run.pass_due(NOW, 24, **state)
+    got, text = schedule.pass_due(NOW, 24, **state)
     assert got is due and why in text
 
 
@@ -67,27 +67,27 @@ def test_each_state_has_one_answer_and_says_why(state, due, why):
     ({"last_started": _ago(-300), "first_fetch_owed": True}, "started in the future"),
 ])
 def test_a_stored_time_that_cannot_be_used_raises(state, why):
-    with pytest.raises(run.UnusableStoredTime, match=why):
-        run.pass_due(NOW, 24, **state)
+    with pytest.raises(schedule.UnusableStoredTime, match=why):
+        schedule.pass_due(NOW, 24, **state)
 
 
 def test_the_schedule_goes_on_once_a_future_start_is_past():
-    assert run.pass_due(NOW + 34 * 3600, 24, last_started=_ago(-10))[0]
+    assert schedule.pass_due(NOW + 34 * 3600, 24, last_started=_ago(-10))[0]
 
 
 def test_a_pass_late_in_its_hour_is_due_at_that_hour_the_next_day():
     # 14:59 (a launch, or a tick held up by a suspend): the next one is at 14:00, so the
     # next date is never missed, even from 23:59.
     last = _stamp(NOW + 59 * 60)
-    assert not run.pass_due(NOW + 23 * 3600, 24, last_started=last)[0]
-    assert run.pass_due(NOW + 24 * 3600, 24, last_started=last)[0]
+    assert not schedule.pass_due(NOW + 23 * 3600, 24, last_started=last)[0]
+    assert schedule.pass_due(NOW + 24 * 3600, 24, last_started=last)[0]
 
 
 def test_a_launch_just_before_the_hour_runs_one_pass_not_two():
     # Every hour, launched five minutes before a tick: that tick is too soon.
     launch = _stamp(NOW - 300)
-    assert not run.pass_due(NOW, 1, last_started=launch)[0]
-    assert run.pass_due(NOW + 3600, 1, last_started=launch)[0]
+    assert not schedule.pass_due(NOW, 1, last_started=launch)[0]
+    assert schedule.pass_due(NOW + 3600, 1, last_started=launch)[0]
 
 
 @pytest.mark.parametrize("status,category", [
@@ -97,16 +97,16 @@ def test_a_pass_that_may_have_done_work_waits_out_the_interval_whatever_became_o
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     db.start_pass(conn, now=_ago(1), config={})
     conn.execute("UPDATE pass_records SET status=?, error_category=?", (status, category))
-    last = run.last_counted_start(conn)
+    last = schedule.last_counted_start(conn)
     conn.close()
-    assert not run.pass_due(NOW, 24, last_started=last)[0]
-    assert run.pass_due(NOW + 23 * 3600, 24, last_started=last)[0]
+    assert not schedule.pass_due(NOW, 24, last_started=last)[0]
+    assert schedule.pass_due(NOW + 23 * 3600, 24, last_started=last)[0]
 
 
 def test_the_next_pass_is_none_while_a_recorded_failure_stands():
-    assert run.next_pass_at(NOW, 24, last_started=_ago(90),
+    assert schedule.next_pass_at(NOW, 24, last_started=_ago(90),
                             recorded_failure="settings_invalid") is None
-    assert run.next_pass_at(NOW + 120, 24, last_started=_ago(90)) == NOW + 3600
+    assert schedule.next_pass_at(NOW + 120, 24, last_started=_ago(90)) == NOW + 3600
 
 
 # --- simulations ---------------------------------------------------------------------
@@ -135,12 +135,12 @@ def _simulate(start: datetime, days: int, hours, *, seed=1, jitter=20.0, asleep=
         interval = hours(tick) if callable(hours) else hours
         now = tick + rng.uniform(0, jitter)
         last = _stamp(starts[-1]) if starts else None
-        if not run.pass_due(now, interval, last_started=last, tz=start.tzinfo)[0]:
+        if not schedule.pass_due(now, interval, last_started=last, tz=start.tzinfo)[0]:
             continue
         if promised is not None and not asleep and not callable(hours) and jitter < 1800:
             assert tick == promised
         starts.append(now + rng.uniform(0, 3))
-        promised = run.next_pass_at(starts[-1], interval, last_started=_stamp(starts[-1]),
+        promised = schedule.next_pass_at(starts[-1], interval, last_started=_stamp(starts[-1]),
                                     tz=start.tzinfo)
     return starts
 
@@ -235,7 +235,7 @@ def test_restarts_at_any_minute_add_no_pass(hours):
         if minute % 7 and minute % 60:
             continue
         now = start + minute * 60
-        if run.pass_due(now, hours, last_started=_stamp(starts[-1]) if starts else None)[0]:
+        if schedule.pass_due(now, hours, last_started=_stamp(starts[-1]) if starts else None)[0]:
             starts.append(now)
     assert len(starts) == 10 * 24 // hours
     assert min(b - a for a, b in pairwise(starts)) >= hours * 3600 / 2
@@ -276,3 +276,78 @@ def test_the_daemon_itself_runs_one_pass_per_interval(monkeypatch, tmp_path):
     hours = [r[0][11:13] for r in conn.execute("SELECT started_at FROM pass_records ORDER BY id")]
     conn.close()
     assert hours == ["05", "11", "17", "23"] * 5
+
+
+# --- the scheduler wiring itself -------------------------------------------
+# `_run_scheduler` is `# pragma: no cover` because CI installs requirements-dev.txt only,
+# which excludes apscheduler. That is an install choice, not a hard constraint: apscheduler
+# IS a declared runtime dependency, so where it is importable these run and close the gap
+# that pragma leaves. Without them, replacing the CronTrigger with the old interval trigger
+# — reverting the entire feature — keeps the suite green.
+
+def test_the_daemon_registers_an_hourly_cron_trigger(monkeypatch):
+    # The wiring assertion: a tick on the hour (the job decides whether a pass is due). An
+    # `interval` trigger would fire hourly from the launch minute instead.
+    pytest.importorskip("apscheduler")
+    captured = {}
+
+    class FakeScheduler:
+        def add_job(self, job, trigger, **kw):
+            captured["trigger"] = trigger
+            captured["kw"] = kw
+
+        def start(self):
+            captured["started"] = True
+
+    import apscheduler.schedulers.blocking as blocking
+    monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
+
+    schedule._run_scheduler(lambda: None)
+
+    trigger = captured["trigger"]
+    assert type(trigger).__name__ == "CronTrigger"
+    assert str(trigger) == "cron[minute='0']"
+    assert captured["started"] is True
+
+
+def test_the_daemon_sets_the_misfire_grace_that_apscheduler_defaults_to_one_second(monkeypatch):
+    # The only non-default of the three. APScheduler drops a missed tick after ONE SECOND
+    # otherwise, and the deleted eager pass used to hide that by always running at startup.
+    pytest.importorskip("apscheduler")
+    captured = {}
+
+    class FakeScheduler:
+        def add_job(self, job, trigger, **kw): captured.update(kw)
+        def start(self): pass
+
+    import apscheduler.schedulers.blocking as blocking
+    monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
+
+    # Ticks missed in a suspend coalesce into the newest, which is under an hour old.
+    schedule._run_scheduler(lambda: None)
+    assert captured["misfire_grace_time"] == 3599 and captured["coalesce"] is True
+
+
+def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
+    # Without this the scheduler's misfire warnings and job tracebacks fall to
+    # logging.lastResort: message and level only, no timestamp and no logger name, which
+    # is exactly what makes a journald log unreadable next to the pipeline's own output.
+    pytest.importorskip("apscheduler")
+    import logging as _logging
+
+    class FakeScheduler:
+        def add_job(self, job, trigger, **kw): pass
+        def start(self): pass
+
+    import apscheduler.schedulers.blocking as blocking
+    monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
+
+    root = _logging.getLogger()
+    saved = root.handlers[:]
+    try:
+        root.handlers = []
+        schedule._run_scheduler(lambda: None)
+        assert root.handlers, "the daemon installed no handler"
+        assert "%(asctime)s" in root.handlers[0].formatter._fmt
+    finally:
+        root.handlers = saved

@@ -316,7 +316,7 @@ test('a target role saved after the pass that skipped triage for want of one ans
     expect(line(pass({ counts: NO_KEY }), { profileSavedAt: saved(0.5) })).toMatch(/no_api_key/)
 })
 
-// The worker starts no pass while the settings are invalid (run.py pass_due), so that record
+// The worker starts no pass while the settings are invalid (schedule.py pass_due), so that record
 // grows old beside a healthy worker.
 test('invalid settings during setup: the checklist says it, and the worker is not called stopped for waiting', () => {
     const setup = (provider: boolean) => ({ complete: false, steps: { provider, triage: true } })

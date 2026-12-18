@@ -121,6 +121,8 @@ The worker hosts no MCP server: the web app serves MCP over HTTP
 ## Module map
 
 - **Entry points:** `run.py` (pipeline pass / daemon), `doctor.py` (preflight).
+- **The daemon:** `schedule.py` (whether a pass is due), `lock.py` (one pass at a time per
+  database), `polls.py` (the answers to the web's connection tests and board checks).
 - **Pipeline stages:** `fetch/` (board adapters + recipe executors), `feed/`
   (discovery feeds), `scope.py` (the title and age filter), `requirements/` (the requirements stage + provider backends), `triage.py`
   (triage, the keep or cut stage; `jev_contract.py` validates its packs and replies),

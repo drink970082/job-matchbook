@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from ats_worker import db, provider_check, run
+from ats_worker import db, polls, provider_check, run
 from ats_worker.requirements.errors import ModelResponseError
 from tests._helpers import bootstrap_db
 
@@ -193,6 +193,12 @@ def test_openrouter_native_without_a_key_is_provider_auth_and_sends_nothing(tmp_
     assert rows[1]["category"] == "provider_auth" and http.calls == []
 
 
+def _answer(dbfile, *, build=None, **kw):
+    """The daemon's connection-test poll as `main` wires it: the check is `check_providers`."""
+    return polls.answer_connection_tests(
+        dbfile, check=lambda: run.check_providers(dbfile, build=build), **kw)
+
+
 def test_a_recent_request_is_answered_and_an_old_one_is_left(tmp_path):
     dbfile = bootstrap_db(tmp_path / "a.db")
     _store(dbfile, {"provider_backend": "codex"})
@@ -206,8 +212,7 @@ def test_a_recent_request_is_answered_and_an_old_one_is_left(tmp_path):
         built.append(backend)
         return lambda prompt, schema: {"ok": True}
 
-    assert run.answer_connection_tests(dbfile, build=build,
-                                       now=now) == 1
+    assert _answer(dbfile, build=build, now=now) == 1
     old, recent = _tests(dbfile)
     assert old["finished_at"] is None and old["result_json"] is None
     assert recent["finished_at"] and json.loads(recent["result_json"])[0] == {
@@ -215,8 +220,7 @@ def test_a_recent_request_is_answered_and_an_old_one_is_left(tmp_path):
         "category": None}
     assert built == ["codex"]
     # Nothing pending: no settings read, no call.
-    assert run.answer_connection_tests(dbfile, build=build,
-                                       now=now) == 0
+    assert _answer(dbfile, build=build, now=now) == 0
     assert built == ["codex"]
 
 
@@ -234,14 +238,13 @@ def test_a_result_that_cannot_be_written_is_not_retried(tmp_path, monkeypatch):
         return lambda prompt, schema: {"ok": True}
 
     def locked(*_a, **_k):
-        raise run.db.sqlite3.OperationalError("database is locked")
+        raise db.sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(run.db, "finish_connection_tests", locked)
+    monkeypatch.setattr(db, "finish_connection_tests", locked)
     with pytest.raises(Exception, match="locked"):
-        run.answer_connection_tests(dbfile, build=build, now=now)
+        _answer(dbfile, build=build, now=now)
     for _ in range(3):
-        assert run.answer_connection_tests(dbfile, build=build,
-                                           now=now) == 0
+        assert _answer(dbfile, build=build, now=now) == 0
     assert calls == ["codex"]
     [row] = _tests(dbfile)
     assert row["finished_at"] and row["result_json"] is None
@@ -253,7 +256,7 @@ def test_requests_older_than_a_day_are_deleted(tmp_path):
     fmt = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))  # noqa: E731
     _request(dbfile, fmt(now - 2 * 86400))
     _request(dbfile, fmt(now - 3600))
-    assert run.answer_connection_tests(dbfile, now=now) == 0
+    assert _answer(dbfile, now=now) == 0
     assert [r["requested_at"] for r in _tests(dbfile)] == [fmt(now - 3600)]
 
 
@@ -263,7 +266,7 @@ def test_a_database_without_the_table_answers_nothing(tmp_path):
     conn.execute("DROP TABLE connection_tests")
     conn.commit()
     conn.close()
-    assert run.answer_connection_tests(dbfile) == 0
+    assert _answer(dbfile) == 0
 
 
 def test_the_daemon_poll_survives_a_failed_check(caplog):
@@ -274,8 +277,8 @@ def test_the_daemon_poll_survives_a_failed_check(caplog):
         if len(ticks) == 1:
             raise RuntimeError("database is locked")
 
-    run._check_loop(tick, sleep=sleeps.append, running=lambda: len(ticks) < 2)
-    assert len(ticks) == 2 and sleeps == [run.CHECK_POLL_S] * 2
+    polls._check_loop(tick, sleep=sleeps.append, running=lambda: len(ticks) < 2)
+    assert len(ticks) == 2 and sleeps == [polls.CHECK_POLL_S] * 2
     assert "check poll failed" in caplog.text
 
 
@@ -305,6 +308,7 @@ def test_the_daemon_starts_the_connection_test_and_board_check_polls(monkeypatch
     _daemon_harness(monkeypatch)
     run.main(["--env", str(tmp_path / "none.env")])
     assert len(check_loops) == 2
-    monkeypatch.setattr(run, "answer_connection_tests", lambda *a, **k: 3)
+    monkeypatch.setattr(run, "check_providers", lambda db_path: 3)
+    monkeypatch.setattr(run, "answer_connection_tests", lambda db_path, *, check: check())
     monkeypatch.setattr(run, "answer_board_checks", lambda *a, **k: 4)
     assert [loop() for loop in check_loops] == [3, 4]
