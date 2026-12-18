@@ -1,5 +1,5 @@
 /**
- * #158 acceptance, widened by #207/#208 and by #319 (DEC-1): Jobs and Activity
+ * #158 acceptance, widened by #207/#208 and by #319: Jobs and Activity
  * are read-only except Mark Applied (or linking the application already recorded, #241),
  * Not interested and Rescue, the last two the override (cutJob and rescueJob, with
  * undoOverride for Undo); Sources adds and removes boards. Display components import no server action; the

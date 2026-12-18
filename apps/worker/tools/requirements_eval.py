@@ -287,7 +287,7 @@ def render(results: list[dict], summary: dict, meta: dict) -> str:
         lines.append("")
     misses = [r for r in results if r["miss"] and r["gate"]]
     if misses:
-        lines += ["## Misses — reported, not gated (each costs one paid fit call)", ""]
+        lines += ["## Misses — reported, not gated (each goes on to triage)", ""]
         lines += ["| id | req | company | title | note |", "|---|---|---|---|---|"]
         for r in misses:
             lines.append(f"| {r['id']} | {r['drawn_for']} | {r['company']} | "

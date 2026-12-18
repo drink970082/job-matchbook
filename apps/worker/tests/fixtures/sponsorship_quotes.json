@@ -1,5 +1,5 @@
 {
-  "_readme": "Corpus for score.screen._quote_on_topic. Every sentence came from a real posting, a labeled row in the 2026-07-25 set, or a code review that produced it as a concrete counter-example -- none are invented to fit the implementation. Costs are asymmetric: a must_keep failure SILENTLY DISCARDS A REAL JOB; a must_flag failure wastes one paid fit call. Grow must_keep whenever a collision is found. Add a vocabulary term only with a must_flag sentence that needs it AND must_keep still passing.",
+  "_readme": "Corpus for the sponsorship check (requirements/engine.py: sponsorship_snippets and the offers veto). Every sentence came from a real posting, a labeled row in the 2026-07-25 set, or a code review that produced it as a concrete counter-example -- none are invented to fit the implementation. Costs are asymmetric: a must_keep failure SILENTLY DISCARDS A REAL JOB; a must_flag failure sends the posting on to triage. Grow must_keep whenever a collision is found. Add a vocabulary term only with a must_flag sentence that needs it AND must_keep still passing.",
   "must_keep": [
     "We do not require any assistance from third-parties including agencies in the recruitment of this role",
     "TikTok will be prioritizing applicants who have a current right to work in Singapore, and do not require sponsorship of a visa.",

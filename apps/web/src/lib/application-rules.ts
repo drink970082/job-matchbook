@@ -179,8 +179,7 @@ export async function linkPosting(tx: Prisma.TransactionClient, applicationId: n
     await tx.audit_log.create({ data: applicationAudit(actor, 'link', applicationId, { ...row, job_posting: job }) })
 }
 
-// The posting each application URL names, for linking a new application to it (DEC-3,
-// #321): keyed by urlIdentity, present only when exactly one stored posting has that URL
+// The posting each application URL names, for linking a new application to it (#321): keyed by urlIdentity, present only when exactly one stored posting has that URL
 // and no application has it yet. A URL two postings share (a feed and a board, which dedup
 // keeps apart) names none. One query for any number of URLs (a CSV import).
 // Reads every posting's URL; filter by host in SQL if that ever shows.
