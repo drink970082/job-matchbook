@@ -81,7 +81,8 @@ export function SourceSettings() {
                 <Help>
                     Fetch the watchlist boards whose source is <code>browser</code>. They drive a headless Chromium, so the
                     worker needs Playwright: <code>pip install -r requirements-browser.txt &amp;&amp; playwright install chromium</code>.
-                    Off, those boards are skipped and shown as disabled.
+                    Off, those boards are skipped and shown as disabled. On, a Workday board that answers the worker
+                    with a bot wall is also read through its own career page in Chromium.
                 </Help>
                 {noPlaywright && <p className="text-sm text-destructive">
                     The last pass had browser sources on, but the worker has no Playwright: any browser-source board fails until it is installed.

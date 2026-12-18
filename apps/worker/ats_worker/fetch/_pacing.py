@@ -17,7 +17,9 @@ Every Workday and phenom request goes through the one `PACER`, which
 - raises `BotWall` on a Cloudflare challenge (`util.is_bot_wall`), at once: no wait answers
   it. The host then gets no request for the rest of the pass, in any stage: every later one
   raises `BotWall` with `remembered` set. The next pass asks the host again. Outside a pass
-  (the add-a-board check) a wall is remembered for COOLDOWN.
+  (the add-a-board check) a wall is remembered for COOLDOWN. A wall is remembered per
+  `client`: one that walls plain HTTP need not wall the browser (`browser.page_client`), so
+  each has its own. The spacing and a rate limit's cooldown are the host's, whoever asks.
 
 The detail pages of the recipe and iCIMS boards (`_detail.http_doc`) go through it for the
 bot wall alone: they are neither spaced nor retried.
@@ -75,7 +77,8 @@ class HostPacer:
         self._clock, self._sleep, self._wall = clock, sleep, wall
         self._lock = threading.Lock()
         self._next: dict[str, float] = {}        # host -> earliest next send
-        self._cooling: dict[str, tuple[float, object]] = {}  # host -> (until, answer)
+        self._cooling: dict[str, tuple[float, object]] = {}  # host -> (until, its last 429)
+        self._walls: dict[tuple[str, str], tuple[float, object]] = {}  # (client, host) -> (until, wall)
         self._in_pass = False
 
     def pass_boundary(self, *, started: bool) -> None:
@@ -84,23 +87,24 @@ class HostPacer:
         cooldown is the server's to end, so it stays."""
         with self._lock:
             self._in_pass = started
-            self._cooling = {h: c for h, c in self._cooling.items() if not is_bot_wall(c[1])}
+            self._walls.clear()
 
-    def _cooled(self, host: str):
+    def _cooled(self, host: str, client: str = ""):
         """What the host answers while it cools down (its last 429), or None; raises for a
-        walled host. Called with the lock held."""
+        host that walled `client`. Called with the lock held."""
+        until, wall = self._walls.get((client, host), (0.0, None))
+        if wall is not None and until > self._clock():
+            raise BotWall(wall, host, remembered=True)
         until, resp = self._cooling.get(host, (0.0, None))
         if resp is None or until <= self._clock():
             return None
-        if is_bot_wall(resp):
-            raise BotWall(resp, host, remembered=True)
         return resp
 
-    def _slot(self, host: str, delay: float = 0.0, spaced: bool = True):
+    def _slot(self, host: str, delay: float = 0.0, spaced: bool = True, client: str = ""):
         """Reserve the host's next send slot and wait for it; None to send, or the
         cached 429 while the host is cooling down."""
         with self._lock:
-            cached = self._cooled(host)
+            cached = self._cooled(host, client)
             if cached is not None:
                 return cached
             now = self._clock()
@@ -110,7 +114,7 @@ class HostPacer:
         if at > now:
             self._sleep(at - now)
             with self._lock:   # another thread may have cooled the host meanwhile
-                return self._cooled(host)
+                return self._cooled(host, client)
         return None
 
     def _wait(self, resp, backoff: float) -> float:
@@ -134,20 +138,22 @@ class HostPacer:
         wait = retry_after(resp, self._wall())
         return wait is not None and wait > MAX_DELAY
 
-    def request(self, http, method: str, url: str, *, throttle=(429,), spaced: bool = True, **kwargs):
+    def request(self, http, method: str, url: str, *, throttle=(429,), spaced: bool = True,
+                client: str = "", **kwargs):
         """`throttle`: the statuses that are waited on, retried, and cool the host when
         they last. Empty: the request is only spaced, and any answer is the caller's.
-        `spaced` False: not that either, so only the rule of the bot wall is left."""
+        `spaced` False: not that either, so only the rule of the bot wall is left.
+        `client`: who asks, for the wall's memory alone ("" plain HTTP, "browser")."""
         host = urlparse(url).hostname or ""
         delay, cool = 0.0, COOLDOWN
         for attempt in range(RETRIES + 1):
-            cached = self._slot(host, delay, spaced)
+            cached = self._slot(host, delay, spaced, client)
             if cached is not None:
                 return cached
             resp = get_redirect_safe(http, url, method=method, **kwargs)
             if is_bot_wall(resp):
                 with self._lock:
-                    self._cooling[host] = (
+                    self._walls[(client, host)] = (
                         math.inf if self._in_pass else self._clock() + COOLDOWN, resp)
                 raise BotWall(resp, host)
             if getattr(resp, "status_code", None) not in throttle:
@@ -158,9 +164,7 @@ class HostPacer:
                 break   # the server asked for longer than a pass should wait
             delay = self._wait(resp, BACKOFF * 2 ** attempt)
         with self._lock:
-            until, held = self._cooling.get(host, (0.0, None))
-            if not (is_bot_wall(held) and until > self._clock()):   # another thread's wall stays
-                self._cooling[host] = (self._clock() + cool, resp)
+            self._cooling[host] = (self._clock() + cool, resp)
         return resp
 
 

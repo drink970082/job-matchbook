@@ -23,7 +23,7 @@ import requests
 
 from . import db, triage, pipeline, profile, provider_check
 from . import settings as settings_mod
-from .fetch import fetch_company, fetch_one_company, pass_boundary
+from .fetch import WALLED_BY_BROWSER_SOURCES, fetch_company, fetch_one_company, pass_boundary
 from .feed import embedded_gh, simplify
 from .lock import PassInProgress, pass_lock
 from .polls import _start_check_loop, answer_board_checks, answer_connection_tests
@@ -195,14 +195,21 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
             for c in skipped:  # health reads `disabled`, not a never-fetched mystery
                 pipeline.record_health(conn, c, now=now, status="disabled")
             companies = [c for c in companies if c["source"] != "browser"]
-        elif any(c["source"] == "browser" for c in companies) and not playwright_available():
+        elif (any(c["source"] == "browser" or c["source"] in WALLED_BY_BROWSER_SOURCES
+                  for c in companies) and not playwright_available()):
             print("[browser] browser sources are on, but this worker has no Playwright: "
-                  "every browser-source board fails this pass (install "
-                  "requirements-browser.txt)")
+                  "every browser-source board fails this pass, and a board behind the bot "
+                  "wall stays there (install requirements-browser.txt)")
+        # With browser sources on, a board that walls plain HTTP is read through its own page
+        # in Chromium (`fetch.WALLED_BY_BROWSER_SOURCES`), where Playwright is installed.
+        walled_by_browser = st.browser_sources and playwright_available()
+
+        def fetch_board(source, slug, name, **kw):
+            return fetch_company(source, slug, name, browser=walled_by_browser, **kw)
 
         fetch_counts: dict = {}
         pipeline.run_fetch(conn, companies, list(scope.title_include), now=now,
-                           fetch_fn=fetch_company, title_exclude=list(scope.title_exclude),
+                           fetch_fn=fetch_board, title_exclude=list(scope.title_exclude),
                            max_age_days=scope.max_age_days, candidate=gate_candidate,
                            profile_version=version, counts=fetch_counts)
         record("fetch", fetch_counts)

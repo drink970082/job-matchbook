@@ -7,6 +7,16 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A Workday board behind the bot wall is read through its career page (#401)**: with browser
+  sources on and Playwright installed, a Workday board whose list answers plain HTTP with the
+  Cloudflare challenge is read again in Chromium, not failed. The worker opens the board's career
+  page in the stealth-patched context (the `browser` executor's, with its SSRF guards), waits for
+  the page's own list call, and sends the list and detail calls as the page's own requests, through
+  the same pacer and stub gate. The page's wall is a passive one: nothing answers a challenge, and a
+  page that is still walled stays `bot_wall`. The pacer now remembers a wall per client (plain HTTP,
+  browser) and a rate limit per host. The Workday adapter takes a board's total from the first list
+  page alone: Workday says 0 on the later ones, so a board stopped after 40 postings. Live, two walled
+  boards (5 and 2,000 postings) answered the page in 2.5-3.3 s, with 3 descriptions each.
 - **The two Citadel browser recipes match the current pages (#406)**: both sites moved to a new
   build, and the stored recipes matched no card. The new recipes read `a[data-career-card]` cards
   (title `h3`, location `[data-career-card-content] p`), page with `?page={n}`, and take the

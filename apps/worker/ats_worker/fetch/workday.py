@@ -8,6 +8,12 @@ e.g. "arrowstreetcapital/wd5/Campus_Careers".
   list:   POST {host}/wday/cxs/{tenant}/{site}/jobs   body {appliedFacets,limit,offset,searchText}
   detail: GET  {host}/wday/cxs/{tenant}/{site}{externalPath}
   host:   https://{tenant}.{dc}.myworkdayjobs.com
+  page:   {host}/{site}, the career page, which makes the same list and detail calls
+
+Most tenants answer this client with the bot wall. With browser sources on (`browser=True`),
+a board whose first list page is the wall is read again through Chromium: the career page is
+opened, and the same calls go out as the page's own requests (`browser.page_client`), under
+the same pacing, gate and stop rules.
 """
 from __future__ import annotations
 
@@ -18,9 +24,10 @@ from urllib.parse import urlparse
 import requests
 
 from ats_worker.fetch import _pacing
+from ats_worker.fetch import browser as chromium
 from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._paged import paged_details
-from ats_worker.util import html_to_text, slug_url, to_iso_date
+from ats_worker.util import BotWall, html_to_text, slug_url, to_iso_date
 
 SOURCE = "workday"
 CAPABILITIES = Capabilities(
@@ -38,7 +45,8 @@ CAPABILITIES = Capabilities(
     # Stubs carry jobReqId, not the stored GUID, and a failed detail drops the row.
     # run_expire's per-id check still closes these rows (through `recheck_id`: fetch_one
     # takes the job path).
-    absence_closes=False)
+    absence_closes=False,
+    walled_by_browser=True)
 _CXS = "https://{tenant}.{dc}.myworkdayjobs.com/wday/cxs/{tenant}/{site}"
 _JSON = {"Content-Type": "application/json"}
 PAGE = 20  # Workday hard-caps the list page size at 20
@@ -129,6 +137,19 @@ def recheck_id(row) -> str | None:
     return "/job/" + "/".join(tail)
 
 
+def career_page(slug: str) -> str:
+    """The board's career page, the one a visitor opens: `{host}/{site}`."""
+    cxs = _cxs(slug)
+    return cxs.split("/wday/cxs/", 1)[0] + "/" + slug.split("/")[2]
+
+
+def _same_url(seen: str, want: str) -> bool:
+    """Whether Chromium's `seen` is `want`: Chromium lowercases the host, and a slug's tenant
+    may be written in capitals."""
+    a, b = urlparse(seen), urlparse(want)
+    return (a.scheme, (a.hostname or ""), a.path.lower()) == (b.scheme, (b.hostname or ""), b.path.lower())
+
+
 def detail_host(slug: str) -> str:
     return urlparse(_cxs(slug)).hostname
 
@@ -157,7 +178,7 @@ def fetch_one(slug: str, external_id: str, company_name: str,
 
 def fetch(slug: str, company_name: str, session: requests.Session | None = None,
           timeout: int = 20, keep=None, now=None,
-          stopped: list | None = None) -> list[dict]:
+          stopped: list | None = None, browser: bool = False) -> list[dict]:
     """List a workday board. `keep(stub) -> 'drop' | ...` is an OPTIONAL fetch-cost
     gate: the list stub already carries the title, so a title/age-rejected posting
     can skip its detail GET (the dominant cost — one per posting on boards that run
@@ -169,18 +190,43 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
     insert a SECOND row under the GUID. Every non-'drop' verdict therefore falls
     through and hydrates, which is also the fail-open path for a broken predicate.
 
-    `stopped`: see `_paged.paged_details`."""
+    `stopped`: see `_paged.paged_details`.
+
+    `browser`: when the first list page is the bot wall, read the board through the career
+    page in Chromium rather than fail it (the module docstring). Only the first page: a wall
+    past it stops the board as any other does, and the next pass starts over HTTP."""
+    board: dict = {}
+    try:
+        return _walk(session, slug, company_name, timeout, keep, now, stopped, board)
+    except BotWall:
+        if not browser or "total" in board:   # a page was read: the gate saw its stubs
+            raise
+    print(f"[fetch] {SOURCE}/{slug}: the list is behind the bot wall; reading it through "
+          "the career page in the browser")
+    with chromium.page_client(career_page(slug), timeout=timeout,
+                              ready=lambda url, method: method == "POST"
+                              and _same_url(url, _cxs(slug) + "/jobs")) as page:
+        return _walk(page, slug, company_name, timeout, keep, now, stopped, {},
+                     client=chromium.SOURCE)
+
+
+def _walk(session, slug, company_name, timeout, keep, now, stopped, board, client=""):
+    """`fetch` over one client: plain HTTP, or a career page's (`client`, for the pacer).
+    `board` gets the board's total once the first page is read."""
     cxs = _cxs(slug)
 
     def _page(http, offset):
         resp = _pacing.PACER.request(
             http, "post", cxs + "/jobs",
             json={"appliedFacets": {}, "limit": PAGE, "offset": offset, "searchText": ""},
-            headers=_JSON, timeout=timeout,
+            headers=_JSON, timeout=timeout, client=client,
         )
         resp.raise_for_status()
         data = resp.json()
-        return parse_listing(data), data.get("total")
+        # The board's total is on the first page alone: the later ones say 0.
+        if offset == 0:
+            board["total"] = data.get("total")
+        return parse_listing(data), board.get("total")
 
     def _row(http, stub, detail):
         # (m3: an empty external_id — no id, no jobReqId — is skipped by paged_details.)
@@ -191,7 +237,7 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
 
         def job():
             resp = _pacing.PACER.request(http, "get", cxs + stub["externalPath"],
-                                         headers=_JSON, timeout=timeout)
+                                         headers=_JSON, timeout=timeout, client=client)
             resp.raise_for_status()
             payload = resp.json()
             if payload.get("jobPostingInfo") is None:

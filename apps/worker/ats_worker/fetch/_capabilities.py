@@ -59,3 +59,6 @@ class Capabilities:
     # early, returning the postings it had walked instead of raising. The caller records
     # that error as the board's health and counts no absence from the short list.
     reports_stop: bool = False
+    # `fetch` accepts `browser`: with browser sources on, a board whose list answers plain HTTP
+    # with the bot wall is read through its own page in Chromium instead.
+    walled_by_browser: bool = False

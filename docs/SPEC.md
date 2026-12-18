@@ -441,15 +441,20 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     the first page it raises. A phenom detail call is spaced but not retried. The other
     adapters do not retry.
   - **Bot wall.** Most Workday tenants answer this client with a Cloudflare challenge page,
-    as a 429 or a 403. It is not a rate limit, and the worker does not try to get around it
-    (principle 8): it says so. `util.is_bot_wall` takes a response for the wall only when
+    as a 429 or a 403. It is not a rate limit, and nothing answers it (principle 8): the
+    worker says so, and with browser sources on reads a walled Workday board once through its
+    own career page ("A walled Workday board through the browser" below). `util.is_bot_wall` takes a response for the wall only when
     every fact holds: status 403 or 429, `Server: cloudflare`, `text/html`, no
     `Retry-After`, and the challenge itself (the `cf-mitigated: challenge` header, or text
     only that page carries). Cloudflare's own rate-limit (1015) and block (1020) pages share
     all but the last, so anything short of it keeps its HTTP category, and a 429 its retries.
     Any board's failure with such a response has the category `bot_wall`. On Workday and
     phenom the pacer raises `BotWall` at once, with no wait and no retry, and sends that host
-    nothing more for the rest of the pass, in the board fetch, the feed and the re-check; the
+    nothing more over plain HTTP for the rest of the pass, in the board fetch, the feed and
+    the re-check. The wall is remembered per client: with browser sources on, a Workday board
+    whose first list page is walled is read once through its career page, and a wall the
+    browser meets ends that host's browser reads for the pass too, so both clients are then
+    stopped. Spacing and a 429's cooldown are per host, whichever client met them. The
     next pass asks again (`run_fetch` starts that period and `run_expire` ends it, or
     `run_once` when the pass dies first). A phenom,
     workday or smartrecruiters board that meets the wall past its first list page stops
@@ -483,6 +488,23 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     later pass reads it, unless that pass is stopped at the same place. The reason goes through `stopped` to the board's health:
     `bot_wall`, `http_429` when the last failure was a 429, else `detail_breaker`. A
     board too short to be cut that way gets the same health when no detail call was answered.
+    Workday states a board's total on its first list page only (the later ones say 0), so that
+    one is the total.
+  - **A walled Workday board through the browser (#401).** With browser sources on and
+    Playwright installed, a Workday board whose first list page is the bot wall
+    (`fetch.WALLED_BY_BROWSER_SOURCES`) is read again through Chromium, not failed. The worker
+    opens the board's career page (`{host}/{site}`) in the stealth-patched context with the
+    SSRF route guard and the redirect backstop (`browser.page_client`, the same page set-up
+    as the `browser` executor), and waits for the page's own list call. The list pages and
+    the detail calls then go out as the page's own `fetch()`, to the page's origin only and
+    following no redirect, through the same pacer: the same spacing, the same 429 retries,
+    and the stub gate before every detail call, under the rules of a paged board above. The
+    pacer remembers a wall per client, so plain HTTP's wall does not stop the browser, and
+    a rate limit per host, whoever met it. Nothing answers a challenge: when the page's list
+    call is itself the wall, or the page is served a challenge and never lists, the board
+    stays `bot_wall`; a page that neither lists nor is walled fails as `timeout`. Each pass
+    asks over plain HTTP first. The feed, the re-check and the add-a-board check still ask
+    over plain HTTP, so a walled board's postings are still not re-checked.
   - **Recipes.** `custom` (plain HTTP, `json` or `next-data`) and `browser` (headless
     Chromium and CSS selectors) fetch a board from a stored recipe with no per-site code;
     a board a recipe cannot express is a `browser` recipe, never a new adapter.
@@ -495,7 +517,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     per board: consecutive detail calls that win no new description stop the board, and
     "did this call earn more description" is the signal rather than the HTTP status,
     because a page with no posting on it can be a 200. The `browser` path imports Playwright only
-    when a `browser` row runs, and those rows run only with browser sources on. With
+    when a `browser` row runs or a walled Workday board is read through it, and both happen
+    only with browser sources on. With
     the optional `playwright-stealth` extra the context is patched at creation
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
     under-patches and is not used. Without the extra the context is not patched, and the
@@ -1890,6 +1913,15 @@ changes it.
 | A company that is always challenged does not stop the re-check of the others on its host | `apps/worker/tests/test_bot_wall.py::test_challenged_companies_do_not_stop_the_others_on_their_host` |
 | A pass that dies ends the memory of a wall | `apps/worker/tests/test_bot_wall.py::test_a_pass_that_dies_ends_the_memory_of_a_wall` |
 | A walled host's postings keep their place in the re-check queue and take none of its batch | `apps/worker/tests/test_bot_wall.py::test_the_batch_goes_to_the_boards_that_answer` |
+| With browser sources on, a Workday board that walls plain HTTP is read through its career page, the stub gate before each detail call | `apps/worker/tests/test_workday_browser.py::test_a_walled_board_is_read_through_its_career_page` |
+| A walled Workday board goes to the browser only with browser sources on and Playwright installed | `apps/worker/tests/test_workday_browser.py::test_a_pass_reads_walled_boards_through_the_browser_only_with_browser_sources_on` |
+| The career page's requests are spaced as the plain ones | `apps/worker/tests/test_workday_browser.py::test_the_page_requests_are_paced_as_the_plain_ones` |
+| A page whose list call is the wall, or that is served a challenge and never lists, stays `bot_wall` | `apps/worker/tests/test_workday_browser.py::test_an_interactive_challenge_stays_walled` |
+| The page sends requests to its own origin only | `apps/worker/tests/test_workday_browser.py::test_the_page_asks_its_own_origin_only` |
+| The pacer remembers a wall per client and a rate limit per host | `apps/worker/tests/test_workday_browser.py::test_the_wall_is_remembered_per_client_and_a_rate_limit_per_host` |
+| A Workday board's total is read off its first list page | `apps/worker/tests/test_workday_browser.py::test_the_board_total_is_read_off_the_first_page` |
+| A career page served a 429 that is not the wall is retried and cools the host | `apps/worker/tests/test_workday_browser.py::test_a_career_page_that_is_rate_limited_cools_the_host` |
+| A tenant written in capitals is read through its career page | `apps/worker/tests/test_workday_browser.py::test_a_tenant_written_in_capitals_is_read` |
 | A wall in the middle of a board closes nothing, and a later pass stores the rest | `apps/worker/tests/test_bot_wall.py::test_a_wall_in_the_middle_of_a_board_keeps_what_was_walked_and_a_later_pass_completes_it` |
 | A dead detail endpoint stops a paged board after six calls; the rest is not stored, and a later pass reads it whole | `apps/worker/tests/test_paged.py::test_a_dead_detail_endpoint_stops_the_board_and_a_later_pass_completes_it` |
 | A few neighbouring postings whose detail always fails hide nothing of their board | `apps/worker/tests/test_paged.py::test_a_few_bad_neighbours_hide_nothing_of_a_healthy_board` |
