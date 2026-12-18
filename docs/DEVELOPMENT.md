@@ -96,7 +96,7 @@ review is a separate gate on *merging*, not a second verification of the change.
 - **Branch discipline:** see [§7](#7-working-as-a-team-of-sessions) — `main` is the
   only long-lived branch, substantive work goes on a short-lived branch cut from
   `main`, and it lands as a squash-merged PR once CI is green.
-- Never commit: `.env`, `config.yaml`, `db/`
+- Never commit: `.env`, `config.yaml`, `db/`, anything in `apps/worker/resume/`
   (PRINCIPLES #12).
 
 ---
