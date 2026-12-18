@@ -2,7 +2,8 @@ import { z } from 'zod'
 import schema from './recipe.schema.json'
 
 // The recipe JSON Schema (recipe.schema.json) on the web side: the one check behind the
-// Sources add path and /api/v1/watchlist (MCP add_source sends no recipe until #239). The worker validates the same file
+// Sources add path and /api/v1/watchlist. MCP add_source takes no recipe: it adds known-ATS
+// boards only, and a board that needs a recipe goes through onboard-board. The worker validates the same file
 // (ats_worker/recipe_schema.py); worker/tests/fixtures/recipe-cases.json runs on both.
 
 const VALIDATORS = Object.fromEntries(

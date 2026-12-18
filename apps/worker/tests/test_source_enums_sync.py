@@ -155,7 +155,7 @@ def _cell(text: str) -> str:
 def _spec_matrix() -> list[tuple[str, str]]:
     """(source, watchlist cell) per row of SPEC's source-coverage matrix.
 
-    ponytail: the source name is the platform label's first word, lowercased and
+    The source name is the platform label's first word, lowercased and
     stripped to alnum ('Oracle Cloud HCM' -> oracle, 'Custom (recipe)' -> custom) — a
     convention, not a second mapping table. It has known limits: a platform whose source
     name is not its first word ('SAP SuccessFactors' -> sap) breaks it. That is a LOUD

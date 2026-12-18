@@ -48,7 +48,7 @@ model job_postings {
   override        overrides?
   created_at      String
   posted_at       String? // the date the source gives, as YYYY-MM-DD; null when it gives none: the web then shows the day of created_at as first seen. Rows stored before #472 can hold that day here
-  source_state                    String  @default("unknown") // unknown | available | closed; only closed makes the state closed (unknown is a default nothing writes, read as not closed)
+  source_state                    String  @default("unknown") // unknown | available | closed; only closed makes the state closed. No writer sets unknown, but rows carry the default: every reader treats it as not closed
   source_last_seen_at             String? // latest exact identity seen in a listing or detail response
   source_absent_count             Int     @default(0) // consecutive successful, non-empty board lists without this id; 3 closes it
   source_last_check_attempted_at  String? // latest selected detail check attempt
@@ -62,8 +62,8 @@ model job_postings {
 }
 
 // The requirements stage's result for one posting: complete (a cut sets
-// job_postings.verdict `cut`; its reason is result_json.disqualification_reason), or a
-// provider failure retried on a later pass. A failed recheck keeps the complete result.
+// job_postings.verdict `cut`; its reason is the checks in result_json.requirements that
+// failed, derived in lib/posting-reason.ts), or a provider failure retried on a later pass. A failed recheck keeps the complete result.
 model requirements_verdicts {
   id                Int          @id @default(autoincrement())
   job_posting_id    Int          @unique
@@ -181,7 +181,8 @@ model audit_log {
   @@index([entity, id])
 }
 
-// Key-value store. The web writes one key, 'categories', whose `value` is a JSON string
+// Key-value store, read by key: a row of any other key (an instance can hold a leftover
+// 'evaluate_once_migrated_at') is ignored. The web writes one key, 'categories', whose `value` is a JSON string
 // array: the user-chosen application category vocabulary (src/lib/category-actions.ts
 // getCategories/setCategories); MCP returns that value only. The worker keeps one key of its
 // own, 'requirements_lead', which group of the requirements queue goes first; it is no setting.
@@ -216,7 +217,7 @@ model candidate_profile {
   open_to               String  @default("[]") // JSON string array
   not_interested        String  @default("[]") // JSON string array
   version               Int     @default(1) // +1 per actual change
-  actor                 String  // config | web | mcp (migration on rows the retired profile migration wrote)
+  actor                 String  // web | mcp is written; a row neither has rewritten can still hold config or migration
   changed_at            String?
   confirmed_at          String?
   updated_at            String

@@ -28,7 +28,6 @@ class Provider:
     build: Callable
     default_model: str | None
     paid: bool
-    doctor_hint: str          # what the backend needs, shown by `doctor`
     quota: bool = False       # has a subscription usage fetcher (usage._FETCHERS)
     effort: bool = False      # takes a reasoning effort
     model_required: bool = False
@@ -60,17 +59,11 @@ def _api(env, http, model, effort):
 
 
 PROVIDERS: dict[str, Provider] = {p.name: p for p in (
-    Provider("ollama", _ollama, "qwen3.5:4b", paid=False,
-             doctor_hint="a running Ollama (its base URL)"),
-    Provider("codex", _codex, "gpt-5.6-luna", paid=False, quota=True, effort=True,
-             doctor_hint="the codex CLI, logged in (ChatGPT subscription)"),
-    Provider("claude-code", _claude_code, None, paid=False, quota=True,
-             doctor_hint="the claude CLI, logged in (Claude subscription)"),
-    Provider("api", _api, None, paid=True, model_required=True,
-             doctor_hint="a model, plus a base URL (default OpenAI) and a key (omit for "
-                         "a keyless local server)"),
-    Provider("none", lambda *_: None, None, paid=False,
-             doctor_hint="nothing (deterministic gates only; LOW RECALL on sponsorship)"),
+    Provider("ollama", _ollama, "qwen3.5:4b", paid=False),
+    Provider("codex", _codex, "gpt-5.6-luna", paid=False, quota=True, effort=True),
+    Provider("claude-code", _claude_code, None, paid=False, quota=True),
+    Provider("api", _api, None, paid=True, model_required=True),
+    Provider("none", lambda *_: None, None, paid=False),
 )}
 
 

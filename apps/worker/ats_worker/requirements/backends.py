@@ -215,8 +215,7 @@ def make_codex_extract(model: str = DEFAULT_CODEX_MODEL, *,
     Runs TOOL-LESS (`--disable shell_tool`, `web_search="disabled"`) — a security
     boundary, not a tuning choice: a JD is untrusted scraped text and `codex exec` is
     natively an agent holding a shell, so a posting could otherwise ask it to read
-    ~/.codex/auth.json and echo a secret into the output. Same posture as the fit
-    backend. `--ephemeral` suppresses the session rollout so a JD never lands on disk.
+    ~/.codex/auth.json and echo a secret into the output. `--ephemeral` suppresses the session rollout so a JD never lands on disk.
     """
     runner = runner or subprocess.run
 

@@ -179,11 +179,10 @@ export async function linkPosting(tx: Prisma.TransactionClient, applicationId: n
     await tx.audit_log.create({ data: applicationAudit(actor, 'link', applicationId, { ...row, job_posting: job }) })
 }
 
-// The posting each application URL names, for linking a new application to it (DEC-3,
-// #321): keyed by urlIdentity, present only when exactly one stored posting has that URL
+// The posting each application URL names, for linking a new application to it (#321): keyed by urlIdentity, present only when exactly one stored posting has that URL
 // and no application has it yet. A URL two postings share (a feed and a board, which dedup
 // keeps apart) names none. One query for any number of URLs (a CSV import).
-// ponytail: reads every posting's URL; filter by host in SQL if that ever shows.
+// Reads every posting's URL; filter by host in SQL if that ever shows.
 export async function postingsByUrl(tx: Pick<Prisma.TransactionClient, 'job_postings'>, urls: Array<string | null | undefined>): Promise<Map<string, number>> {
     const wanted = new Set(urls.map(urlIdentity).filter((u): u is string => u !== null))
     if (!wanted.size) return new Map()
@@ -216,7 +215,7 @@ export function checkedDate(date: string): string {
 // The application that already records this company and title (#244, normalized), or null.
 // `linked`: this one has a posting, so another that has one too is a different application
 // (a posting links once). An edit asks only when the key changes, so it never finds itself.
-// ponytail: reads every application; a stored key column if there are ever thousands.
+// Reads every application; a stored key column if there are ever thousands.
 export async function findDuplicate(tx: Prisma.TransactionClient, app: { company_name: string; job_title: string }, linked: boolean) {
     const key = duplicateKey(app)
     const rows = await tx.applications.findMany({

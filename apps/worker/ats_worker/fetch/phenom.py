@@ -34,7 +34,7 @@ CAPABILITIES = Capabilities(
 # What `_pacing.PACER` retries on the SEARCH. A real pass (2026-07-22) lost a whole board to a
 # 429 at deep pagination (start=930), so past the first page the pages already walked are
 # kept: after the bounded retries, or at once when Retry-After asks for more than a pass
-# gives one board (DEC-7), which goes to `stopped`.
+# gives one board (retrying sooner is not compliance), which goes to `stopped`.
 #
 # 403 joins 429, measured 2026-07-31. `careers.qualcomm.com` fails EVERY live pass with a
 # 403 deep in pagination at a VARYING offset (start=990 / 1060 / 1220), so the board is
@@ -122,7 +122,7 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
         throttled = resp.status_code in THROTTLE_STATUSES
         if throttled and _pacing.PACER.over_cap(resp):
             # The server asked for a longer wait than a pass gives one board, or for
-            # one it did not state legibly. Retrying sooner is not compliance (DEC-7),
+            # one it did not state legibly. Retrying sooner is not compliance,
             # so the board stops paginating for this pass. Past the first page the
             # pages already walked are kept and the error goes to `stopped`, whose
             # category (http_429 / http_403) run_fetch records as board health; on

@@ -867,7 +867,7 @@ def test_unusable_labels_drop_the_check_rather_than_guessing(labels):
     # A count or vocabulary mismatch means the model answered a different question. The
     # check is dropped and the posting KEPT — the phrasing here is a genuine refusal the
     # closed-list floor does NOT carry, so nothing else can rescue it. That is the
-    # intended trade: a miss costs one paid fit call, a false discard costs the job.
+    # intended trade: a miss goes on to triage, a false cut costs the job.
     jd = _sponsor_jd("Sponsorship for this role is unavailable.")
     assert _requirements_labels(labels, jd)["disqualified"] is False, labels
 
@@ -1037,7 +1037,7 @@ def test_the_narrowed_vocabulary_names_exactly_which_bars_it_gives_up():
     # `sponsor` alone is the retrieval vocabulary, and that is a MEASURED narrowing: every
     # false positive on this path ever recorded came from `citizen`/`visa`/`authoriz`/
     # `right to work`. The cost is real and is stated here rather than hidden: a bar that
-    # never says "sponsor" is not retrieved, so it is a MISS — one paid fit call, and the
+    # never says "sponsor" is not retrieved, so it is a MISS that goes on to triage, and the
     # posting reaches the human. This pins the SIZE of that trade so it cannot grow
     # silently, in either direction.
     flag = _corpus()["must_flag"]

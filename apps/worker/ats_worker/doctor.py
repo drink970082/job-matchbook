@@ -28,12 +28,12 @@ Check = namedtuple("Check", "label ok detail core")
 # Imports needed to run one fetch -> requirements pass; a miss means `make setup` was
 # skipped. `apscheduler` (cron daemon only) is deliberately excluded — it imports
 # lazily, so requiring it here would
-# false-fail a `--once` user on the default ollama provider.
+# false-fail a `--once` user.
 _WORKER_DEPS = ("requests", "bs4", "pycountry", "geonamescache")
 
 
 def _env_file(path: str) -> dict:
-    # ponytail: a deliberate 8-line copy of run.load_env — importing run here would
+    # A deliberate 8-line copy of run.load_env — importing run here would
     # pull .fetch -> bs4, the very dep doctor must be able to run without.
     out: dict[str, str] = {}
     try:

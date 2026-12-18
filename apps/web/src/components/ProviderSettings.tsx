@@ -12,7 +12,7 @@ import {
 } from '@/lib/provider-actions'
 import {
     DEFAULT_BASE_URL, DEFAULT_MODEL, EFFORTS, INITIAL_CAPS, keyBaseUrls, PROVIDER_BACKENDS, PROVIDER_COLUMNS,
-    type ProviderRow, REQUIREMENTS_BACKENDS, SUBSCRIPTION_BACKENDS, TRIAGE_BACKENDS, unvalidated, validateProviderRow,
+    type ProviderRow, SUBSCRIPTION_BACKENDS, TRIAGE_BACKENDS, unvalidated, validateProviderRow,
 } from '@/lib/provider-settings'
 import { toast } from 'sonner'
 
@@ -199,7 +199,7 @@ export function ProviderSettings() {
                 {container && <Help>The worker runs in a container: codex and claude-code need the CLI on the host and work on a native deploy only. For Ollama on the host, set the base URL to http://host.docker.internal:11434.</Help>}
             </div>
             <Slot prefix="provider" label="Default provider" d={d} set={set} backends={PROVIDER_BACKENDS} inherit={false} container={container} />
-            <Slot prefix="requirements" label="Requirements stage provider" d={d} set={set} backends={REQUIREMENTS_BACKENDS} inherit container={container} />
+            <Slot prefix="requirements" label="Requirements stage provider" d={d} set={set} backends={PROVIDER_BACKENDS} inherit container={container} />
             <Slot prefix="triage" label="Triage stage provider" d={d} set={set} backends={TRIAGE_BACKENDS} inherit container={container} />
             <div className="space-y-1">
                 {stageLine('requirements', 'Requirements stage')}

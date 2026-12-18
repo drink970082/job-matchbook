@@ -87,7 +87,7 @@ _VAGUE_TOKENS = frozenset({
 # US-eligible, and treating "Americas" as empty let the named Canada/UK discard it. So
 # they contribute US as weak evidence — err toward keep (PRINCIPLES 3). The cost is
 # accepted and one-directional: "AMER - Canada - Ontario - Toronto" now keeps too, which
-# is one wasted fit call rather than a silently deleted job. LATAM is deliberately NOT
+# is one triage call rather than a silently deleted job. LATAM is deliberately NOT
 # here: it excludes the US.
 # ("NA" is deliberately absent: it is Namibia's ISO code and appears in no live string.)
 _US_INCLUSIVE_REGIONS = frozenset({
@@ -116,9 +116,8 @@ _US_STATE_CODES = {s.code.split("-")[1] for s in pycountry.subdivisions if s.cou
 def _mentions(description: str, hints: tuple[str, ...]) -> bool:
     """True if `description` contains any of `hints`.
 
-    One caller remains — `location_verdict`, which passes the LOCATION STRING (not the
-    JD) to test it for remote wording. The sponsorship half this once backed moved to
-    score/screen.py entirely; the parameter name is a leftover from that."""
+    Its one caller, `location_verdict`, passes the LOCATION STRING (not the JD) to test it
+    for remote wording."""
     t = (description or "").lower()
     return any(h in t for h in hints)
 
