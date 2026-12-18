@@ -29,7 +29,10 @@ it, or list it under "Not yet renamed" with the issue that will.
 ## Elimination
 
 - **candidate profile**: the one stored description of the user: scope, requirements,
-  preferences.
+  background, preferences.
+- **background**: the candidate profile's education and experience rows. A row is not a
+  requirement: only the highest degree derived from the education rows is checked. Triage reads
+  both kinds of row as context.
 - **requirement**: a fact the candidate cannot change: location, work authorization and
   sponsorship, degree, clearance, years of experience; or a limit the user sets: the minimum
   salary. The requirements stage checks all but the years: the triage stage cuts on those.

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AppShell } from '@/components/AppShell'
 import { ProviderSettings } from '@/components/ProviderSettings'
-import { SettingsPanel } from '@/components/SettingsPanel'
+import { CandidateProfileForm } from '@/components/CandidateProfileForm'
 import { answer, ANSWER_MS } from '@/lib/answer'
 import { toast } from 'sonner'
 import { getCandidateProfile, confirmCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
@@ -44,7 +44,7 @@ const store = (patch: Record<string, any>, base: Record<string, any> = {}) => {
 }
 
 const page = async (form: boolean) => AppShell({ active: form ? '/settings' : '/jobs',
-    children: form ? <><ProviderSettings /><SettingsPanel /></> : null })
+    children: form ? <><ProviderSettings /><CandidateProfileForm /></> : null })
 async function open(form = true) {
     const { rerender } = render(await page(form))
     refresh.mockImplementation(async () => { const next = await page(form); act(() => rerender(next)) })

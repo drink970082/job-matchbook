@@ -7,6 +7,17 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The candidate profile form uses the glossary's words (#437)**: the component is
+  `CandidateProfileForm` (was `SettingsPanel`), and its sections are Scope, Requirements, Background,
+  and Preferences and maximum required years. The form and the setup checklist no longer say a
+  requirement cut is free or comes before any paid model, nor that triage runs on a paid model: the
+  requirements stage calls a provider too, and either stage may run on the default provider. "Hard
+  requirement" is "requirement" everywhere but the requirements stage's prompt: in the checklist, the
+  confirm refusal (`Set at least one requirement first`), the MCP `override_job` description and the
+  "Set me up" text. The note beside Save says a change to the maximum required years checks no waiting
+  posting again. The glossary gains **background** (the education and experience rows). The worker runs the shared
+  fixture's setup cases for the requirements and triage steps, and its unused `profile.JSON_FIELDS`
+  is gone.
 - **CI runs the scheduler tests, and the coverage floors hold what is covered (#486)**:
   `requirements-dev.txt` carries `apscheduler`, so the four tests of the daemon's scheduler wiring
   import it instead of skipping themselves in CI, and `_run_scheduler` is no longer excluded from

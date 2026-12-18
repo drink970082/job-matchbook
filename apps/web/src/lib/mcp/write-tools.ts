@@ -110,7 +110,7 @@ export function addWriteTools(server: McpServer) {
     server.registerTool('override_job', {
         description: "Override one posting's verdict ('restore that one' -> kept, a rescue; 'not " +
             "interested' -> cut), or clear the override to return to the stored verdict. kept also " +
-            "rescues a posting a hard requirement cut. It holds until cleared, whatever the worker or the " +
+            "rescues a posting a requirement cut. It holds until cleared, whatever the worker or the " +
             "posting's content does; get_job then shows the reason {by: 'human', text}. `state` in the " +
             'answer is where the posting is now: a closed or applied posting keeps its place (closed, or ' +
             'null with an application) whatever the override says. Audited in web.',

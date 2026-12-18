@@ -100,6 +100,15 @@ def test_any_one_requirement_is_enough_for_a_candidate(field, value):
     assert {k: v for k, v in cand.items() if v} == {field: value}
 
 
+@pytest.mark.parametrize("case", [c for c in CASES["setup"] if c["row"] is not None],
+                         ids=lambda c: c["name"])
+def test_the_setup_steps_requirements_and_triage_are_the_worker_rule(case):
+    """The web's setupSteps decides these two steps; the worker's halves agree on every case."""
+    p = profile.from_row(case["row"])
+    assert (p.requirements_candidate() is not None) == case["steps"]["requirements"]
+    assert (p.triage_texts() is not None) == case["steps"]["triage"]
+
+
 def test_spaces_only_is_no_requirement():
     assert profile.CandidateProfile(work_authorization="  ", security_clearance=" ").requirements_candidate() is None
 
