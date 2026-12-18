@@ -51,7 +51,7 @@ def job_block(posting: dict) -> str:
     return f"{header}Location: {location}\n{description}\n"
 
 def candidate_block(candidate, sponsorship_snippets=()) -> str:
-    """Render the hard-requirement checklist for the requirements call, or '' if nothing
+    """Render the requirements checklist for the requirements call, or '' if nothing
     is configured. Each configured structured field becomes one clause keyed to a
     "requirements" key the model returns a fact under (prose lives in prompts/requirements_stage.txt).
     Only control flow + layout live here.

@@ -26,7 +26,7 @@ CLEARANCE_TOKENS = re.compile(
 _INTERN_TITLE = re.compile(r"\bintern(ship)?s?\b|\bco[\s-]?op\b", re.IGNORECASE)
 
 # Contract / part-time / temporary in the TITLE (#206; job_postings stores no
-# employment-type field). A hard-requirement discard errs toward keep, so only the
+# employment-type field). A requirements cut errs toward keep, so only the
 # unambiguous shapes count: a bracket or a trailing segment that IS the qualifier
 # ("(Contract)", "- 6 Month Contract", ", Part-Time"), or a title leading with
 # "Part-Time" / "Contract-to-Hire". Words inside a role ("Smart Contract Engineer",
