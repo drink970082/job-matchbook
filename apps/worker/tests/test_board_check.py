@@ -9,7 +9,7 @@ import time
 import pytest
 import requests
 
-from ats_worker import db, run
+from ats_worker import db, polls
 from tests._helpers import bootstrap_db
 
 fmt = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))  # noqa: E731
@@ -51,12 +51,12 @@ def test_a_recent_request_is_answered_with_the_verify_board_reason(tmp_path, fet
         seen.append(a)
         return fetch(*a)
 
-    assert run.answer_board_checks(path, has_listings=has_listings, now=now) == 1
+    assert polls.answer_board_checks(path, has_listings=has_listings, now=now) == 1
     [row] = _rows(path)
     assert seen == [("greenhouse", "acme", "Acme")]
     assert row["claimed_at"] and row["finished_at"] and row["reason"] == reason
     # Answered once: the next poll has nothing to do.
-    assert run.answer_board_checks(path, has_listings=has_listings, now=now) == 0
+    assert polls.answer_board_checks(path, has_listings=has_listings, now=now) == 0
     assert len(seen) == 1
 
 
@@ -64,9 +64,9 @@ def test_a_request_nobody_waits_for_is_left_and_a_day_old_one_deleted(tmp_path):
     path = bootstrap_db(tmp_path / "a.db")
     now = time.time()
     _request(path, fmt(now - 2 * 86400), slug="old")
-    _request(path, fmt(now - run.BOARD_CHECK_WINDOW_S - 5), slug="late")
+    _request(path, fmt(now - polls.BOARD_CHECK_WINDOW_S - 5), slug="late")
     calls = []
-    assert run.answer_board_checks(path, has_listings=lambda *a: calls.append(a), now=now) == 0
+    assert polls.answer_board_checks(path, has_listings=lambda *a: calls.append(a), now=now) == 0
     assert calls == []
     assert [(r["slug"], r["finished_at"]) for r in _rows(path)] == [("late", None)]
 
@@ -80,10 +80,10 @@ def test_an_answer_that_cannot_be_written_is_not_fetched_again(tmp_path, monkeyp
     def locked(*_a, **_k):
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(run.db, "finish_board_check", locked)
+    monkeypatch.setattr(db, "finish_board_check", locked)
     with pytest.raises(sqlite3.OperationalError):
-        run.answer_board_checks(path, has_listings=lambda *a: calls.append(a) or True, now=now)
-    assert run.answer_board_checks(path, has_listings=lambda *a: calls.append(a) or True, now=now) == 0
+        polls.answer_board_checks(path, has_listings=lambda *a: calls.append(a) or True, now=now)
+    assert polls.answer_board_checks(path, has_listings=lambda *a: calls.append(a) or True, now=now) == 0
     [row] = _rows(path)
     assert len(calls) == 1 and row["claimed_at"] and row["finished_at"] is None
 
@@ -99,9 +99,9 @@ def test_a_check_another_worker_claimed_is_not_fetched_twice(tmp_path, monkeypat
         conn.commit()
         return rows
 
-    monkeypatch.setattr(run.db, "pending_board_checks", raced)
+    monkeypatch.setattr(db, "pending_board_checks", raced)
     calls = []
-    assert run.answer_board_checks(path, has_listings=lambda *a: calls.append(a)) == 0
+    assert polls.answer_board_checks(path, has_listings=lambda *a: calls.append(a)) == 0
     assert calls == [] and _rows(path)[0]["finished_at"] is None
 
 
@@ -109,7 +109,7 @@ def test_a_recipe_board_is_refused_without_a_fetch(tmp_path):
     path = bootstrap_db(tmp_path / "a.db")
     _request(path, fmt(time.time() - 5), source="custom")
     calls = []
-    run.answer_board_checks(path, has_listings=lambda *a: calls.append(a))
+    polls.answer_board_checks(path, has_listings=lambda *a: calls.append(a))
     assert calls == [] and "onboard-board skill" in _rows(path)[0]["reason"]
 
 
@@ -119,7 +119,7 @@ def test_a_database_without_the_table_answers_nothing(tmp_path):
     conn.execute("DROP TABLE board_checks")
     conn.commit()
     conn.close()
-    assert run.answer_board_checks(path, has_listings=lambda *a: True) == 0
+    assert polls.answer_board_checks(path, has_listings=lambda *a: True) == 0
 
 
 def _watch(path, created_at, slug, status=None):
@@ -141,7 +141,7 @@ def test_a_web_adds_check_is_answered_however_late_unless_a_pass_fetched_the_boa
     _request(path, added, slug="readded")
     _request(path, added, slug="removed")
     seen = []
-    run.answer_board_checks(path, has_listings=lambda _s, slug, _n: seen.append(slug) or True, now=now)
+    polls.answer_board_checks(path, has_listings=lambda _s, slug, _n: seen.append(slug) or True, now=now)
     assert seen == ["waiting"]
 
 
@@ -160,5 +160,5 @@ def test_a_request_add_source_waits_on_goes_before_the_web_adds(tmp_path):
             _request(path, fmt(now), slug="mcp2")
         return True
 
-    assert run.answer_board_checks(path, has_listings=has_listings, now=now) == 5
+    assert polls.answer_board_checks(path, has_listings=has_listings, now=now) == 5
     assert seen == ["mcp1", "web1", "mcp2", "web2", "web3"]

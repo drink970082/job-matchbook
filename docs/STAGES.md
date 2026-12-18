@@ -148,7 +148,7 @@ each subscription provider after the last stage that uses it (SPEC section 7.1).
   confirmation is read with the profile at the start of the pass: one given while a pass
   runs takes effect on the next.
 - **The fetch-time gate.** `run_fetch` and `run_feed` apply the requirements stage's
-  deterministic gates (`requirements.deterministic_requirements`) to newly fetched postings
+  deterministic gates (`requirements.deterministic_gate`) to newly fetched postings
   once the profile is confirmed, whenever a hard requirement is set; before that a posting
   that fails one is stored like any other, and the dry run counts it. A gate miss is stored
   with a completed `requirements_verdicts` row (backend `deterministic`) and the verdict

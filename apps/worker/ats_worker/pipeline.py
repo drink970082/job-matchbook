@@ -1,5 +1,5 @@
-"""Orchestration: fetch postings ('new'), check them against the candidate's hard
-requirements, and expire dead ones.
+"""Orchestration: fetch postings, check them against the candidate's hard requirements,
+triage them, and expire dead ones.
 
 WHY a per-stage, per-item try/except: each stage talks to a flaky external
 (board API, requirements-stage provider). ONE bad posting must never abort the whole batch — on any
@@ -8,11 +8,11 @@ injected worker callables and an explicit `now`, so the whole machine is determi
 and testable without network.
 
 Stage gating:
-  run_fetch  -> inserts brand-new postings ('new', verdict pending); code-only gates
-                store a requirements discard at ingest (run_feed applies the same gate)
+  run_fetch  -> inserts brand-new postings (in progress, no verdict); code-only gates
+                store a requirements cut at ingest (run_feed applies the same gate)
   run_expire -> re-checks a capped batch of live rows from per-listing sources and
                 marks the 404/410 ones source_state='closed'
-  run_requirements -> requirements stage of pending 'new' rows, once each, and again for one
+  run_requirements -> requirements stage of postings in progress, once each, and again for one
                 that still waits for triage when the requirements changed
   run_triage    -> triage (keep or cut) of pending rows that passed, once each
 
@@ -106,9 +106,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
         if not _coarse([stub]):
             return "drop"
         if candidate:
-            verdict = requirements.deterministic_requirements(
-                {"requirements": {}, "disqualified": False, "disqualification_reason": ""},
-                stub, candidate)
+            verdict = requirements.deterministic_gate(stub, candidate)
             if verdict.get("disqualified"):
                 return "discard"
         return "hydrate"
@@ -255,9 +253,7 @@ def _gate_discard(posting: dict, candidate, profile_version: int | None) -> bool
     requirements result `db.upsert_postings` stores with verdict `cut`."""
     if not candidate:
         return False
-    verdict = requirements.deterministic_requirements(
-        {"requirements": {}, "disqualified": False, "disqualification_reason": ""},
-        posting, candidate)
+    verdict = requirements.deterministic_gate(posting, candidate)
     if not verdict.get("disqualified"):
         return False
     posting["requirements"] = {"result": verdict, "evaluator_version": REQUIREMENTS_EVALUATOR_VERSION,
@@ -501,8 +497,8 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
         # rather than at the ingest tail is the whole point: past this line the listing
         # costs a resolve, a board detail fetch and a requirements call. Be exact about the
         # recurrence, because it is easy to overstate — a listing that INGESTS pays
-        # those once (`existing_external_ids` prunes it afterwards and the requirements pass only
-        # reads 'new'), so the win there is one-time and large. What recurs every pass
+        # those once (`existing_external_ids` prunes it afterwards and the requirements stage checks
+        # a posting once), so the win there is one-time and large. What recurs every pass
         # is the resolve for anything that never lands: an unresolvable URL, a board
         # that stops serving the id. A drop here is not counted as unresolved: the
         # operator's own config refused it.
@@ -877,8 +873,7 @@ def preview_gate(conn, *, now: str, candidate) -> dict:
         return tally
     for row in db.get_requirements_candidates(conn, requirements.candidate_hash(candidate)):
         tally["checked"] += 1
-        verdict = requirements.deterministic_requirements(
-            {"requirements": {}, "disqualified": False, "disqualification_reason": ""}, row, candidate)
+        verdict = requirements.deterministic_gate(row, candidate)
         if verdict["disqualified"]:
             tally["would_cut"] += 1
             _count_failed_checks(tally["would_cut_by_reason"], verdict)
@@ -979,11 +974,10 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                 continue
             # Uncertainty keeps: the phrase floor, which a model's labels overrule, does not run.
             # Gates that raise on the posting leave no entry; the posting is still not cut.
-            empty = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
             try:
-                result = requirements.deterministic_requirements(dict(empty), posting, candidate)
+                result = requirements.deterministic_gate(posting, candidate)
             except Exception:  # noqa: BLE001
-                result = empty
+                result = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
             if db.save_requirements(
                     conn, posting_id, state="complete",
                     result={**result, "given_up": True, "candidate_hash": candidate_hash},

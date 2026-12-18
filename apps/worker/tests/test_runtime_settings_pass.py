@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from ats_worker import db, run, settings
+from ats_worker import db, run, schedule, settings
 from tests._helpers import bootstrap_db, insert_boards, make_posting
 
 
@@ -198,7 +198,7 @@ def test_the_daemon_schedules_on_the_stored_interval(tmp_path, stored, expected)
     dbfile = _boot(tmp_path / "a.db")
     _store(dbfile, **stored)
     conn = db.connect(dbfile)
-    assert run.pass_interval(conn) == expected
+    assert schedule.pass_interval(conn) == expected
     conn.close()
 
 

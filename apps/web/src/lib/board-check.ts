@@ -2,7 +2,7 @@ import { prisma } from '@/lib/db'
 
 // The board check (#231): the web cannot fetch a board (the adapters are the worker's), so it
 // asks the worker daemon, as "Test connection" does. One `board_checks` row; the daemon's poll
-// reads the board's list once (run.answer_board_checks, source_check.verify_board) and writes
+// reads the board's list once (polls.answer_board_checks, source_check.verify_board) and writes
 // `reason`, NULL when the board lists a posting. MCP add_source waits for the answer before it
 // adds (`checkBoard`); the Sources tab adds first and shows the answer on the row
 // (`checkState`, #415). Not 'use server': the client imports only the type.
@@ -23,7 +23,7 @@ export function checkState(check: { requested_at: string; claimed_at: string | n
 }
 
 // add_source's wait. The worker polls every 5 s and answers its requests up to 40 s old
-// (run.BOARD_CHECK_WINDOW_S).
+// (polls.BOARD_CHECK_WINDOW_S).
 // 40 s, not a minute: the whole tool call (dry run, wait, add) must answer inside the 60 s
 // request timeout MCP clients commonly default to, so the refusal reaches the caller.
 export const boardCheckTiming = { waitMs: 40_000, pollMs: 500 }

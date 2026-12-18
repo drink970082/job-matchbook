@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from ats_worker import db, profile, run, settings
+from ats_worker import db, profile, run, schedule, settings
 from tests._helpers import bootstrap_db, insert_boards, make_posting, run_pass, store_settings
 
 
@@ -251,7 +251,7 @@ def test_confirming_during_fetch_waits_for_the_catch_up_pass(
     assert _state(dbfile) == {"1": ("in_progress", None, None), "2": ("in_progress", None, None)}
 
     conn = db.connect(dbfile)
-    assert run.pass_due(run._epoch("2026-12-04T11:00:00.000Z"), 24,
+    assert schedule.pass_due(schedule._epoch("2026-12-04T11:00:00.000Z"), 24,
                         last_started=run.last_counted_start(conn),
                         confirmed_at=db.profile_confirmed_at(conn))[0]
     conn.close()

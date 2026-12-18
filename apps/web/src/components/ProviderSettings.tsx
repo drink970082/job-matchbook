@@ -20,7 +20,7 @@ type Loaded = Awaited<ReturnType<typeof getProviderSettings>>
 type Draft = Record<(typeof PROVIDER_COLUMNS)[number], string>
 const EVALUATION = 'https://github.com/drink970082/job-matchbook/blob/main/docs/EVALUATION.md'
 const POLL_MS = 2000
-// The worker answers a request for two minutes (run.CHECK_WINDOW_S).
+// The worker answers a request for two minutes (polls.CHECK_WINDOW_S).
 const POLL_TRIES = 60
 
 // The stored row as form text. A new install (no default provider saved yet) starts from

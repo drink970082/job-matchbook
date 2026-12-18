@@ -96,6 +96,15 @@ def deterministic_requirements(result: dict, posting: dict, candidate: dict | No
                 result["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
     return result
 
+def deterministic_gate(posting: dict, candidate: dict | None) -> dict:
+    """The deterministic requirements gate on its own: `deterministic_requirements` over a
+    fresh empty result. What the fetch-time gate, the dry run before confirmation and a
+    given-up posting store; no LLM."""
+    return deterministic_requirements(
+        {"requirements": {}, "disqualified": False, "disqualification_reason": ""},
+        posting, candidate)
+
+
 def requirements_need_provider(posting: dict, *, extract, candidate: dict | None) -> bool:
     """Return whether ``evaluate_requirements`` will invoke its extraction provider.
 
@@ -106,9 +115,7 @@ def requirements_need_provider(posting: dict, *, extract, candidate: dict | None
     """
     if extract is None:
         return False
-    gated = deterministic_requirements(
-        {"requirements": {}, "disqualified": False, "disqualification_reason": ""},
-        posting, candidate)
+    gated = deterministic_gate(posting, candidate)
     if gated["disqualified"]:
         return False
     description = str(posting.get("description") or "")
@@ -140,13 +147,11 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     # The two CODE-only gates run FIRST, and a disqualification here returns before the
     # model call. They cost 0.26 ms, need no provider, and their verdict already stands
     # whatever the model says (see below), so calling the model first only bought a
-    # ~1.5s GPU round trip for a row that was already dead — 37% of the `new` queue on
+    # ~1.5s GPU round trip for a row that was already dead — 37% of the requirements queue on
     # 2026-07-31. What is given up is the model's degree/authorization/clearance detail
     # on a row nobody will look at, which is the same trade `run_fetch`'s pre-filter
     # already makes by dropping bodyless rows before any call.
-    gated = deterministic_requirements(
-        {"requirements": {}, "disqualified": False, "disqualification_reason": ""},
-        posting, candidate)
+    gated = deterministic_gate(posting, candidate)
     if gated["disqualified"]:
         return gated
 
@@ -210,7 +215,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     # backend the model's labels overrule it; on a dead one nothing does, so an Ollama
     # outage would terminally discard exactly the postings this check was rebuilt to
     # stop discarding. Keeping the key ABSENT here costs nothing: a provider_error row
-    # stays `new`, and the next pass checks it properly. The docstring's "a failure errs toward KEEP, never toward discard" and
+    # stays in progress, and the next pass checks it properly. The docstring's "a failure errs toward KEEP, never toward discard" and
     # docs/STAGES.md section 3.8 both say this out loud.
     if candidate and str(candidate.get("work_authorization") or "").strip() \
             and not provider_error \
