@@ -155,7 +155,7 @@ def fetch(slug: str, company_name: str, recipe: dict,
             user_agent=_UA, viewport={"width": 1920, "height": 1080}).new_page()
         page.route("**/*", _block_unsafe_navigation)
 
-        def render(url: str, wait_sel: str | None = None) -> str:
+        def render(url: str, wait_sel: str | None = None, settle: bool = False) -> str:
             page.goto(url, timeout=timeout * 1000, wait_until="domcontentloaded")
             if not is_safe_public_url(page.url):
                 # Redirect backstop for navigations: page.route fires only for a
@@ -177,10 +177,26 @@ def fetch(slug: str, company_name: str, recipe: dict,
                     page.wait_for_selector(wait_sel, timeout=15000)
                 except Exception:  # noqa: BLE001 — empty/other page: return as-is
                     pass
+            if settle and wait_sel:
+                # The selector can match the server's cards before the client replaces them:
+                # Citadel serves page 1's cards for any `?page=N` and swaps in page N about
+                # 0.5s later, sometimes after `load`. Read too early, pagination stops at
+                # page 1. So a list page is read once its cards held still for a second.
+                last = None
+                for _ in range(15):
+                    try:
+                        now = page.eval_on_selector_all(
+                            wait_sel, "els => els.map(e => e.outerHTML).join('')")
+                    except Exception:  # noqa: BLE001 — the page is read as it is
+                        break
+                    if now == last:
+                        break
+                    last = now
+                    page.wait_for_timeout(1000)
             page.wait_for_timeout(500)
             return page.content()
 
-        first = render(recipe["url"], item_sel)
+        first = render(recipe["url"], item_sel, settle=True)
         postings = parse_jobs([first], recipe, company_name)
         # The first page alone says whether the recipe saw the board: a real page it matches
         # nothing on stays an empty list, whatever the page after it is.
@@ -188,6 +204,7 @@ def fetch(slug: str, company_name: str, recipe: dict,
         seen = {p["external_id"] for p in postings}
         if ptype == "url":
             template, n = page_cfg["template"], page_cfg.get("start", 2)
+            asked_again = False
             while True:
                 page_url = template.format(n=n)
                 if not is_safe_public_url(page_url):
@@ -197,11 +214,21 @@ def fetch(slug: str, company_name: str, recipe: dict,
                     # and permanently drop pages 2+ on a broken template.
                     raise ValueError(
                         f"browser recipe pagination url is not a safe public http(s) URL: {page_url!r}")
-                fresh = [p for p in parse_jobs([render(page_url, item_sel)],
+                fresh = [p for p in parse_jobs([render(page_url, item_sel, settle=True)],
                                                recipe, company_name)
                          if p["external_id"] not in seen]
                 if not fresh:
-                    break  # empty page or all-seen -> past the end
+                    # Empty or all-seen twice -> past the end. Once is not enough: a page
+                    # whose scripts the site refused shows the server's cards, which can be
+                    # page 1's. Citadel Securities answers 403 to the scripts of a page load
+                    # that comes within a few seconds of the first, and serves them again
+                    # after a 3s pause.
+                    if asked_again:
+                        break
+                    asked_again = True
+                    page.wait_for_timeout(5000)
+                    continue
+                asked_again = False
                 seen.update(p["external_id"] for p in fresh)
                 postings.extend(fresh)
                 n += 1
@@ -213,7 +240,8 @@ def fetch(slug: str, company_name: str, recipe: dict,
                 raise wall
             # A later page got past the wall, so the first one is asked for once more.
             try:
-                again = parse_jobs([render(recipe["url"], item_sel)], recipe, company_name)
+                again = parse_jobs([render(recipe["url"], item_sel, settle=True)], recipe,
+                                   company_name)
             except Exception:  # noqa: BLE001 -- an extra request never costs what is listed
                 again = []
             postings = [p for p in again if p["external_id"] not in seen] + postings

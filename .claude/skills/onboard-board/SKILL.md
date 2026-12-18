@@ -123,11 +123,11 @@ read the card structure, and write CSS selectors:
   name: "Citadel Securities"
   recipe:
     url: "https://www.citadelsecurities.com/careers/open-opportunities/"
-    item: "a.careers-listing-card"   # CSS selector for each job card
-    page: { type: url, template: ".../page/{n}/", start: 2 }  # or {type: none}
+    item: "a[data-career-card]"      # CSS selector for each job card
+    page: { type: url, template: ".../open-opportunities/?page={n}", start: 2 }  # or {type: none}
     fields:                          # a selector string (text) OR {selector, attr, extract}
-      title: "h2"
-      location: ".careers-listing-card__location"
+      title: "h3"
+      location: "[data-career-card-content] p"
       url: { attr: href }            # no selector = the item node itself
       external_id: { attr: href, extract: "details/([^/]+)/" }  # regex group 1
       # url may INSTEAD be a "{field}" template over this recipe's own other fields —
@@ -137,7 +137,7 @@ read the card structure, and write CSS selectors:
       #   url: "/s/details?jobReq={external_id}"
       # A name the recipe doesn't define substitutes empty. Relative results are
       # resolved against the recipe url, and the SSRF guard applies as normal.
-    detail: { url_field: job_url, fields: { description: ".single-job-post-description" } }
+    detail: { url_field: job_url, fields: { description: "[data-career-details-description]" } }
 ```
 
 `browser` rows also need browser sources turned on (web Settings, Sources) and the

@@ -501,6 +501,11 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     under-patches and is not used. Without the extra the context is not patched, and the
     executor says so once in a pass that renders a browser board. It and `make doctor` look
     for the extra the same way (`stealth.py`): one too old to have `Stealth` is missing.
+    A browser list page is read once its cards held still for a second, since a client can
+    replace the server's cards after they match (Citadel's `?page=N` shows page 1's cards
+    first). A page that adds no posting is asked for once more after a 5s pause before the
+    list ends: Citadel Securities refuses the scripts of a page load that comes too soon
+    after the first.
   - **SSRF.** A URL taken from third-party HTML (a detail link, a pagination link, an
     embedded-board page) is checked with `util.is_safe_public_url` before it is fetched. It
     accepts only an authority that every HTTP client reads the same way: a plain or
@@ -1931,6 +1936,8 @@ changes it.
 | One challenged render is one failure, and the board goes on | `apps/worker/tests/test_rescued_description.py::test_a_challenged_render_is_one_failure_and_the_board_goes_on` |
 | A browser board whose list is a challenge page is `bot_wall`, not a board that lists nothing | `apps/worker/tests/test_browser.py::test_the_board_health_of_a_challenged_listing_is_bot_wall` |
 | A missing stealth extra is said once per pass | `apps/worker/tests/test_browser.py::test_a_missing_stealth_extra_is_said_once_a_pass` |
+| A browser list page is read after the client replaced the server's cards | `apps/worker/tests/test_browser.py::test_browser_fetch_reads_a_page_after_the_client_renders_it` |
+| A browser list page that adds nothing is asked for once more before the list ends | `apps/worker/tests/test_browser.py::test_a_page_that_adds_nothing_is_asked_for_once_more` |
 | A render without the description's element is no answer | `apps/worker/tests/test_rescued_description.py::test_a_render_that_did_not_finish_is_no_answer` |
 | Rescued postings that fail on every pass keep no new posting out | `apps/worker/tests/test_rescued_description.py::test_rescued_postings_that_always_fail_keep_no_new_posting_out` |
 | The wall is recorded only on rescued postings the board listed | `apps/worker/tests/test_rescued_description.py::test_the_wall_is_recorded_only_on_postings_the_board_listed` |

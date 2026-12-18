@@ -43,11 +43,11 @@
                  "fields": {"description": ".jd", "location": {"selector": ".loc", "attr": "title"}}}}},
     {"source": "browser", "slug": "citadelsecurities.com", "recipe": {
       "url": "https://www.citadelsecurities.com/careers/open-opportunities/", "mode": "html-css",
-      "item": "a.careers-listing-card",
-      "page": {"type": "url", "template": "https://www.citadelsecurities.com/careers/open-opportunities/page/{n}/", "start": 2},
-      "fields": {"title": "h2", "location": ".careers-listing-card__location", "url": {"attr": "href"},
+      "item": "a[data-career-card]",
+      "page": {"type": "url", "template": "https://www.citadelsecurities.com/careers/open-opportunities/?page={n}", "start": 2},
+      "fields": {"title": "h3", "location": "[data-career-card-content] p", "url": {"attr": "href"},
                  "external_id": {"attr": "href", "extract": "details/([^/]+)/"}},
-      "detail": {"url_field": "job_url", "fields": {"description": ".single-job-post-description"}}}},
+      "detail": {"url_field": "job_url", "fields": {"description": "[data-career-details-description]"}}}},
     {"source": "browser", "slug": "rentec.com", "recipe": {
       "url": "https://www.rentec.com/Careers.action?jobs=true", "mode": "html-css",
       "item": "a[href*='selectedPosition=']", "page": {"type": "none"},

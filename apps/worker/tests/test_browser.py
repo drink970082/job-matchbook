@@ -35,33 +35,28 @@ CITADEL_DETAIL = (FIXTURES / "citadel_detail.html").read_text(encoding="utf-8")
 CITADEL_RECIPE = {
     "url": "https://www.citadelsecurities.com/careers/open-opportunities/",
     "mode": "html-css",
-    "item": "a.careers-listing-card",
+    "item": "a[data-career-card]",
     "page": {"type": "url",
-             "template": "https://www.citadelsecurities.com/careers/open-opportunities/page/{n}/",
+             "template": "https://www.citadelsecurities.com/careers/open-opportunities/?page={n}",
              "start": 2},
     "fields": {
-        "title": "h2",
-        "location": ".careers-listing-card__location",
+        "title": "h3",
+        "location": "[data-career-card-content] p",
         "url": {"attr": "href"},
         "external_id": {"attr": "href", "extract": "details/([^/]+)/"},
     },
-    "detail": {"url_field": "job_url", "fields": {"description": ".single-job-post-description"}},
+    "detail": {"url_field": "job_url",
+               "fields": {"description": "[data-career-details-description]"}},
 }
 
-# Citadel (hedge fund): same WordPress theme as Citadel Securities, different host.
+# Citadel (hedge fund): the same site build as Citadel Securities, different host.
 CITADEL_COM_LIST = (FIXTURES / "citadel_com.html").read_text(encoding="utf-8")
 CITADEL_COM_DETAIL = (FIXTURES / "citadel_com_detail.html").read_text(encoding="utf-8")
 CITADEL_COM_RECIPE = {
+    **CITADEL_RECIPE,
     "url": "https://www.citadel.com/careers/open-opportunities/",
-    "mode": "html-css",
-    "item": "a.careers-listing-card",
     "page": {"type": "url",
-             "template": "https://www.citadel.com/careers/open-opportunities/page/{n}/", "start": 2},
-    "fields": {
-        "title": "h2", "location": ".careers-listing-card__location",
-        "url": {"attr": "href"}, "external_id": {"attr": "href", "extract": "details/([^/]+)/"},
-    },
-    "detail": {"url_field": "job_url", "fields": {"description": ".single-job-post-description"}},
+             "template": "https://www.citadel.com/careers/open-opportunities/?page={n}", "start": 2},
 }
 
 # Renaissance (rentec): self-hosted Struts; the job title is the anchor's OWN text
@@ -130,7 +125,7 @@ def test_block_unsafe_navigation_continues_public_target():
 class _FakePage:
     """Just enough of Playwright's Page surface for `fetch` to drive: goto()
     records the requested URL and switches content() to whatever `content_map`
-    has for it (missing -> ''), wait_for_* are no-ops.
+    has for it (missing -> ''), wait_for_selector is a no-op.
 
     `final_url_map` (requested url -> landed url) models a server-side redirect:
     Playwright's real `page.url` reflects the URL the browser actually landed on
@@ -138,23 +133,36 @@ class _FakePage:
     default, `None`) leaves `self.url` equal to the requested URL — the existing
     no-redirect tests are unaffected."""
 
-    def __init__(self, content_map: dict[str, str], final_url_map: dict[str, str] | None = None):
+    def __init__(self, content_map: dict[str, str], final_url_map: dict[str, str] | None = None,
+                 rendered_map: dict[str, str] | None = None):
         self.goto_calls: list[str] = []
         self._content_map = content_map
         self._final_url_map = final_url_map or {}
+        self._rendered_map = rendered_map or {}
         self._current = ""
+        self._waited = 0
         self.url = ""
 
     def goto(self, url, timeout=None, wait_until=None):
         self.goto_calls.append(url)
+        self._waited = 0
         self.url = self._final_url_map.get(url, url)
         self._current = self._content_map.get(self.url, "")
 
     def wait_for_selector(self, *a, **kw):
         pass
 
-    def wait_for_timeout(self, *a, **kw):
-        pass
+    def wait_for_timeout(self, ms, *a, **kw):
+        """`rendered_map` (url -> html) models a page the client re-renders 0.7s after it
+        loaded, the slowest swap measured on Citadel: until then content() is the
+        server's HTML."""
+        self._waited += ms
+        if self._waited >= 700:
+            self._current = self._rendered_map.get(self.url, self._current)
+
+    def eval_on_selector_all(self, selector, expression):
+        """The executor's one use: the matched nodes' outer HTML, joined."""
+        return "".join(str(n) for n in BeautifulSoup(self._current, "html.parser").select(selector))
 
     def content(self):
         return self._current
@@ -344,17 +352,33 @@ def test_parse_jobs_extracts_cards():
     j = jobs[0]
     assert set(j) == set(POSTING_FIELDS)
     assert j["source"] == "browser"
-    assert j["external_id"] == "systematic-options-trader"     # regex-extracted from href
-    assert j["job_title"] == "Systematic Options Trader"
-    assert j["location"] == "Miami"
+    assert j["external_id"] == "client-execution-trading"     # regex-extracted from href
+    assert j["job_title"] == "Client Execution Trading"
+    assert j["location"] == "Dublin, London, New York"
     assert j["job_url"] == (
-        "https://www.citadelsecurities.com/careers/details/systematic-options-trader/"
+        "https://www.citadelsecurities.com/careers/details/client-execution-trading/"
     )
     assert j["description"] == ""      # description comes from the detail page
     assert j["posted_at"] is None
-    # second card's multi-city location
-    assert jobs[1]["external_id"] == "systematic-trader"
-    assert "Singapore" in jobs[1]["location"]
+    assert jobs[1]["external_id"] == "reg-reporting-software-engineer"
+    assert jobs[1]["location"] == "Hong Kong, Singapore"
+
+
+def test_browser_fetch_reads_a_page_after_the_client_renders_it(monkeypatch):
+    """Citadel's server renders page 1's cards for any `?page=N` and the client swaps in
+    page N a moment later: read at once, page 2 repeats page 1 and pagination stops at
+    page 1. A list page is read once its cards held still."""
+    page2 = CITADEL_LIST.replace("client-execution-trading", "kdb-q-engineer").replace(
+        "reg-reporting-software-engineer", "rates-trading-intern-europe")
+    url2 = "https://www.citadelsecurities.com/careers/open-opportunities/?page=2"
+    page = _FakePage({CITADEL_RECIPE["url"]: CITADEL_LIST, url2: CITADEL_LIST},
+                     rendered_map={url2: page2})
+    _install_fake_playwright(monkeypatch, page)
+    recipe = {k: v for k, v in CITADEL_RECIPE.items() if k != "detail"}
+    jobs = browser.fetch("citadelsecurities.com", "Citadel Securities", recipe)
+    assert [j["external_id"] for j in jobs] == [
+        "client-execution-trading", "reg-reporting-software-engineer",
+        "kdb-q-engineer", "rates-trading-intern-europe"]
 
 
 def test_parse_jobs_dedups_across_pages():
@@ -416,8 +440,9 @@ def test_apply_detail_merges_description():
     [job] = browser.parse_jobs([CITADEL_LIST], CITADEL_RECIPE, "Citadel Securities")[:1]
     assert job["description"] == ""
     _detailed(job, CITADEL_DETAIL, CITADEL_RECIPE)
-    assert "systematic options trader" in job["description"].lower()
     assert "Role Overview" in job["description"]
+    assert "Responsibilities" in job["description"]
+    assert len(job["description"]) > 1500                     # the full text, not a summary
 
 
 def test_apply_detail_no_detail_block_is_noop():
@@ -431,17 +456,20 @@ def test_parse_jobs_citadel_com():
     assert len(jobs) == 2
     j = jobs[0]
     assert set(j) == set(POSTING_FIELDS)
-    assert j["external_id"] == "quantitative-researcher-phd-intern-us"
-    assert j["job_title"].startswith("Quantitative Researcher")
-    assert j["location"] == "Greenwich, Houston, Miami, New York"
-    assert j["job_url"].endswith("/careers/details/quantitative-researcher-phd-intern-us/")
+    assert j["external_id"] == "global-quantitative-strategies-gqs-quantitative-research-engineer"
+    assert j["job_title"] == (
+        "Global Quantitative Strategies (GQS) | Quantitative Research Engineer")
+    assert j["location"] == "Hong Kong, New York, Singapore"
+    assert j["job_url"] == ("https://www.citadel.com/careers/details/"
+                            "global-quantitative-strategies-gqs-quantitative-research-engineer/")
     assert j["description"] == ""                             # comes from the detail page
 
 
 def test_apply_detail_citadel_com():
     [job] = browser.parse_jobs([CITADEL_COM_LIST], CITADEL_COM_RECIPE, "Citadel")[:1]
     _detailed(job, CITADEL_COM_DETAIL, CITADEL_COM_RECIPE)
-    assert "citadel" in job["description"].lower()
+    assert "About Global Quantitative Strategies" in job["description"]
+    assert len(job["description"]) > 1500
 
 
 def test_parse_jobs_rentec_self_text_title():
@@ -551,7 +579,7 @@ def test_parse_jobs_url_template_missing_field_interpolates_empty():
 def test_parse_jobs_url_selector_still_wins_when_not_a_template():
     """No braces = the old behavior (CSS selector / {attr,extract} dict)."""
     jobs = browser.parse_jobs([CITADEL_LIST], CITADEL_RECIPE, "Citadel Securities")
-    assert jobs[0]["job_url"].endswith("/careers/details/systematic-options-trader/")
+    assert jobs[0]["job_url"].endswith("/careers/details/client-execution-trading/")
 
 
 def test_browser_fetch_renders_detail_of_a_templated_url(monkeypatch):
@@ -718,6 +746,24 @@ def test_a_walled_first_page_is_asked_for_once_more(first, listed, reported, mon
     out = browser.fetch("slug", "Acme", _PAGED, stopped=stopped)
     assert [p["external_id"][-1] for p in out] == listed
     assert [observation_error_category(e) for e in stopped] == reported
+
+
+def test_a_page_that_adds_nothing_is_asked_for_once_more(monkeypatch):
+    """Citadel Securities refuses the scripts of the second page load a pass makes (403 on
+    its chunks), so `?page=2` keeps the server's page-1 cards and adds nothing; asked
+    again, it renders page 2. A page that adds nothing twice ends the list."""
+    class Page(_FakePage):
+        def content(self):
+            if self.url == "https://example.com/careers/2" and self.goto_calls.count(self.url) == 1:
+                return _ONE_JOB                                   # page 1's cards again
+            return super().content()
+    page = Page({"https://example.com/careers": _ONE_JOB,
+                 "https://example.com/careers/2": _ONE_JOB.replace("/1", "/2")})
+    _install_fake_playwright(monkeypatch, page)
+    out = browser.fetch("slug", "Acme", _PAGED)
+    assert [p["external_id"][-1] for p in out] == ["1", "2"]
+    assert page.goto_calls == ["https://example.com/careers"] + [
+        f"https://example.com/careers/{n}" for n in (2, 2, 3, 3)]
 
 
 def test_a_missing_stealth_extra_is_said_once_a_pass(monkeypatch, tmp_path, capsys):
