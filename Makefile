@@ -22,8 +22,7 @@ install: ## Install web dependencies and turn on the git pre-commit hook
 setup: install ## Full local setup: web + worker deps, DB, and non-clobbering template copies
 	$(PY) -m pip install -r $(WORKER)/requirements.txt -r $(WORKER)/requirements-dev.txt
 	$(MAKE) db-push
-	@# Only the inert .env template. Settings are set in the web; private inputs
-	@# (resume/) are never templated into place — see resume/README.md.
+	@# Only the inert .env template. Settings are set in the web.
 	@for f in .env; do \
 		src=$(WORKER)/$$f.example; dst=$(WORKER)/$$f; \
 		if [ -e "$$dst" ]; then echo "kept existing $$dst"; \
@@ -98,28 +97,17 @@ up: ## Build + start the compose stack: web + autoheal, plus schema + worker whe
 	$(MAKE) health
 
 health: ## Wait for ats-web + ats-autoheal to report healthy (polls; treats a missing healthcheck as failure)
-	@# A fixed `sleep N && docker inspect` reads `starting` and calls it success — the same
-	@# defect as asserting `status=running` at t=0. ats-web has a 40s start_period, so poll:
-	@# 60 tries x 2s = ~120s per container, comfortably past it.
-	@# `NO-HEALTHCHECK` must FAIL, not pass: a container with no healthcheck reports an
-	@# empty .State.Health, and treating that as "fine" would silently un-gate this target
-	@# the moment someone drops a healthcheck block.
-	@# RestartCount is checked too, and it is not belt-and-braces: a crash-looping container
-	@# reads `healthy` with `.State.Status` == `running` for most of each cycle, so polling
-	@# health alone passes it — the residual of the very defect this target exists to close.
-	@# The check is a DELTA against the count at entry, because the cumulative number says
-	@# nothing about now (a container that restarted last week is fine).
-	@# RESIDUAL, stated rather than papered over: this catches a container that flaps
-	@# BEFORE it ever reads healthy. One that comes up healthy and only then starts
-	@# crash-looping is passed, because the poll exits on the first `healthy` — dwelling
-	@# long enough to see it would slow every `make up` for a case the container's own
-	@# restart policy already surfaces in `docker ps`.
-	@# `docker compose up --wait` covers most of this and was considered; it does not treat
-	@# a MISSING healthcheck as failure, which is the case that silently un-gates us.
-	@# The MISSING arm needs `[ -n "$$s" ]`, NOT `|| echo MISSING`: a failing
-	@# `docker inspect` still writes an empty line to STDOUT, so the substitution yields
-	@# the empty string and `|| echo` never fires — which left an absent container spinning
-	@# the whole timeout before failing with a blank status.
+	@# Polls, because one `docker inspect` after a fixed sleep reads `starting`. ats-web has
+	@# a 40s start_period; 60 tries x 2s = ~120s per container.
+	@# `NO-HEALTHCHECK` fails: a container with no healthcheck reports an empty
+	@# .State.Health, and passing it would un-gate this target when a healthcheck block goes.
+	@# `docker compose up --wait` does not fail on a missing healthcheck, so it is not used.
+	@# RestartCount is checked as a delta against the count at entry: a crash-looping
+	@# container reads `healthy` and `running` for most of each cycle. Residual: a container
+	@# that reads healthy first and crash-loops later passes, because the poll exits on the
+	@# first `healthy`; its restart policy shows it in `docker ps`.
+	@# The MISSING arm needs `[ -n "$$s" ]`, not `|| echo MISSING`: a failing
+	@# `docker inspect` still writes an empty line to stdout, so `|| echo` never fires.
 	@for c in ats-web ats-autoheal; do \
 		printf 'waiting for %s ' "$$c"; ok=0; \
 		rc0=$$(docker inspect -f '{{.RestartCount}}' "$$c" 2>/dev/null || echo 0); \

@@ -23,7 +23,7 @@ and nightly, not on pushes to a feature branch: open the PR to get a run.
 
 ## Conventions
 
-- **TypeScript / React**: 2-space indent; follow the existing component and
+- **TypeScript / React**: 4-space indent; follow the existing component and
   Server-Action patterns in `apps/web/src/`. Run `make lint` before pushing.
 - **Python**: 4-space indent; keep modules pure and inject externals (the test
   suite depends on this). Wiring to real services lives in

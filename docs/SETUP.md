@@ -319,8 +319,7 @@ remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 | Watchlist | DB | The web Sources page (paste a careers URL, remove), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes |
 | AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next pass, no restart |
 | Database path (`DB_PATH`) | `apps/worker/.env`, native worker; compose sets it in the container | Required. Restart the worker; `--db` beats `DB_PATH` |
-| Private résumé/profile | `apps/worker/resume/` | Not read by the worker; private material for your AI client |
 | Downstream analysis rubric (optional) | ChatGPT/Claude task, project or accessible user-controlled document | Keep current and available to each run; memory is not a versioned config |
 | Application history and job evidence | Shared SQLite directory | Back up with SQLite-aware tools; preserve WAL sidecars |
 
-All private config, résumé and database paths are gitignored.
+All private config and database paths are gitignored.
