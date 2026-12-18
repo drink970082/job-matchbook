@@ -1,4 +1,4 @@
-"""Standalone requirements prompt resources and rendering; no legacy fit prompt imports."""
+"""The requirements stage's prompt resources and rendering."""
 from __future__ import annotations
 
 import re

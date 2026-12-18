@@ -243,12 +243,10 @@ def _degree_stated(value) -> bool:
     """Did the model actually name a degree? Enumerates the DATA values, not the
     no-data ones.
 
-    An earlier version listed the "I don't know" spellings ("unknown", "n/a", ...) and
-    treated everything else as data. That set can never be closed -- `_degree_rank`
-    returns 0 for ANY unrecognized string, so "not stated" / "unclear" / "TBD" / "N.A."
-    were all `said_something=True` AND rank 0, materializing a pass badge from an
-    extraction that said nothing and retiring the Stage 4 fallback exactly as the
-    original defect did. The recognized-degree set IS closed (it is the enum
+    The "I don't know" spellings ("unknown", "n/a", "not stated", "TBD", ...) are no
+    closed set, and `_degree_rank` returns 0 for ANY unrecognized string, so treating
+    everything outside such a list as data would record a degree check from an extraction
+    that said nothing. The recognized-degree set IS closed (it is the enum
     `requirements_stage.txt` gives the model), so testing membership in that is the only form of
     this check that cannot rot.
 
@@ -446,8 +444,8 @@ def sponsorship_snippets(description) -> list[str]:
 def _not_really_a_refusal(text: str) -> bool:
     """Keep-direction vetoes over a snippet the model labelled `refuses`.
 
-    Both can only overturn a refusal, never create one, so a wrong veto costs one paid
-    fit call while the error it prevents silently deletes a job.
+    Both can only overturn a refusal, never create one, so a wrong veto sends a posting on
+    to triage while the error it prevents silently deletes a job.
     """
     return _offers_sponsorship(text) or bool(_PREFERENCE_ONLY.search(text))
 
@@ -534,15 +532,11 @@ def _check_authorization(cand_auth, description: str = "",
         # have answered, so `[]` is the correct empty answer and the floor is the whole
         # verdict — that is the documented silence path, not a bad count.
         return True, ""
-    # NOTE, and it is an OPEN DESIGN FORK rather than an oversight (PROGRESS, requirements stage):
-    # a live-but-blind response — `sponsorship_labels: null`, the key missing, or no
-    # `requirements` object at all — reaches this floor and can discard, and it is NOT flagged
-    # `provider_error`. Four tests pin that on purpose: the floor is meant to be an
-    # INDEPENDENT deterministic signal, like the location gate, so a JD that literally
-    # says "we do not sponsor work visas" is still caught with no model data. The
-    # counter-argument is that a blind backend then discards on a substring the model
-    # never condemned, and scores as a circuit-breaker success while doing it. Deciding
-    # it is the operator's call, not this function's.
+    # The floor (STAGES 3.9): a live reply with no labels (`sponsorship_labels` null or
+    # missing) reaches it and can cut, and is not a `provider_error`. It is an independent
+    # deterministic signal, like the location gate; four tests pin it. Every phrase contains
+    # "sponsor" and a snippet is retrieved around every sentence that does, so it can match
+    # only when a snippet was retrieved and no label came back, or with the provider `none`.
     text = " ".join((description or "").lower().split())
     if any(phrase in text for phrase in NO_SPONSOR_PHRASES):
         # Its own note: the count of these cuts is the only watch on the phrase list.
@@ -599,7 +593,7 @@ def _degree_rank(value) -> int:
         return 1
     return 0
 
-# Shared shape coercion for requirements labels and legacy fallback fields.
+# Shared shape coercion for the model's list fields (degree levels, sponsorship labels).
 def _as_str_list(value) -> list[str]:
     """Coerce the model's keyword field to a flat list of strings.
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python
 """Hard-requirement accuracy eval for the requirements prompt — READ-ONLY, never writes the DB.
 
-The gate `requirements_stage.txt` needs. Requirements clauses shipped on inspection alone once, and on
-2026-07-27 that cost four days of a clearance check running 83% wrong with nothing to
-surface it (no row is marked `failed`, and no eval existed).
+The gate `requirements_stage.txt` needs. A clause shipped on inspection alone ran a clearance
+check 83% wrong for four days (2026-07-27): a wrong cut stores an ordinary verdict, so
+nothing but an eval surfaces it.
 
 Reuses the production wiring (`providers.make_extractor` -> `requirements.engine.evaluate_requirements` ->
 `_requirements_verdict`), draws each golden row K=3x, and judges the MAJORITY verdict for the
@@ -12,7 +12,7 @@ requirement that row was drawn for against a hand-labeled JD FACT.
 WHAT IT GATES, and only this: **zero false disqualification.** A row whose golden fact
 carries no bar for the eval candidate must never come back disqualified — in any draw,
 not just the majority. That direction is the expensive one: a discarded posting is
-reviewed by nobody, while a MISS costs one paid fit call and reaches the human. So
+reviewed by nobody, while a MISS goes on to triage and can reach the human. So
 **recall is reported, never gated**, and so is flip rate.
 
 Rows with `gate: false` are drawn and reported but excluded from the gate — their label
