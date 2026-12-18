@@ -1,10 +1,6 @@
 {
   "permissions": {
     "allow": [
-      "Bash(rtk git *)",
-      "Bash(rtk ls *)",
-      "Bash(rtk grep *)",
-      "Bash(rtk wc *)",
       "Bash(make test*)",
       "Bash(make lint)",
       "Bash(make check-schema)",

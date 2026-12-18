@@ -15,6 +15,16 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   dry run before confirmation and a given-up posting call. The pass lock has no fallback path in the
   temp dir: a pass always locks beside its database. The feed loop no longer tests for the one feed
   there is. The example service unit names triage as a stage, not an optional one.
+- **`apps/worker/resume/` is gone from the repository (#438)**: its README and two `.example` files
+  belonged to a retired onboarding; nothing reads the folder. It stays ignored, and the privacy check
+  now refuses every file in it, a README or an `.example` included, since an older install may still
+  hold a private resume there. Files you keep there are untouched.
+- **The gate files say less that is personal, unused or out of date (#488)**: `.claude/settings.json`
+  no longer allows commands through `rtk`, a tool outside this project (put such rules in your own
+  `.claude/settings.local.json`, now ignored); the five unused Next.js starter images leave
+  `apps/web/public/`; the compose file gives no count of server actions; the compose and Makefile
+  health-check comments state their constraints without their history; `.editorconfig` and
+  CONTRIBUTING say TypeScript uses four spaces, as the code does.
 - **The stage queues take new postings in the order they were stored, latest first (#387)**: the
   requirements stage and triage order the postings they have not tried by id, the latest stored first,
   as they nearly always did. A posting whose application was unlinked no longer goes to the front: its
