@@ -8,7 +8,9 @@ from datetime import datetime, timedelta, timezone
 from itertools import pairwise
 from zoneinfo import ZoneInfo
 
+import apscheduler.schedulers.blocking as blocking
 import pytest
+from apscheduler.triggers.cron import CronTrigger
 
 from ats_worker import db, run, schedule
 from tests._helpers import bootstrap_db
@@ -202,8 +204,6 @@ def test_every_interval_keeps_its_count_and_the_webs_limit_across_a_clock_change
 
 
 def test_the_simulated_ticks_are_the_ones_the_trigger_fires():
-    pytest.importorskip("apscheduler")
-    from apscheduler.triggers.cron import CronTrigger
     for tz, change in ((NEW_YORK, datetime(2027, 3, 14)), (NEW_YORK, datetime(2027, 11, 7)),
                        (ADELAIDE, datetime(2027, 4, 4)), (ADELAIDE, datetime(2027, 10, 3)),
                        (LORD_HOWE, datetime(2027, 4, 4)), (LORD_HOWE, datetime(2027, 10, 3))):
@@ -279,31 +279,29 @@ def test_the_daemon_itself_runs_one_pass_per_interval(monkeypatch, tmp_path):
 
 
 # --- the scheduler wiring itself -------------------------------------------
-# `_run_scheduler` is `# pragma: no cover` because CI installs requirements-dev.txt only,
-# which excludes apscheduler. That is an install choice, not a hard constraint: apscheduler
-# IS a declared runtime dependency, so where it is importable these run and close the gap
-# that pragma leaves. Without them, replacing the CronTrigger with the old interval trigger
-# — reverting the entire feature — keeps the suite green.
+# Without these, replacing the CronTrigger with an interval trigger keeps the suite green.
 
 def test_the_daemon_registers_an_hourly_cron_trigger(monkeypatch):
     # The wiring assertion: a tick on the hour (the job decides whether a pass is due). An
     # `interval` trigger would fire hourly from the launch minute instead.
-    pytest.importorskip("apscheduler")
     captured = {}
 
     class FakeScheduler:
         def add_job(self, job, trigger, **kw):
+            captured["job"] = job
             captured["trigger"] = trigger
             captured["kw"] = kw
 
         def start(self):
             captured["started"] = True
 
-    import apscheduler.schedulers.blocking as blocking
     monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
 
-    schedule._run_scheduler(lambda: None)
+    def tick():
+        pass
+    schedule._run_scheduler(tick)
 
+    assert captured["job"] is tick      # the tick it was given, not a stand-in
     trigger = captured["trigger"]
     assert type(trigger).__name__ == "CronTrigger"
     assert str(trigger) == "cron[minute='0']"
@@ -313,14 +311,12 @@ def test_the_daemon_registers_an_hourly_cron_trigger(monkeypatch):
 def test_the_daemon_sets_the_misfire_grace_that_apscheduler_defaults_to_one_second(monkeypatch):
     # The only non-default of the three. APScheduler drops a missed tick after ONE SECOND
     # otherwise, and the deleted eager pass used to hide that by always running at startup.
-    pytest.importorskip("apscheduler")
     captured = {}
 
     class FakeScheduler:
         def add_job(self, job, trigger, **kw): captured.update(kw)
         def start(self): pass
 
-    import apscheduler.schedulers.blocking as blocking
     monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
 
     # Ticks missed in a suspend coalesce into the newest, which is under an hour old.
@@ -332,14 +328,12 @@ def test_the_daemon_installs_a_timestamped_logging_handler(monkeypatch):
     # Without this the scheduler's misfire warnings and job tracebacks fall to
     # logging.lastResort: message and level only, no timestamp and no logger name, which
     # is exactly what makes a journald log unreadable next to the pipeline's own output.
-    pytest.importorskip("apscheduler")
     import logging as _logging
 
     class FakeScheduler:
         def add_job(self, job, trigger, **kw): pass
         def start(self): pass
 
-    import apscheduler.schedulers.blocking as blocking
     monkeypatch.setattr(blocking, "BlockingScheduler", FakeScheduler)
 
     root = _logging.getLogger()

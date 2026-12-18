@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Hard-requirement accuracy eval for the requirements prompt — READ-ONLY, never writes the DB.
+"""Accuracy eval for the requirements prompt — READ-ONLY, never writes the DB.
 
 The gate `requirements_stage.txt` needs. A clause shipped on inspection alone ran a clearance
 check 83% wrong for four days (2026-07-27): a wrong cut stores an ordinary verdict, so
@@ -507,7 +507,7 @@ def selftest() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Hard-requirement accuracy eval for the requirements prompt.")
+        description="Accuracy eval for the requirements prompt.")
     ap.add_argument("--selftest", action="store_true",
                     help="free, hermetic gate-logic check — no Ollama, no network")
     args = ap.parse_args()

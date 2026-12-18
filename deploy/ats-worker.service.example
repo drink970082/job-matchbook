@@ -8,11 +8,11 @@
 # `.example` because this file is operator-specific: it hardcodes YOUR checkout path, YOUR
 # PATH, and YOUR python. Every line you must change is marked EDIT.
 #
-# PRECONDITION, and the one that bites: the daemon needs `apscheduler`, which
-# `requirements-dev.txt` does NOT carry — so a checkout set up for tests alone runs
-# `--once` happily and then crash-loops as a daemon, ~2.5 minutes after a clean `enable`,
-# with `systemd-analyze verify` having said nothing. Install the RUNTIME requirements into
-# the SAME interpreter you put in ExecStart:
+# PRECONDITION, and the one that bites: the daemon needs `apscheduler`, which `--once`
+# never imports — so an interpreter without it runs `--once` happily and then crash-loops
+# as a daemon, ~2.5 minutes after a clean `enable`, with `systemd-analyze verify` having
+# said nothing. Install the RUNTIME requirements into the SAME interpreter you put in
+# ExecStart:
 #
 #   python3 -m pip install -r requirements.txt
 #   python3 -c 'import apscheduler'      # must be silent

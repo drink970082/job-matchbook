@@ -1,6 +1,6 @@
 Set me up in Job Matchbook. Call get_setup_status and get_candidate_profile first.
 Then interview me, one question at a time, for my candidate profile: the job titles to
-look at, my hard requirements (work authorization, security clearance, every country or
+look at, my requirements (work authorization, security clearance, every country or
 state I will work in, whether remote counts, internships, contract roles), my education
 and experience, the most years of experience a posting may require, and the roles I want,
 am open to, and do not want. Do not assume anything about me; leave a field out if I do

@@ -26,7 +26,7 @@ CLEARANCE_TOKENS = re.compile(
 _INTERN_TITLE = re.compile(r"\bintern(ship)?s?\b|\bco[\s-]?op\b", re.IGNORECASE)
 
 # Contract / part-time / temporary in the TITLE (#206; job_postings stores no
-# employment-type field). A hard-requirement discard errs toward keep, so only the
+# employment-type field). A requirements cut errs toward keep, so only the
 # unambiguous shapes count: a bracket or a trailing segment that IS the qualifier
 # ("(Contract)", "- 6 Month Contract", ", Part-Time"), or a title leading with
 # "Part-Time" / "Contract-to-Hire". Words inside a role ("Smart Contract Engineer",
@@ -123,7 +123,7 @@ def requirements_need_provider(posting: dict, *, extract, candidate: dict | None
     return bool(candidate_block(candidate, snippets))
 
 def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None = None) -> dict:
-    """Check `posting` against the candidate's hard requirements — a cheap pass
+    """Check `posting` against the candidate's requirements — a cheap pass
     (no résumé, no profile). Combines three signals into one verdict:
 
       1. The LLM extraction call (`extract`) reports structured JOB facts (required

@@ -62,7 +62,7 @@ docker compose up -d --build     # the first build takes several minutes
 ```
 
 Open `http://127.0.0.1:3000` and work through the setup checklist: the AI provider and
-its key, your candidate profile (hard requirements and target roles), at least one board,
+its key, your candidate profile (requirements and target roles), at least one board,
 the first fetch (`docker compose run --rm worker --once` runs it now), then the
 confirmation. No model reads a posting before you confirm; after it, the worker
 evaluates on every pass. [SETUP](docs/SETUP.md#docker-install-default) walks these

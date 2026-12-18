@@ -74,7 +74,7 @@ the remaining set over MCP, and the human applies.
 | Discovery | Scheduled board/feed collection, official URLs, full JD storage | None. Whatever the user's client does outside the product is not product behavior |
 | Evidence | Posting identity, source text, timestamps, availability and data quality | Read evidence; verify official pages before recommending |
 | Elimination | The requirements stage and the triage stage; every cut has a stored reason and can be rescued by the human | None. It analyzes and prioritizes the remaining set |
-| Personal context | One candidate profile (`candidate_profile`) in the DB: search scope, hard requirements, background, preferences | Nothing the product stores. What the user gives their own client is theirs |
+| Personal context | One candidate profile (`candidate_profile`) in the DB: search scope, requirements, background, preferences | Nothing the product stores. What the user gives their own client is theirs |
 | Delivery | None from the worker; service health stays local | Any workflow the user builds. The [Daily Brief](examples/daily-brief.md) is an example, not a feature |
 | Tracking | Applications, status history, watchlist, backups | Consult application history |
 
@@ -669,7 +669,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   recorded and the stage goes on; a feed download that raises costs only the feed (§9).
   Rules:
   - **`run_fetch`** records each board's listing before any filter
-    (`db.record_board_listing`), applies the scope filter and then, when hard requirements
+    (`db.record_board_listing`), applies the scope filter and then, when requirements
     are set and the profile is confirmed, the deterministic requirements gate (`requirements.deterministic_gate`, the
     requirements stage's own code) before the upsert: a gate miss is stored with its requirements
     result (backend `deterministic`) and the verdict `cut`, and makes no model call. A posting with no
@@ -847,13 +847,13 @@ through Prisma and writes only through Server Actions.
     timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed.
   - **Settings**: a link to Activity, the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
-    form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
+    form (`CandidateProfileForm`) and the application categories (`CategoriesEditor`). A save
     makes no model call and asks no cost confirmation; a line beside it says what a changed
-    requirement costs (§9 "A posting waiting for triage"). The profile form holds the
-    search scope, the hard requirements (the minimum salary among them), the background (education rows with a degree
-    select, experience rows; the derived highest degree shown), the
-    preferences (target roles / open to / not interested), the most years of experience a posting may
-    require (blank = no experience cut, told apart from 0); it says that work in neither
+    requirement costs (§9 "A posting waiting for triage"). The profile form's sections are
+    the scope, the requirements (the minimum salary among them), the background (education rows with a degree
+    select, experience rows; the derived highest degree shown), and the
+    preferences (target roles / open to / not interested) with the maximum required years
+    (blank = no experience cut, told apart from 0); it says that work in neither
     target roles nor open to, or one main duty in not interested, can be cut, and that
     triage waits for a target role. One Save sends the fields the user edited
     through `setCandidateProfile` (actor `web`; §9 "A profile save"); it loads with
@@ -897,13 +897,14 @@ through Prisma and writes only through Server Actions.
     An untouched stored interval of null is saved as null. The watchlist
     boards themselves are on the Sources page.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
-    `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`):
-    a default provider stored, a hard requirement set, triage set up (a target role), a board watched, a posting fetched, the profile confirmed. The
+    `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`, which the worker's
+    `requirements_candidate()` and `triage_texts()` also run):
+    a default provider stored, a requirement set, triage set up (a target role), a board watched, a posting fetched, the profile confirmed. The
     AI client step is the one optional step. Between the first fetch and the confirmation its last
     step shows the funnel of the latest pass, with the drops by title and age to judge the
     title lists by, and how many postings are in progress (`intake`, with `in_progress`).
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
-    without a hard requirement, is refused when a version other than the one it sends is
+    without a requirement, is refused when a version other than the one it sends is
     stored, and sets `confirmed_at` once. On Settings it sends the version the profile form
     shows (`ShownProfileProvider` in `AppShell` carries it across), and it is disabled while
     the form holds unsaved edits or shows no stored profile; the second case offers "Show
@@ -974,7 +975,7 @@ assigning the older detail-check time to a possibly newer list-based source stat
 
 Every status, verdict and state column is a plain `String`: the database checks no
 vocabulary, and the code that writes a value owns it. That the worker issues no DDL is
-a convention held by review and by the schema-drift guard, not by the database.
+held by a test (`test_the_worker_issues_no_ddl`), not by the database.
 
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
   `Accepted`; terminals `Rejected`, `Withdrew`.
@@ -1852,7 +1853,7 @@ changes it.
 | Stored triage answers reach neither MCP nor the web, whichever key holds them; the verdict and its reasons do | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
 | Triage cuts only on a weak preference or required years above the maximum | `apps/worker/tests/test_triage.py::test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum` |
 | The preference question states each rule: open to alone is not weak, not interested overrides, outside both lists is weak, the source is evidence | `apps/worker/tests/test_triage.py::test_the_preference_question_states_each_rule_of_what_is_cut` |
-| The profile form says that work in neither target roles nor open to, or one main duty in not interested, can be cut | `apps/web/src/components/__tests__/SettingsPanel.test.tsx::the form says that work left out of both lists, or one main duty in Not interested, can be cut` |
+| The profile form says that work in neither target roles nor open to, or one main duty in not interested, can be cut | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::the form says that work left out of both lists, or one main duty in Not interested, can be cut` |
 | Without a maximum the experience question is not asked, and the preference answer alone settles the posting | `apps/worker/tests/test_triage.py::test_without_a_maximum_one_question_is_asked_and_settles_the_posting` |
 | The experience question carries the highest degree, the rule for floors per degree and the maximum | `apps/worker/tests/test_triage.py::test_a_posting_with_a_floor_per_degree_is_asked_with_the_degree_the_rule_and_the_maximum` |
 | An unset maximum and 0 are two values in the worker | `apps/worker/tests/test_profile.py::test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero` |
@@ -1868,7 +1869,7 @@ changes it.
 | A posting with no date is stored with `posted_at` NULL | `apps/worker/tests/test_db.py::test_upsert_stores_no_posted_at_when_the_source_gives_none` |
 | A placeholder date in a recipe's detail does not age out a fresh posting | `apps/worker/tests/test_custom.py::test_a_placeholder_detail_date_does_not_drop_a_fresh_posting` |
 | Board text that is not a date is read as no date | `apps/worker/tests/test_fetch.py::test_every_reader_stores_a_real_date_or_none` |
-| With no hard requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
+| With no requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
 | Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
 | Only a 404 or 410 closes a per-listing posting | `apps/worker/tests/test_pipeline.py::test_run_expire_closes_gone_listings_at_the_source` |
 | Every other recheck outcome is inconclusive and leaves the posting live | `apps/worker/tests/test_pipeline.py::test_run_expire_keeps_row_on_any_non_gone_error` |
@@ -2055,7 +2056,7 @@ changes it.
 | The worker's SQL fixture matches `schema.prisma` | `apps/worker/tests/test_schema_sync.py::test_schema_sql_matches_prisma_models` |
 | The fixture guard fails when it reads nothing from a side | `apps/worker/tests/test_schema_sync.py::test_the_guard_fails_when_it_reads_nothing` |
 | The fixture guard sees a one-line or unquoted table, and an index on one side only | `apps/worker/tests/test_schema_sync.py::test_the_guard_sees_a_one_line_unquoted_table_and_an_index_on_one_side` |
-| The worker issues no DDL | (no test) |
+| The worker issues no DDL | `apps/worker/tests/test_schema_sync.py::test_the_worker_issues_no_ddl` |
 | A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
 | A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
 | An authorization cut's note says whether the labels or the phrase list made it; the check key is the same | `apps/worker/tests/test_requirements.py::test_an_authorization_cut_says_whether_the_labels_or_the_phrase_list_made_it` |

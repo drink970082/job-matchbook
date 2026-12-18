@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { X, Plus } from 'lucide-react'
 
-// Editors the candidate profile form (SettingsPanel) is built from.
+// Editors the candidate profile form (CandidateProfileForm) is built from.
 
 export function Help({ children }: { children: React.ReactNode }) {
     return <p className="text-xs text-muted-foreground">{children}</p>

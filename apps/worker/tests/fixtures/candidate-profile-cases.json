@@ -63,7 +63,7 @@
     {"name": "a minimum salary given as text", "field": "min_base_salary", "value": "100000", "error": "min_base_salary"},
     {"name": "a minimum salary given as true", "field": "min_base_salary", "value": true, "error": "min_base_salary"}
   ],
-  "_setup_comment": "The one setup rule (#227): the web's setupSteps, which MCP get_setup_status returns. `provider`: a default provider is stored (runtime_settings.provider_backend, #253). `row` is the stored candidate_profile row as raw columns (null = none); booleans are 0/1 as SQLite stores them.",
+  "_setup_comment": "The one setup rule (#227): the web's setupSteps, which MCP get_setup_status returns. The worker runs the `requirements` and `triage` steps too: requirements_candidate() and triage_texts() are None exactly when the step is false. `provider`: a default provider is stored (runtime_settings.provider_backend, #253). `row` is the stored candidate_profile row as raw columns (null = none); booleans are 0/1 as SQLite stores them.",
   "setup": [
     {"name": "fresh install", "row": null, "sources": 0, "has_posting": false, "provider": false,
      "steps": {"provider": false, "requirements": false, "triage": false, "sources": false, "first_fetch": false, "confirmed": false, "complete": false}},
@@ -77,6 +77,14 @@
      "steps": {"provider": true, "requirements": true, "triage": true, "sources": true, "first_fetch": true, "confirmed": false, "complete": false}},
     {"name": "a minimum salary alone is a requirement",
      "row": {"education": "[]", "locations": "[]", "work_authorization": "", "security_clearance": "", "exclude_internships": 0, "exclude_contract": 0, "min_base_salary": 100000, "target_roles": "[]", "confirmed_at": null},
+     "sources": 1, "has_posting": true, "provider": true,
+     "steps": {"provider": true, "requirements": true, "triage": false, "sources": true, "first_fetch": true, "confirmed": false, "complete": false}},
+    {"name": "excluding internships alone is a requirement",
+     "row": {"education": "[]", "locations": "[]", "work_authorization": "", "security_clearance": "", "exclude_internships": 1, "exclude_contract": 0, "target_roles": "[]", "confirmed_at": null},
+     "sources": 1, "has_posting": true, "provider": true,
+     "steps": {"provider": true, "requirements": true, "triage": false, "sources": true, "first_fetch": true, "confirmed": false, "complete": false}},
+    {"name": "a location alone is a requirement",
+     "row": {"education": "[]", "locations": "[\"USA\"]", "work_authorization": "", "security_clearance": "", "exclude_internships": 0, "exclude_contract": 0, "target_roles": "[]", "confirmed_at": null},
      "sources": 1, "has_posting": true, "provider": true,
      "steps": {"provider": true, "requirements": true, "triage": false, "sources": true, "first_fetch": true, "confirmed": false, "complete": false}},
     {"name": "confirmed before the first fetch is not complete",
