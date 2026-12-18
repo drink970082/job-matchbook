@@ -372,7 +372,7 @@ test('a posting has exactly these fields in every tool that returns one (#480)',
     await prisma.applications.create({ data: makeApplication() })
     const fields = ['application_id', 'applied_match', 'company_name', 'company_slug', 'created_at', 'description_chars',
         'description_is_null', 'description_read_tool', 'external_id', 'has_description', 'id', 'job_title', 'job_url', 'location', 'posted_at',
-        'profile_version', 'reason', 'source', 'source_lifecycle', 'state', 'updated_at']
+        'profile_version', 'reason', 'source', 'source_lifecycle', 'state']
     const posting = (await call('get_job', { job_id: job.id })).data
     expect(Object.keys(posting).sort()).toEqual(fields)
     expect(Object.keys((await call('list_jobs')).data.items[0]).sort()).toEqual(fields)

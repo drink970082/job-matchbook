@@ -76,7 +76,7 @@ const PROFILE_VERSION_SQL = `CASE WHEN j.state='complete' THEN j.profile_version
 const POSTING_COLUMNS = [
     'id', 'source', 'external_id', 'company_slug', 'company_name', 'job_title', 'location',
     'job_url', 'description', 'verdict', 'verdict_at', 'application_id',
-    'created_at', 'updated_at', 'posted_at', 'source_state', 'source_last_seen_at',
+    'created_at', 'posted_at', 'source_state', 'source_last_seen_at',
     'source_absent_count', 'source_last_check_attempted_at', 'source_last_checked_at',
     'source_last_check_outcome', 'source_last_check_error_category',
 ] as const satisfies readonly (keyof Prisma.job_postingsGetPayload<{}>)[]

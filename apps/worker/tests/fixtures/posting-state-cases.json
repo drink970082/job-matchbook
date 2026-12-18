@@ -1,0 +1,165 @@
+{
+ "_doc": "A stored posting's state and the worker's own \"in progress\" (#391), one row per case: the web derives `state` (apps/web/src/__tests__/posting-state.int.test.ts, lib/posting-state.mjs) and the worker answers `queued` and `saved` (tests/test_posting_state_cases.py, db._PENDING and db._SAVABLE). queued: the requirements stage queues it with no result, and triage queues it once it passed under the current candidate. saved: save_requirements and save_triage store a result for it. The two derivations differ on purpose where the human decided a posting in progress (no stage decides from overrides) and where it closed while in progress (a paid result is stored).",
+ "cases": [
+  {
+   "name": "in progress",
+   "verdict": "in_progress",
+   "source_state": "available",
+   "override": null,
+   "applied": false,
+   "state": "in_progress",
+   "queued": true,
+   "saved": true
+  },
+  {
+   "name": "in progress, source state unknown",
+   "verdict": "in_progress",
+   "source_state": "unknown",
+   "override": null,
+   "applied": false,
+   "state": "in_progress",
+   "queued": true,
+   "saved": true
+  },
+  {
+   "name": "kept, source state unknown",
+   "verdict": "kept",
+   "source_state": "unknown",
+   "override": null,
+   "applied": false,
+   "state": "kept",
+   "queued": false,
+   "saved": false
+  },
+  {
+   "name": "cut",
+   "verdict": "cut",
+   "source_state": "available",
+   "override": null,
+   "applied": false,
+   "state": "cut",
+   "queued": false,
+   "saved": false
+  },
+  {
+   "name": "cut rescued",
+   "verdict": "cut",
+   "source_state": "available",
+   "override": "kept",
+   "applied": false,
+   "state": "kept",
+   "queued": false,
+   "saved": false
+  },
+  {
+   "name": "kept cut by the human",
+   "verdict": "kept",
+   "source_state": "available",
+   "override": "cut",
+   "applied": false,
+   "state": "cut",
+   "queued": false,
+   "saved": false
+  },
+  {
+   "name": "in progress cut by the human",
+   "verdict": "in_progress",
+   "source_state": "available",
+   "override": "cut",
+   "applied": false,
+   "state": "cut",
+   "queued": true,
+   "saved": true
+  },
+  {
+   "name": "in progress kept by the human",
+   "verdict": "in_progress",
+   "source_state": "available",
+   "override": "kept",
+   "applied": false,
+   "state": "kept",
+   "queued": true,
+   "saved": true
+  },
+  {
+   "name": "kept then closed",
+   "verdict": "kept",
+   "source_state": "closed",
+   "override": null,
+   "applied": false,
+   "state": "closed",
+   "queued": false,
+   "saved": false
+  },
+  {
+   "name": "rescued then closed",
+   "verdict": "cut",
+   "source_state": "closed",
+   "override": "kept",
+   "applied": false,
+   "state": "closed",
+   "queued": false,
+   "saved": false
+  },
+  {
+   "name": "in progress then closed",
+   "verdict": "in_progress",
+   "source_state": "closed",
+   "override": null,
+   "applied": false,
+   "state": "closed",
+   "queued": false,
+   "saved": true
+  },
+  {
+   "name": "unknown verdict",
+   "verdict": "no_such_verdict",
+   "source_state": "available",
+   "override": null,
+   "applied": false,
+   "state": null,
+   "queued": false,
+   "saved": false
+  },
+  {
+   "name": "unknown verdict, closed",
+   "verdict": "no_such_verdict",
+   "source_state": "closed",
+   "override": null,
+   "applied": false,
+   "state": "closed",
+   "queued": false,
+   "saved": false
+  },
+  {
+   "name": "in progress and applied",
+   "verdict": "in_progress",
+   "source_state": "available",
+   "override": null,
+   "applied": true,
+   "state": null,
+   "queued": false,
+   "saved": false
+  },
+  {
+   "name": "kept and applied",
+   "verdict": "kept",
+   "source_state": "available",
+   "override": null,
+   "applied": true,
+   "state": null,
+   "queued": false,
+   "saved": false
+  },
+  {
+   "name": "cut, rescued and applied",
+   "verdict": "cut",
+   "source_state": "closed",
+   "override": "kept",
+   "applied": true,
+   "state": null,
+   "queued": false,
+   "saved": false
+  }
+ ]
+}

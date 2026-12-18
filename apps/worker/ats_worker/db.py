@@ -336,7 +336,7 @@ def rescued_without_description(conn: sqlite3.Connection, source: str, slug: str
 
 def fill_description(conn: sqlite3.Connection, posting_id: int, description: str, *, now: str) -> bool:
     """Store the description of a posting that has none. A stored one is never replaced, and
-    the verdict and updated_at, which orders the stages' queues, are left alone. The source
+    the verdict is left alone. The source
     served the posting, so that is its latest check, in place of a failed one: nothing else
     checks these sources again."""
     filled = conn.execute(
@@ -380,8 +380,18 @@ def schema_problem(conn: sqlite3.Connection) -> str | None:
     return None
 
 
+# A stage's result is stored while this holds: _PENDING without its closed clause. A pass
+# writes closures (fetch, the closure re-check) before both stages, so no posting closes during
+# a call; one that had would still keep the result its call paid for, for when its source
+# lists it again.
+_SAVABLE = "p.application_id IS NULL AND p.verdict='in_progress'"
+
 # Still waiting for a stage: verdict in_progress, no application, not closed at the source.
-_PENDING = "p.application_id IS NULL AND p.verdict='in_progress' AND p.source_state<>'closed'"
+# The worker's own "in progress", beside the web's posting state (posting-state.mjs): no stage
+# decides from `overrides`, so a posting the human cut or kept while in progress is still
+# checked and judged, its state the override's. Only the requirements recheck and the waiting
+# count leave it out. tests/fixtures/posting-state-cases.json pins both sides.
+_PENDING = f"{_SAVABLE} AND p.source_state<>'closed'"
 
 
 # Waiting for triage: the requirements stage passed the posting and triage has not judged it.
@@ -402,8 +412,8 @@ def get_requirements_candidates(conn: sqlite3.Connection, candidate_hash: str) -
     First the postings waiting for triage whose result was checked against another candidate
     (#470) and that have not failed a recheck since, oldest check first. Then the postings
     whose last check failed (a failed recheck, or a provider error), oldest attempt first,
-    taking turns with the postings never checked, newest first: one failed, one new, and so
-    on (#471). The group that leads changes after each pass that made a call
+    taking turns with the postings never checked, the latest stored first (highest id): one
+    failed, one new, and so on (#471). The group that leads changes after each pass that made a call
     (`REQUIREMENTS_LEAD_KEY`), a failed one first: so under any call cap, 1 included, neither
     group holds the other back for good, whatever the failures are.
 
@@ -425,8 +435,7 @@ def get_requirements_candidates(conn: sqlite3.Connection, candidate_hash: str) -
     fresh = conn.execute(
         "SELECT p.* FROM job_postings p "
         "LEFT JOIN requirements_verdicts s ON s.job_posting_id=p.id "
-        f"WHERE {_PENDING} AND s.id IS NULL "
-        "ORDER BY COALESCE(p.updated_at,'') DESC, p.id DESC"
+        f"WHERE {_PENDING} AND s.id IS NULL ORDER BY p.id DESC"
     ).fetchall()
     lead, follow = (fresh, failed) if requirements_lead(conn) == "new" else (failed, fresh)
     turns = [row for pair in zip_longest(lead, follow) for row in pair if row is not None]
@@ -462,7 +471,7 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
                    result: dict | None, error_category: str | None, backend: str,
                    model: str | None, effort: str | None,
                    evaluator_version: str, now: str, profile_version: int | None = None) -> bool:
-    """Persist one requirements result if the posting is still pending, with the profile
+    """Persist one requirements result if the posting is still savable (_SAVABLE), with the profile
     version it ran under. A completed disqualification sets the verdict `cut`; a
     completed pass leaves the posting in progress for triage, and clears the failed attempts.
     A failed recheck keeps the complete result it rechecks, so the posting still waits for
@@ -488,9 +497,8 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
                      if state == "provider_error" else None)
     try:
         conn.execute("BEGIN IMMEDIATE")
-        eligible = conn.execute(
-            "SELECT 1 FROM job_postings WHERE id=? AND application_id IS NULL "
-            "AND verdict='in_progress'", (posting_id,)).fetchone()
+        eligible = conn.execute(f"SELECT 1 FROM job_postings p WHERE id=? AND {_SAVABLE}",
+                                (posting_id,)).fetchone()
         if eligible is None:
             conn.rollback()
             return False
@@ -609,14 +617,15 @@ def get_triage_candidates(conn: sqlite3.Connection, candidate_hash: str) -> list
     the candidate `candidate_hash` identifies; one that passed under another waits for its
     recheck (get_requirements_candidates).
 
-    Never-attempted postings first, newest-first; then provider errors, oldest attempt first.
+    Never-attempted postings first, the latest stored first (highest id); then provider errors,
+    oldest attempt first.
     A completed verdict or a `given_up` is never re-queued, whatever changes afterwards.
     """
     fresh = conn.execute(
         "SELECT p.* FROM job_postings p JOIN requirements_verdicts s ON s.job_posting_id=p.id "
         "LEFT JOIN triage_verdicts j ON j.job_posting_id=p.id "
         f"WHERE {_TRIAGE_ELIGIBLE} AND j.id IS NULL "
-        "ORDER BY COALESCE(p.updated_at,'') DESC, p.id DESC", (candidate_hash,)).fetchall()
+        "ORDER BY p.id DESC", (candidate_hash,)).fetchall()
     errors = conn.execute(
         "SELECT p.* FROM job_postings p JOIN requirements_verdicts s ON s.job_posting_id=p.id "
         "JOIN triage_verdicts j ON j.job_posting_id=p.id "
@@ -629,7 +638,7 @@ def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdic
              reasons: list[str] | None, result: dict | None, error_category: str | None,
              model: str | None, cost_usd: str | None, now: str,
              profile_version: int | None = None) -> bool:
-    """Persist one posting's triage result if it is still in progress, with the profile
+    """Persist one posting's triage result if it is still savable (_SAVABLE), with the profile
     version it ran under. A completed `kept` or `cut` is the posting's final verdict.
     `given_up` (triage failed for good, `error_category` says why) keeps the posting with
     the `reasons` given and counts the attempt.
@@ -650,9 +659,8 @@ def save_triage(conn: sqlite3.Connection, posting_id: int, *, state: str, verdic
     dump = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":")) if v is not None else None
     try:
         conn.execute("BEGIN IMMEDIATE")
-        eligible = conn.execute(
-            "SELECT 1 FROM job_postings WHERE id=? AND application_id IS NULL "
-            "AND verdict='in_progress'", (posting_id,)).fetchone()
+        eligible = conn.execute(f"SELECT 1 FROM job_postings p WHERE id=? AND {_SAVABLE}",
+                                (posting_id,)).fetchone()
         if eligible is None:
             conn.rollback()
             return False
@@ -718,10 +726,10 @@ def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, max_attempts
 
 def get_recheck_candidates(conn: sqlite3.Connection, sources) -> list[dict]:
     """Open postings with no application from per-listing sources, least-recently
-    checked first — the expiry re-check queue, whole: pipeline.run_expire takes its batch
-    from the head and passes over a walled host's rows, which it tells by their category. A
-    check stamps source_last_check_attempted_at, so the queue rotates itself without
-    touching updated_at, which orders the requirements and triage queues."""
+    checked first — the expiry re-check queue, whole: never checked first, then oldest
+    attempt, each by id. pipeline.run_expire takes its batch from the head and passes over a
+    walled host's rows, which it tells by their category. A check stamps
+    source_last_check_attempted_at, so the queue rotates itself."""
     sources = list(sources)
     if not sources:
         return []
@@ -731,7 +739,7 @@ def get_recheck_candidates(conn: sqlite3.Connection, sources) -> list[dict]:
         "source_last_check_attempted_at,source_last_check_error_category FROM job_postings "
         "WHERE application_id IS NULL "
         f"AND source_state<>'closed' AND source IN ({placeholders}) "
-        "ORDER BY COALESCE(source_last_check_attempted_at,updated_at,'') ASC, id ASC",
+        "ORDER BY COALESCE(source_last_check_attempted_at,'') ASC, id ASC",
         sources,
     ).fetchall()
     return [dict(row) for row in rows]
@@ -742,7 +750,7 @@ def get_recheck_candidates(conn: sqlite3.Connection, sources) -> list[dict]:
 
 def mark_source_closed(conn, posting_id: int, *, now: str) -> None:
     """The listing's detail endpoint answered 404/410: the posting is closed at the
-    source. Lifecycle and updated_at are left alone; closure is source state, and a
+    source. The verdict is left alone; closure is source state, and a
     later list observation reopens it (upsert_postings / record_board_listing)."""
     conn.execute(
         "UPDATE job_postings SET source_state='closed',source_last_check_attempted_at=?,"
@@ -755,8 +763,8 @@ def record_check_inconclusive(conn, posting_id: int, *, now: str, category: str)
     """A detail check that proved nothing (transient error, no usable key, or the
     adapter declined with None): stamp the attempt and an allow-listed error category
     (source_check.SOURCE_ERROR_CATEGORIES) so the row rotates to the back of
-    get_recheck_candidates' queue. Never 'found', never closed; source_state and
-    updated_at are left alone."""
+    get_recheck_candidates' queue. Never 'found', never closed; source_state is left
+    alone."""
     conn.execute(
         "UPDATE job_postings SET source_last_check_attempted_at=?,"
         "source_last_check_outcome='inconclusive',source_last_check_error_category=? "
@@ -777,9 +785,7 @@ def mark_walled(conn, posting_ids) -> None:
 def record_check_found(conn, posting_id: int, *, now: str) -> None:
     """The listing's detail endpoint served the posting: a conclusive `found` check,
     clearing any earlier inconclusive category, and the row rotates to the back of
-    get_recheck_candidates' queue. source_state, the content and updated_at are left
-    alone — bumping updated_at would move a `new` row to the front of the requirements/triage
-    queues."""
+    get_recheck_candidates' queue. source_state and the content are left alone."""
     conn.execute(
         "UPDATE job_postings SET source_last_check_attempted_at=?,source_last_checked_at=?,"
         "source_last_check_outcome='found',source_last_check_error_category=NULL "

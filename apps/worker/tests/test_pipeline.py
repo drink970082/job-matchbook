@@ -279,9 +279,6 @@ def _seed_live(conn, ids, *, source=DETAIL_SRC, applied=False):
     for r in conn.execute("SELECT id, external_id FROM job_postings").fetchall():
         if r["external_id"] not in ids:
             continue
-        # A row the queues have touched: the checks below must leave updated_at alone.
-        conn.execute("UPDATE job_postings SET updated_at=? WHERE id=?", (NOW, r["id"]))
-        conn.commit()
         if applied:
             link_application(conn, r["id"])
 
@@ -289,7 +286,7 @@ def _seed_live(conn, ids, *, source=DETAIL_SRC, applied=False):
 @pytest.mark.parametrize("status", [404, 410])
 def test_run_expire_closes_gone_listings_at_the_source(db_path, status):
     # Closure is source state: a 404/410 writes source_state='closed' and leaves the
-    # lifecycle (and updated_at, which orders the requirements/triage queues) alone.
+    # verdict alone.
     conn = db.connect(db_path)
     _seed_live(conn, ["dead"])
 
@@ -302,7 +299,6 @@ def test_run_expire_closes_gone_listings_at_the_source(db_path, status):
     assert row["source_state"] == "closed"
     assert row["source_last_check_outcome"] == "confirmed_closed"
     assert row["source_last_checked_at"] == LATER
-    assert row["updated_at"] == NOW
 
 
 def test_run_expire_does_not_recheck_closed_rows(db_path):
@@ -330,7 +326,6 @@ def test_run_expire_keeps_row_on_any_non_gone_error(db_path, exc):
     assert pipeline.run_expire(conn, now=LATER, detail_fetch_fn=fetch_one) == 0
     row = conn.execute("SELECT * FROM job_postings").fetchone()
     assert (row["verdict"], row["source_state"]) == ("in_progress", "available")
-    assert row["updated_at"] == NOW
     # The attempt is recorded as inconclusive (never 'found'), which rotates the row.
     assert row["source_last_check_outcome"] == "inconclusive"
     assert row["source_last_check_attempted_at"] == LATER
@@ -393,8 +388,8 @@ def test_run_expire_skips_a_row_with_no_recheck_key(db_path):
 
 
 def test_run_expire_touches_live_rows_to_rotate_the_queue(db_path):
-    # A successful check rewrites updated_at, so the least-recently-checked
-    # ordering hands the NEXT pass different rows (no dedicated column needed).
+    # A successful check stamps source_last_check_attempted_at, so the least-recently-checked
+    # ordering hands the NEXT pass different rows.
     conn = db.connect(db_path)
     _seed_live(conn, ["a", "b"])
     checked = []
@@ -409,17 +404,15 @@ def test_run_expire_touches_live_rows_to_rotate_the_queue(db_path):
     assert checked == ["a", "b"]         # 'a' rotated to the back
 
 
-def test_run_expire_live_check_leaves_updated_at_alone(db_path):
-    # updated_at orders the requirements and triage queues newest-first; a liveness check on a
-    # `new` row must not move it to the front of them.
+def test_run_expire_checks_never_checked_rows_first_then_in_id_order(db_path):
+    # Never checked first, lowest id first; then least recently attempted.
     conn = db.connect(db_path)
-    db.upsert_postings(conn, [_posting("old", source=DETAIL_SRC)], now=NOW)
-    before = conn.execute("SELECT updated_at FROM job_postings").fetchone()[0]
-    pipeline.run_expire(conn, now=LATER,
-                        detail_fetch_fn=lambda *a: _posting("old", source=DETAIL_SRC))
-    row = conn.execute("SELECT updated_at, source_last_check_attempted_at "
-                       "FROM job_postings").fetchone()
-    assert tuple(row) == (before, LATER)
+    _seed_live(conn, ["a", "b", "c"])
+    conn.execute("UPDATE job_postings SET source_last_check_attempted_at=? "
+                 "WHERE external_id='a'", (NOW,))
+    conn.commit()
+    rows = db.get_recheck_candidates(conn, [DETAIL_SRC])
+    assert [r["external_id"] for r in rows] == ["b", "c", "a"]
 
 
 def test_run_expire_zero_budget_checks_nothing(db_path):

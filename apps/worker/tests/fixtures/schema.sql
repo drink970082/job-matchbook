@@ -30,7 +30,6 @@ CREATE TABLE "job_postings" (
     "verdict_at" TEXT,
     "application_id" INTEGER,
     "created_at" TEXT NOT NULL,
-    "updated_at" TEXT,
     "posted_at" TEXT,
     "source_state" TEXT NOT NULL DEFAULT 'unknown',
     "source_last_seen_at" TEXT,

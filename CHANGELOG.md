@@ -7,6 +7,27 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The stage queues take new postings in the order they were stored, latest first (#387)**: the
+  requirements stage and triage order the postings they have not tried by id, the latest stored first,
+  as they nearly always did. A posting whose application was unlinked no longer goes to the front: its
+  unlink time was the one value that ordering read. The closure re-check takes postings never checked
+  first, then the oldest attempt, each by id.
+  - The column `job_postings.updated_at` goes: nothing reads it, and only a link or an unlink wrote it.
+    MCP `get_job` and the posting fields of other tools no longer return `updated_at`. This version runs
+    with the column still there, but a database where an application was ever linked or unlinked holds
+    a time in it, and the push refuses to drop it. In Docker the `schema` service then fails and the worker
+    does not start. So drop it yourself before the push: stop the stack, back up `db/`, set `DB` and
+    `node24` as step 1 of "Upgrading past the never-evaluated postings" says, and run
+
+    ```bash
+    node24 -e 'const { DatabaseSync } = require("node:sqlite")
+    new DatabaseSync(process.argv[1]).exec("ALTER TABLE job_postings DROP COLUMN updated_at")' "$DB/applications.db"
+    ```
+
+    then `make db-push` (or start the compose stack), which has nothing left to drop there. Pushing with
+    `--accept-data-loss` instead rebuilds the table, and SQLite then gives a new posting the id of the
+    newest one ever deleted. On a database that still needs "Upgrading past the never-evaluated
+    postings", do not push: step 5 of that list drops it.
 - **A posting whose requirements check keeps failing goes on to triage (#471)**: the requirements stage
   gives up on a posting after the third failure that can be its own (no cause named, the stage's own
   code, a timeout). Each one counts when the provider next answers another posting, in that pass or a
@@ -651,8 +672,9 @@ checkout of commit `95e0ab5` (later versions do not carry the script, #385):
 `--fetch-only`, custom packs and two table names (#384, #389, #407, #412, #414, #432, #433,
 #440)**: one list, in this order, for a database of v2.0.0 or later. A script deletes the
 postings stored before triage ran on every pass (verdict `not_evaluated`), with their verdict
-rows, and keeps the ones linked to an application as `in_progress`. Then three columns and one
-table go that nothing reads: `job_postings.source_content_hash`, `worker_runs.fetch_only`,
+rows, and keeps the ones linked to an application as `in_progress`. Then four columns and one
+table go that nothing reads: `job_postings.source_content_hash`, `job_postings.updated_at` (#387),
+`worker_runs.fetch_only`,
 `worker_runs.triage_enabled` and `feed_unresolved`, the links the feed and the boards could not
 give a posting for (the pass record keeps their number by reason). **Two columns go that can
 hold text you wrote**, `candidate_profile.custom_packs` and
@@ -750,7 +772,7 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    **Go on only when it prints `Saved`, `Already saved` or `Nothing to save`.** Open the file and
    check that it holds your texts. Leave it there, unchanged, until step 5 is done; you need it in
    step 9.
-5. Drop the five columns and the table and add the five new columns, in one transaction. **This deletes
+5. Drop the six columns and the table and add the five new columns, in one transaction. **This deletes
    the custom packs and the custom triage context from the profile.** It stops unless the file of
    step 4 holds exactly what is stored. After it they are in that file and in the backup of step 1;
    old profile changes in the audit log can also hold a copy, which this list does not delete:
@@ -763,7 +785,7 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    if (has("SELECT 1 FROM job_postings WHERE verdict = ?", "not_evaluated")) throw new Error("step 3 is not done")
    const all = texts(db)
    if (all && !saved(all)) throw new Error("step 4 is not done")
-   const changes = [["job_postings", "source_content_hash"], ["worker_runs", "fetch_only"], ["worker_runs", "triage_enabled"],
+   const changes = [["job_postings", "source_content_hash"], ["job_postings", "updated_at"], ["worker_runs", "fetch_only"], ["worker_runs", "triage_enabled"],
        ["candidate_profile", "custom_packs"], ["candidate_profile", "custom_triage_context"]]
        .filter(([table, column]) => has("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", table, column))
        .map(([table, column]) => `ALTER TABLE ${table} DROP COLUMN ${column}`)
@@ -781,7 +803,7 @@ within the per-pass caps; lower the maximum posting age first if you do not want
    ' "$DB/applications.db" "$DB/custom-triage-texts.txt"
    ```
 
-   It prints each statement it ran: eleven, or fewer when a part was done already. A second run
+   It prints each statement it ran: twelve, or fewer when a part was done already. A second run
    prints `Nothing to do`. An error changes nothing: `step 3 is not done` and `step 4 is not done`
    mean go back to that step (4 also when its file is not what is stored); `DatabaseSync is not
    defined` means a new shell: run the two lines of step 1 and then step 4 again; `ENOENT` or

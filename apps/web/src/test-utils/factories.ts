@@ -35,7 +35,6 @@ export function makeJobPosting(over: Record<string, unknown> = {}) {
             'programming fundamentals and experience shipping production systems.',
         application_id: null,
         created_at: '2026-01-01T00:00:00.000Z',
-        updated_at: null,
         ...over,
     }
 }
@@ -75,7 +74,6 @@ export function makeInventoryPosting(over: Partial<InventoryPosting> = {}): Inve
         verdict_at: null,
         application_id: null,
         created_at: '2026-01-01T00:00:00.000Z',
-        updated_at: null,
         posted_at: null,
         source_state: 'unknown',
         source_last_seen_at: null,

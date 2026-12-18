@@ -57,7 +57,7 @@ function seed() {
     sql((db) => {
         db.exec(SCHEMA)
         CASES.forEach(([source, board, posted], i) => db.prepare(`INSERT INTO job_postings (source, external_id, company_slug, company_name,
-            job_title, job_url, description, created_at, updated_at, posted_at) VALUES (?, ?, ?, 'Acme', 'Dev', 'u', 'd', ?, 'before', ?)`)
+            job_title, job_url, description, created_at, posted_at) VALUES (?, ?, ?, 'Acme', 'Dev', 'u', 'd', ?, ?)`)
             .run(source, `e${i}`, board, `${DAY}T10:00:00.000Z`, posted))
         for (const [source, slug, recipe] of RECIPES) {
             db.prepare("INSERT INTO watchlist (source, slug, name, recipe, created_at) VALUES (?, ?, 'Acme', ?, 'c')").run(source, slug, recipe)
