@@ -1,4 +1,4 @@
-"""Orchestration: fetch postings, check them against the candidate's hard requirements,
+"""Orchestration: fetch postings, check them against the candidate's requirements,
 triage them, and expire dead ones.
 
 WHY a per-stage, per-item try/except: each stage talks to a flaky external

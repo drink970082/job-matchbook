@@ -239,6 +239,6 @@ describe('CandidateProfileForm', () => {
         save()
         await sent({ open_to: ['Data'] })
         expect(confirm).not.toHaveBeenCalled()
-        expect(screen.getByText(/checks each posting still waiting for triage again: up to one model call each/)).toBeInTheDocument()
+        expect(screen.getByText(/other than the maximum required years, the worker checks each posting still waiting for triage again: up to one model call each/)).toBeInTheDocument()
     })
 })

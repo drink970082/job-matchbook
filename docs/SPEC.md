@@ -74,7 +74,7 @@ the remaining set over MCP, and the human applies.
 | Discovery | Scheduled board/feed collection, official URLs, full JD storage | None. Whatever the user's client does outside the product is not product behavior |
 | Evidence | Posting identity, source text, timestamps, availability and data quality | Read evidence; verify official pages before recommending |
 | Elimination | The requirements stage and the triage stage; every cut has a stored reason and can be rescued by the human | None. It analyzes and prioritizes the remaining set |
-| Personal context | One candidate profile (`candidate_profile`) in the DB: search scope, hard requirements, background, preferences | Nothing the product stores. What the user gives their own client is theirs |
+| Personal context | One candidate profile (`candidate_profile`) in the DB: search scope, requirements, background, preferences | Nothing the product stores. What the user gives their own client is theirs |
 | Delivery | None from the worker; service health stays local | Any workflow the user builds. The [Daily Brief](examples/daily-brief.md) is an example, not a feature |
 | Tracking | Applications, status history, watchlist, backups | Consult application history |
 
@@ -669,7 +669,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   recorded and the stage goes on; a feed download that raises costs only the feed (§9).
   Rules:
   - **`run_fetch`** records each board's listing before any filter
-    (`db.record_board_listing`), applies the scope filter and then, when hard requirements
+    (`db.record_board_listing`), applies the scope filter and then, when requirements
     are set and the profile is confirmed, the deterministic requirements gate (`requirements.deterministic_gate`, the
     requirements stage's own code) before the upsert: a gate miss is stored with its requirements
     result (backend `deterministic`) and the verdict `cut`, and makes no model call. A posting with no
@@ -904,7 +904,7 @@ through Prisma and writes only through Server Actions.
     step shows the funnel of the latest pass, with the drops by title and age to judge the
     title lists by, and how many postings are in progress (`intake`, with `in_progress`).
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
-    without a hard requirement, is refused when a version other than the one it sends is
+    without a requirement, is refused when a version other than the one it sends is
     stored, and sets `confirmed_at` once. On Settings it sends the version the profile form
     shows (`ShownProfileProvider` in `AppShell` carries it across), and it is disabled while
     the form holds unsaved edits or shows no stored profile; the second case offers "Show
@@ -1869,7 +1869,7 @@ changes it.
 | A posting with no date is stored with `posted_at` NULL | `apps/worker/tests/test_db.py::test_upsert_stores_no_posted_at_when_the_source_gives_none` |
 | A placeholder date in a recipe's detail does not age out a fresh posting | `apps/worker/tests/test_custom.py::test_a_placeholder_detail_date_does_not_drop_a_fresh_posting` |
 | Board text that is not a date is read as no date | `apps/worker/tests/test_fetch.py::test_every_reader_stores_a_real_date_or_none` |
-| With no hard requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
+| With no requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
 | Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
 | Only a 404 or 410 closes a per-listing posting | `apps/worker/tests/test_pipeline.py::test_run_expire_closes_gone_listings_at_the_source` |
 | Every other recheck outcome is inconclusive and leaves the posting live | `apps/worker/tests/test_pipeline.py::test_run_expire_keeps_row_on_any_non_gone_error` |

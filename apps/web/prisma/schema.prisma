@@ -192,7 +192,7 @@ model app_settings {
 }
 
 // The candidate profile (#224): one row, id=1, the only candidate input the worker
-// reads. Fetch reads the search scope, the requirements stage the hard requirements and background,
+// reads. Fetch reads the search scope, the requirements stage the requirements and background,
 // triage the background, maximum required years and preferences. The highest degree is
 // derived from the education rows, never stored. Written by the web and MCP only; the
 // worker reads it. `version` bumps on every actual change; `changed_at` is the last

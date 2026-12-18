@@ -123,7 +123,7 @@ def requirements_need_provider(posting: dict, *, extract, candidate: dict | None
     return bool(candidate_block(candidate, snippets))
 
 def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None = None) -> dict:
-    """Check `posting` against the candidate's hard requirements — a cheap pass
+    """Check `posting` against the candidate's requirements — a cheap pass
     (no résumé, no profile). Combines three signals into one verdict:
 
       1. The LLM extraction call (`extract`) reports structured JOB facts (required

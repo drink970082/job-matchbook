@@ -46,7 +46,7 @@ Open `http://127.0.0.1:3000` and work through the setup checklist:
 1. **AI provider** (Settings): see the providers below; a provider that needs a key asks
    for it under Keys.
 2. **Candidate profile** (Settings): the title filters, the maximum posting age, at least
-   one hard requirement, and at least one target role for triage. Put all other work you would
+   one requirement, and at least one target role for triage. Put all other work you would
    accept in "Open to": triage can cut work that is in neither list.
 3. **A board** (Sources): paste a careers URL, such as `https://boards.greenhouse.io/acme`.
    The worker reads the board's list once: the row says within seconds whether it lists postings,
@@ -314,7 +314,7 @@ remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 
 | Setting | Location | Lifecycle |
 |---|---|---|
-| Candidate profile (title filters, max age, hard requirements, background, preferences) | DB | Settings, or MCP `set_candidate_profile` |
+| Candidate profile (title filters, max age, requirements, background, preferences) | DB | Settings, or MCP `set_candidate_profile` |
 | Pass interval, Simplify feed, browser sources | DB | Settings, Sources; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium`. Both include `playwright-stealth`; without it a site behind a bot wall may not answer. A pass that renders a browser board without it says so, and `make doctor` names it. Without Playwright itself every browser board fails with the install command |
 | Watchlist | DB | The web Sources page (paste a careers URL, remove), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes |
 | AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next pass, no restart |

@@ -419,7 +419,7 @@ export function CandidateProfileForm() {
             <div className="flex items-center gap-3 border-t pt-6">
                 <Button onClick={save}>Save profile</Button>
                 {(dirty || unsure) && <Button variant="outline" onClick={() => run(reload)}>Discard changes</Button>}
-                <span className="text-sm text-muted-foreground">Postings already kept or cut stay as they are. If you changed a requirement, the worker checks each posting still waiting for triage again: up to one model call each.</span>
+                <span className="text-sm text-muted-foreground">Postings already kept or cut stay as they are. If you changed a requirement other than the maximum required years, the worker checks each posting still waiting for triage again: up to one model call each.</span>
             </div>
             {clash && (
                 <p role="alert" className="text-sm text-red-600">

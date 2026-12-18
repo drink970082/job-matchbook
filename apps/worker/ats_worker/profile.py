@@ -3,7 +3,7 @@
 Every stage reads its slice through `CandidateProfile`:
 
 - fetch:   `title_include`, `title_exclude`, `max_age_days` (the search scope)
-- requirements: `requirements_candidate()` (hard requirements + the derived highest degree)
+- requirements: `requirements_candidate()` (requirements + the derived highest degree)
 - triage:  `triage_texts()` (background + preferences, and the committed question packs; the
            experience question is rendered with `max_required_years` and not asked without it)
 

@@ -605,7 +605,7 @@ test('after the first fetch the checklist shows the intake summary and confirms 
     const { unmount } = render(<Onboarding intake={intake} profileVersion={3}
         steps={{ ...steps, requirements: false }} />)
     expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
-    expect(screen.getByText('Set at least one hard requirement before you confirm.')).toBeInTheDocument()
+    expect(screen.getByText('Set at least one requirement before you confirm.')).toBeInTheDocument()
     expect(screen.getByText(/fails one of your requirements/)).toBeInTheDocument()
     unmount()
     render(<Onboarding intake={intake} wouldCut={3} profileVersion={3} steps={steps} />,

@@ -75,7 +75,7 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                                 <Funnel title={latestPassTitle(intake.latest_pass)} funnel={intake.latest_pass} />
                             </div>
                         ) : null}
-                        {steps.first_fetch && !steps.requirements && <p>Set at least one hard requirement before you confirm.</p>}
+                        {steps.first_fetch && !steps.requirements && <p>Set at least one requirement before you confirm.</p>}
                         {steps.first_fetch && steps.requirements && profileVersion !== null && <ConfirmProfileButton version={profileVersion} />}
                     </Step>
                 </ol>
