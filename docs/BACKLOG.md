@@ -23,6 +23,10 @@ data before selecting it.
   descriptions are read through its career page in Chromium (#401), but the re-check, the feed
   and the add-a-board check still ask over plain HTTP, and board health says `bot_wall`
   with browser sources off.
+- **"Playwright installed" does not mean Chromium is:** `run.playwright_available()` and `make
+  doctor` find the Python package only. Without `playwright install chromium`, every browser
+  board and every walled Workday board read through the browser fails at launch, and the web is
+  not warned. Telling it cheaply needs the browser path without starting Playwright's driver.
 - **`run_expire` reads smartrecruiters' `active: false` as alive** (oracle answers a closed
   requisition with a real 404, and jobvite's closed-job redirect reads as one, both
   checked live 2026-11-23). Measured, with a recommendation

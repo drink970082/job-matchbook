@@ -143,6 +143,13 @@ def career_page(slug: str) -> str:
     return cxs.split("/wday/cxs/", 1)[0] + "/" + slug.split("/")[2]
 
 
+def _same_url(seen: str, want: str) -> bool:
+    """Whether Chromium's `seen` is `want`: Chromium lowercases the host, and a slug's tenant
+    may be written in capitals."""
+    a, b = urlparse(seen), urlparse(want)
+    return (a.scheme, (a.hostname or ""), a.path.lower()) == (b.scheme, (b.hostname or ""), b.path.lower())
+
+
 def detail_host(slug: str) -> str:
     return urlparse(_cxs(slug)).hostname
 
@@ -196,10 +203,9 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
             raise
     print(f"[fetch] {SOURCE}/{slug}: the list is behind the bot wall; reading it through "
           "the career page in the browser")
-    cxs = _cxs(slug)
     with chromium.page_client(career_page(slug), timeout=timeout,
                               ready=lambda url, method: method == "POST"
-                              and url == cxs + "/jobs") as page:
+                              and _same_url(url, _cxs(slug) + "/jobs")) as page:
         return _walk(page, slug, company_name, timeout, keep, now, stopped, {},
                      client=chromium.SOURCE)
 

@@ -229,10 +229,11 @@ class _Load:
             if "Timeout" not in type(exc).__name__:
                 raise
         # The page never made the call: what it served instead is the answer, when that is
-        # the wall (a challenge that does not clear by itself).
+        # the wall (a challenge that does not clear by itself) or another refusal, a 429
+        # above all, which the pacer retries and cools the host for.
         if doc is not None:
             served = _response(url, doc.status, doc.all_headers(), _text(doc))
-            if is_bot_wall(served):
+            if is_bot_wall(served) or served.status_code >= 400:
                 return served
         raise requests.Timeout(f"{url}: the page made no request for its list in {timeout}s")
 

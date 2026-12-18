@@ -120,10 +120,15 @@ not circumvent.
   greenhouse embed-token *dropped* with the reason recorded. A 429 gets a bounded wait on
   the same identity that honors `Retry-After`, and a `Retry-After` longer than the cap
   stops the board instead of being retried sooner (`fetch/_pacing.py`, for Workday and
-  phenom). A bot wall gets no retry at all, and board health names it.
+  phenom). A bot wall gets no retry at all over plain HTTP, and board health names it.
+  The one carve-out, approved in #401: a Workday board whose plain list meets a passive
+  challenge may be read once per pass through its own career page in Chromium, at the same
+  per-host pacing; a real 429 (rate limit) never switches client, and nothing answers an
+  interactive challenge.
 - *Smell:* CAPTCHA solving, logging in, proxies or IP rotation, retrying a 403/429
   without bound, sooner than `Retry-After` asks, or under a changed identity (user agent,
-  session, address), "just parse the internal Next.js payload" for a walled source.
+  session, address) outside that carve-out, "just parse the internal Next.js payload" for a
+  walled source.
 
 **9-11. The structural conventions** are AGENTS.md "Conventions" and "Gotchas": Prisma
 owns the schema and the worker issues no DDL (back up before a destructive change, SPEC

@@ -316,3 +316,30 @@ def test_a_walled_board_read_through_the_page_is_stored_and_healthy(clock, monke
     assert counts["inserted"] == 3 and counts["listed"] == 3
     row = conn.execute("SELECT last_fetch_status FROM watchlist WHERE slug=?", (ACME,)).fetchone()
     assert row[0] == "ok"
+
+
+def test_a_tenant_written_in_capitals_is_read(clock, monkeypatch):
+    # Chromium lowercases the host of the page's list call; the slug keeps its capitals.
+    plain, hosts = Hosts(Acme=[challenge()]), Hosts(acme=_board(2))
+    page = CareerPage(hosts)
+    jobs = page.answer
+
+    def lowered(method, url, body=None):
+        return jobs(method, url.replace("://Acme.", "://acme."), body)
+    page.answer = lowered
+    _install_fake_playwright(monkeypatch, page)
+    out = workday.fetch("Acme/wd5/Careers", "Acme", session=plain, browser=True)
+    assert len(out) == 2 and page.gone_to == ["https://Acme.wd5.myworkdayjobs.com/Careers"]
+
+
+def test_a_career_page_that_is_rate_limited_cools_the_host(clock, monkeypatch):
+    # Served a 429 that is not the wall, and never listing: the rate limit it is.
+    plain, hosts = _walled_then(_board(3))
+    page = CareerPage(hosts, calls_list=False, served=Resp(429, {}))
+    _install_fake_playwright(monkeypatch, page)
+    with pytest.raises(requests.HTTPError) as err:
+        workday.fetch(ACME, "Acme", session=plain, browser=True)
+    assert observation_error_category(err.value) == "http_429"
+    assert len(page.gone_to) == 1 + _pacing.RETRIES
+    assert _pacing.PACER.request(Hosts(acme=[Resp(200, {})]), "get", CXS + "/jobs",
+                                 timeout=5, client="browser").status_code == 429  # cooled

@@ -111,7 +111,8 @@ def _browser_row(find_spec, stealth) -> Check:
     """The optional browser extra, reported only while browser sources are on. `stealth` is
     the check the browser executor makes; it needs playwright, so that is named first."""
     if not _has(find_spec, "playwright"):
-        problem = "playwright MISSING — every browser-source board fails"
+        problem = ("playwright MISSING — every browser-source board fails, and a Workday board "
+                   "behind a bot wall stays there")
     elif stealth() is None:
         problem = ("playwright-stealth MISSING or too old — browser-source boards are rendered "
                    "without it, and a site behind a bot wall may not answer")
