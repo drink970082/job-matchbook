@@ -23,7 +23,7 @@ export function checkState(check: { requested_at: string; claimed_at: string | n
 }
 
 // add_source's wait. The worker polls every 5 s and answers its requests up to 40 s old
-// (run.BOARD_CHECK_WINDOW_S).
+// (polls.BOARD_CHECK_WINDOW_S).
 // 40 s, not a minute: the whole tool call (dry run, wait, add) must answer inside the 60 s
 // request timeout MCP clients commonly default to, so the refusal reaches the caller.
 export const boardCheckTiming = { waitMs: 40_000, pollMs: 500 }
