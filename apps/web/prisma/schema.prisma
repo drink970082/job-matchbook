@@ -72,7 +72,9 @@ model requirements_verdicts {
   result_json       String?      // nested requirements result; null on provider error
   error_category    String?      // the latest failure; on a complete row, of a recheck that failed since
   error_message     String?      // fixed sanitized summary; never provider output
-  failed_attempts   Int          @default(0) // failed checks of the posting's own request (never an outage, login or quota) since the last complete result; the third gives up: result_json.given_up
+  failed_attempts   Int          @default(0) // counted failures of the posting's own check (never an outage, login or quota) since the last complete result, under one candidate; the third gives up: result_json.given_up
+  failure_pending   Boolean      @default(false) // its last failure was its own and counts at the stage's next answer, unless an outage failure or a breaker trip comes first
+  failure_candidate_hash String? // the candidate (requirements.candidate_hash) its failures were made under; a failure under another resets the count
   backend           String
   model             String?
   effort            String?

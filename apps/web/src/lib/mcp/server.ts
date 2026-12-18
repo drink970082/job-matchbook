@@ -40,9 +40,9 @@ const INSTRUCTIONS =
     'override if one exists, else the verdict stored once. kept is the remaining set: not known to ' +
     "be closed, not applied to, and not cut. source_lifecycle.last_seen_at says when its source last " +
     "listed it: check the job_url before recommending one not seen recently. kept means nothing the posting states failed one of the operator's " +
-    'requirements (for example sponsorship, location, degree, clearance; a requirement the ' +
-    'posting does not mention is not a cut, so it is not confirmed either) and triage did not ' +
-    'cut it against their preferences (triage_given_up or requirements_given_up: that stage never judged it), or the ' +
+    'requirements (for example sponsorship, location, degree, clearance; one the ' +
+    'posting does not mention is not a cut, so not confirmed either) and triage did not cut it ' +
+    'against their preferences (triage_given_up: triage never judged it; requirements_given_up: no model check), or the ' +
     'operator rescued it (reason by human); how well it fits beyond that is for you to judge. ' +
     'list_jobs pages kept by default, and list_jobs(state=cut) every cut ' +
     'with its reason (by requirements, triage or human, and the codes and text). The product never ' +

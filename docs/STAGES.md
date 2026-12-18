@@ -552,16 +552,27 @@ Unmeasured with a provider. The requirements corpus states no range with a top b
 - **The third counted failure gives up** (#471). A failure counts one attempt
   (`failed_attempts`) only when it can be the posting's own: `provider_error` (no cause
   named), `requirements_error` (the stage's own code on this posting) or `timeout`
-  (`errors.OWN_FAILURE_CATEGORIES`), and only when a later call in the same pass answers, as
-  in triage (section 2): a failure no answer follows, or in the run that trips the breaker,
-  may be the provider's and counts nothing. `provider_auth`, `quota_exhausted`,
-  `provider_unreachable` and `executable_missing` never count. At the third
-  (`REQUIREMENTS_ATTEMPTS`) the stage stores a complete result of the deterministic gates
-  alone, `given_up: true`, backend `deterministic`, under the current candidate. The phrase
-  floor does not run: uncertainty keeps, it never cuts. The posting goes to triage, and its
-  reason carries `requirements_given_up` before triage's codes. A complete result clears the
-  count. A `timeout` counts because a call that runs out of time while the next answers is
-  the posting's own length more often than an outage.
+  (`errors.OWN_FAILURE_CATEGORIES`). `provider_auth`, `quota_exhausted`,
+  `provider_unreachable` and `executable_missing` never count.
+  - It waits (`failure_pending`) for the stage's next answer, in completion order, in the
+    same pass or a later one, and counts then. An outage-category failure or a breaker trip
+    before that answer voids every failure still waiting: they may be the provider's. This is
+    stricter than triage, which counts a failure an answer ends whatever failed between.
+  - The stage's own failure on a posting that needs no call (`requirements_need_provider`
+    or the check itself raising) involves no provider and counts at once.
+  - Counts belong to one candidate (`failure_candidate_hash`): a failure under another
+    starts the count again, and a complete result clears it.
+  - At the third (`REQUIREMENTS_ATTEMPTS`) the stage stores a complete result of the
+    deterministic gates alone (none, if they raise on the posting), `given_up: true`, backend
+    `deterministic`, under the current candidate, and makes no further call for it in the
+    pass. The phrase floor does not run: uncertainty keeps, it never cuts. The posting goes to
+    triage, and its reason carries `requirements_given_up` before triage's codes.
+  - The cost: a provider that fails on and off with no named cause (an HTTP 5xx or 529, a CLI
+    error no phrase matches: all `provider_error`) can give up a posting that is not at fault,
+    which then skips the model's checks. A `timeout` counts because a call that runs out of
+    time while another answers is the posting's own length more often than an outage.
+  - Five or more postings that always fail, with no new posting between them, trip the
+    breaker on every pass, so none counts until new postings arrive to take turns with them.
 - **The phrase floor does not run on a provider error.** It is deterministic but blunt,
   and on a dead backend nothing overrules it, so an outage would cut exactly the
   postings this design keeps. `authorization` is left absent instead.
@@ -583,12 +594,12 @@ Unmeasured with a provider. The requirements corpus states no range with a top b
   breaker still applies. Deferred postings stay in progress for a later pass. The order is
   rechecks of waiting postings that have not failed since the edit (section 2; oldest check
   first); then the postings whose last check failed (a failed recheck or a provider error),
-  oldest attempt first, in turns with the new postings, newest first: one failed, one new,
-  a failed one first. An edit queues a fixed number of rechecks, so they delay new postings
-  by a bounded number of passes, and a cap new postings use up on every pass holds back no
-  failed check: the new posting after it is also the later answer that lets its failure
-  count. With a cap of 1 nothing can follow a failure, so a posting that always fails is
-  retried first on every pass, holds back the new postings, and is never given up.
+  oldest attempt first, in turns with the new postings, newest first: one failed, one new.
+  A failed one leads, unless a failure still waits for an answer: then a new one leads. An
+  edit queues a fixed number of rechecks, so they delay new postings by a bounded number of
+  passes. Under any cap, 1 included, a posting that keeps failing and the new postings take
+  the lead in turn from pass to pass, so neither holds the other back, and the new posting's
+  answer counts the failure before it.
 - **Concurrency.** Read-serial, network-parallel, write-serial: every database call stays
   on the calling thread (SQLite connections are not thread-safe); only provider calls
   run in a thread pool (Concurrent calls in Settings; unset = 1). Each result is persisted

@@ -352,7 +352,7 @@ def fill_description(conn: sqlite3.Connection, posting_id: int, description: str
 
 # What this worker needs of the schema; it refuses a database without it.
 REQUIRED_SCHEMA = {
-    "requirements_verdicts": ("failed_attempts",),
+    "requirements_verdicts": ("failed_attempts", "failure_pending", "failure_candidate_hash"),
     "triage_verdicts": ("failed_attempts",),
     "watchlist": ("last_stored",),
     "pass_records": (),
@@ -403,9 +403,10 @@ def get_requirements_candidates(conn: sqlite3.Connection, candidate_hash: str) -
     (#470) and that have not failed a recheck since, oldest check first. Then the postings
     whose last check failed (a failed recheck, or a provider error), oldest attempt first,
     taking turns with the postings never checked, newest first: one failed, one new, and so
-    on, a failed one first (#471). So new postings that use up the call cap every pass
-    neither hold a failed one back nor are held back by one, and the new posting after a
-    failed one is the later answer that lets its failure count (pipeline._Breaker).
+    on (#471). A failed one leads, unless a failure still waits for an answer to count
+    (`failure_pending`): then a new one does. So the lead changes from pass to pass while a
+    posting keeps failing, and under any call cap, 1 included, neither group holds the
+    other back for good.
 
     Any other completed result is never re-queued, an overridden posting is not re-checked
     (its provider error is still retried), and a posting closed at the source is never
@@ -428,7 +429,9 @@ def get_requirements_candidates(conn: sqlite3.Connection, candidate_hash: str) -
         f"WHERE {_PENDING} AND s.id IS NULL "
         "ORDER BY COALESCE(p.updated_at,'') DESC, p.id DESC"
     ).fetchall()
-    turns = [row for pair in zip_longest(failed, fresh) for row in pair if row is not None]
+    awaiting = conn.execute("SELECT 1 FROM requirements_verdicts WHERE failure_pending LIMIT 1").fetchone()
+    lead, follow = (fresh, failed) if awaiting else (failed, fresh)
+    turns = [row for pair in zip_longest(lead, follow) for row in pair if row is not None]
     return [dict(row) for row in (*rechecks, *turns)]
 
 
@@ -495,6 +498,9 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
             "last_attempted_at=excluded.last_attempted_at,"
             "completed_at=excluded.completed_at,"
             "failed_attempts=CASE WHEN excluded.state='complete' THEN 0 ELSE failed_attempts END,"
+            "failure_pending=CASE WHEN excluded.state='complete' THEN 0 ELSE failure_pending END,"
+            "failure_candidate_hash=CASE WHEN excluded.state='complete' THEN NULL "
+            "ELSE failure_candidate_hash END,"
             "profile_version=excluded.profile_version,"
             "updated_at=excluded.updated_at",
             (posting_id, state, result_json, safe_category, error_message, backend, model,
@@ -510,28 +516,61 @@ def save_requirements(conn: sqlite3.Connection, posting_id: int, *, state: str,
         raise
 
 
-def count_requirements_failures(conn: sqlite3.Connection, posting_ids, *, max_attempts: int) -> list[int]:
-    """Count one failed attempt on each posting whose last check failed (the caller decides
-    which failures count). Returns the postings still in progress that reached
-    `max_attempts`: the caller gives up on them (pipeline.run_requirements)."""
-    ids = [int(i) for i in posting_ids]
-    if not ids:
-        return []
-    marks = ",".join("?" * len(ids))
-    failed = "(state='provider_error' OR error_category IS NOT NULL)"
+def mark_requirements_failure(conn: sqlite3.Connection, posting_id: int, candidate_hash: str) -> None:
+    """A failure that can be the posting's own: it counts at the stage's next answer
+    (count_requirements_failures). The count made under another candidate is dropped."""
+    conn.execute("UPDATE requirements_verdicts SET failure_pending=1,failed_attempts=CASE "
+                 "WHEN failure_candidate_hash IS ? THEN failed_attempts ELSE 0 END,"
+                 "failure_candidate_hash=? WHERE job_posting_id=?",
+                 (candidate_hash, candidate_hash, posting_id))
+    conn.commit()
+
+
+def void_requirements_failures(conn: sqlite3.Connection) -> None:
+    """An outage failure or a breaker trip: the failures still waiting for an answer may be
+    the provider's, and none of them counts."""
+    conn.execute("UPDATE requirements_verdicts SET failure_pending=0 WHERE failure_pending")
+    conn.commit()
+
+
+def count_requirements_failures(conn: sqlite3.Connection, *, max_attempts: int,
+                                posting_ids=None) -> list[int]:
+    """Count the failures waiting for an answer (of `posting_ids` only, when given), one
+    attempt each. Returns the postings still in progress whose last check failed and that
+    reached `max_attempts`: the caller gives up on them (pipeline.run_requirements)."""
+    only = ""
+    args: tuple = ()
+    if posting_ids is not None:
+        ids = [int(i) for i in posting_ids]
+        if not ids:
+            return []
+        only, args = f" AND job_posting_id IN ({','.join('?' * len(ids))})", tuple(ids)
     try:
         conn.execute("BEGIN IMMEDIATE")
-        conn.execute("UPDATE requirements_verdicts SET failed_attempts=failed_attempts+1 "
-                     f"WHERE {failed} AND job_posting_id IN ({marks})", ids)
+        counted = [r[0] for r in conn.execute(
+            f"SELECT job_posting_id FROM requirements_verdicts WHERE failure_pending{only}", args)]
+        conn.execute("UPDATE requirements_verdicts SET failed_attempts=failed_attempts+1,"
+                     f"failure_pending=0 WHERE failure_pending{only}", args)
         done = [r[0] for r in conn.execute(
-            "SELECT p.id FROM job_postings p WHERE p.id IN (SELECT job_posting_id FROM "
-            f"requirements_verdicts WHERE {failed} AND failed_attempts>=? AND job_posting_id "
-            f"IN ({marks})) AND {_PENDING} ORDER BY p.id", (max_attempts, *ids))]
+            "SELECT p.id FROM job_postings p JOIN requirements_verdicts s ON s.job_posting_id=p.id "
+            "WHERE (s.state='provider_error' OR s.error_category IS NOT NULL) "
+            f"AND s.failed_attempts>=? AND {_PENDING} ORDER BY p.id", (max_attempts,))
+            if r[0] in set(counted)]
         conn.commit()
         return done
     except Exception:
         conn.rollback()
         raise
+
+
+def settle_undone_rechecks(conn: sqlite3.Connection, candidate_hash: str) -> None:
+    """A failed recheck whose result is for the current candidate again (the edit was
+    undone) is no failed recheck any more: its category and failure count are cleared."""
+    conn.execute("UPDATE requirements_verdicts SET error_category=NULL,failed_attempts=0,"
+                 "failure_pending=0,failure_candidate_hash=NULL WHERE state='complete' "
+                 "AND error_category IS NOT NULL AND json_valid(result_json) "
+                 "AND json_extract(result_json,'$.candidate_hash') IS ?", (candidate_hash,))
+    conn.commit()
 
 
 _TRIAGE_ELIGIBLE = f"{_WAITING} AND {_CHECKED_HASH} IS ?"

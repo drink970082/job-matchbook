@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from ats_worker import db, run, settings
+from ats_worker import db, profile, requirements, run, settings
 from ats_worker.triage import TriageError
 from ats_worker.util import BotWall
 from tests._helpers import (
@@ -120,9 +120,10 @@ def test_a_real_pass_writes_the_record_the_web_renders(case, monkeypatch, tmp_pa
     if case == "normal":    # its own check failed twice before: a third counted failure gives up
         db.upsert_postings(conn, [make_posting("stuck", description="The request fails. " * 20)], now=NOW)
         conn.execute("INSERT INTO requirements_verdicts (job_posting_id, state, error_category, failed_attempts, "
-                     "backend, evaluator_version, last_attempted_at, created_at) SELECT id, 'provider_error', "
-                     "'provider_error', 2, 'ollama', 'requirements-v2', '2020-01-01', '2020-01-01' FROM job_postings "
-                     "WHERE external_id='stuck'")
+                     "failure_candidate_hash, backend, evaluator_version, last_attempted_at, created_at) SELECT id, "
+                     "'provider_error', 'provider_error', 2, ?, 'ollama', 'requirements-v2', '2020-01-01', '2020-01-01' "
+                     "FROM job_postings WHERE external_id='stuck'",
+                     (requirements.candidate_hash(profile.load(conn).requirements_candidate()),))
         conn.commit()
     if case != "triage_skipped":
         conn.execute("INSERT INTO runtime_secrets (name, value, base_url, updated_at) "

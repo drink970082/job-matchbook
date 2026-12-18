@@ -265,8 +265,11 @@ def test_a_failed_recheck_never_reaches_triage_waits_and_is_retried(conn):
 def test_a_failed_recheck_of_an_edit_undone_goes_to_triage_with_no_call(conn):
     _seed(conn, "a")
     _check(conn, CANDIDATE)
-    _check(conn, WIDER, down="all")
+    _check(conn, WIDER, fail={"a": ValueError()})
+    assert _rows(conn)["a"]["error_category"] == "provider_error"
     assert _check(conn, CANDIDATE)[0] == []
+    row = _rows(conn)["a"]
+    assert (row["error_category"], row["failed_attempts"], row["failure_pending"]) == (None, 0, 0)
     assert _triage(conn, CANDIDATE)[0] == ["a"]
 
 
@@ -431,37 +434,75 @@ def _req(conn, external_id):
 
 
 def _failed_once(conn, external_id, candidate=CANDIDATE, **over):
-    """Store a posting whose check failed alone in a pass: no later answer, so no attempt
-    counted. Its retries come first among the postings with no check."""
+    """Store a posting whose check failed alone in a pass: no answer followed, so its
+    failure waits to count at the stage's next answer."""
     _seed(conn, external_id, **over)
     assert _check(conn, candidate, fail={external_id: ValueError("no cause")})[0] == [external_id]
+    assert _rows(conn)[external_id]["failure_pending"] == 1
     assert _req(conn, external_id)[:2] == ("provider_error", 0)
 
 
-def _pass_with_a_new_posting(conn, new, candidate=CANDIDATE, *, fail="bad", exc=None):
+def _pass_with_a_new_posting(conn, new, candidate=CANDIDATE, *, fail="bad", exc=None, limit=None):
     _seed(conn, new)
-    return _check(conn, candidate, fail={fail: exc or ValueError("no cause")})
+    return _check(conn, candidate, fail={fail: exc or ValueError("no cause")}, limit=limit)
 
 
 def test_the_third_counted_failure_gives_up_and_the_posting_goes_to_triage_unchecked(conn):
     _failed_once(conn, "bad")
     for attempts in (1, 2):
+        # A failure waits: a new posting leads, and its answer counts the failure.
         calls, tally = _pass_with_a_new_posting(conn, f"new{attempts}")
-        assert (calls, tally["given_up"]) == (["bad", f"new{attempts}"], 0)
+        assert (calls, tally["given_up"]) == ([f"new{attempts}", "bad"], 0)
         assert _req(conn, "bad") == ("provider_error", attempts, None)
         assert _triage(conn, CANDIDATE)[0] == [f"new{attempts}"]
     calls, tally = _pass_with_a_new_posting(conn, "new3")
-    assert (calls, tally["errors"], tally["given_up"]) == (["bad", "new3"], 1, 1)
+    assert (calls, tally["errors"], tally["given_up"]) == (["new3"], 0, 1)   # no call after it
     row = _rows(conn)["bad"]
     result = json.loads(row["result_json"])
-    assert (row["state"], row["failed_attempts"], row["backend"], row["model"], row["error_category"]) == (
-        "complete", 0, "deterministic", None, None)
+    assert (row["state"], row["failed_attempts"], row["failure_pending"], row["backend"], row["model"],
+            row["error_category"]) == ("complete", 0, 0, "deterministic", None, None)
     assert result == {"requirements": {"location": {"pass": True, "note": ""}}, "disqualified": False,
                       "disqualification_reason": "", "given_up": True,
                       "candidate_hash": requirements.candidate_hash(CANDIDATE)}
     assert row["verdict"] == "in_progress"
     assert sorted(_triage(conn, CANDIDATE)[0]) == ["bad", "new3"]
     assert _check(conn, CANDIDATE)[0] == []
+
+
+def test_at_a_call_cap_of_1_new_postings_go_on_and_a_failing_posting_is_given_up(conn):
+    """The review's reproduction: one call per pass, a new posting on every pass."""
+    _failed_once(conn, "bad")
+    called = []
+    for i in range(6):
+        called += _pass_with_a_new_posting(conn, f"n{i}", limit=1)[0]
+    assert called == ["n0", "bad", "n2", "bad", "n4", "n5"]
+    assert _req(conn, "bad")[2]["given_up"] is True
+    assert _check(conn, CANDIDATE, limit=1)[0] == ["n3"]
+
+
+def test_an_outage_before_the_next_answer_voids_a_waiting_failure(conn):
+    _failed_once(conn, "bad")
+    _seed(conn, "new")
+    _seed(conn, "out")      # newest: it leads, and its outage comes before the answer
+    calls, _ = _check(conn, CANDIDATE, down=["out"], fail={"bad": ValueError()}, limit=1)
+    assert calls == ["out"]
+    assert (_req(conn, "bad")[1], _rows(conn)["bad"]["failure_pending"]) == (0, 0)
+    # Nothing waits, so the failed posting leads again; the answer after it counts its new failure.
+    calls, _ = _check(conn, CANDIDATE, fail={"bad": ValueError()})
+    assert calls == ["bad", "new", "out"] and _req(conn, "bad")[1] == 1
+
+
+def test_a_requirements_edit_starts_the_count_again(conn):
+    _failed_once(conn, "bad")
+    _pass_with_a_new_posting(conn, "new1")
+    assert _req(conn, "bad")[:2] == ("provider_error", 1)
+    _pass_with_a_new_posting(conn, "new2", WIDER)       # counts the failure made under CANDIDATE
+    assert _req(conn, "bad")[:2] == ("provider_error", 0)   # and drops it: bad failed under WIDER
+    for i, attempts in ((3, 1), (4, 2)):
+        _pass_with_a_new_posting(conn, f"new{i}", WIDER)
+        assert _req(conn, "bad")[:2] == ("provider_error", attempts)
+    _pass_with_a_new_posting(conn, "new5", WIDER)
+    assert _req(conn, "bad")[2]["candidate_hash"] == requirements.candidate_hash(WIDER)
 
 
 @pytest.mark.parametrize("exc,counts", [
@@ -489,11 +530,28 @@ def test_the_stages_own_failure_counts(conn):
         return requirements.evaluate_requirements(posting, extract=lambda *_: DEGREE_OK, candidate=CANDIDATE)
     for i in range(3):
         _seed(conn, f"new{i}")
-        tally = pipeline.run_requirements(conn, now=NOW, requirements_fn=requirements_fn, extract=object(),
-                                          candidate=CANDIDATE, backend="ollama", model="m", effort=None,
-                                          limit=None)
-        assert tally["errors_by_category"] == {"requirements_error": 1}
+        pipeline.run_requirements(conn, now=NOW, requirements_fn=requirements_fn, extract=object(),
+                                  candidate=CANDIDATE, backend="ollama", model="m", effort=None, limit=None)
     assert _req(conn, "bad")[2]["given_up"] is True
+
+
+def test_the_stages_own_failure_with_no_call_counts_at_once(conn, monkeypatch):
+    """No provider is involved, so no answer is needed to make it the posting's own."""
+    _seed(conn, "bad")
+    real = requirements.requirements_need_provider
+
+    def raises_on_bad(posting, **kw):
+        if posting["external_id"] == "bad":
+            raise RuntimeError("our own bug")
+        return real(posting, **kw)
+    monkeypatch.setattr(requirements, "requirements_need_provider", raises_on_bad)
+    for attempts in (1, 2):
+        calls, tally = _check(conn, CANDIDATE)
+        assert (calls, tally["errors_by_category"]) == ([], {"requirements_error": 1})
+        assert _req(conn, "bad")[:2] == ("provider_error", attempts)
+    assert _check(conn, CANDIDATE)[1]["given_up"] == 1
+    assert _req(conn, "bad")[2]["given_up"] is True
+    assert _triage(conn, CANDIDATE)[0] == ["bad"]
 
 
 def test_a_failure_no_later_answer_follows_counts_nothing(conn):
@@ -511,16 +569,17 @@ def test_the_run_that_trips_the_breaker_counts_nothing(conn):
     _seed(conn, "good")
     calls, tally = _check(conn, CANDIDATE, fail={b: ValueError() for b in bad})
     assert (calls[0], tally["uncalled"], tally["stopped"]) == ("good", 1, "breaker")
-    assert {_req(conn, b)[:2] for b in bad} == {("provider_error", 0)}
+    assert {(*_req(conn, b)[:2], _rows(conn)[b]["failure_pending"]) for b in bad} == {("provider_error", 0, 0)}
 
 
 def test_a_completed_check_clears_the_failed_attempts(conn):
     _failed_once(conn, "bad")
     _pass_with_a_new_posting(conn, "new1")
     _pass_with_a_new_posting(conn, "new2")
-    assert _req(conn, "bad")[:2] == ("provider_error", 2)
+    assert _req(conn, "bad")[:2] == ("provider_error", 2) and _rows(conn)["bad"]["failure_pending"] == 1
     _check(conn, CANDIDATE)
     assert _req(conn, "bad")[:2] == ("complete", 0)
+    assert (_rows(conn)["bad"]["failure_pending"], _rows(conn)["bad"]["failure_candidate_hash"]) == (0, None)
     assert "given_up" not in _req(conn, "bad")[2]
 
 
@@ -563,3 +622,27 @@ def test_a_failed_new_posting_takes_turns_with_newer_ones_under_the_cap(conn):
     # Failed first, then the newest new posting; another failed one would come next.
     assert _check(conn, CANDIDATE, limit=2)[0] == ["old", "n3"]
     assert _check(conn, CANDIDATE, limit=2)[0] == ["n2", "n1"]
+
+
+def test_with_two_workers_a_timeout_that_completes_last_counts_at_the_next_answer(conn):
+    import threading
+    _seed(conn, "slow")
+    _seed(conn, "fast")
+    answered = threading.Event()
+
+    def requirements_fn(posting):
+        def extract(_prompt, _schema):
+            if posting["external_id"] == "slow":
+                answered.wait(5)
+                raise TimeoutError
+            return DEGREE_OK
+        out = requirements.evaluate_requirements(posting, extract=extract, candidate=CANDIDATE)
+        if posting["external_id"] != "slow":
+            answered.set()
+        return out
+    pipeline.run_requirements(conn, now=NOW, requirements_fn=requirements_fn, extract=object(),
+                              candidate=CANDIDATE, backend="ollama", model="m", effort=None, limit=None,
+                              requirements_workers=2)
+    assert (_req(conn, "slow")[:2], _rows(conn)["slow"]["failure_pending"]) == (("provider_error", 0), 1)
+    _pass_with_a_new_posting(conn, "new", fail="slow", exc=TimeoutError())
+    assert _req(conn, "slow")[1] == 1

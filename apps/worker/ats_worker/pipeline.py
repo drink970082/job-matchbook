@@ -908,17 +908,23 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
     needs a call gets one: they are counted `uncalled` and stay as they were, with no attempt
     stored. `stopped` in the tally names what first held a posting back, `limit` or `breaker`.
 
-    A failure in `OWN_FAILURE_CATEGORIES` counts one attempt when a later call in the pass
-    answers (`_Breaker.own_failures`, triage's rule). At `REQUIREMENTS_ATTEMPTS` the stage
-    gives up on the posting: its result is the deterministic gates' alone, marked `given_up`,
-    and under the current candidate it goes to triage (`given_up` in the tally).
+    A failure in `OWN_FAILURE_CATEGORIES` waits (`failure_pending`) and counts one attempt at
+    the stage's next answer, in this pass or a later one, unless an outage failure or a
+    breaker trip comes first: then it may be the provider's, and counts nothing. The stage's
+    own failure on a posting that needs no call involves no provider and counts at once. At
+    `REQUIREMENTS_ATTEMPTS` under one candidate the stage gives up on the posting: its result
+    is the deterministic gates' alone, marked `given_up`, and it goes to triage (`given_up` in
+    the tally); it gets no call after that in the pass.
     """
     if limit is not None and limit <= 0:
         raise ValueError("requirements-stage provider-call limit must be positive")
     if requirements_fn is None:
         raise ValueError("run_requirements requires an injected requirements_fn")
     candidate_hash = requirements.candidate_hash(candidate)
+    db.settle_undone_rechecks(conn, candidate_hash)
     rows = db.get_requirements_candidates(conn, candidate_hash)
+    by_id = {int(row["id"]): row for row in rows}
+    gave_up: set[int] = set()
     cached = conn.execute(
         "SELECT COUNT(*) FROM requirements_verdicts s JOIN job_postings p "
         "ON p.id=s.job_posting_id WHERE p.application_id IS NULL AND s.state='complete'"
@@ -966,6 +972,35 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
             now=clock() if clock is not None else now, profile_version=profile_version,
         )
 
+    def give_up(posting_ids):
+        for posting_id in posting_ids:
+            posting = by_id.get(posting_id)
+            if posting is None:     # out of the queue (an overridden recheck): on its next turn
+                continue
+            # Uncertainty keeps: the phrase floor, which a model's labels overrule, does not run.
+            # Gates that raise on the posting leave no entry; the posting is still not cut.
+            empty = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
+            try:
+                result = requirements.deterministic_requirements(dict(empty), posting, candidate)
+            except Exception:  # noqa: BLE001
+                result = empty
+            if db.save_requirements(
+                    conn, posting_id, state="complete",
+                    result={**result, "given_up": True, "candidate_hash": candidate_hash},
+                    error_category=None, backend="deterministic", model=None, effort=None,
+                    evaluator_version=REQUIREMENTS_EVALUATOR_VERSION,
+                    now=clock() if clock is not None else now, profile_version=profile_version):
+                tally["given_up"] += 1
+                gave_up.add(posting_id)
+
+    def failed_without_a_call(row, category):
+        """No provider was involved: the stage's own failure is the posting's, counted now."""
+        persist(row, None, category)
+        if category in OWN_FAILURE_CATEGORIES:
+            db.mark_requirements_failure(conn, int(row["id"]), candidate_hash)
+            give_up(db.count_requirements_failures(
+                conn, max_attempts=REQUIREMENTS_ATTEMPTS, posting_ids=[int(row["id"])]))
+
     with ThreadPoolExecutor(max_workers=workers) as executor:
         completed: SimpleQueue = SimpleQueue()   # (row, future), in completion order
         in_flight = 0
@@ -974,14 +1009,20 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
             while cursor < len(rows) and in_flight < workers:
                 row = rows[cursor]
                 cursor += 1
+                if int(row["id"]) in gave_up:
+                    continue
                 try:
                     needs_provider = requirements.requirements_need_provider(
                         row, extract=extract, candidate=candidate)
                 except Exception as exc:  # noqa: BLE001 — fail this item visibly
-                    persist(row, *own_failure(exc))
+                    failed_without_a_call(row, own_failure(exc)[1])
                     continue
                 if not needs_provider:
-                    persist(row, *check(row))
+                    result, category = check(row)
+                    if category is None:
+                        persist(row, result, None)
+                    else:
+                        failed_without_a_call(row, category)
                     continue
                 held = ("breaker" if breaker.tripped else
                         "limit" if limit is not None and tally["attempted"] >= limit else None)
@@ -998,26 +1039,22 @@ def run_requirements(conn, *, now: str, requirements_fn, extract, candidate=None
                 row, future = completed.get()
                 in_flight -= 1
                 result, category = future.result()
+                if category is not None and int(row["id"]) in gave_up:
+                    continue        # given up while its call ran: that stands
+                tripped = breaker.tripped
                 if category is None:
                     breaker.success()
                 else:
-                    breaker.failure(int(row["id"]) if category in OWN_FAILURE_CATEGORIES else None)
+                    breaker.failure()
                 persist(row, result, category)
-
-    by_id = {int(row["id"]): row for row in rows}
-    for posting_id in db.count_requirements_failures(conn, breaker.own_failures,
-                                                     max_attempts=REQUIREMENTS_ATTEMPTS):
-        # Uncertainty keeps: the phrase floor, which a model's labels overrule, does not run.
-        result = requirements.deterministic_requirements(
-            {"requirements": {}, "disqualified": False, "disqualification_reason": ""},
-            by_id[posting_id], candidate)
-        if db.save_requirements(
-                conn, posting_id, state="complete",
-                result={**result, "given_up": True, "candidate_hash": candidate_hash},
-                error_category=None, backend="deterministic", model=None, effort=None,
-                evaluator_version=REQUIREMENTS_EVALUATOR_VERSION,
-                now=clock() if clock is not None else now, profile_version=profile_version):
-            tally["given_up"] += 1
+                if tripped:
+                    continue        # a call under way when the breaker tripped proves nothing
+                if category is None:
+                    give_up(db.count_requirements_failures(conn, max_attempts=REQUIREMENTS_ATTEMPTS))
+                elif breaker.tripped or category not in OWN_FAILURE_CATEGORIES:
+                    db.void_requirements_failures(conn)
+                else:
+                    db.mark_requirements_failure(conn, int(row["id"]), candidate_hash)
 
     remaining = len(db.get_requirements_candidates(conn, candidate_hash))
     print(f"[requirements] {tally['attempted']} provider call(s), {cached} cached, "

@@ -50,6 +50,8 @@ CREATE TABLE "requirements_verdicts" (
     "error_category" TEXT,
     "error_message" TEXT,
     "failed_attempts" INTEGER NOT NULL DEFAULT 0,
+    "failure_pending" BOOLEAN NOT NULL DEFAULT false,
+    "failure_candidate_hash" TEXT,
     "backend" TEXT NOT NULL,
     "model" TEXT,
     "effort" TEXT,
