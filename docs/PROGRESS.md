@@ -16,28 +16,11 @@ before changing them. No older research authorization schedules new provider cal
 
 ## Do next — the pick order
 
-1. [#393](https://github.com/drink970082/job-matchbook/issues/393): the module review's
-   issues, in the epic's "Order of work". An issue's text is its approved spec, and its
-   line numbers are for commit `3e79792`. An issue labelled `needs-operator` waits for an
-   answer.
-2. [#329](https://github.com/drink970082/job-matchbook/issues/329): closure for the board
+1. [#329](https://github.com/drink970082/job-matchbook/issues/329): closure for the board
    types that nothing closes, and a per-id recheck that was inconclusive on 674 of the
    700 postings it checked over 14 passes (to 2026-12-04).
 
 Still owed from finished epics: #273's week of passes after a deploy (#229).
-
-Still owed for [#389](https://github.com/drink970082/job-matchbook/issues/389) and
-[#414](https://github.com/drink970082/job-matchbook/issues/414): the run of
-`apps/web/prisma/rename-tables-389.mjs` on the live install (CHANGELOG, "Upgrading past the
-never-evaluated postings", step 6). After it, delete the script, its test
-`rename-tables.int.test.ts` and this entry, and let step 6 take the script from git, as step 2
-does.
-
-Still owed for [#472](https://github.com/drink970082/job-matchbook/issues/472): the run of
-`apps/web/prisma/clear-first-stored-dates-472.mjs` on the live install (CHANGELOG, "Upgrading
-past the stored posted date"). After it, delete the script, its test
-`clear-first-stored-dates.int.test.ts` and this entry, and let the CHANGELOG step take the
-script from git.
 
 **Pick rule.** Take the next unblocked item; a ticket whose dependency is unmet waits. An
 extension candidate needs the operator's selection before any code; agent-invoked
@@ -48,8 +31,7 @@ lifecycle contracts. Documentation plans do not launch agents or deploy services
 
 | Issue | Question | State |
 |---|---|---|
-| [#180 Screen as JEV packs](https://github.com/drink970082/job-matchbook/issues/180) | Can typed question packs match the requirements stage's zero-false-disqualification bar? | Needs operator authorization for paid runs |
-| [#222 One criteria model](https://github.com/drink970082/job-matchbook/issues/222) | Is an extension point for new criteria worth a registry? | Open |
+| [#421 MCP OAuth](https://github.com/drink970082/job-matchbook/issues/421) | How do hosted Claude, OpenAI and Gemini clients connect, with a built-in authorization server and no login? | Design note in progress; the operator decides its forks |
 
 ## Extension candidates
 
