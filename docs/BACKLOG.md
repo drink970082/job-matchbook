@@ -19,9 +19,10 @@ data before selecting it.
 - **Three watchlist boards answer 404 on their list** (slug changed or board gone); board
   health names them as `http_404`.
 - **Most Workday postings cannot be re-checked or closed:** their tenants answer with a
-  Cloudflare bot wall, not a rate limit. The operator accepts it; board health says
-  `bot_wall`. Reading those boards through the browser is
-  [#401](https://github.com/drink970082/job-matchbook/issues/401).
+  Cloudflare bot wall, not a rate limit. With browser sources on, such a board's list and
+  descriptions are read through its career page in Chromium (#401), but the re-check, the feed
+  and the add-a-board check still ask over plain HTTP, and board health says `bot_wall`
+  with browser sources off.
 - **`run_expire` reads smartrecruiters' `active: false` as alive** (oracle answers a closed
   requisition with a real 404, and jobvite's closed-job redirect reads as one, both
   checked live 2026-11-23). Measured, with a recommendation

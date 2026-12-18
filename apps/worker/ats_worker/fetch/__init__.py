@@ -42,6 +42,7 @@ REPORTS_INACTIVE_SOURCES = _sources(lambda c: c.reports_inactive)  # takes `inac
 REPORTS_STOP_SOURCES = _sources(lambda c: c.reports_stop)        # takes `stopped`
 REPORTS_TEXTLESS_SOURCES = _sources(lambda c: c.reports_textless)  # takes `textless`
 ABSENCE_CLOSURE_SOURCES = _sources(lambda c: c.absence_closes)
+WALLED_BY_BROWSER_SOURCES = _sources(lambda c: c.walled_by_browser)  # takes `browser`
 
 # Sources fetched ONE job at a time (no public board-list endpoint), via
 # adapter.fetch_one. The feed's detail-fetch path routes these.
@@ -49,18 +50,22 @@ DETAIL_SOURCES = frozenset(s for s, m in ADAPTERS.items() if hasattr(m, "fetch_o
 
 
 def fetch_company(source: str, slug: str, company_name: str, *,
-                  recipe: dict | None = None, keep=None, **kwargs) -> list[dict]:
+                  recipe: dict | None = None, keep=None, browser: bool = False,
+                  **kwargs) -> list[dict]:
     """Dispatch to the per-board adapter for `source` (lists a whole board).
 
-    `recipe` is forwarded only to the recipe-driven executors (custom/browser) and
-    `keep` only to the stub-gate adapters; plain adapters accept neither, so each
-    is dropped for them."""
+    `recipe` is forwarded only to the recipe-driven executors (custom/browser), `keep`
+    only to the stub-gate adapters and `browser` (browser sources are on, and Playwright
+    is installed) only to `WALLED_BY_BROWSER_SOURCES`; every other adapter accepts none of
+    them, so each is dropped for it."""
     try:
         adapter = ADAPTERS[source]
     except KeyError:
         raise ValueError(f"unknown source: {source!r}")
     if keep is not None and source in STUB_GATE_SOURCES:
         kwargs["keep"] = keep
+    if browser and source in WALLED_BY_BROWSER_SOURCES:
+        kwargs["browser"] = True
     if source in RECIPE_SOURCES:
         # Before any request: an invalid stored recipe raises here, naming the key, and
         # run_fetch logs it and skips just this board.
@@ -149,6 +154,7 @@ __all__ = [
     "ADAPTERS", "ABSENCE_CLOSURE_SOURCES", "DETAIL_SOURCES", "REPORTS_INACTIVE_SOURCES",
     "RECIPE_SOURCES", "REPORTS_STOP_SOURCES", "REPORTS_TEXTLESS_SOURCES",
     "STUB_GATE_SOURCES", "STUB_GATE_NOW_SOURCES", "STUB_OBSERVES_SOURCES",
+    "WALLED_BY_BROWSER_SOURCES",
     "board_has_listings", "detail_host", "fetch_company", "fetch_one_company", "pass_boundary",
     "recheck_id",
     "ashby", "greenhouse", "lever", "workday", "pinpoint", "smartrecruiters",
