@@ -22,7 +22,7 @@ export async function getSetupStatus() {
     // The AI client step is optional: a web-only user still finishes. Triage is not:
     // a posting it has not judged waits in progress (#317).
     const { complete, ...shared } = setupSteps(row, { sources, hasPosting: !!firstPosting, provider: !!provider })
-    // ponytail: "connected" = an MCP write (audit actor mcp) has happened at least once;
+    // "connected" = an MCP write (audit actor mcp) has happened at least once;
     // a read-key client never ticks it (the step is optional).
     const steps = { aiClient: mcpWrite, ...shared }
     // `in_progress`: every posting let through so far, which the confirmation sends to evaluation.

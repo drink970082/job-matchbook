@@ -33,7 +33,7 @@ _WORKER_DEPS = ("requests", "bs4", "pycountry", "geonamescache")
 
 
 def _env_file(path: str) -> dict:
-    # ponytail: a deliberate 8-line copy of run.load_env — importing run here would
+    # A deliberate 8-line copy of run.load_env — importing run here would
     # pull .fetch -> bs4, the very dep doctor must be able to run without.
     out: dict[str, str] = {}
     try:

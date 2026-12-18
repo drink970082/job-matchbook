@@ -11,7 +11,7 @@ Every Workday and phenom request goes through the one `PACER`, which
   http_429 and the row stays alive and inconclusive (KEEP), and answers every request
   to that host with the same answer, without sending it, for COOLDOWN seconds. A
   Retry-After above MAX_DELAY, or one that cannot be read, is not clamped and retried:
-  retrying sooner than the server asked is not compliance (DEC-7). The host gives up at
+  retrying sooner than the server asked is not compliance. The host gives up at
   once and cools for that long (at least COOLDOWN, at most MAX_COOLDOWN). So the time
   one throttled tenant costs a pass is bounded per host,
 - raises `BotWall` on a Cloudflare challenge (`util.is_bot_wall`), at once: no wait answers

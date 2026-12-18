@@ -359,7 +359,7 @@ def test_a_date_form_retry_after_within_the_cap_is_waited_and_retried(waits):
 @pytest.mark.parametrize("header", ["3600", "Fri, 24 Jul 2026 01:00:00 GMT", "soon", "nan"])
 @pytest.mark.parametrize("throttle_first_page", [False, True])
 def test_a_retry_after_over_the_cap_or_unreadable_stops_the_board(header, throttle_first_page, waits):
-    # Retrying sooner than the server asked is not compliance (DEC-7): no clamped
+    # Retrying sooner than the server asked is not compliance: no clamped
     # retry - the board stops for this pass, loudly. With no `stopped` list to report
     # into (or on the first page, with nothing to keep) the raise carries the status
     # the board-health record categorizes.

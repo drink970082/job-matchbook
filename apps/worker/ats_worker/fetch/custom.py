@@ -6,7 +6,7 @@ modes: `json` (the response IS JSON) and `next-data` (extract the `__NEXT_DATA__
 `offset` (advance by rows), `page` (advance a page number), or `none`.
 
 Anything a recipe can't express is a `browser` recipe (fetch/browser.py), never a
-hand-written adapter — see the board-scraper-expansion design §4.2.
+hand-written adapter: a board with no adapter is a stored recipe, a data row.
 """
 from __future__ import annotations
 

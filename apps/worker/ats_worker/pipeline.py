@@ -596,7 +596,7 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
 # --- expire ---------------------------------------------------------------
 
 # Per-pass re-check budget — one detail fetch each, so this is the only knob that
-# bounds the extra network the expiry pass costs. ponytail: fixed cap, no config
+# bounds the extra network the closures re-check costs. Fixed cap, no config
 # key; raise it here if a backlog ever needs draining faster.
 EXPIRE_BATCH = 50
 # How many walls a pass meets before they cost the batch, and before no more known walled
