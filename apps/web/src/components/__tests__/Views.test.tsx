@@ -584,7 +584,7 @@ test('onboarding ticks done steps and hides their help; open steps link to their
     expect(screen.getAllByRole('link', { name: 'Settings' })[0]).toHaveAttribute('href', '/settings#ai-client')
     expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
     expect(screen.getAllByLabelText('done')).toHaveLength(1)
-    expect(screen.queryByText(/cut for free/)).toBeNull()
+    expect(screen.queryByText(/fails one of your requirements/)).toBeNull()
     expect(screen.getByRole('link', { name: 'Sources' })).toHaveAttribute('href', '/sources')
     // No confirm button before the first fetch: there is nothing to review yet.
     expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
@@ -606,6 +606,7 @@ test('after the first fetch the checklist shows the intake summary and confirms 
         steps={{ ...steps, requirements: false }} />)
     expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
     expect(screen.getByText('Set at least one hard requirement before you confirm.')).toBeInTheDocument()
+    expect(screen.getByText(/fails one of your requirements/)).toBeInTheDocument()
     unmount()
     render(<Onboarding intake={intake} wouldCut={3} profileVersion={3} steps={steps} />,
         { wrapper: ShownProfileProvider })

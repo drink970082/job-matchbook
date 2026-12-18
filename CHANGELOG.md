@@ -7,6 +7,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The candidate profile form uses the glossary's words (#437)**: the component is
+  `CandidateProfileForm` (was `SettingsPanel`), and its sections are Scope, Requirements, Background,
+  and Preferences and maximum required years. The form and the setup checklist no longer say a
+  requirement cut is free or comes before any paid model, nor that triage runs on a paid model: the
+  requirements stage calls a provider too, and either stage may run on the default provider. The
+  glossary gains **background** (the education and experience rows). The worker runs the shared
+  fixture's setup cases for the requirements and triage steps, and its unused `profile.JSON_FIELDS`
+  is gone.
 - **`run.py` keeps the command line and the wiring of a pass (#444)**: the schedule is
   `schedule.py`, the pass lock `lock.py`, and the daemon's polls for connection tests and board
   checks `polls.py`. Nothing the worker does changes.

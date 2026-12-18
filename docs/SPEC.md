@@ -847,13 +847,13 @@ through Prisma and writes only through Server Actions.
     timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed.
   - **Settings**: a link to Activity, the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
-    form (`SettingsPanel`) and the application categories (`CategoriesEditor`). A save
+    form (`CandidateProfileForm`) and the application categories (`CategoriesEditor`). A save
     makes no model call and asks no cost confirmation; a line beside it says what a changed
-    requirement costs (§9 "A posting waiting for triage"). The profile form holds the
-    search scope, the hard requirements (the minimum salary among them), the background (education rows with a degree
-    select, experience rows; the derived highest degree shown), the
-    preferences (target roles / open to / not interested), the most years of experience a posting may
-    require (blank = no experience cut, told apart from 0); it says that work in neither
+    requirement costs (§9 "A posting waiting for triage"). The profile form's sections are
+    the scope, the requirements (the minimum salary among them), the background (education rows with a degree
+    select, experience rows; the derived highest degree shown), and the
+    preferences (target roles / open to / not interested) with the maximum required years
+    (blank = no experience cut, told apart from 0); it says that work in neither
     target roles nor open to, or one main duty in not interested, can be cut, and that
     triage waits for a target role. One Save sends the fields the user edited
     through `setCandidateProfile` (actor `web`; §9 "A profile save"); it loads with
@@ -897,8 +897,9 @@ through Prisma and writes only through Server Actions.
     An untouched stored interval of null is saved as null. The watchlist
     boards themselves are on the Sources page.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
-    `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`):
-    a default provider stored, a hard requirement set, triage set up (a target role), a board watched, a posting fetched, the profile confirmed. The
+    `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`, which the worker's
+    `requirements_candidate()` and `triage_texts()` also run):
+    a default provider stored, a requirement set, triage set up (a target role), a board watched, a posting fetched, the profile confirmed. The
     AI client step is the one optional step. Between the first fetch and the confirmation its last
     step shows the funnel of the latest pass, with the drops by title and age to judge the
     title lists by, and how many postings are in progress (`intake`, with `in_progress`).
@@ -1852,7 +1853,7 @@ changes it.
 | Stored triage answers reach neither MCP nor the web, whichever key holds them; the verdict and its reasons do | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
 | Triage cuts only on a weak preference or required years above the maximum | `apps/worker/tests/test_triage.py::test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum` |
 | The preference question states each rule: open to alone is not weak, not interested overrides, outside both lists is weak, the source is evidence | `apps/worker/tests/test_triage.py::test_the_preference_question_states_each_rule_of_what_is_cut` |
-| The profile form says that work in neither target roles nor open to, or one main duty in not interested, can be cut | `apps/web/src/components/__tests__/SettingsPanel.test.tsx::the form says that work left out of both lists, or one main duty in Not interested, can be cut` |
+| The profile form says that work in neither target roles nor open to, or one main duty in not interested, can be cut | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::the form says that work left out of both lists, or one main duty in Not interested, can be cut` |
 | Without a maximum the experience question is not asked, and the preference answer alone settles the posting | `apps/worker/tests/test_triage.py::test_without_a_maximum_one_question_is_asked_and_settles_the_posting` |
 | The experience question carries the highest degree, the rule for floors per degree and the maximum | `apps/worker/tests/test_triage.py::test_a_posting_with_a_floor_per_degree_is_asked_with_the_degree_the_rule_and_the_maximum` |
 | An unset maximum and 0 are two values in the worker | `apps/worker/tests/test_profile.py::test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero` |

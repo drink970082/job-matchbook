@@ -36,7 +36,6 @@ MAX_REQUIRED_YEARS = 60  # the field's upper bound (web: candidate-profile.ts MA
 MAX_BASE_SALARY = 10_000_000  # the field's upper bound (web: candidate-profile.ts MAX_SALARY)
 LIST_FIELDS = ("title_include", "title_exclude", "locations", "target_roles", "open_to",
                "not_interested")
-JSON_FIELDS = LIST_FIELDS + ("education", "experience")
 
 
 class ProfileError(ValueError):

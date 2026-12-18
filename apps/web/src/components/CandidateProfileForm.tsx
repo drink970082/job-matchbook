@@ -117,7 +117,7 @@ function inWords(value: unknown): string {
 // The one candidate profile form (#224): every field every worker stage reads, saved in
 // one write through the same action and validation as MCP set_candidate_profile. A save sends
 // the edited fields only (#436), each with the stored value it was edited from.
-export function SettingsPanel() {
+export function CandidateProfileForm() {
     const router = useRouter()
     // What the form last showed as stored (`profile` null: nobody has set one).
     const [loaded, setLoaded] = useState<{ profile: ProfileView | null } | null>(null)
@@ -253,7 +253,7 @@ export function SettingsPanel() {
             </div>
 
             <section className="space-y-3">
-                <h3 className="text-lg font-semibold">Search scope</h3>
+                <h3 className="text-lg font-semibold">Scope</h3>
                 <p className="text-sm text-muted-foreground">What the system looks at: postings outside it are dropped at fetch, before storage.</p>
                 <div className="grid grid-cols-3 gap-3">
                     <div className="space-y-1">
@@ -277,9 +277,9 @@ export function SettingsPanel() {
             </section>
 
             <section className="space-y-3 border-t pt-8">
-                <h3 className="text-lg font-semibold">Hard requirements</h3>
+                <h3 className="text-lg font-semibold">Requirements</h3>
                 <p className="text-sm text-muted-foreground">
-                    A posting failing any of these is cut, free, before any paid model reads it.
+                    The requirements stage cuts a posting that fails any of these, before triage reads it.
                     Blank means &quot;do not check it&quot; - nothing is assumed about you.
                 </p>
                 <div className="grid grid-cols-2 gap-3">
@@ -377,14 +377,14 @@ export function SettingsPanel() {
                     ))}
                     <Button type="button" variant="outline" size="sm"
                         onClick={() => set('experience', [...d.experience, { title: '', company: '', years: 0 }])}>Add experience</Button>
-                    <Help>Background only. The years a posting may require are set under Triage below.</Help>
+                    <Help>Background only. The years a posting may require are set under Preferences below.</Help>
                 </fieldset>
             </section>
 
             <section className="space-y-3 border-t pt-8">
-                <h3 className="text-lg font-semibold">Triage: preferences and years of experience</h3>
+                <h3 className="text-lg font-semibold">Preferences and maximum required years</h3>
                 <p className="text-sm text-muted-foreground">
-                    Triage is the keep-or-cut stage: a paid model (JEV) reads each new posting that passed the hard
+                    Triage is the keep-or-cut stage: its provider reads each new posting that passed the
                     requirements. One main duty that is in Not interested can be enough for a cut, even if the rest
                     matches. A posting can also be cut when its main work is in neither Target roles nor Open to, so
                     list every kind of work you would accept. One that requires more years of experience than the
@@ -419,7 +419,7 @@ export function SettingsPanel() {
             <div className="flex items-center gap-3 border-t pt-6">
                 <Button onClick={save}>Save profile</Button>
                 {(dirty || unsure) && <Button variant="outline" onClick={() => run(reload)}>Discard changes</Button>}
-                <span className="text-sm text-muted-foreground">Postings already kept or cut stay as they are. If you changed a hard requirement, the worker checks each posting still waiting for triage again: up to one model call each.</span>
+                <span className="text-sm text-muted-foreground">Postings already kept or cut stay as they are. If you changed a requirement, the worker checks each posting still waiting for triage again: up to one model call each.</span>
             </div>
             {clash && (
                 <p role="alert" className="text-sm text-red-600">

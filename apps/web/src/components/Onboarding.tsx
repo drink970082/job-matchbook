@@ -43,13 +43,13 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                         fails (<code>settings_invalid</code>) before it fetches anything.
                     </Step>
                     <Step done={steps.requirements} title={<>Fill in your candidate profile in <Link className="underline" href="/settings">Settings</Link></>}>
-                        Postings that fail a hard requirement are cut for free, before any paid model reads them.
+                        The requirements stage cuts a posting that fails one of your requirements, before triage reads it.
                     </Step>
                     <Step done={steps.sources} title={<>Add at least one company board in <Link className="underline" href="/sources">Sources</Link></>} />
                     <Step done={steps.triage} title={<>Set up triage in <Link className="underline" href="/settings">Settings</Link></>}>
                         Add target roles to your profile, and to Open to all other work you would accept: a posting
                         whose main work is in neither list can be cut. If you want an experience cut, set the most years
-                        of experience a posting may require. Triage then reads each posting that passed your hard
+                        of experience a posting may require. Triage then reads each posting that passed your
                         requirements against them and keeps or cuts it. Without a target role, those postings wait,
                         in progress.
                     </Step>
