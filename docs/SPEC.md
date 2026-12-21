@@ -1320,9 +1320,8 @@ to other adapters.
 - **A board's address can be changed (#558).** `editBoard` (web only) changes the name or
   the `(source, slug)` of the same row, and with a new address clears the `last_*` columns. The page
   sends only what the user edited, and an address with the one it replaces: if the stored one is
-  another by then, the edit is refused. The web writes no stored posting. The worker moves a posting to
-  the new address when that board lists the same source and id; one it does not list keeps the
-  `company_slug` it was stored with, and is re-checked and closed under it (§7.1). On another platform
+  another by then, the edit is refused. The web writes no stored posting. On the same platform the
+  worker keeps a stored posting open while the new address lists it (§7.1). On another platform
   the ids differ, so a job that is still open can be stored a second time, and the form says so.
   A recipe board's address is in its recipe: only its name can change.
 - **MCP never returns a recipe.** `list_sources`, `add_source` and `remove_source`

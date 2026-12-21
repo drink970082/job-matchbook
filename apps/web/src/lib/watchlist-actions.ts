@@ -225,8 +225,8 @@ const NEVER_FETCHED = { last_fetched_at: null, last_fetch_status: null, last_fet
 // Change a board's name, or its address when the company moved (#558). Each is sent only when the
 // user edited it, the address with the one it replaces: a page opened before another change can
 // then neither take that change back nor build on it. Same row, so its last-pass record is cleared
-// with the old address. No stored posting is written here: the worker moves one to the new address when
-// that board lists it (same source and id), and leaves the others under the old one. A recipe
+// with the old address. No stored posting is written here: on the same platform the worker
+// keeps one open while the new address lists it (SPEC 7.1). A recipe
 // board's address is in its recipe: only its name changes here.
 export async function editBoard(id: number, input: { name?: string; address?: { url: string; from: { source: string; slug: string } } }) {
     try {

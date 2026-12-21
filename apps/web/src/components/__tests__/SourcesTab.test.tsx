@@ -274,7 +274,7 @@ describe('editing a board (#558)', () => {
         worker({ reason: 'board lists no postings' })
         open()
         paste('https://jobs.lever.co/moved', NEW)
-        expect(screen.getByText(/Postings already stored stay/)).toHaveTextContent(/lists again moves to it.*can be stored a second time/)
+        expect(screen.getByText(/Postings already stored stay/)).toHaveTextContent(/still lists stays open and is not stored twice.*can be stored a second time/)
         await press('Save')
         await turn()
         expect(requestBoardCheck).toHaveBeenCalledWith({ url: 'https://jobs.lever.co/moved', name: 'Company 01' })

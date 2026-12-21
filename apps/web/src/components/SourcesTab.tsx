@@ -243,9 +243,8 @@ function EditBoard({ board: was, onClose, onSaved }: { board: WatchlistRow; onCl
                     )}
                     {moved && (
                         <p className="text-xs text-muted-foreground">
-                            Postings already stored stay, with their state. On the same platform, one that the new address lists again moves to it
-                            and is not stored twice. On another platform, a job that is still open can be stored a second time. The others stay
-                            under the old address.
+                            Postings already stored stay, with their state. On the same platform, one that the new address still lists stays
+                            open and is not stored twice. On another platform, a job that is still open can be stored a second time.
                         </p>
                     )}
                     {checking && <p role="status" className="text-sm text-muted-foreground">{CHECKING}</p>}

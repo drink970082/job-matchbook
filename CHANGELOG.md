@@ -9,8 +9,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 - **Boards can be put back and moved, and are checked before they are added (#558)**: a removed board
   has "Put back" in the removal message and on its Activity line, recipe included. The Sources tab
-  edits a board's name and address; a stored posting moves to the new address once that board lists it
-  on the same platform. The Sources tab now
+  edits a board's name and address; on the same platform, a stored posting stays open while the new
+  address lists it. The Sources tab now
   has the worker check a board before adding it, as MCP `add_source` does, which replaces the immediate add
   of #415; a board that did not pass is added only with "Add anyway", or `add_anyway` over MCP when the
   operator says so and a check refused it. A careers page on a company's own host is tried as a Phenom board,
