@@ -1,6 +1,6 @@
 # "Run a pass now" in the web (#551)
 
-**Status:** proposed. No code before the operator approves it.
+**Status:** approved 2026-12-21 (the last section holds the decisions).
 
 The daemon looks for work on the hour, so a new user waits up to an hour for the first fetch,
 and again after confirming the profile. The other way is a terminal command.
@@ -52,7 +52,7 @@ fetch.
 The interval counts from the start of the last pass. If a requested pass counted, a daily pass
 at midnight would move to 15:00 for good after one click at 15:00.
 
-**Proposed:** a requested pass does not move the interval; the daily pass keeps its hour. It
+A requested pass does not move the interval; the daily pass keeps its hour. It
 does count for the two one-time rules, "the profile was confirmed after the last pass" and "no
 pass has run yet", so nothing runs twice. When every pass so far was requested, the interval
 counts from the first one.
@@ -66,8 +66,7 @@ pays only for postings that are new or still waiting, within the stored caps.
 never runs; a held lock; the 15 minutes and both exceptions; a pass killed half way; the four
 states in the web; no MCP tool.
 
-## To decide
+## Decisions (operator, 2026-12-21)
 
-1. **Does a requested pass leave the daily hour alone?** Recommended: yes.
-2. **Is 15 minutes the right wait?** Recommended: yes. The boards are asked for new lists, and
-   few change faster.
+1. A requested pass leaves the daily hour alone.
+2. A repeat waits 15 minutes, with the two exceptions above.

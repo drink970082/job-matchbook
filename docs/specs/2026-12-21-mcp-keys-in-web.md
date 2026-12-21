@@ -1,6 +1,6 @@
 # MCP keys made in the web (#550)
 
-**Status:** proposed. No code before the operator approves it.
+**Status:** approved 2026-12-21 (the last section holds the decisions).
 
 Today a client's key is a line in the root `.env`, read at the start of the web. This note
 moves creating, listing and revoking a key to Settings, "Connect an AI client".
@@ -77,9 +77,8 @@ thing, access that lasts after they leave.
 A read key sees no write tool; a revoked key gets `401` on MCP and `/api/v1`; both `.env` keys
 still work; the key is in no log, audit row or later page; a foreign `Host` creates nothing.
 
-## To decide
+## Decisions (operator, 2026-12-21)
 
-1. **Do the `.env` keys stay for good?** Recommended: yes. They cost a few lines, and removing
-   them would break connected clients.
-2. **Is the extra `WEB_HOSTS` line acceptable** for someone who opens the web by a mesh name?
-   Recommended: yes. Without it that person creates keys on the machine itself.
+1. The `.env` keys keep working for good: removing them would break connected clients.
+2. Someone who opens the web by a mesh name sets `WEB_HOSTS` in `.env` to create a key there;
+   without it, keys are created on the machine itself.
