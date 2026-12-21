@@ -840,7 +840,7 @@ through Prisma and writes only through Server Actions.
   §7.1 `run.py`), and adds the board only if it lists a posting; no answer in time is a
   refusal too. `add_anyway` adds a board that was refused or got no answer (§9 "Watchlist"). `get_source_settings` and `set_source_settings`
   answer with the four source settings, a default where none is stored, and `operator_steps`: with browser
-  sources on, how to install the browser worker image, until a pass found Playwright. No tool
+  sources on, how to install the browser worker image, until the newest pass that looked for Playwright (one with browser sources on) found it. No tool
   reads or sets the AI provider, its keys or its caps. `add_source` and `remove_source` return the row with its recipe only as
   `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
   applications per status and watchlist boards, and returns the Activity page's last pass,
@@ -963,7 +963,7 @@ through Prisma and writes only through Server Actions.
     until that wait ends; only then does the form report the result as lost.
   - **Sources** (`SourceSettings`, `lib/source-settings-actions.ts`, the rules in
     `lib/source-settings.ts`): the Settings form and MCP `set_source_settings` write `runtime_settings`' source
-    columns, both through `saveSourceSettings`: the Simplify feed on or off with its category keep-list (a JSON array; the
+    columns, both through `saveSourceSettings`: the Simplify feed on or off with its category keep-list (a JSON array of at most 50 names of 100 characters; the
     feed on with none is refused), browser sources on or off (with the Playwright install
     line), and the pass interval (a divisor of 24). A save writes only these four
     columns, is audited as `runtime_settings` ("Updated the source settings"), and is

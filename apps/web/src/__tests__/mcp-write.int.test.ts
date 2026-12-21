@@ -367,6 +367,7 @@ test('set_source_settings refuses a provider setting by name, a bad value and an
         [{ triage_spend_cap_usd: 1 }, 'triage_spend_cap_usd'],
         [{ pass_interval_hours: 5 }, 'must be one of 1, 2, 3, 4, 6, 8, 12, 24'],
         [{ feeds_enabled: true, feed_categories: [] }, 'needs at least one category'],
+        [{ feed_categories: ['x'.repeat(101)] }, 'a category name is at most 100 characters'],
         [{}, 'Give at least one source setting'],
     ] as const) {
         const refused = await write('set_source_settings', args)
@@ -383,10 +384,20 @@ test('set_source_settings names the browser worker image until a pass found it t
     expect(first.operator_steps).toEqual([expect.stringMatching(/no pass has checked.*WORKER_TARGET=worker-browser/)])
     await pass('2026-12-04T00:00:00.000Z', { browser_sources: true, playwright: false })
     expect((await call('get_source_settings')).data.operator_steps)
-        .toEqual([expect.stringMatching(/no Playwright at its last pass \(2026-12-04.*WORKER_TARGET=worker-browser/)])
+        .toEqual([expect.stringMatching(/no Playwright at the last pass that looked \(2026-12-04.*WORKER_TARGET=worker-browser/)])
     await pass('2026-12-05T00:00:00.000Z', { browser_sources: true, playwright: true })
     expect((await call('get_source_settings')).data.operator_steps).toEqual([])
     expect((await write('set_source_settings', { browser_sources: false })).data.operator_steps).toEqual([])
+    // A pass with browser sources off, and one that failed before it looked, say nothing of Playwright:
+    // the newest pass that looked still decides.
+    await pass('2026-12-06T00:00:00.000Z', { browser_sources: false, playwright: null })
+    await prisma.pass_records.create({ data: { started_at: '2026-12-07T00:00:00.000Z', status: 'failed',
+        error_category: 'settings_invalid', config_json: '{}', counts_json: '{}' } })
+    expect((await write('set_source_settings', { browser_sources: true })).data.operator_steps).toEqual([])
+    await pass('2026-12-08T00:00:00.000Z', { browser_sources: true, playwright: false })
+    await pass('2026-12-09T00:00:00.000Z', { browser_sources: false, playwright: null })
+    expect((await call('get_source_settings')).data.operator_steps)
+        .toEqual([expect.stringMatching(/at the last pass that looked \(2026-12-08/)])
 })
 
 test('add_source adds a board only after the worker verified it; remove_source returns the row', async () => {

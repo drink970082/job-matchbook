@@ -34,6 +34,9 @@ export const PASS_INTERVALS = [1, 2, 3, 4, 6, 8, 12, 24] as const
 export const DEFAULT_PASS_INTERVAL = 24
 // The feed's keep-list when none is stored (config.DEFAULT_FEED_CATEGORIES).
 export const DEFAULT_FEED_CATEGORIES = ['Software', 'AI/ML/Data', 'Quant']
+// The most feed categories, and the longest name, either writer stores.
+export const MAX_FEED_CATEGORIES = 50
+export const MAX_FEED_CATEGORY_CHARS = 100
 
 // The row a save stores, or a Refusal whose message starts with the setting it names (the
 // worker's SettingsInvalid.setting). `feed_categories` is a list of names.
@@ -46,6 +49,10 @@ export function validateSourcesRow(input: Record<string, unknown>): SourceRow {
             throw new Refusal('feed_categories: must be a list of category names')
         }
         const names = Array.from(new Set(raw.map((c) => c.trim()).filter(Boolean)))
+        if (names.length > MAX_FEED_CATEGORIES) throw new Refusal(`feed_categories: at most ${MAX_FEED_CATEGORIES} categories`)
+        if (names.some((c) => c.length > MAX_FEED_CATEGORY_CHARS)) {
+            throw new Refusal(`feed_categories: a category name is at most ${MAX_FEED_CATEGORY_CHARS} characters`)
+        }
         if (feeds && names.length === 0) throw new Refusal('feed_categories: the Simplify feed needs at least one category')
         categories = JSON.stringify(names)
     } else if (feeds) {

@@ -8,7 +8,7 @@ import { clearOverride, markJobApplied, setOverride } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
 import { setCandidateProfile } from '@/lib/profile-actions'
 import { saveSourceSettings } from '@/lib/source-settings-actions'
-import { PASS_INTERVALS } from '@/lib/source-settings'
+import { MAX_FEED_CATEGORIES, MAX_FEED_CATEGORY_CHARS, PASS_INTERVALS } from '@/lib/source-settings'
 import { addToWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
 import { checkBoard, lastBoardCheck } from '@/lib/board-check'
 import { guessRefused } from '@/lib/board-url'
@@ -189,8 +189,9 @@ export function addWriteTools(server: McpServer) {
         inputSchema: z.strictObject({
             feeds_enabled: z.boolean().optional().describe('The Simplify feed: a public listing stream; each listing is ' +
                 'fetched from its own board.'),
-            feed_categories: words(50, 100).optional().describe('Keep a feed listing only in one of these Simplify ' +
-                "categories, each the exact name (the default is ['Software', 'AI/ML/Data', 'Quant']). At least one while the feed is on."),
+            feed_categories: z.array(z.string()).optional().describe('Keep a feed listing only in one of these Simplify ' +
+                "categories, each the exact name (the default is ['Software', 'AI/ML/Data', 'Quant']). At least one while the feed is on; at most " +
+                `${MAX_FEED_CATEGORIES}, each at most ${MAX_FEED_CATEGORY_CHARS} characters.`),
             browser_sources: z.boolean().optional().describe('Fetch the boards whose source is browser, and read a Workday ' +
                 'board behind a bot wall, in a headless Chromium. The worker needs Playwright for it. Off, the browser boards are skipped.'),
             pass_interval_hours: z.number().int().refine((n) => (PASS_INTERVALS as readonly number[]).includes(n),
