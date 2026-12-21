@@ -521,7 +521,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
     under-patches and is not used. Without the extra the context is not patched, and the
     executor says so once in a pass that renders a browser board. It and `make doctor` look
-    for the extra the same way (`stealth.py`): one too old to have `Stealth` is missing.
+    for the extra the same way (`stealth.py`): one too old to have `Stealth` is missing. Every message about
+    the missing extra (a pass, a browser board, `make doctor`) names how this worker gets it
+    (`stealth.install_hint`): the `worker-browser` image and the rebuild in its container, else
+    the pip install.
     A browser list page is read once its cards held still for 2s (at most 15 reads), since a
     client can replace the server's cards after they match (Citadel's `?page=N` shows page 1's
     cards first, for up to 1.3s). A page that adds no posting is asked for once more after a 5s pause before the
@@ -2271,6 +2274,7 @@ changes it.
 | With no database named, the worker stops before it opens or creates one | `apps/worker/tests/test_run.py::test_without_a_database_the_worker_stops_before_it_opens_or_creates_one` |
 | `make doctor` says when a stored provider has no key | `apps/worker/tests/test_doctor.py::test_the_settings_row_says_when_a_needed_key_is_missing` |
 | `make doctor` names a missing browser extra while browser sources are on | `apps/worker/tests/test_doctor.py::test_the_browser_extra_row_names_what_is_missing` |
+| A container worker is told to use the browser image, not pip | `apps/worker/tests/test_doctor.py::test_a_container_worker_is_told_to_use_the_browser_image` |
 | A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
 | No provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
 | A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |
