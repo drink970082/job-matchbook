@@ -38,10 +38,6 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                             give it. Everything below also works here without one.
                         </p>
                     </Step>
-                    <Step done={steps.provider} title={<>Choose the AI provider in <Link className="underline" href="/settings">Settings</Link></>}>
-                        The default provider serves both the requirements stage and triage. Until it is set, a pass
-                        fails (<code>settings_invalid</code>) before it fetches anything.
-                    </Step>
                     <Step done={steps.requirements} title={<>Fill in your candidate profile in <Link className="underline" href="/settings">Settings</Link></>}>
                         The requirements stage cuts a posting that fails one of your requirements, before triage reads it.
                     </Step>
@@ -55,6 +51,10 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                     </Step>
                     <Step done={steps.first_fetch} title="Wait for the first fetch">
                         The worker fetches your boards on its next pass; postings then show under Jobs.
+                    </Step>
+                    <Step done={steps.provider} title={<>Choose the AI provider in <Link className="underline" href="/settings">Settings</Link></>}>
+                        The default provider serves both the requirements stage and triage. The worker fetches
+                        without one, but you need it before you can confirm your profile.
                     </Step>
                     <Step done={steps.confirmed} title="Review what your profile lets through, then confirm it">
                         <p>
@@ -76,7 +76,8 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                             </div>
                         ) : null}
                         {steps.first_fetch && !steps.requirements && <p>Set at least one requirement before you confirm.</p>}
-                        {steps.first_fetch && steps.requirements && profileVersion !== null && <ConfirmProfileButton version={profileVersion} />}
+                        {steps.first_fetch && !steps.provider && <p>Choose the AI provider before you confirm.</p>}
+                        {steps.first_fetch && steps.requirements && steps.provider && profileVersion !== null && <ConfirmProfileButton version={profileVersion} />}
                     </Step>
                 </ol>
             </CardContent>

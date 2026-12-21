@@ -7,7 +7,8 @@ one unit: a slot whose backend is stored comes whole from its own columns (an un
 that backend's default, never another slot's), so a model never pairs with another slot's
 backend. Nothing is assumed for a missing provider or cap: a stage that runs with neither its
 own provider nor the default one stored fails the pass (`SettingsInvalid` ->
-`settings_invalid`), and an unset cap is no cap.
+`settings_invalid`), and an unset cap is no cap. Before the profile is confirmed no stage runs,
+so the caller does not require a provider (`provider_required=False`).
 """
 from __future__ import annotations
 
@@ -104,13 +105,16 @@ def stage_env(stage: StageProvider, secrets: dict) -> dict:
     return out
 
 
-def resolve(row: dict | None, *, requirements: bool, triage: bool) -> Settings:
+def resolve(row: dict | None, *, requirements: bool, triage: bool,
+            provider_required: bool = True) -> Settings:
     """The settings for one pass. `requirements`/`triage` say which stages run: a provider
-    is required, and its combination checked, only for a stage that runs."""
+    is required, and its combination checked, only for a stage that runs. With
+    `provider_required` false a stage with no stored provider resolves to None; every
+    stored value is still checked."""
     row = row or {}
     default = _provider(row, "provider")
     req = _provider(row, "requirements_provider") or default
-    if requirements and req is None:
+    if requirements and req is None and provider_required:
         raise SettingsInvalid("provider", "no default provider is set in Settings, AI provider")
     tri = _provider(row, "triage_provider") or default
 
@@ -133,12 +137,12 @@ def resolve(row: dict | None, *, requirements: bool, triage: bool) -> Settings:
                               f"must be a whole number of hours that divides 24 (got {interval})")
 
     if triage:
-        if tri is None:
+        if tri is None and provider_required:
             raise SettingsInvalid("provider", "no default provider is set for the triage stage")
         if limit is not None and limit <= 0:
             raise SettingsInvalid("triage_limit", f"must be a positive number (got {limit})")
         if spend is not None:
-            if tri.backend != OPENROUTER_NATIVE:
+            if tri is not None and tri.backend != OPENROUTER_NATIVE:
                 raise SettingsInvalid("triage_spend_cap_usd",
                                       "applies only to openrouter-native (extract reports "
                                       "no cost); cap it with the triage limit")

@@ -61,13 +61,13 @@ mkdir -p db
 docker compose up -d --build     # the first build takes several minutes
 ```
 
-Open `http://127.0.0.1:3000` and work through the setup checklist: the AI provider and
-its key, your candidate profile (requirements and target roles), at least one board,
-the first fetch (`docker compose run --rm worker --once` runs it now), then the
-confirmation. No model reads a posting before you confirm; after it, the worker
-evaluates on every pass. [SETUP](docs/SETUP.md#docker-install-default) walks these
-steps and the providers, and the native worker for the `codex` and `claude-code`
-subscription providers.
+Open `http://127.0.0.1:3000` and work through the setup checklist: your candidate
+profile (requirements and target roles), at least one board, the first fetch
+(`docker compose run --rm worker --once` runs it now), the AI provider and its key, then
+the confirmation. No model reads a posting before you confirm, so the first fetch needs no
+provider; after you confirm, the worker evaluates on every pass.
+[SETUP](docs/SETUP.md#docker-install-default) walks these steps and the providers, and the
+native worker for the `codex` and `claude-code` subscription providers.
 
 **Upgrading from before v2.0.0:** the database must go to v2.0.0 first, through one-time
 migrations; follow the [v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) before you check out v2.0.0.
