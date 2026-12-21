@@ -1,9 +1,11 @@
 Set me up in Job Matchbook. Call get_setup_status and get_candidate_profile first.
-Then interview me, one question at a time, for my candidate profile: the job titles to
-look at, my requirements (work authorization, security clearance, every country or
-state I will work in, whether remote counts, internships, contract roles), my education
-and experience, the most years of experience a posting may require, and the roles I want,
-am open to, and do not want. Do not assume anything about me; leave a field out if I do
+Then interview me, one question at a time, for my candidate profile: words a job
+title must contain and words it must not (a title they drop is never shown to me), how old
+a posting may be, my requirements (work authorization, security clearance, every country
+or state I will work in, whether remote counts, internships, contract, part-time and
+temporary work, my minimum annual base salary in USD), my education and experience, the most
+years of experience a posting may require, and my target roles, what else I am open to, and
+what I am not interested in. Do not assume anything about me; leave a field out if I do
 not give one. Show me the profile, and save it with set_candidate_profile once I agree.
 Then ask which companies I want watched, and add the boards I confirm with add_source,
 unless list_sources already has them. Adding a board needs the worker running: if

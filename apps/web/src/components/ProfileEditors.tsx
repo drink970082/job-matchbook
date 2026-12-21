@@ -21,6 +21,18 @@ export function ListEditor({ id, label, help, placeholder, items, onChange }: {
         setDraft('')
         if (v && !items.includes(v)) onChange([...items, v])
     }
+    // A one-line box joins pasted lines into one entry, so a block of lines is added here: one
+    // entry per line, commas and all, with what the box already held around the cursor.
+    const paste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+        const { value, selectionStart, selectionEnd } = e.currentTarget
+        const text = value.slice(0, selectionStart ?? value.length) + e.clipboardData.getData('text')
+            + value.slice(selectionEnd ?? value.length)
+        const entries = text.split(/\r\n|\r|\n/).map((l) => l.trim()).filter(Boolean)
+        if (entries.length < 2) return
+        e.preventDefault()
+        setDraft('')
+        onChange(Array.from(new Set([...items, ...entries])))
+    }
     return (
         <div className="space-y-1">
             <Label htmlFor={id}>{label}</Label>
@@ -34,7 +46,7 @@ export function ListEditor({ id, label, help, placeholder, items, onChange }: {
                 ))}
             </div>
             <div className="flex gap-2">
-                <Input id={id} value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)}
+                <Input id={id} value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)} onPaste={paste}
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }}
                     onBlur={add} /* typed but not added: leaving the box (e.g. for Save) adds it */ />
                 <Button type="button" variant="outline" onClick={add} aria-label={`Add to ${label}`}><Plus className="h-4 w-4" /></Button>

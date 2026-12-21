@@ -57,6 +57,18 @@ export const PROFILE_FIELDS: readonly ProfileField[] = ['title_include', 'title_
     'work_authorization', 'security_clearance', 'exclude_internships', 'exclude_contract', 'min_base_salary',
     'education', 'experience', 'max_required_years', 'target_roles', 'open_to', 'not_interested']
 
+// The name of each field in the form, its messages and the text that asks an AI client to fill
+// the profile in (templates/mcp/prompt-fill-in-profile.txt).
+export const FIELD_LABELS: Record<ProfileField, string> = {
+    title_include: 'Title must contain one of', title_exclude: 'Title must not contain',
+    max_age_days: 'Drop postings older than (days)', locations: 'Locations',
+    work_authorization: 'Work authorization', security_clearance: 'Security clearance',
+    exclude_internships: 'Exclude internships and co-ops', exclude_contract: 'Exclude contract / part-time / temporary',
+    min_base_salary: 'Minimum annual base salary (USD)', education: 'Education', experience: 'Experience',
+    max_required_years: 'Most years of experience a posting may require',
+    target_roles: 'Target roles', open_to: 'Open to', not_interested: 'Not interested',
+}
+
 const text = (v: unknown, what: string, max: number) => {
     if (typeof v !== 'string') throw new Refusal(`${what} must be a string`)
     const t = v.trim()
