@@ -16,6 +16,9 @@ data before selecting it.
   Settings.
 ## Fetch
 
+- **`db.pending_board_checks` keeps an unused half:** checks tied to a watchlist row by
+  `created_at`, answered up to a day late. The web checks before it adds, so none is made. The
+  half and its two worker tests can go.
 - **Three watchlist boards answer 404 on their list** (slug changed or board gone); board
   health names them as `http_404`.
 - **Most Workday postings cannot be re-checked or closed:** their tenants answer with a

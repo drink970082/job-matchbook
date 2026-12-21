@@ -29,7 +29,8 @@ const KINDS: [entity: string, action: string, payload: unknown, text: string, da
     ['applications', 'unlink', { ...APP, job_posting: { id: 1 } }, 'Unlinked Acme - Engineer from its posting'],
     ['applications', 'remove_history', { ...changed(APP), removed: { status: 'Offer' } }, 'Removed Offer from the history of Acme - Engineer'],
     ['watchlist', 'add', { name: 'Stripe', source: 'greenhouse', slug: 'stripe' }, 'Added board Stripe'],
-    ['watchlist', 'remove', { source: 'greenhouse', slug: 'stripe' }, 'Removed board greenhouse/stripe'],
+    ['watchlist', 'update', { before: { name: 'Acme', source: 'lever', slug: 'a' }, after: { name: 'Acme', source: 'ashby', slug: 'b' } }, 'Changed board Acme: lever/a -> ashby/b'],
+    ['watchlist', 'update', { before: { name: 'Acme', source: 'lever', slug: 'a' }, after: { name: 'Acme Labs', source: 'lever', slug: 'a' } }, 'Renamed board Acme to Acme Labs'],
     ['overrides', 'add', { decision: 'cut' }, 'Cut posting 7 (no longer stored)'],
     ['overrides', 'update', { before: { decision: 'cut' }, after: { decision: 'kept' } }, 'Kept posting 7 (no longer stored)'],
     ['overrides', 'remove', { decision: 'kept' }, 'Took back the decision to keep posting 7 (no longer stored)'],
@@ -73,6 +74,32 @@ test('a row whose payload cannot be read or names nothing still reads as a line,
             'Took back the decision on posting 7 (no longer stored)', 'Updated the candidate profile', 'Updated the settings', 'Replaced a provider key'])
         expect(items.every((i) => i.day === undefined)).toBe(true)
     }
+})
+
+test('a removed board with no name reads by its address', async () => {
+    await write('watchlist', 'remove', { source: 'greenhouse', slug: 'stripe' })
+    expect((await getActivityTimeline()).items).toMatchObject([{ text: 'Removed board greenhouse/stripe' }])
+})
+
+test('a removed board can be put back while it is off the watchlist (#558)', async () => {
+    await write('watchlist', 'remove', { name: 'Gone', source: 'lever', slug: 'gone' })
+    await write('watchlist', 'remove', { name: 'Back', source: 'lever', slug: 'back' })
+    await write('watched_companies', 'remove', { name: 'Old', source: 'lever', slug: 'old' })
+    await write('watchlist', 'add', { name: 'Gone', source: 'lever', slug: 'gone' })
+    await prisma.watchlist.create({ data: { source: 'lever', slug: 'back', name: 'Back', created_at: AT } })
+    expect((await getActivityTimeline()).items.map((i) => [i.text, i.putBack])).toEqual([['Added board Gone', undefined],
+        ['Removed board Old', true], ['Removed board Back', undefined], ['Removed board Gone', true]])
+})
+
+test('of two removals of one board only the newest offers to put it back, on whatever page it is (#558)', async () => {
+    await write('watchlist', 'remove', { name: 'Old name', source: 'lever', slug: 'acme' }, 7, '2026-12-01T00:00:00.000Z')
+    await write('watchlist', 'remove', { name: 'Same slug', source: 'ashby', slug: 'acme' }, 7, '2026-12-01T01:00:00.000Z')
+    await write('watchlist', 'remove', { name: 'New name', source: 'lever', slug: 'acme' }, 8, '2026-12-02T00:00:00.000Z')
+    await write('watchlist', 'remove', 'not json', 9, '2026-12-03T00:00:00.000Z')
+    const first = await getActivityTimeline(undefined, 2)
+    const second = await getActivityTimeline(first.items[1].id, 2)
+    expect([...first.items, ...second.items].map((i) => [i.text, i.putBack])).toEqual([['Removed board 9', undefined], ['Removed board New name', true],
+        ['Removed board Same slug', true], ['Removed board Old name', undefined]])
 })
 
 test('a cut, its rescue and an undo in the web each read as what was done to the posting', async () => {

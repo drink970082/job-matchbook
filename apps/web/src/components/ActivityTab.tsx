@@ -1,10 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Funnel, latestPassTitle } from './IntakeFunnel'
 import { QuotaBar } from './QuotaBar'
+import { toast } from 'sonner'
+import { tellWriteFailed } from '@/lib/answer'
 import type { getActivityStatus } from '@/lib/activity-actions'
 import type { AuditItem, AuditPage } from '@/lib/audit-actions'
 import { describePass } from '@/lib/pass-record'
@@ -32,16 +34,36 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 // When the change was stored, in the viewer's zone as the quota bar's "as of" shows it, and the
 // day it is for when that is another one. Before mount the zone is unknown: the UTC day stands in.
-function AuditLine({ item, mounted }: { item: AuditItem; mounted: boolean }) {
+function AuditLine({ item, mounted, onPutBack }: { item: AuditItem; mounted: boolean; onPutBack: (item: AuditItem) => Promise<void> }) {
+    const [busy, setBusy] = useState(false)
+    const line = useRef<HTMLLIElement>(null)
+    const pressed = useRef(false)
+    // The pressed button goes with its offer: the line takes the focus it held.
+    useEffect(() => {
+        if (item.putBack || !pressed.current) return
+        pressed.current = false
+        if (document.activeElement === document.body) line.current?.focus()
+    }, [item.putBack])
+    const putBack = async () => {
+        if (busy) return
+        pressed.current = true
+        setBusy(true)
+        await onPutBack(item)
+        setBusy(false)
+    }
     const at = new Date(item.at)
     const day = mounted && item.day && historyDay(item.day)
     return (
-        <li className="flex flex-wrap items-baseline gap-x-2">
+        <li ref={line} tabIndex={-1} className="flex flex-wrap items-baseline gap-x-2">
             <span className="w-44 shrink-0 text-muted-foreground" title={item.at}>
                 {mounted && !Number.isNaN(at.getTime()) ? at.toLocaleString() : item.at.slice(0, 10)}
             </span>
             <span className="min-w-0 break-words">{item.text}{day && day !== historyDay(item.at) ? ` (on ${day})` : ''}</span>
             {item.actor === 'mcp' && <span className="text-xs font-medium">via MCP</span>}
+            {item.putBack && (
+                <Button variant="outline" size="sm" className="h-6 px-2 text-xs" aria-disabled={busy} aria-label={`Put back: ${item.text}`}
+                    onClick={putBack}>Put back</Button>
+            )}
         </li>
     )
 }
@@ -49,11 +71,12 @@ function AuditLine({ item, mounted }: { item: AuditItem; mounted: boolean }) {
 interface Props {
     status: ActivityStatus
     initial: AuditPage
-    loadMore: (after: number) => Promise<AuditPage>
+    loadMore: (after?: number) => Promise<AuditPage>
+    putBack: (change: number) => Promise<{ success: boolean; error?: string; data?: { warning?: string } }>
 }
 
 // Activity (#210): is the system running, what did it cost, and what changed.
-export function ActivityTab({ status, initial, loadMore }: Props) {
+export function ActivityTab({ status, initial, loadMore, putBack }: Props) {
     const [items, setItems] = useState(initial.items)
     const [hasMore, setHasMore] = useState(initial.hasMore)
     const [loading, setLoading] = useState(false)
@@ -68,6 +91,29 @@ export function ActivityTab({ status, initial, loadMore }: Props) {
             setHasMore(next.hasMore)
         } finally {
             setLoading(false)
+        }
+    }
+
+    // A removed board goes back on the watchlist (#558). The newest page is read again and put above
+    // the pages already loaded; when more came in than one page holds, it starts the timeline again.
+    const onPutBack = async (item: AuditItem) => {
+        try {
+            const result = await putBack(item.id)
+            if (!result.success) toast.error(result.error ?? 'Could not put the board back')
+            else if (result.data?.warning) toast.warning(`The board is on the watchlist again. ${result.data.warning}`)
+            else toast.success('The board is on the watchlist again: fetched on the next worker pass')
+            const first = await loadMore()
+            const fresh = new Map(first.items.map((i) => [i.id, i]))
+            if (first.hasMore && !items.some((i) => fresh.has(i.id))) {
+                setItems(first.items)
+                setHasMore(true)
+                return
+            }
+            const shown = new Set(items.map((i) => i.id))
+            setItems([...first.items.filter((i) => !shown.has(i.id)),
+                ...items.map((i) => fresh.get(i.id) ?? (i.id === item.id && result.success ? { ...i, putBack: undefined } : i))])
+        } catch (err) {
+            tellWriteFailed(err)
         }
     }
 
@@ -131,7 +177,7 @@ export function ActivityTab({ status, initial, loadMore }: Props) {
                 <CardContent>
                     {items.length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : (
                         <ul className="space-y-1.5 text-sm">
-                            {items.map((i) => <AuditLine key={i.id} item={i} mounted={mounted} />)}
+                            {items.map((i) => <AuditLine key={i.id} item={i} mounted={mounted} onPutBack={onPutBack} />)}
                         </ul>
                     )}
                     {hasMore && (

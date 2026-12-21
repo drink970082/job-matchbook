@@ -31,7 +31,7 @@ const refresh = jest.fn()
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
 jest.mock('@/lib/category-actions')
 jest.mock('@/lib/activity-actions')
-jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
+jest.mock('sonner', () => ({ toast: { success: jest.fn(), warning: jest.fn(), error: jest.fn() } }))
 jest.mock('@/components/QuotaBar', () => ({ QuotaBar: () => <div data-testid="quota" /> }))
 jest.mock('@/components/SankeyChart', () => ({ SankeyChart: () => <div data-testid="sankey" /> }))
 jest.mock('@/components/TimelineHeatmap', () => ({ TimelineHeatmap: () => <div data-testid="heatmap" /> }))
@@ -554,7 +554,8 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     ], hasMore: true }
     const loadMore = jest.fn().mockResolvedValue({ items: [{ id: 4, at: '2026-11-17T12:00:00Z', actor: 'web', text: 'Acme - Engineer -> Interviewing',
         day: '2026-11-10T12:00:00.000Z' }], hasMore: false })
-    render(<ActivityTab status={status} initial={initial} loadMore={loadMore} />)
+    render(<ActivityTab status={status} initial={initial} loadMore={loadMore} putBack={jest.fn()} />)
+    expect(screen.queryByRole('button', { name: /^Put back/ })).toBeNull()
     expect(screen.getByText('USD 0.0042')).toBeInTheDocument()
     expect(screen.getByText('In progress', { exact: true }).nextSibling).toHaveTextContent('7')
     expect(screen.getByText(/^A pass failed since the last finished one, 24h 0m ago: abandoned/)).toBeInTheDocument()
@@ -575,6 +576,48 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     expect(screen.getByTitle('2026-11-19T12:00:00Z')).toHaveTextContent(new Date('2026-11-19T12:00:00Z').toLocaleString())
     expect(loadMore).toHaveBeenCalledWith(5)
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+})
+
+describe('putting a removed board back from Activity (#558)', () => {
+    const status = { lastPass: null, lastFailure: null, lastOk: null, settingsSavedAt: null, profileSavedAt: null, passIntervalHours: 24, new24h: 0, new7d: 0,
+        inProgress: 0, spend7dUsd: 0, funnel: { latest_pass: null, last_7_days: { passes: 0, passes_without_intake: 0, since: '', stored: 0, kept: 0, stages: [] } } }
+    const line = (id: number, text: string, more = {}) => ({ id, at: '2026-12-01T12:00:00Z', actor: 'web', text, ...more })
+    const removed = line(9, 'Removed board Acme', { putBack: true })
+    const button = () => screen.queryByRole('button', { name: 'Put back: Removed board Acme' })
+
+    test('keeps the pages that were loaded, adds what is new, and leaves the focus on the line', async () => {
+        const loadMore = jest.fn().mockResolvedValueOnce({ items: [removed, line(8, 'Oldest')], hasMore: false })
+            .mockResolvedValueOnce({ items: [line(20, 'Added board Acme'), line(10, 'Newest')], hasMore: true })
+        const putBack = jest.fn().mockResolvedValue({ success: true, data: {} })
+        render(<ActivityTab status={status} initial={{ items: [line(10, 'Newest')], hasMore: true }} loadMore={loadMore} putBack={putBack} />)
+        fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+        expect(await screen.findByText('Oldest')).toBeInTheDocument()
+        button()!.focus()
+        fireEvent.click(button()!)
+        fireEvent.click(button()!)
+        expect(await screen.findByText('Added board Acme')).toBeInTheDocument()
+        expect(putBack.mock.calls).toEqual([[9]])
+        expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Added board Acme', 'Newest', 'Removed board Acme', 'Oldest']
+            .map((t) => expect.stringContaining(t)))
+        expect(button()).toBeNull()
+        expect(screen.getByText('Removed board Acme').closest('li')).toHaveFocus()
+        expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()       // the last page stays loaded
+    })
+
+    test('a refusal keeps the button and its focus, and a browser board warns', async () => {
+        const loadMore = jest.fn().mockResolvedValue({ items: [removed], hasMore: false })
+        const putBack = jest.fn().mockResolvedValueOnce({ success: false, error: 'no' }).mockResolvedValueOnce({ success: true, data: { warning: 'Browser sources were off.' } })
+        render(<ActivityTab status={status} initial={{ items: [removed], hasMore: false }} loadMore={loadMore} putBack={putBack} />)
+        button()!.focus()
+        fireEvent.click(button()!)
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith('no'))
+        await waitFor(() => expect(button()).not.toHaveAttribute('aria-disabled', 'true'))
+        expect(button()).toHaveFocus()
+        loadMore.mockResolvedValue({ items: [line(9, 'Removed board Acme')], hasMore: false })
+        fireEvent.click(button()!)
+        await waitFor(() => expect(button()).toBeNull())
+        expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Browser sources were off.'))
+    })
 })
 
 test('onboarding ticks done steps and hides their help; open steps link to their page', () => {

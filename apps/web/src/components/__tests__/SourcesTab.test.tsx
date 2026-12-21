@@ -1,7 +1,6 @@
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent } from '@testing-library/react'
 import { SourcesTab, type WatchlistRow } from '@/components/SourcesTab'
-import { addToWatchlist, getBoardChecks, removeFromWatchlist } from '@/lib/watchlist-actions'
-import type { BoardCheck } from '@/lib/board-check'
+import { addToWatchlist, editBoard, getBoardCheck, putBackBoard, removeFromWatchlist, requestBoardCheck } from '@/lib/watchlist-actions'
 import { toast } from 'sonner'
 
 const refresh = jest.fn()
@@ -14,7 +13,20 @@ const OK = { health: 'ok', last_fetched_at: '2026-11-21T08:00:00.000Z', last_fet
 const row = (id: number, over: Partial<WatchlistRow> = {}): WatchlistRow =>
     ({ id, source: 'greenhouse', slug: `co${id}`, name: `Company ${String(id).padStart(2, '0')}`, postings_30d: id, ...OK, ...over })
 
-beforeEach(() => jest.clearAllMocks())
+// The worker's answer to every board check; null = still open.
+const worker = (got: { reason: string | null } | null) => (getBoardCheck as jest.Mock).mockResolvedValue(got)
+const paste = (url: string, label = 'Careers or job URL') => fireEvent.change(screen.getByLabelText(label), { target: { value: url } })
+const press = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+const turn = (ms = 1000) => act(async () => { await jest.advanceTimersByTimeAsync(ms) })
+
+beforeEach(() => {
+    jest.clearAllMocks()
+    jest.useFakeTimers()
+    ;(requestBoardCheck as jest.Mock).mockResolvedValue({ success: true, data: { check: 5 } })
+    ;(addToWatchlist as jest.Mock).mockResolvedValue({ success: true, data: {} })
+    worker({ reason: null })
+})
+afterEach(() => jest.useRealTimers())
 
 test('pages 25 at a time, searches and filters by source', () => {
     const rows = [...Array.from({ length: 30 }, (_, i) => row(i + 1)),
@@ -119,38 +131,192 @@ test('sorts by postings', () => {
     expect(screen.getAllByRole('row')[1]).toHaveTextContent('Company 03')
 })
 
-test('adds a board from a pasted URL, with the name prefilled and editable', async () => {
-    ;(addToWatchlist as jest.Mock).mockResolvedValue({ success: true })
+test('adds a board from a pasted URL once its check passed, with the name prefilled and editable', async () => {
     render(<SourcesTab sources={[]} />)
-    fireEvent.change(screen.getByLabelText('Careers or job URL'), { target: { value: 'https://jobs.lever.co/acme-robotics' } })
+    paste('https://jobs.lever.co/acme-robotics')
     expect(screen.getByText('lever board "acme-robotics"')).toBeInTheDocument()
     expect(screen.getByLabelText('Company name')).toHaveValue('Acme Robotics')
     fireEvent.change(screen.getByLabelText('Company name'), { target: { value: 'Typo' } })
-    fireEvent.change(screen.getByLabelText('Careers or job URL'), { target: { value: 'https://jobs.lever.co/globex' } })
+    paste('https://jobs.lever.co/globex')
     expect(screen.getByLabelText('Company name')).toHaveValue('Globex')        // a new board resets the name
-    fireEvent.change(screen.getByLabelText('Careers or job URL'), { target: { value: 'https://jobs.lever.co/acme-robotics' } })
+    paste('https://jobs.lever.co/acme-robotics')
     fireEvent.change(screen.getByLabelText('Company name'), { target: { value: 'Acme' } })
-    fireEvent.change(screen.getByLabelText('Careers or job URL'), { target: { value: 'https://jobs.lever.co/acme-robotics/123' } })
+    paste('https://jobs.lever.co/acme-robotics/123')
     expect(screen.getByLabelText('Company name')).toHaveValue('Acme')          // same board keeps the edit
-    fireEvent.click(screen.getByRole('button', { name: 'Add board' }))
-    await waitFor(() => expect(addToWatchlist).toHaveBeenCalledWith({ url: 'https://jobs.lever.co/acme-robotics/123', name: 'Acme', check: true }))
-    await waitFor(() => expect(refresh).toHaveBeenCalled())
+    worker(null)
+    await press('Add board')
+    const board = { url: 'https://jobs.lever.co/acme-robotics/123', name: 'Acme' }
+    expect(requestBoardCheck).toHaveBeenCalledWith(board)
+    await turn(3000)
+    expect(screen.getByRole('status')).toHaveTextContent('Checking the board')
+    expect(screen.getByRole('button', { name: 'Add board' })).toBeDisabled()
+    expect(addToWatchlist).not.toHaveBeenCalled()
+    worker({ reason: null })
+    await turn()
+    expect(addToWatchlist).toHaveBeenCalledWith(board)
+    expect(refresh).toHaveBeenCalled()
+    expect(screen.getByLabelText('Careers or job URL')).toHaveValue('')
 })
 
 test('an add the worker would skip shows its warning instead of promising a fetch (#233)', async () => {
     ;(addToWatchlist as jest.Mock).mockResolvedValue({ success: true, data: { warning: 'Browser sources were off.' } })
     render(<SourcesTab sources={[]} />)
-    fireEvent.change(screen.getByLabelText('Careers or job URL'), { target: { value: 'https://jobs.lever.co/acme' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add board' }))
-    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('Added Acme. Browser sources were off.'))
+    paste('https://jobs.lever.co/acme')
+    await press('Add board')
+    await turn()
+    expect(toast.warning).toHaveBeenCalledWith('Added Acme. Browser sources were off.')
     expect(toast.success).not.toHaveBeenCalled()
 })
 
 test('an unresolvable URL points at the onboard-board skill and cannot be added', () => {
     render(<SourcesTab sources={[]} />)
-    fireEvent.change(screen.getByLabelText('Careers or job URL'), { target: { value: 'https://www.acme.com/careers' } })
+    paste('https://www.acme.com/about')
     expect(screen.getByText(/needs a custom recipe .* onboard-board skill/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add board' })).toBeDisabled()
+})
+
+describe('a board that did not pass its check (#558)', () => {
+    test('is not added, says why, and is added only with "Add anyway"', async () => {
+        worker({ reason: 'board not found (HTTP 404)' })
+        render(<SourcesTab sources={[]} />)
+        paste('https://jobs.lever.co/gone')
+        await press('Add board')
+        await turn()
+        expect(screen.getByRole('alert')).toHaveTextContent('Not added: board not found (HTTP 404).')
+        expect(addToWatchlist).not.toHaveBeenCalled()
+        await press('Add anyway')
+        expect(addToWatchlist).toHaveBeenCalledWith({ url: 'https://jobs.lever.co/gone', name: 'Gone' })
+        expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    test('another address drops the refusal', async () => {
+        worker({ reason: 'board lists no postings' })
+        render(<SourcesTab sources={[]} />)
+        paste('https://jobs.lever.co/gone')
+        await press('Add board')
+        await turn()
+        paste('https://jobs.lever.co/other')
+        expect(screen.queryByRole('button', { name: 'Add anyway' })).toBeNull()
+    })
+
+    test('a duplicate is refused before the check and cannot be added anyway', async () => {
+        ;(requestBoardCheck as jest.Mock).mockResolvedValue({ success: false, error: 'lever/acme is already on the watchlist' })
+        render(<SourcesTab sources={[]} />)
+        paste('https://jobs.lever.co/acme')
+        await press('Add board')
+        expect(toast.error).toHaveBeenCalledWith('lever/acme is already on the watchlist')
+        expect(screen.queryByRole('button', { name: 'Add anyway' })).toBeNull()
+        expect(getBoardCheck).not.toHaveBeenCalled()
+    })
+
+    test('a server that does not answer is asked again for a minute, then offers the choice', async () => {
+        ;(getBoardCheck as jest.Mock).mockRejectedValue(new Error('offline'))
+        render(<SourcesTab sources={[]} />)
+        paste('https://jobs.lever.co/acme')
+        await press('Add board')
+        await turn(70_000)
+        expect((getBoardCheck as jest.Mock).mock.calls.length).toBeGreaterThan(30)
+        expect(screen.getByRole('alert')).toHaveTextContent('no answer from the server')
+        expect(addToWatchlist).not.toHaveBeenCalled()
+    })
+
+    test('leaving the page stops the check, and nothing is added', async () => {
+        const { unmount } = render(<SourcesTab sources={[]} />)
+        let late!: (v: unknown) => void
+        ;(getBoardCheck as jest.Mock).mockReturnValueOnce(new Promise((r) => { late = r }))
+        paste('https://jobs.lever.co/acme')
+        await press('Add board')
+        await turn()
+        unmount()
+        await act(async () => late({ reason: null }))
+        await turn(60_000)
+        expect(getBoardCheck).toHaveBeenCalledTimes(1)
+        expect(addToWatchlist).not.toHaveBeenCalled()
+    })
+})
+
+test('a site that may be a Phenom board is tried as one, and never added anyway (#558)', async () => {
+    worker({ reason: 'board not found (HTTP 404)' })
+    render(<SourcesTab sources={[]} />)
+    paste('https://careers.acme.com/jobs')
+    expect(screen.getByText(/may be a Phenom board \(careers.acme.com\/acme.com\)/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Company name')).toHaveValue('Acme')
+    await press('Add board')
+    await turn()
+    expect(screen.getByRole('alert')).toHaveTextContent(/tried .*Phenom board.*404.*api\/pcsx\/search\?domain=.*custom recipe/)
+    expect(screen.queryByRole('button', { name: 'Add anyway' })).toBeNull()
+    worker({ reason: null })
+    await press('Add board')
+    await turn()
+    expect(addToWatchlist).toHaveBeenCalledWith({ url: 'https://careers.acme.com/jobs', name: 'Acme' })
+})
+
+describe('editing a board (#558)', () => {
+    const NEW = 'New address, if the company moved'
+    const open = (over: Partial<WatchlistRow> = {}) => {
+        ;(editBoard as jest.Mock).mockResolvedValue({ success: true, data: {} })
+        render(<SourcesTab sources={[row(1, over)]} />)
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Company 01' }))
+    }
+
+    test('a name alone is saved without a check', async () => {
+        open()
+        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+        fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Acme' } })
+        await press('Save')
+        expect(editBoard).toHaveBeenCalledWith(1, { name: 'Acme' })
+        expect(requestBoardCheck).not.toHaveBeenCalled()
+        expect(screen.queryByRole('dialog')).toBeNull()
+        expect(refresh).toHaveBeenCalled()
+    })
+
+    test('a new address is checked first, says what happens to the postings, and is taken anyway only when asked', async () => {
+        worker({ reason: 'board lists no postings' })
+        open()
+        paste('https://jobs.lever.co/moved', NEW)
+        expect(screen.getByText(/Postings already stored stay/)).toHaveTextContent(/still lists stays open and is not stored twice.*can be stored a second time/)
+        await press('Save')
+        await turn()
+        expect(requestBoardCheck).toHaveBeenCalledWith({ url: 'https://jobs.lever.co/moved', name: 'Company 01' })
+        expect(screen.getByRole('alert')).toHaveTextContent('Not changed: board lists no postings.')
+        expect(editBoard).not.toHaveBeenCalled()
+        await press('Change anyway')
+        expect(editBoard).toHaveBeenCalledWith(1, { address: { url: 'https://jobs.lever.co/moved', from: { source: 'greenhouse', slug: 'co1' } } })
+    })
+
+    test('a guessed address that did not pass offers no "Change anyway"', async () => {
+        worker({ reason: 'board not found (HTTP 404)' })
+        open()
+        paste('https://careers.acme.com/jobs', NEW)
+        await press('Save')
+        await turn()
+        expect(screen.getByRole('alert')).toHaveTextContent('Not changed:')
+        expect(screen.queryByRole('button', { name: 'Change anyway' })).toBeNull()
+        expect(editBoard).not.toHaveBeenCalled()
+    })
+
+    test('a recipe board offers its name only', () => {
+        open({ source: 'custom' })
+        expect(screen.queryByLabelText(NEW)).toBeNull()
+        expect(screen.getByText(/address of this board is in its recipe/)).toBeInTheDocument()
+    })
+})
+
+test('the removal message puts the board back (#558)', async () => {
+    ;(removeFromWatchlist as jest.Mock).mockResolvedValue({ success: true, change: 42 })
+    ;(putBackBoard as jest.Mock).mockResolvedValue({ success: true })
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<SourcesTab sources={[row(1)]} />)
+    await press('Remove Company 01')
+    const { action } = (toast.success as jest.Mock).mock.calls[0][1]
+    expect(action.label).toBe('Put back')
+    await act(async () => action.onClick())
+    expect(putBackBoard).toHaveBeenCalledWith(42)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    ;(putBackBoard as jest.Mock).mockResolvedValue({ success: true, data: { warning: 'Browser sources were off.' } })
+    await act(async () => action.onClick())
+    expect(toast.warning).toHaveBeenCalledWith('Put back Company 01. Browser sources were off.')
+    confirm.mockRestore()
 })
 
 test('remove asks first', async () => {
@@ -160,88 +326,16 @@ test('remove asks first', async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove Company 01' }))
     expect(removeFromWatchlist).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Remove Company 01' }))
-    await waitFor(() => expect(removeFromWatchlist).toHaveBeenCalledWith(1))
+    await turn(0)
+    expect(removeFromWatchlist).toHaveBeenCalledWith(1)
     confirm.mockRestore()
 })
 
-describe('the board check of a web add (#415)', () => {
-    const NEVER = { health: 'never_fetched', last_fetched_at: null, last_fetch_status: null } as const
-    const boards = [row(1, { name: 'New Co', ...NEVER }), row(2, { name: 'Old Co' })]
-    const cell = () => screen.getByText('New Co').closest('tr')!
-    const turn = (ms = 2000) => act(async () => { await jest.advanceTimersByTimeAsync(ms) })
-    const server = (check: BoardCheck | null) => (getBoardChecks as jest.Mock).mockResolvedValue(check ? { 1: check } : {})
-    const open = { 1: { state: 'checking' } } as const
-    beforeEach(() => { jest.useFakeTimers(); server({ state: 'checking' }) })
-    afterEach(() => { jest.useRealTimers() })
-
-    test('asks until there is an answer, then shows it and stops', async () => {
-        const { rerender } = render(<SourcesTab sources={boards} checks={open} />)
-        expect(cell()).toHaveTextContent('Checking the board...')
-        await turn(6000)
-        expect(getBoardChecks).toHaveBeenCalledTimes(3)
-        expect(refresh).not.toHaveBeenCalled()
-        server({ state: 'lists_postings' })
-        await turn()
-        expect(refresh).toHaveBeenCalledTimes(1)
-        rerender(<SourcesTab sources={boards} checks={{ 1: { state: 'lists_postings' } }} />)
-        expect(cell()).toHaveTextContent('Lists postings')
-        expect(screen.queryByRole('button', { name: 'Remove board' })).toBeNull()
-        await turn(60_000)
-        expect(getBoardChecks).toHaveBeenCalledTimes(4)
-    })
-
-    test('a refusal shows its reason and a remove that asks first, and needs attention', async () => {
-        const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
-        ;(removeFromWatchlist as jest.Mock).mockResolvedValue({ success: true })
-        render(<SourcesTab sources={boards} checks={{ 1: { state: 'refused', reason: 'board not found (HTTP 404): check the slug' } }} />)
-        expect(cell()).toHaveTextContent('Board check: board not found (HTTP 404): check the slug.')
-        expect(cell()).toHaveTextContent('It stays on the list')
-        fireEvent.change(screen.getByLabelText('Health'), { target: { value: 'attention' } })
-        expect(screen.getAllByRole('row')).toHaveLength(2)
-        fireEvent.click(screen.getByRole('button', { name: 'Remove board' }))
-        expect(removeFromWatchlist).not.toHaveBeenCalled()
-        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove board' })) })
-        expect(confirm).toHaveBeenCalledTimes(2)
-        expect(removeFromWatchlist).toHaveBeenCalledWith(1)
-        expect(getBoardChecks).not.toHaveBeenCalled()
-        confirm.mockRestore()
-    })
-
-    test('no answer is not checked, never a failure', () => {
-        render(<SourcesTab sources={boards} checks={{ 1: { state: 'not_checked' } }} />)
-        expect(cell()).toHaveTextContent('Not checked: no answer from the worker yet')
-        fireEvent.change(screen.getByLabelText('Health'), { target: { value: 'attention' } })
-        expect(screen.queryByText('New Co')).toBeNull()
-    })
-
-    test('a board removed in another tab, or fetched by a pass meanwhile, re-reads the page', async () => {
-        render(<SourcesTab sources={boards} checks={open} />)
-        server(null)
-        await turn()
-        expect(refresh).toHaveBeenCalledTimes(1)
-    })
-
-    test('a server that does not answer is asked again, and after five minutes no more', async () => {
-        ;(getBoardChecks as jest.Mock).mockRejectedValue(new Error('offline'))
-        render(<SourcesTab sources={boards} checks={open} />)
-        await turn(400_000)
-        expect(cell()).toHaveTextContent('Not checked')
-        const asked = (getBoardChecks as jest.Mock).mock.calls.length
-        expect(asked).toBeGreaterThan(100)
-        await turn(60_000)
-        expect(getBoardChecks).toHaveBeenCalledTimes(asked)
-        expect(refresh).not.toHaveBeenCalled()
-    })
-
-    test('leaving the page stops the polling, also while a request is out', async () => {
-        const { unmount } = render(<SourcesTab sources={boards} checks={open} />)
-        let late!: (v: unknown) => void
-        ;(getBoardChecks as jest.Mock).mockReturnValueOnce(new Promise((r) => { late = r }))
-        await turn()
-        unmount()
-        await act(async () => late({}))
-        await turn(60_000)
-        expect(getBoardChecks).toHaveBeenCalledTimes(1)
-        expect(refresh).not.toHaveBeenCalled()
-    })
+test('a 404 points at Edit only where Edit can change the address (#558)', () => {
+    const gone = { health: 'fetch_failed', last_fetch_status: 'http_404', last_fetched: null } as const
+    render(<SourcesTab sources={[row(1, gone), row(2, { ...gone, source: 'custom' })]} />)
+    const hint = (name: string) => screen.getByText(name).closest('tr')!.querySelector('td:nth-child(3) span')!.getAttribute('title')
+    expect(hint('Company 01')).toContain('Edit changes the address')
+    expect(hint('Company 02')).not.toContain('Edit changes the address')
+    expect(hint('Company 02')).toContain('recipe')
 })

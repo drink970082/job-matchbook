@@ -65,7 +65,7 @@ test('instructions follow the key scope', async () => {
     const rw = await instructions(RW)
     expect(ro).toContain('cannot change')
     expect(rw).not.toContain('cannot change')
-    for (const text of ['never replaced', 'mark_job_applied(N, date)', 'link_application', 'remove_source', 're-added']) {
+    for (const text of ['never replaced', 'mark_job_applied(N, date)', 'link_application', 'remove_source', 'web can put back']) {
         expect(rw).toContain(text)
     }
 })
@@ -398,6 +398,59 @@ test('add_source refuses, adding nothing, when no worker answers the board check
     expect(res.isError).toBe(true)
     expect(res.text).toContain('the worker did not answer the board check')
     expect(await prisma.watchlist.count()).toBe(0)
+})
+
+test('add_anyway adds a board whose check refused it, says so, and never adds a duplicate (#558)', async () => {
+    const board = { source: 'lever', slug: 'gone', name: 'Gone' }
+    const { result, seen } = await withWorker(() => 'board not found (HTTP 404)', async () => {
+        expect((await write('add_source', board)).isError).toBe(true)
+        return write('add_source', { ...board, add_anyway: true })
+    })
+    expect(seen).toHaveLength(1)
+    expect(result.data.source).toMatchObject({ source: 'lever', slug: 'gone' })
+    expect(result.data.warning).toBe('Added without a passing board check: board not found (HTTP 404)')
+    expect((await write('add_source', { ...board, add_anyway: true })).text).toContain('already on the watchlist')
+    const tool = (await listTools(RW)).find((t) => t.name === 'add_source') as any
+    expect(tool.inputSchema.properties.add_anyway.description).toContain('Only when the operator says so')
+})
+
+test('add_anyway after a check that no worker answered adds the board (#558)', async () => {
+    boardCheckTiming.waitMs = 100
+    const board = { source: 'lever', slug: 'x', name: 'X' }
+    expect((await write('add_source', board)).text).toContain('did not answer the board check')
+    expect((await write('add_source', { ...board, add_anyway: true })).data.warning).toContain('Added without a passing board check: the worker did not answer')
+    expect(await prisma.board_checks.count()).toBe(1)
+})
+
+test('add_anyway with no recent refusal of that board runs the check first (#558)', async () => {
+    const old = new Date(Date.now() - 2 * 3_600_000).toISOString()
+    const done = (slug: string, at: string, reason: string | null) => prisma.board_checks.create({ data: { source: 'lever', slug, name: 'N', requested_at: at, claimed_at: at, finished_at: at, reason } })
+    await done('new', old, 'board not found (HTTP 404)')
+    await done('other', new Date().toISOString(), 'board not found (HTTP 404)')
+    const refused = await withWorker(() => 'board lists no postings', () => write('add_source', { source: 'lever', slug: 'new', name: 'N', add_anyway: true }))
+    expect(refused.seen).toHaveLength(1)
+    expect(refused.result.text).toBe('lever/new not added: board lists no postings')
+    const passed = await withWorker(() => null, () => write('add_source', { source: 'lever', slug: 'fine', name: 'N', add_anyway: true }))
+    expect(passed.seen).toHaveLength(1)
+    expect(passed.result.data).not.toHaveProperty('warning')
+    expect((await prisma.watchlist.findMany()).map((b) => b.slug)).toEqual(['fine'])
+})
+
+test('add_source tries a careers page as a Phenom board, and a guess is never added without a passing check (#558)', async () => {
+    const url = 'https://careers.acme.com/jobs'
+    const no = await withWorker(() => 'board not found (HTTP 404)', async () => {
+        await write('add_source', { url, name: 'Acme' })
+        return write('add_source', { url, name: 'Acme', add_anyway: true })
+    })
+    expect(no.seen.map((r) => [r.source, r.slug])).toEqual(Array(2).fill(['phenom', 'careers.acme.com/acme.com']))
+    expect(no.result.text).toMatch(/not added: .*tried .*Phenom board.*404.*custom recipe/)
+    const walled = await withWorker(() => 'could not verify the board: its site blocks the worker with a bot wall', () => write('add_source', { url, name: 'Acme' }))
+    expect(walled.result.text).toContain('bot wall')
+    expect(walled.result.text).not.toContain('tried')
+    expect(await prisma.watchlist.count()).toBe(0)
+    const yes = await withWorker(() => null, () => write('add_source', { url, name: 'Acme' }))
+    expect(yes.result.data.source).toMatchObject({ source: 'phenom', slug: 'careers.acme.com/acme.com' })
+    expect((await write('add_source', { url: 'https://www.acme.com/about', name: 'Acme' })).text).toContain('needs a custom recipe')
 })
 
 // --- failures ---------------------------------------------------------------------------------

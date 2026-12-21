@@ -81,8 +81,74 @@ export function resolveBoardUrl(raw: string | null | undefined): ResolvedBoard |
     return null
 }
 
-// A display name from a slug: "acme-robotics" -> "Acme Robotics"; workday uses the tenant.
-export function nameFromSlug(slug: string): string {
-    const base = slug.split('/')[0]
+// What to tell the user of a site that is no board we can name (the web and MCP).
+export const NEEDS_RECIPE = 'This site needs a custom recipe - set it up from your AI client with the onboard-board skill.'
+const PHENOM_ADDRESS = 'https://{host}/api/pcsx/search?domain={domain}, the request its job list makes'
+// Why a guessed board was not stored. Only an answer from the site (nothing there, not Phenom's
+// answer, or no posting) says that it was tried; no answer, a bot wall or an error settles nothing.
+// The reasons are source_check.check_board's and lib/board-check.ts's.
+export function guessRefused(reason: string): string {
+    const answered = /HTTP 404/.test(reason) ? 'HTTP 404' : /malformed_response/.test(reason) ? 'not a Phenom answer'
+        : /lists no postings/.test(reason) ? 'no postings' : null
+    return answered
+        ? `the address does not say what the site runs on, so it was tried as a Phenom board, without success (${answered}). ` +
+            `If it is one, give ${PHENOM_ADDRESS}. If not, it needs a custom recipe: use the onboard-board skill from your AI client.`
+        : `${reason}. What the site runs on is still unknown. If you know that it is a Phenom board, give ${PHENOM_ADDRESS}.`
+}
+
+// The company's own domain in a host name ("careers.acme.co.uk" -> "acme.co.uk"), or null when the
+// last two labels may be a suffix that many companies share ("acme.school.nz", "acme.uk.com").
+// A small rule in place of the public suffix list: the common two-part country suffixes are named,
+// and any other short ending counts only when the label before it is a usual one for a job site.
+const SECOND_LEVEL = new Set(['ac', 'co', 'com', 'edu', 'go', 'gob', 'gouv', 'gov', 'govt', 'ne', 'net', 'or', 'org'])
+const SITE_LABEL = new Set(['www', 'apply', 'career', 'careers', 'job', 'jobs'])
+function companyDomain(host: string): string | null {
+    const labels = host.split('.')
+    if (labels.length < 2 || !labels.every((l) => /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(l)) || !/^[a-z]{2,}$/.test(labels[labels.length - 1])) return null
+    const [second, top] = labels.slice(-2)
+    if (top.length === 2 && SECOND_LEVEL.has(second)) return labels.length > 2 ? labels.slice(-3).join('.') : null
+    if (labels.length > 2 && (top.length === 2 || second.length === 2) && !SITE_LABEL.has(labels[labels.length - 3])) return null
+    return `${second}.${top}`
+}
+
+// A site the rule above cannot name that may be a Phenom board (#558). Phenom runs on the
+// company's own host, and the slug is "{host}/{domain}" (fetch/phenom.py). Its list request
+// (`/api/pcsx/...?domain=acme.com`) names both. Any other address is `guessed`: a careers page may
+// run on anything, and the domain is read from the host unless `?domain=` holds one. A guessed
+// board may be stored only once its check passed (watchlist-actions.ts).
+export function maybePhenom(raw: string | null | undefined): (ResolvedBoard & { guessed: boolean }) | null {
+    if (resolveBoardUrl(raw)) return null
+    let u: URL
+    try {
+        u = new URL(String(raw ?? '').trim())
+    } catch {
+        return null
+    }
+    const host = u.hostname.toLowerCase()
+    const labels = host.split('.')
+    if (!/^https?:$/.test(u.protocol) || u.port || labels.length < 2 || !/^[a-z][a-z0-9-]*$/.test(labels[labels.length - 1])) return null
+    const parts = u.pathname.split('/').filter(Boolean)
+    const api = parts[0] === 'api' && parts[1] === 'pcsx'
+    if (!api && !parts.includes('careers') && !labels.includes('careers')) return null
+    // A known platform's own host is not a company's: its URL was refused for another reason.
+    if ([...GREENHOUSE_HOSTS, ...Object.keys(SLUG_FIRST_HOSTS), ...Object.keys(SUBDOMAIN_HOSTS), 'myworkdayjobs.com']
+        .some((h) => host === h || host.endsWith(`.${h}`))) return null
+    const param = (u.searchParams.get('domain') ?? '').trim().toLowerCase()
+    const named = companyDomain(param) ? param : null
+    const domain = named ?? companyDomain(host)
+    const slug = `${host}/${domain}`
+    return domain && SLUG_OK(slug, 'phenom') ? { source: 'phenom', slug, guessed: !(api && named) } : null
+}
+
+// What a pasted address is, for the web's forms, its actions and MCP alike.
+export function readAddress(url: string | null | undefined): (ResolvedBoard & { guessed: boolean }) | null {
+    const known = resolveBoardUrl(url)
+    return known ? { ...known, guessed: false } : maybePhenom(url)
+}
+
+// A display name from a slug: "acme-robotics" -> "Acme Robotics"; workday uses the tenant,
+// phenom ("{host}/{domain}") the domain.
+export function nameFromSlug(slug: string, source = ''): string {
+    const base = source === 'phenom' ? slug.split('/')[1].split('.')[0] : slug.split('/')[0]
     return base.replace(/[-_.]+/g, ' ').trim().replace(/\b\w/g, (c) => c.toUpperCase())
 }

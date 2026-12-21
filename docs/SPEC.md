@@ -362,10 +362,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     While browser sources are on, its `browser extra` row names a missing `playwright`, else a
     missing `playwright-stealth`.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
-    web's `board_checks` rows: MCP `add_source`'s while they are younger than 40 s, then those of
-    boards added in the Sources tab (#415), up to a day old, unless the board is off the list or a pass
-    has fetched it. The queue is read again after each answer, so `add_source` waits for one board
-    at most. An answer is one read of the board's list (`source_check.verify_board` over `fetch.board_has_listings`, no
+    web's `board_checks` rows, MCP `add_source`'s and the Sources tab's, while they are younger
+    than 40 s: the web waits no longer. An answer is one read of the board's list (`source_check.verify_board` over `fetch.board_has_listings`, no
     detail call), storing the refusal reason or NULL when the board lists a posting. Each
     row is claimed before its fetch, so an answer that cannot be written is not fetched
     again; rows older than a day are deleted.
@@ -840,7 +838,7 @@ through Prisma and writes only through Server Actions.
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
   40 s for the worker daemon's board check (`lib/board-check.ts`, a `board_checks` row,
   §7.1 `run.py`), and adds the board only if it lists a posting; no answer in time is a
-  refusal too. `add_source` and `remove_source` return the row with its recipe only as
+  refusal too. `add_anyway` adds a board that was refused or got no answer (§9 "Watchlist"). `add_source` and `remove_source` return the row with its recipe only as
   `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
   applications per status and watchlist boards, and returns the Activity page's last pass,
   last failure, 24h/7d counts and intake funnel (`getActivityStatus`); `last_pass` has the
@@ -912,13 +910,14 @@ through Prisma and writes only through Server Actions.
     after the last keystroke; the state, the date and "Search in JD" apply at once, with the
     text typed so far. The rows of the older filters go at the first keystroke.
   - **Sources** (`SourcesTab`): the watchlist with each board's health; add by pasting a
-    careers URL (resolved by `lib/board-url.ts`), remove after a confirm. The row of a
-    board just added shows the worker's board check (§9) until a pass fetches the board; the
-    page asks for the answer every 2 s while one is open, for five minutes at most and only
-    while it is on screen.
+    careers URL (resolved by `lib/board-url.ts`), edit the name or the address, remove after
+    a confirm; the removal message puts the board back. An address is checked before it is
+    stored (§9 "Watchlist"): the form asks for the answer every second, only while it is on screen.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and the
-    timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed.
+    timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed. The newest
+    removal of a board that is off the watchlist has "Put back" on its line; pressing it keeps the
+    loaded pages and leaves the focus on the line.
   - **Settings**: a link to Activity, the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
     form (`CandidateProfileForm`) and the application categories (`CategoriesEditor`). A save
@@ -1358,10 +1357,22 @@ to other adapters.
 - **DB-owned, single source of truth.** The worker only reads `watchlist`; the
   web's Sources page and MCP `add_source`/`remove_source` write it. An empty table
   fetches no board and is never refilled. Dedup on `(source, slug)`.
-- **Adds and removes are audited.** `addToWatchlist`/`removeFromWatchlist` write
-  an `audit_log` row (actor, full row as JSON) in the same transaction; the timeline
-  lists them, and the payload keeps what a re-add through MCP needs. The worker never
+- **Adds, edits and removes are audited.** `addToWatchlist`, `editBoard` and
+  `removeFromWatchlist` write an `audit_log` row (actor, full row as JSON; an edit
+  `{before, after}`) in the same transaction, and the timeline lists them. The worker never
   reads `audit_log`.
+- **A removed board can be put back, recipe included (#558).** `putBackBoard` takes the
+  removal's `audit_log` row, reads the board from its payload on the server and stores it again,
+  without a board check, under the slug it had even if today's rule for a new slug refuses it. The web
+  offers it in the removal message and in Activity, also for a board an AI client removed. The board
+  starts at `never_fetched`. MCP cannot put a board back.
+- **A board's address can be changed (#558).** `editBoard` (web only) changes the name or
+  the `(source, slug)` of the same row, and with a new address clears the `last_*` columns. The page
+  sends only what the user edited, and an address with the one it replaces: if the stored one is
+  another by then, the edit is refused. The web writes no stored posting. On the same platform the
+  worker keeps a stored posting open while the new address lists it (§7.1). On another platform
+  the ids differ, so a job that is still open can be stored a second time, and the form says so.
+  A recipe board's address is in its recipe: only its name can change.
 - **MCP never returns a recipe.** `list_sources`, `add_source` and `remove_source`
   (`lib/mcp/`, §7.2) carry `has_recipe` only. The stored row, the `audit_log` payload,
   the web's `getWatchlist` and the loopback, key-scoped `/api/v1/watchlist`
@@ -1403,7 +1414,17 @@ to other adapters.
   `j`, `oneclick-ui`) names no board on any of them, and the two Workday host labels are plain
   host labels as written. The rule reads pasted URLs only: a stored row is fetched by its
   source and slug, listed and removable whatever today's rule says of its URL.
-- **Adds are verified where a fetch can run.** MCP `add_source` and onboard-board's
+- **A Phenom board is mostly a guess, and a guess needs a passing check (#558).** Phenom runs on the
+  company's own host, so the rule above names none. `maybePhenom` (`lib/board-url.ts`) reads the slug
+  `{host}/{domain}` from a URL. Only Phenom's list request with a host name in it
+  (`/api/pcsx/...?domain=acme.com`) is certain. A URL with `careers` in its path or host is a guess; its domain
+  is `?domain=` when that is a host name, else it comes from the host. Two-part country suffixes are
+  a short list in the code, and a host whose company part it cannot tell gets no guess. The actions store a
+  guess (add or changed address, `/api/v1/watchlist` included) only when the board's latest check of the
+  last hour passed: no "Add anyway", no `add_anyway`. The refusal says that the site was tried as Phenom only
+  when the site answered, never after a bot wall, an error or no answer.
+- **A board is checked before it is added, the same way everywhere (#558).** The Sources
+  tab, MCP `add_source` and onboard-board's
   `add_watched.py` read a known-ATS board's list once and add it only if it lists a
   posting, never making a per-posting detail call. `add_watched.py` runs on the host,
   reads the key from `ATS_API_KEY` or `~/.config/ats-mcp/api-key`, never opens the DB,
@@ -1414,19 +1435,14 @@ to other adapters.
   takes every figure from that: a posting with no public detail address keeps the list's
   description, one whose detail page was not saved is read from the saved page with the median
   result, and one the worker would drop counts as 0. Board text is printed escaped, and detail
-  addresses quoted for a shell. MCP
-  `add_source` has the worker daemon read the board (`board_checks`, §7.1) and refuses
-  when no answer comes within 40 s.
-- **A web add is checked after it is made, and stands whatever the check says (#415).** The
-  Sources tab adds the board, then inserts a `board_checks` row with the watchlist row's
-  `created_at` as `requested_at`: that ties the answer to this add, so a board removed and added
-  again never shows the older one. The row reads "Checking the board" for two minutes from
-  the request, and for two more from the moment the worker takes it; then "Lists postings", the
-  refusal reason with a Remove button (which asks first) and a place under "Needs attention", or "Not
-  checked" when no answer came: no daemon runs, or it is busy. A later answer, up to a day after the add, shows when the page is loaded again.
-  Once a pass has recorded the board, its health shows instead. `health` stays `never_fetched`
-  until then, and MCP `list_sources` does not carry the check. Recipe boards are not checked, and an add
-  through MCP or `/api/v1/watchlist` asks for none: the caller has checked it.
+  addresses quoted for a shell. The web cannot fetch, so for the Sources tab and MCP the worker
+  daemon reads the board (`board_checks`, §7.1). A 404, an empty list, a fetch error or no answer
+  within 40 s stops the add, and the reason is given. The user can then take the board
+  all the same: "Add anyway" in the web ("Change anyway" for a new address), `add_anyway` in MCP.
+  The server takes `add_anyway` only when the latest check of that board in the last hour was refused or got
+  no answer, and says in its answer that the board was added without a passing check; else it runs the check.
+  A duplicate, one added at the same moment included, or a malformed slug can never be forced.
+  `/api/v1/watchlist` checks nothing: its caller has.
 - **A browser board added while browser sources are off is warned about, not refused
   (#233).** `addToWatchlist` (Sources tab, `/api/v1/watchlist`, dry run included) reads
   the flag from the latest pass record (`pass_records.config_json.browser_sources`) and
@@ -2092,10 +2108,13 @@ changes it.
 | Board text cannot print a line in the recipe check's output | `apps/worker/tests/test_check_recipe.py::test_board_text_cannot_print_a_line_of_its_own` |
 | The recipe check's estimate is what `custom.fetch` returns on the same responses | `apps/worker/tests/test_check_recipe.py::test_the_estimate_is_what_the_worker_stores_on_generated_boards` |
 | The recipe check measures a `detail` block on the saved detail responses | `apps/worker/tests/test_check_recipe.py::test_a_detail_block_is_measured_on_the_saved_detail_responses` |
-| A web add shows its own board check, and an older answer for the same board never | `apps/web/src/__tests__/watchlist.int.test.ts::a board removed and added again does not show the older answer` |
-| A web add stands when its check cannot be asked for | `apps/web/src/__tests__/watchlist.int.test.ts::the add stands when the check cannot be asked for` |
-| The Sources page stops asking for a check when it is answered or the page is left | `apps/web/src/components/__tests__/SourcesTab.test.tsx::leaving the page stops the polling, also while a request is out` |
-| The worker answers a web add's check up to a day late, and `add_source`'s first | `apps/worker/tests/test_board_check.py::test_a_request_add_source_waits_on_goes_before_the_web_adds` |
+| The Sources tab adds a board that did not pass its check only with "Add anyway" | `apps/web/src/components/__tests__/SourcesTab.test.tsx::is not added, says why, and is added only with "Add anyway"` |
+| Leaving the Sources page during a check adds nothing | `apps/web/src/components/__tests__/SourcesTab.test.tsx::leaving the page stops the check, and nothing is added` |
+| MCP `add_anyway` works only after a refused or unanswered check of that board | `apps/web/src/__tests__/mcp-write.int.test.ts::add_anyway with no recent refusal of that board runs the check first (#558)` |
+| A guessed Phenom board is stored only after a passing check, whoever calls | `apps/web/src/__tests__/watchlist.int.test.ts::an add without one is refused: none, a refused one, one of another board, an old one, or one a refusal followed` |
+| A removed board is put back with its recipe | `apps/web/src/__tests__/watchlist.int.test.ts::restores it as it was, recipe included, and audits the add` |
+| The web writes no stored posting when a board's address changes | `apps/web/src/__tests__/watchlist.int.test.ts::a new address keeps the row, clears its last pass, and writes to no stored posting` |
+| A stale page never takes back an address changed elsewhere | `apps/web/src/__tests__/watchlist.int.test.ts::a page opened before the address changed elsewhere renames the board and never takes the change back` |
 | A web add is not fetched until the next pass | `apps/web/src/__tests__/watchlist.int.test.ts::a board just added is never fetched until a worker pass records it` |
 | A browser board add warns unless the latest pass had browser sources on | `apps/web/src/__tests__/api-v1.int.test.ts::adding a browser board warns unless the latest pass recorded browser sources on (#233)` |
 | Mark Applied creates the application and the back-link together | `apps/web/src/__tests__/actions.int.test.ts::markJobApplied creates the application and links the posting` |

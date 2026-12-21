@@ -7,6 +7,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Boards can be put back and moved, and are checked before they are added (#558)**: a removed board
+  has "Put back" in the removal message and on its Activity line, recipe included. The Sources tab
+  edits a board's name and address; on the same platform, a stored posting stays open while the new
+  address lists it. The Sources tab now
+  has the worker check a board before adding it, as MCP `add_source` does, which replaces the immediate add
+  of #415; a board that did not pass is added only with "Add anyway", or `add_anyway` over MCP when the
+  operator says so and a check refused it. A careers page on a company's own host is tried as a Phenom board,
+  which is stored only when its check passes.
 - **More postings that are gone get closed (#329)**: the closure re-check takes kept postings first,
   then those in progress, and no longer spends its 50 checks on cut ones, which had kept it from
   ever reaching a kept posting. phenom postings are re-checked too, and close on the API's own 404.

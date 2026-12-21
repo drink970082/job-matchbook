@@ -290,8 +290,8 @@ model connection_tests {
   result_json  String?
 }
 
-// The board check of MCP add_source (#231, #257) and of an add in the Sources tab (#415, whose
-// `requested_at` is the watchlist row's `created_at`): the web inserts a row, the worker daemon reads
+// The board check of MCP add_source (#231, #257) and of an add or a changed address in the Sources
+// tab (#558), made before the board is stored: the web inserts a row, the worker daemon reads
 // the board's list once through its adapter (source_check.verify_board, no detail
 // call) and answers. `reason` NULL on a finished row = the board lists a posting; a
 // claimed row never finished = the answer could not be written.
