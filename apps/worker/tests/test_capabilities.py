@@ -24,7 +24,7 @@ def test_a_declaration_names_exactly_the_optional_kwargs_fetch_takes(source):
     takes = set(inspect.signature(adapter.fetch).parameters) if hasattr(adapter, "fetch") else set()
     declared = {"keep": bool(can.stub_gate), "now": bool(can.stub_gate and can.stub_gate.needs_now),
                 "inactive": can.reports_inactive, "stopped": can.reports_stop,
-                "textless": can.reports_textless, "browser": can.walled_by_browser}
+                "textless": can.reports_textless, "complete": can.reports_complete, "browser": can.walled_by_browser}
     assert {k for k, yes in declared.items() if yes} == takes & set(declared)
 
 

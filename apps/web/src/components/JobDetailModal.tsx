@@ -98,11 +98,11 @@ export function JobDetailModal({ onClose, job, onMarkApplied, onNotInterested, o
                                         (job.source_lifecycle.last_check_attempted_at
                                             ? ` · Attempted ${sourceDate(job.source_lifecycle.last_check_attempted_at)}` : '')) +
                                     (job.source_lifecycle.last_checked_at
-                                        ? ` · Last conclusive detail check ${sourceDate(job.source_lifecycle.last_checked_at)}`
-                                        : ' · no prior conclusive detail check')
+                                        ? ` · Last conclusive check ${sourceDate(job.source_lifecycle.last_checked_at)}`
+                                        : ' · no prior conclusive check')
                                 : job.source_lifecycle.last_checked_at
-                                    ? `Last conclusive detail check ${sourceDate(job.source_lifecycle.last_checked_at)}`
-                                    : 'No conclusive detail check'}
+                                    ? `Last conclusive check ${sourceDate(job.source_lifecycle.last_checked_at)}`
+                                    : 'No conclusive check'}
                             {job.source_lifecycle.last_seen_at &&
                                 ` · Last seen ${sourceDate(job.source_lifecycle.last_seen_at)}`}
                         </p>

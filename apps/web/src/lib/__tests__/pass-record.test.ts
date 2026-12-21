@@ -196,20 +196,21 @@ test('the stage lines of the records a real pass writes (#449)', () => {
         expect(d.ranWith).toBe('requirements ollama m; triage openrouter-native, USD 0.25 cap; every 24h')
         return [name, d.lines.map((l) => [l.stage, l.warn, l.text])]
     }))
-    const fetched = ['fetch', true, 'Fetch: 3 boards, 1 failed; 9 new postings']
+    const fetched = ['fetch', true, 'Fetch: 4 boards, 2 failed; 9 new postings; 2 closed (1 no longer listed, 1 inactive)']
     const feed = ['feed', false, 'Feed simplify: 11 listings, 3 resolved; 1 new postings']
-    const closures = ['closures', true, 'Closures: 1 closed of 8 re-checked, 5 inconclusive (a closed posting may still be shown as '
-        + 'open); 1 not re-checked, their site is behind a bot wall']
+    const closures = (listed: number) => ['closures', true, 'Closures: 1 closed of 7 re-checked, 4 inconclusive (a closed posting may still be shown as '
+        + 'open); 1 not re-checked, their site is behind a bot wall; 1 not re-checked, a board of their company was not read; '
+        + `${listed} boards off the watchlist listed, 1 failed, 1 closed as no longer listed`]
     const requirements = 'Requirements: 8 checked (2 cut), 8 provider calls, '
     expect(shown).toEqual({
-        normal: [fetched, feed, closures, ['requirements', true, requirements + '2 errors (provider_error 1, '
+        normal: [fetched, feed, closures(2), ['requirements', true, requirements + '2 errors (provider_error 1, '
             + 'provider_unreachable 1), 1 given up (no model check), 2 deferred, stopped: call cap'],
             ['triage', true, 'Triage: 4 attempted (2 kept, 1 cut), 1 errors (request_too_large 1), 1 given up (kept), '
                 + '2 deferred, USD 0.0063, stopped: limit; 2 waiting']],
-        unconfirmed: [fetched, feed, closures,
+        unconfirmed: [fetched, feed, closures(2),
             ['requirements', true, 'Requirements: skipped (profile not confirmed); the current profile would cut 2 waiting posting(s)'],
             ['triage', true, 'Triage: skipped (profile not confirmed)']],
-        triage_skipped: [fetched, ['feed', true, 'Feed simplify: download failed (timeout)'], closures,
+        triage_skipped: [fetched, ['feed', true, 'Feed simplify: download failed (timeout)'], closures(1),
             ['requirements', true, requirements + '1 errors (provider_unreachable 1), 0 given up (no model check), 0 deferred'], ['triage', true, 'Triage: skipped (no_api_key: no OpenRouter key was stored; add one in Settings); 6 waiting']],
     })
 })
@@ -238,7 +239,7 @@ test('a tally key renamed in the worker changes what the web shows, except the k
             }
         }
     }
-    expect([...all].filter((key) => !read.has(key)).sort()).toEqual(['feed.cut', 'fetch.closed_by_absence', 'fetch.cut',
+    expect([...all].filter((key) => !read.has(key)).sort()).toEqual(['feed.cut', 'fetch.cut',
         'fetch.cut_by_reason', 'requirements.checked', 'requirements.cut_by_reason', 'requirements.would_cut_by_reason', 'triage.model'])
 })
 

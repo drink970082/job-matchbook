@@ -415,6 +415,29 @@ def test_run_expire_checks_never_checked_rows_first_then_in_id_order(db_path):
     assert [r["external_id"] for r in rows] == ["b", "c", "a"]
 
 
+def test_run_expire_asks_the_kept_postings_first_and_never_a_cut_one(db_path):
+    # 92% of the old queue was cut postings, and no kept one was ever reached (#329).
+    conn = db.connect(db_path)
+    _seed_live(conn, ["cut", "waiting", "kept-asked", "kept", "rescued", "cut-by-hand"])
+    for ext, verdict in (("cut", "cut"), ("kept-asked", "kept"), ("kept", "kept"), ("rescued", "cut"),
+                         ("cut-by-hand", "kept")):
+        conn.execute("UPDATE job_postings SET verdict=? WHERE external_id=?", (verdict, ext))
+    for ext, decision in (("rescued", "kept"), ("cut-by-hand", "cut")):
+        conn.execute("INSERT INTO overrides (job_posting_id,decision,actor,created_at) "
+                     "SELECT id,?,'web',? FROM job_postings WHERE external_id=?", (decision, NOW, ext))
+    conn.execute("UPDATE job_postings SET source_last_check_attempted_at=? "
+                 "WHERE external_id='kept-asked'", (NOW,))
+    conn.commit()
+    asked = []
+
+    def fetch_one(source, slug, ext, name):
+        asked.append(ext)
+        return _posting(ext, source=DETAIL_SRC)
+
+    pipeline.run_expire(conn, now=LATER, detail_fetch_fn=fetch_one)
+    assert asked == ["kept", "rescued", "kept-asked", "waiting"]
+
+
 def test_run_expire_zero_budget_checks_nothing(db_path):
     conn = db.connect(db_path)
     _seed_live(conn, ["x"])

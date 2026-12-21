@@ -24,16 +24,17 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from decimal import Decimal
 from queue import SimpleQueue
 
 from . import db, requirements
 from .requirements.errors import OWN_FAILURE_CATEGORIES
 from .triage import TRIAGE_ATTEMPTS, TRIAGE_GIVEN_UP, TriageError
-from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SOURCES,
-                    REPORTS_STOP_SOURCES, REPORTS_TEXTLESS_SOURCES, STUB_GATE_NOW_SOURCES,
-                    STUB_GATE_SOURCES, STUB_OBSERVES_SOURCES, detail_host, pass_boundary,
-                    recheck_id)
+from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_COMPLETE_SOURCES,
+                    REPORTS_INACTIVE_SOURCES, REPORTS_STOP_SOURCES, REPORTS_TEXTLESS_SOURCES,
+                    STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES, STUB_OBSERVES_SOURCES,
+                    detail_host, pass_boundary, recheck_id, same_company, same_posting)
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
 from .scope import prefilter_postings
@@ -43,10 +44,72 @@ from .util import BotWall, to_iso_date
 
 # --- fetch ----------------------------------------------------------------
 
+def _take_over(conn, board, ids: set) -> None:
+    """A watchlist board of a source closed by absence lists stored postings of a slug that is
+    not on the watchlist: the board moved, or was removed and added again. They take its slug,
+    else run_off_watchlist asks the old address, whose list closes what the new one lists."""
+    moved = [row["id"] for row in db.postings_off_the_watchlist(conn, board["source"], board["slug"])
+             if row["external_id"] in ids and same_posting(row, board["slug"], board["name"])]
+    if moved:
+        db.move_postings(conn, moved, board["slug"])
+        print(f"[fetch] {board['source']}/{board['slug']}: took over {len(moved)} stored posting(s) "
+              "of an address off the watchlist")
+
+
+class BoardLists:
+    """What the watchlist's boards of the re-checked sources listed this pass. run_fetch fills
+    it and run_expire reads it: a list that names a posting is fresher proof than the 404 of the
+    address the posting is stored under, which its board may have left."""
+
+    def __init__(self):
+        self._listed: dict[tuple, list] = {}   # (source, id or recheck id) -> (slug, name, live)
+        self._read: set[tuple] = set()         # the boards whose list was read, and held any
+        self._unread: list[dict] = []          # the others: failed, stopped early, or empty
+
+    def add(self, board, returned, stubs, *, whole: bool) -> None:
+        """`returned` and `stubs`: ids, and for a stub without one its recheck id."""
+        if board["source"] not in DETAIL_SOURCES:
+            return
+        live = board["source"] in STUB_OBSERVES_SOURCES
+        for key in returned | stubs:
+            self._listed.setdefault((board["source"], key), []).append(
+                (board["slug"], board["name"], live or key in returned))
+        if whole and (returned or stubs):
+            self._read.add((board["source"], board["slug"]))
+        else:
+            self._unread.append(board)
+
+    def names(self, row, *, live: bool = False) -> bool:
+        """Whether a watchlist board listed the stored posting. A stub that does not prove it
+        live (smartrecruiters lists paused ones) counts only from another board than its own,
+        whose address is good to ask, and with `live` not at all."""
+        return any((proof if live or slug == row["company_slug"] else True)
+                   and (slug == row["company_slug"] or same_posting(row, slug, name))
+                   for key in {row["external_id"], recheck_id(row)}
+                   for slug, name, proof in self._listed.get((row["source"], key), ()))
+
+    def company_unread(self, row) -> bool:
+        """Whether a watchlist board of the row's company was not read this pass, so that it may
+        list the posting now. Not for a row whose own board was read; nor does a board stand
+        for its own address."""
+        own = (row["source"], row["company_slug"])
+        return own not in self._read and any(
+            b["source"] == row["source"] and b["slug"] != row["company_slug"]
+            and same_company(row, b["slug"], b["name"]) for b in self._unread)
+
+    def record_seen(self, conn, *, now) -> None:
+        """Stamp what a list proves live, also when the posting is stored under another address,
+        or came as a stub alone. A posting closed at its old address reopens."""
+        for source in sorted({source for source, _key in self._listed}):
+            rows = db.postings_of(conn, source)
+            db.record_seen(conn, [r["id"] for r in rows if self.names(r, live=True)
+                                  or r["source_state"] != "closed" and self.names(r)], now=now)
+
+
 def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
               title_exclude=None, max_age_days=0, candidate=None,
               profile_version: int | None = None,
-              counts: dict | None = None) -> int:
+              counts: dict | None = None, lists: BoardLists | None = None) -> int:
     """Fetch every company, pre-filter (title keep/exclude + max-age), tag any
     deterministic disqualification (intern/contract/location) so it is stored with its
     requirements result and verdict `cut` WITHOUT a model call (`_gate_discard`),
@@ -58,9 +121,11 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     figures, or the failure's error category.
 
     Before any filter, every id the board listed — returned, or seen only by the stub
-    gate — is recorded as observed (`db.record_board_listing`). For a source in
+    gate — is recorded as observed (`db.record_board_listing`), and in `lists` for run_expire. For a source in
     `ABSENCE_CLOSURE_SOURCES` a stored posting missing from that complete list counts
-    one absence; a raising fetch records nothing, and an empty list counts nothing.
+    one absence, and so for one in `REPORTS_COMPLETE_SOURCES` on a pass whose list the
+    adapter knows to be whole; a raising fetch records nothing, and an empty list counts
+    nothing. A listed posting whose detail says it is closed is closed at once.
     A board that reports it stopped early (`REPORTS_STOP_SOURCES`) is ingested as
     listed, counts no absence, and records the stopping error's category as its health.
 
@@ -78,11 +143,13 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     if fetch_fn is None:
         raise ValueError("run_fetch requires an injected fetch_fn (wired in run.py)")
     pass_boundary(started=True)   # the pass's first stage that asks a board
+    lists = lists if lists is not None else BoardLists()
     tally = counts if counts is not None else {}
     tally.update({"boards_attempted": 0, "boards_failed": 0, "listed": 0,
                   "dropped_title": 0, "dropped_age": 0, "cut": 0,
                   "cut_by_reason": {}, "bodyless": 0, "detail_failed": 0,
                   "inactive": 0, "already_stored": 0, "closed_by_absence": 0,
+                  "closed_inactive": 0,
                   "inserted": 0})
 
     def _coarse(postings):
@@ -119,12 +186,17 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             # (and every non-recipe adapter) is called exactly as before.
             kw = {"recipe": c["recipe"]} if c.get("recipe") is not None else {}
             gated: set[str] = set()   # ids the stub gate saw, including dropped ones
+            stubs: set[str] = set()   # the same, also where a stub does not prove a posting live;
+            #                           for a stub without an id, its recheck id
             # Stub-gate verdicts, counted per call rather than per id: a workday stub
             # carries no external_id, so `gated` cannot count what was listed.
             verdicts = {"calls": 0, "drop": 0}
             inactive: list[str] = []  # listed ids whose detail says closed
             if c["source"] in REPORTS_INACTIVE_SOURCES:
                 kw["inactive"] = inactive
+            complete: set[str] = set()  # every id on the list, when it is known to be whole
+            if c["source"] in REPORTS_COMPLETE_SOURCES:
+                kw["complete"] = complete
             stopped: list[Exception] = []  # the error that ended the board early, if any
             if c["source"] in REPORTS_STOP_SOURCES:
                 kw["stopped"] = stopped
@@ -137,8 +209,9 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                 observes = c["source"] in STUB_OBSERVES_SOURCES
 
                 def _observed_keep(stub, _gated=gated, _v=verdicts, _obs=observes,
-                                   _ask=set(rescued)):
+                                   _ask=set(rescued), _stubs=stubs):
                     ext = str(stub.get("external_id") or "")
+                    _stubs.add(ext or stub.get("recheck_id") or "")
                     if _obs and ext:
                         _gated.add(ext)
                     if ext in _ask:
@@ -156,7 +229,11 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                     # fetch takes no `now`. Which sources those are is the fetch
                     # layer's to know, not ours.
                     kw["now"] = now
-            postings = fetch_fn(c["source"], c["slug"], c["name"], **kw)
+            try:
+                postings = fetch_fn(c["source"], c["slug"], c["name"], **kw)
+            except Exception:
+                lists.add(c, set(), set(), whole=False)
+                raise
             returned = {str(p.get("external_id") or "") for p in postings}
             detail_failed = 0
             if verdicts["calls"]:
@@ -171,13 +248,24 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             tally["listed"] += listed
             tally["detail_failed"] += detail_failed
             tally["inactive"] += len(inactive)
+            gone = {"", *map(str, inactive)}
+            lists.add(c, returned - gone, stubs - gone, whole=not stopped)
+            if c["source"] in ABSENCE_CLOSURE_SOURCES:
+                _take_over(conn, c, returned)
             closed = db.record_board_listing(
-                conn, c["source"], c["slug"], gated | returned, now=now,
-                count_absence=c["source"] in ABSENCE_CLOSURE_SOURCES and not stopped)
+                conn, c["source"], c["slug"], gated | returned, now=now, also_listed=complete,
+                same=lambda row, _c=c: same_posting(row, _c["slug"], _c["name"]),
+                count_absence=not stopped and (
+                    c["source"] in ABSENCE_CLOSURE_SOURCES or bool(complete)))
             tally["closed_by_absence"] += closed
             if closed:
                 print(f"[fetch] {c['source']}/{c['slug']}: closed {closed} posting(s) "
                       f"absent from {db.ABSENT_LISTS_TO_CLOSE} consecutive lists")
+            ended = db.close_inactive(conn, c["source"], c["slug"], inactive, now=now) if inactive else 0
+            tally["closed_inactive"] += ended
+            if ended:
+                print(f"[fetch] {c['source']}/{c['slug']}: closed {ended} listed posting(s) "
+                      "whose detail says they are closed")
             status = observation_error_category(stopped[0]) if stopped else "ok"
             if rescued:
                 _store_rescued(conn, c, rescued, postings, textless, now=now,
@@ -210,8 +298,8 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             # requirements miss, and a stub-gate adapter returns it un-hydrated.
             hydrated = [p for p in kept if not p.get("requirements")]
             discards = [p for p in kept if p.get("requirements")]
-            new = db.upsert_postings(conn, hydrated, now=now)
-            added = new + db.upsert_postings(conn, discards, now=now)
+            new = db.upsert_postings(conn, hydrated, now=now, same=same_posting)
+            added = new + db.upsert_postings(conn, discards, now=now, same=same_posting)
             tally["inserted"] += added
             tally["already_stored"] += len(kept) - added
             figures = _board_health(listed, hydrated, bodyless, new, detail_failed)
@@ -223,10 +311,12 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             # stored before failing stay stored, and the intake funnel counts them as
             # listed, rather than dropping good postings.
             tally.update({**before, "closed_by_absence": tally["closed_by_absence"],
+                          "closed_inactive": tally["closed_inactive"],
                           "boards_failed": before["boards_failed"] + 1})
             print(f"[fetch] {c.get('source')}/{c.get('slug')}: skipped after error: {exc}")
             record_health(conn, c, now=now, status=observation_error_category(exc))
             continue
+    lists.record_seen(conn, now=now)
     return tally["inserted"]
 
 
@@ -589,7 +679,7 @@ def run_feed(conn, *, now, feed_fn, keep_categories, feed_name="simplify",
         fresh = prefilter_postings(keep, max_age_days=max_age_days, now=now)
         tally["dropped_age_board"] += len(keep) - len(fresh)
         tally["cut"] += sum(_gate_discard(p, candidate, profile_version) for p in fresh)
-        tally["inserted"] += db.upsert_postings(conn, fresh, now=now)
+        tally["inserted"] += db.upsert_postings(conn, fresh, now=now, same=same_posting)
     return tally["inserted"]
 
 
@@ -615,12 +705,68 @@ def _gone(exc) -> bool:
     return getattr(getattr(exc, "response", None), "status_code", None) in (404, 410)
 
 
+# How long after it closed a posting still keeps a board off the watchlist asked, so that it
+# can reopen.
+REOPEN_DAYS = 14
+
+
+def run_off_watchlist(conn, *, now, fetch_fn, fetched=(), sources=ABSENCE_CLOSURE_SOURCES,
+                      max_workers: int = 12, counts: dict | None = None) -> int:
+    """List each board of `sources` that is not on the watchlist and has a kept or
+    in-progress posting, once, and apply the rule of a watchlist board to its stored ones: a posting
+    missing from ABSENT_LISTS_TO_CLOSE lists in a row closes. Nothing the board lists is
+    stored: it was never asked for. Returns rows closed. A board whose postings all closed is
+    listed until REOPEN_DAYS after the last of them closed, and a listed one reopens.
+    `fetched` are the boards run_fetch took this pass: one that left the watchlist since then
+    is not listed again, or it would count two absences in one pass.
+
+    Only `ABSENCE_CLOSURE_SOURCES`, whose list is one call that is whole or raises. A
+    failed list counts nothing, whatever the error, a 404 of the whole board included; an
+    empty one neither. The calls run in a thread pool like the feed's, and every database call stays on
+    this thread. `counts`, when given, gets `boards_listed`, `boards_failed` and
+    `closed_by_absence`."""
+    since = (datetime.fromisoformat(now) - timedelta(days=REOPEN_DAYS)).date().isoformat()
+    taken = {(c["source"], c["slug"]) for c in fetched}
+    boards = [b for b in db.boards_off_the_watchlist(conn, sorted(sources), closed_since=since)
+              if (b["source"], b["slug"]) not in taken]
+
+    def listing(board):
+        try:
+            return fetch_fn(board["source"], board["slug"], board["name"]), None
+        except Exception as exc:  # noqa: BLE001 — one bad board must not abort the rest
+            return None, exc
+
+    closed = failed = 0
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        for board, (postings, exc) in zip(boards, ex.map(listing, boards)):
+            if exc is not None:
+                failed += 1
+                print(f"[closures] {board['source']}/{board['slug']}: list failed "
+                      f"({observation_error_category(exc)})")
+                continue
+            closed += db.record_board_listing(
+                conn, board["source"], board["slug"],
+                [p.get("external_id") for p in postings], now=now, count_absence=True,
+                same=lambda row, _b=board: same_posting(row, _b["slug"], _b["name"]))
+    if boards:
+        print(f"[closures] {len(boards)} board(s) off the watchlist: {failed} failed, "
+              f"{closed} posting(s) closed")
+    if counts is not None:
+        counts.update({"boards_listed": len(boards) - failed, "boards_failed": failed,
+                       "closed_by_absence": closed})
+    return closed
+
+
 def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
-               limit=EXPIRE_BATCH, recheck_id_fn=recheck_id,
+               limit=EXPIRE_BATCH, recheck_id_fn=recheck_id, lists: BoardLists | None = None,
                counts: dict | None = None) -> int:
-    """Re-fetch the least-recently-checked live postings and mark the dead ones
-    source_state='closed', so a closed req stops sitting in the queue as a dead link.
-    Returns rows closed.
+    """Re-fetch the least-recently-checked live postings, the kept ones before those in
+    progress, and mark the dead ones source_state='closed', so a closed req stops sitting
+    in the remaining set as a dead link. A cut posting is never asked about. Returns rows closed.
+
+    A posting that a watchlist board listed this pass (`lists`) is not asked about either. Nor is
+    one of a company with a watchlist board that was not read this pass, unless the posting's own
+    board was: the company may have moved there. A board that is never read holds them for good.
 
     Per-LISTING sources only: they already have a per-job endpoint, so the check is
     one honest request with a real status. Board sources would need an invented one.
@@ -645,10 +791,15 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
     Every outcome rotates the row to the back of the queue, so a row that always
     errors cannot pin the head of it; wrongly expiring a live match costs
     the operator a job while a missed dead link costs one stale row.
-    `counts`, when given, gets the pass-record tallies: checked, closed, inconclusive, and
-    `walled`, the postings passed over.
+    `counts`, when given, gets the pass-record tallies: checked, closed, inconclusive,
+    `walled`, the postings passed over, and `company_unread`, those held for a board not read.
     """
     queue = db.get_recheck_candidates(conn, sorted(detail_sources))
+    held = 0
+    if lists is not None:
+        queue = [row for row in queue if not lists.names(row)]
+        due = [row for row in queue if not lists.company_unread(row)]
+        held, queue = len(queue) - len(due), due
     hosts: dict[str, list[dict]] = {}
     last_asked: dict[tuple, str] = {}        # board -> its latest check
     for row in queue:
@@ -731,7 +882,8 @@ def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
     pass_boundary(started=False)   # the pass's last stage that asks a board
     if counts is not None:
         counts.update({"checked": len(asked), "closed": expired,
-                       "inconclusive": len(asked) - expired - found, "walled": len(behind)})
+                       "inconclusive": len(asked) - expired - found, "walled": len(behind),
+                       "company_unread": held})
     return expired
 
 

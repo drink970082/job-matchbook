@@ -7,6 +7,24 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **More postings that are gone get closed (#329)**: the closure re-check takes kept postings first,
+  then those in progress, and no longer spends its 50 checks on cut ones, which had kept it from
+  ever reaching a kept posting. phenom postings are re-checked too, and close on the API's own 404.
+  A smartrecruiters posting whose detail says `active: false` closes, from the list and from the
+  re-check, and its boards now also close by absence when a list adds up to its `totalFound`. A
+  `custom` recipe can set `complete_list`: absence then counts on a pass whose different ids equal
+  the total at `total_path`. No stored recipe sets it; opt a board in by hand. Boards of the
+  absence types that are not on the watchlist (their postings came from a feed, or the board was
+  removed) are listed once a pass, about one request each, for closure only, and for 14 days after a
+  posting closed there, so it can reopen. The Activity strip names how many were
+  listed, failed and closed postings, and the fetch line how many postings its lists closed. An id
+  that is on a list but did not come back, or that another board lists for the same posting, now
+  ends the posting's run of absences. A board that moved to a new slug on the same source no longer
+  loses postings to its old address: on greenhouse, lever, ashby, workable and pinpoint they take
+  the new slug, and on workday, phenom and smartrecruiters the re-check skips what a watched board
+  listed in the same pass, and holds a company's other addresses while one of its boards was not
+  read; Activity counts those. A phenom board still throttled past its
+  first list page now shows the rate limit as its health instead of `ok`.
 - **`apscheduler` is held below 3.11.4**: that release moved an hourly tick across a half-hour
   clock change, and the worker tests failed on every branch.
 - **The two one-shot upgrade scripts leave the tree**: `rename-tables-389.mjs` and

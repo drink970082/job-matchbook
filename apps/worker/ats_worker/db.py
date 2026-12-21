@@ -55,11 +55,13 @@ ON CONFLICT(source, external_id) DO NOTHING
 DETERMINISTIC_BACKEND = "deterministic"
 
 
-def upsert_postings(conn: sqlite3.Connection, postings, *, now: str) -> int:
+def upsert_postings(conn: sqlite3.Connection, postings, *, now: str,
+                    same=lambda _row, _slug, _name: True) -> int:
     """Insert new postings (verdict `in_progress`), ignoring any whose (source, external_id)
     already exists. Returns the number of rows actually inserted. Existing content and
     verdict stay untouched; a repeated exact identity advances only its positive
-    source-seen timestamp/state.
+    source-seen timestamp/state, and that only when `same(row, slug, name)` says that the
+    id of another board means the same posting.
 
     A posting carrying `requirements` (`{"result", "evaluator_version",
     "profile_version"}`) is a fetch-time deterministic discard: on insert it also gets
@@ -96,6 +98,11 @@ def upsert_postings(conn: sqlite3.Connection, postings, *, now: str) -> int:
         if cur.rowcount == 0:
             # A repeated exact identity is a positive source observation; its stored
             # content is never replaced.
+            row = conn.execute("SELECT source,company_slug,company_name FROM job_postings WHERE source=? "
+                               "AND external_id=?", (p["source"], p["external_id"])).fetchone()
+            slug = p.get("company_slug") or ""
+            if row["company_slug"] != slug and not same(row, slug, p["company_name"]):
+                continue
             conn.execute(
                 "UPDATE job_postings SET source_state='available',source_last_seen_at=?,"
                 "source_absent_count=CASE WHEN company_slug IS ? THEN 0 "
@@ -120,26 +127,41 @@ def _insert_requirements(conn, posting_id: int, result: dict, *, now: str,
 # board is closed at the source.
 ABSENT_LISTS_TO_CLOSE = 3
 
+# Every closure at the source is dated and conclusive; the two values are the time.
+_CLOSED = ("source_state='closed',source_last_check_attempted_at=?,source_last_checked_at=?,"
+           "source_last_check_outcome='confirmed_closed',source_last_check_error_category=NULL")
+
 
 def record_board_listing(conn: sqlite3.Connection, source: str, slug: str, listed_ids,
-                         *, now: str, count_absence: bool) -> int:
+                         *, now: str, count_absence: bool, also_listed=(),
+                         same=lambda _row: True) -> int:
     """Apply one successful board list to the stored rows of `(source, slug)`.
 
     Both halves are scoped to the board `(source, company_slug)`, so a second board that
-    lists the same id (overlapping custom boards) neither stamps nor resets the first
-    board's row. Every listed id stored under this board is a positive observation:
-    available, seen now, absence count reset. With `count_absence` and a non-empty list, every other open
-    row of the board counts one absence and closes at ABSENT_LISTS_TO_CLOSE. An empty
-    list proves nothing and only stamps. Returns the rows closed by this call.
+    lists the same id (overlapping custom boards) does not stamp the first board's row. It does
+    end that row's run of absences, when `same(row)` says that the id means the same posting.
+    Every listed id stored under this board is a positive observation: available, seen now,
+    absence count reset. With `count_absence` and a non-empty list, every other open row of
+    the board counts one absence and closes at ABSENT_LISTS_TO_CLOSE. An empty
+    list proves nothing and only stamps. `also_listed` are ids on the list that did not
+    come back (dropped by a filter, a detail that failed or says closed): not seen, and not
+    absent, so their run of absences ends too. Returns the rows closed by this call.
     """
-    ids = sorted({str(i) for i in listed_ids if i})
-    if not ids:
+    ids = {str(i) for i in listed_ids if i}
+    on_list = ids | {str(i) for i in also_listed if i}
+    if not on_list:
         return 0
-    listed = json.dumps(ids)   # one bound parameter, however long the board is
+    listed = json.dumps(sorted(ids))   # one bound parameter, however long the board is
     conn.execute(
         "UPDATE job_postings SET source_state='available',source_last_seen_at=?,"
         "source_absent_count=0 WHERE source=? AND company_slug=? "
         "AND external_id IN (SELECT value FROM json_each(?))", (now, source, slug, listed))
+    listed = json.dumps(sorted(on_list))
+    counting = conn.execute(
+        "SELECT id,source,company_slug,company_name FROM job_postings WHERE source=? AND source_absent_count>0 "
+        "AND external_id IN (SELECT value FROM json_each(?))", (source, listed)).fetchall()
+    conn.executemany("UPDATE job_postings SET source_absent_count=0 WHERE id=?",
+                     [(row["id"],) for row in counting if row["company_slug"] == slug or same(row)])
     closed = 0
     if count_absence:
         absent = ("source=? AND company_slug=? AND source_state<>'closed' "
@@ -147,10 +169,40 @@ def record_board_listing(conn: sqlite3.Connection, source: str, slug: str, liste
         conn.execute("UPDATE job_postings SET source_absent_count=source_absent_count+1 "
                      f"WHERE {absent}", (source, slug, listed))
         closed = conn.execute(
-            f"UPDATE job_postings SET source_state='closed' WHERE {absent} "
-            "AND source_absent_count>=?", (source, slug, listed, ABSENT_LISTS_TO_CLOSE)).rowcount
+            f"UPDATE job_postings SET {_CLOSED} WHERE {absent} "
+            "AND source_absent_count>=?", (now, now, source, slug, listed, ABSENT_LISTS_TO_CLOSE)).rowcount
     conn.commit()
     return closed
+
+
+def postings_off_the_watchlist(conn: sqlite3.Connection, source: str, slug: str) -> list[sqlite3.Row]:
+    """The stored postings of `source` whose board is not on the watchlist, for the board
+    `slug` to take over; none when `slug` is not on it either (removed while the pass ran)."""
+    return conn.execute(
+        "SELECT p.id,p.source,p.external_id,p.company_slug,p.company_name FROM job_postings p WHERE p.source=? "
+        "AND EXISTS (SELECT 1 FROM watchlist w WHERE w.source=p.source AND w.slug=?) "
+        "AND NOT EXISTS (SELECT 1 FROM watchlist w WHERE w.source=p.source AND w.slug=p.company_slug)",
+        (source, slug)).fetchall()
+
+
+def move_postings(conn: sqlite3.Connection, ids, slug: str) -> None:
+    """Give the postings the slug of the board that lists them now; absences start again."""
+    conn.executemany("UPDATE job_postings SET company_slug=?,source_absent_count=0 WHERE id=?",
+                     [(slug, i) for i in ids])
+    conn.commit()
+
+
+def postings_of(conn: sqlite3.Connection, source: str) -> list[sqlite3.Row]:
+    """Every stored posting of the source, with what tells which board's list names it."""
+    return conn.execute("SELECT id,source,external_id,company_slug,company_name,job_url,source_state "
+                        "FROM job_postings WHERE source=?", (source,)).fetchall()
+
+
+def record_seen(conn: sqlite3.Connection, ids, *, now: str) -> None:
+    """A list names these postings: available, and seen now."""
+    conn.executemany("UPDATE job_postings SET source_state='available',source_last_seen_at=? WHERE id=?",
+                     [(now, i) for i in ids])
+    conn.commit()
 
 
 # --- watchlist ------------------------------------------------------------
@@ -724,10 +776,18 @@ def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, max_attempts
         raise
 
 
+# A posting whose closure the user would see: its state (posting-state.mjs) is kept or in
+# progress. Closing a cut one changes nothing anybody reads.
+_DECIDED = ("COALESCE((SELECT o.decision FROM overrides o WHERE o.job_posting_id=p.id "
+            "AND o.decision IN ('kept','cut')),p.verdict)")
+_READ = f"p.application_id IS NULL AND {_DECIDED} IN ('kept','in_progress')"
+_CLOSABLE = f"{_READ} AND p.source_state<>'closed'"
+
+
 def get_recheck_candidates(conn: sqlite3.Connection, sources) -> list[dict]:
-    """Open postings with no application from per-listing sources, least-recently
-    checked first — the expiry re-check queue, whole: never checked first, then oldest
-    attempt, each by id. pipeline.run_expire takes its batch from the head and passes over a
+    """The kept and in-progress postings of the per-listing sources, the expiry re-check
+    queue, whole: every kept one before any in progress, and in each group never checked
+    first, then oldest attempt, each by id. pipeline.run_expire takes its batch from the head and passes over a
     walled host's rows, which it tells by their category. A check stamps
     source_last_check_attempted_at, so the queue rotates itself."""
     sources = list(sources)
@@ -736,13 +796,29 @@ def get_recheck_candidates(conn: sqlite3.Connection, sources) -> list[dict]:
     placeholders = ",".join("?" for _ in sources)
     rows = conn.execute(
         "SELECT id,source,external_id,company_name,company_slug,job_url,"
-        "source_last_check_attempted_at,source_last_check_error_category FROM job_postings "
-        "WHERE application_id IS NULL "
-        f"AND source_state<>'closed' AND source IN ({placeholders}) "
-        "ORDER BY COALESCE(source_last_check_attempted_at,'') ASC, id ASC",
+        "source_last_check_attempted_at,source_last_check_error_category FROM job_postings p "
+        f"WHERE {_CLOSABLE} AND source IN ({placeholders}) "
+        f"ORDER BY {_DECIDED}='in_progress',COALESCE(source_last_check_attempted_at,'') ASC, id ASC",
         sources,
     ).fetchall()
     return [dict(row) for row in rows]
+
+
+def boards_off_the_watchlist(conn: sqlite3.Connection, sources, *, closed_since: str) -> list[dict]:
+    """The boards of `sources` that no watchlist row lists and that have a kept or
+    in-progress posting (a feed stored it, or its board was removed): source, slug, name.
+    One closed at its source, which only a list reopens, counts while it closed at
+    `closed_since` or later; one closed without a date, while its board last listed it then."""
+    sources = list(sources)
+    if not sources:
+        return []
+    return [dict(row) for row in conn.execute(
+        "SELECT p.source,p.company_slug AS slug,MIN(p.company_name) AS name FROM job_postings p "
+        f"WHERE {_READ} AND (p.source_state<>'closed' OR COALESCE(p.source_last_checked_at,p.source_last_seen_at)>=?) "
+        f"AND p.source IN ({','.join('?' * len(sources))}) "
+        "AND COALESCE(p.company_slug,'')<>'' AND NOT EXISTS (SELECT 1 FROM watchlist w "
+        "WHERE w.source=p.source AND w.slug=p.company_slug) "
+        "GROUP BY p.source,p.company_slug ORDER BY p.source,p.company_slug", (closed_since, *sources))]
 
 
 # --- state transitions ----------------------------------------------------
@@ -753,10 +829,19 @@ def mark_source_closed(conn, posting_id: int, *, now: str) -> None:
     source. The verdict is left alone; closure is source state, and a
     later list observation reopens it (upsert_postings / record_board_listing)."""
     conn.execute(
-        "UPDATE job_postings SET source_state='closed',source_last_check_attempted_at=?,"
-        "source_last_checked_at=?,source_last_check_outcome='confirmed_closed',"
-        "source_last_check_error_category=NULL WHERE id=?", (now, now, posting_id))
+        f"UPDATE job_postings SET {_CLOSED} WHERE id=?", (now, now, posting_id))
     conn.commit()
+
+
+def close_inactive(conn, source: str, slug: str, external_ids, *, now: str) -> int:
+    """The board still lists these, and their own detail says they are closed: the same
+    closure as `mark_source_closed`, for its stored open rows. Returns the rows closed."""
+    closed = conn.execute(
+        f"UPDATE job_postings SET {_CLOSED} WHERE source=? AND company_slug=? "
+        "AND source_state<>'closed' AND external_id IN (SELECT value FROM json_each(?))",
+        (now, now, source, slug, json.dumps([str(i) for i in external_ids]))).rowcount
+    conn.commit()
+    return closed
 
 
 def record_check_inconclusive(conn, posting_id: int, *, now: str, category: str) -> None:

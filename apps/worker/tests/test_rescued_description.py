@@ -381,11 +381,12 @@ def test_a_rescued_posting_no_longer_listed_stays_without_a_description(tmp_path
     assert b.row()["description"] == ""
 
 
-def test_overrides_is_read_in_three_places_and_only_in_db():
+def test_overrides_is_read_in_four_places_and_only_in_db():
     """No stage decides a verdict from `overrides`. `_OVERRIDDEN` is the waiting count's and the
-    recheck's condition; the other read is rescued_without_description."""
+    recheck's condition; the other reads are rescued_without_description and `_DECIDED`, which
+    postings a closure is worth a request for."""
     package = Path(db.__file__).parent
     reads = {str(f.relative_to(package)): n for f in package.rglob("*.py")
              if (n := len(re.findall(r"(?:FROM|JOIN) overrides", f.read_text(encoding="utf8"))))}
-    assert reads == {"db.py": 2}
+    assert reads == {"db.py": 3}
     assert len(re.findall(r"\b_OVERRIDDEN\b", (package / "db.py").read_text(encoding="utf8"))) == 3
