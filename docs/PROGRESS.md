@@ -14,11 +14,15 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- `feat/329-closure-coverage` (#329): options A to E, G and H of
+  [the closure note](specs/2026-12-05-closure-coverage-research.md), as approved there.
+
 ## Do next — the pick order
 
 1. [#329](https://github.com/drink970082/job-matchbook/issues/329): closure for the board
-   types that nothing closes, and a per-id recheck that was inconclusive on 674 of the
-   700 postings it checked over 14 passes (to 2026-12-04).
+   types that nothing closes, and a per-id recheck that was inconclusive on 94% of its
+   checks over 29 passes (to 2026-12-18) and never reached a kept posting. Options and
+   the operator's decisions: [the closure note](specs/2026-12-05-closure-coverage-research.md).
 
 Still owed from finished epics: #273's week of passes after a deploy (#229).
 

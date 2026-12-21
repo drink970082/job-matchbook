@@ -1,162 +1,220 @@
 # Closure coverage: research note (#329)
 
-Research only: nothing here is built until the operator decides (#329, DEC-6). Figures are
-from the operator's live database read-only on 2026-12-04 (14 passes, 2026-11-21 to
-2026-12-04) and 11 plain GETs made the same day with the identity each adapter already
-uses (no login, no proxy, no changed user agent). Live probing is the operator's call
-under #329; these were authorized by the session brief and are listed in the last section.
+**Status:** approved by the operator on 2026-12-21: options A to E, G and H below. A takes no
+cut posting at all. K is rejected. F waits until iCIMS answers again and its 410 is measured
+once more; I and J wait for a week of passes under #400 and #401.
+
+Figures are
+from the operator's live database, read-only, on 2026-12-18: 29 passes, 2026-11-21 to
+2026-12-18. The worker that ran them predates the bot-wall rules of #400 (no stored check
+carries `bot_wall`); the first pass under them, and under #401's browser read of walled
+Workday boards, is 2026-12-19. Live requests were plain GETs with the adapters' own client,
+listed at the end. Board types only; no company is named.
 
 ## Where closure stands
 
-"Remaining set" = verdict `kept`, not closed, no application: 864 postings.
+The remaining set (state `kept`) by the path that can close it:
 
-| Board type | Closure path | Kept, open | Not on a list since 2026-12-02 |
-|---|---|---|---|
-| greenhouse, ashby, workable, lever, pinpoint | absence from 3 lists | 174 | 59 |
-| workday, smartrecruiters, oracle, jobvite | per-id recheck | 117 | 95 |
-| custom | none | 532 | 183 |
-| phenom | none | 28 | 20 |
-| icims | none | 13 | 0 |
-| browser | none (all 5 boards disabled since 2026-10-30) | 0 | - |
+| Path | Board types | Share of the remaining set |
+|---|---|---|
+| absence from 3 complete lists | greenhouse, ashby, lever, workable, pinpoint on the watchlist | 11% |
+| per-id recheck (`run_expire`) | workday, oracle, smartrecruiters, jobvite | 15% |
+| none | custom | 58% |
+| none | icims | 4% |
+| none | phenom | 4% |
+| none | absence types off the watchlist (feed-ingested) | 8% |
+| none | browser (all boards disabled; none kept) | 0% |
 
-"Not on a list" is `source_last_seen_at`; for a board whose list is complete, a posting
-not seen for three passes is one absence-closure would close.
+No stored posting lacks a `company_slug`, so legacy rows are not a case on this instance.
+Three quarters of the remaining set sits on a path that never closes, and, as the next
+section shows, the recheck path has not closed or even checked any kept posting either.
 
 ## Why the per-id recheck is inconclusive
 
-Over the 14 passes `run_expire` checked 700 rows: 7 closed, 19 found, 674 inconclusive.
-Every inconclusive row's stored category accounts for it exactly:
+The recheck is `pipeline.run_expire`; it writes `job_postings.source_last_check_*` through
+`db.mark_source_closed`, `record_check_found`, `record_check_inconclusive` and
+`mark_walled`. (`board_checks` is unrelated: it is the add-a-board check.) Over the 29
+passes it made 50 checks a pass: 94% inconclusive, 4% found, 2% closed. By each checked
+row's latest outcome:
 
-| Cause | Rows | What the check got back |
-|---|---|---|
-| Workday `http_429` | 616 | Cloudflare "Security Check - Enable JavaScript and cookies to continue", status 429, no `Retry-After` |
-| Workday `http_403` | 37 | not probed; presumably the same wall |
-| SmartRecruiters `incomplete_content` | 21 | a 200 with `"active": false`; `fetch_one` returns None, read as inconclusive |
+| Board type, outcome, category | Share of rows checked |
+|---|---|
+| workday, inconclusive, `http_429` | 82% |
+| workday, inconclusive, `http_403` | 10% |
+| workday, found | 3% |
+| smartrecruiters, inconclusive, `incomplete_content` | 2% |
+| workday, closed | 1% |
+| oracle, closed / found | 1% |
 
-1. **The Workday 429 is a bot wall, not a rate limit.** The first request of the day to
-   three tenants (micron, cisco, mlp), hours after the pass, got the same 429 HTML
-   challenge page from `server: cloudflare`. The same wall fails the watchlist list call:
-   26 of 28 Workday boards record `http_429` as their health on every pass since
-   2026-11-21, and their stored rows are re-observed only through the feed. The #273 pacer
-   (shipped 2026-11-22) cannot help: spacing and `Retry-After` compliance do not answer a
-   JavaScript challenge, and the 429 share is flat across all 14 passes.
-2. **SmartRecruiters reads its own closed signal as unknown.** `active: false` is an
-   explicit "closed" from the posting's own endpoint; the manual refresh path
-   (`fetch_one_observation`) already writes it as closed, `run_expire` does not.
-3. **The queue starves the sources whose check works.** The queue orders by
-   `COALESCE(source_last_check_attempted_at, updated_at, '')`, then id. 3,513 open rows
-   have never been attempted and sort first by id; 3,300 of them are Workday. The next
-   batch is 49 Workday rows and 1 oracle row. Oracle, whose 404 is honest, closed 6 of
-   the 9 rows it ever checked; 82 oracle and all 6 jobvite rows have never been checked.
+Four causes, in order of weight:
+
+1. **The queue never reaches a kept posting.** `db.get_recheck_candidates` takes every
+   open, unapplied row of the four types, whatever its state, never-checked first by id.
+   Cut postings are 92% of those rows and the oldest ids, so the 50 checks go to them:
+   **no kept posting on a recheck type has ever been checked** (0 of the workday, oracle,
+   smartrecruiters and jobvite kept rows). Closing a cut posting changes nothing the user
+   reads.
+2. **Workday answers with a bot wall.** The 429s are the Cloudflare challenge page; 21 of
+   the 28 Workday watchlist boards record it as their list health, and most off-watchlist
+   rows' checks meet it as well. A Workday stale row re-probed on 2026-12-18 got the same page
+   (`is_bot_wall` true). From 2026-12-19 `run_expire` asks a walled host once and passes
+   its rows over as `bot_wall`, at most ten walls a pass on top of the 50, and a host the
+   fetch already met costs nothing. That frees the budget for the other types; it does not
+   close a walled Workday posting.
+3. **SmartRecruiters' own "closed" reads as unknown.** See below.
+4. **Workday's JSON 403 may be a closed signal.** On a tenant with no wall, two rows absent
+   from its list answered `403 {"errorCode":"S22","message":"permission denied"}` (JSON,
+   not Cloudflare), and a row listed that day answered 200. `run_expire` stores this as
+   `http_403`, inconclusive. Three requests on one tenant prove nothing; the BACKLOG's
+   "JSON 404 for a missing path" is what a path that never existed gets.
 
 ## Per board type
 
-### iCIMS (245 open, 13 kept): a clean per-id signal
+### SmartRecruiters: two paths, neither closes
 
-- **Signal:** the job page answers HTTP **410** once the posting is gone. Probed: two
-  stale rows on two tenants (careers-sig, globalcareers-msci) returned 410; a row listed
-  that morning returned 200 with `div.iCIMS_JobContent`. `run_expire`'s `_gone` already
-  closes on 410.
-- **Cost:** one GET per row checked, inside the existing 50-row budget.
-- **Failure modes:** a 200 interstitial or a bot wall reads as found or inconclusive, never
-  as closed: only 404/410 closes. A tenant that answered 410 for a live job would close it
-  wrongly; not observed.
-- **Absence instead:** still unsafe; the list stops on the first page with no parsed cards.
-- **Recommendation: implement** an iCIMS `fetch_one` (the detail page the adapter already
-  hydrates from), so `run_expire` picks iCIMS up. It needs the queue fix below, or it waits
-  behind 3,300 Workday rows. Adding `fetch_one` also makes iCIMS a `DETAIL_SOURCES` member
-  for the feed's detail path; check that route before building.
+- **Signals:** the detail endpoint's `active: false`, and absence from the list, which
+  carries `totalFound` and pages by offset. On the one watchlist board the list now holds
+  one posting (`totalFound` 1); none of the board's stored open rows is on it, and the two
+  probed answered 200 with `active: false`.
+- **The conflict:** the list path (`run_fetch`) counts such a posting as `inactive`, "its
+  detail says closed", in the pass record and marks it neither seen nor closed; the
+  recheck gets `None` from `fetch_one` for the same payload and stores
+  `incomplete_content`, inconclusive. One fact, two readings, no closure.
+- **Cost:** none extra: both paths already make the call.
+- **Failure modes:** a paused requisition also reads `active: false`; it cannot be applied
+  to while paused, and a relisted posting reopens through the list.
 
-### SmartRecruiters (150 open, 19 kept): fix the misread
+### iCIMS: a per-id status, unverified today
 
-- **Signal:** `active: false` on the detail endpoint (21 rows in 14 passes), plus a real
-  404 (1 closed).
-- **Recommendation: implement:** `run_expire` closes an explicitly inactive posting, the
-  rule the refresh path already uses. False-closure risk is low: the field is the board's
-  own statement, and a relisted posting reopens through the list. A paused requisition
-  also reads `active: false`; it cannot be applied to while paused.
+- **Signal:** the job page. On 2026-12-04 two stale rows answered **410** and a listed row
+  200 with `div.iCIMS_JobContent`. On 2026-12-18 every request to all three tenants
+  answered **504** (the search page and a stale job page alike), and the last pass
+  recorded `http_5xx` on all three boards; the 410 rule could not be rechecked.
+- **Cost:** one GET per posting, inside the recheck budget, after adding an iCIMS
+  `fetch_one` (which also routes iCIMS feed listings through the detail path).
+- **Failure modes:** a 504 or a bot wall is inconclusive, never closed; only 404/410
+  close. Absence stays unsafe: the list stops at the first page with no parsed cards, so a
+  200 interstitial reads as the end of the board.
 
-### Workday (3,968 open, 82 kept): the wall is accepted
+### Phenom: a per-id status; absence is unsafe
 
-- **Signal that would work:** the CXS detail returns a JSON 404 for a missing `/job/` path
-  (checked live 2026-11-23, BACKLOG). With a working list, absence keyed by `externalPath`
-  (which the stored `job_url` ends in; `recheck_id` already derives it) would also be
-  complete, since `paged_details` raises on a failed page and stops at `total`.
-- **Why nothing works today:** both paths sit behind the Cloudflare challenge for this
-  client. The wall keys on the client, not on the address or the user-agent string:
-  measured 2026-12-06 on one board, `BROWSER_UA` over plain HTTP got the same page.
-- **Decided:** Workday is uncloseable from plain HTTP, and the product says so: board
-  health and the check category name `bot_wall`, and the recheck spends none of its budget
-  on a walled host. Reading the boards through the browser is #401.
+- **Signal:** `position_details` answered HTTP 404 (`status: 404`) for a row absent from
+  the list, on both boards, and 200 with a description for a listed row. `phenom._text`
+  already reads that 404 as "not there".
+- **Why not absence:** the last pass listed 10% and 28% of the two boards' stated
+  `data.count`, and both boards' health reads `ok`. A throttled search page past the first
+  returns an empty page, which ends `_paged.paged_details` as if the board were complete
+  and puts nothing in `stopped`. Cold, the page after one board's cut-off answered 200
+  with ten positions. 63% of the open phenom rows have not been listed for three passes.
+- **Cost:** one GET per posting, inside the budget, after adding a phenom `fetch_one`.
+- **Failure modes:** a throttled detail (429/403) is inconclusive. The silent truncation is
+  a defect on its own (fail loud): it hides that the board was not read.
 
-### Recheck queue (all per-id sources): implement
+### Workday: walled, and one unread status
 
-- **Built for walls:** a board behind the bot wall is asked once and its other postings
-  passed over, and so is its whole host once three of its boards met the wall. Up to ten such requests a pass come on top of the 50-row budget.
-- **Still open:** a per-source share of the budget, for a host that fails otherwise. Over
-  the 14 passes one walled source took 96% of the checks; oracle and jobvite, whose
-  checks are honest, get almost none. No closure rule changes, so no new false-closure
-  risk.
+- **Plain HTTP:** no signal through the wall, by decision (N6, principle 8).
+- **Through the browser (#401):** a walled watchlist board's list is read in Chromium from
+  2026-12-19. Its list is complete when `paged_details` reaches `total`, but absence cannot
+  key on it today: the stub carries `externalPath`, not the stored GUID, and a stub is
+  never marked seen, so a posting the gate drops (by age, say) reads as unlisted while it
+  is live. Today 76% of the kept Workday watchlist rows read as unlisted, mostly because
+  their boards were walled and not read at all. Keying absence on the path, which `recheck_id`
+  already reads off the stored `job_url`, would make it usable. Routing the recheck
+  through the same page is the other option; it costs a Chromium page per walled tenant.
+- **Off the watchlist:** 77% of the kept Workday rows came from the feed, across many
+  tenants, each needing its own browser page; no cheap path.
+- **Unwalled tenants:** the S22 403 above, unmeasured.
 
-### Custom (5,500 open, 532 kept): needs an operator decision per board
+### Custom: absence, per board
 
-- **Signal:** absence from a complete list. Whether a recipe's list is complete is a fact
-  about that board, not about the `custom` executor, and the stale counts show why it
-  cannot be assumed:
+- **Signal:** absence from a list known to be complete. Whether it is complete is a fact
+  about the recipe. Open rows not listed for three passes, per watchlist board:
 
-| Board | Paging | Open / last listed before 12-02 | Complete? |
-|---|---|---|---|
-| tiktok, bytedance | offset + total | 1,038 / 148; 218 / 33 | likely; total is readable |
-| apple | page + total | 1,548 / 145 | likely; a stale row probed is a soft 404 (200, "Page not found") |
-| janestreet, deshaw | one document | 153 / 0; 50 / 9 | likely |
-| ibm | offset + total, sorted by pageviews | 736 / 345 | doubtful: an unstable sort pages past live rows |
-| amazon | offset + total, keyword- and country-filtered search | 745 / 197 | no: leaving the filter is not closing |
-| oracle (custom), amd, higher.gs.com | one capped page (200, 100, 250) | 341 / 220; 165 / 107; 506 / 264 | no: older open roles fall off the cap |
-
-  Closing by absence on the last group would close live postings on every pass: they are
-  exactly the boards with the most unseen rows.
-- **Per-id instead:** no generic signal. Apple serves a 200 soft 404, D.E. Shaw a 200
-  client-rendered shell; a per-recipe "gone" marker is possible but brittle.
-- **Recommendation: operator decision**, on the shape PROGRESS already names: a
-  recipe-level `complete_list: true` opt-in, set per board by whoever onboards it, plus a
-  mechanical guard that counts no absence unless the pass read the recipe's `total` and
-  collected that many unique ids (a recipe with no `total_path` would rely on the opt-in
-  alone). False-closure risk sits in the opt-in: a wrong `true` closes live jobs on
-  every pass. The guard catches truncation and unstable paging, not a filtered search.
-
-### Phenom (847 open, 28 kept): keep never-closed for now
-
-- **Signal:** absence would be possible on a pass that is not `stopped` and walked the
-  search's `data.count`; `run_fetch` already refuses absence from a stopped board.
-- **Why not yet:** Qualcomm stops on a 403 deep in pagination on every live pass, so it
-  would never close anyway. Microsoft answered `position_details` for a stale id and for a bogus
-  id alike with 429 "Please try again later" at mid-day, and only 13 of its 396 open rows
-  have been listed since 2026-12-02. That is either mass closure or an incomplete list, and these data
-  cannot tell which.
-- **Recommendation: keep never-closed**; reopen if a measurement over several passes
-  shows Microsoft's walked count equal to `data.count`, then add phenom to
-  `ABSENCE_CLOSURE_SOURCES` with a walked-equals-count guard.
-
-### Browser (284 open, 0 kept): keep never-closed
-
-All five browser boards are disabled on this instance, so none has been listed since
-2026-10-30. When enabled, the list ends on a render that timed out or was walled, and the
-detail pages sit behind the same walls (Citadel's Cloudflare). No safe signal.
-
-## Recommendations
-
-| Type | Recommendation | False-closure risk |
+| Recipe list | Boards | Not listed for 3 passes |
 |---|---|---|
-| iCIMS | implement: per-id recheck, 410/404 closes | low (measured 410 vs 200) |
-| SmartRecruiters | implement: `active: false` closes in `run_expire` | low (board's own field; relist reopens) |
-| Recheck queue | walled boards are passed over; a per-source share is open | none (no rule change) |
-| Workday | the wall is accepted and named; #401 reads it through the browser | n/a until a signal gets through |
-| Custom | operator: per-board `complete_list` opt-in + total guard | in the opt-in; capped and filtered recipes must stay out |
-| Phenom | keep never-closed; measure completeness first | high today (Microsoft list state unknown) |
-| Browser | keep never-closed | n/a (no signal) |
+| paged, with `total_path` | 5 | 10% to 21% |
+| one capped page, a `total_path` the page exceeds | 1 | 81% |
+| one page, no total, capped | 2 | 58%, 81% |
+| one document holding the whole board | 2 | 1%, 5% |
 
-## Live requests made
+  The paged boards' shares look like ordinary turnover; the capped ones are the cap.
+  `custom.fetch` raises on a failed page but stops on a page with nothing new, so a short
+  200 mid-walk ends the list without an error.
+- **Per id:** no generic signal. Probed one stale and one listed row on four boards: one
+  answered a real 404 against a 200; one a 200 "page not found" page; one a 202 with an
+  empty body after a redirect for both rows (a challenge, which nothing answers); one a
+  client-rendered shell of the same size for both. A "not found" text marker also matched
+  a live page's boilerplate.
+- **Cost of absence:** none; the list is already read.
+- **Failure mode:** a wrong "complete" closes live postings on every pass.
 
-Workday CXS list POST: micron (2), cisco, mlp. iCIMS job pages: careers-sig (2),
-globalcareers-msci. Apple job page (1). Microsoft `position_details` (2). D.E. Shaw job
-page (1). Each once, at mid-day, outside the worker's pass.
+### Browser
+
+All five boards are disabled; no posting on them is kept. When enabled, the list ends on a
+render that timed out or was walled, and the detail pages sit behind the same walls. No
+safe signal.
+
+### Feed-ingested postings off the watchlist
+
+- **Absence types (greenhouse, ashby, lever, workable):** 8% of the remaining set, on
+  about 90 boards. Each board's whole list is one call, the same call the watchlist makes,
+  so listing these boards once a pass and counting absence costs about one request per
+  board. Greenhouse and Lever also have public per-id endpoints that 404 (documented, not
+  probed); Ashby and Workable do not.
+- **The feed's own flag:** the feed marks a listing `active: false`, and
+  `feed.prefilter` drops it unread. It is the curator's claim, not the board's; as a
+  closure signal it would be a new kind of trust.
+- **Recheck types off the watchlist** are in the recheck queue already, with the queue
+  problem above.
+
+## Options
+
+| Option | Cost | False-closure risk |
+|---|---|---|
+| A. Queue order: kept first, then in progress, then cut | a query change | none (no rule changes) |
+| B. SmartRecruiters: `active: false` closes, on both paths | small | low: the board's own field; relisting reopens |
+| C. SmartRecruiters: absence from a list that reached `totalFound` | small | low |
+| D. Phenom `fetch_one`; its 404 closes in the recheck | one adapter function | low (measured 404 vs 200 on both boards) |
+| E. Phenom: a throttled page past the first goes to `stopped` | small | none; makes truncation visible |
+| F. iCIMS `fetch_one`; 404/410 close | one adapter function | low, once the 410 is re-measured |
+| G. Custom: per-recipe `complete_list` opt-in, guarded by collected unique ids = `total` | schema field, onboard-board skill, guard | in the opt-in; capped boards must stay out |
+| H. Off-watchlist absence boards: list them once a pass and count absence | ~1 call per board per pass | low, same rule as the watchlist |
+| I. Workday: absence keyed by `externalPath` on browser-read lists | moderate | low if the list reached `total` |
+| J. Workday: measure the S22 403 before reading it as closed | a few passes of logging | none until adopted |
+| K. Feed `active: false` closes a stored posting | small | medium: a third party's claim |
+
+## Recommendation
+
+Build A, B, C, D and E now: none needs a judgement about a board, and A alone is why no
+kept posting has been rechecked. Then F once iCIMS answers again and its 410 is
+re-measured, and H. Take G as an operator decision with the guard, starting with the
+paged boards that read a `total`. Measure J and the effect of #400/#401 on the queue over a
+week of passes before I. Do not build K.
+
+## Decisions for the operator
+
+1. Should the recheck put kept postings first (A), and spend nothing on cut postings at
+   all, or only less?
+2. SmartRecruiters `active: false` as closed (B): is a paused requisition closed enough?
+3. Custom boards (G): adopt the per-recipe opt-in, and who sets it (the onboard-board
+   skill, or by hand per board)?
+4. Feed-ingested boards off the watchlist (H): spend about one request per board per pass
+   to close them?
+5. Feed `active: false` (K): keep it out, as recommended?
+
+## Not verified
+
+- iCIMS's 410: every iCIMS host answered 504 on 2026-12-18.
+- Workday's S22 403 as a closed signal: one tenant, three requests.
+- Why the phenom walk stopped early on the last pass (no worker log is kept); the measured
+  facts are the listed share and the `ok` health.
+- What #400 and #401 do to the queue and to Workday listing: no pass has run under them.
+- Greenhouse and Lever per-id 404s: from their documentation, not probed.
+
+## Live requests made (2026-12-18)
+
+All plain GETs, at least 21 s apart per host, with the client each adapter uses:
+SmartRecruiters list (1) and detail (2); phenom search (3) and detail (4) over two hosts;
+iCIMS search (3) and job pages (3) over three tenants; custom job pages (8) over four
+boards; Workday CXS detail (5) over at most three tenants, one of them walled. No login, no proxy,
+no browser, no changed identity.
