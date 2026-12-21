@@ -196,7 +196,7 @@ test('the stage lines of the records a real pass writes (#449)', () => {
         expect(d.ranWith).toBe('requirements ollama m; triage openrouter-native, USD 0.25 cap; every 24h')
         return [name, d.lines.map((l) => [l.stage, l.warn, l.text])]
     }))
-    const fetched = ['fetch', true, 'Fetch: 3 boards, 1 failed; 9 new postings']
+    const fetched = ['fetch', true, 'Fetch: 3 boards, 1 failed; 9 new postings; 2 closed (1 no longer listed, 1 inactive)']
     const feed = ['feed', false, 'Feed simplify: 11 listings, 3 resolved; 1 new postings']
     const closures = (listed: number) => ['closures', true, 'Closures: 1 closed of 8 re-checked, 5 inconclusive (a closed posting may still be shown as '
         + 'open); 1 not re-checked, their site is behind a bot wall; '
@@ -239,7 +239,7 @@ test('a tally key renamed in the worker changes what the web shows, except the k
             }
         }
     }
-    expect([...all].filter((key) => !read.has(key)).sort()).toEqual(['feed.cut', 'fetch.closed_by_absence', 'fetch.cut',
+    expect([...all].filter((key) => !read.has(key)).sort()).toEqual(['feed.cut', 'fetch.cut',
         'fetch.cut_by_reason', 'requirements.checked', 'requirements.cut_by_reason', 'requirements.would_cut_by_reason', 'triage.model'])
 })
 

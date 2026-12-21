@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 
 from ats_worker import db
-from tests._helpers import FIXTURES, NOW, link_application, make_posting
+from tests._helpers import FIXTURES, LATER, NOW, link_application, make_posting
 
 CASES = json.loads((FIXTURES / "posting-state-cases.json").read_text())["cases"]
 HASH = "candidate"
@@ -69,7 +69,7 @@ def test_a_closure_check_asks_about_the_kept_and_the_in_progress_postings_only(d
     conn.execute("UPDATE job_postings SET company_slug=external_id")   # a board each
     states = [cases[r["id"]]["state"] for r in db.get_recheck_candidates(conn, ["greenhouse"])]
     assert states == sorted((c["state"] for c in CASES if c["state"] in ("kept", "in_progress")), reverse=True)
-    assert {b["slug"] for b in db.boards_off_the_watchlist(conn, ["greenhouse"])} == {
+    assert {b["slug"] for b in db.boards_off_the_watchlist(conn, ["greenhouse"], seen_since=LATER)} == {
         c["name"] for c in CASES if c["state"] in ("kept", "in_progress")}
 
 

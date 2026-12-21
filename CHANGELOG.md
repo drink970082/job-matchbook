@@ -15,8 +15,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   `custom` recipe can set `complete_list`: absence then counts on a pass whose different ids equal
   the total at `total_path`. No stored recipe sets it; opt a board in by hand. Boards of the
   absence types that are not on the watchlist (their postings came from a feed, or the board was
-  removed) are listed once a pass, about one request each, for closure only; the Activity strip
-  names how many were listed, failed and closed postings. A phenom board still throttled past its
+  removed) are listed once a pass, about one request each, for closure only, and for 17 days after
+  they last listed a posting that closed, so it can reopen. The Activity strip names how many were
+  listed, failed and closed postings, and the fetch line how many postings its lists closed. An id
+  that is on a list but did not come back, or that another board of the source lists, now ends the
+  posting's run of absences. A phenom board still throttled past its
   first list page now shows the rate limit as its health instead of `ok`.
 - **`apscheduler` is held below 3.11.4**: that release moved an hourly tick across a half-hour
   clock change, and the worker tests failed on every branch.

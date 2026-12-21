@@ -155,11 +155,12 @@ def fetch(slug: str, company_name: str, recipe: dict,
             break
 
     if complete is not None and recipe.get("complete_list"):
-        if whole_list(seen, totals):
+        # A total that is the page size can be the count of one full page, not of the board.
+        if whole_list(seen, totals) and page.get("size") not in totals:
             complete |= seen
         else:
-            print(f"[fetch] {SOURCE}/{slug}: complete_list, but {len(seen)} different ids do not add "
-                  f"up to the stated total ({totals[-1] if totals else None}): no absence counted")
+            print(f"[fetch] {SOURCE}/{slug}: complete_list, but {len(seen)} different ids do not prove "
+                  f"the whole board (stated total {totals[-1] if totals else None}): no absence counted")
     out = [p for p, _ in items]
     detail = recipe.get("detail") or {}
     if not detail.get("fields"):

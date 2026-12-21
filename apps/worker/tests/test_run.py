@@ -471,7 +471,9 @@ def test_run_once_threads_fetch_filters(monkeypatch):
     captured = {}
     monkeypatch.setattr(run.pipeline, "run_fetch",
                         lambda *a, **k: captured.update(k) or 0)
-    for stage in ("run_off_watchlist", "run_expire", "run_requirements"):
+    off: dict = {}
+    monkeypatch.setattr(run.pipeline, "run_off_watchlist", lambda *a, **k: off.update(k) or 0)
+    for stage in ("run_expire", "run_requirements"):
         monkeypatch.setattr(run.pipeline, stage, lambda *a, **k: 0)
 
     class FakeConn:
@@ -490,6 +492,7 @@ def test_run_once_threads_fetch_filters(monkeypatch):
     assert captured["max_age_days"] == 30
     assert captured["title_exclude"] == ["intern"]
     assert captured["candidate"]["locations"] == ["USA"]
+    assert [b["slug"] for b in off["fetched"]] == ["a"]     # not listed a second time this pass
 
 
 def test_run_once_empty_candidate_skips_requirements(monkeypatch, tmp_path):

@@ -736,7 +736,7 @@ def test_run_fetch_counts_every_drop_by_cause(tmp_path):
         "boards_attempted": 2, "boards_failed": 1, "listed": 5, "dropped_title": 1,
         "dropped_age": 1, "cut": 1, "cut_by_reason": {"location": 1},
         "bodyless": 1, "detail_failed": 0, "inactive": 0, "already_stored": 0,
-        "closed_by_absence": 0, "inserted": 2,
+        "closed_by_absence": 0, "closed_inactive": 0, "inserted": 2,
     }
     # The next pass lists the same two stored postings again.
     again: dict = {}

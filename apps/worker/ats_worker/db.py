@@ -126,13 +126,14 @@ def record_board_listing(conn: sqlite3.Connection, source: str, slug: str, liste
     """Apply one successful board list to the stored rows of `(source, slug)`.
 
     Both halves are scoped to the board `(source, company_slug)`, so a second board that
-    lists the same id (overlapping custom boards) neither stamps nor resets the first
-    board's row. Every listed id stored under this board is a positive observation:
-    available, seen now, absence count reset. With `count_absence` and a non-empty list, every other open
-    row of the board counts one absence and closes at ABSENT_LISTS_TO_CLOSE. An empty
-    list proves nothing and only stamps. `also_listed` are ids on the list that prove no
-    live posting (a detail that failed, or says closed): neither seen nor absent. Returns
-    the rows closed by this call.
+    lists the same id (overlapping custom boards) does not stamp the first board's row. It does
+    end that row's run of absences: a posting any board of the source lists is not gone.
+    Every listed id stored under this board is a positive observation: available, seen now,
+    absence count reset. With `count_absence` and a non-empty list, every other open row of
+    the board counts one absence and closes at ABSENT_LISTS_TO_CLOSE. An empty
+    list proves nothing and only stamps. `also_listed` are ids on the list that did not
+    come back (dropped by a filter, a detail that failed or says closed): not seen, and not
+    absent, so their run of absences ends too. Returns the rows closed by this call.
     """
     ids = {str(i) for i in listed_ids if i}
     on_list = ids | {str(i) for i in also_listed if i}
@@ -143,9 +144,11 @@ def record_board_listing(conn: sqlite3.Connection, source: str, slug: str, liste
         "UPDATE job_postings SET source_state='available',source_last_seen_at=?,"
         "source_absent_count=0 WHERE source=? AND company_slug=? "
         "AND external_id IN (SELECT value FROM json_each(?))", (now, source, slug, listed))
+    listed = json.dumps(sorted(on_list))
+    conn.execute("UPDATE job_postings SET source_absent_count=0 WHERE source=? AND source_absent_count>0 "
+                 "AND external_id IN (SELECT value FROM json_each(?))", (source, listed))
     closed = 0
     if count_absence:
-        listed = json.dumps(sorted(on_list))
         absent = ("source=? AND company_slug=? AND source_state<>'closed' "
                   "AND external_id NOT IN (SELECT value FROM json_each(?))")
         conn.execute("UPDATE job_postings SET source_absent_count=source_absent_count+1 "
@@ -732,8 +735,8 @@ def count_triage_failures(conn: sqlite3.Connection, posting_ids, *, max_attempts
 # progress. Closing a cut one changes nothing anybody reads.
 _DECIDED = ("COALESCE((SELECT o.decision FROM overrides o WHERE o.job_posting_id=p.id "
             "AND o.decision IN ('kept','cut')),p.verdict)")
-_CLOSABLE = ("p.application_id IS NULL AND p.source_state<>'closed' "
-             f"AND {_DECIDED} IN ('kept','in_progress')")
+_READ = f"p.application_id IS NULL AND {_DECIDED} IN ('kept','in_progress')"
+_CLOSABLE = f"{_READ} AND p.source_state<>'closed'"
 
 
 def get_recheck_candidates(conn: sqlite3.Connection, sources) -> list[dict]:
@@ -756,18 +759,21 @@ def get_recheck_candidates(conn: sqlite3.Connection, sources) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def boards_off_the_watchlist(conn: sqlite3.Connection, sources) -> list[dict]:
+def boards_off_the_watchlist(conn: sqlite3.Connection, sources, *, seen_since: str) -> list[dict]:
     """The boards of `sources` that no watchlist row lists and that have a kept or
-    in-progress posting (a feed stored it, or its board was removed): source, slug, name."""
+    in-progress posting (a feed stored it, or its board was removed): source, slug, name.
+    One closed at its source, which only a list reopens, counts while its board last listed
+    it at `seen_since` or later."""
     sources = list(sources)
     if not sources:
         return []
     return [dict(row) for row in conn.execute(
         "SELECT p.source,p.company_slug AS slug,MIN(p.company_name) AS name FROM job_postings p "
-        f"WHERE {_CLOSABLE} AND p.source IN ({','.join('?' * len(sources))}) "
+        f"WHERE {_READ} AND (p.source_state<>'closed' OR p.source_last_seen_at>=?) "
+        f"AND p.source IN ({','.join('?' * len(sources))}) "
         "AND COALESCE(p.company_slug,'')<>'' AND NOT EXISTS (SELECT 1 FROM watchlist w "
         "WHERE w.source=p.source AND w.slug=p.company_slug) "
-        "GROUP BY p.source,p.company_slug ORDER BY p.source,p.company_slug", sources)]
+        "GROUP BY p.source,p.company_slug ORDER BY p.source,p.company_slug", (seen_since, *sources))]
 
 
 # --- state transitions ----------------------------------------------------

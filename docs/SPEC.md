@@ -712,14 +712,22 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     whole (`fetch.REPORTS_COMPLETE_SOURCES`): every page stated the same total, and exactly
     that many different ids came back (`_paged.whole_list`). smartrecruiters checks that
     against `totalFound` on every pass; `custom` only for a recipe that sets `complete_list`,
-    against its `total_path`. Such a list counts absence by the same rule, against every id on
-    it, one whose detail failed included; any other list of theirs counts nothing.
+    against its `total_path`, and never when that total equals `page.size`, since it can then be
+    the count of one full page. Such a list counts absence by the same rule, against every id on
+    it; any other list of theirs counts nothing. An id on a list ends that posting's run of
+    absences also when the posting did not come back (dropped by a filter, its detail failed) or is
+    stored under another board of the same source; neither stamps it as seen nor reopens it.
   - **A listed smartrecruiters posting whose detail says `active: false`** (closed, or paused:
     nobody can apply) closes at once, from the list and from the re-check. The list reopens it
-    when its detail is active again.
+    when its detail is active again. The fetch tally counts the list's as `closed_inactive`,
+    beside `closed_by_absence`.
   - **`run_off_watchlist`** lists, once a pass, each board of `ABSENCE_CLOSURE_SOURCES` that is
     not on the watchlist and has a kept or in-progress posting (a feed stored it, or its
     board was removed), and counts absence by the same rule. It stores nothing the board lists.
+    A posting closed there keeps its board listed until 17 days after the board last listed it
+    (`source_last_seen_at`; with a pass a day, 3 lists to close it and 14 days more), so a
+    later listing can reopen it; after that nothing asks. A board `run_fetch` took this pass is
+    left out, so one removed from the watchlist during a pass counts one absence, not two.
     A failed or empty list counts nothing. The tally is `closures`' `boards_listed`,
     `boards_failed` and `closed_by_absence`.
   - **`run_expire`** re-checks up to 50 postings per pass from the per-listing
@@ -1753,7 +1761,8 @@ gives how many postings were checked and cut (a check by the rules alone makes n
 provider calls, how many it gave up on (`given_up`, absent from a record of before #471), and what
 held back the deferred ones (the call cap or the breaker). It counts
 that stage alone: a posting the same requirements cut at fetch is not in it, and the intake funnel
-counts both, but only of the postings its own passes stored. The closures
+counts both, but only of the postings its own passes stored. The fetch
+line gives the postings its lists closed, when there are any: no longer listed, and inactive. The closures
 line warns when more than half of its checks were inconclusive; a posting passed over behind a
 bot wall was not checked, so it is named and not counted there. It also gives the boards off the
 watchlist: listed, failed, and the postings closed as no longer listed. The strip's figures: new postings of 24 hours and
@@ -1773,8 +1782,8 @@ cause, `requirements_error` for a failure of the stage's own code).
 `apps/worker/tests/fixtures/pass-record-cases.json` holds one whole record per case (both
 stages ran, not confirmed, triage skipped): the worker's test runs a real pass and compares the whole
 row; the web's reads the same row into the stage lines and the intake funnel, then renames each
-key in turn and fails when nothing shown changes. Eight keys are exempt: the web does not read
-them, and they are for a person who reads the row itself: `fetch`'s `cut`, `cut_by_reason` and `closed_by_absence`, a feed's `cut`,
+key in turn and fails when nothing shown changes. Seven keys are exempt: the web does not read
+them, and they are for a person who reads the row itself: `fetch`'s `cut` and `cut_by_reason`, a feed's `cut`,
 `requirements`' `checked` (the dry run), `cut_by_reason` and `would_cut_by_reason`, and `triage`'s
 `model`. Stored records are not
 rewritten and no reader knows the keys from before #320, #360 or #449: what such a record has under
@@ -1929,6 +1938,10 @@ changes it.
 | A capped recipe, or one that does not opt in, is never complete | `apps/worker/tests/test_custom.py::test_a_capped_page_and_a_recipe_that_does_not_opt_in_are_never_complete` |
 | Three whole lists without an id close it; one whose detail failed is neither absent nor seen | `apps/worker/tests/test_closure.py::test_an_id_missing_from_three_whole_lists_closes` |
 | A board off the watchlist is listed once a pass, closes by the same rule and stores nothing | `apps/worker/tests/test_closure.py::test_a_board_off_the_watchlist_is_listed_once_a_pass_and_closes_by_the_same_rule` |
+| An id on a whole list that did not come back ends its run of absences and is not stamped | `apps/worker/tests/test_closure.py::test_an_id_on_a_whole_list_that_did_not_come_back_ends_its_run_of_absences` |
+| A posting that another board of its source lists never closes by absence | `apps/worker/tests/test_closure.py::test_a_posting_another_board_of_the_source_lists_never_closes` |
+| A board fetched this pass is not listed again when it leaves the watchlist | `apps/worker/tests/test_closure.py::test_a_board_the_pass_already_fetched_is_not_listed_again_when_it_leaves_the_watchlist` |
+| A board off the watchlist is listed for 17 days after it last listed a closed posting | `apps/worker/tests/test_closure.py::test_a_board_whose_last_posting_closed_is_still_listed_for_a_while_so_it_can_reopen` |
 | A watchlist board counts one absence a pass | `apps/worker/tests/test_closure.py::test_a_pass_counts_one_absence_for_a_watchlist_board` |
 | Every other recheck outcome is inconclusive and leaves the posting live | `apps/worker/tests/test_pipeline.py::test_run_expire_keeps_row_on_any_non_gone_error` |
 | The worker and the web hold the same source error categories | `apps/worker/tests/test_source_enums_sync.py::test_source_error_categories_match_web` |

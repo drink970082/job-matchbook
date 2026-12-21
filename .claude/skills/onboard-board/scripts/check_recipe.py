@@ -82,8 +82,13 @@ def check_complete_list(recipe: dict, text: str, name: str) -> None:
     if type(total) is not int:
         raise ValueError("complete_list: total_path must read a whole number, the board's stated total")
     held = len(custom.new_items(payload, recipe, name, set()))
-    if (recipe.get("page") or {}).get("type", "none") == "none" and held != total:
-        raise ValueError(f"complete_list: the one page states {total} postings and holds {held}, so it is capped")
+    page = recipe.get("page") or {}
+    if page.get("type", "none") == "none":
+        if held != total:
+            raise ValueError(f"complete_list: the one page states {total} postings and holds {held}, so it is capped")
+    elif total == held and total >= page.get("size", 0):
+        raise ValueError(f"complete_list: the page holds {held} postings and total_path reads {total}: that can be the "
+                         "count of one page, not the board's total. Find the total of the whole board, or leave it out")
 
 
 def request_url(url) -> str:

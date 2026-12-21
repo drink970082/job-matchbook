@@ -29,6 +29,8 @@ data before selecting it.
   not warned. Telling it cheaply needs the browser path without starting Playwright's driver.
 - **A paused smartrecruiters posting off the watchlist stays closed when it resumes:** the
   re-check closes it on `active: false`, and only a watchlist list or a new listing reopens one.
+- **In-progress postings wait for their closure re-check while 50 or more kept ones can be
+  checked:** a pass re-checks 50, the kept ones first. The order is the operator's choice.
 - **A board off the watchlist that is empty or gone never closes its postings:** an empty list
   and a 404 of the whole board count nothing, as on the watchlist, and there is no board health
   row to show it, only the pass record's failed count and the worker log.

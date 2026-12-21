@@ -27,11 +27,13 @@ def _stored(conn) -> None:
     rows += [make_posting(i, source="jobvite", company_slug="j") for i in ("wall1", "wall2")]
     rows += [make_posting("seen", company_slug="a"),
              make_posting("guid", source="workday", company_slug="acme.wd1/Careers", job_url=WORKDAY_JOB),
+             # The fetch closes two: one absent for the third time, one whose detail says inactive.
+             make_posting("dropped", company_slug="a"), make_posting("inactive", source="smartrecruiters", company_slug="sr"),
              # Two boards off the watchlist: one lists without "vanished" for the third time.
              make_posting("vanished", company_slug="off"), make_posting("offdown", company_slug="offdown")]
     db.upsert_postings(conn, rows, now=NOW)
     conn.execute("UPDATE job_postings SET verdict='kept'")
-    conn.execute("UPDATE job_postings SET source_absent_count=2 WHERE external_id='vanished'")
+    conn.execute("UPDATE job_postings SET source_absent_count=2 WHERE external_id IN ('vanished','dropped')")
     db.upsert_postings(conn, [make_posting("found", source="smartrecruiters", company_slug="s",
                                            location=BERLIN)], now=NOW)
     conn.commit()

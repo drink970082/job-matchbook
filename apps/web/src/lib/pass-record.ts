@@ -14,7 +14,7 @@ export interface PassCounts {
     fetch?: {
         boards_attempted?: number; boards_failed?: number; listed?: number; inserted?: number; already_stored?: number
         dropped_title?: number; dropped_age?: number; cut?: number; cut_by_reason?: Count; bodyless?: number
-        detail_failed?: number; inactive?: number; closed_by_absence?: number
+        detail_failed?: number; inactive?: number; closed_by_absence?: number; closed_inactive?: number
     }
     feed?: Record<string, {
         download_failed?: string; listings?: number; prefilter_dropped?: number; dropped_title?: number; dropped_age?: number
@@ -195,8 +195,11 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     const absent = pass.status === 'running' ? 'not yet' : 'not reached'
     const lines: StageLine[] = []
     if (c.fetch) {
+        const closed = n(c.fetch.closed_by_absence) + n(c.fetch.closed_inactive)
         lines.push({ stage: 'fetch', warn: n(c.fetch.boards_failed) > 0,
-            text: `Fetch: ${n(c.fetch.boards_attempted)} boards, ${n(c.fetch.boards_failed)} failed; ${n(c.fetch.inserted)} new postings` })
+            text: `Fetch: ${n(c.fetch.boards_attempted)} boards, ${n(c.fetch.boards_failed)} failed; ${n(c.fetch.inserted)} new postings` +
+                (closed > 0 ? `; ${closed} closed (${n(c.fetch.closed_by_absence)} no longer listed, `
+                    + `${n(c.fetch.closed_inactive)} inactive)` : '') })
     }
     for (const [name, f] of Object.entries(c.feed ?? {})) {
         // A failed download ingests nothing and the pass goes on (the worker's run_feed).

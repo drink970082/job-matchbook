@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from decimal import Decimal
 from queue import SimpleQueue
 
@@ -85,6 +86,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                   "dropped_title": 0, "dropped_age": 0, "cut": 0,
                   "cut_by_reason": {}, "bodyless": 0, "detail_failed": 0,
                   "inactive": 0, "already_stored": 0, "closed_by_absence": 0,
+                  "closed_inactive": 0,
                   "inserted": 0})
 
     def _coarse(postings):
@@ -185,6 +187,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                 print(f"[fetch] {c['source']}/{c['slug']}: closed {closed} posting(s) "
                       f"absent from {db.ABSENT_LISTS_TO_CLOSE} consecutive lists")
             ended = db.close_inactive(conn, c["source"], c["slug"], inactive, now=now) if inactive else 0
+            tally["closed_inactive"] += ended
             if ended:
                 print(f"[fetch] {c['source']}/{c['slug']}: closed {ended} listed posting(s) "
                       "whose detail says they are closed")
@@ -233,6 +236,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             # stored before failing stay stored, and the intake funnel counts them as
             # listed, rather than dropping good postings.
             tally.update({**before, "closed_by_absence": tally["closed_by_absence"],
+                          "closed_inactive": tally["closed_inactive"],
                           "boards_failed": before["boards_failed"] + 1})
             print(f"[fetch] {c.get('source')}/{c.get('slug')}: skipped after error: {exc}")
             record_health(conn, c, now=now, status=observation_error_category(exc))
@@ -625,19 +629,30 @@ def _gone(exc) -> bool:
     return getattr(getattr(exc, "response", None), "status_code", None) in (404, 410)
 
 
-def run_off_watchlist(conn, *, now, fetch_fn, sources=ABSENCE_CLOSURE_SOURCES,
+# How long after its board last listed it a closed posting still keeps a board off the watchlist
+# asked, so that it can reopen: with a pass a day, three lists to close it and two weeks more.
+REOPEN_DAYS = 17
+
+
+def run_off_watchlist(conn, *, now, fetch_fn, fetched=(), sources=ABSENCE_CLOSURE_SOURCES,
                       max_workers: int = 12, counts: dict | None = None) -> int:
     """List each board of `sources` that is not on the watchlist and has a kept or
     in-progress posting, once, and apply the rule of a watchlist board to its stored ones: a posting
     missing from ABSENT_LISTS_TO_CLOSE lists in a row closes. Nothing the board lists is
-    stored: it was never asked for. Returns rows closed.
+    stored: it was never asked for. Returns rows closed. A board whose postings all closed is
+    listed until REOPEN_DAYS after it last listed one of them, and a listed one reopens.
+    `fetched` are the boards run_fetch took this pass: one that left the watchlist since then
+    is not listed again, or it would count two absences in one pass.
 
     Only `ABSENCE_CLOSURE_SOURCES`, whose list is one call that is whole or raises. A
     failed list counts nothing, whatever the error, a 404 of the whole board included; an
     empty one neither. The calls run in a thread pool like the feed's, and every database call stays on
     this thread. `counts`, when given, gets `boards_listed`, `boards_failed` and
     `closed_by_absence`."""
-    boards = db.boards_off_the_watchlist(conn, sorted(sources))
+    since = (datetime.fromisoformat(now) - timedelta(days=REOPEN_DAYS)).date().isoformat()
+    taken = {(c["source"], c["slug"]) for c in fetched}
+    boards = [b for b in db.boards_off_the_watchlist(conn, sorted(sources), seen_since=since)
+              if (b["source"], b["slug"]) not in taken]
 
     def listing(board):
         try:

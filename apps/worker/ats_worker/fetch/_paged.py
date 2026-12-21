@@ -23,8 +23,10 @@ MAX_WAIT = 120.0
 
 def whole_list(listed: set[str], totals: list) -> bool:
     """Whether the ids read are the board's whole list: every page stated the same total, a
-    whole number, and exactly that many different ids came back. A list that changed under
-    the walk, a capped page, a repeated page or a posting with no id all fail this."""
+    whole number, and exactly that many different ids came back. A capped page, a repeated
+    page, a posting with no id and a total that moved all fail this. A list that lost one
+    posting and gained another under the walk can pass while missing one, which is one more
+    reason a single list closes nothing."""
     return bool(listed) and bool(totals) and all(
         type(t) is int and t == len(listed) for t in totals)
 

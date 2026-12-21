@@ -190,15 +190,17 @@ def test_absence_closure_sources_are_complete_list_boards():
 
 
 def test_listing_scope_is_the_board_for_both_stamp_and_count(db_path):
-    # Board "other" listing an id stored under board "acme" must not stamp or reset
-    # acme's row; only acme's own lists decide it.
+    # Board "other" listing an id stored under board "acme" must not stamp acme's row. It does
+    # prove the posting listed, so it ends a run of absences: acme's own lists start again.
     conn = db.connect(db_path)
     _seed(conn, ["kept", "shared"])
     _passes(conn, _lister([["kept"]] * 2), 2)
     db.record_board_listing(conn, "greenhouse", "other", ["shared"], now=PASS_TIMES[2],
                             count_absence=True)
     row = _row(conn, "shared")
-    assert (row["source_absent_count"], row["source_last_seen_at"]) == (2, NOW)
+    assert (row["source_absent_count"], row["source_last_seen_at"]) == (0, NOW)
+    _passes(conn, _lister([["kept"]] * 3), 2)
+    assert _row(conn, "shared")["source_state"] == "available"
     _passes(conn, _lister([["kept"]]), 1)
     assert _row(conn, "shared")["source_state"] == "closed"
 
@@ -288,6 +290,10 @@ def test_an_inactive_smartrecruiters_posting_closes_from_the_list_and_reopens(db
         "closed", "confirmed_closed", PASS_TIMES[0])
     assert _row(conn, "on", "smartrecruiters")["source_state"] == "available"
     assert _row(conn, "paused-elsewhere", "smartrecruiters")["source_state"] == "available"
+    counts: dict = {}                      # still listed and inactive: closed once, not again
+    pipeline.run_fetch(conn, _board("smartrecruiters"), None, now=PASS_TIMES[1], fetch_fn=fetch_fn, counts=counts)
+    assert (counts["inactive"], counts["closed_inactive"]) == (2, 0)
+    assert _row(conn, "paused", "smartrecruiters")["source_last_checked_at"] == PASS_TIMES[0]
     board.active["paused"] = True
     _passes(conn, fetch_fn, 1, board={"source": "smartrecruiters"})
     assert _row(conn, "paused", "smartrecruiters")["source_state"] == "available"
@@ -307,7 +313,7 @@ def test_an_inactive_smartrecruiters_posting_closes_from_the_re_check(db_path):
 
 def test_a_board_off_the_watchlist_is_listed_once_a_pass_and_closes_by_the_same_rule(db_path):
     conn = db.connect(db_path)
-    insert_boards(conn, _board(slug="watched"))
+    insert_boards(conn, _board(slug="watched") + _board("lever", "fed"))   # another platform's "fed"
     _seed(conn, ["w"], slug="watched")
     _seed(conn, ["on", "gone"], slug="fed")
     _seed(conn, ["quiet"], slug="emptied")
@@ -343,5 +349,71 @@ def test_a_pass_counts_one_absence_for_a_watchlist_board(db_path):
     insert_boards(conn, _board())
     _seed(conn, ["kept", "gone"])
     _passes(conn, _lister([["kept"]]), 1)
-    pipeline.run_off_watchlist(conn, now=PASS_TIMES[0], fetch_fn=lambda *a: 1 / 0)
+    pipeline.run_off_watchlist(conn, now=PASS_TIMES[0], fetch_fn=_lister([["kept"]]))
     assert _row(conn, "gone")["source_absent_count"] == 1
+
+
+@pytest.mark.parametrize("source", sorted(REPORTS_COMPLETE_SOURCES))
+def test_an_id_on_a_whole_list_that_did_not_come_back_ends_its_run_of_absences(db_path, source):
+    # Dropped by its title, or its detail failed: absent, absent, listed, absent is no closure.
+    conn = db.connect(db_path)
+    _seed(conn, ["kept", "flaky"], source=source)
+    lists = iter([{"kept"}, {"kept"}, {"kept", "flaky"}, {"kept"}])
+
+    def fetch_fn(source, slug, name, *, complete, **kw):
+        complete |= next(lists)
+        return [make_posting("kept", source=source)]
+
+    _passes(conn, fetch_fn, 2, board={"source": source})
+    assert _row(conn, "flaky", source)["source_absent_count"] == 2
+    _passes(conn, fetch_fn, 1, board={"source": source})
+    row = _row(conn, "flaky", source)
+    assert (row["source_absent_count"], row["source_state"], row["source_last_seen_at"]) == (0, "available", NOW)
+    _passes(conn, fetch_fn, 1, board={"source": source})
+    assert _row(conn, "flaky", source)["source_state"] == "available"
+
+
+@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")])
+def test_a_posting_another_board_of_the_source_lists_never_closes(db_path, order):
+    # Two complete_list recipes that overlap: stored under "a", listed by "b" only.
+    conn = db.connect(db_path)
+    _seed(conn, ["shared"], source="custom", slug="a")
+
+    def fetch_fn(source, slug, name, *, complete, **kw):
+        ids = {"a": ["x"], "b": ["shared", "y"]}[slug]
+        complete.update(ids)
+        return [make_posting(i, source=source) for i in ids]
+
+    for now in PASS_TIMES:
+        pipeline.run_fetch(conn, [*_board("custom", order[0]), *_board("custom", order[1])], None, now=now,
+                           fetch_fn=fetch_fn)
+        assert _row(conn, "shared", "custom")["source_state"] == "available"
+
+
+def test_a_board_the_pass_already_fetched_is_not_listed_again_when_it_leaves_the_watchlist(db_path):
+    conn = db.connect(db_path)
+    _seed(conn, ["kept", "gone"])       # on no watchlist row any more: removed while the pass ran
+    _passes(conn, _lister([["kept"]]), 1)
+    pipeline.run_off_watchlist(conn, now=PASS_TIMES[0], fetched=_board(), fetch_fn=_lister([["kept"]]))
+    assert _row(conn, "gone")["source_absent_count"] == 1
+
+
+def test_a_board_whose_last_posting_closed_is_still_listed_for_a_while_so_it_can_reopen(db_path):
+    conn = db.connect(db_path)
+    _seed(conn, ["last"])
+    lists = {"now": ["other"]}
+    asked = []
+
+    def off(now):
+        asked.clear()
+        pipeline.run_off_watchlist(conn, now=now, fetch_fn=lambda s, sl, n: asked.append(sl) or [
+            make_posting(i) for i in lists["now"]])
+        return _row(conn, "last")["source_state"], len(asked)
+
+    assert [off(now) for now in PASS_TIMES[:3]] == [("available", 1), ("available", 1), ("closed", 1)]
+    assert off("2026-06-21T07:00:00.000Z") == ("closed", 1)     # 17 days after NOW, when it was last seen
+    assert off("2026-06-22T08:00:00.000Z") == ("closed", 0)
+    lists["now"] = ["last"]
+    assert off("2026-06-20T08:00:00.000Z") == ("available", 1)
+    conn.execute("UPDATE job_postings SET source_state='closed',verdict='cut'")
+    assert off("2026-06-20T09:00:00.000Z") == ("closed", 0)     # a cut one: nobody would see it reopen
