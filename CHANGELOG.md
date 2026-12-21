@@ -9,7 +9,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 - **A pass that only fetches needs no AI provider (#552)**: until the profile is confirmed, a
   missing provider no longer fails the pass `settings_invalid`, so a new install sees postings
-  before it chooses and pays for one. A malformed stored value still fails it. The confirmation now
+  before it chooses and pays for one. A malformed stored value still fails it, as does what the web
+  refuses to save (a stage's own provider with no default one, a spend cap with triage not on
+  `openrouter-native`). A profile the pass cannot read no longer stops the daemon: it is recorded
+  `profile_invalid` and logged, as `settings_invalid` is. The confirmation now
   refuses without a default provider, in the server action too, and the setup checklist asks for
   the provider after the first fetch. On a confirmed profile nothing changes.
 - **Boards can be put back and moved, and are checked before they are added (#558)**: a removed board

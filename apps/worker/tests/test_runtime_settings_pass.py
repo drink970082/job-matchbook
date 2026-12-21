@@ -176,9 +176,7 @@ def _unconfirmed_profile(dbfile):
 
 
 @pytest.mark.parametrize("profile_row", [None, _unconfirmed_profile])
-@pytest.mark.parametrize("stored", [
-    {}, {"pass_interval_hours": 6}, {"triage_backend": "openrouter-native"},
-    {"requirements_backend": "codex", "triage_spend_cap_usd": 0.1}])
+@pytest.mark.parametrize("stored", [{}, {"pass_interval_hours": 6}, {"feeds_enabled": 0}])
 def test_a_pass_before_the_confirmation_fetches_without_a_provider(
         tmp_path, offline, extractor, stored, profile_row):
     # #552: that pass calls no model, so it asks for no provider.
@@ -191,8 +189,7 @@ def test_a_pass_before_the_confirmation_fetches_without_a_provider(
     assert (row["status"], row["error_category"]) == ("ok", None)
     assert offline == ["a"] and extractor == []
     config = json.loads(row["config_json"])
-    assert (config["requirements"] is None) == ("requirements_backend" not in stored)
-    assert (config["triage"] is None) == ("triage_backend" not in stored)
+    assert config["requirements"] is None and config["triage"] is None
     assert json.loads(row["counts_json"])["triage"] == {"skipped": "profile not confirmed"}
 
 
@@ -203,7 +200,13 @@ def test_a_pass_before_the_confirmation_fetches_without_a_provider(
     ({"requirements_call_cap": 0}, "requirements_call_cap"),
     ({"triage_limit": -1}, "triage_limit"),
     ({"triage_spend_cap_usd": -1}, "triage_spend_cap_usd"),
-    ({"pass_interval_hours": 5}, "pass_interval_hours")])
+    ({"pass_interval_hours": 5}, "pass_interval_hours"),
+    # What the web refuses to save: a stage's own provider without a default one, and a
+    # spend cap with triage not on openrouter-native.
+    ({"requirements_backend": "codex"}, "provider"),
+    ({"triage_backend": "claude-code"}, "provider"),
+    ({"triage_backend": "openrouter-native"}, "provider"),
+    ({"triage_spend_cap_usd": 0.5}, "triage_spend_cap_usd")])
 def test_before_the_confirmation_a_malformed_stored_value_still_fails_the_pass(
         tmp_path, offline, stored, setting):
     dbfile = _boot(tmp_path / "a.db")
@@ -232,6 +235,30 @@ def test_a_failure_recorded_for_want_of_a_provider_holds_no_pass_back_before_the
     ticks[0]()                      # the pass that ran counts for the interval
     assert offline == (["a"] if runs else [])
     assert [r["status"] for r in _runs(dbfile)] == ["failed"] + (["ok"] if runs else [])
+
+
+@pytest.mark.parametrize("stored", [{}, {"provider_backend": "ollama"}])
+def test_a_malformed_profile_fails_the_pass_and_the_daemon_stays_up(
+        tmp_path, monkeypatch, offline, extractor, capsys, stored):
+    # A profile the pass cannot read is `profile_invalid` with or without a provider: the
+    # daemon records it once, logs it, starts its scheduler and polls, and waits for a fix.
+    dbfile = _boot(tmp_path / "a.db")
+    _exec(dbfile, "INSERT INTO candidate_profile (id, work_authorization, actor, updated_at) "
+                  "VALUES (1, 'not-a-status', 'web', 'x')")
+    _store(dbfile, **stored)
+    ticks, polls = [], []
+    monkeypatch.setattr(run, "_run_scheduler", ticks.append)
+    monkeypatch.setattr(run, "_start_check_loop", polls.append)
+    run.main(["--env", str(tmp_path / "none.env"), "--db", dbfile])
+    assert len(ticks) == 1 and len(polls) == 2
+    assert "[profile] the pass did not run: " in capsys.readouterr().out
+    ticks[0]()
+    assert [(r["status"], r["error_category"]) for r in _runs(dbfile)] == [
+        ("failed", "profile_invalid")]
+    assert offline == [] and extractor == []
+    with pytest.raises(SystemExit, match="profile"):
+        run.main(["--once", "--env", str(tmp_path / "none.env"), "--db", dbfile])
+    assert len(_runs(dbfile)) == 2
 
 
 def test_a_hand_run_without_a_provider_exits_naming_the_setting(tmp_path, monkeypatch, offline):

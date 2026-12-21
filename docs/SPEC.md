@@ -326,8 +326,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     resolves as one unit: a stored backend brings its own stored model, effort and base URL,
     and a NULL one is that backend's default. There is no default provider and no default
     cap: a NULL cap is no cap (the workers default to 1). Until the profile is confirmed a pass
-    calls no model, so a stage with no provider fails nothing (#552; `provider_required`), and the
-    config records null for it; a malformed stored value still fails the pass. When, on a confirmed
+    calls no model, so a row with no provider fails nothing (#552; `provider_required`), and the
+    config records null for both stages. Every stored value is still checked, and so is what the
+    web refuses to save: a stage's own provider with no default one, and a spend cap with triage
+    not on `openrouter-native`. When, on a confirmed
     profile, a stage has neither a provider
     of its own nor a default provider (the web saves no provider row without a default one), or on an
     invalid combination (an `api` provider without a model, a cap
@@ -2279,6 +2281,7 @@ changes it.
 | Before the confirmation a pass fetches without a provider | `apps/worker/tests/test_runtime_settings_pass.py::test_a_pass_before_the_confirmation_fetches_without_a_provider` |
 | Before the confirmation a malformed stored value still fails the pass | `apps/worker/tests/test_runtime_settings_pass.py::test_before_the_confirmation_a_malformed_stored_value_still_fails_the_pass` |
 | A failure recorded for want of a provider holds no pass back before the confirmation | `apps/worker/tests/test_runtime_settings_pass.py::test_a_failure_recorded_for_want_of_a_provider_holds_no_pass_back_before_the_confirmation` |
+| A profile the pass cannot read fails it `profile_invalid`; the daemon logs it and stays up, a hand `--once` exits non-zero | `apps/worker/tests/test_runtime_settings_pass.py::test_a_malformed_profile_fails_the_pass_and_the_daemon_stays_up` |
 | The confirmation is refused without a default provider | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |
 | A stored provider key appears in no pass record or audit row | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_key_appears_in_no_pass_or_audit_row` |

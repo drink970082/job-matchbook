@@ -8,7 +8,8 @@ that backend's default, never another slot's), so a model never pairs with anoth
 backend. Nothing is assumed for a missing provider or cap: a stage that runs with neither its
 own provider nor the default one stored fails the pass (`SettingsInvalid` ->
 `settings_invalid`), and an unset cap is no cap. Before the profile is confirmed no stage runs,
-so the caller does not require a provider (`provider_required=False`).
+so the caller does not require a provider (`provider_required=False`): the row may then have no
+provider at all, but what it stores is checked as the web checks a save.
 """
 from __future__ import annotations
 
@@ -109,14 +110,19 @@ def resolve(row: dict | None, *, requirements: bool, triage: bool,
             provider_required: bool = True) -> Settings:
     """The settings for one pass. `requirements`/`triage` say which stages run: a provider
     is required, and its combination checked, only for a stage that runs. With
-    `provider_required` false a stage with no stored provider resolves to None; every
-    stored value is still checked."""
+    `provider_required` false a row with no provider at all resolves both stages to None;
+    every stored value is still checked, and so is what the web refuses to save: a stage's
+    own provider with no default provider, and a spend cap with triage not on
+    `openrouter-native`."""
     row = row or {}
     default = _provider(row, "provider")
     req = _provider(row, "requirements_provider") or default
     if requirements and req is None and provider_required:
         raise SettingsInvalid("provider", "no default provider is set in Settings, AI provider")
     tri = _provider(row, "triage_provider") or default
+    if not provider_required and default is None and (req is not None or tri is not None):
+        raise SettingsInvalid("provider", "a stage has a provider of its own, but no default "
+                                          "provider is set in Settings, AI provider")
 
     cap = row.get("requirements_call_cap")
     workers = row.get("requirements_workers")
@@ -142,7 +148,7 @@ def resolve(row: dict | None, *, requirements: bool, triage: bool,
         if limit is not None and limit <= 0:
             raise SettingsInvalid("triage_limit", f"must be a positive number (got {limit})")
         if spend is not None:
-            if tri is not None and tri.backend != OPENROUTER_NATIVE:
+            if tri is None or tri.backend != OPENROUTER_NATIVE:
                 raise SettingsInvalid("triage_spend_cap_usd",
                                       "applies only to openrouter-native (extract reports "
                                       "no cost); cap it with the triage limit")

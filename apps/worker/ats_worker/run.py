@@ -659,6 +659,13 @@ def main(argv=None) -> None:
             if foreground:
                 raise SystemExit(message) from None
             print(message, flush=True)
+        except profile.ProfileError as exc:
+            # The same for a stored profile the pass cannot read (`profile_invalid`): read
+            # before the settings, it can fail a new install's launch pass (#552).
+            message = f"[profile] the pass did not run: {exc}"
+            if foreground:
+                raise SystemExit(message) from None
+            print(message, flush=True)
         except PassInProgress as exc:
             # A hand run exits non-zero so a wrapper script sees the refusal; a
             # scheduled firing skips this tick; the next one decides again. Neither
