@@ -396,7 +396,9 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     such a board "No posted dates: the age limit does not apply", and MCP `list_sources` returns
     `posted_dates: false` (`lib/sources.ts` `givesPostedDates`). A last-updated or a closing date is
     never used as one, nor workable's draft date. smartrecruiters dates the list stub, so its age
-    drop costs no detail call; oracle's date is in the one detail response the feed asks for. Every other board date, a recipe's included, and the feed's are read by
+    drop costs no detail call, except for a stored posting that is not closed: only a posting that
+    came back is seen on its list, so that one is still hydrated, and a detail that says it is
+    closed closes it; oracle's date is in the one detail response the feed asks for. Every other board date, a recipe's included, and the feed's are read by
     `util.to_iso_date`: a real ISO date at the start of the text, "July 17, 2026",
     "Jul 17, 2026", or an epoch number in seconds or milliseconds. Anything else is no
     date, and so is any date before 2000-01-01: a placeholder (`0`, `0001-01-01`) or a
@@ -1403,7 +1405,7 @@ to other adapters.
   a pass last ended `ok`, and `ever_listed`, 0 while no pass has seen the board list a posting since
   it was added, 1 after. Both are filled from the previous record where a row is older than the columns,
   and are NULL, "not known yet", where that does not say. A new address clears them too. The Sources
-  tab shows them: "failing since" the day of `last_ok_at`, the counts beside "0 stored", and "Listed
+  tab shows them: a failed board's "last fetched well" day, from `last_ok_at`, the counts beside "0 stored", and "Listed
   nothing since it was added: check its address". A
   failed write of the record itself (a locked DB) is logged `health not recorded` and
   changes nothing else. A `browser` row skipped while browser sources are off is recorded
@@ -1975,6 +1977,7 @@ changes it.
 | workday honors only `drop`: a `discard` hydrates rather than storing a stub | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_hydrates_a_discard_instead_of_storing_it` |
 | A stub-gate verdict outside the three hydrates | `apps/worker/tests/test_phenom.py::test_stub_gate_fails_open_on_an_unknown_verdict` |
 | A smartrecruiters posting past the maximum age is dropped from the list, with no detail call | `apps/worker/tests/test_smartrecruiters.py::test_the_list_dates_a_posting_so_an_old_one_costs_no_detail_get` |
+| A stored smartrecruiters posting past the maximum age stays seen and still closes; a closed one is not asked for | `apps/worker/tests/test_smartrecruiters.py::test_a_stored_posting_the_age_limit_drops_stays_seen_and_still_closes` |
 | Oracle's posted date is the start of the posting, never its end | `apps/worker/tests/test_oracle.py::test_the_posted_date_is_the_start_never_the_end` |
 | Workable's posted date is the publication, not the draft | `apps/worker/tests/test_workable.py::test_the_posted_date_is_the_publication_not_the_draft` |
 | A board whose postings carry no posted date says so, a recipe board by its recipe | `apps/web/src/__tests__/watchlist.int.test.ts::a board says whether its postings can carry a posted date, a recipe board by its recipe (#557)` |
@@ -2119,7 +2122,7 @@ changes it.
 | A board's counts are the pass's own and add up to what it listed, stored postings included | `apps/worker/tests/test_pipeline.py::test_a_boards_counts_say_where_every_listed_posting_went` |
 | The day a board was last fetched well outlives its failures, and so does whether it ever listed a posting | `apps/worker/tests/test_pipeline.py::test_the_last_good_fetch_and_ever_listed_outlive_a_pass` |
 | On a row older than the columns, both are unknown rather than false | `apps/worker/tests/test_pipeline.py::test_a_row_older_than_the_columns_gets_only_what_its_record_says` |
-| The Sources tab says since when a board fails, why nothing was stored, and that it never listed anything | `apps/web/src/components/__tests__/SourcesTab.test.tsx::says since when a board fails, why nothing was stored, and that it never listed a posting (#556)` |
+| The Sources tab says when a failing board was last fetched well, why nothing was stored, and that it never listed anything | `apps/web/src/components/__tests__/SourcesTab.test.tsx::says when a failing board was last fetched well, why nothing was stored, and that it never listed a posting (#556)` |
 | MCP `list_sources` names every health state | `apps/web/src/__tests__/mcp.int.test.ts::sources, profile, setup status and link suggestions read through the web actions` |
 | The worker's and the web's teaser thresholds are the same | `apps/worker/tests/test_source_enums_sync.py::test_teaser_threshold_matches_web` |
 | The web's MCP `add_source` refuses a board the worker's check cannot verify, or that no worker answers | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source refuses, adding nothing, when no worker answers the board check` |

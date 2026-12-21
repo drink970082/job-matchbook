@@ -672,6 +672,23 @@ def test_the_last_good_fetch_and_ever_listed_outlive_a_pass(db_path):
     assert counts["last_cut"] is None
 
 
+def test_a_database_without_the_new_columns_still_gets_the_record_it_can_hold(tmp_path):
+    """The new worker before `make db-push` (#556): the columns of before, not `health not recorded`."""
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.row_factory = sqlite3.Row
+    cols = ", ".join(f"{c} {'TEXT' if c in ('last_fetched_at', 'last_fetch_status') else 'INTEGER'}"
+                     for c in _HEALTH_COLS)
+    conn.execute(f"CREATE TABLE watchlist (source TEXT, slug TEXT, {cols})")
+    conn.execute("INSERT INTO watchlist (source, slug) VALUES ('lever', 'a')")
+    db.record_board_health(conn, "lever", "a", now=NOW, status="ok",
+                           figures={"fetched": 3, "stored": 2, "new": 1, "bodyless": 0, "detail_failed": 0,
+                                    "desc_median": 2000, "dropped_title": 1, "dropped_age": 0, "cut": 0,
+                                    "inactive": 0})
+    assert _health(conn, "lever", "a") == {
+        "last_fetched_at": NOW, "last_fetch_status": "ok", "last_fetched": 3, "last_stored": 2,
+        "last_new": 1, "last_bodyless": 0, "last_detail_failed": 0, "last_desc_median": 2000}
+
+
 @pytest.mark.parametrize("status,fetched,after_failure,after_empty", [
     ("ok", 5, ("t0", 1), ("t9", 1)),           # its record says both
     ("ok", 0, ("t0", None), ("t9", None)),     # whether it ever listed is not known

@@ -112,7 +112,7 @@ test('an empty recipe board is not blamed on its slug', () => {
     expect(hint('Slug Co')).toContain('Usually a wrong slug')
 })
 
-test('says since when a board fails, why nothing was stored, and that it never listed a posting (#556)', () => {
+test('says when a failing board was last fetched well, why nothing was stored, and that it never listed a posting (#556)', () => {
     const failed = { health: 'fetch_failed', last_fetch_status: 'http_404', last_fetched: null, last_stored: null, last_new: null } as const
     const empty = { health: 'empty', last_fetched: 0, last_stored: 0, last_new: 0 } as const
     const zero = { health: 'stored_zero', last_fetched: 40, last_stored: 0, last_new: 0 } as const
@@ -127,9 +127,9 @@ test('says since when a board fails, why nothing was stored, and that it never l
         row(8, { name: 'Fine Co', last_dropped_title: 24 }),
     ]} />)
     const cell = (name: string) => screen.getByText(name).closest('tr')!.querySelector('td:nth-child(3) span')!
-    expect(cell('Weeks Co').textContent).toBe('Fetch failed: http_404 (failing since 2026-10-02)')
+    expect(cell('Weeks Co').textContent).toBe('Fetch failed: http_404 (last fetched well 2026-10-02)')
     expect(cell('Weeks Co')).toHaveAttribute('title', expect.stringContaining('Last fetched well 2026-10-02T08:00:00.000Z'))
-    expect(cell('Old Row Co').textContent).toBe('Fetch failed: http_404 (failing since: not known yet)')
+    expect(cell('Old Row Co').textContent).toBe('Fetch failed: http_404 (last fetched well: not known yet)')
     expect(cell('Never Co').textContent).toBe('Fetch failed: http_404 (never fetched well since it was added)')
     expect(cell('Filtered Co').textContent).toBe('40 listed, 0 stored: 30 dropped by title, 5 dropped by age, 4 cut by a requirement, 1 already closed')
     expect(cell('Before Co').textContent).toBe('40 listed, 0 stored')

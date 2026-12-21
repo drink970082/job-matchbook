@@ -142,9 +142,11 @@ data before selecting it.
   or `posted_at`, but the stub gate drops or discards on the list stub's values and a
   gated posting is never hydrated, so its verdict can differ from what the hydrated
   posting would get.
-- **Two sources with no posted date (#557):** pinpoint gives one only on each posting's own page
-  (JSON-LD `datePosted`), one request per posting per pass on an adapter that makes one request per
-  board. iCIMS is not measured: its `*.icims.com` boards had no DNS address on 2026-12-21. Look for
+- **Two sources with no posted date (#557):** pinpoint is marked as giving none from its list
+  response's fields (`deadline_at` only) on one public board and the adapter's own note; no real
+  response was recorded for any adapter, and the tests use synthetic payloads only. Its posting page
+  showed JSON-LD `datePosted` on that one board, which would cost one request per posting per pass
+  on an adapter that makes one request per board. iCIMS is not measured: its `*.icims.com` boards had no DNS address on 2026-12-21. Look for
   a date on its detail page, which the adapter already reads, once a host answers.
 - **Oracle has a public list after all:** `recruitingCEJobRequisitions` answers without auth when
   asked with `expand=requisitionList` and `finder=findReqs;siteNumber=...` (one host, 2026-12-21),

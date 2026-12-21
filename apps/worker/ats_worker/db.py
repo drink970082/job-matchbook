@@ -198,6 +198,13 @@ def postings_of(conn: sqlite3.Connection, source: str) -> list[sqlite3.Row]:
                         "FROM job_postings WHERE source=?", (source,)).fetchall()
 
 
+def open_external_ids(conn: sqlite3.Connection, source: str, slug: str) -> set[str]:
+    """The external ids of the board's stored postings that are not closed."""
+    return {r[0] for r in conn.execute(
+        "SELECT external_id FROM job_postings WHERE source=? AND company_slug=? "
+        "AND source_state<>'closed'", (source, slug))}
+
+
 def record_seen(conn: sqlite3.Connection, ids, *, now: str) -> None:
     """A list names these postings: available, and seen now."""
     conn.executemany("UPDATE job_postings SET source_state='available',source_last_seen_at=? WHERE id=?",
@@ -254,9 +261,19 @@ def record_board_health(conn: sqlite3.Connection, source: str, slug: str, *, now
     watchlist (removed while the pass ran) updates nothing.
 
     `last_ok_at` and `ever_listed` outlive a pass (#556). The previous record fills them on a row
-    written before they existed; what it does not say stays NULL, not known. In an UPDATE a
+    written before they existed; what it does not say stays NULL, not known. A database not yet
+    pushed to them gets the record without them. In an UPDATE a
     column read on the right is the value before it."""
     f = figures or {}
+    if not has_column(conn, "watchlist", "last_ok_at"):
+        # The database before #556's `make db-push`: the columns it has, until the push.
+        conn.execute(
+            "UPDATE watchlist SET last_fetched_at=?, last_fetch_status=?, "
+            + ", ".join(f"last_{k}=?" for k in BOARD_HEALTH_FIGURES[:6])
+            + " WHERE source=? AND slug=?",
+            (now, status, *(f.get(k) for k in BOARD_HEALTH_FIGURES[:6]), source, slug))
+        conn.commit()
+        return
     conn.execute(
         "UPDATE watchlist SET "
         "last_ok_at = CASE WHEN ?='ok' THEN ? WHEN last_fetch_status='ok' THEN last_fetched_at "

@@ -116,9 +116,11 @@ def test_max_age_dropped_posting_is_still_stamped_seen(db_path):
     assert row["source_absent_count"] == 0
 
 
-# Whether a stub the gate dropped counts as seen on the board: each adapter's `observes`.
+# Whether a stored posting whose stub the filters drop is seen on the board: by the stub, on
+# the sources that `observes`; on smartrecruiters by its detail call, which a stored open posting
+# still gets (#557).
 STUB_SEEN = {"icims": True, "phenom": True, "custom": True, "browser": True,
-             "smartrecruiters": False}
+             "smartrecruiters": True}
 
 
 def test_every_stub_gated_source_states_whether_a_dropped_stub_is_seen():
@@ -131,7 +133,7 @@ def test_every_stub_gated_source_states_whether_a_dropped_stub_is_seen():
 def test_stub_gate_dropped_stub_is_still_listed(db_path, source, seen):
     # A title-excluded posting is never hydrated, so run_fetch never
     # sees it in the returned list, only through the gate. It must still count as listed.
-    # Not on smartrecruiters: its list keeps postings whose detail says they are closed.
+    # smartrecruiters hydrates it instead: its list keeps postings whose detail says they are closed.
     conn = db.connect(db_path)
     _seed(conn, ["eng", "sales"], source=source)
 

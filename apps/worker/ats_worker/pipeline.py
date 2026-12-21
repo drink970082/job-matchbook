@@ -207,9 +207,13 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                 kw["textless"] = textless
             if c["source"] in STUB_GATE_SOURCES:
                 observes = c["source"] in STUB_OBSERVES_SOURCES
+                # Where only a posting that came back is seen, a stored open one the filters drop
+                # still gets its detail call: its list entry keeps it seen, and a detail that says
+                # it is closed closes it. A closed one is not asked for, so nothing reopens it.
+                stored = set() if observes else db.open_external_ids(conn, c["source"], c["slug"])
 
                 def _observed_keep(stub, _gated=gated, _v=verdicts, _obs=observes,
-                                   _ask=set(rescued), _stubs=stubs):
+                                   _ask=set(rescued), _stubs=stubs, _stored=stored):
                     ext = str(stub.get("external_id") or "")
                     _stubs.add(ext or stub.get("recheck_id") or "")
                     if _obs and ext:
@@ -217,6 +221,8 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                     if ext in _ask:
                         _ask.remove(ext)     # one detail call, however often it is listed
                         verdict = "last"
+                    elif ext in _stored:
+                        verdict = "hydrate"  # judged and counted once it comes back
                     else:
                         verdict = _keep(stub)
                     _v["calls"] += 1

@@ -10,18 +10,20 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **smartrecruiters, workable and oracle postings get their posted date (#557)**: `releasedDate`,
   `published_on` and `ExternalPostedStartDate`. The maximum posting age now applies to them, so their
   boards' old postings are dropped on the next pass; what is stored stays, with no posted date.
-  No pass makes more requests for it, and a smartrecruiters board makes one less for each old posting.
+  No pass makes more requests for it, and a smartrecruiters board makes one less for each old posting
+  it has not stored: one already stored and open still gets its detail call, so the list keeps it seen
+  and a paused one still closes.
   icims, pinpoint and a recipe that maps no `posted_at` still give none, and the Sources tab
   says so: "No posted dates: the age limit does not apply" (`posted_dates` in MCP `list_sources`).
-- **Board health says since when, and why nothing was stored (#556)**: the worker stores on each watchlist
+- **Board health says when a failing board was last fetched well, and why nothing was stored (#556)**: the worker stores on each watchlist
   row when a pass last fetched the board well, how many postings its last pass dropped by title and by age,
   cut by a requirement or found already closed, and whether the board has ever listed one. The Sources tab
-  shows "failing since <date>", "40 listed, 0 stored: 30 dropped by title, ..." and "Listed nothing since it was added: check its
+  shows "last fetched well <date>" on a failed board, "40 listed, 0 stored: 30 dropped by title, ..." and "Listed nothing since it was added: check its
   address"; MCP `list_sources` returns the columns. A board that already failed before the upgrade
-  says "not known yet" until its next good fetch. **Upgrade steps, in this order:** stop the worker;
+  says "last fetched well: not known yet" until its next good fetch. **Upgrade steps, in this order:** stop the worker;
   `make db-push` (the compose `schema` service does it), which adds six nullable columns to
   `watchlist` and changes no stored data; then start the new worker and the new web. The new web cannot
-  read the watchlist without the columns, and the new worker logs `health not recorded` for every board.
+  read the watchlist without the columns; the new worker on the old schema records only the columns it had.
 - **Boards can be put back and moved, and are checked before they are added (#558)**: a removed board
   has "Put back" in the removal message and on its Activity line, recipe included. The Sources tab
   edits a board's name and address; on the same platform, a stored posting stays open while the new

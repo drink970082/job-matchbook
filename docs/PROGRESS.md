@@ -19,13 +19,6 @@ before changing them. No older research authorization schedules new provider cal
   before adding. Web and docs only. Merges after #549, whose worker moves the stored postings
   of a changed address; before that they could be closed under the old one.
 
-- [#556](https://github.com/drink970082/job-matchbook/issues/556), branch
-  `feat/556-board-health`: since when a board fails, and why it stored nothing. Schema change
-  (six nullable `watchlist` columns).
-
-- [#557](https://github.com/drink970082/job-matchbook/issues/557), branch
-  `feat/557-posting-dates`, on top of #556's: the posted dates that sources give. iCIMS is not
-  measured (BACKLOG).
 
 ## Do next — the pick order
 
