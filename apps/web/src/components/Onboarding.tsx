@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ConfirmProfileButton } from './ConfirmProfileButton'
+import { RunPassButton } from './RunPassButton'
 import { Funnel, latestPassTitle } from './IntakeFunnel'
 import type { getSetupStatus } from '@/lib/setup-actions'
 
@@ -54,7 +55,8 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                         in progress.
                     </Step>
                     <Step done={steps.first_fetch} title="Wait for the first fetch">
-                        The worker fetches your boards on its next pass; postings then show under Jobs.
+                        <p>The worker fetches your boards on its next pass; postings then show under Jobs.</p>
+                        <div className="mt-2"><RunPassButton /></div>
                     </Step>
                     <Step done={steps.confirmed} title="Review what your profile lets through, then confirm it">
                         <p>
@@ -79,6 +81,7 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                         {steps.first_fetch && steps.requirements && profileVersion !== null && <ConfirmProfileButton version={profileVersion} />}
                     </Step>
                 </ol>
+                {steps.confirmed && <div className="mt-4"><RunPassButton /></div>}
             </CardContent>
         </Card>
     )

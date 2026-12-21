@@ -53,11 +53,11 @@ Open `http://127.0.0.1:3000` and work through the setup checklist:
    postings. If not, or if no worker daemon answers within 40 seconds, the page says why;
    "Add anyway" adds it all the same.
 4. **The first fetch**: comes at the next hourly tick once the provider and a board are
-   set (or run one now: `docker compose run --rm worker --once`). It fetches and applies
+   set (or press "Run a pass now" in the checklist). It fetches and applies
    your filters; no model reads a posting before you confirm.
 5. **Confirm**: the checklist shows what your profile let through. Confirm it, and the
-   daemon evaluates the waiting postings at the next hourly tick (or run
-   `docker compose run --rm worker --once` again).
+   daemon evaluates the waiting postings at the next hourly tick, or at once with "Run a pass
+   now" (Activity).
 
 After that the daemon runs a pass every interval (Settings, Sources), counted from the hour
 the last pass started in, on the provider set under Settings, AI provider.
@@ -173,7 +173,8 @@ the next one is expected:
 ```
 
 There is no setting for the time of day: the interval counts from the hour the last pass
-started in, a hand-run one included. To move a daily pass, run `--once` at the hour you want.
+started in, a hand-run one included, but not a pass started with "Run a pass now" in the web.
+To move a daily pass, run `--once` at the hour you want.
 After the computer sleeps or the worker is down past that time, one pass runs when it is
 back, and the next ones count from there. The zone is the host's; `TZ=America/New_York` in
 the environment overrides it.

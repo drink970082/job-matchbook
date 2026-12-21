@@ -16,6 +16,9 @@ before changing them. No older research authorization schedules new provider cal
 
 - [#550](https://github.com/drink970082/job-matchbook/issues/550), branch
   `feat/550-mcp-keys`: create and revoke the client keys in Settings. Schema (`api_keys`), web, docs.
+- [#551](https://github.com/drink970082/job-matchbook/issues/551), branch
+  `feat/551-run-now`, stacked on `feat/550-mcp-keys`: "Run a pass now" in the web. Schema
+  (`pass_requests`, `pass_records.trigger`), worker, web, docs.
 - [#558](https://github.com/drink970082/job-matchbook/issues/558), branch
   `feat/558-sources-add-remove`: put a removed board back, change a board's address, check
   before adding. Web and docs only. Merges after #549, whose worker moves the stored postings

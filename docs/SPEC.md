@@ -174,7 +174,7 @@ beside a native one. It waits for the `schema` service to exit 0. `web` waits fo
 and starts whatever its exit (`required: false`), or at once without the profile. The worker stops on
 `SIGINT` (`stop_signal`): the worker is PID 1 with no SIGTERM handler, and
 `KeyboardInterrupt` lets a main-thread pass record itself failed; a pass in a scheduler
-thread is killed at the stop timeout and recorded abandoned by the next pass. In the container the
+thread is killed at the stop timeout and recorded abandoned when the daemon starts again. In the container the
 providers are `api`, `ollama` on the host (`host.docker.internal`, mapped to the host
 gateway; under Docker Engine on Linux, Ollama must listen on the `docker0` address, not
 loopback) and
@@ -280,7 +280,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
        runs. A fetch writes the board's `last_fetch_status` whether it succeeds or fails,
        and a pass killed before reaching a board still had it on its watchlist, so each
        board added is owed one pass.
-    7. The stored interval has passed since the last counted pass started: a pass runs.
+    7. The stored interval has passed since the last counted pass started that the web did not
+       ask for (`interval_start`): a pass runs. A requested pass ("Run a pass now", below) counts for
+       rules 4 to 6 but not here, so a daily pass keeps its hour; when every counted pass was
+       requested, the interval counts from the first one.
   - A **counted** pass is a pass record row of any status except `failed` with
     `settings_invalid` or `profile_invalid`: those stop before any fetch or provider call
     (`last_counted_start`). A crashed, killed or running pass counts, so a restart loop runs
@@ -361,6 +364,17 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     a provider that needs a key has none stored; its `ollama` row asks the stored base URL.
     While browser sources are on, its `browser extra` row names a missing `playwright`, else a
     missing `playwright-stealth`.
+  - **Run a pass now (#551).** The web inserts a `pass_requests` row; the daemon's own 5 s poll
+    (`polls.answer_pass_requests`) claims each one made in the last 40 s (and not more than 40 s
+    ahead of its clock), so a worker that comes back later never starts a pass nobody waits for.
+    The pass runs on a thread of its own, through the same `once()` as a tick, under the pass
+    lock, and is recorded `trigger` `requested`. A held lock answers `already_running`; nothing
+    queues. Under the lock it answers `too_soon` within 15 minutes of the newest pass's start
+    (`schedule.requested_pass_waits`), except when that pass failed `settings_invalid` or
+    `profile_invalid`, or a pass is due anyway (`pass_due`); else `started`. A stored time that
+    cannot be used leaves the request claimed with no answer, and the log says why. A requested
+    pass that fails is handled as a scheduled one: recorded, logged, and the daemon and its polls
+    go on (a `SystemExit` included). MCP has no way to ask for a pass.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
     web's `board_checks` rows, MCP `add_source`'s and the Sources tab's, while they are younger
     than 40 s: the web waits no longer. An answer is one read of the board's list (`source_check.verify_board` over `fetch.board_has_listings`, no
@@ -925,7 +939,13 @@ through Prisma and writes only through Server Actions.
     stored (§9 "Watchlist"): the form asks for the answer every second, only while it is on screen.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and the
-    timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed. The newest
+    timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed. "Run a pass now"
+    (`RunPassButton`, `lib/pass-request-actions.ts`, §7.1 `run.py`) sits in the status card, and in
+    the setup checklist at the first fetch and once the profile is confirmed: it says it uses the caps in
+    Settings and what the last pass spent on a metered triage provider, then "Asked the worker to start", "Running since
+    14:02" (off while the newest pass runs, within its interval, whoever started it), the refusal with
+    the time to try again, or after 40 s that the worker did not answer, with the command that starts
+    it where it runs (a container, else native). The newest
     removal of a board that is off the watchlist has "Put back" on its line; pressing it keeps the
     loaded pages and leaves the focus on the line.
   - **Settings**: a link to Activity, the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
@@ -1021,10 +1041,10 @@ through Prisma and writes only through Server Actions.
 
 *Class: **Snapshot** — mirrors `schema.prisma` (the real source of truth); if they disagree, update this spec.*
 
-Sixteen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
+Seventeen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
 `status_history`, `job_postings`, `watchlist`, `audit_log`, `app_settings`,
 `requirements_verdicts`, `triage_verdicts`, `overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
-`api_keys`, `connection_tests`, `board_checks`, `pass_records`). Dates are stored as **ISO-8601 strings** for sortability and
+`api_keys`, `connection_tests`, `board_checks`, `pass_requests`, `pass_records`). Dates are stored as **ISO-8601 strings** for sortability and
 timezone-independence (`date_applied` as `YYYY-MM-DD`; timestamps as full ISO with
 millisecond precision to match Prisma / the worker's `_now()`).
 
@@ -1796,7 +1816,7 @@ leave none: `run_once`'s argument checks, `db.connect`, and a database with no
 whose provider backend fails on every call, or whose feed download fails, still finishes `ok`, with the failures counted
 by closed category; a pass that raises is marked `failed` at once with its category
 (`profile_invalid`, `settings_invalid`, else `crashed`); a killed
-pass stays `running` and the next pass marks it `failed` / `abandoned`. The recorded config never contains a secret.
+pass stays `running` until the daemon starts again or the next pass, either of which marks it `failed` / `abandoned` under the pass lock. The recorded config never contains a secret.
 A stored provider key appears in no web or MCP read, pass record or audit row. The Activity strip
 reads the pass record, not posting timestamps: a `failed` row newer than the last `ok`
 one (named by its `error_category`, even while a newer pass runs), a `running` row older
@@ -2278,6 +2298,13 @@ changes it.
 | Location: a cut's note names the country its first place is in | `apps/worker/tests/test_location.py::test_a_cut_names_the_country_the_first_place_is_in` |
 | Location: an entry present or absent makes no recheck and stops no triage | `apps/worker/tests/test_recheck_waiting.py::test_a_location_entry_present_or_absent_makes_no_recheck_and_stops_no_triage` |
 | Location: the residual leak set is pinned exactly | `apps/worker/tests/test_location.py::test_the_leak_set_is_pinned_exactly` |
+| A requested pass leaves the interval where it was and counts for the one-time rules | `apps/worker/tests/test_pass_requests.py::test_a_requested_pass_leaves_the_interval_where_it_was` |
+| A request older than 40 s is never run | `apps/worker/tests/test_pass_requests.py::test_a_request_older_than_40_s_or_from_ahead_of_the_clock_is_never_run` |
+| A repeat waits 15 minutes, except after a failure before any work or when a pass is due | `apps/worker/tests/test_pass_requests.py::test_a_repeat_waits_fifteen_minutes_except_twice` |
+| A held lock answers `already_running`, and nothing queues | `apps/worker/tests/test_pass_requests.py::test_a_held_lock_answers_already_running_and_nothing_queues` |
+| A requested pass that fails never stops the daemon or its polls | `apps/worker/tests/test_pass_requests.py::test_a_requested_pass_that_crashes_is_logged_and_the_polls_go_on` |
+| A pass killed with its daemon is abandoned when it starts again | `apps/worker/tests/test_pass_requests.py::test_a_pass_killed_with_its_daemon_is_marked_abandoned_at_the_next_start` |
+| No MCP tool starts a pass | `apps/web/src/__tests__/pass-requests.int.test.ts::no MCP tool starts a pass` |
 | One row per pass, written under the pass lock; a killed pass is abandoned | `apps/worker/tests/test_pass_records.py::test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass` |
 | A provider backend that fails every call still finishes `ok` | `apps/worker/tests/test_pass_records.py::test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted` |
 | A pass that raises is marked `failed` at once | `apps/worker/tests/test_pass_records.py::test_a_pass_raising_midway_is_marked_failed_crashed_at_once` |

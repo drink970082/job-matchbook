@@ -303,12 +303,14 @@ def test_test_connection_on_the_command_line_prints_each_stage_and_exits(
     assert "[no] requirements: api m: provider_auth" in capsys.readouterr().out
 
 
-def test_the_daemon_starts_the_connection_test_and_board_check_polls(monkeypatch, tmp_path, check_loops):
+def test_the_daemon_starts_the_connection_test_board_check_and_pass_request_polls(
+        monkeypatch, tmp_path, check_loops):
     from tests.test_run import _daemon_harness
     _daemon_harness(monkeypatch)
     run.main(["--env", str(tmp_path / "none.env")])
-    assert len(check_loops) == 2
+    assert len(check_loops) == 3
     monkeypatch.setattr(run, "check_providers", lambda db_path: 3)
     monkeypatch.setattr(run, "answer_connection_tests", lambda db_path, *, check: check())
     monkeypatch.setattr(run, "answer_board_checks", lambda *a, **k: 4)
-    assert [loop() for loop in check_loops] == [3, 4]
+    monkeypatch.setattr(run, "answer_pass_requests", lambda *a, start: 5)
+    assert [loop() for loop in check_loops] == [3, 4, 5]

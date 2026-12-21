@@ -438,7 +438,7 @@ def test_a_malformed_pass_start_at_launch_runs_no_pass_and_the_daemon_stays_up(
     monkeypatch.setattr(run, "_start_check_loop", loops.append)
     monkeypatch.setattr(run, "run_once", lambda **_: pytest.fail("no pass may run"))
     tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
-    assert len(loops) == 2                                      # checks still answered
+    assert len(loops) == 3                                      # checks still answered
     assert "no pass at launch" in caplog.text and "not a time" in caplog.text
     caplog.clear()
     tick()

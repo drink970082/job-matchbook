@@ -7,6 +7,15 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **"Run a pass now" (#551)**: a button on Activity, and in the setup checklist at the first fetch and
+  once the profile is confirmed, asks the worker daemon to run a pass. The worker decides: one pass at a
+  time, none within 15 minutes of the last start unless one is due anyway or the last one failed
+  before any work, and none for a request older than 40 s. A requested pass leaves the interval where
+  it was. The page says whether the worker started, refused (and until when), or did not answer. A pass
+  killed with its daemon is now marked abandoned when the daemon starts again. MCP cannot start a
+  pass. **Upgrade**: a new table, `pass_requests`, and a new column, `pass_records.trigger`. Run
+  `prisma db push` first (the compose `schema` service does), then start the new worker and web; the
+  new worker refuses a database without the column.
 - **Client keys are made and revoked in Settings (#550)**: "Connect an AI client" makes a key from a
   name and a scope and shows it once, inside the text that connects each client; "Connected clients"
   lists the keys with their last use and revokes one from its next request. The two `.env` keys work

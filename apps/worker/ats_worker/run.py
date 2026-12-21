@@ -26,12 +26,13 @@ from . import settings as settings_mod
 from .fetch import WALLED_BY_BROWSER_SOURCES, fetch_company, fetch_one_company, pass_boundary
 from .feed import embedded_gh, simplify
 from .lock import PassInProgress, pass_lock
-from .polls import _start_check_loop, answer_board_checks, answer_connection_tests
+from .polls import _start_check_loop, answer_board_checks, answer_connection_tests, answer_pass_requests
 from .providers import PROVIDERS, make_extractor
 from .requirements import evaluate_requirements
 from .requirements.errors import ModelResponseError, provider_failure_category
 from .schedule import (NO_WORK_FAILURES, UnusableStoredTime, _run_scheduler, first_fetch_owed,
-                       last_counted_start, next_pass_at, pass_due, pass_interval)
+                       interval_start, last_counted_start, next_pass_at, pass_due, pass_interval,
+                       requested_pass_waits)
 
 
 def capture_usage(*args, **kwargs):
@@ -111,7 +112,8 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(_clock()))
 
 
-def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
+def run_once(*, db_path, settings: settings_mod.Settings | None = None,
+             trigger: str | None = None) -> None:
     """Run fetch -> feed -> expire -> requirements -> triage exactly once (both stages run
     once the profile is confirmed). The requirements stage never sees the résumé or profile;
     triage through `extract` sends the triage profile and the highest degree to its provider.
@@ -119,7 +121,8 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
     The runtime settings are the stored `runtime_settings` row, read at the start of this
     pass, else the defaults (settings.resolve). No stored provider, or an invalid
     combination, fails the pass as `settings_invalid` before anything is fetched.
-    `settings` replaces the row: only tests pass it, for the provider `none`.
+    `settings` replaces the row: only tests pass it, for the provider `none`. `trigger` is
+    recorded on the pass record: `requested` for "Run a pass now".
 
     Each posting is evaluated once (#225), whatever its age: the stages take only pending
     postings, each result records the profile version, and a profile edit re-queues
@@ -138,7 +141,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
         # with its category. run_once runs under pass_lock, so start_pass may mark any row
         # still `running` abandoned (a killed pass). The config is recorded in full once
         # settings and profile are resolved.
-        run_id = db.start_pass(conn, now=now,
+        run_id = db.start_pass(conn, now=now, trigger=trigger,
                                config=_pass_config(None, requirements=None, triage=None))
         st = settings or settings_mod.resolve(
             db.get_runtime_settings(conn), requirements=True, triage=True)
@@ -624,7 +627,7 @@ def main(argv=None) -> None:
             raise SystemExit(1)
         return
 
-    def once(foreground: bool = False):
+    def once(foreground: bool = False, request: int | None = None):
         # The predicate is "does a refused pass kill the caller", and it is passed
         # EXPLICITLY rather than inferred from `args.once`, because `--run-now` is neither
         # a hand run nor a scheduled firing and inference gets it wrong in the expensive
@@ -636,9 +639,16 @@ def main(argv=None) -> None:
         # the scheduler overlapping ITSELF, but not a hand-run pass landing inside a
         # scheduled one — likelier the higher the cadence, and a duplicated pass
         # re-spends provider quota.
+        # `request`: the web's "Run a pass now" (polls.answer_pass_requests), answered here under
+        # the lock: already running, too soon, or started. Otherwise it is a scheduled pass.
         try:
             with pass_lock(db_path=args.db):
-                run_once(db_path=args.db)
+                if request is not None:
+                    if not requested_pass_may_run(request):
+                        return
+                    run_once(db_path=args.db, trigger="requested")
+                else:
+                    run_once(db_path=args.db)
         except settings_mod.SettingsInvalid as exc:
             # The pass record already says `failed / settings_invalid`. A hand run exits
             # non-zero with the setting named; the daemon logs it and checks every hour
@@ -653,12 +663,56 @@ def main(argv=None) -> None:
             # queues, blocks, or runs a partial pass.
             if foreground:
                 raise SystemExit(str(exc)) from None
+            if request is not None:
+                answer_request(request, "already_running")
             # `logging`, not `print`: this and APScheduler's own misfire and
             # max-instances warnings are the same signal — "a pass did not run" — and
             # APScheduler emits its half through `logging`, so one handler carries both.
             # `_run_scheduler` installs that handler; a bare import still installs none,
             # so calling this outside the daemon falls to `logging.lastResort`.
             logging.warning("skipping this pass: %s", exc)
+
+    def answer_request(request: int, outcome: str) -> None:
+        conn = db.connect(args.db)
+        try:
+            db.answer_pass_request(conn, request, outcome)
+        finally:
+            conn.close()
+
+    def requested_pass_may_run(request: int) -> bool:
+        # Under the pass lock. Refused for REPEAT_WAIT_S after the last pass started, unless a
+        # pass is due anyway or that one failed before any work. A stored time that cannot be
+        # used is logged and the request is left with no outcome: the web says to read this log.
+        hours, state = schedule()
+        conn = db.connect(args.db)
+        try:
+            newest = db.newest_pass(conn)
+        finally:
+            conn.close()
+        try:
+            due = pass_due(_clock(), hours, **state)[0]
+            wait = requested_pass_waits(_clock(), newest=newest and tuple(newest), due=due)
+        except UnusableStoredTime as exc:
+            logging.error("no requested pass: %s", exc)
+            return False
+        if wait:
+            print(f"[schedule] no requested pass: the last one started at {newest[0]}", flush=True)
+            answer_request(request, "too_soon")
+            return False
+        print("[schedule] running a requested pass", flush=True)
+        answer_request(request, "started")
+        return True
+
+    def requested(request: int) -> None:
+        # As APScheduler treats a scheduled pass that raises: logged, and the daemon and its
+        # polls go on. The pass record already says how it ended.
+        try:
+            once(request=request)
+        except BaseException:  # noqa: BLE001 - a thread of its own: nothing above it to catch
+            logging.exception("the requested pass failed")
+
+    def start_requested(request: int) -> None:
+        threading.Thread(target=requested, args=(request,), daemon=True, name="requested-pass").start()
 
     if args.once:
         once(foreground=True)
@@ -673,6 +727,15 @@ def main(argv=None) -> None:
         if problem:
             raise SystemExit(f"{args.db}: the schema is not this worker's: {problem}. "
                              "Then restart.")
+        # A pass killed with its daemon (a container stopped mid-pass) left its row `running`,
+        # which the web reads as running and so offers no "Run a pass now". With the lock free,
+        # no pass is live: mark it abandoned now, not at the next pass.
+        if db.has_running_pass(conn):
+            try:
+                with pass_lock(db_path=args.db):
+                    db.abandon_dead_passes(conn)
+            except PassInProgress:
+                pass
         try:
             pass_interval(conn)
         except Exception as exc:
@@ -689,6 +752,7 @@ def main(argv=None) -> None:
     _start_check_loop(lambda: answer_connection_tests(
         args.db, check=lambda: check_providers(args.db)))
     _start_check_loop(lambda: answer_board_checks(args.db))
+    _start_check_loop(lambda: answer_pass_requests(args.db, start=start_requested))
 
     def schedule() -> tuple[int, dict]:
         # Read at every tick, so a change in the web applies from the next hour, no restart.
@@ -696,6 +760,7 @@ def main(argv=None) -> None:
         try:
             return pass_interval(conn), {
                 "last_started": last_counted_start(conn),
+                "interval_from": interval_start(conn),
                 "confirmed_at": db.profile_confirmed_at(conn),
                 "first_fetch_owed": first_fetch_owed(conn),
                 "recorded_failure": _no_work_failure_recorded(conn)}

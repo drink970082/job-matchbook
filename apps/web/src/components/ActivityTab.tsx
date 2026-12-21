@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Funnel, latestPassTitle } from './IntakeFunnel'
 import { QuotaBar } from './QuotaBar'
+import { RunPassButton } from './RunPassButton'
 import { toast } from 'sonner'
 import { tellWriteFailed } from '@/lib/answer'
 import type { getActivityStatus } from '@/lib/activity-actions'
@@ -149,6 +150,7 @@ export function ActivityTab({ status, initial, loadMore, putBack }: Props) {
                         <Stat label="In progress" value={String(status.inProgress)} />
                         <Stat label="Triage cost, 7d" value={`USD ${status.spend7dUsd.toFixed(status.spend7dUsd < 0.01 ? 4 : 2)}`} />
                     </div>
+                    <RunPassButton />
                     <QuotaBar />
                 </CardContent>
             </Card>
