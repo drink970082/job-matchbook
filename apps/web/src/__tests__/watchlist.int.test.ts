@@ -115,7 +115,7 @@ test('a dry run validates and resolves without adding', async () => {
 })
 
 describe('the board check before a web add (#558)', () => {
-    const board = { source: 'lever', slug: 'acme', name: 'Acme' }
+    const board = { url: 'https://jobs.lever.co/acme', name: 'Acme' }
 
     test('asks the worker, adds nothing, and gives its answer when there is one', async () => {
         const { data } = await requestBoardCheck(board) as { data: { check: number } }
@@ -141,12 +141,65 @@ describe('the board check before a web add (#558)', () => {
     test('a board an add would refuse is not checked', async () => {
         await addToWatchlist(board)
         expect(await requestBoardCheck(board)).toEqual({ success: false, error: 'lever/acme is already on the watchlist' })
-        expect((await requestBoardCheck({ ...board, slug: 'a@b' })).success).toBe(false)
+        expect((await requestBoardCheck({ ...board, url: 'https://www.acme.com/about' })).success).toBe(false)
         expect(await prisma.board_checks.count()).toBe(0)
     })
 })
 
+// A finished check of a board, as the worker leaves it.
+const checked = (source: string, slug: string, reason: string | null, ago = 0) => {
+    const at = new Date(Date.now() - ago).toISOString()
+    return prisma.board_checks.create({ data: { source, slug, name: 'N', requested_at: at, claimed_at: at, finished_at: at, reason } })
+}
+
+describe('a guessed board needs a passing check, whoever calls the action (#558)', () => {
+    const guess = { url: 'https://careers.acme.com/jobs', name: 'Acme' }
+    const slug = 'careers.acme.com/acme.com'
+
+    test('an add without one is refused: none, a refused one, one of another board, an old one, or one a refusal followed', async () => {
+        const refused = async () => expect(await addToWatchlist(guess)).toEqual({ success: false, error: expect.stringContaining('has not passed a board check') })
+        await refused()
+        await checked('phenom', 'careers.other.com/other.com', null)
+        await checked('phenom', slug, null, 2 * 3_600_000)
+        await refused()
+        await checked('phenom', slug, null)
+        await checked('phenom', slug, 'board not found (HTTP 404)')
+        await refused()
+        expect((await getWatchlist()).total).toBe(0)
+        await checked('phenom', slug, null)
+        expect((await addToWatchlist(guess)).success).toBe(true)
+        expect((await getWatchlist()).data).toMatchObject([{ source: 'phenom', slug }])
+    })
+
+    test('a changed address too', async () => {
+        const { id } = await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'lever', slug: 'acme', name: 'Acme' }) })
+        const address = { url: guess.url, from: { source: 'lever', slug: 'acme' } }
+        expect(await editBoard(id, { address })).toEqual({ success: false, error: expect.stringContaining('has not passed a board check') })
+        await checked('phenom', slug, null)
+        expect((await editBoard(id, { address })).success).toBe(true)
+        expect((await getWatchlist()).data).toMatchObject([{ source: 'phenom', slug, name: 'Acme' }])
+    })
+
+    test('an address that names its Phenom domain is no guess', async () => {
+        expect((await addToWatchlist({ url: 'https://careers.acme.com/api/pcsx/search?domain=acme.com', name: 'Acme' })).success).toBe(true)
+    })
+})
+
+test('two adds of one board at once: the second reads as a duplicate, not as a failure (#558)', async () => {
+    const add = () => addToWatchlist({ source: 'lever', slug: 'acme', name: 'Acme' })
+    const find = jest.spyOn(prisma.watchlist, 'findFirst').mockResolvedValue(null)  // both looked before either wrote
+    try {
+        expect((await add()).success).toBe(true)
+        expect(await add()).toEqual({ success: false, error: 'lever/acme is already on the watchlist' })
+    } finally {
+        find.mockRestore()
+    }
+    expect([(await getWatchlist()).total, await prisma.audit_log.count()]).toEqual([1, 1])
+})
+
 const RECIPE = JSON.stringify({ url: 'https://boards.example.com/api/jobs', item_path: 'jobs', fields: { title: 'title', external_id: 'id' } })
+
+const BROWSER_RECIPE = JSON.stringify({ url: 'https://careers.example.com', item: 'li', fields: { title: 'a', external_id: 'a@href' } })
 
 describe('putting a removed board back (#558)', () => {
     test('restores it as it was, recipe included, and audits the add', async () => {
@@ -156,6 +209,20 @@ describe('putting a removed board back (#558)', () => {
         expect(await prisma.watchlist.findMany()).toMatchObject([{ source: 'custom', slug: 'acme', name: 'Acme', recipe: RECIPE, last_fetch_status: null }])
         expect((await prisma.audit_log.findMany({ orderBy: { id: 'asc' } })).map((r) => [r.actor, r.action])).toEqual([['web', 'add'], ['mcp', 'remove'], ['web', 'add']])
         expect(await putBackBoard(change)).toEqual({ success: false, error: 'custom/acme is already on the watchlist' })
+    })
+
+    test('warns when browser sources are off, as an add does', async () => {
+        const { change } = await removeFromWatchlist((await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'browser', slug: 'acme',
+            recipe: BROWSER_RECIPE }) })).id) as { change: number }
+        expect(await putBackBoard(change)).toMatchObject({ success: true, data: { warning: expect.stringContaining('browser sources') } })
+    })
+
+    test('takes a slug that today\'s rule refuses, for it was stored before', async () => {
+        const { id } = await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'icims', slug: 'careers.acme', name: 'Acme' }) })
+        expect((await addToWatchlist({ source: 'icims', slug: 'careers.other', name: 'X' })).success).toBe(false)
+        const { change } = await removeFromWatchlist(id) as { change: number }
+        expect((await putBackBoard(change)).success).toBe(true)
+        expect((await getWatchlist()).data).toMatchObject([{ source: 'icims', slug: 'careers.acme' }])
     })
 
     test('takes a row an earlier version wrote, and refuses one that removed no board', async () => {
@@ -172,11 +239,13 @@ describe('putting a removed board back (#558)', () => {
 
 describe('editing a board (#558)', () => {
     const fetched = { last_fetched_at: 'x', last_fetch_status: 'http_404', last_fetched: 3, last_stored: 2, last_new: 1, last_bodyless: 0, last_detail_failed: 0, last_desc_median: 9 }
+    const to = (url: string, source: string, slug: string) => ({ url, from: { source, slug } })
 
-    test('a new address keeps the row, clears its last pass, and leaves every stored posting as it is', async () => {
+    // Only the web's half: which board a stored posting belongs to afterwards is the worker's (#549).
+    test('a new address keeps the row, clears its last pass, and writes to no stored posting', async () => {
         const { id } = await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'greenhouse', slug: 'acme', name: 'Acme', ...fetched }) })
         const posting = await prisma.job_postings.create({ data: makeJobPosting({ source: 'greenhouse', company_slug: 'acme', company_name: 'Acme' }) })
-        expect((await editBoard(id, { source: 'lever', slug: 'acme-labs', name: 'Acme Labs' })).success).toBe(true)
+        expect((await editBoard(id, { name: 'Acme Labs', address: to('https://jobs.lever.co/acme-labs', 'greenhouse', 'acme') })).success).toBe(true)
         expect((await getWatchlist()).data).toMatchObject([{ id, source: 'lever', slug: 'acme-labs', name: 'Acme Labs', health: 'never_fetched', postings_30d: 0,
             ...Object.fromEntries(Object.keys(fetched).map((k) => [k, null])) }])
         expect(await prisma.job_postings.findMany()).toEqual([posting])
@@ -185,23 +254,45 @@ describe('editing a board (#558)', () => {
         expect(JSON.parse(audit.payload)).toMatchObject({ before: { source: 'greenhouse', slug: 'acme' }, after: { source: 'lever', slug: 'acme-labs' } })
     })
 
-    test('a new name alone keeps the last pass; no change writes nothing', async () => {
+    test('a new name alone keeps the address and the last pass; no change writes nothing', async () => {
         const { id } = await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'custom', slug: 'acme', name: 'Acme', recipe: RECIPE, ...fetched }) })
-        await editBoard(id, { source: 'custom', slug: 'acme', name: 'Acme' })
+        await editBoard(id, { name: 'Acme' })
+        await editBoard(id, {})
         expect(await prisma.audit_log.count()).toBe(0)
-        expect((await editBoard(id, { source: 'custom', slug: 'acme', name: ' Acme Labs ' })).success).toBe(true)
+        expect((await editBoard(id, { name: ' Acme Labs ' })).success).toBe(true)
         expect(await prisma.watchlist.findMany()).toMatchObject([{ name: 'Acme Labs', recipe: RECIPE, ...fetched }])
+        expect((await editBoard(id, { name: '  ' })).success).toBe(false)
     })
 
-    test('refuses an address on the list, a malformed one, a recipe board\'s, and a board that is gone', async () => {
+    test('a page opened before the address changed elsewhere renames the board and never takes the change back', async () => {
+        const { id } = await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'lever', slug: 'old', name: 'Acme' }) })
+        await editBoard(id, { address: to('https://jobs.lever.co/new', 'lever', 'old') })
+        expect((await editBoard(id, { name: 'Acme Labs' })).success).toBe(true)
+        expect(await editBoard(id, { address: to('https://jobs.lever.co/third', 'lever', 'old') }))
+            .toEqual({ success: false, error: expect.stringContaining('changed meanwhile, to lever/new') })
+        expect((await getWatchlist()).data).toMatchObject([{ slug: 'new', name: 'Acme Labs' }])
+    })
+
+    test('a stored slug that today\'s rule refuses can still be renamed', async () => {
+        const { id } = await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'icims', slug: 'careers.acme', name: 'Acme' }) })
+        expect((await editBoard(id, { name: 'Acme Labs' })).success).toBe(true)
+        expect((await getWatchlist()).data).toMatchObject([{ slug: 'careers.acme', name: 'Acme Labs' }])
+    })
+
+    test('refuses an address on the list, one it cannot read, a recipe board\'s, and a board that is gone', async () => {
         const { id } = await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'lever', slug: 'a' }) })
         await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'lever', slug: 'b' }) })
         const custom = await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'custom', slug: 'c', recipe: RECIPE }) })
         const before = await prisma.watchlist.findMany()
-        for (const [row, source, slug, error] of [[id, 'lever', 'b', 'already on the watchlist'], [id, 'lever', 'a@b', 'invalid characters'],
-            [id, 'odd', 'x', 'Unknown source'], [id, 'custom', 'x', 'in the recipe'], [custom.id, 'lever', 'x', 'in the recipe'], [9999, 'lever', 'x', 'not found']] as const) {
-            expect(await editBoard(row, { source, slug, name: 'N' })).toEqual({ success: false, error: expect.stringContaining(error) })
+        for (const [row, url, source, slug, error] of [[id, 'https://jobs.lever.co/b', 'lever', 'a', 'already on the watchlist'],
+            [id, 'https://www.acme.com/about', 'lever', 'a', 'custom recipe'], [custom.id, 'https://jobs.lever.co/x', 'custom', 'c', 'in the recipe'],
+            [9999, 'https://jobs.lever.co/x', 'lever', 'a', 'not found']] as const) {
+            expect(await editBoard(row, { address: to(url, source, slug) })).toEqual({ success: false, error: expect.stringContaining(error) })
         }
+        // The other board came between the look and the write: the unique index says so.
+        const race = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(Object.assign(new Error('unique'), { code: 'P2002' }))
+        expect(await editBoard(id, { address: to('https://jobs.lever.co/z', 'lever', 'a') })).toEqual({ success: false, error: 'lever/z is already on the watchlist' })
+        race.mockRestore()
         expect(await prisma.watchlist.findMany()).toEqual(before)
         expect(await prisma.audit_log.count()).toBe(0)
     })

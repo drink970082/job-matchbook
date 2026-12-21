@@ -93,7 +93,7 @@ test('removing a missing watchlist row is refused and nothing is audited', async
 test('UI watchlist writes are audited as web, newest first in the activity list', async () => {
     const added = await addToWatchlist({ source: 'lever', slug: 'beta', name: 'Beta' })
     expect(added.success).toBe(true)
-    await removeFromWatchlist((added.data as { id: number }).id)
+    await removeFromWatchlist((added as { data: { id: number } }).data.id)
     const { items } = await getActivityTimeline()
     expect(items.map((a) => [a.actor, a.text])).toEqual([
         ['web', 'Removed board Beta'],
@@ -109,7 +109,7 @@ test('watchlist add by careers URL resolves through the shared resolver (#208)',
     expect(await prisma.watchlist.findFirstOrThrow()).toMatchObject({ source: 'workday', slug: 'relx/wd3/relx', name: 'RELX' })
     const custom = await addWatch(req({ url: 'https://www.acme.com/careers', name: 'Acme' }, RW))
     expect(custom.status).toBe(400)
-    expect((await custom.json()).error).toMatch(/custom recipe .* onboard-board skill/)
+    expect((await custom.json()).error).toMatch(/custom recipe.*onboard-board skill/)
     const both = await addWatch(req({ url: 'https://jobs.lever.co/x', source: 'lever', slug: 'x', name: 'X' }, RW))
     expect(both.status).toBe(400)
 })
@@ -169,5 +169,11 @@ test('an unexpected failure is a 500 with a fixed message; the driver text stays
     // A refusal the route makes on purpose keeps its 400 and its text.
     const bad = await addWatch(req({ ...BOARD, slug: 1 }, RW))
     expect([bad.status, (await bad.json()).error]).toEqual([400, 'slug must be a string'])
+    expect(await prisma.watchlist.count()).toBe(0)
+})
+
+test('a guessed Phenom address is not added without a passing board check (#558)', async () => {
+    const res = await addWatch(req({ url: 'https://careers.acme.com/jobs?domain=acme.com', name: 'Acme' }, RW))
+    expect([res.status, (await res.json()).error]).toEqual([400, expect.stringContaining('has not passed a board check')])
     expect(await prisma.watchlist.count()).toBe(0)
 })

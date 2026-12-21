@@ -42,3 +42,15 @@ export async function checkBoard(board: { source: string; slug: string; name: st
         await new Promise((resolve) => setTimeout(resolve, boardCheckTiming.pollMs))
     }
 }
+
+// How long a check still speaks for its board: long enough for the user to read a refusal and decide.
+const RECENT_MS = 3_600_000
+
+// The answer of the board's latest check in the last hour; null when there is none, or it is still
+// open. Asked by what needs one on the server: a guessed board (it must have passed) and
+// add_source's `add_anyway` (it must have been refused, or unanswered).
+export async function lastBoardCheck(board: { source: string; slug: string }): Promise<{ reason: string | null } | null> {
+    const last = await prisma.board_checks.findFirst({ select: { id: true }, orderBy: { id: 'desc' },
+        where: { source: board.source, slug: board.slug, requested_at: { gte: new Date(Date.now() - RECENT_MS).toISOString() } } })
+    return last && boardCheckAnswer(last.id)
+}

@@ -792,7 +792,7 @@ through Prisma and writes only through Server Actions.
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
   40 s for the worker daemon's board check (`lib/board-check.ts`, a `board_checks` row,
   §7.1 `run.py`), and adds the board only if it lists a posting; no answer in time is a
-  refusal too. `add_anyway` skips the check; the tool says to send it only when the operator says so. `add_source` and `remove_source` return the row with its recipe only as
+  refusal too. `add_anyway` adds a board that was refused or got no answer (§9 "Watchlist"). `add_source` and `remove_source` return the row with its recipe only as
   `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
   applications per status and watchlist boards, and returns the Activity page's last pass,
   last failure, 24h/7d counts and intake funnel (`getActivityStatus`); `last_pass` has the
@@ -869,8 +869,9 @@ through Prisma and writes only through Server Actions.
     stored (§9 "Watchlist"): the form asks for the answer every second, only while it is on screen.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and the
-    timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed. A removed
-    board that is off the watchlist has "Put back" on its line.
+    timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed. The newest
+    removal of a board that is off the watchlist has "Put back" on its line; pressing it keeps the
+    loaded pages and leaves the focus on the line.
   - **Settings**: a link to Activity, the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
     (`SourceSettings`, below), the one candidate profile
     form (`CandidateProfileForm`) and the application categories (`CategoriesEditor`). A save
@@ -1312,17 +1313,18 @@ to other adapters.
   `{before, after}`) in the same transaction, and the timeline lists them. The worker never
   reads `audit_log`.
 - **A removed board can be put back, recipe included (#558).** `putBackBoard` takes the
-  removal's `audit_log` row, reads the board from its payload on the server and adds it through
-  `addToWatchlist`, without a board check. The web offers it in the removal message and in Activity,
-  also for a board an AI client removed. The board starts at `never_fetched`; its stored postings
-  were never touched. MCP cannot put a board back.
-- **A board's address can be changed (#558).** `editBoard` (web only) changes the name and
-  the `(source, slug)` of the same row, and with a new address clears the `last_*` columns. Stored postings
-  are not touched: they keep the `company_slug` and company name they were stored with, so
-  none is deleted, closed or counted for the new address. A posting the new address lists with the
-  same source and id is not stored twice; on another platform the ids differ, so a job that is still open can
-  be stored a second time, and the form says so. A recipe board's address is in its recipe: only
-  its name can change.
+  removal's `audit_log` row, reads the board from its payload on the server and stores it again,
+  without a board check, under the slug it had even if today's rule for a new slug refuses it. The web
+  offers it in the removal message and in Activity, also for a board an AI client removed. The board
+  starts at `never_fetched`. MCP cannot put a board back.
+- **A board's address can be changed (#558).** `editBoard` (web only) changes the name or
+  the `(source, slug)` of the same row, and with a new address clears the `last_*` columns. The page
+  sends only what the user edited, and an address with the one it replaces: if the stored one is
+  another by then, the edit is refused. The web writes no stored posting. The worker moves a posting to
+  the new address when that board lists the same source and id; one it does not list keeps the
+  `company_slug` it was stored with, and is re-checked and closed under it (§7.1). On another platform
+  the ids differ, so a job that is still open can be stored a second time, and the form says so.
+  A recipe board's address is in its recipe: only its name can change.
 - **MCP never returns a recipe.** `list_sources`, `add_source` and `remove_source`
   (`lib/mcp/`, §7.2) carry `has_recipe` only. The stored row, the `audit_log` payload,
   the web's `getWatchlist` and the loopback, key-scoped `/api/v1/watchlist`
@@ -1364,12 +1366,15 @@ to other adapters.
   `j`, `oneclick-ui`) names no board on any of them, and the two Workday host labels are plain
   host labels as written. The rule reads pasted URLs only: a stored row is fetched by its
   source and slug, listed and removable whatever today's rule says of its URL.
-- **An address never proves a Phenom board; the check does (#558).** Phenom runs on the
-  company's own host, so the rule above names none. `maybePhenom` (`lib/board-url.ts`, web and
-  MCP) reads one from a URL with `/api/pcsx/`, or with `careers` in its path or host: the slug
-  is `{host}/{domain}`, the domain from `?domain=`, else the host's last two labels. A board with that
-  guessed domain is added only when its check passes: no "Add anyway", no `add_anyway`. If it does not
-  pass, the text says how to give a Phenom address and that any other site needs a recipe.
+- **A Phenom board is mostly a guess, and a guess needs a passing check (#558).** Phenom runs on the
+  company's own host, so the rule above names none. `maybePhenom` (`lib/board-url.ts`) reads the slug
+  `{host}/{domain}` from a URL. Only Phenom's list request with a host name in it
+  (`/api/pcsx/...?domain=acme.com`) is certain. A URL with `careers` in its path or host is a guess; its domain
+  is `?domain=` when that is a host name, else it comes from the host. Two-part country suffixes are
+  a short list in the code, and a host whose company part it cannot tell gets no guess. The actions store a
+  guess (add or changed address, `/api/v1/watchlist` included) only when the board's latest check of the
+  last hour passed: no "Add anyway", no `add_anyway`. The refusal says that the site was tried as Phenom only
+  when the site answered, never after a bot wall, an error or no answer.
 - **A board is checked before it is added, the same way everywhere (#558).** The Sources
   tab, MCP `add_source` and onboard-board's
   `add_watched.py` read a known-ATS board's list once and add it only if it lists a
@@ -1386,7 +1391,9 @@ to other adapters.
   daemon reads the board (`board_checks`, §7.1). A 404, an empty list, a fetch error or no answer
   within 40 s stops the add, and the reason is given. The user can then take the board
   all the same: "Add anyway" in the web ("Change anyway" for a new address), `add_anyway` in MCP.
-  A duplicate or a malformed slug is refused before the check and can never be forced.
+  The server takes `add_anyway` only when the latest check of that board in the last hour was refused or got
+  no answer, and says in its answer that the board was added without a passing check; else it runs the check.
+  A duplicate, one added at the same moment included, or a malformed slug can never be forced.
   `/api/v1/watchlist` checks nothing: its caller has.
 - **A browser board added while browser sources are off is warned about, not refused
   (#233).** `addToWatchlist` (Sources tab, `/api/v1/watchlist`, dry run included) reads
@@ -2029,10 +2036,11 @@ changes it.
 | The recipe check measures a `detail` block on the saved detail responses | `apps/worker/tests/test_check_recipe.py::test_a_detail_block_is_measured_on_the_saved_detail_responses` |
 | The Sources tab adds a board that did not pass its check only with "Add anyway" | `apps/web/src/components/__tests__/SourcesTab.test.tsx::is not added, says why, and is added only with "Add anyway"` |
 | Leaving the Sources page during a check adds nothing | `apps/web/src/components/__tests__/SourcesTab.test.tsx::leaving the page stops the check, and nothing is added` |
-| MCP `add_anyway` skips the check, and never adds a duplicate | `apps/web/src/__tests__/mcp-write.int.test.ts::add_anyway adds a board that did not pass, without another check, and never a duplicate (#558)` |
-| A guessed Phenom board is never added unchecked | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source tries a careers page as a Phenom board, and a guess is never added unchecked (#558)` |
+| MCP `add_anyway` works only after a refused or unanswered check of that board | `apps/web/src/__tests__/mcp-write.int.test.ts::add_anyway with no recent refusal of that board runs the check first (#558)` |
+| A guessed Phenom board is stored only after a passing check, whoever calls | `apps/web/src/__tests__/watchlist.int.test.ts::an add without one is refused: none, a refused one, one of another board, an old one, or one a refusal followed` |
 | A removed board is put back with its recipe | `apps/web/src/__tests__/watchlist.int.test.ts::restores it as it was, recipe included, and audits the add` |
-| A changed address leaves every stored posting as it is | `apps/web/src/__tests__/watchlist.int.test.ts::a new address keeps the row, clears its last pass, and leaves every stored posting as it is` |
+| The web writes no stored posting when a board's address changes | `apps/web/src/__tests__/watchlist.int.test.ts::a new address keeps the row, clears its last pass, and writes to no stored posting` |
+| A stale page never takes back an address changed elsewhere | `apps/web/src/__tests__/watchlist.int.test.ts::a page opened before the address changed elsewhere renames the board and never takes the change back` |
 | A web add is not fetched until the next pass | `apps/web/src/__tests__/watchlist.int.test.ts::a board just added is never fetched until a worker pass records it` |
 | A browser board add warns unless the latest pass had browser sources on | `apps/web/src/__tests__/api-v1.int.test.ts::adding a browser board warns unless the latest pass recorded browser sources on (#233)` |
 | Mark Applied creates the application and the back-link together | `apps/web/src/__tests__/actions.int.test.ts::markJobApplied creates the application and links the posting` |

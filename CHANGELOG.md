@@ -9,11 +9,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 - **Boards can be put back and moved, and are checked before they are added (#558)**: a removed board
   has "Put back" in the removal message and on its Activity line, recipe included. The Sources tab
-  edits a board's name and address; stored postings stay as they are under the old address. The Sources tab now
+  edits a board's name and address; a stored posting moves to the new address once that board lists it
+  on the same platform. The Sources tab now
   has the worker check a board before adding it, as MCP `add_source` does, which replaces the immediate add
   of #415; a board that did not pass is added only with "Add anyway", or `add_anyway` over MCP when the
-  operator says so. A careers page on a company's own host is tried as a Phenom board, and
-  the text says how to add one when the check does not confirm it.
+  operator says so and a check refused it. A careers page on a company's own host is tried as a Phenom board,
+  which is stored only when its check passes.
 - **`apscheduler` is held below 3.11.4**: that release moved an hourly tick across a half-hour
   clock change, and the worker tests failed on every branch.
 - **The two one-shot upgrade scripts leave the tree**: `rename-tables-389.mjs` and

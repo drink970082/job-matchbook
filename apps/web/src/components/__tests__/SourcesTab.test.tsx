@@ -145,7 +145,7 @@ test('adds a board from a pasted URL once its check passed, with the name prefil
     expect(screen.getByLabelText('Company name')).toHaveValue('Acme')          // same board keeps the edit
     worker(null)
     await press('Add board')
-    const board = { source: 'lever', slug: 'acme-robotics', name: 'Acme' }
+    const board = { url: 'https://jobs.lever.co/acme-robotics/123', name: 'Acme' }
     expect(requestBoardCheck).toHaveBeenCalledWith(board)
     await turn(3000)
     expect(screen.getByRole('status')).toHaveTextContent('Checking the board')
@@ -185,7 +185,7 @@ describe('a board that did not pass its check (#558)', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('Not added: board not found (HTTP 404).')
         expect(addToWatchlist).not.toHaveBeenCalled()
         await press('Add anyway')
-        expect(addToWatchlist).toHaveBeenCalledWith({ source: 'lever', slug: 'gone', name: 'Gone' })
+        expect(addToWatchlist).toHaveBeenCalledWith({ url: 'https://jobs.lever.co/gone', name: 'Gone' })
         expect(screen.queryByRole('alert')).toBeNull()
     })
 
@@ -243,12 +243,12 @@ test('a site that may be a Phenom board is tried as one, and never added anyway 
     expect(screen.getByLabelText('Company name')).toHaveValue('Acme')
     await press('Add board')
     await turn()
-    expect(screen.getByRole('alert')).toHaveTextContent(/404.*api\/pcsx\/search\?domain=.*custom recipe/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/tried .*Phenom board.*404.*api\/pcsx\/search\?domain=.*custom recipe/)
     expect(screen.queryByRole('button', { name: 'Add anyway' })).toBeNull()
     worker({ reason: null })
     await press('Add board')
     await turn()
-    expect(addToWatchlist).toHaveBeenCalledWith({ source: 'phenom', slug: 'careers.acme.com/acme.com', name: 'Acme' })
+    expect(addToWatchlist).toHaveBeenCalledWith({ url: 'https://careers.acme.com/jobs', name: 'Acme' })
 })
 
 describe('editing a board (#558)', () => {
@@ -264,7 +264,7 @@ describe('editing a board (#558)', () => {
         expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
         fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Acme' } })
         await press('Save')
-        expect(editBoard).toHaveBeenCalledWith(1, { source: 'greenhouse', slug: 'co1', name: 'Acme' })
+        expect(editBoard).toHaveBeenCalledWith(1, { name: 'Acme' })
         expect(requestBoardCheck).not.toHaveBeenCalled()
         expect(screen.queryByRole('dialog')).toBeNull()
         expect(refresh).toHaveBeenCalled()
@@ -274,14 +274,25 @@ describe('editing a board (#558)', () => {
         worker({ reason: 'board lists no postings' })
         open()
         paste('https://jobs.lever.co/moved', NEW)
-        expect(screen.getByText(/Postings already stored stay/)).toHaveTextContent('can be stored a second time')
+        expect(screen.getByText(/Postings already stored stay/)).toHaveTextContent(/lists again moves to it.*can be stored a second time/)
         await press('Save')
         await turn()
-        expect(requestBoardCheck).toHaveBeenCalledWith({ source: 'lever', slug: 'moved', name: 'Company 01' })
+        expect(requestBoardCheck).toHaveBeenCalledWith({ url: 'https://jobs.lever.co/moved', name: 'Company 01' })
         expect(screen.getByRole('alert')).toHaveTextContent('Not changed: board lists no postings.')
         expect(editBoard).not.toHaveBeenCalled()
         await press('Change anyway')
-        expect(editBoard).toHaveBeenCalledWith(1, { source: 'lever', slug: 'moved', name: 'Company 01' })
+        expect(editBoard).toHaveBeenCalledWith(1, { address: { url: 'https://jobs.lever.co/moved', from: { source: 'greenhouse', slug: 'co1' } } })
+    })
+
+    test('a guessed address that did not pass offers no "Change anyway"', async () => {
+        worker({ reason: 'board not found (HTTP 404)' })
+        open()
+        paste('https://careers.acme.com/jobs', NEW)
+        await press('Save')
+        await turn()
+        expect(screen.getByRole('alert')).toHaveTextContent('Not changed:')
+        expect(screen.queryByRole('button', { name: 'Change anyway' })).toBeNull()
+        expect(editBoard).not.toHaveBeenCalled()
     })
 
     test('a recipe board offers its name only', () => {
@@ -302,6 +313,9 @@ test('the removal message puts the board back (#558)', async () => {
     await act(async () => action.onClick())
     expect(putBackBoard).toHaveBeenCalledWith(42)
     expect(refresh).toHaveBeenCalledTimes(2)
+    ;(putBackBoard as jest.Mock).mockResolvedValue({ success: true, data: { warning: 'Browser sources were off.' } })
+    await act(async () => action.onClick())
+    expect(toast.warning).toHaveBeenCalledWith('Put back Company 01. Browser sources were off.')
     confirm.mockRestore()
 })
 
@@ -315,4 +329,13 @@ test('remove asks first', async () => {
     await turn(0)
     expect(removeFromWatchlist).toHaveBeenCalledWith(1)
     confirm.mockRestore()
+})
+
+test('a 404 points at Edit only where Edit can change the address (#558)', () => {
+    const gone = { health: 'fetch_failed', last_fetch_status: 'http_404', last_fetched: null } as const
+    render(<SourcesTab sources={[row(1, gone), row(2, { ...gone, source: 'custom' })]} />)
+    const hint = (name: string) => screen.getByText(name).closest('tr')!.querySelector('td:nth-child(3) span')!.getAttribute('title')
+    expect(hint('Company 01')).toContain('Edit changes the address')
+    expect(hint('Company 02')).not.toContain('Edit changes the address')
+    expect(hint('Company 02')).toContain('recipe')
 })

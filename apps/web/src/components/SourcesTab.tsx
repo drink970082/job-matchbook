@@ -10,7 +10,7 @@ import { Pagination } from './Pagination'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { addToWatchlist, editBoard, putBackBoard, removeFromWatchlist } from '@/lib/watchlist-actions'
 import { tellWriteFailed } from '@/lib/answer'
-import { maybePhenom, nameFromSlug, NEEDS_RECIPE, NOT_PHENOM, resolveBoardUrl } from '@/lib/board-url'
+import { guessRefused, nameFromSlug, NEEDS_RECIPE, readAddress } from '@/lib/board-url'
 import { useBoardCheck } from '@/lib/use-board-check'
 import { toast } from 'sonner'
 import { Pencil, Trash2 } from 'lucide-react'
@@ -66,7 +66,9 @@ function LastFetch({ s }: { s: WatchlistRow }) {
         disabled: ['Not fetched: browser sources are off', 'text-muted-foreground',
             'The worker skips browser-recipe boards unless browser sources are on (Settings, Sources)'],
         fetch_failed: [`Fetch failed: ${errorCategoryLabel(s.last_fetch_status)}`, 'text-red-600',
-            `${at}. ${FAILED_HINT[s.last_fetch_status ?? ''] ?? 'A 404 is usually a wrong slug, or the company moved platforms: Edit changes the address'}`],
+            `${at}. ${FAILED_HINT[s.last_fetch_status ?? ''] ?? ((RECIPE_SOURCES as readonly string[]).includes(s.source)
+                ? 'A 404 is usually a page that moved: its address is in the recipe'
+                : 'A 404 is usually a wrong slug, or the company moved platforms: Edit changes the address')}`],
         stopped_listing: ['Listed nothing, and has stored postings', 'text-red-600',
             `${at}. Postings of a board with the same slug are stored, so it listed some before. The site may have changed so that the recipe matches nothing, the page may not have loaded, ` +
             'or no job is open now. If its careers page shows jobs, remove the board and set it up again with the same slug from your AI client, with the onboard-board skill'],
@@ -86,31 +88,21 @@ function LastFetch({ s }: { s: WatchlistRow }) {
     return <span className={tone} title={hint}>{text}{(s.health === 'ok' || s.health === 'teaser') && lost ? ` (${lost})` : ''}</span>
 }
 
-type Board = { source: string; slug: string }
-
-// What a pasted address is, or why it cannot be added. A site that may be a Phenom board is one
-// only if its check passes, so a guess is never added anyway (#558).
-function readAddress(url: string): (Board & { guessed: boolean }) | null {
-    const known = resolveBoardUrl(url)
-    return known ? { ...known, guessed: false } : maybePhenom(url)
-}
-const addressText = (url: string, board: ReturnType<typeof readAddress>) => (!board ? NEEDS_RECIPE
+const addressText = (board: ReturnType<typeof readAddress>) => (!board ? NEEDS_RECIPE
     : !board.guessed ? `${board.source} board "${board.slug}"`
-        : `This may be a Phenom board (${board.slug}): the worker's check tells. ` +
-            'Any other site here needs a custom recipe - set it up from your AI client with the onboard-board skill.')
+        : `This may be a Phenom board (${board.slug}): it is stored only if the worker's check finds one. ` +
+            'If it is on something else, it needs a custom recipe - set it up from your AI client with the onboard-board skill.')
 
-// Why a board was not stored, and the user's way to store it all the same.
+// Why a board was not stored, and the user's way to store it all the same; a guessed one has none (#558).
 function Refused({ reason, guessed, verb, busy, onAnyway }: { reason: string; guessed: boolean; verb: string; busy: boolean; onAnyway: () => void }) {
     return (
         <div role="alert" className="space-y-1 text-sm">
-            <p className="break-words text-amber-600">Not {verb === 'Add' ? 'added' : 'changed'}: {reason}.</p>
-            {guessed ? <p className="text-xs text-muted-foreground">{NOT_PHENOM}</p> : (
-                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onAnyway}>{verb} anyway</Button>
-            )}
+            <p className="break-words text-amber-600">Not {verb === 'Add' ? 'added' : 'changed'}: {guessed ? guessRefused(reason) : `${reason}.`}</p>
+            {!guessed && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onAnyway}>{verb} anyway</Button>}
         </div>
     )
 }
-const CHECKING = 'Checking the board: the worker reads its list once. Stay on this page until it answers, 40 seconds at most.'
+const CHECKING = 'Checking the board: the worker reads its list once, which can take up to a minute. Leave this page and nothing is stored.'
 
 // Add a board by pasting its careers or job URL (#208). Resolution is pure (lib/board-url.ts,
 // the same resolver addToWatchlist runs), so it updates as the user types. The worker checks the
@@ -136,10 +128,10 @@ function AddBoard({ onAdded }: { onAdded: () => void }) {
             setNameEdited(false)
         }
     }
-    const store = async (b: Board) => {
+    const store = async () => {
         setSaving(true)
         try {
-            const result = await addToWatchlist({ source: b.source, slug: b.slug, name })
+            const result = await addToWatchlist({ url, name })
             if (!result.success) return toast.error(result.error)
             if (result.data?.warning) toast.warning(`Added ${name}. ${result.data.warning}`)
             else toast.success(`Added ${name}: fetched on the next worker pass`)
@@ -158,11 +150,11 @@ function AddBoard({ onAdded }: { onAdded: () => void }) {
         e.preventDefault()
         if (!board || !name.trim() || busy) return
         setRefused('')
-        const result = await check({ source: board.source, slug: board.slug, name })
+        const result = await check({ url, name })
         if (!result) return
         if ('error' in result) toast.error(result.error)
         else if ('refused' in result) setRefused(result.refused)
-        else await store(board)
+        else await store()
     }
 
     return (
@@ -174,9 +166,9 @@ function AddBoard({ onAdded }: { onAdded: () => void }) {
                     onChange={(e) => { setName(e.target.value); setNameEdited(true) }} disabled={!board || busy} className="flex-1 min-w-[10rem]" />
                 <Button type="submit" disabled={!board || !name.trim() || busy}>Add board</Button>
             </div>
-            {url.trim() && <p className="text-xs text-muted-foreground">{addressText(url, board)}</p>}
+            {url.trim() && <p className="text-xs text-muted-foreground">{addressText(board)}</p>}
             {checking && <p role="status" className="text-sm text-muted-foreground">{CHECKING}</p>}
-            {refused && board && <Refused reason={refused} guessed={board.guessed} verb="Add" busy={busy || !name.trim()} onAnyway={() => store(board)} />}
+            {refused && board && <Refused reason={refused} guessed={board.guessed} verb="Add" busy={busy || !name.trim()} onAnyway={store} />}
         </form>
     )
 }
@@ -193,12 +185,14 @@ function EditBoard({ board: was, onClose, onSaved }: { board: WatchlistRow; onCl
     const to = url.trim() ? readAddress(url) : null
     const moved = !!to && (to.source !== was.source || to.slug !== was.slug)
     const busy = checking || saving
-    const ready = !!name.trim() && !busy && (url.trim() ? !!to : name.trim() !== was.name)
+    const renamed = name.trim() !== was.name
+    // An address that cannot be read is not passed over in silence.
+    const ready = !!name.trim() && !busy && (!url.trim() || !!to) && (moved || renamed)
 
     const store = async () => {
         setSaving(true)
         try {
-            const result = await editBoard(was.id, { source: to?.source ?? was.source, slug: to?.slug ?? was.slug, name })
+            const result = await editBoard(was.id, { ...(renamed && { name }), ...(moved && { address: { url, from: { source: was.source, slug: was.slug } } }) })
             if (!result.success) return toast.error(result.error)
             toast.success(moved ? `Changed the address of ${name.trim()}: fetched on the next worker pass` : `Saved ${name.trim()}`)
             onSaved()
@@ -213,7 +207,7 @@ function EditBoard({ board: was, onClose, onSaved }: { board: WatchlistRow; onCl
         if (!ready) return
         setRefused('')
         if (!moved) return store()
-        const result = await check({ source: to.source, slug: to.slug, name })
+        const result = await check({ url, name })
         if (!result) return
         if ('error' in result) toast.error(result.error)
         else if ('refused' in result) setRefused(result.refused)
@@ -244,13 +238,14 @@ function EditBoard({ board: was, onClose, onSaved }: { board: WatchlistRow; onCl
                                     onChange={(e) => { setUrl(e.target.value); setRefused('') }} />
                             </label>
                             <p className="text-xs text-muted-foreground">Now: {was.source} board &quot;{was.slug}&quot;</p>
-                            {url.trim() && <p className="text-xs text-muted-foreground">{addressText(url, to)}</p>}
+                            {url.trim() && <p className="text-xs text-muted-foreground">{addressText(to)}</p>}
                         </div>
                     )}
                     {moved && (
                         <p className="text-xs text-muted-foreground">
-                            Postings already stored stay, with their state, under the old address. On the same platform a posting is not stored
-                            twice; on another one, a job that is still open can be stored a second time. The 30-day count starts again.
+                            Postings already stored stay, with their state. On the same platform, one that the new address lists again moves to it
+                            and is not stored twice. On another platform, a job that is still open can be stored a second time. The others stay
+                            under the old address.
                         </p>
                     )}
                     {checking && <p role="status" className="text-sm text-muted-foreground">{CHECKING}</p>}
@@ -305,7 +300,8 @@ export function SourcesTab({ sources }: { sources: WatchlistRow[] }) {
         try {
             const result = await putBackBoard(change)
             if (!result.success) return toast.error(result.error)
-            toast.success(`Put back ${name}`)
+            if (result.data?.warning) toast.warning(`Put back ${name}. ${result.data.warning}`)
+            else toast.success(`Put back ${name}`)
         } catch (err) {
             tellWriteFailed(err)
         }

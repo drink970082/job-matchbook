@@ -5,9 +5,9 @@ import { type Actor } from '@/lib/constants'
 import { VALID_SOURCES, RECIPE_SOURCES } from '@/lib/sources'
 import { checkedActor } from '@/lib/action-helpers'
 import { Refusal, refused } from '@/lib/refusal'
-import { maybePhenom, NEEDS_RECIPE, resolveBoardUrl, SLUG_OK } from '@/lib/board-url'
+import { NEEDS_RECIPE, readAddress, SLUG_OK } from '@/lib/board-url'
 import { recipeErrors } from '@/lib/recipe-schema'
-import { askBoardCheck, boardCheckAnswer } from '@/lib/board-check'
+import { askBoardCheck, boardCheckAnswer, lastBoardCheck } from '@/lib/board-check'
 import { boardHealth } from '@/lib/board-health'
 import { latestPass } from '@/lib/latest-pass'
 import { parseObject } from '@/lib/pass-record'
@@ -59,12 +59,8 @@ async function browserWarning(source: string): Promise<string | null> {
         + ': the worker skips this board unless browser sources are on (Settings, Sources).'
 }
 
-// A watchlist add by careers/job URL (resolved by lib/board-url.ts, for the web, MCP
-// and /api/v1/watchlist alike) or by explicit source + slug. It does not read the board: the web
-// cannot. Its callers check first (#558): `dryRun` runs every rule and returns the resolved board
-// without adding it, then the worker reads that board's list (lib/board-check.ts), and a board
-// that did not pass is added only when the user says so. A browser board carries a
-// `warning` in the returned data, dry run included, unless the flag is known to be on.
+const isRecipe = (source: string) => (RECIPE_SOURCES as readonly string[]).includes(source)
+
 // A board's name and address, trimmed, or why they cannot be stored.
 function boardFields(input: { source?: string; slug?: string; name?: string }) {
     const source = (input.source ?? '').trim()
@@ -81,6 +77,32 @@ function boardFields(input: { source?: string; slug?: string; name?: string }) {
     return { source, slug, name }
 }
 
+// custom/browser rows are recipe-driven: the recipe as stored (normalized JSON), required for them.
+function boardRecipe(source: string, raw: string | undefined): string | null {
+    let recipe: Record<string, unknown> | null = null
+    if (raw?.trim()) {
+        let parsed: unknown
+        try {
+            parsed = JSON.parse(raw)
+        } catch {
+            throw new Refusal('recipe must be valid JSON')
+        }
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Refusal('recipe must be a JSON object')
+        recipe = parsed as Record<string, unknown>
+    }
+    if (isRecipe(source) && !recipe) throw new Refusal(`source '${source}' requires a recipe (JSON object)`)
+    const errors = recipe ? recipeErrors(source, recipe) : []
+    if (errors.length) throw new Refusal(`invalid ${source} recipe: ${errors.join('; ')}`)
+    return recipe && JSON.stringify(recipe)
+}
+
+// A watchlist add by careers/job URL (resolved by lib/board-url.ts, for the web, MCP
+// and /api/v1/watchlist alike) or by explicit source + slug. It does not read the board: the web
+// cannot. Its callers check first (#558): `dryRun` runs every rule and returns the resolved board
+// without adding it, then the worker reads that board's list (lib/board-check.ts), and a board
+// that did not pass is added only when the user says so, which is the caller's to ask. One rule is
+// kept here, for every caller: a guessed board (readAddress) needs a passing check. A browser board carries a
+// `warning` in the returned data, dry run included, unless the flag is known to be on.
 export async function addToWatchlist(input: {
     url?: string
     source?: string
@@ -88,67 +110,69 @@ export async function addToWatchlist(input: {
     name: string
     recipe?: string
     dryRun?: boolean
-}, actor: Actor = 'web') {
+}, actor: Actor = 'web'): Promise<BoardResult> {
     try {
         checkedActor(actor)
         const url = (input.url || '').trim()
         if (url && (input.source || input.slug)) return { success: false, error: 'give a url or a source and slug, not both' }
-        const phenom = maybePhenom(url)
-        const resolved = resolveBoardUrl(url) ?? (phenom && !phenom.guessed ? phenom : null)
+        const resolved = url ? readAddress(url) : null
         if (url && !resolved) return { success: false, error: NEEDS_RECIPE }
         const { source, slug, name } = boardFields({ source: resolved?.source ?? input.source, slug: resolved?.slug ?? input.slug, name: input.name })
-        const recipeRaw = (input.recipe || '').trim()
-
-        // custom/browser rows are recipe-driven: parse the JSON and require it.
-        let recipe: string | null = null
-        if (recipeRaw) {
-            let parsed: unknown
-            try {
-                parsed = JSON.parse(recipeRaw)
-            } catch {
-                return { success: false, error: 'recipe must be valid JSON' }
-            }
-            if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-                return { success: false, error: 'recipe must be a JSON object' }
-            }
-            recipe = JSON.stringify(parsed)   // store normalized JSON
+        const recipe = boardRecipe(source, input.recipe)
+        if (input.dryRun) {
+            await refuseDuplicate(source, slug)
+            return { success: true, data: { source, slug, name, recipe, ...(resolved?.guessed && { guessed: true }), ...await warned(source) } }
         }
-        if ((RECIPE_SOURCES as readonly string[]).includes(source) && !recipe) {
-            return { success: false, error: `source '${source}' requires a recipe (JSON object)` }
-        }
-        const recipeErrs = recipe ? recipeErrors(source, JSON.parse(recipe)) : []
-        if (recipeErrs.length) {
-            return { success: false, error: `invalid ${source} recipe: ${recipeErrs.join('; ')}` }
-        }
-
-        const existing = await prisma.watchlist.findFirst({
-            where: { source, slug },
-        })
-        if (existing) {
-            return { success: false, error: `${source}/${slug} is already on the watchlist` }
-        }
-        const warning = await browserWarning(source)
-        const warned = warning ? { warning } : {}
-        if (input.dryRun) return { success: true, data: { source, slug, name, recipe, ...warned } }
-
-        const created = await prisma.$transaction(async (tx) => {
-            const row = await tx.watchlist.create({
-                data: { source, slug, name, recipe, created_at: new Date().toISOString() },
-            })
-            await tx.audit_log.create({ data: watchlistAudit(actor, 'add', row) })
-            return row
-        })
-        return { success: true, data: { ...created, ...warned } }
+        return await storeBoard({ source, slug, name, recipe }, actor, resolved?.guessed)
     } catch (error) {
         return refused(error)
     }
 }
 
+const duplicate = (source: string, slug: string) => new Refusal(`${source}/${slug} is already on the watchlist`)
+
+async function refuseDuplicate(source: string, slug: string) {
+    if (await prisma.watchlist.findFirst({ where: { source, slug } })) throw duplicate(source, slug)
+}
+
+// A write of a board's address. The unique index decides when another write came in between.
+function writeAddress<T>(source: string, slug: string, write: Promise<T>): Promise<T> {
+    return write.catch((error) => { throw error?.code === 'P2002' ? duplicate(source, slug) : error })
+}
+
+async function requirePassed(board: { source: string; slug: string }) {
+    if ((await lastBoardCheck(board))?.reason !== null) {
+        throw new Refusal(`${board.source}/${board.slug} is a guess from the address, and has not passed a board check in the last hour. ` +
+            'If the site is not on Phenom, it needs a custom recipe: use the onboard-board skill from your AI client')
+    }
+}
+
+const warned = async (source: string) => {
+    const warning = await browserWarning(source)
+    return warning ? { warning } : {}
+}
+
+// A stored board, or what a dry run would store (no id; `guessed` when only a passing check allows it).
+type BoardResult = { success: false; error: string } | { success: true; data: {
+    id?: number; source: string; slug: string; name: string; recipe: string | null; warning?: string; guessed?: true } }
+
+async function storeBoard(board: { source: string; slug: string; name: string; recipe: string | null }, actor: Actor, guessed = false): Promise<BoardResult> {
+    const { source, slug } = board
+    await refuseDuplicate(source, slug)
+    if (guessed) await requirePassed(board)
+    const created = await writeAddress(source, slug, prisma.$transaction(async (tx) => {
+        const row = await tx.watchlist.create({ data: { ...board, created_at: new Date().toISOString() } })
+        await tx.audit_log.create({ data: watchlistAudit(actor, 'add', row) })
+        return row
+    }))
+    return { success: true, data: { ...created, ...await warned(source) } }
+}
+
 // Ask the worker to read a board that is not on the watchlist, after every rule an add runs. The
 // answer comes through getBoardCheck: a page's server actions run one at a time, so none waits.
-export async function requestBoardCheck(input: { source: string; slug: string; name: string }) {
+export async function requestBoardCheck(input: { url: string; name: string }) {
     const board = await addToWatchlist({ ...input, dryRun: true })
-    if (!board.success || !board.data) return { success: false as const, error: board.error ?? 'request failed' }
+    if (!board.success) return board
     const { source, slug, name } = board.data
     return { success: true as const, data: { check: await askBoardCheck({ source, slug, name }) } }
 }
@@ -178,42 +202,58 @@ export async function removeFromWatchlist(id: number, actor: Actor = 'web') {
 // Put a removed board back as its removal recorded it, recipe included (#558). Not checked: it was
 // on the list, and the worker checks no recipe board. A new row: health starts at never fetched.
 // Rows of an earlier version carry the table's old name.
-export async function putBackBoard(change: number) {
+export async function putBackBoard(change: number): Promise<BoardResult> {
     const row = await prisma.audit_log.findUnique({ where: { id: change } })
     if (!row || row.action !== 'remove' || !['watchlist', 'watched_companies'].includes(row.entity)) {
         return { success: false, error: 'That change removed no board' }
     }
     const p = parseObject(row.payload)
-    const text = (v: unknown) => (typeof v === 'string' ? v : undefined)
-    return addToWatchlist({ source: text(p.source), slug: text(p.slug), name: text(p.name) ?? text(p.slug) ?? '', recipe: text(p.recipe) })
+    const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+    const [source, slug] = [text(p.source), text(p.slug)]
+    if (!slug || !(VALID_SOURCES as readonly string[]).includes(source)) return { success: false, error: 'The removal does not say which board it was' }
+    try {
+        // The slug was stored before, so today's rule for a new one does not judge it.
+        return await storeBoard({ source, slug, name: text(p.name) || slug, recipe: boardRecipe(source, text(p.recipe)) }, 'web')
+    } catch (error) {
+        return refused(error)
+    }
 }
 
 const NEVER_FETCHED = { last_fetched_at: null, last_fetch_status: null, last_fetched: null, last_stored: null,
     last_new: null, last_bodyless: null, last_detail_failed: null, last_desc_median: null }
 
-// Change a board's name, and its address when the company moved (#558). Same row, so its last-pass
-// record is cleared with the old address. The stored postings are not touched: they keep the
-// company_slug they were found under, so none is deleted, closed or tied to a board that may not
-// list it. A recipe board's address is in its recipe: only its name changes here.
-export async function editBoard(id: number, input: { source: string; slug: string; name: string }) {
+// Change a board's name, or its address when the company moved (#558). Each is sent only when the
+// user edited it, the address with the one it replaces: a page opened before another change can
+// then neither take that change back nor build on it. Same row, so its last-pass record is cleared
+// with the old address. No stored posting is written here: the worker moves one to the new address when
+// that board lists it (same source and id), and leaves the others under the old one. A recipe
+// board's address is in its recipe: only its name changes here.
+export async function editBoard(id: number, input: { name?: string; address?: { url: string; from: { source: string; slug: string } } }) {
     try {
-        const { source, slug, name } = boardFields(input)
-        const data = await prisma.$transaction(async (tx) => {
+        const name = input.name?.trim()
+        if (name === '') throw new Refusal('a name is required')
+        const { address } = input
+        const to = address ? readAddress(address.url) : null
+        if (address && !to) throw new Refusal(NEEDS_RECIPE)
+        if (to?.guessed) await requirePassed(to)
+        const write = prisma.$transaction(async (tx) => {
             const before = await tx.watchlist.findUnique({ where: { id } })
             if (!before) throw new Refusal(`Watchlist entry ${id} not found`)
-            const moved = before.source !== source || before.slug !== slug
-            if (!moved && before.name === name) return before
-            if (moved && [before.source, source].some((s) => (RECIPE_SOURCES as readonly string[]).includes(s))) {
+            if (address && (before.source !== address.from.source || before.slug !== address.from.slug)) {
+                throw new Refusal(`The address of this board changed meanwhile, to ${before.source}/${before.slug}: look at it, then try again`)
+            }
+            const moved = !!to && (before.source !== to.source || before.slug !== to.slug)
+            if (!moved && (name ?? before.name) === before.name) return before
+            if (moved && isRecipe(before.source)) {
                 throw new Refusal('the address of a board with a recipe is in the recipe: set it up again with the onboard-board skill')
             }
-            if (moved && await tx.watchlist.findFirst({ where: { source, slug } })) {
-                throw new Refusal(`${source}/${slug} is already on the watchlist`)
-            }
-            const after = await tx.watchlist.update({ where: { id }, data: { source, slug, name, ...(moved && NEVER_FETCHED) } })
+            if (moved && await tx.watchlist.findFirst({ where: { source: to.source, slug: to.slug } })) throw duplicate(to.source, to.slug)
+            const after = await tx.watchlist.update({ where: { id }, data: { ...(name && { name }),
+                ...(moved && { source: to.source, slug: to.slug, ...NEVER_FETCHED }) } })
             await tx.audit_log.create({ data: watchlistAudit('web', 'update', after, before) })
             return after
         })
-        return { success: true as const, data }
+        return { success: true as const, data: await (to ? writeAddress(to.source, to.slug, write) : write) }
     } catch (error) {
         return refused(error)
     }

@@ -8,8 +8,8 @@ import { clearOverride, markJobApplied, setOverride } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
 import { setCandidateProfile } from '@/lib/profile-actions'
 import { addToWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
-import { checkBoard } from '@/lib/board-check'
-import { maybePhenom, NOT_PHENOM } from '@/lib/board-url'
+import { checkBoard, lastBoardCheck } from '@/lib/board-check'
+import { guessRefused } from '@/lib/board-url'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
 
 // The write tools of a read_write key's session (#257). Each tool calls the action the web writes with,
@@ -185,7 +185,7 @@ export function addWriteTools(server: McpServer) {
             "an unknown source, an invalid slug, or a duplicate. The worker reads the board's list once before " +
             'it is added (this call waits up to 40 seconds for it): a 404, a board that lists no postings, a ' +
             'fetch error or no answer from the worker is refused with the reason, and nothing is added. ' +
-            'Tell the operator the reason; `add_anyway` is theirs to decide. ' +
+            'Tell the operator the reason; adding the board all the same (`add_anyway`) is theirs to decide. ' +
             'If your client timed out first, the board may have been added anyway: list_sources before ' +
             "retrying (a retry then fails as 'already on the watchlist').",
         inputSchema: {
@@ -193,8 +193,9 @@ export function addWriteTools(server: McpServer) {
             url: z.string().max(2000).optional().describe("The company's careers or job URL; the web resolves it to a board."),
             source: z.string().max(40).optional().describe('Known ATS board, e.g. greenhouse, lever, ashby, workday.'),
             slug: z.string().max(300).optional().describe('Board identifier from the careers URL; for phenom "{host}/{domain}".'),
-            add_anyway: z.boolean().optional().describe('Add the board without the check. Only when the operator says so, ' +
-                'after they were told why the check refused it; never on your own.'),
+            add_anyway: z.boolean().optional().describe('Add a board whose check was refused or got no answer in the last hour. ' +
+                'Only when the operator says so, after you told them the reason; never on your own. With no such check, ' +
+                'the board is checked as usual. No effect on a board guessed from a careers page: that one must pass.'),
         },
         annotations: WRITE,
     }, ({ name, url, source, slug, add_anyway }) => write(async () => {
@@ -202,15 +203,15 @@ export function addWriteTools(server: McpServer) {
         if (!url && !(source && slug)) throw new ToolInputError('give url, or both source and slug')
         // The web resolves and validates first (slug guard, duplicate), so the worker only
         // ever fetches a board the web would accept.
-        const phenom = maybePhenom(url)
-        const board = data(await addToWatchlist({ ...(phenom ? { source: phenom.source, slug: phenom.slug } : { url, source, slug }),
-            name, dryRun: true }, 'mcp'))
-        if (phenom?.guessed || !add_anyway) {
+        const ask = { url, source, slug, name }
+        const board = data(await addToWatchlist({ ...ask, dryRun: true }, 'mcp'))
+        const refusedBefore = add_anyway && !board.guessed ? (await lastBoardCheck(board))?.reason : null
+        if (!refusedBefore) {
             const reason = await checkBoard({ source: board.source, slug: board.slug, name: board.name })
-            if (reason) throw new ToolInputError(`${board.source}/${board.slug} not added: ${reason}${phenom?.guessed ? `. ${NOT_PHENOM}` : ''}`)
+            if (reason) throw new ToolInputError(`${board.source}/${board.slug} not added: ${board.guessed ? guessRefused(reason) : reason}`)
         }
-        const added = data(await addToWatchlist({ source: board.source, slug: board.slug, name: board.name }, 'mcp'))
-        return { source: sourceView(added) }
+        const added = data(await addToWatchlist(ask, 'mcp'))
+        return { source: sourceView(added), ...(refusedBefore && { warning: `Added without a passing board check: ${refusedBefore}` }) }
     }))
 
     server.registerTool('remove_source', {

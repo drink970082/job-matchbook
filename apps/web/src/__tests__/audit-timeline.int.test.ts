@@ -91,6 +91,17 @@ test('a removed board can be put back while it is off the watchlist (#558)', asy
         ['Removed board Old', true], ['Removed board Back', undefined], ['Removed board Gone', true]])
 })
 
+test('of two removals of one board only the newest offers to put it back, on whatever page it is (#558)', async () => {
+    await write('watchlist', 'remove', { name: 'Old name', source: 'lever', slug: 'acme' }, 7, '2026-12-01T00:00:00.000Z')
+    await write('watchlist', 'remove', { name: 'Same slug', source: 'ashby', slug: 'acme' }, 7, '2026-12-01T01:00:00.000Z')
+    await write('watchlist', 'remove', { name: 'New name', source: 'lever', slug: 'acme' }, 8, '2026-12-02T00:00:00.000Z')
+    await write('watchlist', 'remove', 'not json', 9, '2026-12-03T00:00:00.000Z')
+    const first = await getActivityTimeline(undefined, 2)
+    const second = await getActivityTimeline(first.items[1].id, 2)
+    expect([...first.items, ...second.items].map((i) => [i.text, i.putBack])).toEqual([['Removed board 9', undefined], ['Removed board New name', true],
+        ['Removed board Same slug', true], ['Removed board Old name', undefined]])
+})
+
 test('a cut, its rescue and an undo in the web each read as what was done to the posting', async () => {
     const { id } = await prisma.job_postings.create({ data: makeJobPosting({ company_name: 'Acme', job_title: 'Engineer' }) })
     await cutJob(id)

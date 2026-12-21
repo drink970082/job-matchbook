@@ -20,7 +20,7 @@ export function useBoardCheck() {
         return () => { gone.current = true }
     }, [])
 
-    const ask = async (board: { source: string; slug: string; name: string }): Promise<Checked> => {
+    const ask = async (board: { url: string; name: string }): Promise<Checked> => {
         const asked = await answer(requestBoardCheck(board))
         if (!asked.success) return { error: asked.error }
         const until = Date.now() + GIVE_UP_MS
@@ -31,7 +31,7 @@ export function useBoardCheck() {
         }
         return { refused: 'no answer from the server' }
     }
-    const check = async (board: { source: string; slug: string; name: string }): Promise<Checked | null> => {
+    const check = async (board: { url: string; name: string }): Promise<Checked | null> => {
         setChecking(true)
         try {
             const result = await ask(board).catch(() => ({ refused: 'no answer from the server' }))

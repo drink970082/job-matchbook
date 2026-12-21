@@ -9,7 +9,7 @@ import { historyDay } from '@/lib/utils'
 
 // `day`: the day the change is for (an application's date, a status change's), as a date or a
 // timestamp; the page shows it when it is not the day of the write.
-// `putBack`: a removed board that is not on the watchlist now, so the page offers it (#558).
+// `putBack`: the newest removal of a board that is not on the watchlist now, so the page offers it (#558).
 export interface AuditItem { id: number; at: string; actor: string; text: string; day?: string; putBack?: boolean }
 export interface AuditPage { items: AuditItem[]; hasMore: boolean }
 
@@ -29,7 +29,18 @@ export async function getActivityTimeline(after?: number, limit = 30): Promise<A
     }))
     const back = new Set((removed.size ? await prisma.watchlist.findMany({ where: { OR: [...removed.values()] },
         select: { source: true, slug: true } }) : []).map((b) => `${b.source}/${b.slug}`))
-    const putBack = (id: number) => { const b = removed.get(id); return !!b && !back.has(`${b.source}/${b.slug}`) }
+    // The newest removal of each board, also one on an earlier page: an older one holds an older name and recipe.
+    const newest = new Map<string, number>()
+    for (const r of removed.size ? await prisma.audit_log.findMany({ where: { entity: { in: BOARDS }, action: 'remove' },
+        orderBy: [{ at: 'desc' }, { id: 'desc' }], select: { id: true, payload: true } }) : []) {
+        const { source, slug } = parseObject(r.payload)
+        if (!newest.has(`${source}/${slug}`)) newest.set(`${source}/${slug}`, r.id)
+    }
+    const putBack = (id: number) => {
+        const b = removed.get(id)
+        const key = b && `${b.source}/${b.slug}`
+        return !!key && !back.has(key) && newest.get(key) === id
+    }
     return { items: page.map((r) => ({ id: r.id, at: r.at, actor: r.actor, ...describe(r, jobs), ...(putBack(r.id) && { putBack: true }) })),
         hasMore: rows.length > take }
 }

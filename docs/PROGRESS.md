@@ -16,7 +16,8 @@ before changing them. No older research authorization schedules new provider cal
 
 - [#558](https://github.com/drink970082/job-matchbook/issues/558), branch
   `feat/558-sources-add-remove`: put a removed board back, change a board's address, check
-  before adding. Web and docs only; no worker code.
+  before adding. Web and docs only. Merges after #549, whose worker moves the stored postings
+  of a changed address; before that they could be closed under the old one.
 
 ## Do next — the pick order
 
