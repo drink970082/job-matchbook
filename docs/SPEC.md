@@ -2428,7 +2428,8 @@ changes it.
     or expiry (§7.2 "Client keys"). One made in Settings is stored as its hash and can be revoked
     there; one in `.env` ends when its line is removed and the web restarted. The web has no login,
     so whoever can open it can make a key, which outlives that access: the list with "last used"
-    is what shows it. The API is reachable only on the
+    is what shows it. The `Host` guard stops a browser page, not a local process: anything that can
+    reach the web port can send a forged `Host` and make a key. The API is reachable only on the
     loopback bind (or the operator's `WEB_BIND` mesh) and is off unless a key exists.
     The same keys open the MCP listener on `127.0.0.1:3001`, which `WEB_BIND` never
     moves; there a read key's guarantee is its session's tool set (read tools only),
