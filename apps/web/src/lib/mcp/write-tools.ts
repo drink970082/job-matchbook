@@ -181,7 +181,7 @@ export function addWriteTools(server: McpServer) {
             'Give the careers/job `url` (preferred: the web resolves it with the same resolver as the ' +
             'Sources tab) or `source` + `slug`, not both. Known-ATS boards only; a site that needs a custom ' +
             'recipe fails with that message (the onboard-board skill sets one up: it needs a coding agent and a ' +
-            'checkout of the repository on that machine, so a hosted client cannot). A careers page that may be a Phenom ' +
+            "checkout of the repository on the operator's machine, so a hosted client cannot). A careers page that may be a Phenom " +
             "board is tried as one. Fails with the web UI's message on " +
             "an unknown source, an invalid slug, or a duplicate. The worker reads the board's list once before " +
             'it is added (this call waits up to 40 seconds for it): a 404, a board that lists no postings, a ' +
