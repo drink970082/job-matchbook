@@ -113,6 +113,10 @@ application is in no state.
     may match nothing any more, so it may not be an empty board. The health `stopped_listing`.
 - **board check**: one read of a board's list outside a pass, to see whether it lists a posting:
   before the web or an AI client adds it, or the web changes its address.
+- **client key**: the secret an AI client sends to connect, with the scope `read` or
+  `read_write`. Made and revoked in Settings, or a line of `.env`. The key of a provider is a
+  **provider key**.
+- **connected client**: one row of the list in Settings of what can connect: a client key.
 - **AI client**: the user's assistant (Claude, ChatGPT). It reads the remaining set over
   MCP and analyzes it. It does not own elimination.
 

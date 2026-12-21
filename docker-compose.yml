@@ -57,11 +57,15 @@ services:
       # gitignored root `.env` to your own zone (e.g. TZ=America/New_York) and they
       # agree; leave it unset and the server keeps its previous UTC behavior.
       TZ: "${TZ:-UTC}"
-      # Bearer keys for MCP on port 3001 and for the write route /api/v1/watchlist
-      # (SPEC §7.2). Set them in the gitignored root `.env`; both empty = both answer 503
-      # (disabled).
+      # Two client keys for MCP on port 3001 and for the write route /api/v1/watchlist
+      # (SPEC §7.2), set in the gitignored root `.env`. Settings makes keys without them;
+      # with no key of either kind both answer 503 (disabled).
       ATS_API_KEY_READ_WRITE: "${ATS_API_KEY_READ_WRITE:-}"
       ATS_API_KEY_READ: "${ATS_API_KEY_READ:-}"
+      # Names, besides localhost and loopback addresses, at which Settings may create a key:
+      # the mesh name or address you open the web by (WEB_BIND above). A guard against DNS
+      # rebinding, so name only addresses that are yours.
+      WEB_HOSTS: "${WEB_HOSTS:-}"
       # Names the `worker` profile when the worker runs in its container: before the first
       # pass, Settings then offers no subscription CLI provider (codex, claude-code).
       COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"

@@ -37,3 +37,11 @@ def test_compose_starts_the_worker_only_under_its_profile():
     # The shared database is a DIRECTORY mount everywhere (PRINCIPLES 11, WAL sidecars).
     for name in ("web", "schema", "worker"):
         assert any(re.match(r"- \./db:/data(\s|$)", line) for line in services[name]), name
+
+
+def test_compose_passes_the_root_env_lines_the_web_reads():
+    """An `.env` line that compose does not pass on is silently ignored in the container."""
+    web = _services(COMPOSE.read_text(encoding="utf-8"))["web"]
+    for name in ("WEB_HOSTS", "ATS_API_KEY_READ_WRITE", "ATS_API_KEY_READ"):
+        assert f'{name}: "${{{name}:-}}"' in web, name
+        assert f"# {name}=" in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines(), name

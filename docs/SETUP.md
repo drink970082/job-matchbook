@@ -17,7 +17,7 @@ describes the deployment topology.
 | A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with no provider for a stage fails `settings_invalid` |
 | Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep or cut); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
-| `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs the read-write key (both off without a key) |
+| A client key, made in Settings, "Connect an AI client" | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs a read-and-write key (both off without a key) |
 
 A local GPU/Ollama and a résumé are not prerequisites. Subscription inference consumes allowance; metered APIs can incur separate
 bills.
@@ -231,38 +231,46 @@ the key: connect it only to a client or workspace you trust, and it exposes what
 tools return to that chat. MCP has no stdio server; a client that cannot speak HTTP needs
 a bridge (Claude Desktop below).
 
-**1. Set the keys.** Set `ATS_API_KEY_READ_WRITE` (and optionally `ATS_API_KEY_READ`) to
-long random values in the root `.env` and restart the web app (`docker compose up -d`).
-With no key MCP answers `503`. The Docker image sets `MCP_PORT=3001`; a web app run
-outside Docker serves MCP only with `MCP_PORT` set. Keep the value your client sends in a
-`chmod 600` file:
+**1. Create a key.** In the web app, Settings, "Connect an AI client": give the key a name,
+choose "Read and write" or "Read only", and press "Create key". The key is shown once, already
+inside the text of each client below; a lost key is replaced by a new one. The list under it shows
+each key's last use and revokes one: it fails from its next request. The step "Connect an AI
+client" in the setup checklist ticks once a client has connected.
+
+A key is created only from a page opened at `localhost` or a loopback address. If you open the web by
+another address of your own, such as a private mesh name (`WEB_BIND`), name it in `WEB_HOSTS` in the
+root `.env` and run `docker compose up -d`.
+
+The Docker image sets `MCP_PORT=3001`; a web app run outside Docker serves MCP only with
+`MCP_PORT` set. With no key at all MCP answers `503`. Keys can also be lines of the root `.env`,
+`ATS_API_KEY_READ_WRITE` and `ATS_API_KEY_READ` (long random values, then
+`docker compose up -d`): they work beside the ones made in Settings, which cannot revoke them.
+
+The onboard-board skill's add script reads a read-and-write key from `ATS_API_KEY` or from a
+file, for the web's `/api/v1/watchlist` (`ATS_API_URL` overrides its address, default
+`http://127.0.0.1:3000`):
 
 ```bash
-mkdir -p ~/.config/ats-mcp && grep '^ATS_API_KEY_READ_WRITE=' /abs/path/to/.env \
-  | cut -d= -f2- > ~/.config/ats-mcp/api-key && chmod 600 ~/.config/ats-mcp/api-key
+(umask 077; mkdir -p ~/.config/ats-mcp; cat > ~/.config/ats-mcp/api-key)   # paste the key, Enter, Ctrl-D
 ```
 
-Use `ATS_API_KEY_READ` instead for a read-only client. The setup checklist's
-"Connect an AI client" step ticks after the first write through MCP. The onboard-board
-skill's add script reads the same file (or `ATS_API_KEY`) for the web's `/api/v1/watchlist`;
-`ATS_API_URL` overrides its address (default `http://127.0.0.1:3000`).
-
-**2. Connect a client.** In the web app, Settings, "Connect an AI client" has the commands
+**2. Connect a client.** The same section has the commands
 below, a Claude Desktop config, and texts to give your client (set me up, log an
 application, update statuses from my email, catch up from older email), each with a Copy button. They are the files in
 [`apps/web/templates/mcp/`](../apps/web/templates/mcp/).
 
-Claude Code, Codex CLI or Gemini CLI on the same machine:
+Claude Code, Codex CLI or Gemini CLI on the same machine, with your key for `<key>`:
 
 ```bash
 claude mcp add --scope user --transport http ats http://127.0.0.1:3001/mcp \
-  --header "Authorization: Bearer $(cat ~/.config/ats-mcp/api-key)"
-export ATS_MCP_KEY="$(cat ~/.config/ats-mcp/api-key)"   # where codex runs, e.g. your shell profile
+  --header "Authorization: Bearer <key>"
+export ATS_MCP_KEY="<key>"   # where codex runs, e.g. your shell profile
 codex mcp add ats --url http://127.0.0.1:3001/mcp --bearer-token-env-var ATS_MCP_KEY
 gemini mcp add --scope user --transport http \
-  --header "Authorization: Bearer $(cat ~/.config/ats-mcp/api-key)" ats http://127.0.0.1:3001/mcp
+  --header "Authorization: Bearer <key>" ats http://127.0.0.1:3001/mcp
 ```
 
+Your shell history can keep a command with the key in it.
 `--scope user` registers the server for every directory. Claude Code stores the header,
 key included, in plain text in `~/.claude.json`; Codex reads the key from the
 environment at start and stores only the variable's name. [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/)
@@ -279,13 +287,13 @@ required, nothing to install by hand) with the key in plain text in its `env`: s
 ChatGPT, through [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels):
 install the tunnel client from the Platform tunnel settings (it needs a tunnel id, a
 runtime API key and Tunnels Read + Use access), then initialize a dedicated profile
-whose target is the MCP URL, without putting the keys in shell history. The tunnel
+whose target is the MCP URL, without putting the runtime key in shell history. The tunnel
 sends the `Authorization` header from a file that holds `Bearer <key>`: with the
 read-write key ChatGPT gets the write tools, with the read key only the read tools.
 As [`chatgpt.txt`](../apps/web/templates/mcp/chatgpt.txt) shows:
 
 ```bash
-(umask 077; printf 'Bearer %s' "$(cat ~/.config/ats-mcp/api-key)" > ~/.config/ats-mcp/auth-header)
+(umask 077; mkdir -p ~/.config/ats-mcp; printf 'Bearer %s' '<key>' > ~/.config/ats-mcp/auth-header)
 read -r -p 'OpenAI tunnel ID: ' ATS_TUNNEL_ID
 read -r -s -p 'Tunnel runtime API key: ' CONTROL_PLANE_API_KEY; printf '\n'
 export CONTROL_PLANE_API_KEY
@@ -319,6 +327,8 @@ remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 | Pass interval, Simplify feed, browser sources | DB | Settings, Sources; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium`. Both include `playwright-stealth`; without it a site behind a bot wall may not answer. A pass that renders a browser board without it says so, and `make doctor` names it. Without Playwright itself every browser board fails with the install command. With browser sources on, a Workday board behind a bot wall is also read through its career page in Chromium |
 | Watchlist | DB | The web Sources page (paste a careers URL, edit, remove, put back), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes |
 | AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next pass, no restart |
+| Client keys (MCP, `/api/v1/watchlist`) | DB (hashes only) | Settings, "Connect an AI client"; a revocation holds from the next request. The two `ATS_API_KEY_` lines of the root `.env`, if set, apply after a restart of the web |
+| `WEB_HOSTS`, the addresses besides localhost at which a client key can be created | root `.env` | `docker compose up -d` |
 | Database path (`DB_PATH`) | `apps/worker/.env`, native worker; compose sets it in the container | Required. Restart the worker; `--db` beats `DB_PATH` |
 | Downstream analysis rubric (optional) | ChatGPT/Claude task, project or accessible user-controlled document | Keep current and available to each run; memory is not a versioned config |
 | Application history and job evidence | Shared SQLite directory | Back up with SQLite-aware tools; preserve WAL sidecars |

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import packageJson from '../../../package.json'
 import { prisma } from '@/lib/db'
 import { keyScope, type Scope } from '@/lib/api-v1'
+import { noteAiClient } from '@/lib/client-keys'
 import { getJobPosting, getJobPostings, getStateCounts } from '@/lib/job-actions'
 import { POSTING_STATES } from '@/lib/posting-state.mjs'
 import { getApplication, getApplicationHistory, getApplications } from '@/lib/application-actions'
@@ -382,13 +383,20 @@ const json = (status: number, error: string, headers: Record<string, string> = {
     Response.json({ error }, { status, headers })
 
 // One stateless request: auth, then a server built for the key's scope. POST only; there is
-// no session and no server-sent stream to resume.
+// no session and no server-sent stream to resume, so a revoked key fails its next request.
 export async function handleMcpRequest(req: Request): Promise<Response> {
     if (new URL(req.url).pathname !== '/mcp') return json(404, 'Not found: the MCP endpoint is /mcp')
-    const scope = keyScope(req)
+    let scope: Awaited<ReturnType<typeof keyScope>>
+    try {
+        scope = await keyScope(req)
+    } catch (e) {
+        console.error('MCP: the key could not be checked:', e)
+        return json(500, 'ATS web failed; see the web server log')
+    }
     if (scope === 'disabled') return json(503, 'MCP disabled: no key configured')
     if (!scope) return json(401, 'Invalid or missing API key', { 'WWW-Authenticate': 'Bearer' })
     if (req.method !== 'POST') return json(405, 'Method not allowed', { Allow: 'POST' })
+    await noteAiClient()
     const server = createMcpServer(scope)
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     await server.connect(transport)

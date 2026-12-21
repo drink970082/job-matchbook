@@ -200,6 +200,16 @@ CREATE TABLE "runtime_secrets" (
     "updated_at" TEXT NOT NULL
 );
 
+CREATE TABLE "api_keys" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "name" TEXT NOT NULL,
+    "scope" TEXT NOT NULL,
+    "key_hash" TEXT NOT NULL,
+    "created_at" TEXT NOT NULL,
+    "last_used_at" TEXT,
+    "revoked_at" TEXT
+);
+
 CREATE TABLE "connection_tests" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "requested_at" TEXT NOT NULL,
@@ -244,3 +254,4 @@ CREATE INDEX "audit_log_entity_id_idx" ON "audit_log"("entity", "id");
 
 CREATE INDEX "pass_records_started_at_idx" ON "pass_records"("started_at");
 
+CREATE UNIQUE INDEX "api_keys_key_hash_key" ON "api_keys"("key_hash");

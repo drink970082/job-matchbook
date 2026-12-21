@@ -1,3 +1,5 @@
+import { ConnectedClients } from './ConnectedClients'
+import { ConnectionTemplates } from './ConnectionTemplates'
 import { CopyBlock } from './CopyBlock'
 import type { McpTemplates } from '@/lib/mcp/templates'
 
@@ -14,19 +16,15 @@ export function AiClientSettings({ templates }: { templates: McpTemplates }) {
                     provider below, which evaluates the postings.
                 </p>
             </div>
+            <ConnectedClients templates={templates} />
             <details>
                 <summary className="cursor-pointer text-sm font-medium">Connection templates</summary>
                 <div className="mt-2 space-y-3 text-sm text-muted-foreground">
                     <p>
-                        This app serves MCP at <code>http://127.0.0.1:3001/mcp</code>. A client sends the value
-                        of <code>ATS_API_KEY_READ_WRITE</code> from your <code>.env</code> as a Bearer key,
-                        or <code>ATS_API_KEY_READ</code> for the read tools only.
+                        This app serves MCP at <code>http://127.0.0.1:3001/mcp</code>. A new key above comes with these
+                        texts filled in; here, put yours in place of <code>&lt;key&gt;</code>.
                     </p>
-                    <CopyBlock label="Claude Code" text={templates['claude-code.txt']} />
-                    <CopyBlock label="Claude Desktop (claude_desktop_config.json, bridged by npx mcp-remote)" text={templates['claude-desktop.json']} />
-                    <CopyBlock label="Codex CLI" text={templates['codex.txt']} />
-                    <CopyBlock label="Gemini CLI" text={templates['gemini-cli.txt']} />
-                    <CopyBlock label="ChatGPT (Secure MCP Tunnel)" text={templates['chatgpt.txt']} />
+                    <ConnectionTemplates templates={templates} />
                 </div>
             </details>
             <details>

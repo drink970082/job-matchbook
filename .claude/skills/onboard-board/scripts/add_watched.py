@@ -59,8 +59,8 @@ def write_client():
         sys.exit("error: the write key must be one line of ASCII with no spaces")
     client = write_client_from_env(env)
     if client is None:
-        sys.exit(f"error: no write key: set ATS_API_KEY or put the web's ATS_API_KEY_READ_WRITE "
-                 f"value in {key_file()} (docs/SETUP.md, \"enable writes\")")
+        sys.exit(f"error: no write key: make a read-and-write key in the web (Settings, Connect an "
+                 f"AI client), then set ATS_API_KEY or put it in {key_file()} (docs/SETUP.md, Path D)")
     return client
 
 

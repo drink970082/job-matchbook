@@ -7,6 +7,16 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Client keys are made and revoked in Settings (#550)**: "Connect an AI client" makes a key from a
+  name and a scope and shows it once, inside the text that connects each client; "Connected clients"
+  lists the keys with their last use and revokes one from its next request. The two `.env` keys work
+  as before and are listed as such. Only a page opened at localhost, a loopback address or a name in
+  the new `WEB_HOSTS` line of `.env` can create a key. "Connect an AI client" in the setup checklist
+  now ticks on the first authorized MCP request, not on the first write. The connection templates hold
+  one `<key>` to replace, not a file to create. **Upgrade**: one new table, `api_keys`. Run
+  `prisma db push` first (the compose `schema` service does), then start the new worker and web. To
+  create keys from another address than the machine itself, set `WEB_HOSTS` in the root `.env`
+  before `docker compose up -d`.
 - **Boards can be put back and moved, and are checked before they are added (#558)**: a removed board
   has "Put back" in the removal message and on its Activity line, recipe included. The Sources tab
   edits a board's name and address; on the same platform, a stored posting stays open while the new

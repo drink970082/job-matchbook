@@ -5,7 +5,7 @@
       "args": ["-y", "mcp-remote@0.1.49", "http://127.0.0.1:3001/mcp", "--allow-http",
                "--header", "Authorization:${ATS_MCP_AUTH}"],
       "env": {
-        "ATS_MCP_AUTH": "Bearer <paste the contents of ~/.config/ats-mcp/api-key>"
+        "ATS_MCP_AUTH": "Bearer <key>"
       }
     }
   }

@@ -159,7 +159,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
 
 | Piece | Runs in | Talks to |
 |-------|---------|----------|
-| Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1/watchlist` on the same loopback port, enabled by `ATS_API_KEY_READ_WRITE` in the root `.env` (§7.2); serves MCP at `/mcp` on its own loopback port 3001, with that key or the read-only `ATS_API_KEY_READ` (§7.2 `lib/mcp/`) |
+| Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1/watchlist` on the same loopback port, enabled by a client key (§7.2 "Client keys"); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
 | fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python3 -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web's board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter when triage runs on `openrouter-native` |
 | schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | Ollama | **host** (GPU) — not containerized | — |
@@ -793,7 +793,7 @@ record, the loopback write API, and the MCP server. It reads the shared database
 through Prisma and writes only through Server Actions.
 
 - **`lib/*-actions.ts` — every mutation and aggregation**, one `'use server'` file per
-  domain (`activity-`, `analytics-`, `application-`, `audit-`, `category-`, `csv-`, `job-`, `link-`,
+  domain (`activity-`, `analytics-`, `application-`, `audit-`, `category-`, `client-key-`, `csv-`, `job-`, `link-`,
   `profile-`, `provider-`, `setup-`, `source-settings-`, `watchlist-actions.ts`). The application rules
   they share live in `application-rules.ts`, the actor check and the literal `LIKE` pattern in
   `action-helpers.ts`; neither is `'use server'`, so they are not endpoints. Each write
@@ -808,22 +808,32 @@ through Prisma and writes only through Server Actions.
 - **`app/api/v1/watchlist/route.ts` — the key-scoped write API: `POST` adds a board, and
   there is no other route.** Its caller is onboard-board's `add_watched.py`, which can send
   the recipe MCP `add_source` does not take. It is a thin wrapper over `addToWatchlist`,
-  so write validation exists once, and stamps `actor='mcp'`. Auth (`lib/api-v1.ts`):
-  `Authorization: Bearer <key>` against
-  `ATS_API_KEY_READ_WRITE` (scope `read_write`) or `ATS_API_KEY_READ` (scope `read`),
-  compared in constant time; neither set is `503` (disabled, never open), a missing or
-  wrong key `401`, a read key `403`, and an action's `{success: false}` or a
+  so write validation exists once, and stamps `actor='mcp'`. Auth: `Authorization: Bearer
+  <key>` with a client key (below); no key anywhere is `503` (disabled, never open), a missing,
+  wrong or revoked key `401`, a read key `403`, and an action's `{success: false}` or a
   malformed body or field (`ApiInputError`) a `400` with its own text. Anything else thrown
   (a database failure) is logged by the web and answered `500` with a fixed message, never
   its text, which can name the database path.
+- **Client keys (#550)** (`keyScope` in `lib/api-v1.ts`, `lib/client-keys.ts`), for MCP and
+  `/api/v1/watchlist` alike. The two `.env` keys, `ATS_API_KEY_READ_WRITE` (scope `read_write`)
+  and `ATS_API_KEY_READ` (scope `read`), are compared first, in constant time and with no database
+  read; any other key is looked up by its SHA-256 in `api_keys`, on every request, so a revoked key
+  fails its next one. A lookup that fails is a `500`, never a scope. A key made in Settings
+  (`lib/client-key-actions.ts`) is `ats_` and 256 random bits; only its hash is stored, and the
+  answer to its creation is the one place that holds it. A creation needs a `Host` (and an
+  `X-Forwarded-Host`) that is `localhost`, a loopback address or a name in `WEB_HOSTS` (the root
+  `.env`): a page that rebinds its DNS name to the web passes the `Origin` check and could read the
+  key. `last_used_at` is written at most once a minute. The first authorized MCP request, with any
+  key, stores its time in `app_settings` (`ai_client_connected_at`). MCP and `/api/v1` cannot
+  create, list or revoke a key.
 - **`lib/mcp/` — the MCP server inside the web (#257).** Streamable HTTP,
   stateless, `POST /mcp` only (any other path `404`, another method `405`), on its own
   listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
   default `127.0.0.1`; it logs `MCP listening on host:port`, and a bind failure exits the
   process so the container restarts). The image sets `MCP_PORT=3001` and `MCP_HOST=0.0.0.0`; compose
   publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
-  other web route. Keys are read as `/api/v1/watchlist` reads them (`keyScope`): none set `503`, a
-  missing or wrong key `401`. Each request builds a server for its key's scope (§9 "MCP
+  other web route. It takes the client keys above: none anywhere `503`, a
+  missing, wrong or revoked key `401`. Each request builds a server for its key's scope (§9 "MCP
   key scope"). Both scopes list twelve read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
@@ -973,7 +983,7 @@ through Prisma and writes only through Server Actions.
     `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`, which the worker's
     `requirements_candidate()` and `triage_texts()` also run):
     a default provider stored, a requirement set, triage set up (a target role), a board watched, a posting fetched, the profile confirmed. The
-    AI client step is the one optional step. Between the first fetch and the confirmation its last
+    AI client step is the one optional step: it ticks on the first authorized MCP request, or on an MCP write already stored. Between the first fetch and the confirmation its last
     step shows the funnel of the latest pass, with the drops by title and age to judge the
     title lists by, and how many postings are in progress (`intake`, with `in_progress`).
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
@@ -986,11 +996,15 @@ through Prisma and writes only through Server Actions.
     checklist re-read what is stored. The second click of a double click does nothing. The AI client step links to the Settings
     section below and holds no copy of it.
   - **Connect an AI client** (`AiClientSettings`, the first section of Settings, at
-    `/settings#ai-client`, whether or not setup is complete): the copy-paste texts of
+    `/settings#ai-client`, whether or not setup is complete): `ConnectedClients` makes a client key
+    from a name and a scope, and shows it once, inside each client's text; it is in the component's
+    state alone, so leaving the page loses it. "Connected clients" lists every key (name, kind,
+    scope, created, last used): one from `.env` as that, with nothing to revoke, and a revoked one
+    last. Below are the copy-paste texts of
     `apps/web/templates/mcp/` (`lib/mcp/templates.ts`). The connection templates each point at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, Claude Code, the Codex CLI and Gemini CLI by a one-time terminal
-    command) and show no key. The texts to give a client ("Set me up", "Log an application", "Update
+    command) and show `<key>` where the key goes. The texts to give a client ("Set me up", "Log an application", "Update
     statuses from my email", "Catch up from older email") carry the rules of the server instructions in the user's words, since a
     client may not show those. "Set me up" ends with `get_setup_status` and names the two
     steps only the user can do, in the web: the AI provider and the confirmation. The catch-up is
@@ -1007,10 +1021,10 @@ through Prisma and writes only through Server Actions.
 
 *Class: **Snapshot** — mirrors `schema.prisma` (the real source of truth); if they disagree, update this spec.*
 
-Fifteen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
+Sixteen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
 `status_history`, `job_postings`, `watchlist`, `audit_log`, `app_settings`,
 `requirements_verdicts`, `triage_verdicts`, `overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
-`connection_tests`, `board_checks`, `pass_records`). Dates are stored as **ISO-8601 strings** for sortability and
+`api_keys`, `connection_tests`, `board_checks`, `pass_records`). Dates are stored as **ISO-8601 strings** for sortability and
 timezone-independence (`date_applied` as `YYYY-MM-DD`; timestamps as full ISO with
 millisecond precision to match Prisma / the worker's `_now()`).
 
@@ -2183,6 +2197,12 @@ changes it.
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
 | The texts Settings offers to copy carry the rules of the server instructions | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the texts to copy carry the rules of the server instructions (#477)` |
+| A key made in the web has its scope on MCP and `/api/v1`, and no MCP tool concerns keys | `apps/web/src/__tests__/client-keys.int.test.ts::a key made in the web works with no .env key; a read key lists no write tool and may not write` |
+| A revoked key fails its next request | `apps/web/src/__tests__/client-keys.int.test.ts::a revoked key fails its next request on MCP and /api/v1, also for a client that is connected` |
+| The `.env` keys work beside stored ones, with no database read | `apps/web/src/__tests__/client-keys.int.test.ts::both .env keys work beside stored ones, need no database, and show as from .env with no way to revoke` |
+| A client key is in no log, audit row, read or stored value | `apps/web/src/__tests__/client-keys.int.test.ts::the key is in no log, audit row, later read or stored value; the audit names it and its scope` |
+| A key is created only at loopback or a `WEB_HOSTS` name | `apps/web/src/__tests__/client-keys.int.test.ts::a request at a foreign Host creates nothing, whatever a proxy header says` |
+| The first authorized MCP request ticks the AI client step | `apps/web/src/__tests__/client-keys.int.test.ts::the first authorized MCP request ticks "Connect an AI client", with a read or .env key too` |
 | MCP serves no prompt, to either key | `apps/web/src/__tests__/mcp.int.test.ts::no prompt is served to either key (#476)` |
 | The write instructions carry the rules on duplicates, guessing, email text and the go-ahead | `apps/web/src/__tests__/mcp-write.int.test.ts::the write instructions carry the rules on duplicates, guessing, email text and the go-ahead (#476)` |
 | `list_jobs` says that a partial or failed read is never "no jobs" | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs says that a partial or failed read is not an empty one (#476)` |
@@ -2404,9 +2424,12 @@ changes it.
     server-side web-request attack surfaces that presume a reachable, adversarial
     network client — not a concern for a server that only accepts connections from
     `127.0.0.1`. Revisit at the next Next.js major upgrade.
-  - **The `/api/v1/watchlist` and MCP keys are static bearer secrets** read from the env, compared in
-    constant time, with no rotation or expiry. The API is reachable only on the
-    loopback bind (or the operator's `WEB_BIND` mesh) and is off unless a key is set.
+  - **The client keys of `/api/v1/watchlist` and MCP are static bearer secrets** with no rotation
+    or expiry (§7.2 "Client keys"). One made in Settings is stored as its hash and can be revoked
+    there; one in `.env` ends when its line is removed and the web restarted. The web has no login,
+    so whoever can open it can make a key, which outlives that access: the list with "last used"
+    is what shows it. The API is reachable only on the
+    loopback bind (or the operator's `WEB_BIND` mesh) and is off unless a key exists.
     The same keys open the MCP listener on `127.0.0.1:3001`, which `WEB_BIND` never
     moves; there a read key's guarantee is its session's tool set (read tools only),
     enforced in code on the read-write Prisma connection, not a read-only connection.
