@@ -70,11 +70,11 @@ function theRest(s: WatchlistRow) {
         s.last_inactive ? `${s.last_inactive} already closed` : ''].filter(Boolean).join(', ') || null
 }
 
-// Since when a board fails: the day it was last fetched well. A row older than that date's column
-// (#556) can fail with none stored.
-function failingSince(s: WatchlistRow) {
-    if (s.last_ok_at) return `failing since ${s.last_ok_at.slice(0, 10)}`
-    return s.ever_listed === 0 ? 'never fetched well since it was added' : 'failing since: not known yet'
+// The day a failing board was last fetched well. A row older than that date's column (#556) can
+// fail with none stored.
+function lastWell(s: WatchlistRow) {
+    if (s.last_ok_at) return `last fetched well ${s.last_ok_at.slice(0, 10)}`
+    return s.ever_listed === 0 ? 'never fetched well since it was added' : 'last fetched well: not known yet'
 }
 
 function LastFetch({ s }: { s: WatchlistRow }) {
@@ -89,7 +89,7 @@ function LastFetch({ s }: { s: WatchlistRow }) {
         never_fetched: ['Never fetched', 'text-muted-foreground', at],
         disabled: ['Not fetched: browser sources are off', 'text-muted-foreground',
             'The worker skips browser-recipe boards unless browser sources are on (Settings, Sources)'],
-        fetch_failed: [`Fetch failed: ${errorCategoryLabel(s.last_fetch_status)} (${failingSince(s)})`, 'text-red-600',
+        fetch_failed: [`Fetch failed: ${errorCategoryLabel(s.last_fetch_status)} (${lastWell(s)})`, 'text-red-600',
             `${at}. ${s.last_ok_at ? `Last fetched well ${s.last_ok_at}. ` : ''}${FAILED_HINT[s.last_fetch_status ?? ''] ?? (recipe
                 ? 'A 404 is usually a page that moved: its address is in the recipe'
                 : 'A 404 is usually a wrong slug, or the company moved platforms: Edit changes the address')}`],

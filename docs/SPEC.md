@@ -1399,7 +1399,7 @@ to other adapters.
   a pass last ended `ok`, and `ever_listed`, 0 while no pass has seen the board list a posting since
   it was added, 1 after. Both are filled from the previous record where a row is older than the columns,
   and are NULL, "not known yet", where that does not say. A new address clears them too. The Sources
-  tab shows them: "failing since" the day of `last_ok_at`, the counts beside "0 stored", and "Listed
+  tab shows them: a failed board's "last fetched well" day, from `last_ok_at`, the counts beside "0 stored", and "Listed
   nothing since it was added: check its address". A
   failed write of the record itself (a locked DB) is logged `health not recorded` and
   changes nothing else. A `browser` row skipped while browser sources are off is recorded
@@ -2111,7 +2111,7 @@ changes it.
 | A board's counts are the pass's own and add up to what it listed, stored postings included | `apps/worker/tests/test_pipeline.py::test_a_boards_counts_say_where_every_listed_posting_went` |
 | The day a board was last fetched well outlives its failures, and so does whether it ever listed a posting | `apps/worker/tests/test_pipeline.py::test_the_last_good_fetch_and_ever_listed_outlive_a_pass` |
 | On a row older than the columns, both are unknown rather than false | `apps/worker/tests/test_pipeline.py::test_a_row_older_than_the_columns_gets_only_what_its_record_says` |
-| The Sources tab says since when a board fails, why nothing was stored, and that it never listed anything | `apps/web/src/components/__tests__/SourcesTab.test.tsx::says since when a board fails, why nothing was stored, and that it never listed a posting (#556)` |
+| The Sources tab says when a failing board was last fetched well, why nothing was stored, and that it never listed anything | `apps/web/src/components/__tests__/SourcesTab.test.tsx::says when a failing board was last fetched well, why nothing was stored, and that it never listed a posting (#556)` |
 | MCP `list_sources` names every health state | `apps/web/src/__tests__/mcp.int.test.ts::sources, profile, setup status and link suggestions read through the web actions` |
 | The worker's and the web's teaser thresholds are the same | `apps/worker/tests/test_source_enums_sync.py::test_teaser_threshold_matches_web` |
 | The web's MCP `add_source` refuses a board the worker's check cannot verify, or that no worker answers | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source refuses, adding nothing, when no worker answers the board check` |
