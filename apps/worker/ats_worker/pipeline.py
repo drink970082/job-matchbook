@@ -31,10 +31,10 @@ from queue import SimpleQueue
 from . import db, requirements
 from .requirements.errors import OWN_FAILURE_CATEGORIES
 from .triage import TRIAGE_ATTEMPTS, TRIAGE_GIVEN_UP, TriageError
-from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_COMPLETE_SOURCES,
+from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, MOVES_BY_ID_SOURCES, REPORTS_COMPLETE_SOURCES,
                     REPORTS_INACTIVE_SOURCES, REPORTS_STOP_SOURCES, REPORTS_TEXTLESS_SOURCES,
                     STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES, STUB_OBSERVES_SOURCES,
-                    detail_host, pass_boundary, recheck_id)
+                    detail_host, moved_with_board, pass_boundary, recheck_id)
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
 from .scope import prefilter_postings
@@ -43,6 +43,25 @@ from .util import BotWall, to_iso_date
 
 
 # --- fetch ----------------------------------------------------------------
+
+def _take_over(conn, board, ids: set, paths: set) -> None:
+    """A watchlist board lists stored postings of a slug that is not on the watchlist: the board
+    moved, or was removed and added again. They take its slug, else the closure stages ask the
+    old address, whose 404 closes what the new one lists. `paths` are recheck ids, for stubs
+    that carry no id."""
+    if board["source"] not in MOVES_BY_ID_SOURCES:
+        return
+    ids, paths = ids - {""}, paths - {None}
+    if not ids and not paths:
+        return
+    moved = [row["id"] for row in db.postings_off_the_watchlist(conn, board["source"], board["slug"])
+             if (row["external_id"] in ids or (paths and recheck_id(row) in paths))
+             and moved_with_board(row, board["slug"], board["name"])]
+    if moved:
+        db.move_postings(conn, moved, board["slug"])
+        print(f"[fetch] {board['source']}/{board['slug']}: took over {len(moved)} stored posting(s) "
+              "of an address off the watchlist")
+
 
 def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
               title_exclude=None, max_age_days=0, candidate=None,
@@ -59,7 +78,8 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     figures, or the failure's error category.
 
     Before any filter, every id the board listed — returned, or seen only by the stub
-    gate — is recorded as observed (`db.record_board_listing`). For a source in
+    gate — first takes over the stored posting of a board that moved (`_take_over`), then
+    is recorded as observed (`db.record_board_listing`). For a source in
     `ABSENCE_CLOSURE_SOURCES` a stored posting missing from that complete list counts
     one absence, and so for one in `REPORTS_COMPLETE_SOURCES` on a pass whose list the
     adapter knows to be whole; a raising fetch records nothing, and an empty list counts
@@ -123,6 +143,8 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             # (and every non-recipe adapter) is called exactly as before.
             kw = {"recipe": c["recipe"]} if c.get("recipe") is not None else {}
             gated: set[str] = set()   # ids the stub gate saw, including dropped ones
+            stubs: set[str] = set()   # the same, also where a stub does not prove a posting live
+            paths: set[str] = set()   # recheck ids of the stubs that carry no id
             # Stub-gate verdicts, counted per call rather than per id: a workday stub
             # carries no external_id, so `gated` cannot count what was listed.
             verdicts = {"calls": 0, "drop": 0}
@@ -144,8 +166,10 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                 observes = c["source"] in STUB_OBSERVES_SOURCES
 
                 def _observed_keep(stub, _gated=gated, _v=verdicts, _obs=observes,
-                                   _ask=set(rescued)):
+                                   _ask=set(rescued), _stubs=stubs, _paths=paths):
                     ext = str(stub.get("external_id") or "")
+                    _stubs.add(ext)
+                    _paths.add(stub.get("recheck_id"))
                     if _obs and ext:
                         _gated.add(ext)
                     if ext in _ask:
@@ -178,6 +202,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             tally["listed"] += listed
             tally["detail_failed"] += detail_failed
             tally["inactive"] += len(inactive)
+            _take_over(conn, c, stubs | returned | complete, paths)
             closed = db.record_board_listing(
                 conn, c["source"], c["slug"], gated | returned, now=now, also_listed=complete,
                 count_absence=not stopped and (

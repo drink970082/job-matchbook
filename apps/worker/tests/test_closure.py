@@ -10,7 +10,7 @@ import pytest
 
 from ats_worker import db, pipeline
 from ats_worker.fetch import (ABSENCE_CLOSURE_SOURCES, REPORTS_COMPLETE_SOURCES, STUB_GATE_SOURCES,
-                              fetch_company, fetch_one_company)
+                              fetch_company, fetch_one_company, workday)
 from ats_worker.requirements import candidate_hash
 from tests._helpers import NOW, FakeResponse, insert_boards, make_posting
 
@@ -417,3 +417,129 @@ def test_a_board_whose_last_posting_closed_is_still_listed_for_a_while_so_it_can
     assert off("2026-06-20T08:00:00.000Z") == ("available", 1)
     conn.execute("UPDATE job_postings SET source_state='closed',verdict='cut'")
     assert off("2026-06-20T09:00:00.000Z") == ("closed", 0)     # a cut one: nobody would see it reopen
+
+
+# --- a watched board that moved to another address (#329, #559) -----------
+# Its stored postings carry the old slug, which the re-check and the off-watchlist list ask.
+
+class _Gone(Exception):
+    response = FakeResponse(status_code=404)
+
+
+def _moved_pass(conn, now, lists, *, source, to, old, name="Acme"):
+    """One pass after the move. `lists`: what the board fetch serves; `old`: what the old slug's
+    list serves, an exception raises. The old address answers 404 for every posting."""
+    asked = []
+
+    def one(_source, slug, _key, _name):
+        asked.append(slug)
+        if slug != to:
+            raise _Gone()
+        return make_posting("any", source=source)
+
+    def off(_source, slug, _name):
+        asked.append(slug)
+        if isinstance(old, Exception):
+            raise old
+        return [make_posting(i, source=source) for i in old]
+
+    boards = db.get_watchlist(conn)
+    pipeline.run_fetch(conn, boards, None, now=now, fetch_fn=lists)
+    pipeline.run_off_watchlist(conn, now=now, fetched=boards, fetch_fn=off)
+    pipeline.run_expire(conn, now=now, detail_fetch_fn=one)
+    return asked
+
+
+def _listing(source, *ids):
+    def fetch_fn(_source, _slug, _name, *, keep=None, **kw):
+        out = [make_posting(i, source=source) for i in ids]
+        for p in out:
+            if keep:
+                keep(p)
+        return out
+    return fetch_fn
+
+
+MOVES = {"greenhouse": ("acme", "acme-labs"), "lever": ("acme", "acme-labs"), "ashby": ("acme", "acme-labs"),
+         "workable": ("acme", "acme-labs"), "pinpoint": ("acme", "acme-labs"),
+         "smartrecruiters": ("acme", "acme-labs"), "workday": ("acme/wd1/Old", "acme/wd1/New"),
+         "phenom": ("old.acme.com/acme.com", "new.acme.com/acme.com")}
+
+
+@pytest.mark.parametrize("old", [_Gone(), ["other"]], ids=["old address 404", "old address lists other jobs"])
+@pytest.mark.parametrize("source", sorted(MOVES))
+def test_a_moved_board_keeps_its_postings_open_whatever_the_old_address_says(db_path, source, old):
+    conn = db.connect(db_path)
+    was, to = MOVES[source]
+    url = "https://acme.wd1.myworkdayjobs.com/Old/job/Remote/Engineer_R1"
+    db.upsert_postings(conn, [make_posting("j1", source=source, company_slug=was, job_url=url)], now=NOW)
+    conn.execute("UPDATE job_postings SET source_absent_count=2")
+    insert_boards(conn, _board(source, to))
+    for now in PASS_TIMES:
+        asked = _moved_pass(conn, now, _listing(source, "j1"), source=source, to=to, old=old)
+        row = _row(conn, "j1", source)
+        assert (row["source_state"], row["company_slug"], row["source_absent_count"]) == ("available", to, 0)
+        assert was not in asked
+
+
+def test_watched_boards_that_overlap_do_not_trade_rows(db_path):
+    conn = db.connect(db_path)
+    _seed(conn, ["shared"], slug="a")
+    insert_boards(conn, [*_board(slug="a"), *_board(slug="b")])
+    for now in PASS_TIMES:
+        _moved_pass(conn, now, _listing("greenhouse", "shared"), source="greenhouse", to="a", old=_Gone())
+        assert _row(conn, "shared")["company_slug"] == "a"
+
+
+def test_only_a_watchlist_board_takes_over_a_posting(db_path):
+    conn = db.connect(db_path)
+    _seed(conn, ["fed"], slug="old")
+    # An off-watchlist list, the feed's store, and a board removed while the pass ran.
+    pipeline.run_off_watchlist(conn, now=NOW, fetch_fn=lambda *a: [make_posting("fed")])
+    db.upsert_postings(conn, [make_posting("fed", company_slug="new")], now=NOW)
+    pipeline.run_fetch(conn, _board(slug="new"), None, now=NOW, fetch_fn=_listing("greenhouse", "fed"))
+    assert _row(conn, "fed")["company_slug"] == "old"
+
+
+@pytest.mark.parametrize("source, came_back", [
+    ("smartrecruiters", False), ("phenom", False), ("workday", False), ("workday", True)])
+def test_a_posting_seen_only_as_a_stub_moves_with_its_board(db_path, source, came_back):
+    # Dropped by its title or age, or its detail failed: the list still shows it.
+    conn = db.connect(db_path)
+    was, to = MOVES[source]
+    url = "https://acme.wd1.myworkdayjobs.com/en-US/Old/job/Remote/Engineer_R1"
+    db.upsert_postings(conn, [make_posting("j1", source=source, company_slug=was, job_url=url)], now=NOW)
+    conn.execute("UPDATE job_postings SET source_absent_count=2")
+    insert_boards(conn, _board(source, to))
+
+    def fetch_fn(_source, _slug, _name, *, keep, **kw):
+        stub = make_posting("j1", source=source, job_title="Dropped")
+        if source == "workday":
+            stub = workday.parse_stub({"title": "Dropped", "externalPath": "/job/Remote/Engineer_R1"}, "Acme")
+        keep(stub)
+        return [make_posting("j1", source=source)] if came_back else []
+
+    for now in PASS_TIMES:
+        asked = _moved_pass(conn, now, fetch_fn, source=source, to=to, old=_Gone())
+        row = _row(conn, "j1", source)
+        assert (row["source_state"], row["company_slug"], row["source_absent_count"]) == ("available", to, 0)
+        assert set(asked) == {to}
+
+
+@pytest.mark.parametrize("source, was, to, name, moves", [
+    ("greenhouse", "acme", "other", "Other", True),              # one id space for the platform
+    ("pinpoint", "acme", "other", "Other", False),
+    ("pinpoint", "acme", "other", " ACME ", True),
+    ("workday", "acme/wd1/Old", "acme/wd5/New", "Other", True),   # the same tenant
+    ("workday", "acme/wd1/Jobs", "other/wd1/Jobs", "Other", False),
+    ("phenom", "a.com/acme.com", "b.com/ACME.com", "Other", True),  # the same domain
+    ("phenom", "a.com/acme.com", "a.com/other.com", "Other", False),
+    ("icims", "careers-acme", "jobs-acme", "Acme", False),       # small ids, and nothing asks the old slug
+    ("custom", "acme", "acme2", "Acme", False),
+    ("browser", "acme", "acme2", "Acme", False)])
+def test_an_id_that_two_companies_can_share_moves_only_within_one_company(db_path, source, was, to, name, moves):
+    conn = db.connect(db_path)
+    db.upsert_postings(conn, [make_posting("7", source=source, company_slug=was, company_name="Acme")], now=NOW)
+    insert_boards(conn, [{"source": source, "slug": to, "name": name}])
+    pipeline.run_fetch(conn, db.get_watchlist(conn), None, now=NOW, fetch_fn=_listing(source, "7"))
+    assert _row(conn, "7", source)["company_slug"] == (to if moves else was)

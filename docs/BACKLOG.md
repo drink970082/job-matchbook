@@ -29,6 +29,11 @@ data before selecting it.
   not warned. Telling it cheaply needs the browser path without starting Playwright's driver.
 - **A paused smartrecruiters posting off the watchlist stays closed when it resumes:** the
   re-check closes it on `active: false`, and only a watchlist list or a new listing reopens one.
+- **A moved board whose new address fails can lose postings for that pass:** until the new
+  address has listed them, they keep the old slug, and its 404 closes them. The next good list
+  takes them over and reopens those it returns; one it shows only as a stub (workday,
+  smartrecruiters) stays closed. The same holds for a renamed company on pinpoint, or one that
+  also changed its tenant on workday or its domain on phenom: the rows do not move at all.
 - **In-progress postings wait for their closure re-check while 50 or more kept ones can be
   checked:** a pass re-checks 50, the kept ones first. The order is the operator's choice.
 - **A board off the watchlist that is empty or gone never closes its postings:** an empty list

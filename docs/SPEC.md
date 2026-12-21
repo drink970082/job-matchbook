@@ -717,6 +717,19 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     it; any other list of theirs counts nothing. An id on a list ends that posting's run of
     absences also when the posting did not come back (dropped by a filter, its detail failed) or is
     stored under another board of the same source; neither stamps it as seen nor reopens it.
+  - **A stored posting follows its board to a new slug.** When a watchlist board lists a stored
+    posting of its source whose `company_slug` is not on the watchlist (the board moved, or was
+    removed and added again), the row takes the listing board's slug and its absences start
+    again (`pipeline._take_over`). Else the re-check and `run_off_watchlist` ask the old
+    address, whose 404 closes what the new one lists. An id seen only as a stub counts (title or
+    age dropped, detail failed); a workday stub carries none and is matched by its `/job/...`
+    path. A row whose slug is still watched keeps it, so boards that overlap do not trade rows,
+    and neither an off-watchlist list nor the feed moves one. The id is enough on greenhouse,
+    lever, ashby, workable and smartrecruiters, which number postings across the platform. On
+    workday, phenom and pinpoint the company must be the same: the row's company name is the
+    board's, or both slugs have the same tenant (workday) or domain (phenom). icims, custom and
+    browser rows never move: their ids are a company's or a recipe's own, and nothing asks
+    their old address.
   - **A listed smartrecruiters posting whose detail says `active: false`** (closed, or paused:
     nobody can apply) closes at once, from the list and from the re-check. The list reopens it
     when its detail is active again. The fetch tally counts the list's as `closed_inactive`,
@@ -1942,6 +1955,11 @@ changes it.
 | A posting that another board of its source lists never closes by absence | `apps/worker/tests/test_closure.py::test_a_posting_another_board_of_the_source_lists_never_closes` |
 | A board fetched this pass is not listed again when it leaves the watchlist | `apps/worker/tests/test_closure.py::test_a_board_the_pass_already_fetched_is_not_listed_again_when_it_leaves_the_watchlist` |
 | A board off the watchlist is listed for 17 days after it last listed a closed posting | `apps/worker/tests/test_closure.py::test_a_board_whose_last_posting_closed_is_still_listed_for_a_while_so_it_can_reopen` |
+| A moved board keeps its postings open, whatever the old address answers | `apps/worker/tests/test_closure.py::test_a_moved_board_keeps_its_postings_open_whatever_the_old_address_says` |
+| A posting seen only as a stub moves with its board | `apps/worker/tests/test_closure.py::test_a_posting_seen_only_as_a_stub_moves_with_its_board` |
+| Watched boards that overlap do not trade rows | `apps/worker/tests/test_closure.py::test_watched_boards_that_overlap_do_not_trade_rows` |
+| An off-watchlist list, the feed or a removed board never moves a row | `apps/worker/tests/test_closure.py::test_only_a_watchlist_board_takes_over_a_posting` |
+| An id two companies can share moves only within one company | `apps/worker/tests/test_closure.py::test_an_id_that_two_companies_can_share_moves_only_within_one_company` |
 | A watchlist board counts one absence a pass | `apps/worker/tests/test_closure.py::test_a_pass_counts_one_absence_for_a_watchlist_board` |
 | Every other recheck outcome is inconclusive and leaves the posting live | `apps/worker/tests/test_pipeline.py::test_run_expire_keeps_row_on_any_non_gone_error` |
 | The worker and the web hold the same source error categories | `apps/worker/tests/test_source_enums_sync.py::test_source_error_categories_match_web` |

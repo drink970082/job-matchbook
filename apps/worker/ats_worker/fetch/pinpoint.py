@@ -15,7 +15,8 @@ from ats_worker.util import get_redirect_safe, html_to_text, slug_url
 SOURCE = "pinpoint"
 # One call returns the whole board or raises, so an id missing from it is absent, except
 # a listed posting without a `url`, which parse_jobs skips.
-CAPABILITIES = Capabilities(absence_closes=True)
+# The ids are short numbers, and no source says that two companies never share one.
+CAPABILITIES = Capabilities(absence_closes=True, moves_by_id="company")
 API = "https://{slug}.pinpointhq.com/postings.json"
 
 # JD sections to merge, in reading order (benefits/perks are boilerplate, skipped).

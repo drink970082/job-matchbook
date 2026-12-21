@@ -160,6 +160,24 @@ def record_board_listing(conn: sqlite3.Connection, source: str, slug: str, liste
     return closed
 
 
+def postings_off_the_watchlist(conn: sqlite3.Connection, source: str, slug: str) -> list[sqlite3.Row]:
+    """The stored postings of `source` whose board is not on the watchlist, for the board
+    `slug` to take over; none when `slug` is not on it either (removed while the pass ran)."""
+    return conn.execute(
+        "SELECT p.id,p.source,p.external_id,p.company_slug,p.company_name,p.job_url "
+        "FROM job_postings p WHERE p.source=? "
+        "AND EXISTS (SELECT 1 FROM watchlist w WHERE w.source=p.source AND w.slug=?) "
+        "AND NOT EXISTS (SELECT 1 FROM watchlist w WHERE w.source=p.source AND w.slug=p.company_slug)",
+        (source, slug)).fetchall()
+
+
+def move_postings(conn: sqlite3.Connection, ids, slug: str) -> None:
+    """Give the postings the slug of the board that lists them now; absences start again."""
+    conn.executemany("UPDATE job_postings SET company_slug=?,source_absent_count=0 WHERE id=?",
+                     [(slug, i) for i in ids])
+    conn.commit()
+
+
 # --- watchlist ------------------------------------------------------------
 # The watchlist is DB-owned (table `watchlist`): the web and MCP manage it, and the
 # worker reads it and writes only each board's last-pass record.

@@ -28,6 +28,7 @@ CAPABILITIES = Capabilities(
     stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
     reports_stop=True,
     reports_textless=True,
+    moves_by_id="company",   # nothing says that two companies never share a position id
     # A search page can come back empty before the end, so the list can be short without
     # raising. run_expire's per-id check closes these rows.
     absence_closes=False)
@@ -56,6 +57,11 @@ def _parts(slug: str):
     if not host or not domain:
         raise ValueError(f"phenom slug must be 'host/domain', got {slug!r}")
     return slug_url("https://{host}", host=host), domain
+
+
+def tenant(slug: str) -> str:
+    """The company's domain, the same when its host changes."""
+    return slug.partition("/")[2].lower()
 
 
 def _require_ok(env: dict) -> dict:

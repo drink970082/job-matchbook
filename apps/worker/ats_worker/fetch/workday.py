@@ -46,7 +46,10 @@ CAPABILITIES = Capabilities(
     # run_expire's per-id check still closes these rows (through `recheck_id`: fetch_one
     # takes the job path).
     absence_closes=False,
-    walled_by_browser=True)
+    walled_by_browser=True,
+    # The GUID is unique, but a detail without one is stored under its jobReqId, and a stub is
+    # matched by its `/job/...` path: both are one tenant's.
+    moves_by_id="company")
 _CXS = "https://{tenant}.{dc}.myworkdayjobs.com/wday/cxs/{tenant}/{site}"
 _JSON = {"Content-Type": "application/json"}
 PAGE = 20  # Workday hard-caps the list page size at 20
@@ -83,6 +86,7 @@ def parse_stub(stub: dict, company_name: str, now=None) -> dict:
     """A PARTIAL posting from a list stub — only what the deterministic fetch-cost
     gate reads (title + location + date). Deliberately carries no `external_id`: the
     GUID lives in the detail payload, so this shape must never be stored as a row.
+    `recheck_id` is what `recheck_id(row)` gives for the posting's stored row.
 
     `postedOn` is relative prose ("Posted 30+ Days Ago"). Given `now` (the injected
     clock), a parseable age becomes an ISO date `now - age` so the max-age gate can
@@ -98,6 +102,7 @@ def parse_stub(stub: dict, company_name: str, now=None) -> dict:
         "job_title": (stub.get("title") or "").strip(),
         "location": stub.get("locationsText") or None,
         "posted_at": posted_at,
+        "recheck_id": stub.get("externalPath") or None,
     }
 
 
@@ -148,6 +153,11 @@ def _same_url(seen: str, want: str) -> bool:
     may be written in capitals."""
     a, b = urlparse(seen), urlparse(want)
     return (a.scheme, (a.hostname or ""), a.path.lower()) == (b.scheme, (b.hostname or ""), b.path.lower())
+
+
+def tenant(slug: str) -> str:
+    """The company's name on Workday, the same on each of its sites."""
+    return slug.partition("/")[0].lower()
 
 
 def detail_host(slug: str) -> str:

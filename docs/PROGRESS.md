@@ -53,7 +53,7 @@ non-MCP consumers. None is selected.
   ignores repeated source/external IDs rather than generally refreshing their JDs.
 - Closure (SPEC §7.1) never closes browser or icims boards, a custom board whose recipe does not
   set `complete_list`, a Workday posting behind the bot wall, or a legacy row with no
-  `company_slug` (#329).
+  `company_slug` that no watched board has listed since (#329).
 - Imported/manual applications may have no posting link. Deduplicate against the
   applications table, not only `application_id`.
 - Triage on any provider but `openrouter-native` (`extract`) is unmeasured and has no shadow mode: every posting triaged

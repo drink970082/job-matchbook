@@ -15,6 +15,9 @@ from dataclasses import dataclass
 # What a stub gate can answer besides `hydrate`: `drop` omits the posting, `discard`
 # returns it with no detail call.
 STUB_VERDICTS = frozenset({"drop", "discard"})
+# How far one external id reaches: `platform`, one posting whatever the company; `company`,
+# two companies can share it, or nothing shows that they cannot.
+ID_SCOPES = frozenset({"platform", "company"})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -66,3 +69,10 @@ class Capabilities:
     # `fetch` accepts `browser`: with browser sources on, a board whose list answers plain HTTP
     # with the bot wall is read through its own page in Chromium instead.
     walled_by_browser: bool = False
+    # A stored posting follows its board to a new slug (`fetch.moved_with_board`), and what its
+    # id proves: one of ID_SCOPES. None: it never does, and nothing asks its old slug either.
+    moves_by_id: str | None = None
+
+    def __post_init__(self):
+        if self.moves_by_id is not None and self.moves_by_id not in ID_SCOPES:
+            raise ValueError(f"moves_by_id must be of {sorted(ID_SCOPES)}, got {self.moves_by_id!r}")

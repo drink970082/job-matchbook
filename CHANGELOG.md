@@ -19,7 +19,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   they last listed a posting that closed, so it can reopen. The Activity strip names how many were
   listed, failed and closed postings, and the fetch line how many postings its lists closed. An id
   that is on a list but did not come back, or that another board of the source lists, now ends the
-  posting's run of absences. A phenom board still throttled past its
+  posting's run of absences. A stored posting now follows its board to a new slug on the same
+  source: the old address's 404 had closed postings that the new one lists. Custom, browser and
+  iCIMS rows stay under their old slug. A phenom board still throttled past its
   first list page now shows the rate limit as its health instead of `ok`.
 - **`apscheduler` is held below 3.11.4**: that release moved an hourly tick across a half-hour
   clock change, and the worker tests failed on every branch.
