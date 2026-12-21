@@ -6,6 +6,7 @@ with an injected fake session so there's no network.
 """
 from __future__ import annotations
 
+import pytest
 import requests
 
 from ats_worker.fetch import smartrecruiters as sr
@@ -181,9 +182,12 @@ def test_fetch_one_missing_id_returns_none_without_fetching():
     assert sess.gets == []
 
 
-def test_fetch_one_rejects_an_explicitly_inactive_detail():
+def test_fetch_one_raises_an_explicitly_inactive_detail_as_a_404():
+    # What the re-check closes a posting on (#329): nobody can apply to it.
     sess = _FakeSession(inactive_ids=["abc-111"])
-    assert sr.fetch_one("Acme", "abc-111", "Acme Corp", session=sess) is None
+    with pytest.raises(requests.HTTPError) as exc:
+        sr.fetch_one("Acme", "abc-111", "Acme Corp", session=sess)
+    assert exc.value.response.status_code == 404
     assert len(sess.gets) == 1
 
 
@@ -264,3 +268,30 @@ def test_fetch_skips_stub_without_id():
     # no detail GET was made for the id-less stub (only list + the ok-1 detail)
     detail_gets = [u for u in sess.gets if u.endswith("ok-1")]
     assert len(detail_gets) == 1
+
+
+# --- the whole list (#329) --------------------------------------------------
+
+@pytest.mark.parametrize("pages, whole", [
+    ([(2, ["a", "b"]), (2, [])], {"a", "b"}),
+    ([(3, ["a", "b"]), (3, ["c"])], {"a", "b", "c"}),
+    ([(3, ["a", "b"]), (3, [])], set()),               # ended before its total
+    ([(3, ["a", "b"]), (3, ["b"])], set()),            # a repeated posting hides a missing one
+    ([(3, ["a", "b"]), (2, ["c"])], set()),            # the total moved under the walk
+    ([(2, ["a", ""])], set()),                         # a posting with no id
+    ([(None, ["a"]), (None, [])], set()),              # no total
+    ([(0, [])], set()),
+])
+def test_complete_holds_the_list_only_when_it_adds_up_to_its_total(pages, whole):
+    class Board:
+        left = list(pages)
+
+        def get(self, url, params=None, timeout=None):
+            if params is None:
+                return _Resp(None, raise_exc=requests.HTTPError("a lost detail"))   # still listed
+            total, ids = self.left.pop(0)
+            return _Resp({"totalFound": total, "content": [{"id": i, "name": "x"} for i in ids]})
+
+    complete: set = set()
+    assert sr.fetch("Acme", "Acme Corp", session=Board(), stopped=[], complete=complete) == []
+    assert complete == whole

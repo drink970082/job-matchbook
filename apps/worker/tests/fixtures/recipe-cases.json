@@ -35,6 +35,9 @@
                  "description": "jobSummary", "posted_at": "postingDate", "external_id": "id"},
       "detail": {"mode": "http-json", "url": "https://boards.example.com/api/jobDetails/{positionId}",
                  "fields": {"description": ["res.description", "res.minimumQualifications"]}}}},
+    {"source": "custom", "slug": "complete-list", "recipe": {
+      "url": "https://boards.example.com/api/search", "item_path": "results", "total_path": "total", "complete_list": true,
+      "page": {"type": "offset", "param": "offset"}, "fields": {"title": "title", "external_id": "id"}}},
     {"source": "custom", "slug": "detail-html", "recipe": {
       "method": "GET", "url": "https://boards.example.com/api/search", "mode": "json", "item_path": "results",
       "page": {"type": "page", "param": "p"},

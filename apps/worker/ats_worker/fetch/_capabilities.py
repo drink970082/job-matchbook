@@ -15,6 +15,9 @@ from dataclasses import dataclass
 # What a stub gate can answer besides `hydrate`: `drop` omits the posting, `discard`
 # returns it with no detail call.
 STUB_VERDICTS = frozenset({"drop", "discard"})
+# How far one external id reaches: `platform`, one posting whatever the company; `company`,
+# two companies can share it, or nothing shows that they cannot.
+ID_SCOPES = frozenset({"platform", "company"})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -45,6 +48,10 @@ class Capabilities:
     # repeated absence can close a stored posting (pipeline.run_fetch). False for a list
     # that can be short without raising. Required: each adapter says why beside it.
     absence_closes: bool
+    # `fetch` accepts `complete`, a set it fills with every id the board listed, and only
+    # when it knows this list to be whole (_paged.whole_list). A stored posting missing from a
+    # filled set is absent, as with `absence_closes`; an empty set proves nothing.
+    reports_complete: bool = False
     stub_gate: StubGate | None = None
     # `fetch` accepts `inactive`, a list it appends the external_id of each listed posting
     # whose detail explicitly reports it closed: not a failed detail.
@@ -62,3 +69,10 @@ class Capabilities:
     # `fetch` accepts `browser`: with browser sources on, a board whose list answers plain HTTP
     # with the bot wall is read through its own page in Chromium instead.
     walled_by_browser: bool = False
+    # What an id listed by two boards proves (`fetch.same_posting`), one of ID_SCOPES. None: not
+    # known, and it is taken for one posting, which can only keep a posting open.
+    id_scope: str | None = None
+
+    def __post_init__(self):
+        if self.id_scope is not None and self.id_scope not in ID_SCOPES:
+            raise ValueError(f"id_scope must be of {sorted(ID_SCOPES)}, got {self.id_scope!r}")

@@ -21,9 +21,10 @@ before changing them. No older research authorization schedules new provider cal
 
 ## Do next — the pick order
 
-1. [#329](https://github.com/drink970082/job-matchbook/issues/329): closure for the board
-   types that nothing closes, and a per-id recheck that was inconclusive on 674 of the
-   700 postings it checked over 14 passes (to 2026-12-04).
+1. [#329](https://github.com/drink970082/job-matchbook/issues/329): what is left of
+   [the closure note](specs/2026-12-05-closure-coverage-research.md): iCIMS by its 410, once its
+   hosts answer and it is measured again (F); Workday by absence on browser-read lists (I) and
+   its S22 403 (J), after a week of passes.
 2. [#421](https://github.com/drink970082/job-matchbook/issues/421): OAuth sign-in for hosted
    AI clients, [approved design](specs/2026-12-18-mcp-oauth.md), after #329. First step: check
    that the hosted clients accept a port other than 443.
@@ -55,8 +56,9 @@ non-MCP consumers. None is selected.
   MCP does not add custom boards.
 - Fetch applies candidate/title gates before the agent sees the data. Existing dedup
   ignores repeated source/external IDs rather than generally refreshing their JDs.
-- Closure (SPEC §7.1) never closes phenom, browser, icims or custom boards, feed-ingested
-  postings of boards off the watchlist, or legacy rows with no `company_slug` (#329).
+- Closure (SPEC §7.1) never closes browser or icims boards, a custom board whose recipe does not
+  set `complete_list`, a Workday posting behind the bot wall, or a legacy row with no
+  `company_slug` that no watched board has listed since (#329).
 - Imported/manual applications may have no posting link. Deduplicate against the
   applications table, not only `application_id`.
 - Triage on any provider but `openrouter-native` (`extract`) is unmeasured and has no shadow mode: every posting triaged

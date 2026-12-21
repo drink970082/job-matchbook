@@ -14,14 +14,18 @@ export interface PassCounts {
     fetch?: {
         boards_attempted?: number; boards_failed?: number; listed?: number; inserted?: number; already_stored?: number
         dropped_title?: number; dropped_age?: number; cut?: number; cut_by_reason?: Count; bodyless?: number
-        detail_failed?: number; inactive?: number; closed_by_absence?: number
+        detail_failed?: number; inactive?: number; closed_by_absence?: number; closed_inactive?: number
     }
     feed?: Record<string, {
         download_failed?: string; listings?: number; prefilter_dropped?: number; dropped_title?: number; dropped_age?: number
         no_url?: number; unresolved_by_reason?: Count; duplicate?: number; already_stored?: number; not_on_board?: number
         resolved?: number; dropped_age_board?: number; cut?: number; inserted?: number
     }>
-    closures?: { checked?: number; closed?: number; inconclusive?: number; walled?: number }
+    closures?: {
+        checked?: number; closed?: number; inconclusive?: number; walled?: number; company_unread?: number
+        // The boards off the watchlist, listed for closure only.
+        boards_listed?: number; boards_failed?: number; closed_by_absence?: number
+    }
     requirements?: {
         // Before the profile is confirmed: `skipped` and a dry run.
         skipped?: string; checked?: number; would_cut?: number; would_cut_by_reason?: Count
@@ -191,8 +195,11 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     const absent = pass.status === 'running' ? 'not yet' : 'not reached'
     const lines: StageLine[] = []
     if (c.fetch) {
+        const closed = n(c.fetch.closed_by_absence) + n(c.fetch.closed_inactive)
         lines.push({ stage: 'fetch', warn: n(c.fetch.boards_failed) > 0,
-            text: `Fetch: ${n(c.fetch.boards_attempted)} boards, ${n(c.fetch.boards_failed)} failed; ${n(c.fetch.inserted)} new postings` })
+            text: `Fetch: ${n(c.fetch.boards_attempted)} boards, ${n(c.fetch.boards_failed)} failed; ${n(c.fetch.inserted)} new postings` +
+                (closed > 0 ? `; ${closed} closed (${n(c.fetch.closed_by_absence)} no longer listed, `
+                    + `${n(c.fetch.closed_inactive)} inactive)` : '') })
     }
     for (const [name, f] of Object.entries(c.feed ?? {})) {
         // A failed download ingests nothing and the pass goes on (the worker's run_feed).
@@ -208,7 +215,11 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
         lines.push({ stage: 'closures', warn,
             text: `Closures: ${n(c.closures.closed)} closed of ${n(c.closures.checked)} re-checked, ${n(c.closures.inconclusive)} inconclusive` +
                 (warn ? ' (a closed posting may still be shown as open)' : '') +
-                (n(c.closures.walled) > 0 ? `; ${n(c.closures.walled)} not re-checked, their site is behind a bot wall` : '') })
+                (n(c.closures.walled) > 0 ? `; ${n(c.closures.walled)} not re-checked, their site is behind a bot wall` : '') +
+                (n(c.closures.company_unread) > 0 ? `; ${n(c.closures.company_unread)} not re-checked, a board of their company was not read` : '') +
+                (n(c.closures.boards_listed) + n(c.closures.boards_failed) > 0
+                    ? `; ${n(c.closures.boards_listed)} boards off the watchlist listed, ${n(c.closures.boards_failed)} failed, ` +
+                        `${n(c.closures.closed_by_absence)} closed as no longer listed` : '') })
     }
 
     const s = c.requirements

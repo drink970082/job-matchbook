@@ -476,6 +476,16 @@ def test_a_403_on_the_first_page_still_raises(waits):
     assert all(w <= _pacing.MAX_DELAY for w in waits)
 
 
+@pytest.mark.parametrize("status", [429, 403])
+def test_a_page_still_throttled_past_the_first_goes_to_stopped(waits, status):
+    # Read as the end of the board, it left the board's health `ok` (#329).
+    stopped: list = []
+    out = phenom.fetch(SLUG, "Microsoft", session=_ThrottledSearchSession(throttles=99, status=status),
+                       stopped=stopped)
+    assert len(out) == 2
+    assert [observation_error_category(e) for e in stopped] == [f"http_{status}"]
+
+
 def test_a_salvaged_board_says_so(capsys):
     # A salvaged board is otherwise indistinguishable from a complete one: the
     # paginator just stops and run_fetch logs only on an exception. Silence would turn
@@ -571,3 +581,54 @@ def test_stub_gate_against_real_fixture_discards_india_positions():
         row = by_id[str(pos["id"])]
         assert row["description"] == ""
         assert row["job_url"].startswith("https://apply.careers.microsoft.com/")
+
+
+# --- fetch_one: the re-check (#329) -------------------------------------------
+
+def _one(response):
+    asked = []
+
+    class Session:
+        def get(self, url, params=None, timeout=None, **_kw):
+            asked.append((url, params))
+            return response
+    return asked, lambda: phenom.fetch_one(SLUG, "1970393556915125", "Microsoft", session=Session())
+
+
+def test_fetch_one_reads_one_position():
+    asked, fetch_one = _one(_Resp(DETAIL, status_code=200))
+    p = fetch_one()
+    assert p["external_id"] == "1970393556915125" and p["description"]
+    assert asked == [("https://apply.careers.microsoft.com/api/pcsx/position_details",
+                      {"domain": "microsoft.com", "position_id": "1970393556915125"})]
+
+
+def test_fetch_one_raises_the_404_of_a_position_that_is_gone():
+    _, fetch_one = _one(_Resp({"status": 404, "data": None}, status_code=404))
+    with pytest.raises(requests.HTTPError) as exc:
+        fetch_one()
+    assert exc.value.response.status_code == 404
+
+
+class _NotJson(_Resp):
+    def json(self):
+        raise ValueError("an HTML page")
+
+
+@pytest.mark.parametrize("response", [
+    _NotJson(None, status_code=404),                                         # the host moved
+    _Resp({"message": "no such route"}, status_code=404),                    # the path changed
+    _Resp({"status": 200, "data": {"id": 1}}, status_code=200),              # no description
+])
+def test_fetch_one_says_nothing_about_a_position_it_could_not_read(response):
+    assert _one(response)[1]() is None
+
+
+@pytest.mark.parametrize("response, error", [
+    (_Resp(None, status_code=429), requests.HTTPError),
+    (_Resp({"status": 404, "data": None}, status_code=200), ValueError),     # a bad tenant answers so too
+])
+def test_fetch_one_raises_what_never_closes(response, error):
+    with pytest.raises(error) as exc:
+        _one(response)[1]()
+    assert not pipeline._gone(exc.value)

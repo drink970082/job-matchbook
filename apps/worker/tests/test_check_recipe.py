@@ -78,6 +78,22 @@ def test_a_short_median_is_refused_at_the_workers_threshold(check):
     assert error is None and "ok:" in out
 
 
+def test_complete_list_needs_a_total_the_saved_page_does_not_contradict(check):
+    board = {**jobs(FULL, FULL), "total": 2}
+    def run(total_path, page, capture=board):
+        recipe = {**CUSTOM, "complete_list": True, "page": {"type": page}}
+        return check(recipe if total_path is None else {**recipe, "total_path": total_path}, capture)[0]
+    assert run("total", "none") is None
+    assert run("total", "offset", {**board, "total": 90}) is None        # the next pages hold the rest
+    assert "count of one page" in run("total", "offset")                 # 2 held, 2 stated, no size known
+    paged = {**CUSTOM, "complete_list": True, "total_path": "total"}
+    assert "count of one page" in check({**paged, "page": {"type": "page", "size": 2}}, board)[0]
+    assert "count of one page" in check({**paged, "page": {"type": "page", "size": 50}}, board)[0]   # capped below it
+    assert "whole number" in run(None, "none")
+    assert "whole number" in run("nowhere", "none")
+    assert "states 90 postings and holds 2" in run("total", "none", {**board, "total": 90})
+
+
 def test_the_threshold_is_the_workers_own(check, monkeypatch):
     monkeypatch.setattr(db, "TEASER_MEDIAN_CHARS", 10)
     assert check(CUSTOM, jobs("x" * 10))[0] is None

@@ -30,11 +30,41 @@ data before selecting it.
   doctor` find the Python package only. Without `playwright install chromium`, every browser
   board and every walled Workday board read through the browser fails at launch, and the web is
   not warned. Telling it cheaply needs the browser path without starting Playwright's driver.
-- **`run_expire` reads smartrecruiters' `active: false` as alive** (oracle answers a closed
-  requisition with a real 404, and jobvite's closed-job redirect reads as one, both
-  checked live 2026-11-23). Measured, with a recommendation
-  per board type, in [the closure note](specs/2026-12-05-closure-coverage-research.md)
-  (#329).
+- **A paused smartrecruiters posting off the watchlist stays closed when it resumes:** the
+  re-check closes it on `active: false`, and only a watchlist list or a new listing reopens one.
+- **A watchlist board that fails on every pass stops the closure re-checks of its company's other
+  addresses** (workday, phenom, smartrecruiters), so their gone postings stay open until the board
+  is fixed or removed. A board with no postings does the same. Activity counts them on every pass.
+- **A board that moved and also changed its company name can still lose live postings** on workday
+  (when the tenant changed too), phenom (the domain) and pinpoint: nothing ties the old rows to
+  it. On smartrecruiters that happens only in a pass that does not read the new address. A list
+  that ends early without an error, as phenom's can, also counts as read.
+- **A paused smartrecruiters posting stored under another address stays open** while a watched
+  board lists it but reads no detail, as when its title is filtered out; and a closed one that is
+  listed only as a stub does not reopen, since the list holds paused postings too.
+- **A live Workday posting can close when its board moved and its path changed too,** while the new
+  address lists it only as a stub (its title or age is filtered out): nothing ties the stub to the
+  stored row, and the old address answers 404.
+- **A posting stored under an unwatched board moves to a watched one that lists the same id,** on
+  the sources closed by absence, and is then closed by that board's absences even if the first
+  board still lists it. It needs one id live on two boards of one source.
+- **A smartrecruiters board that lists only paused postings counts as not read,** so its company's
+  postings under other addresses are held open, and Activity says the board was not read.
+- **A Workday path listed again under a new posting id reopens the closed row beside the new one,**
+  so one job can show twice. Whether Workday reposts that way is not known.
+- **Two custom boards that use the same id for different postings hold each other open:** an id
+  listed by any custom board ends the run of absences, which protects overlapping recipes. On
+  every source the second posting with a stored id is not stored at all.
+- **A paged custom board that fits on one page never closes by absence,** with `complete_list` too:
+  its total cannot be told from a count of the page.
+- **In-progress postings wait for their closure re-check while 50 or more kept ones can be
+  checked:** a pass re-checks 50, the kept ones first. The order is the operator's choice.
+- **A board off the watchlist that is empty or gone never closes its postings:** an empty list
+  and a 404 of the whole board count nothing, as on the watchlist, and there is no board health
+  row to show it, only the pass record's failed count and the worker log.
+- **A phenom search page can answer 200 with no positions before the end.** The walk then ends
+  as if the board were whole, and its health reads `ok`. Whether that, or a throttle, cut the
+  two boards measured on 2026-12-18 is not known.
 - **A rescued posting can stay without a description on every pass.** Rescued ones are asked for last
   and in the same order, so one is never reached when three before it fail every time, in Chromium also with
   a page that is gone (a rendered 404 is a failure, not an answer); when three ordinary postings

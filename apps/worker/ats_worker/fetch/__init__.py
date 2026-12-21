@@ -42,6 +42,7 @@ REPORTS_INACTIVE_SOURCES = _sources(lambda c: c.reports_inactive)  # takes `inac
 REPORTS_STOP_SOURCES = _sources(lambda c: c.reports_stop)        # takes `stopped`
 REPORTS_TEXTLESS_SOURCES = _sources(lambda c: c.reports_textless)  # takes `textless`
 ABSENCE_CLOSURE_SOURCES = _sources(lambda c: c.absence_closes)
+REPORTS_COMPLETE_SOURCES = _sources(lambda c: c.reports_complete)  # takes `complete`
 WALLED_BY_BROWSER_SOURCES = _sources(lambda c: c.walled_by_browser)  # takes `browser`
 
 # Sources fetched ONE job at a time (no public board-list endpoint), via
@@ -131,6 +132,21 @@ def recheck_id(row) -> str | None:
     return own(row) if own is not None else row["external_id"]
 
 
+def same_company(row, slug: str, name: str) -> bool:
+    """Whether a stored row and the board `slug` (named `name`) are one company's: the same
+    name, or the same tenant in both slugs."""
+    if row["company_name"].strip().lower() == name.strip().lower():
+        return True
+    tenant = getattr(ADAPTERS[row["source"]], "tenant", lambda _slug: "")
+    return bool(tenant(slug)) and tenant(row["company_slug"] or "") == tenant(slug)
+
+
+def same_posting(row, slug: str, name: str) -> bool:
+    """Whether the board `slug` that lists a stored row's id lists that posting. An id that
+    two companies can share needs evidence that they are one."""
+    return ADAPTERS[row["source"]].CAPABILITIES.id_scope != "company" or same_company(row, slug, name)
+
+
 def detail_host(source: str, slug: str) -> str:
     """The host `fetch_one` asks for a board's postings: every per-listing adapter's
     `detail_host(slug)`. Boards behind one host share its bot wall. A slug the adapter
@@ -151,7 +167,8 @@ def pass_boundary(*, started: bool) -> None:
 
 
 __all__ = [
-    "ADAPTERS", "ABSENCE_CLOSURE_SOURCES", "DETAIL_SOURCES", "REPORTS_INACTIVE_SOURCES",
+    "ADAPTERS", "ABSENCE_CLOSURE_SOURCES", "DETAIL_SOURCES", "REPORTS_COMPLETE_SOURCES",
+    "REPORTS_INACTIVE_SOURCES",
     "RECIPE_SOURCES", "REPORTS_STOP_SOURCES", "REPORTS_TEXTLESS_SOURCES",
     "STUB_GATE_SOURCES", "STUB_GATE_NOW_SOURCES", "STUB_OBSERVES_SOURCES",
     "WALLED_BY_BROWSER_SOURCES",

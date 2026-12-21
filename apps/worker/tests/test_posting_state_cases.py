@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 
 from ats_worker import db
-from tests._helpers import FIXTURES, NOW, link_application, make_posting
+from tests._helpers import FIXTURES, LATER, NOW, link_application, make_posting
 
 CASES = json.loads((FIXTURES / "posting-state-cases.json").read_text())["cases"]
 HASH = "candidate"
@@ -61,6 +61,16 @@ def test_each_case_is_queued_and_saved_as_the_fixture_says(db_path):
             conn, pid, state="provider_error", verdict=None, reasons=None, result=None,
             error_category="provider_error", model=None, cost_usd=None, now=NOW))
     assert saved == {c["name"]: [c["saved"], c["saved"]] for c in CASES}
+
+
+def test_a_closure_check_asks_about_the_kept_and_the_in_progress_postings_only(db_path):
+    conn = db.connect(db_path)
+    cases = _seed(conn)
+    conn.execute("UPDATE job_postings SET company_slug=external_id")   # a board each
+    states = [cases[r["id"]]["state"] for r in db.get_recheck_candidates(conn, ["greenhouse"])]
+    assert states == sorted((c["state"] for c in CASES if c["state"] in ("kept", "in_progress")), reverse=True)
+    assert {b["slug"] for b in db.boards_off_the_watchlist(conn, ["greenhouse"], closed_since=LATER)} == {
+        c["name"] for c in CASES if c["state"] in ("kept", "in_progress")}
 
 
 def test_the_two_sides_differ_only_where_the_fixture_says_why():
