@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -26,8 +27,9 @@ export function ConnectedClients({ templates }: { templates: McpTemplates }) {
         .catch(() => toast.error('Could not load the connected clients'))
     useEffect(() => {
         load()
-        // The browser's Back can restore a page it kept in memory, state included.
-        const forget = () => setCreated(null)
+        // The browser's Back can restore a page it kept in memory, state included: the key leaves the
+        // DOM before the page is frozen, not at React's next scheduled render.
+        const forget = () => flushSync(() => setCreated(null))
         window.addEventListener('pagehide', forget)
         return () => window.removeEventListener('pagehide', forget)
     }, [])

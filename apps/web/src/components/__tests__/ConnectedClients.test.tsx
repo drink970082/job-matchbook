@@ -42,8 +42,12 @@ it('a new key shows once, inside the text of each client, and is gone once hidde
 
 it('a page the browser keeps in memory does not keep the key', async () => {
     const { container } = await create()
-    act(() => { window.dispatchEvent(new Event('pagehide')) })
-    await waitFor(() => expect(container).not.toHaveTextContent(KEY))
+    // Gone at once, in the event itself: the browser freezes the page right after it.
+    let during = ''
+    window.addEventListener('pagehide', () => { during = container.textContent ?? '' }, { once: true })
+    window.dispatchEvent(new Event('pagehide'))
+    expect(container).not.toHaveTextContent(KEY)
+    expect(during).not.toContain(KEY)
 })
 
 it('a refused creation shows why and no key', async () => {
