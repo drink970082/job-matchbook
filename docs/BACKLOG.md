@@ -39,6 +39,16 @@ data before selecting it.
 - **A paused smartrecruiters posting stored under another address stays open** while a watched
   board lists it but reads no detail, as when its title is filtered out; and a closed one that is
   listed only as a stub does not reopen, since the list holds paused postings too.
+- **A live Workday posting can close when its board moved and its path changed too,** while the new
+  address lists it only as a stub (its title or age is filtered out): nothing ties the stub to the
+  stored row, and the old address answers 404.
+- **A posting stored under an unwatched board moves to a watched one that lists the same id,** on
+  the sources closed by absence, and is then closed by that board's absences even if the first
+  board still lists it. It needs one id live on two boards of one source.
+- **A smartrecruiters board that lists only paused postings counts as not read,** so its company's
+  postings under other addresses are held open, and Activity says the board was not read.
+- **A Workday path listed again under a new posting id reopens the closed row beside the new one,**
+  so one job can show twice. Whether Workday reposts that way is not known.
 - **Two custom boards that use the same id for different postings hold each other open:** an id
   listed by any custom board ends the run of absences, which protects overlapping recipes. On
   every source the second posting with a stored id is not stored at all.

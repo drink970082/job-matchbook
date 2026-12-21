@@ -152,7 +152,8 @@ function addReadTools(server: McpServer) {
             'The default, kept, is the remaining set: not known to be closed, not applied to, not cut, ' +
             "so nothing it states failed the operator's requirements and triage did not cut it " +
             '(triage_given_up: never judged; requirements_given_up: no model checked its requirements), or the operator rescued it. source_lifecycle.last_seen_at is when its source last listed it, and ' +
-            'last_checked_at when a check of its own page last gave a clear answer: check the job_url before ' +
+            'last_checked_at when a check of its own page last gave a clear answer, or when its source had stopped ' +
+            'listing it and it was closed: check the job_url before ' +
             'recommending one with neither recently. ' +
             'cut lists every cut with its reason; in_progress the postings still being evaluated; ' +
             'closed those the source no longer lists. A posting applied to is in no state and ' +
