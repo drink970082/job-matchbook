@@ -19,6 +19,9 @@ before changing them. No older research authorization schedules new provider cal
 1. [#329](https://github.com/drink970082/job-matchbook/issues/329): closure for the board
    types that nothing closes, and a per-id recheck that was inconclusive on 674 of the
    700 postings it checked over 14 passes (to 2026-12-04).
+2. [#421](https://github.com/drink970082/job-matchbook/issues/421): OAuth sign-in for hosted
+   AI clients, [approved design](specs/2026-12-18-mcp-oauth.md), after #329. First step: check
+   that the hosted clients accept a port other than 443.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229).
 
@@ -29,9 +32,7 @@ lifecycle contracts. Documentation plans do not launch agents or deploy services
 
 ## Research questions (no build until decided)
 
-| Issue | Question | State |
-|---|---|---|
-| [#421 MCP OAuth](https://github.com/drink970082/job-matchbook/issues/421) | How do hosted Claude, OpenAI and Gemini clients connect, with a built-in authorization server and no login? | Design note in progress; the operator decides its forks |
+None.
 
 ## Extension candidates
 
