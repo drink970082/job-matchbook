@@ -7,6 +7,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Setup texts send the user to the right place (#553)**: a site that needs a custom recipe names what
+  the onboard-board skill needs (a coding agent, a checkout and Python on that machine) and that a
+  hosted AI client cannot run it, on the Sources page and over MCP. Settings gives a container worker
+  the `worker-browser` image and the rebuild command for browser sources, and the container command
+  when "Test connection" gets no answer. `.env.example` and SETUP document `WEB_BIND`: a private mesh
+  address only, never `0.0.0.0`.
 - **Boards can be put back and moved, and are checked before they are added (#558)**: a removed board
   has "Put back" in the removal message and on its Activity line, recipe included. The Sources tab
   edits a board's name and address; on the same platform, a stored posting stays open while the new

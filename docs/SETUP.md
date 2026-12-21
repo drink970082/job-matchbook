@@ -81,6 +81,12 @@ hour when the clocks change.
   (nothing re-evaluates them).
 - **Browser sources** need the Playwright image: set `WORKER_TARGET=worker-browser` in
   `.env`, then `docker compose up -d --build worker`. It includes `playwright-stealth`.
+- **Other machines**: the web has no login, so it listens on `127.0.0.1` only. To open it from
+  your own other machines, set `WEB_BIND` in `.env` to this host's address on a private mesh
+  (Tailscale, WireGuard) whose machines are all yours, then `docker compose up -d`. **Never
+  `0.0.0.0`** or a LAN address: anyone who reaches the port can use the whole app.
+  Under Docker Desktop the address is the one of the Windows or macOS host, not of WSL.
+  The MCP port 3001 stays on `127.0.0.1` whatever it is set to.
 - **A hand-run pass**: `docker compose run --rm worker --once` (the daemon keeps
   its schedule; the pass lock beside the database refuses a second pass at once).
 - **Stopping**: the worker stops on SIGINT (`stop_signal`). Idle, it exits at once; a
@@ -189,7 +195,8 @@ provider, and never shown again; changing a provider's base URL clears its key.
 **Keys are stored in plain text in the SQLite file**: anyone who can read `db/`, and any
 copy or backup of it, can read them. "Test connection" asks the running worker daemon to
 make one minimal call per stage (a metered provider charges for it); without a daemon,
-run `python3 -m ats_worker.run --test-connection` in `apps/worker`.
+run `docker compose run --rm worker --test-connection`, or on a native install
+`python3 -m ats_worker.run --test-connection` in `apps/worker`.
 
 Triage reads the candidate profile (education, experience, at least one target role)
 and asks the committed questions (`apps/worker/ats_worker/triage_packs/`), the same for every
@@ -317,7 +324,7 @@ remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 |---|---|---|
 | Candidate profile (title filters, max age, requirements, background, preferences) | DB | Settings, or MCP `set_candidate_profile` |
 | Pass interval, Simplify feed, browser sources | DB | Settings, Sources; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium`. Both include `playwright-stealth`; without it a site behind a bot wall may not answer. A pass that renders a browser board without it says so, and `make doctor` names it. Without Playwright itself every browser board fails with the install command. With browser sources on, a Workday board behind a bot wall is also read through its career page in Chromium |
-| Watchlist | DB | The web Sources page (paste a careers URL, edit, remove, put back), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes |
+| Watchlist | DB | The web Sources page (paste a careers URL, edit, remove, put back), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes: in a coding agent (such as Claude Code or Codex) on this machine, with the checkout and Python; a hosted AI client cannot run it |
 | AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next pass, no restart |
 | Database path (`DB_PATH`) | `apps/worker/.env`, native worker; compose sets it in the container | Required. Restart the worker; `--db` beats `DB_PATH` |
 | Downstream analysis rubric (optional) | ChatGPT/Claude task, project or accessible user-controlled document | Keep current and available to each run; memory is not a versioned config |

@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
 jest.mock('@/lib/source-settings-actions', () => ({ getSourceSettings: jest.fn(), saveSourceSettings: jest.fn() }))
 
-const loaded = (over: object = {}) => ({ settings: null, lastPass: null, ...over })
+const loaded = (over: object = {}) => ({ settings: null, lastPass: null, container: false, ...over })
 
 beforeEach(() => {
     jest.clearAllMocks()
@@ -65,6 +65,14 @@ it('browser sources on where the last pass found no Playwright says so', async (
     render(<SourceSettings />)
     expect(await screen.findByText(/the worker has no Playwright/)).toBeInTheDocument()
     expect(screen.getByText(/playwright install chromium/)).toBeInTheDocument()
+})
+
+it('a container worker gets Playwright from its image, not from pip', async () => {
+    jest.mocked(getSourceSettings).mockResolvedValue(loaded({ container: true }) as any)
+    render(<SourceSettings />)
+    expect(await screen.findByText('WORKER_TARGET=worker-browser')).toBeInTheDocument()
+    expect(screen.getByText('docker compose up -d --build worker')).toBeInTheDocument()
+    expect(screen.queryByText(/playwright install chromium/)).toBeNull()
 })
 
 it('no warning while the last pass had Playwright', async () => {

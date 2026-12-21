@@ -957,12 +957,13 @@ through Prisma and writes only through Server Actions.
     worker (§6), and a saved one reads "native deploy only". "Test connection" inserts a
     `connection_tests` row and polls it for two minutes; the worker answers it (§7.1
     `run.py`), so the web never holds a key. A claimed row with no result is still running
-    until that wait ends; only then does the form report the result as lost.
+    until that wait ends; only then does the form report the result as lost. With no
+    answer it gives the `--test-connection` command of the deploy, the container's or the native one.
   - **Sources** (`SourceSettings`, `lib/source-settings-actions.ts`, the rules in
     `lib/source-settings.ts`): the web is the only writer of `runtime_settings`' source
     columns: the Simplify feed on or off with its category keep-list (a JSON array; the
-    feed on with none is refused), browser sources on or off (with the Playwright install
-    line), and the pass interval (a divisor of 24). A save writes only these four
+    feed on with none is refused), browser sources on or off (with how the worker
+    gets Playwright: the `worker-browser` image for a container worker, §6, else the install line), and the pass interval (a divisor of 24). A save writes only these four
     columns, is audited as `runtime_settings` ("Updated the source settings"), and is
     validated by the `sources_*` cases of `runtime-settings-cases.json`, which the worker
     runs through `settings.resolve`. When the last pass recorded browser sources on and
