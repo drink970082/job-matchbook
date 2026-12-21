@@ -18,8 +18,8 @@ from urllib.parse import urlparse
 import requests
 
 from ats_worker.fetch._capabilities import Capabilities, StubGate
-from ats_worker.fetch._paged import paged_details
-from ats_worker.util import html_to_text, join_present
+from ats_worker.fetch._paged import paged_details, whole_list
+from ats_worker.util import gone, html_to_text, join_present
 
 SOURCE = "smartrecruiters"
 CAPABILITIES = Capabilities(
@@ -31,9 +31,10 @@ CAPABILITIES = Capabilities(
         observes=False),
     reports_inactive=True,
     reports_stop=True,   # a bot wall past the first list page, or the detail breaker
-    # A failed or inactive detail drops the row. run_expire's per-id check still closes
-    # these rows.
-    absence_closes=False)
+    # A failed or inactive detail drops the row, so what came back is not the board. The ids
+    # of the list itself are, once they add up to its `totalFound`.
+    absence_closes=False,
+    reports_complete=True)
 API = "https://api.smartrecruiters.com/v1/companies/{slug}/postings"
 PAGE = 100  # SmartRecruiters list page cap
 # The JD sections we stitch together, in display order.
@@ -94,7 +95,8 @@ def fetch_one(slug: str, external_id: str, company_name: str,
     """Fetch ONE posting by id. The feed routes SmartRecruiters here so it pulls
     only the surfaced jobs — a big board (e.g. 1500 postings) would otherwise cost
     a per-job detail call EACH (N+1) just to keep the 1-2 the feed wants. The
-    watchlist still uses fetch() to enumerate the whole board."""
+    watchlist still uses fetch() to enumerate the whole board. A posting whose detail says
+    `active: false` (closed, or paused: nobody can apply) raises as the 404 it amounts to."""
     http = session or requests
     if not slug or not external_id:
         return None
@@ -102,7 +104,7 @@ def fetch_one(slug: str, external_id: str, company_name: str,
     resp.raise_for_status()
     payload = resp.json()
     if _explicitly_inactive(payload):
-        return None
+        raise gone("smartrecruiters posting is inactive (active: false)")
     return parse_job(payload, slug, company_name)
 
 
@@ -132,20 +134,27 @@ def parse_stub(stub: dict, slug: str, company_name: str) -> dict:
 
 def fetch(slug: str, company_name: str, session: requests.Session | None = None,
           timeout: int = 20, keep=None, inactive: list | None = None,
-          stopped: list | None = None) -> list[dict]:
+          stopped: list | None = None, complete: set | None = None) -> list[dict]:
     """List a board, then one detail GET per posting. `keep(stub)` is the optional stub
     gate (see `workday.fetch`): only 'drop' is honoured, skipping that detail GET. A
     stored stub would have no description, so every other verdict hydrates. A failed or
     inactive detail returns nothing for that posting, which the caller counts; an
     inactive one also appends its id to `inactive`, so it is not counted as failed.
-    `stopped`: see `_paged.paged_details`."""
+    `stopped`: see `_paged.paged_details`. `complete` gets the id of every listed posting,
+    whatever its detail said, when the list reached its `totalFound`."""
     base = API.format(slug=slug)
+    listed: set[str] = set()
+    totals: list = []
 
     def _page(http, offset):
         resp = http.get(base, params={"limit": PAGE, "offset": offset}, timeout=timeout)
         resp.raise_for_status()
         data = resp.json()
-        return parse_listing(data), data.get("totalFound")
+        stubs = parse_listing(data)
+        if stubs:                # a page past the end states nothing
+            listed.update(str(s["id"]) for s in stubs if s.get("id"))
+            totals.append(data.get("totalFound"))
+        return stubs, data.get("totalFound")
 
     def _row(http, stub, detail):
         pid = stub.get("id")
@@ -165,5 +174,8 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
             return parse_job(payload, slug, company_name)
         return detail(job)   # None skips one bad posting
 
-    return paged_details(session, fetch_page=_page, build_row=_row,
-                         label=f"{SOURCE}/{slug}", stopped=stopped, throttle=(429,))
+    postings = paged_details(session, fetch_page=_page, build_row=_row,
+                             label=f"{SOURCE}/{slug}", stopped=stopped, throttle=(429,))
+    if complete is not None and whole_list(listed, totals):
+        complete |= listed
+    return postings

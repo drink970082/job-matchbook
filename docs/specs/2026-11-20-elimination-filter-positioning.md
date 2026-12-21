@@ -93,7 +93,7 @@ states and is not shown.
 |---|---|---|
 | Nothing missed, within scope | Every in-scope posting from the user's sources and feeds is collected, and a failing source is shown as failing. This is not a claim of market coverage. | Adding a recipe board needs a checkout (the `onboard-board` skill) |
 | Nothing wrongly cut | Every cut on a stored posting has a stated reason, is visible, and can be rescued | Triage is measured on one profile (0 of 7 real applications skipped) |
-| Nothing stale | Everything shown was on the company's board at the last successful check. This is not a claim that the employer is still hiring. | Absence closes postings only on greenhouse, lever, ashby, pinpoint and workable boards; a per-id recheck (50 postings a pass) closes a 404/410 on workday, smartrecruiters, oracle and jobvite |
+| Nothing stale | Everything shown was on the company's board at the last successful check. This is not a claim that the employer is still hiring. | Absence closes postings on greenhouse, lever, ashby, pinpoint, workable and smartrecruiters boards and on custom boards whose recipe opts in; a per-id recheck (50 postings a pass) closes a 404/410 on workday, smartrecruiters, oracle, jobvite and phenom. Nothing closes icims, browser or walled Workday postings |
 
 The **intake funnel** shows the elimination as a whole: listed -> out of scope -> cut by
 reason -> kept. The web shows it on the Activity page, which Settings links to, and in the

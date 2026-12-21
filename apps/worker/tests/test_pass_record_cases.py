@@ -26,16 +26,21 @@ def _stored(conn) -> None:
     rows = [make_posting(i, source="smartrecruiters", company_slug="s") for i in ("gone", "odd1", "odd2", "odd3")]
     rows += [make_posting(i, source="jobvite", company_slug="j") for i in ("wall1", "wall2")]
     rows += [make_posting("seen", company_slug="a"),
-             make_posting("guid", source="workday", company_slug="acme.wd1/Careers", job_url=WORKDAY_JOB)]
+             make_posting("guid", source="workday", company_slug="acme.wd1/Careers", job_url=WORKDAY_JOB),
+             # Two boards off the watchlist: one lists without "vanished" for the third time.
+             make_posting("vanished", company_slug="off"), make_posting("offdown", company_slug="offdown")]
     db.upsert_postings(conn, rows, now=NOW)
     conn.execute("UPDATE job_postings SET verdict='kept'")
+    conn.execute("UPDATE job_postings SET source_absent_count=2 WHERE external_id='vanished'")
     db.upsert_postings(conn, [make_posting("found", source="smartrecruiters", company_slug="s",
                                            location=BERLIN)], now=NOW)
     conn.commit()
 
 
 def _fetch_company(source, slug, name, *, keep=None, inactive=None, **_):
-    if slug == "down":
+    if slug == "off":
+        return [make_posting("another")]
+    if slug in ("down", "offdown"):
         raise RuntimeError("board is down")
     if slug == "feedco":
         return [make_posting("feed"), make_posting("stale", posted_at=OLD)]

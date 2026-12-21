@@ -17,6 +17,7 @@ from bs4 import BeautifulSoup
 
 from ats_worker.fetch import _detail
 from ats_worker.fetch._capabilities import Capabilities, StubGate
+from ats_worker.fetch._paged import whole_list
 from ats_worker.fetch._recipe import apply_fields, dotted_get, interpolate
 from ats_worker.util import BROWSER_UA, get_redirect_safe, is_safe_public_url
 
@@ -24,9 +25,10 @@ SOURCE = "custom"
 CAPABILITIES = Capabilities(
     # For a recipe with no `detail` block `keep` is inert.
     stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
-    # A recipe may fetch one capped page (`limit=100`, page none) or page wrongly; a
-    # recipe-level "complete list" opt-in could re-admit it.
+    # A recipe may fetch one capped page (`limit=100`, page none) or page wrongly, so only
+    # one that says `complete_list` counts, on a pass whose ids add up to its stated total.
     absence_closes=False,
+    reports_complete=True,
     reports_stop=True,       # a bot wall on a detail page
     reports_textless=True)
 
@@ -116,7 +118,7 @@ def _page_request(recipe: dict, page: dict, n: int):
 def fetch(slug: str, company_name: str, recipe: dict,
           session: requests.Session | None = None, timeout: int = 20,
           keep=None, textless: list | None = None,
-          stopped: list | None = None) -> list[dict]:
+          stopped: list | None = None, complete: set | None = None) -> list[dict]:
     if not is_safe_public_url(recipe.get("url")):
         raise ValueError(f"custom recipe url is not a safe public http(s) URL: {recipe.get('url')!r}")
     http = session or requests
@@ -131,6 +133,7 @@ def fetch(slug: str, company_name: str, recipe: dict,
 
     items: list[tuple[dict, object]] = []  # the raw item only fills a detail URL
     seen: set[str] = set()
+    totals: list = []
     # Offset (rows) for `offset`, page number for `page`; `start` for a 1-indexed board.
     n = page.get("start", 0)
     while True:
@@ -140,15 +143,23 @@ def fetch(slug: str, company_name: str, recipe: dict,
         payload = _payload(resp, mode)
         fresh = new_items(payload, recipe, company_name, seen)
         items.extend(fresh)
+        total = dotted_get(payload, recipe.get("total_path")) if recipe.get("total_path") else None
+        if fresh:                # a page past the end states nothing
+            totals.append(total)
 
         if ptype == "none" or not fresh:  # nothing new: past the end, or the board looped
             break
         # Advance, then stop once an honest total (if any) is reached.
         n += len(raw_items(payload, recipe)) if ptype == "offset" else 1
-        total = dotted_get(payload, recipe.get("total_path")) if recipe.get("total_path") else None
         if isinstance(total, int) and ptype == "offset" and n >= total:
             break
 
+    if complete is not None and recipe.get("complete_list"):
+        if whole_list(seen, totals):
+            complete |= seen
+        else:
+            print(f"[fetch] {SOURCE}/{slug}: complete_list, but {len(seen)} different ids do not add "
+                  f"up to the stated total ({totals[-1] if totals else None}): no absence counted")
     out = [p for p, _ in items]
     detail = recipe.get("detail") or {}
     if not detail.get("fields"):

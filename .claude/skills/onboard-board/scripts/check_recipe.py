@@ -72,6 +72,20 @@ def read_list(source: str, recipe: dict, text: str, name: str) -> tuple[int, lis
     return read, [(p, custom.detail_url(detail, p, raw)) for p, raw in items]
 
 
+def check_complete_list(recipe: dict, text: str, name: str) -> None:
+    """Raise ValueError for a `complete_list` that no pass could ever count, or that this page
+    already contradicts."""
+    if not recipe.get("complete_list"):
+        return
+    payload = custom._extract_next_data(text) if recipe.get("mode") == "next-data" else json.loads(text)
+    total = custom.dotted_get(payload, recipe["total_path"]) if recipe.get("total_path") else None
+    if type(total) is not int:
+        raise ValueError("complete_list: total_path must read a whole number, the board's stated total")
+    held = len(custom.new_items(payload, recipe, name, set()))
+    if (recipe.get("page") or {}).get("type", "none") == "none" and held != total:
+        raise ValueError(f"complete_list: the one page states {total} postings and holds {held}, so it is capped")
+
+
 def request_url(url) -> str:
     """The address as `requests` sends it (plain ASCII, with no space or line break), or '' when
     the worker refuses it or cannot request it."""
@@ -192,6 +206,7 @@ def main(argv=None):
         check_css(args.source, recipe)
         if not is_safe_public_url(recipe["url"]):
             raise ValueError("url: not a public http(s) address")
+        check_complete_list(recipe, args.capture.read_text(encoding="utf-8"), args.name)
         est = estimate(args.source, recipe, args.capture.read_text(encoding="utf-8"), args.name,
                        [f.read_text(encoding="utf-8") for f in args.detail])
         for p in est.postings:

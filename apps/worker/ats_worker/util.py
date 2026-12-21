@@ -10,7 +10,7 @@ from datetime import date, datetime, timezone
 from urllib.parse import urljoin
 
 import idna
-from requests import HTTPError
+from requests import HTTPError, Response
 from requests.cookies import RequestsCookieJar, extract_cookies_to_jar
 from requests.sessions import SessionRedirectMixin
 from requests.structures import CaseInsensitiveDict
@@ -41,6 +41,14 @@ POSTING_FIELDS = (
 # not a tidy-up.
 BROWSER_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36")
+
+
+def gone(message: str) -> HTTPError:
+    """The 404 a board says in another way (a redirect, a field of a 200): raised by a
+    `fetch_one`, it closes the stored posting in the re-check (pipeline.run_expire)."""
+    resp = Response()
+    resp.status_code = 404
+    return HTTPError(message, response=resp)
 
 
 def join_present(obj: dict, keys: tuple[str, ...]) -> str | None:

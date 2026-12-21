@@ -14,15 +14,12 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- `feat/329-closure-coverage` (#329): options A to E, G and H of
-  [the closure note](specs/2026-12-05-closure-coverage-research.md), as approved there.
-
 ## Do next — the pick order
 
-1. [#329](https://github.com/drink970082/job-matchbook/issues/329): closure for the board
-   types that nothing closes, and a per-id recheck that was inconclusive on 94% of its
-   checks over 29 passes (to 2026-12-18) and never reached a kept posting. Options and
-   the operator's decisions: [the closure note](specs/2026-12-05-closure-coverage-research.md).
+1. [#329](https://github.com/drink970082/job-matchbook/issues/329): what is left of
+   [the closure note](specs/2026-12-05-closure-coverage-research.md): iCIMS by its 410, once its
+   hosts answer and it is measured again (F); Workday by absence on browser-read lists (I) and
+   its S22 403 (J), after a week of passes.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229).
 
@@ -53,8 +50,9 @@ non-MCP consumers. None is selected.
   MCP does not add custom boards.
 - Fetch applies candidate/title gates before the agent sees the data. Existing dedup
   ignores repeated source/external IDs rather than generally refreshing their JDs.
-- Closure (SPEC §7.1) never closes phenom, browser, icims or custom boards, feed-ingested
-  postings of boards off the watchlist, or legacy rows with no `company_slug` (#329).
+- Closure (SPEC §7.1) never closes browser or icims boards, a custom board whose recipe does not
+  set `complete_list`, a Workday posting behind the bot wall, or a legacy row with no
+  `company_slug` (#329).
 - Imported/manual applications may have no posting link. Deduplicate against the
   applications table, not only `application_id`.
 - Triage on any provider but `openrouter-native` (`extract`) is unmeasured and has no shadow mode: every posting triaged

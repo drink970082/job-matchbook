@@ -1,11 +1,11 @@
 # Closure coverage: research note (#329)
 
 **Status:** approved by the operator on 2026-12-21: options A to E, G and H below. A takes no
-cut posting at all. K is rejected. F waits until iCIMS answers again and its 410 is measured
+cut posting at all. Those are built (SPEC section 7.1); the figures below are from before
+them. K is rejected. F waits until iCIMS answers again and its 410 is measured
 once more; I and J wait for a week of passes under #400 and #401.
 
-Figures are
-from the operator's live database, read-only, on 2026-12-18: 29 passes, 2026-11-21 to
+Figures are from the operator's live database, read-only, on 2026-12-18: 29 passes, 2026-11-21 to
 2026-12-18. The worker that ran them predates the bot-wall rules of #400 (no stored check
 carries `bot_wall`); the first pass under them, and under #401's browser read of walled
 Workday boards, is 2026-12-19. Live requests were plain GETs with the adapters' own client,

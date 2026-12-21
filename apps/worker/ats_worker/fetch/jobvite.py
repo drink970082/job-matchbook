@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 import requests
 
 from ats_worker.fetch._capabilities import Capabilities
-from ats_worker.util import html_to_text, join_present, to_iso_date
+from ats_worker.util import gone, html_to_text, join_present, to_iso_date
 
 SOURCE = "jobvite"
 # Feed-only: no list to be absent from. run_expire's per-id check closes its rows.
@@ -87,7 +87,5 @@ def fetch_one(slug: str, external_id: str, company_name: str,
     # A closed or unknown job id redirects to the careers page with ?error=404 (200,
     # no JSON-LD). Surface it as the 404 it is, so run_expire closes the row.
     if "error=404" in (getattr(resp, "url", "") or ""):
-        gone = requests.Response()
-        gone.status_code = 404
-        raise requests.HTTPError("jobvite job not found (careers ?error=404)", response=gone)
+        raise gone("jobvite job not found (careers ?error=404)")
     return parse_page(resp.text, slug, external_id, company_name)

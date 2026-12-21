@@ -246,6 +246,10 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
         # Re-check a capped batch of live postings and expire the dead ones, so a
         # closed req stops sitting in the queue as a dead link.
         closure_counts: dict = {}
+        pipeline.run_off_watchlist(
+            conn, now=now, counts=closure_counts,
+            fetch_fn=lambda s, sl, n: fetch_company(
+                s, sl, n, session=_feed_session(), timeout=_FEED_TIMEOUT))
         gone = pipeline.run_expire(
             conn, now=now, counts=closure_counts,
             detail_fetch_fn=lambda s, sl, e, n: fetch_one_company(

@@ -471,7 +471,7 @@ def test_run_once_threads_fetch_filters(monkeypatch):
     captured = {}
     monkeypatch.setattr(run.pipeline, "run_fetch",
                         lambda *a, **k: captured.update(k) or 0)
-    for stage in ("run_expire", "run_requirements"):
+    for stage in ("run_off_watchlist", "run_expire", "run_requirements"):
         monkeypatch.setattr(run.pipeline, stage, lambda *a, **k: 0)
 
     class FakeConn:

@@ -45,6 +45,10 @@ class Capabilities:
     # repeated absence can close a stored posting (pipeline.run_fetch). False for a list
     # that can be short without raising. Required: each adapter says why beside it.
     absence_closes: bool
+    # `fetch` accepts `complete`, a set it fills with every id the board listed, and only
+    # when it knows this list to be whole (_paged.whole_list). A stored posting missing from a
+    # filled set is absent, as with `absence_closes`; an empty set proves nothing.
+    reports_complete: bool = False
     stub_gate: StubGate | None = None
     # `fetch` accepts `inactive`, a list it appends the external_id of each listed posting
     # whose detail explicitly reports it closed: not a failed detail.

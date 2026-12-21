@@ -42,6 +42,7 @@ REPORTS_INACTIVE_SOURCES = _sources(lambda c: c.reports_inactive)  # takes `inac
 REPORTS_STOP_SOURCES = _sources(lambda c: c.reports_stop)        # takes `stopped`
 REPORTS_TEXTLESS_SOURCES = _sources(lambda c: c.reports_textless)  # takes `textless`
 ABSENCE_CLOSURE_SOURCES = _sources(lambda c: c.absence_closes)
+REPORTS_COMPLETE_SOURCES = _sources(lambda c: c.reports_complete)  # takes `complete`
 WALLED_BY_BROWSER_SOURCES = _sources(lambda c: c.walled_by_browser)  # takes `browser`
 
 # Sources fetched ONE job at a time (no public board-list endpoint), via
@@ -151,7 +152,8 @@ def pass_boundary(*, started: bool) -> None:
 
 
 __all__ = [
-    "ADAPTERS", "ABSENCE_CLOSURE_SOURCES", "DETAIL_SOURCES", "REPORTS_INACTIVE_SOURCES",
+    "ADAPTERS", "ABSENCE_CLOSURE_SOURCES", "DETAIL_SOURCES", "REPORTS_COMPLETE_SOURCES",
+    "REPORTS_INACTIVE_SOURCES",
     "RECIPE_SOURCES", "REPORTS_STOP_SOURCES", "REPORTS_TEXTLESS_SOURCES",
     "STUB_GATE_SOURCES", "STUB_GATE_NOW_SOURCES", "STUB_OBSERVES_SOURCES",
     "WALLED_BY_BROWSER_SOURCES",

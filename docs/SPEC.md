@@ -389,7 +389,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - **Capabilities.** Each adapter declares what it can do once, in its `CAPABILITIES`
     (`fetch/_capabilities.py`): its stub gate (the verdicts it honors, whether a stub counts
     as seen on the board, whether it needs the pass's `now`), whether it reports inactive
-    postings, an early stop or a detail with no text, and whether absence from its list closes a posting. The
+    postings, an early stop, a detail with no text or a list it knows to be whole, and whether absence from its list closes a posting. The
     `fetch.*_SOURCES` sets below are derived from it (`DETAIL_SOURCES` from `fetch_one`), and
     the pipeline selects by set, never by a board's name.
   - **Postings without a date.** icims, smartrecruiters, pinpoint, workable and oracle
@@ -434,8 +434,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     read, is not retried: retrying sooner than the server asked is not compliance with a
     rate limit. phenom differs in two ways. Its search reads a 403 as a throttle too (a WAF
     tripping on the pass's request volume: the same offsets return 200 from a fresh
-    session). And past the first page it keeps the pages already walked and says the board
-    was cut short; when `Retry-After` was the reason it also reports the error through
+    session). And past the first page it keeps the pages already walked, says the board
+    was cut short and reports the error through
     `stopped` (`fetch.REPORTS_STOP_SOURCES`): `run_fetch` stores those postings, records the
     error's category as the board's health, and counts no absence from the short list. On
     the first page it raises. A phenom detail call is spaced but not retried. The other
@@ -556,7 +556,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   | Pinpoint | `{slug}.pinpointhq.com` | list | no | yes |
   | Workable | `apply.workable.com` | list | yes | yes |
   | iCIMS | `{slug}.icims.com` | list (server HTML) + per-job detail | no | yes |
-  | Phenom | `{host}` (e.g. `apply.careers.microsoft.com`) | list + per-job detail | no | yes |
+  | Phenom | `{host}` (e.g. `apply.careers.microsoft.com`) | list + per-job detail (also `fetch_one`, for the re-check) | no | yes |
   | Custom (recipe) | any (recipe-driven) | list (`json`/`next-data`) + optional per-job `detail` | no | yes (needs `recipe`) |
   | Browser (recipe) | any (Cloudflare-blocked / JS-only) | list (headless Chromium + CSS) | no | yes (needs `recipe`; opt-in) |
   | Oracle Cloud HCM | `*.oraclecloud.com` | detail (`fetch_one`) | yes | no (feed-only) |
@@ -708,15 +708,30 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     pinpoint, workable: one call that returns the whole board or raises) a stored posting
     missing from 3 consecutive successful, non-empty lists becomes `source_state='closed'`.
     The other sources are left out because their list can be short without raising; the
-    reason for each is in its adapter's `CAPABILITIES`.
-  - **`run_expire`** re-checks up to 50 live postings per pass from the per-listing
-    sources (workday, smartrecruiters, oracle, jobvite): never checked first, then least recently
-    attempted, each by id.
+    reason for each is in its adapter's `CAPABILITIES`. Two of them can know that one list is
+    whole (`fetch.REPORTS_COMPLETE_SOURCES`): every page stated the same total, and exactly
+    that many different ids came back (`_paged.whole_list`). smartrecruiters checks that
+    against `totalFound` on every pass; `custom` only for a recipe that sets `complete_list`,
+    against its `total_path`. Such a list counts absence by the same rule, against every id on
+    it, one whose detail failed included; any other list of theirs counts nothing.
+  - **A listed smartrecruiters posting whose detail says `active: false`** (closed, or paused:
+    nobody can apply) closes at once, from the list and from the re-check. The list reopens it
+    when its detail is active again.
+  - **`run_off_watchlist`** lists, once a pass, each board of `ABSENCE_CLOSURE_SOURCES` that is
+    not on the watchlist and has a kept or in-progress posting (a feed stored it, or its
+    board was removed), and counts absence by the same rule. It stores nothing the board lists.
+    A failed or empty list counts nothing. The tally is `closures`' `boards_listed`,
+    `boards_failed` and `closed_by_absence`.
+  - **`run_expire`** re-checks up to 50 postings per pass from the per-listing
+    sources (workday, smartrecruiters, oracle, jobvite, phenom): the kept ones, then those in progress, in
+    each group never checked first, then least recently attempted, each by id. A cut posting is
+    not re-checked: its closure changes nothing the user reads.
     Only a 404 or 410 closes one; every other outcome records `inconclusive` with a fixed
     category and leaves it live, because wrongly closing a live posting costs the user a
     job while a missed dead link costs one stale row. So greenhouse, lever, ashby,
-    pinpoint and workable close by absence, workday, smartrecruiters, oracle and jobvite by
-    a 404 or 410, and phenom, icims, custom and browser never close. A bot wall is a fact
+    pinpoint and workable close by absence, workday, oracle, jobvite and phenom by
+    a 404 or 410, smartrecruiters by both, custom by absence where its recipe opts in, and icims
+    and browser never close. On phenom only the API's own `status: 404` in an HTTP 404 counts. A bot wall is a fact
     about the site, not the posting. A board whose posting met it is asked nothing more in
     that pass. Its whole host (the adapter's `detail_host`; every smartrecruiters or jobvite
     board shares one) is taken as walled when the pacer remembers the wall, or when three of
@@ -1073,14 +1088,16 @@ requirements: in_progress, no application    -> cut (result in requirements_verd
                                                 else still in_progress
 triage:       in_progress, passed            -> kept or cut (triage_verdicts; every
                                                 confirmed pass; see "Triage outcomes")
-closures:     no application, detail source, board 404/410 -> source_state='closed'
-                                                (capped at 50/pass, least-recently-checked
-                                                first; any other error -> left alone)
+closures:     kept or in progress, detail source, board 404/410 -> source_state='closed'
+                                                (capped at 50/pass, kept first, then
+                                                least-recently-checked; any other error ->
+                                                left alone); and absence from 3 lists of a
+                                                board off the watchlist
 ```
 
 Normal ingestion (feed and watchlist) filters an explicit SmartRecruiters `active=false`
 detail response at the adapter boundary: it inserts no posting, reopens no closed source
-state, never writes `closed`, and does not advance the source-seen time. A
+state and does not advance the source-seen time. A watchlist pass also closes the stored one. A
 missing `active` value remains compatible with normal ingestion. This does not extend
 to other adapters.
 
@@ -1154,12 +1171,13 @@ to other adapters.
   before #472 can hold the day it was first stored as its `posted_at`; the script of CHANGELOG
   "Upgrading past the stored posted date" clears it only where the source gives no date today.
 
-- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count; any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). No stage decides a verdict from `overrides`. The worker derives "in progress" on its own (`db._PENDING`), beside `STATE_SQL`; one fixture, `apps/worker/tests/fixtures/posting-state-cases.json`, gives each case's state and whether each stage queues it and stores its result, and both suites read it. The worker reads `overrides` in three places: to leave an overridden posting out of the waiting count, to leave it out of the requirements recheck, and, for fetch, to list the rescued postings with no description (`db.rescued_without_description`, §7.1 `fetch/`). An overridden posting whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried. Otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested", "Kept by you: Rescued" (the web's own two reasons; overrides stored by earlier versions end in "(web)"); a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is the posted day, newest first, then id ("The posted date"). Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The detail modal shows source state and check timing (the table shows only the "Last seen" age above); a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps are the stored values, or null when none is stored. The view is read-only except Mark Applied, Not interested and Rescue, which name one posting by id and not the view that offered it; no display component imports a server action, and `JobsView` wires exactly these and Undo (`readonly-dashboard.test.ts`). Pending or failed list requests, and a search still waiting for its last keystroke, do not display a previous page as though it matched the current filters, in whatever order the answers come.
+- **The state filter.** `getJobPostings` takes `state`: one of the four, evaluated in SQL before paging and count; any other value, and the retired `stage` key, is refused. `getStateCounts` counts each state and `none` (MCP `get_ats_overview`). No stage decides a verdict from `overrides`. The worker derives "in progress" on its own (`db._PENDING`), beside `STATE_SQL`; one fixture, `apps/worker/tests/fixtures/posting-state-cases.json`, gives each case's state and whether each stage queues it and stores its result, and both suites read it. The worker reads `overrides` in four places: to leave an overridden posting out of the waiting count, to leave it out of the requirements recheck, to spend the closure checks on kept and in-progress postings only (`db._DECIDED`), and, for fetch, to list the rescued postings with no description (`db.rescued_without_description`, §7.1 `fetch/`). An overridden posting whose completed result is out of date is neither checked nor triaged until the override is cleared; one whose last result is a provider error is still retried. Otherwise a posting the human cut is still checked and triaged, and its stored verdict sits under the override. The override is not bound to the posting's content, and `kept` rescues a requirements cut into the kept list. Each row shows the candidate profile version its verdict was judged under (triage's when it completed, else the requirements stage's), and a kept or cut row its reason (`lib/posting-reason.ts`, the one derivation MCP also returns) in one line: "Cut by the requirements stage: degree", "Cut by triage: preference_weak", "Cut by you: Not interested", "Kept by you: Rescued" (the web's own two reasons; overrides stored by earlier versions end in "(web)"); a kept row triage kept with no reason code shows none. The detail modal shows the state and the same line. Its list and count query `job_postings` directly and do not run membership scans. Order is the posted day, newest first, then id ("The posted date"). Metadata search is default, and `all_text` adds description search with literal escaped `%`, `_` and `!`. The detail modal shows source state and check timing (the table shows only the "Last seen" age above); a failed latest attempt does not overwrite the last confirmed state/time, and the column default `unknown` is not shown as a source state. Full JD text is not rendered in the table and remains available to the detail modal through the stored description, without a provider call. `created_at` describes discovery time. Source lifecycle timestamps are the stored values, or null when none is stored. The view is read-only except Mark Applied, Not interested and Rescue, which name one posting by id and not the view that offered it; no display component imports a server action, and `JobsView` wires exactly these and Undo (`readonly-dashboard.test.ts`). Pending or failed list requests, and a search still waiting for its last keystroke, do not display a previous page as though it matched the current filters, in whatever order the answers come.
 
 - **Closure** is `source_state='closed'`, written by `run_expire` (only on an
-  unambiguous 404/410 from the board's own per-job endpoint, never on a timeout, bot
-  wall, or 5xx), and by absence from 3 consecutive successful board lists (a board
-  stopped early is not one). A closed posting is not checked, not triaged, not
+  unambiguous 404/410 from the board's own per-job endpoint, or smartrecruiters' `active: false`,
+  never on a timeout, bot wall, or 5xx), by that same field on a watchlist list, and by absence
+  from 3 consecutive successful board lists (a board
+  stopped early is not one), on the watchlist or off it. A closed posting is not checked, not triaged, not
   rechecked, and not kept; a later list observation reopens it.
 
 - **Stage gating is strict:** `run_requirements` processes postings in progress with no
@@ -1737,7 +1755,8 @@ held back the deferred ones (the call cap or the breaker). It counts
 that stage alone: a posting the same requirements cut at fetch is not in it, and the intake funnel
 counts both, but only of the postings its own passes stored. The closures
 line warns when more than half of its checks were inconclusive; a posting passed over behind a
-bot wall was not checked, so it is named and not counted there. The strip's figures: new postings of 24 hours and
+bot wall was not checked, so it is named and not counted there. It also gives the boards off the
+watchlist: listed, failed, and the postings closed as no longer listed. The strip's figures: new postings of 24 hours and
 7 days; "In progress", every posting in that state (`getStateCounts`), also one the
 requirements stage could not judge; and "Triage cost, 7d", the sum of `spent_usd` over the passes
 started in the last 7 days, added as decimals, so a retry's earlier cost counts. A pass
@@ -1900,6 +1919,17 @@ changes it.
 | With no requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
 | Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
 | Only a 404 or 410 closes a per-listing posting | `apps/worker/tests/test_pipeline.py::test_run_expire_closes_gone_listings_at_the_source` |
+| The closure re-check asks the kept postings first, then those in progress, never a cut one | `apps/worker/tests/test_pipeline.py::test_run_expire_asks_the_kept_postings_first_and_never_a_cut_one` |
+| A phenom position closes only on the API's own 404 | `apps/worker/tests/test_phenom.py::test_fetch_one_says_nothing_about_a_position_it_could_not_read` |
+| A phenom list still throttled past its first page is a board stopped early | `apps/worker/tests/test_phenom.py::test_a_page_still_throttled_past_the_first_goes_to_stopped` |
+| An inactive SmartRecruiters posting closes from the list, only on its own board, and reopens | `apps/worker/tests/test_closure.py::test_an_inactive_smartrecruiters_posting_closes_from_the_list_and_reopens` |
+| An inactive SmartRecruiters posting closes from the re-check | `apps/worker/tests/test_closure.py::test_an_inactive_smartrecruiters_posting_closes_from_the_re_check` |
+| A SmartRecruiters list is whole only when its ids add up to `totalFound` | `apps/worker/tests/test_smartrecruiters.py::test_complete_holds_the_list_only_when_it_adds_up_to_its_total` |
+| A `complete_list` recipe counts only when its ids add up to the stated total | `apps/worker/tests/test_custom.py::test_complete_list_counts_only_when_the_ids_add_up_to_the_total` |
+| A capped recipe, or one that does not opt in, is never complete | `apps/worker/tests/test_custom.py::test_a_capped_page_and_a_recipe_that_does_not_opt_in_are_never_complete` |
+| Three whole lists without an id close it; one whose detail failed is neither absent nor seen | `apps/worker/tests/test_closure.py::test_an_id_missing_from_three_whole_lists_closes` |
+| A board off the watchlist is listed once a pass, closes by the same rule and stores nothing | `apps/worker/tests/test_closure.py::test_a_board_off_the_watchlist_is_listed_once_a_pass_and_closes_by_the_same_rule` |
+| A watchlist board counts one absence a pass | `apps/worker/tests/test_closure.py::test_a_pass_counts_one_absence_for_a_watchlist_board` |
 | Every other recheck outcome is inconclusive and leaves the posting live | `apps/worker/tests/test_pipeline.py::test_run_expire_keeps_row_on_any_non_gone_error` |
 | The worker and the web hold the same source error categories | `apps/worker/tests/test_source_enums_sync.py::test_source_error_categories_match_web` |
 | A board or check error maps to a category of that list | `apps/worker/tests/test_source_enums_sync.py::test_an_error_maps_to_a_known_category` |
@@ -1955,7 +1985,7 @@ changes it.
 | The stage queues take the postings never tried by id, the latest stored first | `apps/worker/tests/test_db.py::test_the_stage_queues_take_new_postings_highest_id_first` |
 | The closure re-check takes never-checked postings first, then the oldest attempt, each by id | `apps/worker/tests/test_pipeline.py::test_run_expire_checks_never_checked_rows_first_then_in_id_order` |
 | The waiting count and the recheck leave an overridden posting out | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
-| No worker module but `db` reads `overrides`, and there only the waiting count, the recheck and the rescued postings with no description | `apps/worker/tests/test_rescued_description.py::test_overrides_is_read_in_three_places_and_only_in_db` |
+| No worker module but `db` reads `overrides`, and there only the waiting count, the recheck, the closure checks and the rescued postings with no description | `apps/worker/tests/test_rescued_description.py::test_overrides_is_read_in_four_places_and_only_in_db` |
 | A rescued posting with no description gets it on its board's next fetch, and nothing else of it changes but its latest check | `apps/worker/tests/test_rescued_description.py::test_a_rescued_posting_gets_its_description_on_the_next_fetch_and_nothing_else_changes` |
 | A cut posting that is not rescued costs no detail call | `apps/worker/tests/test_rescued_description.py::test_a_cut_posting_that_is_not_rescued_costs_no_detail_call` |
 | A stored description is never overwritten | `apps/worker/tests/test_rescued_description.py::test_a_stored_description_is_never_overwritten` |

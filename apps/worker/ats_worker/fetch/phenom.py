@@ -14,7 +14,7 @@ multi-part slug so no schema change is needed.
 """
 from __future__ import annotations
 
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import requests
 
@@ -28,7 +28,8 @@ CAPABILITIES = Capabilities(
     stub_gate=StubGate(honours=frozenset({"drop", "discard"}), observes=True),
     reports_stop=True,
     reports_textless=True,
-    # A throttled board is salvaged as its first pages.
+    # A search page can come back empty before the end, so the list can be short without
+    # raising. run_expire's per-id check closes these rows.
     absence_closes=False)
 
 # What `_pacing.PACER` retries on the SEARCH. A real pass (2026-07-22) lost a whole board to a
@@ -92,6 +93,36 @@ def parse_position(pos: dict, company_name: str, description: str = "",
     }
 
 
+def detail_host(slug: str) -> str:
+    return urlparse(_parts(slug)[0]).hostname
+
+
+def fetch_one(slug: str, external_id: str, company_name: str,
+              session: requests.Session | None = None, timeout: int = 20) -> dict | None:
+    """Fetch ONE position by id, for the re-check: no feed surfaces phenom. A position that
+    is gone answers HTTP 404 with `status: 404` in the API's own envelope, and only that
+    raises as a 404: any other 404 (a moved host, a changed path) says nothing about the
+    position, and neither does a 200 without a description. Both are None."""
+    if not external_id:
+        return None
+    base_url, domain = _parts(slug)
+    resp = _pacing.PACER.request(session or requests, "get", f"{base_url}/api/pcsx/position_details",
+                                 throttle=(), timeout=timeout,
+                                 params={"domain": domain, "position_id": external_id})
+    if resp.status_code == 404:
+        try:
+            env = resp.json()
+        except ValueError:
+            return None
+        if not isinstance(env, dict) or env.get("status") != 404:
+            return None
+    resp.raise_for_status()
+    data = _require_ok(resp.json())
+    if not data.get("jobDescription"):
+        return None
+    return parse_position(data, company_name, data["jobDescription"], base_url=base_url)
+
+
 def fetch(slug: str, company_name: str, session: requests.Session | None = None,
           timeout: int = 20, keep=None,
           stopped: list | None = None, textless: list | None = None) -> list[dict]:
@@ -105,10 +136,10 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
     cannot stop the walk. Any other value hydrates: a broken predicate must cost requests, never
     postings. keep=None disables the gate entirely.
 
-    `stopped`, when given, receives the HTTPError of a search page past the first whose
-    Retry-After asks for more than the pacer waits, or what ended the board in
-    `_paged.paged_details`, and the postings walked before it are returned. Without it that
-    error raises.
+    `stopped`, when given, receives the HTTPError of a search page past the first that stays
+    throttled, or what ended the board in `_paged.paged_details`, and the postings walked
+    before it are returned. Without it, a page whose Retry-After asks for more than the pacer
+    waits raises; one still throttled after the retries only ends the board.
 
     `textless`, when given, receives the id of each 'last' position whose detail was answered,
     a 404 included, and has no description."""
@@ -142,15 +173,16 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
             # Still throttled after the bounded retries, but earlier pages are
             # already collected: report an empty page so paged_details ends the
             # board with what it has, instead of raising and losing all of it.
-            # SAY SO. A salvaged board is otherwise indistinguishable from a complete
-            # one — `paged_details` just stops and `run_fetch` only logs on an
-            # exception, so qualcomm would go from a loud failure every pass to a
-            # SILENT truncation every pass (990 of 1,896 reading as the whole board).
-            # PRINCIPLES: fail loud into something visible.
+            # SAY SO, in the log and through `stopped` as the board's health: a salvaged
+            # board otherwise reads as a complete one on every pass (990 of 1,896 as the
+            # whole board). PRINCIPLES: fail loud into something visible.
             print(f"[fetch] {SOURCE}/{slug}: throttled at start={start} "
                   f"(HTTP {resp.status_code}) after "
                   f"{_pacing.RETRIES} retries — keeping the pages already walked; "
                   "this board is TRUNCATED for this pass")
+            if stopped is not None:
+                stopped.append(requests.HTTPError(
+                    f"{resp.status_code} throttled at start={start}", response=resp))
             return [], None
         # start == 0 falls through: nothing to salvage, so fail loudly (the
         # pipeline's per-company try/except isolates it) rather than report a

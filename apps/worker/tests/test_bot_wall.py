@@ -467,7 +467,7 @@ def test_boards_behind_one_walled_host_cost_three_requests(db_path):
 
 @pytest.mark.parametrize("source, slug, key", [
     ("workday", ACME, "/job/X/R1"), ("smartrecruiters", "acme", "1"), ("jobvite", "acme", "1"),
-    ("oracle", "acme.fa.oraclecloud.com/CX", "1")])
+    ("oracle", "acme.fa.oraclecloud.com/CX", "1"), ("phenom", "jobs.example.com/acme.com", "1")])
 def test_detail_host_is_the_host_fetch_one_asks(clock, source, slug, key):
     hosts = []
 
@@ -481,7 +481,7 @@ def test_detail_host_is_the_host_fetch_one_asks(clock, source, slug, key):
 
 
 def test_every_per_listing_source_names_its_detail_host():
-    assert DETAIL_SOURCES == {"workday", "smartrecruiters", "jobvite", "oracle"}   # the cases above
+    assert DETAIL_SOURCES == {"workday", "smartrecruiters", "jobvite", "oracle", "phenom"}   # the cases above
     assert detail_host("workday", "not a slug") == "workday/not a slug"
 
 

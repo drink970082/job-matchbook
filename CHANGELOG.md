@@ -7,6 +7,17 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **More postings that are gone get closed (#329)**: the closure re-check takes kept postings first,
+  then those in progress, and no longer spends its 50 checks on cut ones, which had kept it from
+  ever reaching a kept posting. phenom postings are re-checked too, and close on the API's own 404.
+  A smartrecruiters posting whose detail says `active: false` closes, from the list and from the
+  re-check, and its boards now also close by absence when a list adds up to its `totalFound`. A
+  `custom` recipe can set `complete_list`: absence then counts on a pass whose different ids equal
+  the total at `total_path`. No stored recipe sets it; opt a board in by hand. Boards of the
+  absence types that are not on the watchlist (their postings came from a feed, or the board was
+  removed) are listed once a pass, about one request each, for closure only; the Activity strip
+  names how many were listed, failed and closed postings. A phenom board still throttled past its
+  first list page now shows the rate limit as its health instead of `ok`.
 - **The two one-shot upgrade scripts leave the tree**: `rename-tables-389.mjs` and
   `clear-first-stored-dates-472.mjs` and their tests are deleted, now that both have run on the
   live install. Their upgrade steps take them from git at `43e20e7`.

@@ -21,7 +21,11 @@ export interface PassCounts {
         no_url?: number; unresolved_by_reason?: Count; duplicate?: number; already_stored?: number; not_on_board?: number
         resolved?: number; dropped_age_board?: number; cut?: number; inserted?: number
     }>
-    closures?: { checked?: number; closed?: number; inconclusive?: number; walled?: number }
+    closures?: {
+        checked?: number; closed?: number; inconclusive?: number; walled?: number
+        // The boards off the watchlist, listed for closure only.
+        boards_listed?: number; boards_failed?: number; closed_by_absence?: number
+    }
     requirements?: {
         // Before the profile is confirmed: `skipped` and a dry run.
         skipped?: string; checked?: number; would_cut?: number; would_cut_by_reason?: Count
@@ -208,7 +212,10 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
         lines.push({ stage: 'closures', warn,
             text: `Closures: ${n(c.closures.closed)} closed of ${n(c.closures.checked)} re-checked, ${n(c.closures.inconclusive)} inconclusive` +
                 (warn ? ' (a closed posting may still be shown as open)' : '') +
-                (n(c.closures.walled) > 0 ? `; ${n(c.closures.walled)} not re-checked, their site is behind a bot wall` : '') })
+                (n(c.closures.walled) > 0 ? `; ${n(c.closures.walled)} not re-checked, their site is behind a bot wall` : '') +
+                (n(c.closures.boards_listed) + n(c.closures.boards_failed) > 0
+                    ? `; ${n(c.closures.boards_listed)} boards off the watchlist listed, ${n(c.closures.boards_failed)} failed, ` +
+                        `${n(c.closures.closed_by_absence)} closed as no longer listed` : '') })
     }
 
     const s = c.requirements

@@ -17,6 +17,7 @@
         "body": { "type": "object", "description": "POST JSON body. page.body_param is written into it per page." },
         "item_path": { "type": "string", "description": "Dotted path to the job array. Omit when the payload itself is the array." },
         "total_path": { "type": "string", "description": "Dotted path to the total row count; stops offset pagination early." },
+        "complete_list": { "type": "boolean", "description": "Default false. true: these pages are the company's whole board, so a stored posting missing from 3 such lists in a row is closed. Needs total_path: a pass whose different ids do not add up to that total counts nothing. Never on a capped or filtered list." },
         "page": {
           "type": "object",
           "additionalProperties": false,

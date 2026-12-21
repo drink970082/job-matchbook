@@ -30,10 +30,10 @@ from queue import SimpleQueue
 from . import db, requirements
 from .requirements.errors import OWN_FAILURE_CATEGORIES
 from .triage import TRIAGE_ATTEMPTS, TRIAGE_GIVEN_UP, TriageError
-from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_INACTIVE_SOURCES,
-                    REPORTS_STOP_SOURCES, REPORTS_TEXTLESS_SOURCES, STUB_GATE_NOW_SOURCES,
-                    STUB_GATE_SOURCES, STUB_OBSERVES_SOURCES, detail_host, pass_boundary,
-                    recheck_id)
+from .fetch import (ABSENCE_CLOSURE_SOURCES, DETAIL_SOURCES, REPORTS_COMPLETE_SOURCES,
+                    REPORTS_INACTIVE_SOURCES, REPORTS_STOP_SOURCES, REPORTS_TEXTLESS_SOURCES,
+                    STUB_GATE_NOW_SOURCES, STUB_GATE_SOURCES, STUB_OBSERVES_SOURCES,
+                    detail_host, pass_boundary, recheck_id)
 from .feed import prefilter as _prefilter
 from .feed import resolve as _resolve
 from .scope import prefilter_postings
@@ -60,7 +60,9 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     Before any filter, every id the board listed — returned, or seen only by the stub
     gate — is recorded as observed (`db.record_board_listing`). For a source in
     `ABSENCE_CLOSURE_SOURCES` a stored posting missing from that complete list counts
-    one absence; a raising fetch records nothing, and an empty list counts nothing.
+    one absence, and so for one in `REPORTS_COMPLETE_SOURCES` on a pass whose list the
+    adapter knows to be whole; a raising fetch records nothing, and an empty list counts
+    nothing. A listed posting whose detail says it is closed is closed at once.
     A board that reports it stopped early (`REPORTS_STOP_SOURCES`) is ingested as
     listed, counts no absence, and records the stopping error's category as its health.
 
@@ -125,6 +127,9 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             inactive: list[str] = []  # listed ids whose detail says closed
             if c["source"] in REPORTS_INACTIVE_SOURCES:
                 kw["inactive"] = inactive
+            complete: set[str] = set()  # every id on the list, when it is known to be whole
+            if c["source"] in REPORTS_COMPLETE_SOURCES:
+                kw["complete"] = complete
             stopped: list[Exception] = []  # the error that ended the board early, if any
             if c["source"] in REPORTS_STOP_SOURCES:
                 kw["stopped"] = stopped
@@ -172,12 +177,17 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
             tally["detail_failed"] += detail_failed
             tally["inactive"] += len(inactive)
             closed = db.record_board_listing(
-                conn, c["source"], c["slug"], gated | returned, now=now,
-                count_absence=c["source"] in ABSENCE_CLOSURE_SOURCES and not stopped)
+                conn, c["source"], c["slug"], gated | returned, now=now, also_listed=complete,
+                count_absence=not stopped and (
+                    c["source"] in ABSENCE_CLOSURE_SOURCES or bool(complete)))
             tally["closed_by_absence"] += closed
             if closed:
                 print(f"[fetch] {c['source']}/{c['slug']}: closed {closed} posting(s) "
                       f"absent from {db.ABSENT_LISTS_TO_CLOSE} consecutive lists")
+            ended = db.close_inactive(conn, c["source"], c["slug"], inactive, now=now) if inactive else 0
+            if ended:
+                print(f"[fetch] {c['source']}/{c['slug']}: closed {ended} listed posting(s) "
+                      "whose detail says they are closed")
             status = observation_error_category(stopped[0]) if stopped else "ok"
             if rescued:
                 _store_rescued(conn, c, rescued, postings, textless, now=now,
@@ -615,12 +625,52 @@ def _gone(exc) -> bool:
     return getattr(getattr(exc, "response", None), "status_code", None) in (404, 410)
 
 
+def run_off_watchlist(conn, *, now, fetch_fn, sources=ABSENCE_CLOSURE_SOURCES,
+                      max_workers: int = 12, counts: dict | None = None) -> int:
+    """List each board of `sources` that is not on the watchlist and has a kept or
+    in-progress posting, once, and apply the rule of a watchlist board to its stored ones: a posting
+    missing from ABSENT_LISTS_TO_CLOSE lists in a row closes. Nothing the board lists is
+    stored: it was never asked for. Returns rows closed.
+
+    Only `ABSENCE_CLOSURE_SOURCES`, whose list is one call that is whole or raises. A
+    failed list counts nothing, whatever the error, a 404 of the whole board included; an
+    empty one neither. The calls run in a thread pool like the feed's, and every database call stays on
+    this thread. `counts`, when given, gets `boards_listed`, `boards_failed` and
+    `closed_by_absence`."""
+    boards = db.boards_off_the_watchlist(conn, sorted(sources))
+
+    def listing(board):
+        try:
+            return fetch_fn(board["source"], board["slug"], board["name"]), None
+        except Exception as exc:  # noqa: BLE001 — one bad board must not abort the rest
+            return None, exc
+
+    closed = failed = 0
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        for board, (postings, exc) in zip(boards, ex.map(listing, boards)):
+            if exc is not None:
+                failed += 1
+                print(f"[closures] {board['source']}/{board['slug']}: list failed "
+                      f"({observation_error_category(exc)})")
+                continue
+            closed += db.record_board_listing(
+                conn, board["source"], board["slug"],
+                [p.get("external_id") for p in postings], now=now, count_absence=True)
+    if boards:
+        print(f"[closures] {len(boards)} board(s) off the watchlist: {failed} failed, "
+              f"{closed} posting(s) closed")
+    if counts is not None:
+        counts.update({"boards_listed": len(boards) - failed, "boards_failed": failed,
+                       "closed_by_absence": closed})
+    return closed
+
+
 def run_expire(conn, *, now, detail_fetch_fn, detail_sources=DETAIL_SOURCES,
                limit=EXPIRE_BATCH, recheck_id_fn=recheck_id,
                counts: dict | None = None) -> int:
-    """Re-fetch the least-recently-checked live postings and mark the dead ones
-    source_state='closed', so a closed req stops sitting in the queue as a dead link.
-    Returns rows closed.
+    """Re-fetch the least-recently-checked live postings, the kept ones before those in
+    progress, and mark the dead ones source_state='closed', so a closed req stops sitting
+    in the remaining set as a dead link. A cut posting is never asked about. Returns rows closed.
 
     Per-LISTING sources only: they already have a per-job endpoint, so the check is
     one honest request with a real status. Board sources would need an invented one.

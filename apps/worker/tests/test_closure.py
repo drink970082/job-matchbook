@@ -9,9 +9,10 @@ from __future__ import annotations
 import pytest
 
 from ats_worker import db, pipeline
-from ats_worker.fetch import ABSENCE_CLOSURE_SOURCES, STUB_GATE_SOURCES
+from ats_worker.fetch import (ABSENCE_CLOSURE_SOURCES, REPORTS_COMPLETE_SOURCES, STUB_GATE_SOURCES,
+                              fetch_company, fetch_one_company)
 from ats_worker.requirements import candidate_hash
-from tests._helpers import NOW, make_posting
+from tests._helpers import NOW, FakeResponse, insert_boards, make_posting
 
 PASS_TIMES = [f"2026-06-0{d}T08:00:00.000Z" for d in range(5, 10)]
 
@@ -153,8 +154,9 @@ def test_sources_without_a_complete_id_list_never_close_by_absence(db_path, sour
     # drops the row; smartrecruiters also drops on detail failure; phenom salvages a
     # throttled board as a short list; browser pagination ends on a render that timed
     # out; icims ends on the first page with no parsed cards; a custom recipe may fetch
-    # one capped page. None of those lists proves absence. workday/smartrecruiters stay covered by
-    # run_expire's per-id check.
+    # one capped page. None of those lists proves absence by itself: smartrecruiters and custom
+    # say, per pass, when theirs does (`complete`). workday, smartrecruiters and phenom are
+    # also covered by run_expire's per-id check.
     assert source not in ABSENCE_CLOSURE_SOURCES
     conn = db.connect(db_path)
     _seed(conn, ["kept", "gone"], source=source)
@@ -216,3 +218,130 @@ def test_closed_rows_leave_the_requirements_and_triage_queues(db_path):
                           effort=None, evaluator_version="v", now=NOW)
     ids = [r["external_id"] for r in db.get_triage_candidates(conn, candidate_hash(None))]
     assert ids == ["open"]
+
+
+# --- a list known to be whole on this pass: `complete` (#329) ------------------
+
+def test_the_sources_that_can_know_their_list_is_whole():
+    assert REPORTS_COMPLETE_SOURCES == {"smartrecruiters", "custom"}
+
+
+@pytest.mark.parametrize("source", sorted(REPORTS_COMPLETE_SOURCES))
+def test_an_id_missing_from_three_whole_lists_closes(db_path, source):
+    conn = db.connect(db_path)
+    _seed(conn, ["kept", "lost", "gone"], source=source)
+    whole = iter([True, True, False, True])
+
+    def fetch_fn(source, slug, name, *, complete, **kw):
+        if next(whole):
+            complete |= {"kept", "lost"}
+        return [make_posting("kept", source=source)]     # the detail of "lost" failed
+
+    _passes(conn, fetch_fn, 3, board={"source": source})
+    assert _row(conn, "gone", source)["source_absent_count"] == 2      # a list not whole counts nothing
+    _passes(conn, fetch_fn, 1, board={"source": source})
+    assert _row(conn, "gone", source)["source_state"] == "closed"
+    lost = _row(conn, "lost", source)     # listed, so not absent; nothing proved it live, so not seen
+    assert (lost["source_state"], lost["source_absent_count"], lost["source_last_seen_at"]) == ("available", 0, NOW)
+
+
+def test_a_whole_list_from_a_board_stopped_early_counts_no_absence(db_path):
+    conn = db.connect(db_path)
+    _seed(conn, ["gone"], source="custom")
+
+    def fetch_fn(source, slug, name, *, complete, stopped, **kw):
+        complete.add("kept")
+        stopped.append(RuntimeError("a wall on a detail page"))
+        return []
+
+    _passes(conn, fetch_fn, 3, board={"source": "custom"})
+    assert _row(conn, "gone", "custom")["source_absent_count"] == 0
+
+
+class _SmartRecruiters:
+    """One board: `active` maps each listed id to what its detail says."""
+
+    def __init__(self, active):
+        self.active = active
+
+    def get(self, url, params=None, timeout=None):
+        if url.endswith("/postings"):
+            return FakeResponse({"totalFound": len(self.active), "content": [
+                {"id": i, "name": "Engineer"} for i in self.active] if not params["offset"] else []})
+        ext = url.rpartition("/")[2]
+        return FakeResponse({"id": ext, "name": "Engineer", "active": self.active[ext],
+                             "jobAd": {"sections": {"jobDescription": {"text": "Build things."}}}})
+
+
+def test_an_inactive_smartrecruiters_posting_closes_from_the_list_and_reopens(db_path):
+    conn = db.connect(db_path)
+    _seed(conn, ["on", "paused"], source="smartrecruiters")
+    _seed(conn, ["paused-elsewhere"], source="smartrecruiters", slug="other")
+    board = _SmartRecruiters({"on": True, "paused": False, "paused-elsewhere": False})
+
+    def fetch_fn(source, slug, name, **kw):
+        return fetch_company(source, slug, name, session=board, **kw)
+
+    _passes(conn, fetch_fn, 1, board={"source": "smartrecruiters"})
+    row = _row(conn, "paused", "smartrecruiters")
+    assert (row["source_state"], row["source_last_check_outcome"], row["source_last_checked_at"]) == (
+        "closed", "confirmed_closed", PASS_TIMES[0])
+    assert _row(conn, "on", "smartrecruiters")["source_state"] == "available"
+    assert _row(conn, "paused-elsewhere", "smartrecruiters")["source_state"] == "available"
+    board.active["paused"] = True
+    _passes(conn, fetch_fn, 1, board={"source": "smartrecruiters"})
+    assert _row(conn, "paused", "smartrecruiters")["source_state"] == "available"
+
+
+def test_an_inactive_smartrecruiters_posting_closes_from_the_re_check(db_path):
+    conn = db.connect(db_path)
+    _seed(conn, ["on", "paused"], source="smartrecruiters")
+    board = _SmartRecruiters({"on": True, "paused": False})
+    assert pipeline.run_expire(conn, now=PASS_TIMES[0], detail_fetch_fn=lambda *a: fetch_one_company(
+        *a, session=board)) == 1
+    assert _row(conn, "paused", "smartrecruiters")["source_state"] == "closed"
+    assert _row(conn, "on", "smartrecruiters")["source_last_check_outcome"] == "found"
+
+
+# --- boards off the watchlist (#329) --------------------------------------------
+
+def test_a_board_off_the_watchlist_is_listed_once_a_pass_and_closes_by_the_same_rule(db_path):
+    conn = db.connect(db_path)
+    insert_boards(conn, _board(slug="watched"))
+    _seed(conn, ["w"], slug="watched")
+    _seed(conn, ["on", "gone"], slug="fed")
+    _seed(conn, ["quiet"], slug="emptied")
+    _seed(conn, ["x"], slug="down", source="lever")
+    _seed(conn, ["c"], slug="only-cut")
+    _seed(conn, ["r"], slug="recipe", source="custom")
+    conn.execute("UPDATE job_postings SET verdict='cut' WHERE external_id='c'")
+    conn.commit()
+    asked = []
+
+    def fetch_fn(source, slug, name):
+        asked.append((source, slug))
+        if slug == "down":
+            raise RuntimeError("down")
+        return {"fed": [make_posting("on"), make_posting("never stored")], "emptied": []}[slug]
+
+    for n, now in enumerate(PASS_TIMES[:3]):
+        asked.clear()
+        counts: dict = {}
+        closed = pipeline.run_off_watchlist(conn, now=now, fetch_fn=fetch_fn, counts=counts)
+        assert sorted(asked) == [("greenhouse", "emptied"), ("greenhouse", "fed"), ("lever", "down")]
+        assert closed == (n == 2)
+        assert counts == {"boards_listed": 2, "boards_failed": 1, "closed_by_absence": closed}
+    state = {r["external_id"]: r["source_state"] for r in conn.execute("SELECT * FROM job_postings")}
+    assert state == {"w": "available", "on": "available", "gone": "closed", "quiet": "available",
+                     "x": "available", "c": "available", "r": "available"}     # nothing listed was stored
+    assert _row(conn, "on")["source_last_seen_at"] == PASS_TIMES[2]
+
+
+def test_a_pass_counts_one_absence_for_a_watchlist_board(db_path):
+    # The feed can surface a watchlist board's posting; the board is still not listed again here.
+    conn = db.connect(db_path)
+    insert_boards(conn, _board())
+    _seed(conn, ["kept", "gone"])
+    _passes(conn, _lister([["kept"]]), 1)
+    pipeline.run_off_watchlist(conn, now=PASS_TIMES[0], fetch_fn=lambda *a: 1 / 0)
+    assert _row(conn, "gone")["source_absent_count"] == 1

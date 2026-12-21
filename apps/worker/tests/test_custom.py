@@ -500,3 +500,45 @@ def test_page_paging_starts_at_the_recipes_start_index():
     out = custom.fetch("example", "Example", recipe, session=session)
     assert [p["external_id"] for p in out] == ["a", "b", "c", "d"]
     assert [c[2]["json"]["page"] for c in session.calls] == [1, 2, 3]
+
+
+# --- complete_list (#329) -----------------------------------------------------
+
+def _pages(*pages):
+    """One response per (total, ids) page, then empty ones that state no total."""
+    left = [{"hits": total, "jobs": [{"id_icims": i, "title": "x", "description": "d"} for i in ids]}
+            for total, ids in pages]
+
+    class Session:
+        def get(self, url, **kw):
+            return FakeResponse(left.pop(0) if left else {"jobs": []})
+    return Session()
+
+
+@pytest.mark.parametrize("page", ["offset", "page"])
+@pytest.mark.parametrize("pages, whole", [
+    ([(3, ["a", "b"]), (3, ["c"])], {"a", "b", "c"}),
+    ([(3, ["a", "b"])], set()),                  # a short 200 ended the walk
+    ([(3, ["a", "b"]), (3, ["b"])], set()),
+    ([(3, ["a", "b"]), (4, ["c"])], set()),      # the total moved under the walk
+    ([("2", ["a", "b"])], set()),                # not a number
+])
+def test_complete_list_counts_only_when_the_ids_add_up_to_the_total(page, pages, whole):
+    recipe = {**AMAZON_RECIPE, "complete_list": True, "page": {"type": page, "param": "p"}}
+    complete: set = set()
+    custom.fetch("acme", "Acme", recipe, session=_pages(*pages), complete=complete)
+    assert complete == whole
+
+
+def test_a_capped_page_and_a_recipe_that_does_not_opt_in_are_never_complete(capsys):
+    one = {**AMAZON_RECIPE, "page": {"type": "none"}}
+    for recipe, pages in (({**one, "complete_list": True}, (500, ["a"])),
+                          ({k: v for k, v in one.items() if k != "total_path"} | {"complete_list": True}, (1, ["a"])),
+                          (one, (1, ["a"])), ({**one, "complete_list": False}, (1, ["a"]))):
+        complete: set = set()
+        custom.fetch("acme", "Acme", recipe, session=_pages(pages), complete=complete)
+        assert complete == set()
+    assert capsys.readouterr().out.count("no absence counted") == 2      # an opted-in board says so
+    complete = set()
+    custom.fetch("acme", "Acme", {**one, "complete_list": True}, session=_pages((1, ["a"])), complete=complete)
+    assert complete == {"a"}

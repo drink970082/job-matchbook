@@ -27,11 +27,14 @@ data before selecting it.
   doctor` find the Python package only. Without `playwright install chromium`, every browser
   board and every walled Workday board read through the browser fails at launch, and the web is
   not warned. Telling it cheaply needs the browser path without starting Playwright's driver.
-- **`run_expire` reads smartrecruiters' `active: false` as alive** (oracle answers a closed
-  requisition with a real 404, and jobvite's closed-job redirect reads as one, both
-  checked live 2026-11-23). Measured, with a recommendation
-  per board type, in [the closure note](specs/2026-12-05-closure-coverage-research.md)
-  (#329).
+- **A paused smartrecruiters posting off the watchlist stays closed when it resumes:** the
+  re-check closes it on `active: false`, and only a watchlist list or a new listing reopens one.
+- **A board off the watchlist that is empty or gone never closes its postings:** an empty list
+  and a 404 of the whole board count nothing, as on the watchlist, and there is no board health
+  row to show it, only the pass record's failed count and the worker log.
+- **A phenom search page can answer 200 with no positions before the end.** The walk then ends
+  as if the board were whole, and its health reads `ok`. Whether that, or a throttle, cut the
+  two boards measured on 2026-12-18 is not known.
 - **A rescued posting can stay without a description on every pass.** Rescued ones are asked for last
   and in the same order, so one is never reached when three before it fail every time, in Chromium also with
   a page that is gone (a rendered 404 is a failure, not an answer); when three ordinary postings
