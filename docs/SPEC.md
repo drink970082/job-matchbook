@@ -824,21 +824,24 @@ through Prisma and writes only through Server Actions.
   publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
   other web route. Keys are read as `/api/v1/watchlist` reads them (`keyScope`): none set `503`, a
   missing or wrong key `401`. Each request builds a server for its key's scope (§9 "MCP
-  key scope"). Both scopes list twelve read tools: `get_ats_overview`, `list_jobs`, `get_job`,
+  key scope"). Both scopes list thirteen read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
-  `list_sources`, `get_setup_status`, `get_candidate_profile`. A `read_write` key adds
-  nine write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
+  `list_sources`, `get_setup_status`, `get_candidate_profile`, `get_source_settings`. A `read_write` key adds
+  ten write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
   `update_application_status`, `update_application_notes` (appends after a blank line, reading and
   writing the notes in one transaction, `appendApplicationNotes`), `override_job`,
-  `set_candidate_profile` (refuses an unknown parameter by name; the other tools ignore one),
+  `set_candidate_profile` and `set_source_settings` (both refuse an unknown parameter by name; the other tools ignore one),
   `add_source`, `remove_source`. No prompt is served:
   whether a user sees one depends on the client, so every rule is in the server instructions or
   in the tool it concerns. Each write calls the action the web writes
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
   40 s for the worker daemon's board check (`lib/board-check.ts`, a `board_checks` row,
   §7.1 `run.py`), and adds the board only if it lists a posting; no answer in time is a
-  refusal too. `add_anyway` adds a board that was refused or got no answer (§9 "Watchlist"). `add_source` and `remove_source` return the row with its recipe only as
+  refusal too. `add_anyway` adds a board that was refused or got no answer (§9 "Watchlist"). `get_source_settings` and `set_source_settings`
+  answer with the four source settings, a default where none is stored, and `operator_steps`: with browser
+  sources on, how to install the browser worker image, until a pass found Playwright. No tool
+  reads or sets the AI provider, its keys or its caps. `add_source` and `remove_source` return the row with its recipe only as
   `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
   applications per status and watchlist boards, and returns the Activity page's last pass,
   last failure, 24h/7d counts and intake funnel (`getActivityStatus`); `last_pass` has the
@@ -959,15 +962,16 @@ through Prisma and writes only through Server Actions.
     `run.py`), so the web never holds a key. A claimed row with no result is still running
     until that wait ends; only then does the form report the result as lost.
   - **Sources** (`SourceSettings`, `lib/source-settings-actions.ts`, the rules in
-    `lib/source-settings.ts`): the web is the only writer of `runtime_settings`' source
-    columns: the Simplify feed on or off with its category keep-list (a JSON array; the
+    `lib/source-settings.ts`): the Settings form and MCP `set_source_settings` write `runtime_settings`' source
+    columns, both through `saveSourceSettings`: the Simplify feed on or off with its category keep-list (a JSON array; the
     feed on with none is refused), browser sources on or off (with the Playwright install
     line), and the pass interval (a divisor of 24). A save writes only these four
     columns, is audited as `runtime_settings` ("Updated the source settings"), and is
     validated by the `sources_*` cases of `runtime-settings-cases.json`, which the worker
     runs through `settings.resolve`. When the last pass recorded browser sources on and
     `playwright: false`, the form says browser-source boards fail until it is installed.
-    An untouched stored interval of null is saved as null. The watchlist
+    A save sends only what the user changed, and a setting left out keeps its stored value, so
+    neither writer undoes the other's change to another setting. The watchlist
     boards themselves are on the Sources page.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
     `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`, which the worker's
@@ -1783,7 +1787,8 @@ whose provider backend fails on every call, or whose feed download fails, still 
 by closed category; a pass that raises is marked `failed` at once with its category
 (`profile_invalid`, `settings_invalid`, else `crashed`); a killed
 pass stays `running` and the next pass marks it `failed` / `abandoned`. The recorded config never contains a secret.
-A stored provider key appears in no web or MCP read, pass record or audit row. The Activity strip
+A stored provider key appears in no web or MCP read, pass record or audit row, and no MCP
+tool reads or sets the provider settings. The Activity strip
 reads the pass record, not posting timestamps: a `failed` row newer than the last `ok`
 one (named by its `error_category`, even while a newer pass runs), a `running` row older
 than the pass interval, no pass within the interval (the longer of the one the last pass ran
@@ -2279,6 +2284,8 @@ changes it.
 | Changing a provider's base URL clears its key in the same write | `apps/web/src/__tests__/provider-settings.int.test.ts::changing a provider base URL clears its key in the same write; keeping the URL keeps it` |
 | The web refuses what a pass would fail on, naming the same setting | `apps/worker/tests/test_settings.py::test_a_row_the_web_refuses_fails_the_pass_naming_the_same_setting` |
 | The source form refuses what a pass would fail on, naming the same setting | `apps/worker/tests/test_settings.py::test_a_source_row_the_web_refuses_fails_the_pass_naming_the_same_setting` |
+| MCP `set_source_settings` changes only the given settings, audited as `mcp` | `apps/web/src/__tests__/mcp-write.int.test.ts::set_source_settings changes the given settings only, and is audited as mcp (#554)` |
+| MCP reads and sets nothing of the AI provider | `apps/web/src/__tests__/mcp-write.int.test.ts::set_source_settings refuses a provider setting by name, a bad value and an empty call, and writes nothing (#554)` |
 | Disabling the Simplify feed stops the next pass from fetching it | `apps/worker/tests/test_run.py::test_run_once_runs_enabled_feed_and_skips_disabled` |
 | The hourly tick re-reads the stored interval: a change needs no restart | `apps/worker/tests/test_run.py::test_the_hourly_tick_reads_the_stored_interval_at_every_firing` |
 | Browser sources on without Playwright are reported in the output and the pass record | `apps/worker/tests/test_run.py::test_browser_sources_on_without_playwright_are_reported` |

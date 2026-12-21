@@ -7,6 +7,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **An AI client can read and change the source settings (#554)**: MCP `get_source_settings` and
+  `set_source_settings` cover the Simplify feed, its categories, browser sources and the pass
+  interval. A setting left out keeps its value, and the answer names what is still yours to do, such as
+  installing the browser worker image. The AI provider, its keys and its caps stay in the web. The
+  Sources form in Settings now saves only what you changed.
 - **Boards can be put back and moved, and are checked before they are added (#558)**: a removed board
   has "Put back" in the removal message and on its Activity line, recipe included. The Sources tab
   edits a board's name and address; on the same platform, a stored posting stays open while the new

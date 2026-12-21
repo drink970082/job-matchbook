@@ -21,7 +21,7 @@ import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchlistRow } 
 
 const READ_TOOLS = [
     'get_application', 'get_application_notes', 'get_ats_overview', 'get_candidate_profile', 'get_job', 'get_job_description',
-    'get_setup_status', 'list_application_history', 'list_applications', 'list_jobs', 'list_sources',
+    'get_setup_status', 'get_source_settings', 'list_application_history', 'list_applications', 'list_jobs', 'list_sources',
     'suggest_application_links',
 ]
 
@@ -469,6 +469,16 @@ test('applications: links, null and empty notes, redacted URLs, history', async 
 
     const history = (await call('list_application_history', { application_id: appNull.id })).data
     expect(history.items.map((r: { status: string }) => r.status)).toEqual(['Interview', 'Applied'])
+})
+
+test('get_source_settings gives the four source settings, with the defaults, and nothing of the provider (#554)', async () => {
+    const fresh = { source_settings: { feeds_enabled: false, feed_categories: ['Software', 'AI/ML/Data', 'Quant'],
+        browser_sources: false, pass_interval_hours: 24 }, operator_steps: [] }
+    expect((await call('get_source_settings')).data).toEqual(fresh)
+    await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'api', provider_base_url: 'https://llm.test/v1',
+        requirements_call_cap: 7, updated_at: 'x' } })
+    await prisma.runtime_secrets.create({ data: { name: 'api', value: 's3cret', base_url: 'https://llm.test/v1', updated_at: 'x' } })
+    expect((await call('get_source_settings')).data).toEqual(fresh)
 })
 
 test('sources, profile, setup status and link suggestions read through the web actions', async () => {
