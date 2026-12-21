@@ -132,7 +132,7 @@ describe('the board check before a web add (#558)', () => {
         const { data } = await requestBoardCheck(board) as { data: { check: number } }
         const old = new Date(Date.now() - boardCheckTiming.waitMs - 1000).toISOString()
         await prisma.board_checks.update({ where: { id: data.check }, data: { requested_at: old } })
-        expect((await getBoardCheck(data.check))?.reason).toContain('is the worker daemon running?')
+        expect((await getBoardCheck(data.check))?.reason).toContain('its daemon may not be running')
         await prisma.board_checks.update({ where: { id: data.check }, data: { claimed_at: old } })
         expect((await getBoardCheck(data.check))?.reason).toContain('did not finish')
         expect((await getBoardCheck(9999))?.reason).toContain('did not answer')

@@ -67,7 +67,7 @@ test.each([
     ['board not found (HTTP 404): check the slug, or the company moved ATS', true],
     ['could not verify the board (malformed_response); try again later', true],
     ['board lists no postings: check the slug, or the company moved ATS', true],
-    ['the worker did not answer the board check within 40 seconds: is the worker daemon running?', false],
+    ['the worker did not answer the board check within 40 seconds: its daemon may not be running', false],
     ['the worker did not finish the board check within 40 seconds; try again later', false],
     ['could not verify the board: its site blocks the worker with a bot wall (a Cloudflare challenge). That is not a wrong slug', false],
     ['could not verify the board (http_5xx); try again later', false],

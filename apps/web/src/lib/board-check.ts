@@ -31,7 +31,7 @@ export async function boardCheckAnswer(id: number): Promise<{ reason: string | n
     if (row && Date.now() - Date.parse(row.requested_at) < waitMs) return null
     return { reason: row?.claimed_at
         ? `the worker did not finish the board check within ${waitMs / 1000} seconds; try again later`
-        : `the worker did not answer the board check within ${waitMs / 1000} seconds: is the worker daemon running?` }
+        : `the worker did not answer the board check within ${waitMs / 1000} seconds: its daemon may not be running` }
 }
 
 export async function checkBoard(board: { source: string; slug: string; name: string }): Promise<string | null> {
