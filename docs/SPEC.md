@@ -365,14 +365,21 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     While browser sources are on, its `browser extra` row names a missing `playwright`, else a
     missing `playwright-stealth`.
   - **Run a pass now (#551).** The web inserts a `pass_requests` row; the daemon's own 5 s poll
-    (`polls.answer_pass_requests`) claims each one made in the last 40 s (and not more than 40 s
-    ahead of its clock), so a worker that comes back later never starts a pass nobody waits for.
-    The pass runs on a thread of its own, through the same `once()` as a tick, under the pass
-    lock, and is recorded `trigger` `requested`. A held lock answers `already_running`; nothing
-    queues. Under the lock it answers `too_soon` within 15 minutes of the newest pass's start
-    (`schedule.requested_pass_waits`), except when that pass failed `settings_invalid` or
-    `profile_invalid`, or a pass is due anyway (`pass_due`); else `started`. A stored time that
-    cannot be used leaves the request claimed with no answer, and the log says why. A requested
+    (`polls.answer_pass_requests`, started after the schedule is wired) claims the ones made in the
+    last 40 s, and claims every other unclaimed one with no outcome (older, or more than 40 s ahead
+    of its clock), so no request ever starts a pass later. One poll makes at most one attempt, on a
+    thread of its own, for all the requests it claimed, and gives each the same answer. The
+    attempt goes through the same `once()` as a tick, under the pass lock. A held lock answers
+    `already_running`; nothing queues. Under the lock it answers `too_soon` within 15 minutes of
+    the newest pass's start (`schedule.requested_pass_waits`), except when that pass failed
+    `settings_invalid` or `profile_invalid`, or a pass is due anyway (`pass_due`). Otherwise it
+    runs the pass and answers `started` once the pass's `running` row exists. The pass is recorded
+    `trigger` `requested`, unless a pass was due anyway: then it is the scheduled pass, early, and
+    has no trigger, so the next tick does not run a second one. A tick skipped because this
+    daemon's requested pass holds the lock is decided again when that pass ends (a mutex orders the
+    tick's lock attempt against the end of the requested pass), so the scheduled pass runs then and
+    the daily hour stays. A stored time that cannot be used leaves the request claimed with no
+    answer, and the log says why. A requested
     pass that fails is handled as a scheduled one: recorded, logged, and the daemon and its polls
     go on (a `SystemExit` included). MCP has no way to ask for a pass.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
@@ -2304,6 +2311,9 @@ changes it.
 | A held lock answers `already_running`, and nothing queues | `apps/worker/tests/test_pass_requests.py::test_a_held_lock_answers_already_running_and_nothing_queues` |
 | A requested pass that fails never stops the daemon or its polls | `apps/worker/tests/test_pass_requests.py::test_a_requested_pass_that_crashes_is_logged_and_the_polls_go_on` |
 | A pass killed with its daemon is abandoned when it starts again | `apps/worker/tests/test_pass_requests.py::test_a_pass_killed_with_its_daemon_is_marked_abandoned_at_the_next_start` |
+| A request is never run later, and a flood of them is one attempt | `apps/worker/tests/test_pass_requests.py::test_a_flood_of_requests_is_one_attempt` |
+| A request when a pass is due is the scheduled pass | `apps/worker/tests/test_pass_requests.py::test_a_request_when_a_pass_is_due_anyway_is_the_scheduled_pass` |
+| A tick skipped by a requested pass runs when it ends; the daily hour stays | `apps/worker/tests/test_pass_requests.py::test_a_tick_skipped_by_a_requested_pass_runs_once_it_is_over_and_keeps_the_hour` |
 | No MCP tool starts a pass | `apps/web/src/__tests__/pass-requests.int.test.ts::no MCP tool starts a pass` |
 | One row per pass, written under the pass lock; a killed pass is abandoned | `apps/worker/tests/test_pass_records.py::test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass` |
 | A provider backend that fails every call still finishes `ok` | `apps/worker/tests/test_pass_records.py::test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted` |

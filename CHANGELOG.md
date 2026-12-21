@@ -11,7 +11,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   once the profile is confirmed, asks the worker daemon to run a pass. The worker decides: one pass at a
   time, none within 15 minutes of the last start unless one is due anyway or the last one failed
   before any work, and none for a request older than 40 s. A requested pass leaves the interval where
-  it was. The page says whether the worker started, refused (and until when), or did not answer. A pass
+  it was; one that runs when a pass is due anyway is the scheduled pass, and a tick skipped while a
+  requested pass runs is decided again when it ends. The page says whether the worker started, refused (and until when), or did not answer. A pass
   killed with its daemon is now marked abandoned when the daemon starts again. MCP cannot start a
   pass. **Upgrade**: a new table, `pass_requests`, and a new column, `pass_records.trigger`. Run
   `prisma db push` first (the compose `schema` service does), then start the new worker and web; the

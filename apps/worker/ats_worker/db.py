@@ -369,6 +369,17 @@ def answer_pass_request(conn: sqlite3.Connection, request_id: int, outcome: str)
     conn.commit()
 
 
+def expire_pass_requests(conn: sqlite3.Connection, *, since: str, until: str, now: str) -> int:
+    """Claim, with no outcome and no pass, every unclaimed request made before `since` or after
+    `until`: nobody waits for it, now or once the clock reaches it."""
+    if not has_table(conn, "pass_requests"):
+        return 0
+    count = conn.execute("UPDATE pass_requests SET claimed_at=? WHERE claimed_at IS NULL "
+                         "AND (requested_at < ? OR requested_at > ?)", (now, since, until)).rowcount
+    conn.commit()
+    return count
+
+
 def prune_pass_requests(conn: sqlite3.Connection, *, before: str) -> None:
     if has_table(conn, "pass_requests"):
         conn.execute("DELETE FROM pass_requests WHERE requested_at < ?", (before,))

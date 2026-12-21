@@ -81,21 +81,24 @@ PASS_REQUEST_WINDOW_S = 40
 
 
 def answer_pass_requests(db_path, *, start, now=None) -> int:
-    """Claim each fresh "Run a pass now" request of the web and hand its id to `start` (run.py,
-    which runs the pass on a thread of its own, under the pass lock, and writes the outcome), so
-    this poll goes on answering while the pass runs. Returns how many were claimed; requests
-    older than a day are deleted."""
+    """Claim the fresh "Run a pass now" requests of the web and hand their ids to `start` (run.py,
+    which makes one attempt for all of them on a thread of its own, under the pass lock, and gives
+    each the same outcome), so this poll goes on answering while the pass runs: at most one
+    attempt per poll, however many requests came. Every unclaimed request outside the window is
+    claimed with no pass, so none runs later. Returns how many were handed on; requests older
+    than a day are deleted."""
     clock = time.time if now is None else lambda: now
     conn = db.connect(db_path)
     try:
         db.prune_pass_requests(conn, before=_stamp(clock() - CHECK_KEEP_S))
-        claimed = 0
-        while ids := db.pending_pass_requests(conn, since=_stamp(clock() - PASS_REQUEST_WINDOW_S),
-                                              until=_stamp(clock() + PASS_REQUEST_WINDOW_S)):
-            if db.claim_pass_request(conn, ids[0], now=_stamp(time.time())):
-                start(ids[0])
-                claimed += 1
-        return claimed
+        since = _stamp(clock() - PASS_REQUEST_WINDOW_S)
+        until = _stamp(clock() + PASS_REQUEST_WINDOW_S)
+        db.expire_pass_requests(conn, since=since, until=until, now=_stamp(time.time()))
+        ids = [i for i in db.pending_pass_requests(conn, since=since, until=until)
+               if db.claim_pass_request(conn, i, now=_stamp(time.time()))]
+        if ids:
+            start(ids)
+        return len(ids)
     finally:
         conn.close()
 

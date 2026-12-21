@@ -154,12 +154,23 @@ def test_a_request_older_than_40_s_or_from_ahead_of_the_clock_is_never_run(tmp_p
     _request(dbfile, _stamp(now - 2 * 86400))           # deleted
     started = []
     assert polls.answer_pass_requests(dbfile, start=started.append, now=now) == 1
-    assert started == [fresh]
+    assert started == [[fresh]]
     rows = _requests(dbfile)
-    assert len(rows) == 3 and [r["claimed_at"] is not None for r in rows] == [True, False, False]
-    # A claimed one is not started again, and the late one never is.
-    assert polls.answer_pass_requests(dbfile, start=started.append, now=now + 60) == 0
-    assert started == [fresh]
+    # Both late ones are claimed with no outcome: no pass, now or later.
+    assert len(rows) == 3 and all(r["claimed_at"] for r in rows)
+    assert [r["outcome"] for r in rows] == [None, None, None]
+    # The one from ahead of the clock, once the clock reaches it, starts nothing either.
+    assert polls.answer_pass_requests(dbfile, start=started.append, now=now + 3600) == 0
+    assert started == [[fresh]]
+
+
+def test_a_flood_of_requests_is_one_attempt(tmp_path):
+    dbfile = _db(tmp_path)
+    now = time.time()
+    ids = [_request(dbfile, _stamp(now - 1)) for _ in range(500)]
+    started = []
+    assert polls.answer_pass_requests(dbfile, start=started.append, now=now) == 500
+    assert started == [ids]
 
 
 def test_a_database_without_the_table_answers_nothing(tmp_path):
@@ -181,6 +192,10 @@ def test_the_poll_outlives_a_pass_that_refuses_its_schema():
 
 # --- the daemon ----------------------------------------------------------------------
 
+class _Daemon(tuple):
+    """(dbfile, poll, passes, clock, check_loops), with `during` and `ticks`."""
+
+
 class _SyncThread:
     """The pass a request starts, run at start() so the test sees its end."""
     def __init__(self, target, args=(), kwargs=None, **_):
@@ -200,21 +215,29 @@ def daemon(monkeypatch, tmp_path, check_loops):
                      "VALUES (1, 'ollama', 24)")
     clock = {"now": NOW}
     passes: list = []
+    during: list = []      # what happens while the next pass runs
 
-    def fake_run_once(*, db_path, trigger=None, **_):
+    def fake_run_once(*, db_path, trigger=None, on_start=None, **_):
         passes.append(trigger)
         conn = db.connect(db_path)
-        db.finish_pass(conn, db.start_pass(conn, now=_stamp(clock["now"]), config={},
-                                           trigger=trigger), now=_stamp(clock["now"]), counts={})
+        run_id = db.start_pass(conn, now=_stamp(clock["now"]), config={}, trigger=trigger)
+        if on_start:
+            on_start(run_id)
+        if during:
+            during.pop(0)()
+        db.finish_pass(conn, run_id, now=_stamp(clock["now"]), counts={})
         conn.close()
     monkeypatch.setattr(run, "run_once", fake_run_once)
     monkeypatch.setattr(run, "_clock", lambda: clock["now"])
-    monkeypatch.setattr(run, "_run_scheduler", lambda job: None)
+    ticks: list = []
+    monkeypatch.setattr(run, "_run_scheduler", ticks.append)
     monkeypatch.setattr(run.threading, "Thread", _SyncThread)
     run.main(["--db", dbfile, "--env", str(tmp_path / "none.env")])
     assert passes == []                                 # 1h into 24h: no launch pass
     poll = lambda: check_loops[2]()                     # noqa: E731 - polls.answer_pass_requests
-    return dbfile, poll, passes, clock
+    out = _Daemon((dbfile, poll, passes, clock, check_loops))
+    out.during, out.ticks = during, ticks
+    return out
 
 
 def _ask(dbfile):
@@ -226,7 +249,7 @@ def _outcomes(dbfile):
 
 
 def test_a_request_runs_one_pass_marked_requested(daemon):
-    dbfile, poll, passes, _ = daemon
+    dbfile, poll, passes, *_ = daemon
     _ask(dbfile)
     poll()
     assert passes == ["requested"] and _outcomes(dbfile) == ["started"]
@@ -236,7 +259,7 @@ def test_a_request_runs_one_pass_marked_requested(daemon):
 
 
 def test_a_repeat_within_15_minutes_is_refused_and_after_them_runs(daemon):
-    dbfile, poll, passes, clock = daemon
+    dbfile, poll, passes, clock, _ = daemon
     _ask(dbfile)
     poll()
     clock["now"] += 6 * 60
@@ -250,7 +273,7 @@ def test_a_repeat_within_15_minutes_is_refused_and_after_them_runs(daemon):
 
 
 def test_a_pass_due_anyway_is_never_refused(daemon):
-    dbfile, poll, passes, clock = daemon
+    dbfile, poll, passes, clock, _ = daemon
     _ask(dbfile)
     poll()
     with sqlite3.connect(dbfile) as conn:                # confirmed after that pass
@@ -259,11 +282,12 @@ def test_a_pass_due_anyway_is_never_refused(daemon):
     clock["now"] += 2 * 60
     _ask(dbfile)
     poll()
-    assert passes == ["requested", "requested"]
+    # Due anyway: the pass the confirmation owes, so not a requested one.
+    assert passes == ["requested", None]
 
 
 def test_a_held_lock_answers_already_running_and_nothing_queues(daemon):
-    dbfile, poll, passes, _ = daemon
+    dbfile, poll, passes, *_ = daemon
     _ask(dbfile)
     with run.pass_lock(db_path=dbfile):
         poll()
@@ -273,7 +297,7 @@ def test_a_held_lock_answers_already_running_and_nothing_queues(daemon):
 
 
 def test_a_requested_pass_that_crashes_is_logged_and_the_polls_go_on(daemon, monkeypatch, caplog):
-    dbfile, poll, passes, clock = daemon
+    dbfile, poll, passes, clock, _ = daemon
 
     def crash(**_):
         raise RuntimeError("boom")
@@ -286,20 +310,26 @@ def test_a_requested_pass_that_crashes_is_logged_and_the_polls_go_on(daemon, mon
     assert poll() == 1
 
 
-@pytest.mark.parametrize("exc", [SystemExit("the schema is not this worker's"),
-                                 run.settings_mod.SettingsInvalid("provider_backend", "not set")])
-def test_a_requested_pass_that_refuses_to_run_never_stops_the_daemon(daemon, monkeypatch, exc):
-    dbfile, poll, passes, clock = daemon
+@pytest.mark.parametrize("exc,row,outcome", [
+    (SystemExit("the schema is not this worker's"), False, None),     # before its row: not started
+    (run.settings_mod.SettingsInvalid("provider_backend", "not set"), True, "started")])
+def test_a_requested_pass_that_refuses_to_run_never_stops_the_daemon(daemon, monkeypatch, exc, row,
+                                                                     outcome):
+    dbfile, poll, passes, clock, _ = daemon
 
-    def refuse(**_):
+    def refuse(*, on_start=None, **_):
+        if row:
+            on_start(0)
         raise exc
     monkeypatch.setattr(run, "run_once", refuse)
     _ask(dbfile)
-    assert poll() == 1 and _outcomes(dbfile) == ["started"]
+    assert poll() == 1 and _outcomes(dbfile) == [outcome]
+    _ask(dbfile)
+    assert poll() == 1                                  # still answering
 
 
 def test_a_stored_time_that_cannot_be_used_leaves_the_request_unanswered(daemon, caplog):
-    dbfile, poll, passes, clock = daemon
+    dbfile, poll, passes, clock, _ = daemon
     with sqlite3.connect(dbfile) as conn:
         conn.execute("UPDATE pass_records SET started_at='not a time'")
     _ask(dbfile)
@@ -324,3 +354,90 @@ def test_a_pass_killed_with_its_daemon_is_marked_abandoned_at_the_next_start(
     with sqlite3.connect(dbfile) as conn:
         assert conn.execute("SELECT status, error_category FROM pass_records").fetchall() == [
             ("failed", "abandoned")]
+
+
+def _triggers(dbfile):
+    with sqlite3.connect(dbfile) as conn:
+        return [r[0] for r in conn.execute('SELECT "trigger" FROM pass_records ORDER BY id')]
+
+
+def test_started_is_answered_once_the_running_row_exists(daemon):
+    dbfile, poll, passes, clock, _ = daemon
+    seen = []
+    daemon.during.append(lambda: seen.append((_outcomes(dbfile), _triggers(dbfile))))
+    _ask(dbfile)
+    poll()
+    assert seen == [(["started"], [None, "requested"])]
+
+
+def test_a_request_when_a_pass_is_due_anyway_is_the_scheduled_pass(daemon):
+    # The midnight tick misfired; the click at 00:55 is that pass, early: the 01:00 tick runs none.
+    dbfile, poll, passes, clock, _ = daemon
+    clock["now"] = _epoch(34) - 5 * 60                   # 09:55 next day: due since 09:00
+    _ask(dbfile)
+    poll()
+    assert passes == [None] and _outcomes(dbfile) == ["started"]
+    clock["now"] = _epoch(34)                            # the 10:00 tick
+    daemon.ticks[0]()
+    assert passes == [None]
+
+
+def test_a_request_polled_before_the_launch_pass_is_that_pass(monkeypatch, tmp_path):
+    dbfile = _db(tmp_path, [(-30, None)])                # due at launch
+    with sqlite3.connect(dbfile) as conn:
+        conn.execute("INSERT INTO runtime_settings (id, provider_backend) VALUES (1, 'ollama')")
+    _request(dbfile, _stamp(time.time()))
+    passes = []
+    monkeypatch.setattr(run, "run_once", lambda *, db_path, trigger=None, on_start=None, **_: (
+        passes.append(trigger), _fake_pass(db_path, trigger, on_start)))
+    monkeypatch.setattr(run, "_clock", lambda: NOW)
+    monkeypatch.setattr(run, "_run_scheduler", lambda job: None)
+    monkeypatch.setattr(run.threading, "Thread", _SyncThread)
+    monkeypatch.setattr(run, "_start_check_loop", lambda tick: tick())   # each poll fires at once
+    run.main(["--db", dbfile, "--env", str(tmp_path / "none.env")])
+    assert passes == [None] and _outcomes(dbfile) == ["started"]
+
+
+def _fake_pass(db_path, trigger, on_start):
+    conn = db.connect(db_path)
+    run_id = db.start_pass(conn, now=_stamp(NOW), config={}, trigger=trigger)
+    if on_start:
+        on_start(run_id)
+    db.finish_pass(conn, run_id, now=_stamp(NOW), counts={})
+    conn.close()
+
+
+def test_a_tick_skipped_by_a_requested_pass_runs_once_it_is_over_and_keeps_the_hour(daemon):
+    # Daily at 09:00. A click at 08:50 the next day runs past 09:00, so that tick is skipped; the
+    # scheduled pass runs when the requested one ends, and the one after is at 09:00 again.
+    dbfile, poll, passes, clock, _ = daemon
+    clock["now"] = _epoch(33) - 10 * 60
+    tick = daemon.ticks[0]
+
+    def the_0900_tick():
+        clock["now"] = _epoch(33)
+        tick()
+    daemon.during.append(the_0900_tick)
+    _ask(dbfile)
+    poll()
+    assert passes == ["requested", None]
+    conn = db.connect(dbfile)
+    try:
+        state = {"last_started": schedule.last_counted_start(conn),
+                 "interval_from": schedule.interval_start(conn)}
+    finally:
+        conn.close()
+    nxt = schedule.next_pass_at(clock["now"], 24, tz=timezone.utc, **state)
+    assert datetime.fromtimestamp(nxt, timezone.utc) == T0 + timedelta(hours=57)
+
+
+def test_a_tick_skipped_by_a_hand_run_owes_nothing(daemon):
+    dbfile, poll, passes, clock, _ = daemon
+    clock["now"] = _epoch(33)
+    with run.pass_lock(db_path=dbfile):
+        daemon.ticks[0]()
+    assert passes == []                                 # skipped, and nothing owed to a hand run
+    _ask(dbfile)
+    clock["now"] += 20 * 60
+    poll()
+    assert passes == [None]                             # the click is that pass, still due
