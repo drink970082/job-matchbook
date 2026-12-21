@@ -38,7 +38,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   work fits and why, asks what a resume cannot say, shows the whole profile, then saves it over MCP
   once you agree, or prints each field for you to paste. Job Matchbook never gets the resume. "Set me
   up" now also asks for the title words to leave out, the minimum salary and the maximum posting age. Target
-  roles, Open to and Not interested take a pasted block, one entry per line.
+  roles, Open to and Not interested take a pasted block, one entry per line, without leading bullets or
+  numbers, up to 30 entries. Both texts say that the location check works by country.
 - **`apscheduler` is held below 3.11.4**: that release moved an hourly tick across a half-hour
   clock change, and the worker tests failed on every branch.
 - **The two one-shot upgrade scripts leave the tree**: `rename-tables-389.mjs` and

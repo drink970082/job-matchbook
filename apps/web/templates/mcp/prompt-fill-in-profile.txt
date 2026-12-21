@@ -11,20 +11,24 @@ and what you already know about me, and say which of the two each fact comes fro
    - Work authorization: citizen, permanent resident, authorized-no-sponsorship, or needs
      visa sponsorship
    - Security clearance I hold: none, confidential, secret, top secret or ts/sci
-   - Locations: every country, state or city I will work in, and whether remote counts
+   - Locations: every country I will work in, and whether remote postings count. The check
+     works by country, so list countries: a state or city counts as its whole country
+     ("Boston" also keeps Austin, TX), a city name can be read as another country
+     ("Cambridge" as the UK), and an area such as "Bay Area" counts as no country, so it cuts
+     the rest of its country. A remote posting in a country I did not list is cut.
    - Whether to exclude internships and co-ops, and contract, part-time and temporary work
    - Minimum annual base salary, in USD
    - Most years of experience a posting may require (0 cuts every posting that requires any)
    - Drop postings older than how many days
 3. After I answer, propose these. The last three lists take at most 30 entries each.
    - Title must contain one of: a title needs one of these, and a part of a word counts. A
-     title with none is dropped and I never see it, so keep this broad. Avoid entries of two
-     or three letters: "ai" also matches "retail" and "training", "ai engineer" does not.
+     title with none is dropped and I never see it, so keep this broad. Left empty, it keeps
+     every title: offer me that choice. Avoid entries of two or three letters: "ai" also matches "retail" and "training", "ai engineer" does not.
    - Title must not contain: whole words. A title with one is also dropped unseen, so only
      clear mismatches, such as the levels I named. Name other titles an entry would drop:
      "staff" also drops "Member of Technical Staff".
    - Education: degree (none, high school, associate, bachelor's, master's or phd) and field.
-   - Experience: title, company, years. Background only: it cuts nothing.
+   - Experience: title, company, years. No rule cuts on it; triage reads it as context.
    - Target roles: the kinds of work I want most, as short phrases.
    - Open to: every other kind I would accept. A posting whose main work is in neither list
      can be cut, so keep this broad.
@@ -36,5 +40,6 @@ and what you already know about me, and say which of the two each fact comes fro
    get_candidate_profile, show me what changes, and save it once I agree to that. A list you
    save replaces the whole stored list. A field you leave out keeps its stored value, so save
    one I want empty as empty. If you do not have the tool, print each field under the name used
-   above for me to paste: one entry per line, with no bullets or numbers.
+   above for me to paste: one entry per line, with no bullets or numbers. Then tell me that
+   nothing is evaluated until I confirm the profile in the web, in the setup checklist.
 Do not put my name or contact details in the profile.

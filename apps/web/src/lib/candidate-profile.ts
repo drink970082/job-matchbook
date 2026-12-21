@@ -44,8 +44,10 @@ export interface ProfileFields {
 }
 export type ProfileField = keyof ProfileFields
 
+// The most entries each preference list takes.
+export const MAX_PREFERENCES = 30
 const LISTS = { title_include: [100, 100], title_exclude: [100, 100], locations: [50, 100],
-    target_roles: [30, 200], open_to: [30, 200], not_interested: [30, 200] } as const
+    target_roles: [MAX_PREFERENCES, 200], open_to: [MAX_PREFERENCES, 200], not_interested: [MAX_PREFERENCES, 200] } as const
 const MAX_ROWS = 30
 const MAX_TEXT = 200
 const MAX_AGE_DAYS = 3650

@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { getCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import {
-    BLANK_PROFILE, DEGREES, FIELD_LABELS, PROFILE_FIELDS, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS, type Education, type Experience,
+    BLANK_PROFILE, DEGREES, FIELD_LABELS, MAX_PREFERENCES, PROFILE_FIELDS, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS, type Education, type Experience,
     type ProfileField, type ProfileFields, type ProfileView, highestDegree, sameValue, validateProfilePatch,
 } from '@/lib/candidate-profile'
 import { Help, ListEditor } from './ProfileEditors'
@@ -382,11 +382,11 @@ export function CandidateProfileForm() {
                     wait, in progress. In the three lists you can paste several entries at once, one per line.
                 </p>
                 <div className="grid gap-4 sm:grid-cols-3">
-                    <ListEditor id="j-target" label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}
+                    <ListEditor id="j-target" max={MAX_PREFERENCES} label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}
                         placeholder="e.g. Backend engineer" help="The roles you want most." />
-                    <ListEditor id="j-open" label="Open to" items={d.open_to} onChange={(v) => set('open_to', v)}
+                    <ListEditor id="j-open" max={MAX_PREFERENCES} label="Open to" items={d.open_to} onChange={(v) => set('open_to', v)}
                         placeholder="e.g. Data platform" help="Other work you would accept. Work in neither list can be cut." />
-                    <ListEditor id="j-not" label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
+                    <ListEditor id="j-not" max={MAX_PREFERENCES} label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
                         placeholder="e.g. Sales engineering" help="One main duty in this list can be enough for a cut, even if the rest matches." />
                 </div>
                 <Help>The questions about these lists and about the years below were checked on a private sample

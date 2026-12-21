@@ -140,8 +140,9 @@ export function addWriteTools(server: McpServer) {
                 'one of these (case-insensitive); [] keeps every title. Applies to postings fetched from now on.'),
             title_exclude: words(100, 100).optional().describe('Drop a posting whose title has one of these words.'),
             max_age_days: z.number().int().min(0).max(3650).optional().describe('Drop postings older than this at fetch; 0 = off.'),
-            locations: words(50, 100).optional().describe("Where the operator can work, e.g. ['remote', " +
-                "'Boston']. Replaces the whole list; [] stops checking location."),
+            locations: words(50, 100).optional().describe("Where the operator can work, e.g. ['USA', 'remote']. " +
+                'The check works by country: a state or city counts as its whole country, or as none when it is ' +
+                'ambiguous. Replaces the whole list; [] stops checking location.'),
             work_authorization: z.enum(['', ...WORK_AUTHORIZATIONS]).optional(),
             security_clearance: z.enum(['', ...SECURITY_CLEARANCES]).optional()
                 .describe("The highest clearance the operator holds. 'none' cuts postings that require one; " +
@@ -157,7 +158,7 @@ export function addWriteTools(server: McpServer) {
                 "degree is one of none, high school, associate, bachelor's, master's, phd. The highest one is " +
                 "what the requirements stage compares against a posting's required degree; [] stops checking degree."),
             experience: z.array(z.record(z.string(), z.unknown())).optional().describe('Rows of {title, company, ' +
-                'years}; years is a number the operator states. Background only: no cut compares them with a posting.'),
+                'years}; years is a number the operator states. No rule cuts on them; triage reads them as context.'),
             max_required_years: z.number().int().min(0).max(60).nullable().optional().describe('The most years of ' +
                 'experience a posting may require; triage cuts one that requires more. Ask the operator for the ' +
                 'number, never derive it from experience. null = no experience cut; 0 cuts every posting that ' +

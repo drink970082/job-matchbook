@@ -928,7 +928,7 @@ through Prisma and writes only through Server Actions.
     preferences (target roles / open to / not interested) with the maximum required years
     (blank = no experience cut, told apart from 0); it says that work in neither
     target roles nor open to, or one main duty in not interested, can be cut, and that
-    triage waits for a target role. A block pasted into one of the three lists adds one entry per line. One Save sends the fields the user edited
+    triage waits for a target role. A block pasted into one of the three lists adds one entry per line, without a leading bullet or number, up to 30 entries; the form says how many it left out. One Save sends the fields the user edited
     through `setCandidateProfile` (actor `web`; §9 "A profile save"); it loads with
     `getCandidateProfile`. The whole form is
     read-only while a load, a save or a confirmation runs. "Discard changes" drops the edits
@@ -2188,7 +2188,7 @@ changes it.
 | The texts Settings offers to copy carry the rules of the server instructions | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the texts to copy carry the rules of the server instructions (#477)` |
 | "Set me up" and "Fill in my profile" ask for every profile field | `apps/web/src/lib/__tests__/mcp-templates.test.ts::both profile texts ask for every profile field, the fill-in text by its name in the form (#555)` |
 | The fill-in text guesses nothing and saves only after the user agrees | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the fill-in text guesses nothing, says what a title word drops, and saves only once the user agrees (#555)` |
-| A pasted block adds one entry per line to a preference list | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::a pasted block keeps the text typed before it, and one pasted line stays in the box to edit (#555)` |
+| A pasted block adds one entry per line to a preference list | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::a pasted block adds one entry per line to each preference list, commas and all (#555)` |
 | MCP serves no prompt, to either key | `apps/web/src/__tests__/mcp.int.test.ts::no prompt is served to either key (#476)` |
 | The write instructions carry the rules on duplicates, guessing, email text and the go-ahead | `apps/web/src/__tests__/mcp-write.int.test.ts::the write instructions carry the rules on duplicates, guessing, email text and the go-ahead (#476)` |
 | `list_jobs` says that a partial or failed read is never "no jobs" | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs says that a partial or failed read is not an empty one (#476)` |

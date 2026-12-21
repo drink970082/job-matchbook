@@ -2,7 +2,8 @@ Set me up in Job Matchbook. Call get_setup_status and get_candidate_profile firs
 Then interview me, one question at a time, for my candidate profile: words a job
 title must contain and words it must not (a title they drop is never shown to me), how old
 a posting may be, my requirements (work authorization, security clearance, every country
-or state I will work in, whether remote counts, internships, contract, part-time and
+I will work in (the check works by country: a state or city counts as its whole country,
+or as none), whether remote counts, internships, contract, part-time and
 temporary work, my minimum annual base salary in USD), my education and experience, the most
 years of experience a posting may require, and my target roles, what else I am open to, and
 what I am not interested in. Do not assume anything about me; leave a field out if I do

@@ -101,15 +101,30 @@ describe('CandidateProfileForm', () => {
         await sent({ open_to: ['Data'] })
     })
 
-    it.each([['Target roles', 'target_roles', ['Backend']], ['Open to', 'open_to', []], ['Not interested', 'not_interested', []]] as const)(
-        'a pasted block adds one entry per line to %s, commas and all (#555)', async (name, field, stored) => {
-            render(<CandidateProfileForm />, { wrapper: ShownProfileProvider })
+    it('a pasted block adds one entry per line to each preference list, commas and all (#555)', async () => {
+        render(<CandidateProfileForm />, { wrapper: ShownProfileProvider })
+        for (const name of ['Target roles', 'Open to', 'Not interested']) {
             const box = await screen.findByLabelText(name)
             fireEvent.paste(box, { clipboardData: { getData: () => 'Data, analytics and BI\r\n\r\n  Platform \nPlatform\nBackend\n' } })
             expect(box).toHaveValue('')
-            save()
-            await sent({ [field]: Array.from(new Set([...stored, 'Data, analytics and BI', 'Platform', 'Backend'])) })
-        })
+        }
+        save()
+        await sent({ target_roles: ['Backend', 'Data, analytics and BI', 'Platform'],
+            open_to: ['Data, analytics and BI', 'Platform', 'Backend'], not_interested: ['Data, analytics and BI', 'Platform', 'Backend'] })
+    })
+
+    it('a pasted line loses a leading bullet or number; a paste fills a list to 30 and says how many were left out (#555)', async () => {
+        render(<CandidateProfileForm />, { wrapper: ShownProfileProvider })
+        const box = await screen.findByLabelText('Open to')
+        fireEvent.paste(box, { clipboardData: { getData: () => '- Data, BI\n* Search\n\u2022 Infra\n12. Ads\n3D graphics\n-Tools' } })
+        const many = Array.from({ length: 32 }, (_, i) => `Kind ${i + 1}`).join('\n')
+        const roles = screen.getByLabelText('Not interested')
+        fireEvent.paste(roles, { clipboardData: { getData: () => many } })
+        expect(screen.getByText('2 pasted entries were left out: this list takes at most 30.')).toBeInTheDocument()
+        save()
+        await sent({ open_to: ['Data, BI', 'Search', 'Infra', 'Ads', '3D graphics', '-Tools'],
+            not_interested: Array.from({ length: 30 }, (_, i) => `Kind ${i + 1}`) })
+    })
 
     it('a pasted block keeps the text typed before it, and one pasted line stays in the box to edit (#555)', async () => {
         render(<CandidateProfileForm />, { wrapper: ShownProfileProvider })
