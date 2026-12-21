@@ -18,6 +18,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   removed) are listed once a pass, about one request each, for closure only; the Activity strip
   names how many were listed, failed and closed postings. A phenom board still throttled past its
   first list page now shows the rate limit as its health instead of `ok`.
+- **`apscheduler` is held below 3.11.4**: that release moved an hourly tick across a half-hour
+  clock change, and the worker tests failed on every branch.
 - **The two one-shot upgrade scripts leave the tree**: `rename-tables-389.mjs` and
   `clear-first-stored-dates-472.mjs` and their tests are deleted, now that both have run on the
   live install. Their upgrade steps take them from git at `43e20e7`.
