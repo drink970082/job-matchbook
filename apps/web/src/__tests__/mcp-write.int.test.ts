@@ -65,7 +65,7 @@ test('instructions follow the key scope', async () => {
     const rw = await instructions(RW)
     expect(ro).toContain('cannot change')
     expect(rw).not.toContain('cannot change')
-    for (const text of ['never replaced', 'mark_job_applied(N, date)', 'link_application', 'remove_source', 're-added']) {
+    for (const text of ['never replaced', 'mark_job_applied(N, date)', 'link_application', 'remove_source', 'web can put back']) {
         expect(rw).toContain(text)
     }
 })
@@ -398,6 +398,26 @@ test('add_source refuses, adding nothing, when no worker answers the board check
     expect(res.isError).toBe(true)
     expect(res.text).toContain('the worker did not answer the board check')
     expect(await prisma.watchlist.count()).toBe(0)
+})
+
+test('add_anyway adds a board that did not pass, without another check, and never a duplicate (#558)', async () => {
+    const res = await write('add_source', { source: 'lever', slug: 'x', name: 'X', add_anyway: true })
+    expect(res.data.source).toMatchObject({ source: 'lever', slug: 'x' })
+    expect(await prisma.board_checks.count()).toBe(0)
+    expect((await write('add_source', { source: 'lever', slug: 'x', name: 'X', add_anyway: true })).text).toContain('already on the watchlist')
+    const tool = (await listTools(RW)).find((t) => t.name === 'add_source') as any
+    expect(tool.inputSchema.properties.add_anyway.description).toContain('Only when the operator says so')
+})
+
+test('add_source tries a careers page as a Phenom board, and a guess is never added unchecked (#558)', async () => {
+    const url = 'https://careers.acme.com/jobs'
+    const no = await withWorker(() => 'board not found (HTTP 404)', () => write('add_source', { url, name: 'Acme', add_anyway: true }))
+    expect(no.seen.map((r) => [r.source, r.slug])).toEqual([['phenom', 'careers.acme.com/acme.com']])
+    expect(no.result.text).toMatch(/not added: board not found \(HTTP 404\).*tried as a Phenom board.*custom recipe/)
+    expect(await prisma.watchlist.count()).toBe(0)
+    const yes = await withWorker(() => null, () => write('add_source', { url, name: 'Acme' }))
+    expect(yes.result.data.source).toMatchObject({ source: 'phenom', slug: 'careers.acme.com/acme.com' })
+    expect((await write('add_source', { url: 'https://www.acme.com/about', name: 'Acme' })).text).toContain('needs a custom recipe')
 })
 
 // --- failures ---------------------------------------------------------------------------------

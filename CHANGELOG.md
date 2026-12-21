@@ -7,6 +7,13 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Boards can be put back and moved, and are checked before they are added (#558)**: a removed board
+  has "Put back" in the removal message and on its Activity line, recipe included. The Sources tab
+  edits a board's name and address; stored postings stay as they are under the old address. The Sources tab now
+  has the worker check a board before adding it, as MCP `add_source` does, which replaces the immediate add
+  of #415; a board that did not pass is added only with "Add anyway", or `add_anyway` over MCP when the
+  operator says so. A careers page on a company's own host is tried as a Phenom board, and
+  the text says how to add one when the check does not confirm it.
 - **The two one-shot upgrade scripts leave the tree**: `rename-tables-389.mjs` and
   `clear-first-stored-dates-472.mjs` and their tests are deleted, now that both have run on the
   live install. Their upgrade steps take them from git at `43e20e7`.

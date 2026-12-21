@@ -554,7 +554,8 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     ], hasMore: true }
     const loadMore = jest.fn().mockResolvedValue({ items: [{ id: 4, at: '2026-11-17T12:00:00Z', actor: 'web', text: 'Acme - Engineer -> Interviewing',
         day: '2026-11-10T12:00:00.000Z' }], hasMore: false })
-    render(<ActivityTab status={status} initial={initial} loadMore={loadMore} />)
+    render(<ActivityTab status={status} initial={initial} loadMore={loadMore} putBack={jest.fn()} />)
+    expect(screen.queryByRole('button', { name: /^Put back/ })).toBeNull()
     expect(screen.getByText('USD 0.0042')).toBeInTheDocument()
     expect(screen.getByText('In progress', { exact: true }).nextSibling).toHaveTextContent('7')
     expect(screen.getByText(/^A pass failed since the last finished one, 24h 0m ago: abandoned/)).toBeInTheDocument()
@@ -575,6 +576,20 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     expect(screen.getByTitle('2026-11-19T12:00:00Z')).toHaveTextContent(new Date('2026-11-19T12:00:00Z').toLocaleString())
     expect(loadMore).toHaveBeenCalledWith(5)
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+})
+
+test('a removed board is put back from its Activity line, and the timeline is read again (#558)', async () => {
+    const status = { lastPass: null, lastFailure: null, lastOk: null, settingsSavedAt: null, profileSavedAt: null, passIntervalHours: 24, new24h: 0, new7d: 0,
+        inProgress: 0, spend7dUsd: 0, funnel: { latest_pass: null, last_7_days: { passes: 0, passes_without_intake: 0, since: '', stored: 0, kept: 0, stages: [] } } }
+    const line = { id: 9, at: '2026-12-01T12:00:00Z', actor: 'mcp', text: 'Removed board Acme' }
+    const loadMore = jest.fn().mockResolvedValue({ items: [{ ...line, id: 10, actor: 'web', text: 'Added board Acme' }, line], hasMore: false })
+    const putBack = jest.fn().mockResolvedValue({ success: true })
+    render(<ActivityTab status={status} initial={{ items: [{ ...line, putBack: true }], hasMore: false }} loadMore={loadMore} putBack={putBack} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Put back: Removed board Acme' }))
+    expect(await screen.findByText('Added board Acme')).toBeInTheDocument()
+    expect(putBack).toHaveBeenCalledWith(9)
+    expect(loadMore).toHaveBeenCalledWith()
+    expect(screen.queryByRole('button', { name: /^Put back/ })).toBeNull()
 })
 
 test('onboarding ticks done steps and hides their help; open steps link to their page', () => {

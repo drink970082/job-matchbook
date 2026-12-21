@@ -58,7 +58,7 @@ test('watchlist add and remove are audited with the full row and actor=mcp', asy
     const res = await addWatch(req(BOARD, RW))
     expect(res.status).toBe(200)
     const row = await prisma.watchlist.findFirstOrThrow()
-    expect(await removeFromWatchlist(row.id, 'mcp')).toEqual({ success: true, data: row })
+    expect(await removeFromWatchlist(row.id, 'mcp')).toEqual({ success: true, data: row, change: expect.any(Number) })
     expect(await prisma.watchlist.count()).toBe(0)
     const log = await prisma.audit_log.findMany({ orderBy: { id: 'asc' } })
     expect(log.map((l) => [l.actor, l.action, l.entity, l.entity_id])).toEqual([

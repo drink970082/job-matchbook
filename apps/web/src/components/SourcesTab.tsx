@@ -1,18 +1,19 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Pagination } from './Pagination'
-import { addToWatchlist, getBoardChecks, removeFromWatchlist } from '@/lib/watchlist-actions'
-import { answer } from '@/lib/answer'
-import type { BoardCheck } from '@/lib/board-check'
-import { nameFromSlug, resolveBoardUrl } from '@/lib/board-url'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { addToWatchlist, editBoard, putBackBoard, removeFromWatchlist } from '@/lib/watchlist-actions'
+import { tellWriteFailed } from '@/lib/answer'
+import { maybePhenom, nameFromSlug, NEEDS_RECIPE, NOT_PHENOM, resolveBoardUrl } from '@/lib/board-url'
+import { useBoardCheck } from '@/lib/use-board-check'
 import { toast } from 'sonner'
-import { Trash2 } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { errorCategoryLabel } from '@/lib/source-lifecycle'
 import { RECIPE_SOURCES } from '@/lib/sources'
 import { BOARD_HEALTH, type BoardHealth, reachedHydration } from '@/lib/board-health'
@@ -65,7 +66,7 @@ function LastFetch({ s }: { s: WatchlistRow }) {
         disabled: ['Not fetched: browser sources are off', 'text-muted-foreground',
             'The worker skips browser-recipe boards unless browser sources are on (Settings, Sources)'],
         fetch_failed: [`Fetch failed: ${errorCategoryLabel(s.last_fetch_status)}`, 'text-red-600',
-            `${at}. ${FAILED_HINT[s.last_fetch_status ?? ''] ?? 'A 404 is usually a wrong slug, or the company moved platforms'}`],
+            `${at}. ${FAILED_HINT[s.last_fetch_status ?? ''] ?? 'A 404 is usually a wrong slug, or the company moved platforms: Edit changes the address'}`],
         stopped_listing: ['Listed nothing, and has stored postings', 'text-red-600',
             `${at}. Postings of a board with the same slug are stored, so it listed some before. The site may have changed so that the recipe matches nothing, the page may not have loaded, ` +
             'or no job is open now. If its careers page shows jobs, remove the board and set it up again with the same slug from your AI client, with the onboard-board skill'],
@@ -85,137 +86,207 @@ function LastFetch({ s }: { s: WatchlistRow }) {
     return <span className={tone} title={hint}>{text}{(s.health === 'ok' || s.health === 'teaser') && lost ? ` (${lost})` : ''}</span>
 }
 
-// The worker's answer about a board added here that no pass has fetched yet (#415). It never
-// takes the board off the list: that is the user's, with Remove.
-function CheckResult({ check, onRemove }: { check: BoardCheck; onRemove: () => void }) {
-    if (check.state === 'refused') return (
-        <div className="space-y-1 whitespace-normal break-words">
-            <p className="text-amber-600">Board check: {check.reason}.</p>
-            <p className="text-xs text-muted-foreground">It stays on the list, and the next pass tries it.</p>
-            <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={onRemove}>Remove board</Button>
+type Board = { source: string; slug: string }
+
+// What a pasted address is, or why it cannot be added. A site that may be a Phenom board is one
+// only if its check passes, so a guess is never added anyway (#558).
+function readAddress(url: string): (Board & { guessed: boolean }) | null {
+    const known = resolveBoardUrl(url)
+    return known ? { ...known, guessed: false } : maybePhenom(url)
+}
+const addressText = (url: string, board: ReturnType<typeof readAddress>) => (!board ? NEEDS_RECIPE
+    : !board.guessed ? `${board.source} board "${board.slug}"`
+        : `This may be a Phenom board (${board.slug}): the worker's check tells. ` +
+            'Any other site here needs a custom recipe - set it up from your AI client with the onboard-board skill.')
+
+// Why a board was not stored, and the user's way to store it all the same.
+function Refused({ reason, guessed, verb, busy, onAnyway }: { reason: string; guessed: boolean; verb: string; busy: boolean; onAnyway: () => void }) {
+    return (
+        <div role="alert" className="space-y-1 text-sm">
+            <p className="break-words text-amber-600">Not {verb === 'Add' ? 'added' : 'changed'}: {reason}.</p>
+            {guessed ? <p className="text-xs text-muted-foreground">{NOT_PHENOM}</p> : (
+                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onAnyway}>{verb} anyway</Button>
+            )}
         </div>
     )
-    const [text, hint] = {
-        checking: ['Checking the board...', 'The worker reads the list of postings once'],
-        lists_postings: ['Lists postings', 'The worker read the board. It is fetched on the next worker pass'],
-        not_checked: ['Not checked: no answer from the worker yet',
-            'Its daemon may not be running, or is busy. Reload the page to see a later answer. The board is fetched on the next worker pass'],
-    }[check.state]
-    return <span className="whitespace-normal text-muted-foreground" title={hint}>{text}</span>
 }
-
-const POLL_MS = 2000
-// Longer than the server calls any check open (CHECKING_MS, twice).
-const POLL_FOR_MS = 300_000
-
-// While a shown check is open, ask for its answer and re-read the page when there is one.
-// Returns the checks to show: one the server stopped answering about reads as not checked.
-function useBoardChecks(checks: Record<number, BoardCheck>): Record<number, BoardCheck> {
-    const router = useRouter()
-    const open = Object.keys(checks).filter((id) => checks[+id].state === 'checking').join()
-    const [gaveUp, setGaveUp] = useState('')
-    useEffect(() => {
-        if (!open || gaveUp === open) return
-        let left = false
-        const poll = async () => {
-            const until = Date.now() + POLL_FOR_MS
-            while (Date.now() < until) {
-                await new Promise((r) => setTimeout(r, POLL_MS))
-                if (left) return
-                const now = await answer(getBoardChecks()).catch(() => null)  // asked again at the next turn
-                if (left) return
-                if (now && open.split(',').some((id) => now[+id]?.state !== 'checking')) router.refresh()
-            }
-            setGaveUp(open)
-        }
-        poll()
-        return () => { left = true }
-    }, [open, gaveUp, router])
-    if (!open || gaveUp !== open) return checks
-    return { ...checks, ...Object.fromEntries(open.split(',').map((id) => [id, { state: 'not_checked' as const }])) }
-}
+const CHECKING = 'Checking the board: the worker reads its list once. Stay on this page until it answers, 40 seconds at most.'
 
 // Add a board by pasting its careers or job URL (#208). Resolution is pure (lib/board-url.ts,
-// the same resolver addToWatchlist runs), so it updates as the user types.
+// the same resolver addToWatchlist runs), so it updates as the user types. The worker checks the
+// board first; one that did not pass is added only with "Add anyway" (#558).
 function AddBoard({ onAdded }: { onAdded: () => void }) {
     const [url, setUrl] = useState('')
     const [name, setName] = useState('')
     const [nameEdited, setNameEdited] = useState(false)
     const [saving, setSaving] = useState(false)
-    const resolved = url.trim() ? resolveBoardUrl(url) : null
+    const [refused, setRefused] = useState('')
+    const { checking, check } = useBoardCheck()
+    const board = url.trim() ? readAddress(url) : null
+    const busy = checking || saving
 
     const change = (v: string) => {
         setUrl(v)
-        const r = resolveBoardUrl(v)
-        // A different board (or none) discards the name typed for the previous one.
-        const changed = `${r?.source}/${r?.slug}` !== `${resolved?.source}/${resolved?.slug}`
+        const r = readAddress(v)
+        // A different board (or none) discards the name typed for the previous one, and its refusal.
+        const changed = `${r?.source}/${r?.slug}` !== `${board?.source}/${board?.slug}`
+        if (changed) setRefused('')
         if (!nameEdited || changed) {
-            setName(r ? nameFromSlug(r.slug) : '')
+            setName(r ? nameFromSlug(r.slug, r.source) : '')
             setNameEdited(false)
         }
     }
-    const add = async (e: React.FormEvent) => {
-        e.preventDefault()
-        if (!resolved || !name.trim() || saving) return
+    const store = async (b: Board) => {
         setSaving(true)
         try {
-            const result = await addToWatchlist({ url, name, check: true })
+            const result = await addToWatchlist({ source: b.source, slug: b.slug, name })
             if (!result.success) return toast.error(result.error)
             if (result.data?.warning) toast.warning(`Added ${name}. ${result.data.warning}`)
             else toast.success(`Added ${name}: fetched on the next worker pass`)
             setUrl('')
             setName('')
             setNameEdited(false)
+            setRefused('')
             onAdded()
-        } catch (err: any) {
-            toast.error(err?.message ?? 'Could not add the board')
+        } catch (err) {
+            tellWriteFailed(err)
         } finally {
             setSaving(false)
         }
+    }
+    const add = async (e: React.FormEvent) => {
+        e.preventDefault()
+        if (!board || !name.trim() || busy) return
+        setRefused('')
+        const result = await check({ source: board.source, slug: board.slug, name })
+        if (!result) return
+        if ('error' in result) toast.error(result.error)
+        else if ('refused' in result) setRefused(result.refused)
+        else await store(board)
     }
 
     return (
         <form className="space-y-2" onSubmit={add}>
             <div className="flex flex-wrap gap-2">
                 <Input aria-label="Careers or job URL" placeholder="Paste a careers or job URL, e.g. https://boards.greenhouse.io/acme"
-                    value={url} onChange={(e) => change(e.target.value)} className="flex-[2] min-w-[18rem]" />
+                    value={url} onChange={(e) => change(e.target.value)} disabled={busy} className="flex-[2] min-w-[18rem]" />
                 <Input aria-label="Company name" placeholder="Company name" value={name}
-                    onChange={(e) => { setName(e.target.value); setNameEdited(true) }} disabled={!resolved} className="flex-1 min-w-[10rem]" />
-                <Button type="submit" disabled={!resolved || !name.trim() || saving}>Add board</Button>
+                    onChange={(e) => { setName(e.target.value); setNameEdited(true) }} disabled={!board || busy} className="flex-1 min-w-[10rem]" />
+                <Button type="submit" disabled={!board || !name.trim() || busy}>Add board</Button>
             </div>
-            {url.trim() && (
-                <p className="text-xs text-muted-foreground">
-                    {resolved
-                        ? `${resolved.source} board "${resolved.slug}"`
-                        : 'This site needs a custom recipe - set it up from your AI client with the onboard-board skill.'}
-                </p>
-            )}
+            {url.trim() && <p className="text-xs text-muted-foreground">{addressText(url, board)}</p>}
+            {checking && <p role="status" className="text-sm text-muted-foreground">{CHECKING}</p>}
+            {refused && board && <Refused reason={refused} guessed={board.guessed} verb="Add" busy={busy || !name.trim()} onAnyway={() => store(board)} />}
         </form>
     )
 }
 
+// Change a board's name, or its address when the company moved (#558). A new address is checked
+// as an add is.
+function EditBoard({ board: was, onClose, onSaved }: { board: WatchlistRow; onClose: () => void; onSaved: () => void }) {
+    const [name, setName] = useState(was.name)
+    const [url, setUrl] = useState('')
+    const [saving, setSaving] = useState(false)
+    const [refused, setRefused] = useState('')
+    const { checking, check } = useBoardCheck()
+    const recipe = (RECIPE_SOURCES as readonly string[]).includes(was.source)
+    const to = url.trim() ? readAddress(url) : null
+    const moved = !!to && (to.source !== was.source || to.slug !== was.slug)
+    const busy = checking || saving
+    const ready = !!name.trim() && !busy && (url.trim() ? !!to : name.trim() !== was.name)
+
+    const store = async () => {
+        setSaving(true)
+        try {
+            const result = await editBoard(was.id, { source: to?.source ?? was.source, slug: to?.slug ?? was.slug, name })
+            if (!result.success) return toast.error(result.error)
+            toast.success(moved ? `Changed the address of ${name.trim()}: fetched on the next worker pass` : `Saved ${name.trim()}`)
+            onSaved()
+        } catch (err) {
+            tellWriteFailed(err)
+        } finally {
+            setSaving(false)
+        }
+    }
+    const save = async (e: React.FormEvent) => {
+        e.preventDefault()
+        if (!ready) return
+        setRefused('')
+        if (!moved) return store()
+        const result = await check({ source: to.source, slug: to.slug, name })
+        if (!result) return
+        if ('error' in result) toast.error(result.error)
+        else if ('refused' in result) setRefused(result.refused)
+        else await store()
+    }
+
+    return (
+        <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Edit {was.name}</DialogTitle>
+                    <DialogDescription>Change its name, or its address if the company moved.</DialogDescription>
+                </DialogHeader>
+                <form className="space-y-4" onSubmit={save}>
+                    <label className="block space-y-1 text-sm">
+                        <span>Name</span>
+                        <Input value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
+                    </label>
+                    {recipe ? (
+                        <p className="text-sm text-muted-foreground">
+                            The address of this board is in its recipe. If the company moved, set it up again from your AI client with the onboard-board skill.
+                        </p>
+                    ) : (
+                        <div className="space-y-1 text-sm">
+                            <label className="block space-y-1">
+                                <span>New address, if the company moved</span>
+                                <Input placeholder="Careers or job URL" value={url} disabled={busy}
+                                    onChange={(e) => { setUrl(e.target.value); setRefused('') }} />
+                            </label>
+                            <p className="text-xs text-muted-foreground">Now: {was.source} board &quot;{was.slug}&quot;</p>
+                            {url.trim() && <p className="text-xs text-muted-foreground">{addressText(url, to)}</p>}
+                        </div>
+                    )}
+                    {moved && (
+                        <p className="text-xs text-muted-foreground">
+                            Postings already stored stay, with their state, under the old address. On the same platform a posting is not stored
+                            twice; on another one, a job that is still open can be stored a second time. The 30-day count starts again.
+                        </p>
+                    )}
+                    {checking && <p role="status" className="text-sm text-muted-foreground">{CHECKING}</p>}
+                    {refused && to && <Refused reason={refused} guessed={to.guessed} verb="Change" busy={busy || !name.trim()} onAnyway={store} />}
+                    <DialogFooter>
+                        <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+                        <Button type="submit" disabled={!ready}>Save</Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    )
+}
+
 // What the worker fetches (#208): search, source and last-fetch health filters, sortable
-// Company and Postings (30d), 25 per page, add by URL, remove with a confirm.
-export function SourcesTab({ sources, checks: read = {} }: { sources: WatchlistRow[]; checks?: Record<number, BoardCheck> }) {
+// Company and Postings (30d), 25 per page, add by URL, edit, remove with a confirm and a way back.
+export function SourcesTab({ sources }: { sources: WatchlistRow[] }) {
     const router = useRouter()
-    const checks = useBoardChecks(read)
     const [search, setSearch] = useState('')
     const [source, setSource] = useState('')
     const [health, setHealth] = useState('')
     const [sort, setSort] = useState<Sort>({ key: 'name', dir: 'asc' })
     const [page, setPage] = useState(0)
+    const [editing, setEditing] = useState<WatchlistRow | null>(null)
 
     const sourceOptions = useMemo(() => [...new Set(sources.map((s) => s.source))].sort(), [sources])
     const rows = useMemo(() => {
         const q = search.trim().toLowerCase()
         const out = sources.filter((s) => (!q || s.name.toLowerCase().includes(q))
             && (!source || s.source === source)
-            && (!health || (health === 'attention' ? ATTENTION.includes(s.health) || checks[s.id]?.state === 'refused' : s.health === health)))
+            && (!health || (health === 'attention' ? ATTENTION.includes(s.health) : s.health === health)))
         const sign = sort.dir === 'asc' ? 1 : -1
         return out.sort((a, b) => sign * (sort.key === 'name'
             ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
             : a.postings_30d - b.postings_30d) || a.id - b.id)
-    }, [sources, checks, search, source, health, sort])
+    }, [sources, search, source, health, sort])
     const last = Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1)
     const shown = rows.slice(Math.min(page, last) * PAGE_SIZE, (Math.min(page, last) + 1) * PAGE_SIZE)
     const filter = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(0) }
@@ -225,7 +296,19 @@ export function SourcesTab({ sources, checks: read = {} }: { sources: WatchlistR
         let result: Awaited<ReturnType<typeof removeFromWatchlist>>
         try { result = await removeFromWatchlist(s.id) } catch (err: any) { return toast.error(err?.message ?? 'Could not remove the board') }
         if (!result.success) return toast.error(result.error)
-        toast.success(`Removed ${s.name}`)
+        const { change } = result
+        toast.success(`Removed ${s.name}`, { duration: 10_000,
+            ...(change !== undefined && { action: { label: 'Put back', onClick: () => putBack(change, s.name) } }) })
+        router.refresh()
+    }
+    const putBack = async (change: number, name: string) => {
+        try {
+            const result = await putBackBoard(change)
+            if (!result.success) return toast.error(result.error)
+            toast.success(`Put back ${name}`)
+        } catch (err) {
+            tellWriteFailed(err)
+        }
         router.refresh()
     }
 
@@ -269,9 +352,9 @@ export function SourcesTab({ sources, checks: read = {} }: { sources: WatchlistR
                             <TableRow>
                                 {head('name', 'Company', 'w-[30%]')}
                                 <TableHead className="w-[13%]">Source</TableHead>
-                                <TableHead className="w-[37%]">Last fetch</TableHead>
+                                <TableHead className="w-[33%]">Last fetch</TableHead>
                                 {head('postings_30d', 'Postings (30d)', 'w-[14%] text-right')}
-                                <TableHead className="w-[6%]"><span className="sr-only">Remove</span></TableHead>
+                                <TableHead className="w-[10%]"><span className="sr-only">Edit or remove</span></TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -288,10 +371,14 @@ export function SourcesTab({ sources, checks: read = {} }: { sources: WatchlistR
                                         <span className="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground">{s.source}</span>
                                     </TableCell>
                                     <TableCell className="truncate text-sm">
-                                        {checks[s.id] ? <CheckResult check={checks[s.id]} onRemove={() => remove(s)} /> : <LastFetch s={s} />}
+                                        <LastFetch s={s} />
                                     </TableCell>
                                     <TableCell className="text-right text-sm">{s.postings_30d}</TableCell>
-                                    <TableCell className="text-right">
+                                    <TableCell className="whitespace-nowrap text-right">
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${s.name}`}
+                                            title="Edit" onClick={() => setEditing(s)}>
+                                            <Pencil className="h-3.5 w-3.5" />
+                                        </Button>
                                         <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Remove ${s.name}`}
                                             title="Remove" onClick={() => remove(s)}>
                                             <Trash2 className="h-3.5 w-3.5" />
@@ -303,6 +390,8 @@ export function SourcesTab({ sources, checks: read = {} }: { sources: WatchlistR
                     </Table>
                 </div>
                 <Pagination page={Math.min(page, last)} size={PAGE_SIZE} total={rows.length} onPageChange={setPage} />
+                {editing && <EditBoard key={editing.id} board={editing} onClose={() => setEditing(null)}
+                    onSaved={() => { setEditing(null); router.refresh() }} />}
             </CardContent>
         </Card>
     )

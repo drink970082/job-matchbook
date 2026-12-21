@@ -81,8 +81,42 @@ export function resolveBoardUrl(raw: string | null | undefined): ResolvedBoard |
     return null
 }
 
-// A display name from a slug: "acme-robotics" -> "Acme Robotics"; workday uses the tenant.
-export function nameFromSlug(slug: string): string {
-    const base = slug.split('/')[0]
+// What to tell the user of a site that is no board we can name (the web and MCP).
+export const NEEDS_RECIPE = 'This site needs a custom recipe - set it up from your AI client with the onboard-board skill.'
+// A guess the check did not confirm, and how to add a Phenom board whose domain was guessed wrong.
+export const NOT_PHENOM = 'The address does not say what the site runs on, so it was tried as a Phenom board. If it is one, give ' +
+    'https://{host}/api/pcsx/search?domain={domain}, the request its job list makes. If not, it needs a custom recipe: use the ' +
+    'onboard-board skill from your AI client.'
+
+// A site the rule above cannot name that may be a Phenom board (#558). Phenom runs on the
+// company's own host, so no address proves it: only the worker's board check does. Two things
+// point at one: its list request (`/api/pcsx/...?domain=acme.com`), and a careers page. The slug
+// is "{host}/{domain}" (fetch/phenom.py). `guessed`: the address names no domain, so the last two
+// labels of the host stand in, and the board may be added only once the check passed.
+export function maybePhenom(raw: string | null | undefined): (ResolvedBoard & { guessed: boolean }) | null {
+    if (resolveBoardUrl(raw)) return null
+    let u: URL
+    try {
+        u = new URL(String(raw ?? '').trim())
+    } catch {
+        return null
+    }
+    const labels = u.hostname.toLowerCase().split('.')
+    if (!/^https?:$/.test(u.protocol) || u.port || labels.length < 2 || !/^[a-z][a-z0-9-]*$/.test(labels[labels.length - 1])) return null
+    const parts = u.pathname.split('/').filter(Boolean)
+    const api = parts[0] === 'api' && parts[1] === 'pcsx'
+    if (!api && !parts.includes('careers') && !labels.includes('careers')) return null
+    // A known platform's own host is not a company's: its URL was refused for another reason.
+    if ([...GREENHOUSE_HOSTS, ...Object.keys(SLUG_FIRST_HOSTS), ...Object.keys(SUBDOMAIN_HOSTS), 'myworkdayjobs.com']
+        .some((h) => labels.join('.') === h || labels.join('.').endsWith(`.${h}`))) return null
+    const named = u.searchParams.get('domain')?.trim().toLowerCase()
+    const slug = `${labels.join('.')}/${named || labels.slice(-2).join('.')}`
+    return SLUG_OK(slug, 'phenom') && slug.split('/').length === 2 ? { source: 'phenom', slug, guessed: !named } : null
+}
+
+// A display name from a slug: "acme-robotics" -> "Acme Robotics"; workday uses the tenant,
+// phenom ("{host}/{domain}") the domain.
+export function nameFromSlug(slug: string, source = ''): string {
+    const base = source === 'phenom' ? slug.split('/')[1].split('.')[0] : slug.split('/')[0]
     return base.replace(/[-_.]+/g, ' ').trim().replace(/\b\w/g, (c) => c.toUpperCase())
 }

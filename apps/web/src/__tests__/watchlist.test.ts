@@ -104,8 +104,9 @@ describe('Watchlist actions', () => {
   describe('removeFromWatchlist', () => {
     it('deletes by id', async () => {
       mockPrisma.watchlist.delete.mockResolvedValue({ id: 1 } as any)
+      mockPrisma.audit_log.create.mockResolvedValue({ id: 5 } as any)
       const result = await removeFromWatchlist(1)
-      expect(result.success).toBe(true)
+      expect(result).toMatchObject({ success: true, change: 5 })
       expect(mockPrisma.watchlist.delete).toHaveBeenCalledWith({ where: { id: 1 } })
       expect(mockPrisma.audit_log.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ actor: 'web', action: 'remove', entity_id: 1 }),

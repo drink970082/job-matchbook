@@ -2,7 +2,7 @@
  * #158 acceptance, widened by #207/#208 and by #319: Jobs and Activity
  * are read-only except Mark Applied (or linking the application already recorded, #241),
  * Not interested and Rescue, the last two the override (cutJob and rescueJob, with
- * undoOverride for Undo); Sources adds and removes boards. Display components import no server action; the
+ * undoOverride for Undo); Sources adds, edits, removes and puts back boards, and Activity puts a removed one back (#558). Display components import no server action; the
  * views wire exactly these.
  */
 import { readFileSync } from 'node:fs'
@@ -24,11 +24,11 @@ test('the Jobs view wires only reads, Mark Applied, Not interested and Rescue fr
     expect(src('components/JobsView.tsx').match(/^import \{([^}]*)\} from '@\/lib\/link-actions'/m)?.[1].trim()).toBe('linkApplication')
 })
 
-test('the Sources and Activity pages read only; Sources writes only board add/remove', () => {
+test('the Sources and Activity pages read only; Sources writes only the watchlist, and Activity only puts a board back', () => {
     const pages = src('app/sources/page.tsx') + src('app/activity/page.tsx')
-    expect(pages.match(/^import \{([^}]*)\} from '@\/lib\/watchlist-actions'/m)?.[1].trim()).toBe('getBoardChecks, getWatchlist')
+    expect([...pages.matchAll(/^import \{([^}]*)\} from '@\/lib\/watchlist-actions'/gm)].map((m) => m[1].trim())).toEqual(['getWatchlist', 'putBackBoard'])
     expect(pages.match(/^import \{([^}]*)\} from '@\/lib\/activity-actions'/m)?.[1].trim()).toBe('getActivityStatus')
     expect(pages.match(/^import \{([^}]*)\} from '@\/lib\/audit-actions'/m)?.[1].trim()).toBe('getActivityTimeline')
-    expect(valueImportsFromActions(src('components/SourcesTab.tsx'))).toEqual(['addToWatchlist, getBoardChecks, removeFromWatchlist'])
+    expect(valueImportsFromActions(src('components/SourcesTab.tsx'))).toEqual(['addToWatchlist, editBoard, putBackBoard, removeFromWatchlist'])
     expect(pages + src('components/SourcesTab.tsx')).not.toMatch(/promotion-actions/)
 })

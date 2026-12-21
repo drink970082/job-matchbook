@@ -9,7 +9,8 @@ import { historyDay } from '@/lib/utils'
 
 // `day`: the day the change is for (an application's date, a status change's), as a date or a
 // timestamp; the page shows it when it is not the day of the write.
-export interface AuditItem { id: number; at: string; actor: string; text: string; day?: string }
+// `putBack`: a removed board that is not on the watchlist now, so the page offers it (#558).
+export interface AuditItem { id: number; at: string; actor: string; text: string; day?: string; putBack?: boolean }
 export interface AuditPage { items: AuditItem[]; hasMore: boolean }
 
 // Newest first by write time. `after` is the last row already shown: rows are never deleted or
@@ -22,11 +23,20 @@ export async function getActivityTimeline(after?: number, limit = 30): Promise<A
     const jobIds = page.filter((r) => OVERRIDES.includes(r.entity)).map((r) => r.entity_id)
     const jobs = new Map((jobIds.length ? await prisma.job_postings.findMany({ where: { id: { in: jobIds } },
         select: { id: true, company_name: true, job_title: true } }) : []).map((j) => [j.id, `${j.company_name} - ${j.job_title}`]))
-    return { items: page.map((r) => ({ id: r.id, at: r.at, actor: r.actor, ...describe(r, jobs) })), hasMore: rows.length > take }
+    const removed = new Map(page.filter((r) => BOARDS.includes(r.entity) && r.action === 'remove').flatMap((r) => {
+        const { source, slug } = parseObject(r.payload)
+        return text(source) && text(slug) ? [[r.id, { source: source as string, slug: slug as string }] as const] : []
+    }))
+    const back = new Set((removed.size ? await prisma.watchlist.findMany({ where: { OR: [...removed.values()] },
+        select: { source: true, slug: true } }) : []).map((b) => `${b.source}/${b.slug}`))
+    const putBack = (id: number) => { const b = removed.get(id); return !!b && !back.has(`${b.source}/${b.slug}`) }
+    return { items: page.map((r) => ({ id: r.id, at: r.at, actor: r.actor, ...describe(r, jobs), ...(putBack(r.id) && { putBack: true }) })),
+        hasMore: rows.length > take }
 }
 
 // The second name of each pair is the table's name in rows an earlier version wrote.
 const OVERRIDES = ['overrides', 'job_triage_overrides']
+const BOARDS = ['watchlist', 'watched_companies']
 
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
 const object = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? v as Record<string, unknown> : {})
@@ -42,6 +52,12 @@ function describe(r: { entity: string; action: string; entity_id: number; payloa
         case 'watchlist':
         case 'watched_companies': {
             const board = text(row.name) ?? (text(row.source) && text(row.slug) ? `${row.source}/${row.slug}` : `${r.entity_id}`)
+            if (r.action === 'update') {
+                const was = object(p.before)
+                const at = (b: Record<string, unknown>) => (text(b.source) && text(b.slug) ? `${b.source}/${b.slug}` : undefined)
+                const moved = at(was) && at(row) && at(was) !== at(row) ? `: ${at(was)} -> ${at(row)}` : ''
+                return line(text(was.name) && was.name !== row.name ? `Renamed board ${was.name} to ${board}${moved}` : `Changed board ${board}${moved}`)
+            }
             return line(`${({ add: 'Added', remove: 'Removed' } as Record<string, string>)[r.action] ?? 'Changed'} board ${board}`)
         }
         case 'overrides':

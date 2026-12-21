@@ -49,8 +49,9 @@ Open `http://127.0.0.1:3000` and work through the setup checklist:
    one requirement, and at least one target role for triage. Put all other work you would
    accept in "Open to": triage can cut work that is in neither list.
 3. **A board** (Sources): paste a careers URL, such as `https://boards.greenhouse.io/acme`.
-   The worker reads the board's list once: the row says within seconds whether it lists postings,
-   or why not. "Not checked" means that no worker daemon answered.
+   The worker reads the board's list once, which takes seconds, and the board is added if it lists
+   postings. If not, or if no worker daemon answers within 40 seconds, the page says why;
+   "Add anyway" adds it all the same.
 4. **The first fetch**: comes at the next hourly tick once the provider and a board are
    set (or run one now: `docker compose run --rm worker --once`). It fetches and applies
    your filters; no model reads a posting before you confirm.
@@ -316,7 +317,7 @@ remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 |---|---|---|
 | Candidate profile (title filters, max age, requirements, background, preferences) | DB | Settings, or MCP `set_candidate_profile` |
 | Pass interval, Simplify feed, browser sources | DB | Settings, Sources; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium`. Both include `playwright-stealth`; without it a site behind a bot wall may not answer. A pass that renders a browser board without it says so, and `make doctor` names it. Without Playwright itself every browser board fails with the install command. With browser sources on, a Workday board behind a bot wall is also read through its career page in Chromium |
-| Watchlist | DB | The web Sources page (paste a careers URL, remove), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes |
+| Watchlist | DB | The web Sources page (paste a careers URL, edit, remove, put back), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes |
 | AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next pass, no restart |
 | Database path (`DB_PATH`) | `apps/worker/.env`, native worker; compose sets it in the container | Required. Restart the worker; `--db` beats `DB_PATH` |
 | Downstream analysis rubric (optional) | ChatGPT/Claude task, project or accessible user-controlled document | Keep current and available to each run; memory is not a versioned config |
