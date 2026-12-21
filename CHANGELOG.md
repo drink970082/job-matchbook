@@ -7,6 +7,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **`apscheduler` is held below 3.11.4**: that release moved an hourly tick across a half-hour
+  clock change, and the worker tests failed on every branch.
 - **The two one-shot upgrade scripts leave the tree**: `rename-tables-389.mjs` and
   `clear-first-stored-dates-472.mjs` and their tests are deleted, now that both have run on the
   live install. Their upgrade steps take them from git at `43e20e7`.
