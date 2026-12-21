@@ -19,7 +19,7 @@ from __future__ import annotations
 import requests
 
 from ats_worker.fetch._capabilities import Capabilities
-from ats_worker.util import get_redirect_safe, html_to_text, slug_url
+from ats_worker.util import get_redirect_safe, html_to_text, slug_url, to_iso_date
 
 SOURCE = "oracle"
 # Feed-only: no list to be absent from. run_expire's per-id check closes its rows.
@@ -63,7 +63,7 @@ def parse_job(detail_payload: dict, slug: str, external_id: str,
         "job_url": (f"https://{host}/hcmUI/CandidateExperience/en/sites/"
                     f"{site}/job/{external_id}"),
         "description": html_to_text("\n\n".join(blobs)),
-        "posted_at": None,
+        "posted_at": to_iso_date(p.get("ExternalPostedStartDate")),
     }
 
 

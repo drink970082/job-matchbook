@@ -142,6 +142,13 @@ data before selecting it.
   or `posted_at`, but the stub gate drops or discards on the list stub's values and a
   gated posting is never hydrated, so its verdict can differ from what the hydrated
   posting would get.
+- **Two sources with no posted date (#557):** pinpoint gives one only on each posting's own page
+  (JSON-LD `datePosted`), one request per posting per pass on an adapter that makes one request per
+  board. iCIMS is not measured: its `*.icims.com` boards had no DNS address on 2026-12-21. Look for
+  a date on its detail page, which the adapter already reads, once a host answers.
+- **Oracle has a public list after all:** `recruitingCEJobRequisitions` answers without auth when
+  asked with `expand=requisitionList` and `finder=findReqs;siteNumber=...` (one host, 2026-12-21),
+  `PostedDate` included. The adapter is feed-only because the list was taken to be empty.
 - **Feed coverage tail:** iCIMS and ByteDance feed listings need a `resolve_url` host
   router plus a per-listing `fetch_one`.
 - **SSRF residual shapes** (SPEC §11): browser-path redirect GET, DNS rebinding and

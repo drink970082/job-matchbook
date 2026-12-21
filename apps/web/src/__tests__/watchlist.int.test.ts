@@ -98,6 +98,15 @@ test('getWatchlist returns the last-pass health of each board, as MCP does', asy
         .toEqual(HEALTH_CASES.map((c) => ({ ...c.row, health: c.health })))
 })
 
+test('a board says whether its postings can carry a posted date, a recipe board by its recipe (#557)', async () => {
+    const recipe = (fields: object, detail?: object) => JSON.stringify({ url: 'https://acme.test', fields, ...(detail && { detail: { fields: detail } }) })
+    const boards = [['greenhouse', null, true], ['smartrecruiters', null, true], ['icims', null, false], ['pinpoint', null, false],
+        ['custom', recipe({ posted_at: 'date' }), true], ['custom', recipe({ title: 't' }, { posted_at: 'date' }), true],
+        ['browser', recipe({ title: 't' }, { description: 'd' }), false], ['custom', 'not json', false]] as const
+    for (const [i, [source, r]] of boards.entries()) await prisma.watchlist.create({ data: makeWatchlistRow({ source, slug: `b${i}`, name: `b${i}`, recipe: r }) })
+    expect((await getWatchlist()).data.map((b) => b.posted_dates)).toEqual(boards.map((b) => b[2]))
+})
+
 test('a board just added is never fetched until a worker pass records it', async () => {
     await addToWatchlist({ source: 'greenhouse', slug: 'new', name: 'New' })
     const { data } = await getWatchlist()

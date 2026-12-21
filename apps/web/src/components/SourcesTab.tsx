@@ -26,6 +26,7 @@ export interface WatchlistRow {
     created_at?: string
     postings_30d: number
     health: BoardHealth
+    posted_dates: boolean
     last_fetched_at: string | null
     last_fetch_status: string | null
     last_fetched: number | null
@@ -393,6 +394,9 @@ export function SourcesTab({ sources }: { sources: WatchlistRow[] }) {
                                     </TableCell>
                                     <TableCell className="truncate text-sm">
                                         <LastFetch s={s} />
+                                        {!s.posted_dates && <p className="truncate text-xs text-muted-foreground"
+                                            title="The maximum posting age drops none of its postings, however old, and the list sorts them by the day each was first stored">
+                                            No posted dates: the age limit does not apply</p>}
                                     </TableCell>
                                     <TableCell className="text-right text-sm">{s.postings_30d}</TableCell>
                                     <TableCell className="whitespace-nowrap text-right">

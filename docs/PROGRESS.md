@@ -23,6 +23,10 @@ before changing them. No older research authorization schedules new provider cal
   `feat/556-board-health`: since when a board fails, and why it stored nothing. Schema change
   (six nullable `watchlist` columns).
 
+- [#557](https://github.com/drink970082/job-matchbook/issues/557), branch
+  `feat/557-posting-dates`, on top of #556's: the posted dates that sources give. iCIMS is not
+  measured (BACKLOG).
+
 ## Do next — the pick order
 
 1. [#329](https://github.com/drink970082/job-matchbook/issues/329): what is left of

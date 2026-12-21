@@ -11,7 +11,7 @@ from __future__ import annotations
 import requests
 
 from ats_worker.fetch._capabilities import Capabilities
-from ats_worker.util import html_to_text, join_present
+from ats_worker.util import html_to_text, join_present, to_iso_date
 
 SOURCE = "workable"
 # One call returns the whole board or raises, so an id missing from it is absent, except
@@ -40,7 +40,8 @@ def parse_jobs(payload: dict, slug: str, company_name: str) -> list[dict]:
             "location": _location(j),
             "job_url": f"https://apply.workable.com/{slug}/j/{code}",
             "description": html_to_text(j.get("description")),
-            "posted_at": None,
+            # `created_at` is when the job was drafted, which can be days earlier.
+            "posted_at": to_iso_date(j.get("published_on")),
         })
     return out
 

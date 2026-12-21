@@ -283,7 +283,8 @@ function addReadTools(server: McpServer) {
 
     server.registerTool('list_sources', {
         description: 'The watchlist: every board the worker fetches each pass, with postings_30d ' +
-            '(postings first stored in 30 days), has_recipe, its last pass (last_fetched_at, ' +
+            '(postings first stored in 30 days), has_recipe, posted_dates (false: no posted dates, so the age limit ' +
+            'does not apply), its last pass (last_fetched_at, ' +
             'last_fetch_status, last_fetched, last_stored, last_new, last_bodyless, ' +
             'last_detail_failed, last_desc_median; and what became of the rest: last_dropped_title, last_dropped_age, ' +
             'last_cut = stored, but cut by a requirement, last_inactive = already closed), last_ok_at (when it was last fetched well: ' +

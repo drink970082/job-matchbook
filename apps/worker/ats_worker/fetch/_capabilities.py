@@ -72,6 +72,10 @@ class Capabilities:
     # What an id listed by two boards proves (`fetch.same_posting`), one of ID_SCOPES. None: not
     # known, and it is taken for one posting, which can only keep a posting open.
     id_scope: str | None = None
+    # The postings can carry a posted date. False: never, so the age limit does not apply, and the
+    # Sources tab says so. For a recipe source it is the recipe that maps one or not. A last-updated
+    # or a closing date is not a posted date.
+    posted_dates: bool = True
 
     def __post_init__(self):
         if self.id_scope is not None and self.id_scope not in ID_SCOPES:

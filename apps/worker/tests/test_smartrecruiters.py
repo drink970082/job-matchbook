@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 import requests
 
+from ats_worker import db, pipeline
 from ats_worker.fetch import smartrecruiters as sr
 from ats_worker.util import POSTING_FIELDS
 
@@ -113,6 +114,24 @@ def test_fetch_skips_the_detail_get_of_a_dropped_stub_and_hydrates_the_rest():
                     ("def-222", "Data Scientist", "Remote, us")]
     assert [p["external_id"] for p in out] == ["abc-111"]
     assert [u for u, _ in session.gets if u.endswith("def-222")] == [], "no detail GET for the drop"
+
+
+def test_the_list_dates_a_posting_so_an_old_one_costs_no_detail_get(db_path, monkeypatch):
+    """#557: the age limit judges `releasedDate` on the stub, through run_fetch as a pass runs it."""
+    dated = {"abc-111": "2026-05-20T09:30:00.000Z", "def-222": "2024-01-16T09:30:00.000Z"}
+    page = {**LIST_PAGE, "content": [{**s, "releasedDate": dated[s["id"]]} for s in LIST_PAGE["content"]]}
+    monkeypatch.setitem(globals(), "LIST_PAGE", page)
+    for pid, at in dated.items():
+        monkeypatch.setitem(DETAIL, pid, {**DETAIL[pid], "releasedDate": at})
+    session, counts = _FakeSession(), {}
+    conn = db.connect(db_path)
+    pipeline.run_fetch(conn, [{"source": "smartrecruiters", "slug": "Acme", "name": "Acme"}], None,
+                       now="2026-06-01T00:00:00.000Z", max_age_days=30, counts=counts,
+                       fetch_fn=lambda source, slug, name, **kw: sr.fetch(slug, name, session=session, **kw))
+    assert [tuple(r) for r in conn.execute("SELECT external_id, posted_at FROM job_postings")] == [
+        ("abc-111", "2026-05-20")]
+    assert (counts["listed"], counts["dropped_age"], counts["detail_failed"]) == (2, 1, 0)
+    assert not [u for u, _ in session.gets if u.endswith("def-222")]
 
 
 # --- parse_listing --------------------------------------------------------

@@ -25,7 +25,10 @@ CAPABILITIES = Capabilities(
     # the end of the board).
     absence_closes=False,
     reports_stop=True,       # a bot wall on a detail page
-    reports_textless=True)
+    reports_textless=True,
+    # The search cards carry none. Whether the detail page has one is not measured: the
+    # `*.icims.com` boards had no DNS address when it was tried (2026-12-21).
+    posted_dates=False)
 SEARCH = "https://{slug}.icims.com/jobs/search"
 _ID_RE = re.compile(r"/jobs/(\d+)/")
 
@@ -61,7 +64,7 @@ def parse_jobs(html: str, company_name: str) -> list[dict]:
             "location": _location(card),
             "job_url": href,
             "description": html_to_text(str(desc_el)) if desc_el else "",
-            "posted_at": None,  # the iCIMS list carries no post date
+            "posted_at": None,
         })
     return out
 

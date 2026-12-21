@@ -483,8 +483,9 @@ test('sources, profile, setup status and link suggestions read through the web a
     expect(sources.sources[0]).toHaveProperty('health')
     const about = (await listTools(READ)).find((t) => t.name === 'list_sources')!.description!
     expect(BOARD_HEALTH.filter((h) => !new RegExp(`\\b${h}\\b`).test(about))).toEqual([])
-    expect(sources.sources[0]).toMatchObject(health)
-    expect(Object.keys(health).filter((k) => !about.includes(k))).toEqual([])
+    expect(sources.sources[0]).toMatchObject({ ...health, posted_dates: true })
+    expect(sources.sources[1].posted_dates).toBe(false)     // its recipe maps none
+    expect(Object.keys(health).concat('posted_dates').filter((k) => !about.includes(k))).toEqual([])
 
     expect((await call('get_candidate_profile')).data).toEqual({ candidate_profile: null })
     await prisma.candidate_profile.create({ data: { id: 1, max_required_years: 0, actor: 'web', updated_at: 'x' } })
