@@ -545,6 +545,8 @@ def test_run_fetch_health_line_on_an_empty_board(db_path, capsys):
 
 _HEALTH_COLS = ("last_fetched_at", "last_fetch_status", "last_fetched", "last_stored",
                 "last_new", "last_bodyless", "last_detail_failed", "last_desc_median")
+_REST_COLS = ("last_dropped_title", "last_dropped_age", "last_cut", "last_inactive",
+              "last_ok_at", "ever_listed")
 
 
 def _watch(conn, *boards):
@@ -554,10 +556,10 @@ def _watch(conn, *boards):
     conn.commit()
 
 
-def _health(conn, source, slug):
-    row = conn.execute(f"SELECT {', '.join(_HEALTH_COLS)} FROM watchlist "
+def _health(conn, source, slug, cols=_HEALTH_COLS):
+    row = conn.execute(f"SELECT {', '.join(cols)} FROM watchlist "
                        "WHERE source=? AND slug=?", (source, slug)).fetchone()
-    return dict(zip(_HEALTH_COLS, row))
+    return dict(zip(cols, row))
 
 
 def test_run_fetch_records_each_boards_health_on_its_watchlist_row(db_path):
@@ -608,6 +610,86 @@ def test_a_failing_board_records_its_error_category_and_the_pass_goes_on(db_path
 
 
 _REMOTE_ONLY = {"locations": ["remote", "USA"]}
+
+
+def test_a_boards_counts_say_where_every_listed_posting_went(db_path):
+    """#556: per board, not the pass's running sum, and the same when all of it is stored already."""
+    conn = db.connect(db_path)
+    boards = [("smartrecruiters", "a"), ("smartrecruiters", "b")]
+    _watch(conn, *boards)
+
+    def fetch_fn(source, slug, name, *, keep, inactive, **kw):
+        out = []
+        for i, (title, location, posted) in enumerate([
+                ("Sales Rep", "Remote", None), ("Cook", "Remote", None), ("Engineer", "Remote", "2020-01-01"),
+                ("Engineer", "Shanghai, China", None), ("Engineer", "Remote", None),
+                ("Engineer", "Remote", None), ("Engineer", "Remote", None), ("Engineer", "Remote", None)]):
+            p = _posting(f"{slug}{i}", source=source, job_title=title, location=location,
+                         posted_at=posted, description="" if i == 7 else "x" * 2000)
+            if keep(p) == "drop":
+                continue
+            if i == 5:
+                inactive.append(p["external_id"])
+            elif i != 6:           # its detail call failed
+                out.append(p)
+        return out
+
+    for now in (NOW, LATER):
+        pipeline.run_fetch(conn, [{"source": s, "slug": g, "name": g} for s, g in boards], ["engineer"],
+                           now=now, fetch_fn=fetch_fn, candidate=_REMOTE_ONLY, max_age_days=30)
+        for source, slug in boards:
+            h = _health(conn, source, slug, _HEALTH_COLS + _REST_COLS)
+            rest = {k: h[f"last_{k}"] for k in ("dropped_title", "dropped_age", "cut", "inactive",
+                                                "stored", "bodyless", "detail_failed")}
+            assert rest == {"dropped_title": 2, "dropped_age": 1, "cut": 1, "inactive": 1,
+                            "stored": 1, "bodyless": 1, "detail_failed": 1}
+            assert h["last_fetched"] == sum(rest.values()) == 8
+    # A stored posting that has aged out since is counted as dropped by age, not left unexplained.
+    pipeline.run_fetch(conn, [{"source": "smartrecruiters", "slug": "a", "name": "a"}], None, now=LATER,
+                       max_age_days=1, fetch_fn=lambda *a, **kw: [
+                           _posting("a4", source="smartrecruiters", posted_at="2020-01-01")])
+    h = _health(conn, "smartrecruiters", "a", _HEALTH_COLS + _REST_COLS)
+    assert (h["last_fetched"], h["last_stored"], h["last_dropped_age"], h["last_cut"]) == (1, 0, 1, 0)
+
+
+def _record(conn, now, status, fetched=None):
+    db.record_board_health(conn, "lever", "a", now=now, status=status,
+                           figures=None if fetched is None else {"fetched": fetched})
+    return tuple(_health(conn, "lever", "a", ("last_ok_at", "ever_listed")).values())
+
+
+def test_the_last_good_fetch_and_ever_listed_outlive_a_pass(db_path):
+    conn = db.connect(db_path)
+    _watch(conn, ("lever", "a"))
+    assert _record(conn, "t1", "http_404") == (None, 0)       # never fetched well
+    assert _record(conn, "t2", "disabled") == (None, 0)
+    assert _record(conn, "t3", "ok", 0) == ("t3", 0)          # nothing since it was added
+    assert _record(conn, "t4", "ok", 3) == ("t4", 1)
+    assert _record(conn, "t5", "http_429", 2) == ("t4", 1)    # read in part: not a good fetch
+    assert _record(conn, "t6", "timeout") == ("t4", 1)
+    assert _record(conn, "t7", "ok", 0) == ("t7", 1)
+    counts = _health(conn, "lever", "a", _REST_COLS)
+    assert counts["last_cut"] is None
+
+
+@pytest.mark.parametrize("status,fetched,after_failure,after_empty", [
+    ("ok", 5, ("t0", 1), ("t9", 1)),           # its record says both
+    ("ok", 0, ("t0", None), ("t9", None)),     # whether it ever listed is not known
+    ("http_404", None, (None, None), ("t9", None)),
+])
+def test_a_row_older_than_the_columns_gets_only_what_its_record_says(
+        db_path, status, fetched, after_failure, after_empty):
+    conn = db.connect(db_path)
+    _watch(conn, ("lever", "a"))
+
+    def old_row():
+        conn.execute("UPDATE watchlist SET last_fetched_at='t0', last_fetch_status=?, last_fetched=?, "
+                     "last_ok_at=NULL, ever_listed=NULL", (status, fetched))
+
+    old_row()
+    assert _record(conn, "t9", "timeout") == after_failure
+    old_row()
+    assert _record(conn, "t9", "ok", 0) == after_empty
 
 
 def test_a_gate_discard_is_not_counted_as_stored_and_not_measured(db_path):

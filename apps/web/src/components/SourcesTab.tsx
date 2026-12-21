@@ -34,6 +34,12 @@ export interface WatchlistRow {
     last_bodyless: number | null
     last_detail_failed: number | null
     last_desc_median: number | null
+    last_dropped_title: number | null
+    last_dropped_age: number | null
+    last_cut: number | null
+    last_inactive: number | null
+    last_ok_at: string | null
+    ever_listed: number | null
 }
 
 const PAGE_SIZE = 25
@@ -55,7 +61,25 @@ const FAILED_HINT: Record<string, string> = {
         'What it read before is stored; a later pass reads the rest. Throttled or down, not a wrong slug',
 }
 
+// What became of the listed postings not counted as stored, as the pass counted them (#556). Null
+// for a pass that did not record it, or that lost none this way.
+function theRest(s: WatchlistRow) {
+    return [s.last_dropped_title ? `${s.last_dropped_title} dropped by title` : '',
+        s.last_dropped_age ? `${s.last_dropped_age} dropped by age` : '',
+        s.last_cut ? `${s.last_cut} cut by a requirement` : '',
+        s.last_inactive ? `${s.last_inactive} already closed` : ''].filter(Boolean).join(', ') || null
+}
+
+// Since when a board fails: the day it was last fetched well. A row older than that date's column
+// (#556) can fail with none stored.
+function failingSince(s: WatchlistRow) {
+    if (s.last_ok_at) return `failing since ${s.last_ok_at.slice(0, 10)}`
+    return s.ever_listed === 0 ? 'never fetched well since it was added' : 'failing since: not known yet'
+}
+
 function LastFetch({ s }: { s: WatchlistRow }) {
+    const recipe = (RECIPE_SOURCES as readonly string[]).includes(s.source)
+    const why = theRest(s)
     const at = s.last_fetched_at ? `Last pass ${s.last_fetched_at}`
         : `Fetched on the next worker pass${s.source === 'browser' ? ' if browser sources are on' : ''}`
     const reached = reachedHydration(s)
@@ -65,25 +89,27 @@ function LastFetch({ s }: { s: WatchlistRow }) {
         never_fetched: ['Never fetched', 'text-muted-foreground', at],
         disabled: ['Not fetched: browser sources are off', 'text-muted-foreground',
             'The worker skips browser-recipe boards unless browser sources are on (Settings, Sources)'],
-        fetch_failed: [`Fetch failed: ${errorCategoryLabel(s.last_fetch_status)}`, 'text-red-600',
-            `${at}. ${FAILED_HINT[s.last_fetch_status ?? ''] ?? ((RECIPE_SOURCES as readonly string[]).includes(s.source)
+        fetch_failed: [`Fetch failed: ${errorCategoryLabel(s.last_fetch_status)} (${failingSince(s)})`, 'text-red-600',
+            `${at}. ${s.last_ok_at ? `Last fetched well ${s.last_ok_at}. ` : ''}${FAILED_HINT[s.last_fetch_status ?? ''] ?? (recipe
                 ? 'A 404 is usually a page that moved: its address is in the recipe'
                 : 'A 404 is usually a wrong slug, or the company moved platforms: Edit changes the address')}`],
         stopped_listing: ['Listed nothing, and has stored postings', 'text-red-600',
             `${at}. Postings of a board with the same slug are stored, so it listed some before. The site may have changed so that the recipe matches nothing, the page may not have loaded, ` +
             'or no job is open now. If its careers page shows jobs, remove the board and set it up again with the same slug from your AI client, with the onboard-board skill'],
-        empty: ['Board listed nothing', 'text-amber-600', `${at}. ${(RECIPE_SOURCES as readonly string[]).includes(s.source)
-            ? 'No posting of this board is stored either: its recipe may match nothing, or no job is open now'
-            : 'Usually a wrong slug, or the company moved platforms'}`],
+        empty: [s.ever_listed === 0 ? 'Listed nothing since it was added: check its address' : 'Board listed nothing', 'text-amber-600',
+            `${at}. ${recipe ? 'No posting of this board is stored either: its recipe may match nothing, or no job is open now'
+                : s.ever_listed ? 'It listed postings on an earlier pass: no job may be open now, or the company moved platforms'
+                    : 'Usually a wrong slug, or the company moved platforms: Edit changes the address'}`],
         details_failed: [`Detail pages failing: ${s.last_detail_failed} of ${reached}`, 'text-red-600',
             `${at}. The board listed ${s.last_fetched}, but their detail requests returned nothing: throttled or down, not a wrong slug`],
         bodyless: [`Descriptions missing: ${s.last_bodyless} of ${reached}`, 'text-amber-600',
             `${at}. Postings came back with no description: a detail page failing or a moved description selector, not your filters`],
-        stored_zero: [`${s.last_fetched} listed, 0 stored`, 'text-muted-foreground',
-            `${at}. Each posting was dropped by your title or age filters, cut by a requirement as it was fetched (those are stored, but not counted here), or already closed`],
+        stored_zero: [`${s.last_fetched} listed, 0 stored${why ? `: ${why}` : ''}`, 'text-muted-foreground',
+            `${at}. Each posting was dropped by your title or age filters, cut by a requirement as it was fetched (those are stored, but not counted here), or already closed. ` +
+            'One stored on an earlier pass is counted here by what this pass made of it, and stays stored'],
         teaser: [`Teaser descriptions (median ${s.last_desc_median} chars)`, 'text-amber-600',
             `${at}. The board serves summaries, not full descriptions; it may need a detail step`],
-        ok: [`${s.last_fetched} listed, ${s.last_stored} stored, ${s.last_new} new`, 'text-muted-foreground', at],
+        ok: [`${s.last_fetched} listed, ${s.last_stored} stored, ${s.last_new} new`, 'text-muted-foreground', why ? `${at}. The rest: ${why}` : at],
     }[s.health]
     return <span className={tone} title={hint}>{text}{(s.health === 'ok' || s.health === 'teaser') && lost ? ` (${lost})` : ''}</span>
 }

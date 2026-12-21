@@ -9,7 +9,8 @@ jest.mock('@/lib/watchlist-actions')
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), warning: jest.fn(), error: jest.fn() } }))
 
 const OK = { health: 'ok', last_fetched_at: '2026-11-21T08:00:00.000Z', last_fetch_status: 'ok',
-    last_fetched: 30, last_stored: 6, last_new: 2, last_bodyless: 0, last_detail_failed: 0, last_desc_median: 2100 } as const
+    last_fetched: 30, last_stored: 6, last_new: 2, last_bodyless: 0, last_detail_failed: 0, last_desc_median: 2100,
+    last_dropped_title: 0, last_dropped_age: 0, last_cut: 0, last_inactive: 0, last_ok_at: '2026-11-21T08:00:00.000Z', ever_listed: 1 } as const
 const row = (id: number, over: Partial<WatchlistRow> = {}): WatchlistRow =>
     ({ id, source: 'greenhouse', slug: `co${id}`, name: `Company ${String(id).padStart(2, '0')}`, postings_30d: id, ...OK, ...over })
 
@@ -88,7 +89,7 @@ test('tells apart a failed fetch, nothing stored, teasers and a board never fetc
 
 test('a board behind a bot wall is named so, and not as a wrong slug', () => {
     render(<SourcesTab sources={[row(1, { name: 'Walled Co', health: 'fetch_failed', last_fetch_status: 'bot_wall', last_fetched: null })]} />)
-    const text = screen.getByText('Fetch failed: blocked by a bot wall')
+    const text = screen.getByText(/^Fetch failed: blocked by a bot wall/)
     expect(text).toHaveAttribute('title', expect.stringContaining('not a rate limit and not a wrong slug'))
     expect(text).not.toHaveAttribute('title', expect.stringContaining('A 404'))
 })
@@ -103,7 +104,7 @@ test('a recipe board that stopped listing is not named empty, and needs attentio
 })
 
 test('an empty recipe board is not blamed on its slug', () => {
-    const empty = { health: 'empty', last_fetched: 0, last_stored: 0, last_new: 0 } as const
+    const empty = { health: 'empty', last_fetched: 0, last_stored: 0, last_new: 0, ever_listed: null } as const
     render(<SourcesTab sources={[row(1, { name: 'Recipe Co', source: 'custom', ...empty }), row(2, { name: 'Slug Co', source: 'lever', ...empty })]} />)
     const hint = (name: string) => screen.getByText(name).closest('tr')!.querySelector('td:nth-child(3) span')!.getAttribute('title')
     expect(hint('Recipe Co')).toContain('its recipe may match nothing')
@@ -111,15 +112,42 @@ test('an empty recipe board is not blamed on its slug', () => {
     expect(hint('Slug Co')).toContain('Usually a wrong slug')
 })
 
+test('says since when a board fails, why nothing was stored, and that it never listed a posting (#556)', () => {
+    const failed = { health: 'fetch_failed', last_fetch_status: 'http_404', last_fetched: null, last_stored: null, last_new: null } as const
+    const empty = { health: 'empty', last_fetched: 0, last_stored: 0, last_new: 0 } as const
+    const zero = { health: 'stored_zero', last_fetched: 40, last_stored: 0, last_new: 0 } as const
+    render(<SourcesTab sources={[
+        row(1, { name: 'Weeks Co', ...failed, last_ok_at: '2026-10-02T08:00:00.000Z' }),
+        row(2, { name: 'Old Row Co', ...failed, last_ok_at: null, ever_listed: null }),
+        row(3, { name: 'Never Co', ...failed, last_ok_at: null, ever_listed: 0 }),
+        row(4, { name: 'Filtered Co', ...zero, last_dropped_title: 30, last_dropped_age: 5, last_cut: 4, last_inactive: 1 }),
+        row(5, { name: 'Before Co', ...zero, last_dropped_title: null, last_dropped_age: null, last_cut: null, last_inactive: null }),
+        row(6, { name: 'Wrong Co', ...empty, ever_listed: 0 }),
+        row(7, { name: 'Quiet Co', ...empty }),
+        row(8, { name: 'Fine Co', last_dropped_title: 24 }),
+    ]} />)
+    const cell = (name: string) => screen.getByText(name).closest('tr')!.querySelector('td:nth-child(3) span')!
+    expect(cell('Weeks Co').textContent).toBe('Fetch failed: http_404 (failing since 2026-10-02)')
+    expect(cell('Weeks Co')).toHaveAttribute('title', expect.stringContaining('Last fetched well 2026-10-02T08:00:00.000Z'))
+    expect(cell('Old Row Co').textContent).toBe('Fetch failed: http_404 (failing since: not known yet)')
+    expect(cell('Never Co').textContent).toBe('Fetch failed: http_404 (never fetched well since it was added)')
+    expect(cell('Filtered Co').textContent).toBe('40 listed, 0 stored: 30 dropped by title, 5 dropped by age, 4 cut by a requirement, 1 already closed')
+    expect(cell('Before Co').textContent).toBe('40 listed, 0 stored')
+    expect(cell('Wrong Co').textContent).toBe('Listed nothing since it was added: check its address')
+    expect(cell('Quiet Co').textContent).toBe('Board listed nothing')
+    expect(cell('Quiet Co')).not.toHaveAttribute('title', expect.stringContaining('wrong slug'))
+    expect(cell('Fine Co')).toHaveAttribute('title', expect.stringContaining('The rest: 24 dropped by title'))
+})
+
 test('a board the worker stopped reading says so', () => {
     render(<SourcesTab sources={[row(1, { name: 'Down Co', health: 'fetch_failed', last_fetch_status: 'detail_breaker', last_fetched: 3 })]} />)
-    expect(screen.getByText('Fetch failed: detail pages failing, stopped early'))
+    expect(screen.getByText(/^Fetch failed: detail pages failing, stopped early/))
         .toHaveAttribute('title', expect.stringContaining('a later pass reads the rest'))
 })
 
 test('a board stopped by a rate limit is not blamed on its slug', () => {
     render(<SourcesTab sources={[row(1, { name: 'Busy Co', health: 'fetch_failed', last_fetch_status: 'http_429', last_fetched: 36 })]} />)
-    const text = screen.getByText('Fetch failed: http_429')
+    const text = screen.getByText(/^Fetch failed: http_429/)
     expect(text).toHaveAttribute('title', expect.stringContaining('A later pass asks again'))
     expect(text).not.toHaveAttribute('title', expect.stringContaining('A 404'))
 })
