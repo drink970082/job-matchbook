@@ -522,7 +522,9 @@ def _pages(*pages):
     ([(3, ["a", "b"]), (3, ["b"])], set()),
     ([(3, ["a", "b"]), (4, ["c"])], set()),      # the total moved under the walk
     ([("2", ["a", "b"])], set()),                # not a number
-    ([(4, ["a", "b", "c", "d"])], set()),        # the page size: a per-page count reads the same
+    ([(4, ["a", "b", "c", "d"])], set()),        # a per-page count reads the same
+    ([(2, ["a", "b"])], set()),                  # also where the server caps pages below `size`
+    ([(2, ["a", "b"]), (2, ["c", "d"])], set()),
 ])
 def test_complete_list_counts_only_when_the_ids_add_up_to_the_total(page, pages, whole):
     recipe = {**AMAZON_RECIPE, "complete_list": True, "page": {"type": page, "param": "p", "size": 4}}

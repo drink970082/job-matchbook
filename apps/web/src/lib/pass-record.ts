@@ -22,7 +22,7 @@ export interface PassCounts {
         resolved?: number; dropped_age_board?: number; cut?: number; inserted?: number
     }>
     closures?: {
-        checked?: number; closed?: number; inconclusive?: number; walled?: number
+        checked?: number; closed?: number; inconclusive?: number; walled?: number; company_unread?: number
         // The boards off the watchlist, listed for closure only.
         boards_listed?: number; boards_failed?: number; closed_by_absence?: number
     }
@@ -216,6 +216,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
             text: `Closures: ${n(c.closures.closed)} closed of ${n(c.closures.checked)} re-checked, ${n(c.closures.inconclusive)} inconclusive` +
                 (warn ? ' (a closed posting may still be shown as open)' : '') +
                 (n(c.closures.walled) > 0 ? `; ${n(c.closures.walled)} not re-checked, their site is behind a bot wall` : '') +
+                (n(c.closures.company_unread) > 0 ? `; ${n(c.closures.company_unread)} not re-checked, a board of their company was not read` : '') +
                 (n(c.closures.boards_listed) + n(c.closures.boards_failed) > 0
                     ? `; ${n(c.closures.boards_listed)} boards off the watchlist listed, ${n(c.closures.boards_failed)} failed, ` +
                         `${n(c.closures.closed_by_absence)} closed as no longer listed` : '') })

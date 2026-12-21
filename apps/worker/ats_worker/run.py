@@ -208,10 +208,11 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
             return fetch_company(source, slug, name, browser=walled_by_browser, **kw)
 
         fetch_counts: dict = {}
+        lists = pipeline.BoardLists()
         pipeline.run_fetch(conn, companies, list(scope.title_include), now=now,
                            fetch_fn=fetch_board, title_exclude=list(scope.title_exclude),
                            max_age_days=scope.max_age_days, candidate=gate_candidate,
-                           profile_version=version, counts=fetch_counts)
+                           profile_version=version, counts=fetch_counts, lists=lists)
         record("fetch", fetch_counts)
 
         # Discovery feeds: broad listing streams resolved back to boards. Runs
@@ -251,7 +252,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
             fetch_fn=lambda s, sl, n: fetch_company(
                 s, sl, n, session=_feed_session(), timeout=_FEED_TIMEOUT))
         gone = pipeline.run_expire(
-            conn, now=now, counts=closure_counts,
+            conn, now=now, counts=closure_counts, lists=lists,
             detail_fetch_fn=lambda s, sl, e, n: fetch_one_company(
                 s, sl, e, n, session=_feed_session(), timeout=_FEED_TIMEOUT))
         record("closures", closure_counts)

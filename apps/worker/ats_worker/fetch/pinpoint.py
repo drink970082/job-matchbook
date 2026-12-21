@@ -16,7 +16,7 @@ SOURCE = "pinpoint"
 # One call returns the whole board or raises, so an id missing from it is absent, except
 # a listed posting without a `url`, which parse_jobs skips.
 # The ids are short numbers, and no source says that two companies never share one.
-CAPABILITIES = Capabilities(absence_closes=True, moves_by_id="company")
+CAPABILITIES = Capabilities(absence_closes=True, id_scope="company")
 API = "https://{slug}.pinpointhq.com/postings.json"
 
 # JD sections to merge, in reading order (benefits/perks are boilerplate, skipped).

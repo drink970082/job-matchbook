@@ -10,7 +10,7 @@ import pytest
 
 from ats_worker import db, pipeline
 from ats_worker.fetch import (ABSENCE_CLOSURE_SOURCES, REPORTS_COMPLETE_SOURCES, STUB_GATE_SOURCES,
-                              fetch_company, fetch_one_company, workday)
+                              fetch_company, fetch_one_company, same_posting, workday)
 from ats_worker.requirements import candidate_hash
 from tests._helpers import NOW, FakeResponse, insert_boards, make_posting
 
@@ -401,6 +401,7 @@ def test_a_board_the_pass_already_fetched_is_not_listed_again_when_it_leaves_the
 def test_a_board_whose_last_posting_closed_is_still_listed_for_a_while_so_it_can_reopen(db_path):
     conn = db.connect(db_path)
     _seed(conn, ["last"])
+    conn.execute("UPDATE job_postings SET source_last_seen_at='2026-04-01'")     # the worker was off
     lists = {"now": ["other"]}
     asked = []
 
@@ -411,12 +412,17 @@ def test_a_board_whose_last_posting_closed_is_still_listed_for_a_while_so_it_can
         return _row(conn, "last")["source_state"], len(asked)
 
     assert [off(now) for now in PASS_TIMES[:3]] == [("available", 1), ("available", 1), ("closed", 1)]
-    assert off("2026-06-21T07:00:00.000Z") == ("closed", 1)     # 17 days after NOW, when it was last seen
+    assert off("2026-06-21T07:00:00.000Z") == ("closed", 1)     # 14 days after the third list closed it
     assert off("2026-06-22T08:00:00.000Z") == ("closed", 0)
     lists["now"] = ["last"]
     assert off("2026-06-20T08:00:00.000Z") == ("available", 1)
     conn.execute("UPDATE job_postings SET source_state='closed',verdict='cut'")
     assert off("2026-06-20T09:00:00.000Z") == ("closed", 0)     # a cut one: nobody would see it reopen
+    # Closed before closures by absence were dated: the day it was last seen counts.
+    lists["now"] = ["other"]
+    conn.execute("UPDATE job_postings SET verdict='kept',source_last_checked_at=NULL,source_last_seen_at='2026-06-10'")
+    assert off("2026-06-24T08:00:00.000Z") == ("closed", 1)
+    assert off("2026-06-25T08:00:00.000Z") == ("closed", 0)
 
 
 # --- a watched board that moved to another address (#329, #559) -----------
@@ -426,60 +432,181 @@ class _Gone(Exception):
     response = FakeResponse(status_code=404)
 
 
-def _moved_pass(conn, now, lists, *, source, to, old, name="Acme"):
-    """One pass after the move. `lists`: what the board fetch serves; `old`: what the old slug's
-    list serves, an exception raises. The old address answers 404 for every posting."""
-    asked = []
+OLD_JOB = "https://acme.wd1.myworkdayjobs.com/en-US/Old/job/Remote/Engineer_R1"
+ABSENCE = ["greenhouse", "lever", "ashby", "workable", "pinpoint"]
+RECHECK = {"smartrecruiters": ("acme", "acme-labs"), "workday": ("acme/wd1/Old", "acme/wd1/New"),
+           "phenom": ("old.acme.com/acme.com", "new.acme.com/acme.com")}
 
-    def one(_source, slug, _key, _name):
+
+def _stored(conn, source, slug, ext="j1", **over):
+    db.upsert_postings(conn, [make_posting(ext, source=source, company_slug=slug,
+                                           **{"job_url": OLD_JOB, **over})], now=NOW)
+
+
+def _pass(conn, now, serve, *, alive=(), old=()):
+    """One pass over the watchlist. `serve`: slug -> what its fetch does, a list of ids, or a
+    function. `alive`: the slugs whose posting pages answer; any other says 404. `old`: what an
+    off-watchlist list holds, or raises. Returns the slugs asked for a posting, and the tally."""
+    asked, counts = [], {}
+
+    def board(source, slug, name, **kw):
+        if callable(serve[slug]):
+            return serve[slug](source, **kw)
+        out = [make_posting(i, source=source, company_name=name) for i in serve[slug]]
+        for p in out:
+            if "keep" in kw:
+                kw["keep"](p)
+        return out
+
+    def one(source, slug, _key, _name):
         asked.append(slug)
-        if slug != to:
+        if slug not in alive:
             raise _Gone()
         return make_posting("any", source=source)
 
-    def off(_source, slug, _name):
+    def off(source, slug, _name):
         asked.append(slug)
         if isinstance(old, Exception):
             raise old
         return [make_posting(i, source=source) for i in old]
 
-    boards = db.get_watchlist(conn)
-    pipeline.run_fetch(conn, boards, None, now=now, fetch_fn=lists)
+    boards, lists = db.get_watchlist(conn), pipeline.BoardLists()
+    pipeline.run_fetch(conn, boards, None, now=now, fetch_fn=board, lists=lists)
     pipeline.run_off_watchlist(conn, now=now, fetched=boards, fetch_fn=off)
-    pipeline.run_expire(conn, now=now, detail_fetch_fn=one)
-    return asked
+    pipeline.run_expire(conn, now=now, detail_fetch_fn=one, lists=lists, counts=counts)
+    return asked, counts
 
 
-def _listing(source, *ids):
-    def fetch_fn(_source, _slug, _name, *, keep=None, **kw):
-        out = [make_posting(i, source=source) for i in ids]
-        for p in out:
-            if keep:
-                keep(p)
-        return out
-    return fetch_fn
+def _down(*_a, **_k):
+    raise RuntimeError("the board is down")
 
 
-MOVES = {"greenhouse": ("acme", "acme-labs"), "lever": ("acme", "acme-labs"), "ashby": ("acme", "acme-labs"),
-         "workable": ("acme", "acme-labs"), "pinpoint": ("acme", "acme-labs"),
-         "smartrecruiters": ("acme", "acme-labs"), "workday": ("acme/wd1/Old", "acme/wd1/New"),
-         "phenom": ("old.acme.com/acme.com", "new.acme.com/acme.com")}
+def _early(source, *, stopped, **_k):
+    stopped.append(RuntimeError("throttled"))
+    return [make_posting("first", source=source)]
+
+
+def _stub_only(source, *, keep, **_k):
+    # Dropped by its title or age, or its detail failed: the list still shows it.
+    keep(workday.parse_stub({"title": "x", "externalPath": "/job/Remote/Engineer_R1"}, "Acme")
+         if source == "workday" else make_posting("j1", source=source))
+    return []
 
 
 @pytest.mark.parametrize("old", [_Gone(), ["other"]], ids=["old address 404", "old address lists other jobs"])
-@pytest.mark.parametrize("source", sorted(MOVES))
-def test_a_moved_board_keeps_its_postings_open_whatever_the_old_address_says(db_path, source, old):
+@pytest.mark.parametrize("source", ABSENCE)
+def test_a_moved_board_of_an_absence_source_takes_its_postings_along(db_path, source, old):
     conn = db.connect(db_path)
-    was, to = MOVES[source]
-    url = "https://acme.wd1.myworkdayjobs.com/Old/job/Remote/Engineer_R1"
-    db.upsert_postings(conn, [make_posting("j1", source=source, company_slug=was, job_url=url)], now=NOW)
+    _stored(conn, source, "acme")
     conn.execute("UPDATE job_postings SET source_absent_count=2")
-    insert_boards(conn, _board(source, to))
+    insert_boards(conn, _board(source, "acme-labs"))
     for now in PASS_TIMES:
-        asked = _moved_pass(conn, now, _listing(source, "j1"), source=source, to=to, old=old)
+        asked, _ = _pass(conn, now, {"acme-labs": ["j1"]}, old=old)
         row = _row(conn, "j1", source)
-        assert (row["source_state"], row["company_slug"], row["source_absent_count"]) == ("available", to, 0)
+        assert (row["source_state"], row["company_slug"], row["source_absent_count"]) == ("available", "acme-labs", 0)
+        assert asked == []
+    for now in PASS_TIMES[:3]:
+        _pass(conn, now, {"acme-labs": ["other"]}, old=old)
+    assert _row(conn, "j1", source)["source_state"] == "closed"
+
+
+@pytest.mark.parametrize("source", sorted(RECHECK))
+def test_a_moved_board_keeps_its_postings_open_when_the_old_address_is_gone(db_path, source):
+    # Every pass asks the old address nothing: listed, or its company's board was not read.
+    conn = db.connect(db_path)
+    was, to = RECHECK[source]
+    _stored(conn, source, was)
+    insert_boards(conn, _board(source, to))
+    held = []
+    for now, serve in zip(PASS_TIMES, [["j1"], _down, ["j1"], _early, _stub_only]):
+        asked, counts = _pass(conn, now, {to: serve})
+        row = _row(conn, "j1", source)
+        assert (row["source_state"], row["company_slug"]) == ("available", was)     # the row does not move
         assert was not in asked
+        held.append(counts["company_unread"])
+    assert held == [0, 1, 0, 1, 0]
+    # A list that is read and does not name it: gone at the old address too.
+    _pass(conn, NOW, {to: ["other"]})
+    assert _row(conn, "j1", source)["source_state"] == "closed"
+
+
+@pytest.mark.parametrize("source", sorted(RECHECK))
+def test_a_posting_of_a_sibling_site_outlives_the_board_that_dropped_it(db_path, source):
+    # Fed from one site and listed for a while by a watched one: its own site still has it.
+    conn = db.connect(db_path)
+    fed, watched = RECHECK[source]
+    _stored(conn, source, fed)
+    insert_boards(conn, _board(source, watched))
+    for now, ids in zip(PASS_TIMES, [["j1"], ["j1"], ["other"], ["other"], ["other"]]):
+        asked, _ = _pass(conn, now, {watched: ids}, alive={fed})
+        assert _row(conn, "j1", source)["source_state"] == "available"
+        assert (fed in asked) == (ids == ["other"])
+
+
+def test_a_workday_posting_with_a_new_job_path_does_not_flap(db_path):
+    conn = db.connect(db_path)
+    _stored(conn, "workday", "acme/wd1/Old", job_url="https://acme.wd1.myworkdayjobs.com/Old/job/Before/Title_R1")
+    insert_boards(conn, _board("workday", "acme/wd1/New"))
+    for now in PASS_TIMES:
+        assert _pass(conn, now, {"acme/wd1/New": ["j1"]})[0] == []
+        assert _row(conn, "j1", "workday")["source_state"] == "available"
+
+
+@pytest.mark.parametrize("source", sorted(RECHECK))
+def test_the_old_and_the_new_address_both_watched_close_nothing_the_new_one_lists(db_path, source):
+    conn = db.connect(db_path)
+    was, to = RECHECK[source]
+    _stored(conn, source, was)
+    insert_boards(conn, [*_board(source, was), *_board(source, to)])
+    for now, old in zip(PASS_TIMES, [_down, ["other"], _down, ["other"], ["other"]]):
+        _pass(conn, now, {was: old, to: ["j1"]})
+        row = _row(conn, "j1", source)
+        assert (row["source_state"], row["company_slug"], row["source_last_check_attempted_at"]) == ("available", was, None)
+
+
+@pytest.mark.parametrize("source", sorted(RECHECK))
+def test_a_board_that_was_not_read_holds_only_the_other_addresses_of_its_company(db_path, source):
+    conn = db.connect(db_path)
+    was, to = RECHECK[source]
+    sibling = {"workday": "acme/wd1/Third", "phenom": "third.acme.com/acme.com"}.get(source, "third")
+    other = {"workday": "zeta/wd1/Old", "phenom": "zeta.com/zeta.com"}.get(source, "zeta")
+    for ext, slug, name in (("off", was, "Acme"), ("own", to, "Acme"), ("sib", sibling, "Acme"), ("z", other, "Zeta")):
+        _stored(conn, source, slug, ext, company_name=name)
+    insert_boards(conn, [*_board(source, to), *_board(source, sibling)])
+    asked, counts = _pass(conn, NOW, {to: _down, sibling: ["other"]}, alive={was, to, sibling, other})
+    assert sorted(asked) == sorted([to, sibling, other]) and counts["company_unread"] == 1
+    asked, counts = _pass(conn, NOW, {to: [], sibling: ["other"]}, alive={was, to, sibling, other})
+    assert was not in asked and counts["company_unread"] == 1      # an empty list proves nothing
+
+
+@pytest.mark.parametrize("source", sorted(RECHECK))
+def test_a_stub_of_another_address_shows_the_posting_and_reopens_it_where_it_proves_it_live(db_path, source):
+    conn = db.connect(db_path)
+    was, to = RECHECK[source]
+    _stored(conn, source, was)
+    insert_boards(conn, _board(source, to))
+    _pass(conn, PASS_TIMES[1], {to: _stub_only})
+    assert _row(conn, "j1", source)["source_last_seen_at"] == PASS_TIMES[1]
+    conn.execute("UPDATE job_postings SET source_state='closed'")
+    _pass(conn, PASS_TIMES[2], {to: _stub_only})
+    row = _row(conn, "j1", source)
+    # smartrecruiters lists paused postings too: only a detail tells.
+    assert row["source_state"] == ("closed" if source == "smartrecruiters" else "available")
+    assert row["source_last_seen_at"] == PASS_TIMES[1 if source == "smartrecruiters" else 2]
+
+
+def test_an_inactive_smartrecruiters_posting_is_not_spared_its_re_check(db_path):
+    conn = db.connect(db_path)
+    _stored(conn, "smartrecruiters", "acme", "own")
+    _stored(conn, "smartrecruiters", "old", "paused")
+    insert_boards(conn, _board("smartrecruiters", "acme"))
+
+    def fetch_fn(source, *, keep, inactive, **_k):
+        for i in ("own", "paused"):
+            keep(make_posting(i, source=source))
+        inactive.append("paused")
+        return []                       # "own" lost its detail: it may be paused as well
+    assert sorted(_pass(conn, NOW, {"acme": fetch_fn}, alive={"acme"})[0]) == ["acme", "old"]
 
 
 def test_watched_boards_that_overlap_do_not_trade_rows(db_path):
@@ -487,7 +614,7 @@ def test_watched_boards_that_overlap_do_not_trade_rows(db_path):
     _seed(conn, ["shared"], slug="a")
     insert_boards(conn, [*_board(slug="a"), *_board(slug="b")])
     for now in PASS_TIMES:
-        _moved_pass(conn, now, _listing("greenhouse", "shared"), source="greenhouse", to="a", old=_Gone())
+        _pass(conn, now, {"a": ["shared"], "b": ["shared"]})
         assert _row(conn, "shared")["company_slug"] == "a"
 
 
@@ -497,49 +624,41 @@ def test_only_a_watchlist_board_takes_over_a_posting(db_path):
     # An off-watchlist list, the feed's store, and a board removed while the pass ran.
     pipeline.run_off_watchlist(conn, now=NOW, fetch_fn=lambda *a: [make_posting("fed")])
     db.upsert_postings(conn, [make_posting("fed", company_slug="new")], now=NOW)
-    pipeline.run_fetch(conn, _board(slug="new"), None, now=NOW, fetch_fn=_listing("greenhouse", "fed"))
+    pipeline.run_fetch(conn, _board(slug="new"), None, now=NOW, fetch_fn=lambda *a: [make_posting("fed")])
     assert _row(conn, "fed")["company_slug"] == "old"
 
 
-@pytest.mark.parametrize("source, came_back", [
-    ("smartrecruiters", False), ("phenom", False), ("workday", False), ("workday", True)])
-def test_a_posting_seen_only_as_a_stub_moves_with_its_board(db_path, source, came_back):
-    # Dropped by its title or age, or its detail failed: the list still shows it.
+@pytest.mark.parametrize("source, slug, name, same", [
+    ("greenhouse", "other", "Other", True),               # one id space for the platform
+    ("smartrecruiters", "other", "Other", True),
+    ("pinpoint", "other", "Other", False), ("pinpoint", "other", " ACME ", True),
+    ("workday", "acme/wd5/New", "Other", True),           # the same tenant
+    ("workday", "other/wd1/Jobs", "Other", False),
+    ("phenom", "b.com/ACME.com", "Other", True),          # the same domain
+    ("phenom", "a.com/other.com", "Other", False)])
+def test_an_id_that_two_companies_can_share_needs_the_same_company(source, slug, name, same):
+    was = {"workday": "acme/wd1/Jobs", "phenom": "a.com/acme.com"}.get(source, "acme")
+    row = {"source": source, "company_slug": was, "company_name": "Acme"}
+    assert same_posting(row, slug, name) is same
+
+
+@pytest.mark.parametrize("off_watchlist", [False, True])
+def test_another_companys_posting_with_the_same_pinpoint_id_does_not_hold_one_open(db_path, off_watchlist):
     conn = db.connect(db_path)
-    was, to = MOVES[source]
-    url = "https://acme.wd1.myworkdayjobs.com/en-US/Old/job/Remote/Engineer_R1"
-    db.upsert_postings(conn, [make_posting("j1", source=source, company_slug=was, job_url=url)], now=NOW)
-    conn.execute("UPDATE job_postings SET source_absent_count=2")
-    insert_boards(conn, _board(source, to))
-
-    def fetch_fn(_source, _slug, _name, *, keep, **kw):
-        stub = make_posting("j1", source=source, job_title="Dropped")
-        if source == "workday":
-            stub = workday.parse_stub({"title": "Dropped", "externalPath": "/job/Remote/Engineer_R1"}, "Acme")
-        keep(stub)
-        return [make_posting("j1", source=source)] if came_back else []
-
-    for now in PASS_TIMES:
-        asked = _moved_pass(conn, now, fetch_fn, source=source, to=to, old=_Gone())
-        row = _row(conn, "j1", source)
-        assert (row["source_state"], row["company_slug"], row["source_absent_count"]) == ("available", to, 0)
-        assert set(asked) == {to}
+    _stored(conn, "pinpoint", "acme", "7")
+    _stored(conn, "pinpoint", "zeta", "8", company_name="Zeta")
+    boards = [*_board("pinpoint", "acme"), {"source": "pinpoint", "slug": "zeta", "name": "Zeta"}]
+    insert_boards(conn, boards[:1] if off_watchlist else boards)
+    for now in PASS_TIMES[:3]:
+        _pass(conn, now, {"acme": ["other"], "zeta": ["7", "8"]}, old=["7", "8"])
+    assert _row(conn, "7", "pinpoint")["source_state"] == "closed"
 
 
-@pytest.mark.parametrize("source, was, to, name, moves", [
-    ("greenhouse", "acme", "other", "Other", True),              # one id space for the platform
-    ("pinpoint", "acme", "other", "Other", False),
-    ("pinpoint", "acme", "other", " ACME ", True),
-    ("workday", "acme/wd1/Old", "acme/wd5/New", "Other", True),   # the same tenant
-    ("workday", "acme/wd1/Jobs", "other/wd1/Jobs", "Other", False),
-    ("phenom", "a.com/acme.com", "b.com/ACME.com", "Other", True),  # the same domain
-    ("phenom", "a.com/acme.com", "a.com/other.com", "Other", False),
-    ("icims", "careers-acme", "jobs-acme", "Acme", False),       # small ids, and nothing asks the old slug
-    ("custom", "acme", "acme2", "Acme", False),
-    ("browser", "acme", "acme2", "Acme", False)])
-def test_an_id_that_two_companies_can_share_moves_only_within_one_company(db_path, source, was, to, name, moves):
+@pytest.mark.parametrize("source, was, to", [
+    ("workday", "acme/wd1/Jobs", "zeta/wd1/Jobs"), ("phenom", "acme.com/acme.com", "zeta.com/zeta.com")])
+def test_another_companys_list_does_not_spare_a_posting_its_re_check(db_path, source, was, to):
     conn = db.connect(db_path)
-    db.upsert_postings(conn, [make_posting("7", source=source, company_slug=was, company_name="Acme")], now=NOW)
-    insert_boards(conn, [{"source": source, "slug": to, "name": name}])
-    pipeline.run_fetch(conn, db.get_watchlist(conn), None, now=NOW, fetch_fn=_listing(source, "7"))
-    assert _row(conn, "7", source)["company_slug"] == (to if moves else was)
+    _stored(conn, source, was)
+    insert_boards(conn, [{"source": source, "slug": to, "name": "Zeta"}])
+    assert _pass(conn, NOW, {to: _stub_only})[0] == [was]
+    assert _row(conn, "j1", source)["source_state"] == "closed"

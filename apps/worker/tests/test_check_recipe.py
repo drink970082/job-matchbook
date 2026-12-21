@@ -88,7 +88,7 @@ def test_complete_list_needs_a_total_the_saved_page_does_not_contradict(check):
     assert "count of one page" in run("total", "offset")                 # 2 held, 2 stated, no size known
     paged = {**CUSTOM, "complete_list": True, "total_path": "total"}
     assert "count of one page" in check({**paged, "page": {"type": "page", "size": 2}}, board)[0]
-    assert check({**paged, "page": {"type": "page", "size": 50}}, board)[0] is None      # a board of one short page
+    assert "count of one page" in check({**paged, "page": {"type": "page", "size": 50}}, board)[0]   # capped below it
     assert "whole number" in run(None, "none")
     assert "whole number" in run("nowhere", "none")
     assert "states 90 postings and holds 2" in run("total", "none", {**board, "total": 90})

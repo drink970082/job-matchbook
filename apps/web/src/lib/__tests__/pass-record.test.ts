@@ -196,10 +196,10 @@ test('the stage lines of the records a real pass writes (#449)', () => {
         expect(d.ranWith).toBe('requirements ollama m; triage openrouter-native, USD 0.25 cap; every 24h')
         return [name, d.lines.map((l) => [l.stage, l.warn, l.text])]
     }))
-    const fetched = ['fetch', true, 'Fetch: 3 boards, 1 failed; 9 new postings; 2 closed (1 no longer listed, 1 inactive)']
+    const fetched = ['fetch', true, 'Fetch: 4 boards, 2 failed; 9 new postings; 2 closed (1 no longer listed, 1 inactive)']
     const feed = ['feed', false, 'Feed simplify: 11 listings, 3 resolved; 1 new postings']
-    const closures = (listed: number) => ['closures', true, 'Closures: 1 closed of 8 re-checked, 5 inconclusive (a closed posting may still be shown as '
-        + 'open); 1 not re-checked, their site is behind a bot wall; '
+    const closures = (listed: number) => ['closures', true, 'Closures: 1 closed of 7 re-checked, 4 inconclusive (a closed posting may still be shown as '
+        + 'open); 1 not re-checked, their site is behind a bot wall; 1 not re-checked, a board of their company was not read; '
         + `${listed} boards off the watchlist listed, 1 failed, 1 closed as no longer listed`]
     const requirements = 'Requirements: 8 checked (2 cut), 8 provider calls, '
     expect(shown).toEqual({

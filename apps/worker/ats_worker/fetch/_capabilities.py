@@ -69,10 +69,10 @@ class Capabilities:
     # `fetch` accepts `browser`: with browser sources on, a board whose list answers plain HTTP
     # with the bot wall is read through its own page in Chromium instead.
     walled_by_browser: bool = False
-    # A stored posting follows its board to a new slug (`fetch.moved_with_board`), and what its
-    # id proves: one of ID_SCOPES. None: it never does, and nothing asks its old slug either.
-    moves_by_id: str | None = None
+    # What an id listed by two boards proves (`fetch.same_posting`), one of ID_SCOPES. None: not
+    # known, and it is taken for one posting, which can only keep a posting open.
+    id_scope: str | None = None
 
     def __post_init__(self):
-        if self.moves_by_id is not None and self.moves_by_id not in ID_SCOPES:
-            raise ValueError(f"moves_by_id must be of {sorted(ID_SCOPES)}, got {self.moves_by_id!r}")
+        if self.id_scope is not None and self.id_scope not in ID_SCOPES:
+            raise ValueError(f"id_scope must be of {sorted(ID_SCOPES)}, got {self.id_scope!r}")

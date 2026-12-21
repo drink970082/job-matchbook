@@ -30,7 +30,7 @@ CAPABILITIES = Capabilities(
         # that came back is seen (else a pass would reopen a row closed by run_expire).
         observes=False),
     reports_inactive=True,
-    moves_by_id="platform",
+    id_scope="platform",
     reports_stop=True,   # a bot wall past the first list page, or the detail breaker
     # A failed or inactive detail drops the row, so what came back is not the board. The ids
     # of the list itself are, once they add up to its `totalFound`.

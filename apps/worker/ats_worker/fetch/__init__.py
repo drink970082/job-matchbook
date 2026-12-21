@@ -43,7 +43,6 @@ REPORTS_STOP_SOURCES = _sources(lambda c: c.reports_stop)        # takes `stoppe
 REPORTS_TEXTLESS_SOURCES = _sources(lambda c: c.reports_textless)  # takes `textless`
 ABSENCE_CLOSURE_SOURCES = _sources(lambda c: c.absence_closes)
 REPORTS_COMPLETE_SOURCES = _sources(lambda c: c.reports_complete)  # takes `complete`
-MOVES_BY_ID_SOURCES = _sources(lambda c: c.moves_by_id)          # `moved_with_board`
 WALLED_BY_BROWSER_SOURCES = _sources(lambda c: c.walled_by_browser)  # takes `browser`
 
 # Sources fetched ONE job at a time (no public board-list endpoint), via
@@ -133,17 +132,19 @@ def recheck_id(row) -> str | None:
     return own(row) if own is not None else row["external_id"]
 
 
-def moved_with_board(row, slug: str, name: str) -> bool:
-    """Whether a stored row of another slug that the board `slug` (watched as `name`) lists by
-    its id is that board's posting. An id that two companies can share needs evidence that
-    they are one: the same name, or the same tenant in both slugs."""
-    adapter = ADAPTERS[row["source"]]
-    if adapter.CAPABILITIES.moves_by_id != "company":
-        return adapter.CAPABILITIES.moves_by_id == "platform"
+def same_company(row, slug: str, name: str) -> bool:
+    """Whether a stored row and the board `slug` (named `name`) are one company's: the same
+    name, or the same tenant in both slugs."""
     if row["company_name"].strip().lower() == name.strip().lower():
         return True
-    tenant = getattr(adapter, "tenant", lambda _slug: "")
+    tenant = getattr(ADAPTERS[row["source"]], "tenant", lambda _slug: "")
     return bool(tenant(slug)) and tenant(row["company_slug"] or "") == tenant(slug)
+
+
+def same_posting(row, slug: str, name: str) -> bool:
+    """Whether the board `slug` that lists a stored row's id lists that posting. An id that
+    two companies can share needs evidence that they are one."""
+    return ADAPTERS[row["source"]].CAPABILITIES.id_scope != "company" or same_company(row, slug, name)
 
 
 def detail_host(source: str, slug: str) -> str:

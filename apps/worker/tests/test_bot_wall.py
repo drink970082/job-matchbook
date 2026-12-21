@@ -283,7 +283,7 @@ def test_one_wall_costs_a_pass_one_request_over_its_three_stages(clock, db_path)
     assert len(http.sent) == 1
     assert _health(conn)[0] == _health(conn, "acme/wd5/Interns")[0] == "bot_wall"
     assert counts["feed"]["unresolved_by_reason"] == {"detail_fetch_failed": 2}
-    assert counts["closures"] == {"checked": 0, "closed": 0, "inconclusive": 0, "walled": 3}
+    assert counts["closures"] == {"checked": 0, "closed": 0, "inconclusive": 0, "walled": 3, "company_unread": 0}
     # Nothing was asked about them, yet each says why it was not checked, not an old 429.
     check = {"source_last_check_outcome": "inconclusive", "source_last_check_error_category": "bot_wall"}
     assert {i: dict(r) for i, r in _stored(conn).items()} == {i: {**dict(r), **check} for i, r in before.items()}
@@ -298,7 +298,7 @@ def test_the_batch_goes_to_the_boards_that_answer(clock, db_path, capsys):
                  Resp(404, {}) if path.endswith("R20") else _detail(1))
     counts = _run_pass(conn, http, PASSES[0], boards=(), limit=2)["closures"]
     assert [h for h, _ in http.sent] == ["acme", "beta", "beta"]
-    assert counts == {"checked": 3, "closed": 1, "inconclusive": 1, "walled": 9}
+    assert counts == {"checked": 3, "closed": 1, "inconclusive": 1, "walled": 9, "company_unread": 0}
     assert "9 posting(s) behind a bot wall passed over" in capsys.readouterr().out
     rows = _stored(conn)
     assert {(rows[f"R{n}"]["source_last_check_outcome"], rows[f"R{n}"]["source_last_check_error_category"])
@@ -462,7 +462,7 @@ def test_boards_behind_one_walled_host_cost_three_requests(db_path):
     pipeline.run_expire(conn, now=PASSES[0], counts=counts, detail_fetch_fn=lambda s, sl, e, n:
                         fetch_one_company(s, sl, e, n, session=http))
     assert http.sent == pipeline.HOST_WALLS
-    assert counts == {"checked": 3, "closed": 0, "inconclusive": 3, "walled": 297}
+    assert counts == {"checked": 3, "closed": 0, "inconclusive": 3, "walled": 297, "company_unread": 0}
 
 
 @pytest.mark.parametrize("source, slug, key", [

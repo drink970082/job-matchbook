@@ -49,7 +49,7 @@ CAPABILITIES = Capabilities(
     walled_by_browser=True,
     # The GUID is unique, but a detail without one is stored under its jobReqId, and a stub is
     # matched by its `/job/...` path: both are one tenant's.
-    moves_by_id="company")
+    id_scope="company")
 _CXS = "https://{tenant}.{dc}.myworkdayjobs.com/wday/cxs/{tenant}/{site}"
 _JSON = {"Content-Type": "application/json"}
 PAGE = 20  # Workday hard-caps the list page size at 20

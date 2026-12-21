@@ -120,8 +120,9 @@ hold, and leave it out when in doubt, because a wrong one closes live postings:
   the different ids it collected equal that total; the check in Step 3 refuses a recipe without one.
 - That number counts the whole board, not the page. Some responses give both (`count: 100` beside
   `total: 412`). A per-page count stops paging after the first page and then looks complete. Compare
-  it with the number the site itself shows. The check refuses a full page whose count equals the
-  stated total, but it cannot tell on a board of one short page or a recipe without `page`.
+  it with the number the site itself shows. On a recipe that pages, the check
+  refuses a first page that alone reaches the total, and the worker counts no such list: a board
+  that fits on one page gets no `complete_list`. Without `page` nothing can tell: compare by hand.
 - The recipe reads every page. One capped page (`limit=100` with a larger total) never qualifies.
 - The list is the board you mean to track, and its filter stays as it is. Postings stored under a wider
   query, or under another `external_id`, look absent after such a change: remove `complete_list`

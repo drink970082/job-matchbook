@@ -29,11 +29,21 @@ data before selecting it.
   not warned. Telling it cheaply needs the browser path without starting Playwright's driver.
 - **A paused smartrecruiters posting off the watchlist stays closed when it resumes:** the
   re-check closes it on `active: false`, and only a watchlist list or a new listing reopens one.
-- **A moved board whose new address fails can lose postings for that pass:** until the new
-  address has listed them, they keep the old slug, and its 404 closes them. The next good list
-  takes them over and reopens those it returns; one it shows only as a stub (workday,
-  smartrecruiters) stays closed. The same holds for a renamed company on pinpoint, or one that
-  also changed its tenant on workday or its domain on phenom: the rows do not move at all.
+- **A watchlist board that fails on every pass stops the closure re-checks of its company's other
+  addresses** (workday, phenom, smartrecruiters), so their gone postings stay open until the board
+  is fixed or removed. A board with no postings does the same. Activity counts them on every pass.
+- **A board that moved and also changed its company name can still lose live postings** on workday
+  (when the tenant changed too), phenom (the domain) and pinpoint: nothing ties the old rows to
+  it. On smartrecruiters that happens only in a pass that does not read the new address. A list
+  that ends early without an error, as phenom's can, also counts as read.
+- **A paused smartrecruiters posting stored under another address stays open** while a watched
+  board lists it but reads no detail, as when its title is filtered out; and a closed one that is
+  listed only as a stub does not reopen, since the list holds paused postings too.
+- **Two custom boards that use the same id for different postings hold each other open:** an id
+  listed by any custom board ends the run of absences, which protects overlapping recipes. On
+  every source the second posting with a stored id is not stored at all.
+- **A paged custom board that fits on one page never closes by absence,** with `complete_list` too:
+  its total cannot be told from a count of the page.
 - **In-progress postings wait for their closure re-check while 50 or more kept ones can be
   checked:** a pass re-checks 50, the kept ones first. The order is the operator's choice.
 - **A board off the watchlist that is empty or gone never closes its postings:** an empty list

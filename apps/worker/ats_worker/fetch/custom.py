@@ -134,6 +134,7 @@ def fetch(slug: str, company_name: str, recipe: dict,
     items: list[tuple[dict, object]] = []  # the raw item only fills a detail URL
     seen: set[str] = set()
     totals: list = []
+    one_page = False   # the first of several pages alone reaches the total
     # Offset (rows) for `offset`, page number for `page`; `start` for a 1-indexed board.
     n = page.get("start", 0)
     while True:
@@ -145,6 +146,8 @@ def fetch(slug: str, company_name: str, recipe: dict,
         items.extend(fresh)
         total = dotted_get(payload, recipe.get("total_path")) if recipe.get("total_path") else None
         if fresh:                # a page past the end states nothing
+            one_page = one_page or not totals and ptype != "none" and total in (
+                len(fresh), len(raw_items(payload, recipe)))
             totals.append(total)
 
         if ptype == "none" or not fresh:  # nothing new: past the end, or the board looped
@@ -155,8 +158,8 @@ def fetch(slug: str, company_name: str, recipe: dict,
             break
 
     if complete is not None and recipe.get("complete_list"):
-        # A total that is the page size can be the count of one full page, not of the board.
-        if whole_list(seen, totals) and page.get("size") not in totals:
+        # A total that the first page alone reaches can be the count of that page, not of the board.
+        if whole_list(seen, totals) and not one_page:
             complete |= seen
         else:
             print(f"[fetch] {SOURCE}/{slug}: complete_list, but {len(seen)} different ids do not prove "
