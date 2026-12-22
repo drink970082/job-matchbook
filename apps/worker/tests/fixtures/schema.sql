@@ -171,7 +171,15 @@ CREATE TABLE "pass_records" (
     "status" TEXT NOT NULL,
     "error_category" TEXT,
     "config_json" TEXT NOT NULL,
-    "counts_json" TEXT NOT NULL
+    "counts_json" TEXT NOT NULL,
+    "trigger" TEXT
+);
+
+CREATE TABLE "pass_requests" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "requested_at" TEXT NOT NULL,
+    "claimed_at" TEXT,
+    "outcome" TEXT
 );
 
 CREATE TABLE "runtime_settings" (

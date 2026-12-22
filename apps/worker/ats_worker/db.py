@@ -4,7 +4,7 @@ Prisma OWNS the schema — this module never issues DDL. It only opens a
 connection with the right pragmas for safe co-writing with the Next.js app
 (WAL + busy_timeout), and reads and writes rows: `job_postings` (the bulk of it),
 `requirements_verdicts`, `triage_verdicts`, `watchlist`, `pass_records`,
-`connection_tests` and `board_checks`. It only reads `candidate_profile`,
+`connection_tests`, `board_checks` and `pass_requests`. It only reads `candidate_profile`,
 `runtime_settings` and `overrides`.
 
 All mutators take an explicit `now` (ISO-8601 string) so timestamps match the
@@ -372,6 +372,47 @@ def finish_board_check(conn: sqlite3.Connection, check_id: int, reason: str | No
     conn.commit()
 
 
+def pending_pass_requests(conn: sqlite3.Connection, *, since: str, until: str) -> list[int]:
+    """The web's unclaimed "Run a pass now" requests made from `since` to `until`, oldest
+    first. A database whose schema predates the table has none."""
+    if not has_table(conn, "pass_requests"):
+        return []
+    return [r[0] for r in conn.execute(
+        "SELECT id FROM pass_requests WHERE claimed_at IS NULL AND requested_at >= ? "
+        "AND requested_at <= ? ORDER BY id", (since, until))]
+
+
+def claim_pass_request(conn: sqlite3.Connection, request_id: int, *, now: str) -> bool:
+    """Claim a request; False when it was claimed already."""
+    claimed = conn.execute("UPDATE pass_requests SET claimed_at=? WHERE id=? AND claimed_at IS NULL",
+                           (now, request_id)).rowcount
+    conn.commit()
+    return claimed == 1
+
+
+def answer_pass_request(conn: sqlite3.Connection, request_id: int, outcome: str) -> None:
+    """`started`, `already_running` or `too_soon`."""
+    conn.execute("UPDATE pass_requests SET outcome=? WHERE id=?", (outcome, request_id))
+    conn.commit()
+
+
+def expire_pass_requests(conn: sqlite3.Connection, *, since: str, until: str, now: str) -> int:
+    """Claim, with no outcome and no pass, every unclaimed request made before `since` or after
+    `until`: nobody waits for it, now or once the clock reaches it."""
+    if not has_table(conn, "pass_requests"):
+        return 0
+    count = conn.execute("UPDATE pass_requests SET claimed_at=? WHERE claimed_at IS NULL "
+                         "AND (requested_at < ? OR requested_at > ?)", (now, since, until)).rowcount
+    conn.commit()
+    return count
+
+
+def prune_pass_requests(conn: sqlite3.Connection, *, before: str) -> None:
+    if has_table(conn, "pass_requests"):
+        conn.execute("DELETE FROM pass_requests WHERE requested_at < ?", (before,))
+        conn.commit()
+
+
 def prune_board_checks(conn: sqlite3.Connection, *, before: str) -> None:
     """Delete the checks requested before `before`: nobody reads an old answer."""
     if has_table(conn, "board_checks"):
@@ -434,7 +475,7 @@ REQUIRED_SCHEMA = {
     "requirements_verdicts": ("failed_attempts", "failure_pending", "failure_candidate_hash"),
     "triage_verdicts": ("failed_attempts",),
     "watchlist": ("last_stored",),
-    "pass_records": (),
+    "pass_records": ("trigger",),
     "candidate_profile": ("max_required_years", "min_base_salary"),
 }
 
@@ -921,18 +962,39 @@ def has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
     return any(row[1] == column for row in conn.execute(f"PRAGMA table_info({table})"))
 
 
-def start_pass(conn: sqlite3.Connection, *, now: str, config: dict) -> int:
-    """Insert this pass's `running` row and return its id. Any row still `running` is
-    a pass that died: the caller holds the pass lock, so no other pass is live. It is
-    marked `failed`/`abandoned` with finished_at left NULL (the death time is unknown).
-    `config` is the effective runtime config and must carry no secret."""
-    conn.execute("UPDATE pass_records SET status='failed', error_category='abandoned' "
-                 "WHERE status='running'")
+def abandon_dead_passes(conn: sqlite3.Connection) -> int:
+    """Mark every row still `running` `failed`/`abandoned`, with finished_at left NULL (the
+    death time is unknown). Only under the pass lock: then no other pass is live, and such a
+    row is a pass that died. Returns how many."""
+    count = conn.execute("UPDATE pass_records SET status='failed', error_category='abandoned' "
+                         "WHERE status='running'").rowcount
+    conn.commit()
+    return count
+
+
+def start_pass(conn: sqlite3.Connection, *, now: str, config: dict,
+               trigger: str | None = None) -> int:
+    """Insert this pass's `running` row and return its id, first abandoning a pass that
+    died (`abandon_dead_passes`: the caller holds the pass lock). `config` is the effective
+    runtime config and must carry no secret. `trigger` is `requested` for a pass the web
+    asked for, else None."""
+    abandon_dead_passes(conn)
     cur = conn.execute(
-        "INSERT INTO pass_records (started_at, status, config_json, counts_json) "
-        "VALUES (?, 'running', ?, '{}')", (now, _json(config)))
+        'INSERT INTO pass_records (started_at, status, config_json, counts_json, "trigger") '
+        "VALUES (?, 'running', ?, '{}', ?)", (now, _json(config), trigger))
     conn.commit()
     return int(cur.lastrowid)
+
+
+def newest_pass(conn: sqlite3.Connection) -> sqlite3.Row | None:
+    """The newest pass row (`started_at`, `status`, `error_category`), or None."""
+    return conn.execute("SELECT started_at, status, error_category FROM pass_records "
+                        "ORDER BY id DESC LIMIT 1").fetchone()
+
+
+def has_running_pass(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT 1 FROM pass_records WHERE status='running' LIMIT 1").fetchone() \
+        is not None
 
 
 def latest_pass_failure(conn: sqlite3.Connection) -> str | None:
@@ -947,9 +1009,22 @@ def last_pass_started(conn: sqlite3.Connection, *, except_failures) -> str | Non
     """The newest `started_at`, not counting a pass `failed` with a category in
     `except_failures`. None with no such row."""
     return conn.execute(
-        "SELECT MAX(started_at) FROM pass_records WHERE NOT (status='failed' AND "
-        f"COALESCE(error_category, '') IN ({','.join('?' * len(except_failures))}))",
+        f"SELECT MAX(started_at) FROM pass_records WHERE {_counted(except_failures)}",
         tuple(except_failures)).fetchone()[0]
+
+
+def interval_start(conn: sqlite3.Connection, *, except_failures) -> str | None:
+    """Where the pass interval counts from: the newest start of a counted pass the web did not
+    ask for (`last_pass_started`'s rows), else the first start of a requested one. None with
+    neither."""
+    return conn.execute(
+        f'SELECT COALESCE(MAX(CASE WHEN "trigger" IS NULL THEN started_at END), MIN(started_at)) '
+        f"FROM pass_records WHERE {_counted(except_failures)}", tuple(except_failures)).fetchone()[0]
+
+
+def _counted(except_failures) -> str:
+    return ("NOT (status='failed' AND "
+            f"COALESCE(error_category, '') IN ({','.join('?' * len(except_failures))}))")
 
 
 def profile_confirmed_at(conn: sqlite3.Connection) -> str | None:

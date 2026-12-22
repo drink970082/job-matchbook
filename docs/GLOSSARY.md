@@ -99,6 +99,8 @@ application is in no state.
 ## Operation
 
 - **pass**: one run of the worker: collect, then evaluate.
+- **requested pass**: a pass the user started with "Run a pass now". It leaves the interval where
+  it was.
 - **pass record**: the stored counts of one pass, one tally per stage: `fetch`, `feed`,
   `closures` (the re-check of stored postings at their source), `requirements` and `triage`.
   Every tally calls a cut `cut`; `would_cut` is what the requirements would cut, counted

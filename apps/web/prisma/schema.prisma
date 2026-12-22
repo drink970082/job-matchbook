@@ -248,6 +248,7 @@ model pass_records {
   error_category String? // closed: abandoned | crashed | profile_invalid | settings_invalid
   config_json    String  // JSON: effective runtime config; never secrets
   counts_json    String  // JSON: per-stage tallies: fetch, feed, closures, requirements, triage
+  trigger        String? // requested: "Run a pass now" in the web (pass_requests); null: the schedule or a hand run. A requested pass does not move the interval
 
   @@index([started_at])
 }
@@ -302,6 +303,15 @@ model api_keys {
   created_at   String
   last_used_at String? // written at most once a minute
   revoked_at   String?
+}
+
+// "Run a pass now" requests (#551): the web inserts a row, the worker daemon's poll claims it within
+// 5 s and answers under the pass lock. A request older than 40 s is never run.
+model pass_requests {
+  id           Int     @id @default(autoincrement())
+  requested_at String
+  claimed_at   String?
+  outcome      String? // started | already_running | too_soon; null on a claimed row: the worker log says why no pass started
 }
 
 // "Test connection" requests (#253): the web inserts a row, the worker answers it with

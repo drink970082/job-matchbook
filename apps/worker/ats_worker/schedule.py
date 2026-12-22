@@ -74,20 +74,29 @@ def first_fetch_owed(conn) -> bool:
         (c["source"], c["slug"]) in unfetched for c in db.get_watchlist(conn))
 
 
+def interval_start(conn) -> str | None:
+    """Where the interval counts from (`db.interval_start`): a pass the web asked for does not
+    move it, so a daily pass keeps its hour; with only those, from the first one."""
+    return db.interval_start(conn, except_failures=NO_WORK_FAILURES)
+
+
 def pass_due(now: float, hours: int, *, last_started: str | None,
              confirmed_at: str | None = None, first_fetch_owed: bool = False,
              recorded_failure: str | None = None, run_now: bool = False,
-             tz: tzinfo | None = None) -> tuple[bool, str]:
+             interval_from: str | None = None, tz: tzinfo | None = None) -> tuple[bool, str]:
     """Whether the daemon runs a pass at `now`, and why. The one schedule rule, asked at
     launch and at every hourly tick; the first line that applies decides.
 
     `last_started` is the newest counted pass (`last_counted_start`), whatever became of
     it, so a pass that crashed or was killed waits out the interval too. `recorded_failure`
     is the category a pass would fail with before any work when the newest row already
-    records it. `tz` is the zone the hours are counted in, None for the process's."""
+    records it. `interval_from` is where the interval counts from (`interval_start`), when it is
+    not the last start: a requested pass counts for the one-time rules, not for the interval.
+    `tz` is the zone the hours are counted in, None for the process's."""
     if run_now:
         return True, "--run-now"
     last, confirmed = _epoch(last_started), _epoch(confirmed_at)
+    since = last if interval_from is None else _epoch(interval_from)
     if last is not None and last > now:
         # No interval can be measured from it, and a pass run now would leave it the newest
         # start: every later tick would run one more.
@@ -105,9 +114,10 @@ def pass_due(now: float, hours: int, *, last_started: str | None,
         return True, f"the profile was confirmed at {confirmed_at}, after the last pass"
     if first_fetch_owed:
         return True, "a board is waiting for its first fetch"
-    if _interval_passed(last, now, hours, tz):
-        return True, f"the last one started at {last_started} and the interval is {hours}h"
-    return False, f"the last one started at {last_started}, within the {hours}h interval"
+    counted = last_started if interval_from is None else interval_from
+    if _interval_passed(since, now, hours, tz):
+        return True, f"the last one started at {counted} and the interval is {hours}h"
+    return False, f"the last one started at {counted}, within the {hours}h interval"
 
 
 def next_pass_at(now: float, hours: int, *, tz: tzinfo | None = None, **state) -> float | None:
@@ -123,6 +133,21 @@ def next_pass_at(now: float, hours: int, *, tz: tzinfo | None = None, **state) -
         if pass_due(t, hours, tz=tz, **state)[0]:
             return t
     return None
+
+
+# A requested pass ("Run a pass now") waits this long after the last pass started: one pass asks
+# every board, and spends.
+REPEAT_WAIT_S = 15 * 60
+
+
+def requested_pass_waits(now: float, *, newest: tuple[str, str, str | None] | None,
+                         due: bool) -> bool:
+    """Whether a requested pass is refused: the newest pass (`started_at`, `status`,
+    `error_category`) started under `REPEAT_WAIT_S` ago. Never when a pass is due anyway, or the
+    newest one failed before any work. A start that does not parse raises."""
+    if due or newest is None or (newest[1] == "failed" and newest[2] in NO_WORK_FAILURES):
+        return False
+    return now - _epoch(newest[0]) < REPEAT_WAIT_S
 
 
 _last_schedule_problem: list = [None]

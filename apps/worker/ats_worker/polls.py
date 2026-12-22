@@ -1,5 +1,5 @@
 """The daemon's polls beside the pass schedule: the answers to the web's connection
-tests and board checks. Each runs on its own thread every `CHECK_POLL_S`, whether or not a
+tests, board checks and requests to run a pass. Each runs on its own thread every `CHECK_POLL_S`, whether or not a
 pass is running."""
 from __future__ import annotations
 
@@ -75,13 +75,42 @@ def answer_board_checks(db_path, *, has_listings=None, now=None) -> int:
         conn.close()
 
 
+# The web waits 40 s for the answer to "Run a pass now"; a request older than that, or one
+# whose time is ahead of this clock by more, is never run: nobody waits for the pass it starts.
+PASS_REQUEST_WINDOW_S = 40
+
+
+def answer_pass_requests(db_path, *, start, now=None) -> int:
+    """Claim the fresh "Run a pass now" requests of the web and hand their ids to `start` (run.py,
+    which makes one attempt for all of them on a thread of its own, under the pass lock, and gives
+    each the same outcome), so this poll goes on answering while the pass runs: at most one
+    attempt per poll, however many requests came. Every unclaimed request outside the window is
+    claimed with no pass, so none runs later. Returns how many were handed on; requests older
+    than a day are deleted."""
+    clock = time.time if now is None else lambda: now
+    conn = db.connect(db_path)
+    try:
+        db.prune_pass_requests(conn, before=_stamp(clock() - CHECK_KEEP_S))
+        since = _stamp(clock() - PASS_REQUEST_WINDOW_S)
+        until = _stamp(clock() + PASS_REQUEST_WINDOW_S)
+        db.expire_pass_requests(conn, since=since, until=until, now=_stamp(time.time()))
+        ids = [i for i in db.pending_pass_requests(conn, since=since, until=until)
+               if db.claim_pass_request(conn, i, now=_stamp(time.time()))]
+        if ids:
+            start(ids)
+        return len(ids)
+    finally:
+        conn.close()
+
+
 def _check_loop(tick, *, sleep=time.sleep, running=lambda: True) -> None:
-    """A daemon poll beside the pass schedule (connection tests, board checks): a failure
-    is logged and the loop goes on."""
+    """A daemon poll beside the pass schedule (connection tests, board checks, pass
+    requests): a failure is logged and the loop goes on. SystemExit too: it is how a pass
+    refuses a schema it does not write, and it must not end this thread."""
     while running():
         try:
             tick()
-        except Exception:  # noqa: BLE001 - the loop must outlive one bad check
+        except (Exception, SystemExit):  # noqa: BLE001 - the loop must outlive one bad check
             logging.exception("check poll failed")
         sleep(CHECK_POLL_S)
 
