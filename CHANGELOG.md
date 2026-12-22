@@ -7,6 +7,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Approving a sign-in reaches the Gemini app (#421)**: the consent POST is answered by a page that
+  goes back to the client by a meta refresh and a link, not a 303. Browsers apply `form-action` to
+  every hop of a redirect that follows a form, so the Gemini app's callback, which redirects on, was
+  blocked and Approve seemed to do nothing. The consent form's `form-action` is now `'self'` alone.
 - **The Gemini app signs in (#421)**: `/authorize` keeps a `state` of up to 8192 characters
   (Google's runs past the old 1000), and one longer gets the error page instead of an error sent
   back without the `state` the client needs to read it. The consent page names the button that

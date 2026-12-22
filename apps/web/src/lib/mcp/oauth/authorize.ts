@@ -50,11 +50,12 @@ export function resetPending(): void {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-function page(status: number, title: string, body: string, formTarget?: string): Response {
-    // form-action names the redirect URI's origin too: browsers apply it to the redirect that follows
-    // the consent POST, and 'self' alone would block the way back to the client.
-    const formAction = formTarget ? `'self' ${formTarget}` : `'none'`
-    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`
+function page(status: number, title: string, body: string, form = false, head = ''): Response {
+    // The consent form posts to itself only. The way back to the client is a page of its own (continueTo),
+    // not a redirect of the POST: browsers apply form-action to every hop of that redirect, and a vendor
+    // callback that redirects on (the Gemini app's does) would be blocked without a word.
+    const formAction = form ? `'self'` : `'none'`
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${head}`
         + `<meta name="robots" content="noindex"><title>${esc(title)}</title><style>`
         + 'body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:2rem auto;padding:0 1rem;color:#1a1a1a}'
         + 'h1{font-size:1.3rem}.host{font-size:1.15rem;font-weight:600}.warn{background:#fff4e5;border:1px solid #f0b46c;padding:.6rem .8rem;border-radius:6px}'
@@ -75,11 +76,24 @@ const errorPage = (status: number, text: string) => page(status, 'Job Matchbook 
     + '<p>Nothing was approved. Start again from your AI client.</p>')
 
 // An answer to the client at its redirect URI (RFC 6749 section 4.1.2, RFC 9207).
-function redirectTo(uri: string, params: Record<string, string | null>, issuer: string, status = 302): Response {
+function backTo(uri: string, params: Record<string, string | null>, issuer: string): URL {
     const u = new URL(uri)
     for (const [k, v] of Object.entries(params)) if (v !== null) u.searchParams.set(k, v)
     u.searchParams.set('iss', issuer)
-    return new Response(null, { status, headers: { Location: u.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } })
+    return u
+}
+
+function redirectTo(uri: string, params: Record<string, string | null>, issuer: string): Response {
+    return new Response(null, { status: 302, headers: { Location: backTo(uri, params, issuer).href, 'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer' } })
+}
+
+// The answer to the consent POST: a page that moves on by itself (meta refresh, which no CSP directive
+// governs) and a link, so the browser leaves by a navigation of its own, not a redirect of the form.
+function continueTo(uri: string, params: Record<string, string | null>, issuer: string, title: string): Response {
+    const href = esc(backTo(uri, params, issuer).href)
+    return page(200, title, `<p>Going back to ${esc(hostOf(uri))}. If nothing happens, <a href="${href}">continue</a>.</p>`,
+        false, `<meta http-equiv="refresh" content="0;url=${href}">`)
 }
 
 const hostOf = (uri: string) => new URL(uri).host
@@ -105,7 +119,7 @@ function consentPage(id: string, p: Pending, problem: string | null, status = 20
         + '<input type="text" id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">'
         + '<div><button type="submit" name="decision" value="approve">Approve</button>'
         + '<button type="submit" name="decision" value="deny">Deny</button></div></form>'
-    return page(status, `Connect ${name} to Job Matchbook?`, body, new URL(p.redirect_uri).origin)
+    return page(status, `Connect ${name} to Job Matchbook?`, body, true)
 }
 
 // The scope a request asks for: read_write unless it asks for read alone; null for an unknown scope.
@@ -182,7 +196,7 @@ async function authorizePost(req: Request, pub: PublicUrl): Promise<Response> {
     const decision = form.get('decision')
     if (decision === 'deny') {
         pending.delete(id)
-        return redirectTo(p.redirect_uri, { error: 'access_denied', error_description: 'The operator denied the request', state: p.state }, pub.url, 303)
+        return continueTo(p.redirect_uri, { error: 'access_denied', error_description: 'The operator denied the request', state: p.state }, pub.url, 'Denied')
     }
     const scope = form.get('scope')
     if (decision !== 'approve' || (scope !== 'read' && scope !== 'read_write')) {
@@ -213,5 +227,5 @@ async function authorizePost(req: Request, pub: PublicUrl): Promise<Response> {
         await tx.audit_log.create({ data: { at, actor: 'web', action: 'add', entity: 'oauth_grants', entity_id: grant.id,
             payload: JSON.stringify({ client_name: p.client.client_name || p.client.client_id, redirect_host: hostOf(p.redirect_uri), scope }) } })
     })
-    return redirectTo(p.redirect_uri, { code, state: p.state }, pub.url, 303)
+    return continueTo(p.redirect_uri, { code, state: p.state }, pub.url, 'Approved')
 }
