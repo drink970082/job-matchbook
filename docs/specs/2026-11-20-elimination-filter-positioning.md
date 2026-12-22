@@ -181,8 +181,8 @@ it):**
 - **X1.** Employer-level sponsorship data: E-Verify enrollment, LCA history.
 - **X2.** Reading the application form's authorization questions.
 - **X3.** Separate OPT and H-1B authorization verdicts.
-- **X4.** LinkedIn as a source. Exploration only: a public surface that needs no login,
-  inside N6.
+- **X4.** LinkedIn or Indeed as a source. Exploration only: a public surface that needs no
+  login, inside N6.
 - **X5.** Importing a single posting by URL.
 - **X6.** More community list feeds (for example, the Jobright GitHub lists).
 - **X7.** A remaining-set export for non-MCP consumers.

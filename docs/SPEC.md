@@ -44,11 +44,12 @@ The web app holds tracking, setup and the kept postings, the loopback write API
 
 **Non-goals**
 
-- **No auto-apply / auto-submit.** A human always performs the application.
+- **No auto-apply / auto-submit.** The product never submits an application. The user, or an
+  agent of theirs, applies elsewhere, and the application is recorded here.
 - **No multi-tenant SaaS, no user accounts, no public hosting.** Single-user, self-hosted.
 - **No source is fetched through a login, CAPTCHA solving, proxies or IP rotation, or
-  rate-limit evasion.** No aggregator product UI is scraped. LinkedIn is an unselected
-  exploration candidate (direction X4), not built.
+  rate-limit evasion.** No aggregator product UI is scraped. LinkedIn and Indeed are
+  unselected exploration candidates (direction X4), not built.
 - **The worker sends no recommendation and no notification.**
 - **No posting gets a score, a suitability tier or a model-produced order.** A stage
   stores a verdict and its reasons; the kept postings are listed by stored facts
