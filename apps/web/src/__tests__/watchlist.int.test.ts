@@ -98,6 +98,15 @@ test('getWatchlist returns the last-pass health of each board, as MCP does', asy
         .toEqual(HEALTH_CASES.map((c) => ({ ...c.row, health: c.health })))
 })
 
+test('a board says whether its postings can carry a posted date, a recipe board by its recipe (#557)', async () => {
+    const recipe = (fields: object, detail?: object) => JSON.stringify({ url: 'https://acme.test', fields, ...(detail && { detail: { fields: detail } }) })
+    const boards = [['greenhouse', null, true], ['smartrecruiters', null, true], ['icims', null, false], ['pinpoint', null, false],
+        ['custom', recipe({ posted_at: 'date' }), true], ['custom', recipe({ title: 't' }, { posted_at: 'date' }), true],
+        ['browser', recipe({ title: 't' }, { description: 'd' }), false], ['custom', 'not json', false]] as const
+    for (const [i, [source, r]] of boards.entries()) await prisma.watchlist.create({ data: makeWatchlistRow({ source, slug: `b${i}`, name: `b${i}`, recipe: r }) })
+    expect((await getWatchlist()).data.map((b) => b.posted_dates)).toEqual(boards.map((b) => b[2]))
+})
+
 test('a board just added is never fetched until a worker pass records it', async () => {
     await addToWatchlist({ source: 'greenhouse', slug: 'new', name: 'New' })
     const { data } = await getWatchlist()
@@ -225,6 +234,13 @@ describe('putting a removed board back (#558)', () => {
         expect((await getWatchlist()).data).toMatchObject([{ source: 'icims', slug: 'careers.acme' }])
     })
 
+    test('a board put back starts with no health of before (#556)', async () => {
+        const { id } = await prisma.watchlist.create({ data: makeWatchlistRow({ last_fetch_status: 'http_404', last_ok_at: 'w', last_cut: 2, ever_listed: 1 }) })
+        const { change } = await removeFromWatchlist(id)
+        expect((await putBackBoard(change!)).success).toBe(true)
+        expect((await getWatchlist()).data).toMatchObject([{ health: 'never_fetched', last_ok_at: null, last_cut: null, ever_listed: null }])
+    })
+
     test('takes a row an earlier version wrote, and refuses one that removed no board', async () => {
         const write = (entity: string, action: string, payload: string) => prisma.audit_log.create({ data: { at: 'x', actor: 'web', action, entity, entity_id: 1, payload } })
         const old = await write('watched_companies', 'remove', '{"source":"lever","slug":"old","name":"Old","recipe":null,"last_kept":3}')
@@ -238,7 +254,8 @@ describe('putting a removed board back (#558)', () => {
 })
 
 describe('editing a board (#558)', () => {
-    const fetched = { last_fetched_at: 'x', last_fetch_status: 'http_404', last_fetched: 3, last_stored: 2, last_new: 1, last_bodyless: 0, last_detail_failed: 0, last_desc_median: 9 }
+    const fetched = { last_fetched_at: 'x', last_fetch_status: 'http_404', last_fetched: 3, last_stored: 2, last_new: 1, last_bodyless: 0, last_detail_failed: 0, last_desc_median: 9,
+        last_dropped_title: 4, last_dropped_age: 3, last_cut: 2, last_inactive: 1, last_ok_at: 'w', ever_listed: 1 }
     const to = (url: string, source: string, slug: string) => ({ url, from: { source, slug } })
 
     // Only the web's half: which board a stored posting belongs to afterwards is the worker's (#549).

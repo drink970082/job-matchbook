@@ -112,6 +112,10 @@ pre-processing): `description` accepts a list of paths (concatenated); `url` int
 (page number), or `none` (single request). POST bodies pass the page value via
 `body_param` instead of `param`.
 
+**Map `posted_at` whenever the list or the detail response gives the posted date** (in `fields`, or in
+`detail.fields` when only the detail has it). Without one the maximum posting age drops none of the
+board's postings, and Sources says so. A last-updated or a closing date is not one: leave it out.
+
 **`complete_list: true`** lets the worker close a stored posting that is missing from three
 lists in a row. Without it a custom board's postings never close. Set it only when all of these
 hold, and leave it out when in doubt, because a wrong one closes live postings:

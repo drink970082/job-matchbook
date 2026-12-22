@@ -29,7 +29,7 @@ describe('Watchlist actions', () => {
 
       const result = await getWatchlist()
 
-      expect(result).toEqual({ data: [{ ...rows[0], postings_30d: 4, health: 'never_fetched' }], total: 1 })
+      expect(result).toEqual({ data: [{ ...rows[0], postings_30d: 4, health: 'never_fetched', posted_dates: true }], total: 1 })
       expect(mockPrisma.watchlist.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ orderBy: { name: 'asc' } })
       )

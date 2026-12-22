@@ -6,14 +6,14 @@ import { toast } from 'sonner'
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
 jest.mock('@/lib/source-settings-actions', () => ({ getSourceSettings: jest.fn(), saveSourceSettings: jest.fn() }))
 
-const loaded = (over: object = {}) => ({ settings: null, lastPass: null, ...over })
+const loaded = (over: object = {}) => ({ settings: null, lastPass: null, container: false, ...over })
 
 beforeEach(() => {
     jest.clearAllMocks()
     jest.mocked(saveSourceSettings).mockResolvedValue({ success: true, data: { unchanged: false } } as any)
 })
 
-it('shows the stored feed, browser sources and interval, and saves the whole form', async () => {
+it('shows the stored feed, browser sources and interval, and saves only what was changed (#554)', async () => {
     jest.mocked(getSourceSettings).mockResolvedValue(loaded({ settings: {
         feeds_enabled: true, feed_categories: '["Software","Quant"]', browser_sources: false, pass_interval_hours: 6 } }) as any)
     render(<SourceSettings />)
@@ -25,7 +25,7 @@ it('shows the stored feed, browser sources and interval, and saves the whole for
     fireEvent.change(screen.getByLabelText('Pass interval'), { target: { value: '12' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save sources' }))
     await waitFor(() => expect(saveSourceSettings).toHaveBeenCalledWith({
-        feeds_enabled: false, feed_categories: ['Software', 'Quant'], browser_sources: false, pass_interval_hours: 12 }))
+        feeds_enabled: false, pass_interval_hours: 12 }))
     expect(toast.success).toHaveBeenCalledWith('Sources saved; they apply from the next pass')
 })
 
@@ -55,7 +55,17 @@ it('an untouched form keeps a stored null interval (no change is audited the use
     render(<SourceSettings />)
     expect((await screen.findByLabelText('Pass interval') as HTMLSelectElement).value).toBe('24')
     fireEvent.click(screen.getByRole('button', { name: 'Save sources' }))
-    await waitFor(() => expect(saveSourceSettings).toHaveBeenCalledWith(expect.objectContaining({ pass_interval_hours: null })))
+    await waitFor(() => expect(saveSourceSettings).toHaveBeenCalledWith({}))
+})
+
+it('a save that threw says so and opens the form again', async () => {
+    jest.mocked(getSourceSettings).mockResolvedValue(loaded() as any)
+    jest.mocked(saveSourceSettings).mockRejectedValue(Object.assign(new Error('x'), { digest: '1' }))
+    render(<SourceSettings />)
+    fireEvent.click(await screen.findByLabelText('Simplify feed'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save sources' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('The change could not be saved'))
+    expect(screen.getByRole('button', { name: 'Save sources' })).toBeEnabled()
 })
 
 it('browser sources on where the last pass found no Playwright says so', async () => {
@@ -65,6 +75,14 @@ it('browser sources on where the last pass found no Playwright says so', async (
     render(<SourceSettings />)
     expect(await screen.findByText(/the worker has no Playwright/)).toBeInTheDocument()
     expect(screen.getByText(/playwright install chromium/)).toBeInTheDocument()
+})
+
+it('a container worker gets Playwright from its image, not from pip', async () => {
+    jest.mocked(getSourceSettings).mockResolvedValue(loaded({ container: true }) as any)
+    render(<SourceSettings />)
+    expect(await screen.findByText('WORKER_TARGET=worker-browser')).toBeInTheDocument()
+    expect(screen.getByText('docker compose up -d --build worker')).toBeInTheDocument()
+    expect(screen.queryByText(/playwright install chromium/)).toBeNull()
 })
 
 it('no warning while the last pass had Playwright', async () => {

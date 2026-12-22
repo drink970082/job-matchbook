@@ -6,10 +6,11 @@ posting for the description (the list payload carries only stubs). No auth.
   list:   GET https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100&offset=N
   detail: GET https://api.smartrecruiters.com/v1/companies/{slug}/postings/{id}
 
-The list response is {totalFound, limit, offset, content:[{id, name, location, ref}]};
+The list response is {totalFound, limit, offset, content:[{id, name, location, releasedDate, ref}]};
 the detail response carries jobAd.sections.{jobDescription,qualifications,
 additionalInformation}.text (HTML), which we concatenate and run through
-html_to_text. The canonical apply URL is jobs.smartrecruiters.com/{slug}/{id}.
+html_to_text. Both carry `releasedDate`, when the posting was published, so the stub gate drops an
+old posting before its detail call. The canonical apply URL is jobs.smartrecruiters.com/{slug}/{id}.
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ import requests
 
 from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._paged import paged_details, whole_list
-from ats_worker.util import gone, html_to_text, join_present
+from ats_worker.util import gone, html_to_text, join_present, to_iso_date
 
 SOURCE = "smartrecruiters"
 CAPABILITIES = Capabilities(
@@ -81,7 +82,7 @@ def parse_job(detail_payload: dict, slug: str, company_name: str) -> dict:
         "location": _location(p.get("location")),
         "job_url": f"https://jobs.smartrecruiters.com/{slug}/{pid}",
         "description": _description(p),
-        "posted_at": None,
+        "posted_at": to_iso_date(p.get("releasedDate")),
     }
 
 
@@ -124,13 +125,13 @@ def has_listings(slug: str, session: requests.Session | None = None,
 
 
 def parse_stub(stub: dict, slug: str, company_name: str) -> dict:
-    """The list stub as a posting the stub gate can judge: id, title, location, no
+    """The list stub as a posting the stub gate can judge: id, title, location, date, no
     description (that needs the detail GET)."""
     pid = str(stub.get("id") or "")
     return {"source": SOURCE, "external_id": pid, "company_name": company_name,
             "job_title": (stub.get("name") or "").strip(), "location": _location(stub.get("location")),
             "job_url": f"https://jobs.smartrecruiters.com/{slug}/{pid}", "description": "",
-            "posted_at": None}
+            "posted_at": to_iso_date(stub.get("releasedDate"))}
 
 
 def fetch(slug: str, company_name: str, session: requests.Session | None = None,

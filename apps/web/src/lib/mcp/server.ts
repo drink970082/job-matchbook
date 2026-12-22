@@ -17,6 +17,7 @@ import { describePass, loginProblem } from '@/lib/pass-record'
 import { loggedOutBackends } from '@/lib/quota'
 import { sanitizeUrl } from '@/lib/sanitize-url'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
+import { sourceSettingsView } from '@/lib/mcp/source-settings-view'
 import { addWriteTools } from '@/lib/mcp/write-tools'
 
 // The MCP server inside the web app (#257, SPEC §7.2): streamable HTTP on its own loopback
@@ -284,9 +285,13 @@ function addReadTools(server: McpServer) {
 
     server.registerTool('list_sources', {
         description: 'The watchlist: every board the worker fetches each pass, with postings_30d ' +
-            '(postings first stored in 30 days), has_recipe, its last pass (last_fetched_at, ' +
+            '(postings first stored in 30 days), has_recipe, posted_dates (false: no posted dates, so the age limit ' +
+            'does not apply), its last pass (last_fetched_at, ' +
             'last_fetch_status, last_fetched, last_stored, last_new, last_bodyless, ' +
-            'last_detail_failed, last_desc_median) and `health`: never_fetched, disabled, ' +
+            'last_detail_failed, last_desc_median; and what became of the rest: last_dropped_title, last_dropped_age, ' +
+            'last_cut = stored, but cut by a requirement, last_inactive = already closed), last_ok_at (when a pass last fetched it well; ' +
+            'null = not known yet, or never when ever_listed is 0), ever_listed (0 = no pass has seen it list a posting since it was added; ' +
+            'with health empty, suggest checking its address; null = not known) and `health`: never_fetched, disabled, ' +
             'fetch_failed, stopped_listing, empty, details_failed, bodyless, stored_zero, teaser or ok. ' +
             '`stopped_listing`: a recipe board that has stored postings listed none, so its recipe may match nothing ' +
             'any more: do not report that the company has no open jobs. last_fetch_status ' +
@@ -362,6 +367,16 @@ function addReadTools(server: McpServer) {
             'applies to postings that have no verdict yet.',
         annotations: READ_ONLY,
     }, () => run(async () => ({ candidate_profile: (await getCandidateProfile()).profile })))
+
+    server.registerTool('get_source_settings', {
+        description: 'Where a pass collects beyond the watchlist boards, and how often a pass runs: feeds_enabled (the ' +
+            'Simplify feed, a public listing stream), feed_categories (the categories a listing of it is kept in), ' +
+            'browser_sources (whether boards whose source is browser are fetched) and pass_interval_hours. ' +
+            '`operator_steps` is what the operator still has to do on the worker\'s machine for these settings to work: ' +
+            'tell them each one ([] when none). The boards are in list_sources. The AI provider, its keys and its caps ' +
+            'are only in the web, Settings.',
+        annotations: READ_ONLY,
+    }, () => run(sourceSettingsView))
 }
 
 export function createMcpServer(scope: Scope): McpServer {

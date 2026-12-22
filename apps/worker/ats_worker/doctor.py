@@ -21,7 +21,7 @@ from collections import namedtuple
 
 from .providers import (  # stdlib-only
     DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS)
-from .stealth import stealth_class  # stdlib-only
+from .stealth import install_hint, stealth_class  # stdlib-only
 
 Check = namedtuple("Check", "label ok detail core")
 
@@ -119,7 +119,7 @@ def _browser_row(find_spec, stealth) -> Check:
     else:
         return Check("browser extra", True, "playwright and playwright-stealth present", core=False)
     return Check("browser extra", False, f"browser sources are on, and {problem} "
-                 "(pip install -r requirements-browser.txt)", core=False)
+                 f"({install_hint()})", core=False)
 
 
 def _daemon_row(run_cmd) -> Check:
@@ -145,8 +145,8 @@ def _backend_row() -> Check:
     choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items()
                         if n != "none")
     return Check("provider backend", True,
-                 f"chosen in the web (Settings, AI provider); no default, a pass with none "
-                 f"fails settings_invalid. Choices: {choices}", core=False)
+                 f"chosen in the web (Settings, AI provider); no default, and once the "
+                 f"profile is confirmed a pass with none fails settings_invalid. Choices: {choices}", core=False)
 
 
 def _settings_row(db_path: str | None, connect) -> tuple[Check, tuple, bool]:

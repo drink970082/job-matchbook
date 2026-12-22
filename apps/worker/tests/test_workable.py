@@ -35,6 +35,13 @@ def test_parse_jobs_builds_canonical_and_skips_idless():
     assert out[1]["location"] == "United States"  # only country present
 
 
+def test_the_posted_date_is_the_publication_not_the_draft():
+    job = {"title": "Role", "shortcode": "A1", "created_at": "2026-03-02"}
+    out = workable.parse_jobs({"jobs": [{**job, "published_on": "2026-03-06"}, {**job, "shortcode": "A2"}]},
+                              slug="x", company_name="X")
+    assert [p["posted_at"] for p in out] == ["2026-03-06", None]
+
+
 def test_parse_jobs_handles_non_dict():
     assert workable.parse_jobs(None, slug="x", company_name="X") == []
 

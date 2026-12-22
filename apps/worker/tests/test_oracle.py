@@ -45,6 +45,16 @@ def test_parse_job_builds_canonical():
     assert "<" not in p["description"] and ">" not in p["description"]
 
 
+@pytest.mark.parametrize("dates,posted_at", [
+    ({"ExternalPostedStartDate": "2026-05-04T11:08:14+00:00",
+      "ExternalPostedEndDate": "2026-06-30T00:00:00+00:00"}, "2026-05-04"),
+    ({"ExternalPostedStartDate": None, "ExternalPostedEndDate": "2026-06-30T00:00:00+00:00"}, None),
+])
+def test_the_posted_date_is_the_start_never_the_end(dates, posted_at):
+    p = oracle.parse_job({**DETAIL, **dates}, slug=SLUG, external_id="1", company_name="Co")
+    assert p["posted_at"] == posted_at
+
+
 def test_parse_job_handles_items_wrapper_and_empty_fields():
     p = oracle.parse_job({"items": [{"Title": "Role"}]}, slug=SLUG,
                          external_id="1", company_name="Co")

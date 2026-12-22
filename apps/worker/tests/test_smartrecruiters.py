@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 import requests
 
+from ats_worker import db, pipeline
 from ats_worker.fetch import smartrecruiters as sr
 from ats_worker.util import POSTING_FIELDS
 
@@ -113,6 +114,54 @@ def test_fetch_skips_the_detail_get_of_a_dropped_stub_and_hydrates_the_rest():
                     ("def-222", "Data Scientist", "Remote, us")]
     assert [p["external_id"] for p in out] == ["abc-111"]
     assert [u for u, _ in session.gets if u.endswith("def-222")] == [], "no detail GET for the drop"
+
+
+def test_the_list_dates_a_posting_so_an_old_one_costs_no_detail_get(db_path, monkeypatch):
+    """#557: the age limit judges `releasedDate` on the stub, through run_fetch as a pass runs it."""
+    dated = {"abc-111": "2026-05-20T09:30:00.000Z", "def-222": "2024-01-16T09:30:00.000Z"}
+    page = {**LIST_PAGE, "content": [{**s, "releasedDate": dated[s["id"]]} for s in LIST_PAGE["content"]]}
+    monkeypatch.setitem(globals(), "LIST_PAGE", page)
+    for pid, at in dated.items():
+        monkeypatch.setitem(DETAIL, pid, {**DETAIL[pid], "releasedDate": at})
+    session, counts = _FakeSession(), {}
+    conn = db.connect(db_path)
+    pipeline.run_fetch(conn, [{"source": "smartrecruiters", "slug": "Acme", "name": "Acme"}], None,
+                       now="2026-06-01T00:00:00.000Z", max_age_days=30, counts=counts,
+                       fetch_fn=lambda source, slug, name, **kw: sr.fetch(slug, name, session=session, **kw))
+    assert [tuple(r) for r in conn.execute("SELECT external_id, posted_at FROM job_postings")] == [
+        ("abc-111", "2026-05-20")]
+    assert (counts["listed"], counts["dropped_age"], counts["detail_failed"]) == (2, 1, 0)
+    assert not [u for u, _ in session.gets if u.endswith("def-222")]
+
+
+def test_a_stored_posting_the_age_limit_drops_stays_seen_and_still_closes(db_path, monkeypatch):
+    """#557: a stored open posting whose list entry is now too old still gets its detail call, so
+    the list keeps it seen and an inactive one closes; a closed one is not asked for or reopened."""
+    old = "2024-01-16T09:30:00.000Z"
+    page = {**LIST_PAGE, "content": [{**s, "releasedDate": old} for s in LIST_PAGE["content"]]
+            + [{"id": "ghi-333", "name": "Analyst", "releasedDate": old}]}
+    monkeypatch.setitem(globals(), "LIST_PAGE", page)
+    monkeypatch.setitem(DETAIL, "ghi-333", {"id": "ghi-333", "name": "Analyst", "jobAd": {}})
+    monkeypatch.setitem(DETAIL, "abc-111", {**DETAIL["abc-111"], "releasedDate": old})
+    conn = db.connect(db_path)
+    before, now = "2026-05-01T00:00:00.000Z", "2026-06-01T00:00:00.000Z"
+    db.upsert_postings(conn, [{"source": "smartrecruiters", "external_id": i, "company_slug": "Acme",
+                               "company_name": "Acme", "job_title": "Role", "job_url": f"https://x/{i}",
+                               "description": "text"} for i in ("abc-111", "def-222", "ghi-333")], now=before)
+    db.record_seen(conn, [r[0] for r in conn.execute("SELECT id FROM job_postings")], now=before)
+    conn.execute("UPDATE job_postings SET source_state='closed' WHERE external_id='ghi-333'")
+    conn.commit()
+    session, counts = _FakeSession(inactive_ids={"def-222"}), {}
+    pipeline.run_fetch(conn, [{"source": "smartrecruiters", "slug": "Acme", "name": "Acme"}], None,
+                       now=now, max_age_days=30, counts=counts,
+                       fetch_fn=lambda source, slug, name, **kw: sr.fetch(slug, name, session=session, **kw))
+    rows = {r["external_id"]: (r["source_state"], r["source_last_seen_at"]) for r in conn.execute(
+        "SELECT external_id, source_state, source_last_seen_at FROM job_postings")}
+    assert rows["abc-111"] == ("available", now)
+    assert rows["def-222"][0] == "closed"
+    assert rows["ghi-333"] == ("closed", before)
+    assert not [u for u, _ in session.gets if u.endswith("ghi-333")]
+    assert (counts["listed"], counts["dropped_age"], counts["inactive"], counts["detail_failed"]) == (3, 2, 1, 0)
 
 
 # --- parse_listing --------------------------------------------------------
