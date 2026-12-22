@@ -1,5 +1,5 @@
 {
-  "_doc": "URL -> watchlist (source, slug), or null when the web cannot add it from the URL (a custom/browser recipe site, a feed-only source such as oracle, or a slug the watchlist rejects) (#208). The web resolver (apps/web/src/lib/board-url.ts) runs every case. So does the worker's feed/resolve.py (resolve_board), which onboard-board's probe.py calls; its resolve_url handles job URLs only, so it runs the `job: true` cases and must agree on source and slug.",
+  "_doc": "URL -> watchlist (source, slug), or null when the web cannot add it from the URL (a custom/browser recipe site, a feed-only source such as jobvite, or a slug the watchlist rejects) (#208). The web resolver (apps/web/src/lib/board-url.ts) runs every case. So does the worker's feed/resolve.py (resolve_board), which onboard-board's probe.py calls; its resolve_url handles job URLs only, so it runs the `job: true` cases and must agree on source and slug.",
   "cases": [
     {
       "url": "https://boards.greenhouse.io/acme/jobs/4012345",
@@ -99,7 +99,33 @@
       "slug": null
     },
     {
-      "url": "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210706680",
+      "url": "https://acme.fa.em3.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/210706680",
+      "source": "oracle",
+      "slug": "acme.fa.em3.oraclecloud.com/CX_1",
+      "job": true
+    },
+    {
+      "url": "https://Acme.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001",
+      "source": "oracle",
+      "slug": "acme.fa.oraclecloud.com/CX_1001"
+    },
+    {
+      "url": "https://acme.fa.em3.oraclecloud.com/hcmUI/CandidateExperience/en-GB/sites/Careers/requisitions?keyword=engineer&mode=location",
+      "source": "oracle",
+      "slug": "acme.fa.em3.oraclecloud.com/Careers"
+    },
+    {
+      "url": "https://acme.fa.em3.oraclecloud.com/hcmUI/CandidateExperience/en/sites",
+      "source": null,
+      "slug": null
+    },
+    {
+      "url": "https://acme.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1",
+      "source": null,
+      "slug": null
+    },
+    {
+      "url": "https://acme.fa.oraclecloud.com/fscmUI/faces/FuseWelcome",
       "source": null,
       "slug": null
     },

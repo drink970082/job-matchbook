@@ -222,7 +222,7 @@ export function addWriteTools(server: McpServer) {
             name: z.string().min(1).max(300),
             url: z.string().max(2000).optional().describe("The company's careers or job URL; the web resolves it to a board."),
             source: z.string().max(40).optional().describe('Known ATS board, e.g. greenhouse, lever, ashby, workday.'),
-            slug: z.string().max(300).optional().describe('Board identifier from the careers URL; for phenom "{host}/{domain}".'),
+            slug: z.string().max(300).optional().describe('Board identifier from the careers URL; for phenom "{host}/{domain}", for oracle "{host}/{site}".'),
             add_anyway: z.boolean().optional().describe('Add a board whose check was refused or got no answer in the last hour. ' +
                 'Only when the operator says so, after you told them the reason; never on your own. With no such check, ' +
                 'the board is checked as usual. No effect on a board guessed from a careers page: that one must pass.'),

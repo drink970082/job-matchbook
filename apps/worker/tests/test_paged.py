@@ -13,7 +13,8 @@ from tests._walls import Clock, Resp, challenge, json_429
 
 PASSES = [f"2026-12-{d:02}T08:00:00.000Z" for d in range(1, 9)]
 JD = "Build things in Python. " * 20
-SLUGS = {"workday": "acme/wd5/Careers", "smartrecruiters": "acme", "phenom": "jobs.example.com/acme"}
+SLUGS = {"workday": "acme/wd5/Careers", "smartrecruiters": "acme", "phenom": "jobs.example.com/acme",
+         "oracle": "acme.fa.example.oraclecloud.com/CX_1"}
 
 
 class Board:
@@ -45,6 +46,13 @@ class Board:
             n = int(url.rsplit("/p", 1)[1])
             return self._detail(n, {"id": f"p{n}", "name": f"Engineer {n}",
                                     "jobAd": {"sections": {"jobDescription": {"text": JD}}}})
+        if self.source == "oracle":
+            if url.endswith("/recruitingCEJobRequisitions"):
+                finder = dict(p.split("=") for p in params["finder"].split(";")[1].split(","))
+                return Resp(data={"items": [{"TotalJobsCount": self.total, "requisitionList": self._page(
+                    int(finder["offset"]), int(finder["limit"]), lambda n: {"Id": f"{n}", "Title": f"Engineer {n}"})}]})
+            n = int(url.rsplit("/", 1)[1])
+            return self._detail(n, {"items": [{"Title": f"Engineer {n}", "ExternalDescriptionStr": JD}]})
         if url.endswith("/search"):
             return Resp(data={"status": 200, "data": {"count": self.total, "positions": self._page(
                 params["start"], 10, lambda n: {"id": n + 1, "name": f"Engineer {n}"})}})
