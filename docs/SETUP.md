@@ -16,7 +16,7 @@ describes the deployment topology.
 | Configured public job sources/network access | Discovery |
 | A default provider (Settings, AI provider) | Confirming the profile, and both stages, which run on every pass after it. Fetching needs none |
 | Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep or cut); without it, postings that passed the requirements stage wait in progress |
-| An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
+| An MCP client that speaks streamable HTTP (Claude Code, Codex, claude.ai through your own HTTPS address, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
 | A client key, made in Settings, "Connect an AI client" | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs a read-and-write key (both off without a key) |
 
 A local GPU/Ollama and a résumé are not prerequisites. Subscription inference consumes allowance; metered APIs can incur separate
@@ -315,6 +315,14 @@ Claude Desktop starts only stdio servers from `claude_desktop_config.json`, so i
 template runs the `mcp-remote` bridge, pinned to a release (0.1.49), through `npx` (Node
 required, nothing to install by hand) with the key in plain text in its `env`: see
 [`claude-desktop.json`](../apps/web/templates/mcp/claude-desktop.json).
+
+claude.ai connects from Anthropic's cloud, so it needs a public HTTPS address on port 443 that
+forwards to `127.0.0.1:3001`; you set that up yourself, with a tunnel or a reverse proxy. Forward only
+that port, never the web's 3000, which has no login. Anyone who reaches the address needs only the key,
+so use a read-only key unless you want the write tools, and revoke it in Settings if it leaks. Then, in
+claude.ai's [connector settings](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp),
+add a custom connector with `https://<your address>/mcp`, sign-in method "API key", sent as
+"Authorization: Bearer", and paste the key.
 
 ChatGPT, through [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels):
 install the tunnel client from the Platform tunnel settings (it needs a tunnel id, a

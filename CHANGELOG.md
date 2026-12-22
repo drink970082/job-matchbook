@@ -7,6 +7,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- SETUP Path D says how to connect claude.ai: your own HTTPS address and the existing key.
 - **CI installs the product on a clean runner** (job Install): `make demo` and `make up`, each checked
   from outside by `tools/install_smoke.sh`, MCP queries included.
 - **`make up` is the whole Docker install**: on a new checkout it writes `.env` and creates `db/`
