@@ -83,3 +83,30 @@ test('a refused board is added only with Add anyway, and an address change is ch
     await page.goto('/activity')
     await expect(page.getByText('Renamed board Pied Piper to Pied Piper Inc: lever/pied-piper -> ashby/piedpiper')).toBeVisible()
 })
+
+// #585: one check after another; every line gets its result.
+test('Sources adds several pasted boards in turn and reports every line', async ({ page }) => {
+    await page.goto('/sources')
+    await page.getByText('Add several boards').click()
+    await page.getByLabel('URLs to add, one per line').fill(['https://jobs.lever.co/initech', 'Initech',
+        'https://jobs.lever.co/globex', 'https://jobs.lever.co/vandelay', 'https://jobs.lever.co/initech/42'].join('\n'))
+    await page.getByRole('button', { name: 'Add boards' }).click()
+    const results = page.getByRole('list', { name: 'Results' })
+    // The stand-in worker answers each check once the page has asked for it.
+    const answer = (slug: string, reason: string | null, shows: string) =>
+        expect(async () => {
+            await answerBoardCheck(slug, reason)
+            await expect(results).toContainText(shows, { timeout: 2000 })
+        }).toPass({ timeout: 20_000 })
+    await answer('initech', null, 'Added: Initech: fetched on the next worker pass')
+    await answer('vandelay', 'board not found (HTTP 404)', 'Not added: board not found (HTTP 404)')
+    await expect(results.getByRole('listitem')).toHaveText([
+        'https://jobs.lever.co/initech - Added: Initech: fetched on the next worker pass',
+        'Initech - Not added: not a URL: give a careers or job address that starts with https://',
+        'https://jobs.lever.co/globex - Already watched: lever/globex',
+        'https://jobs.lever.co/vandelay - Not added: board not found (HTTP 404)',
+        'https://jobs.lever.co/initech/42 - Same board as an earlier line: https://jobs.lever.co/initech',
+    ])
+    await expect(row(page, 'Initech')).toContainText('Never fetched')
+    await expect(row(page, 'Vandelay')).toHaveCount(0)
+})

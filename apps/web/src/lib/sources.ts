@@ -1,6 +1,6 @@
 // Watchlist-capable board sources — must match the worker's config.VALID_SOURCES
-// (the per-board, enumerable subset of fetch.ADAPTERS). Feed-only per-listing
-// sources (oracle, jobvite) are intentionally absent: they can't be watch-listed.
+// (the per-board, enumerable subset of fetch.ADAPTERS). The feed-only per-listing
+// source (jobvite) is intentionally absent: it can't be watch-listed.
 // addToWatchlist validates against it.
 export const VALID_SOURCES = [
   'greenhouse',
@@ -12,6 +12,7 @@ export const VALID_SOURCES = [
   'workable',
   'icims',
   'phenom',
+  'oracle',
   'custom',
   'browser',
 ] as const

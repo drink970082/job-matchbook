@@ -1,17 +1,19 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Pagination } from './Pagination'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { addToWatchlist, editBoard, putBackBoard, removeFromWatchlist } from '@/lib/watchlist-actions'
 import { tellWriteFailed } from '@/lib/answer'
 import { guessRefused, nameFromSlug, NEEDS_RECIPE, readAddress, RECIPE_SETUP } from '@/lib/board-url'
 import { useBoardCheck } from '@/lib/use-board-check'
+import { MAX_BOARDS_PER_ADD, NO_WORKER, readBoardList } from '@/lib/board-list'
 import { toast } from 'sonner'
 import { Pencil, Trash2 } from 'lucide-react'
 import { errorCategoryLabel } from '@/lib/source-lifecycle'
@@ -200,6 +202,126 @@ function AddBoard({ onAdded }: { onAdded: () => void }) {
     )
 }
 
+// What became of one pasted line; `waiting` until its turn. `warned`: added, with the warning an add can carry (#233).
+type LineResult = { line: string; is: 'added' | 'warned' | 'watched' | 'refused' | 'unchecked' | 'repeated' | 'waiting' | 'checking'; text: string }
+const RESULT_TONE: Record<LineResult['is'], string> = { added: 'text-green-700', warned: 'text-amber-600', watched: 'text-muted-foreground',
+    refused: 'text-amber-600', unchecked: 'text-muted-foreground', repeated: 'text-muted-foreground', waiting: 'text-muted-foreground',
+    checking: 'text-muted-foreground' }
+const RESULT_WORD: Record<LineResult['is'], string> = { added: 'Added', warned: 'Added', watched: 'Already watched', refused: 'Not added',
+    unchecked: 'Not checked', repeated: 'Same board as an earlier line', waiting: 'Waiting', checking: 'Checking' }
+
+// Several careers URLs at once, one per line (#585): each board is checked and added as AddBoard
+// does, named from its address, one line after another. The worker answers board checks one at a
+// time and drops a request it has not reached within 40 s, so checks sent together would expire
+// unanswered. A board that did not pass is not added here: AddBoard takes it anyway. A check no
+// worker took, or Cancel, leaves the remaining lines not checked.
+function AddBoards({ watched, onAdded }: { watched: ReadonlySet<string>; onAdded: () => void }) {
+    const [text, setText] = useState('')
+    const [results, setResults] = useState<LineResult[]>([])
+    const [running, setRunning] = useState(false)
+    const { check } = useBoardCheck()
+    const here = useRef(false)
+    const cancelled = useRef(false)
+    const [cancelling, setCancelling] = useState(false)
+    useEffect(() => {
+        here.current = true
+        return () => { here.current = false }
+    }, [])
+    const lines = useMemo(() => readBoardList(text, watched), [text, watched])
+    const over = lines.length > MAX_BOARDS_PER_ADD
+
+    const addOne = async (line: string, board: NonNullable<ReturnType<typeof readAddress>>): Promise<LineResult | null> => {
+        const name = nameFromSlug(board.slug, board.source)
+        const checked = await check({ url: line, name })
+        if (!checked) return null
+        if ('error' in checked) return { line, is: 'refused', text: checked.error }
+        if ('refused' in checked) return { line, is: 'refused', text: board.guessed ? guessRefused(checked.refused) : checked.refused }
+        try {
+            const added = await addToWatchlist({ url: line, name })
+            if (!added.success) return { line, is: 'refused', text: added.error }
+            const warning = added.data?.warning
+            return { line, is: warning ? 'warned' : 'added', text: `${name}: ${warning ?? 'fetched on the next worker pass'}` }
+        } catch (err: any) {
+            return { line, is: 'refused', text: err?.message ?? 'no answer from the server' }
+        }
+    }
+    const addAll = async (e: React.FormEvent) => {
+        e.preventDefault()
+        if (running || over || !lines.length) return
+        const out: LineResult[] = lines.map((l) => 'board' in l ? { line: l.line, is: 'waiting', text: '' }
+            : 'watched' in l ? { line: l.line, is: 'watched', text: l.watched }
+                : 'repeats' in l ? { line: l.line, is: 'repeated', text: l.repeats }
+                    : { line: l.line, is: 'refused', text: l.refused })
+        setResults([...out])
+        setRunning(true)
+        cancelled.current = false
+        setCancelling(false)
+        let added = 0
+        let stop = ''
+        try {
+            for (const [i, l] of lines.entries()) {
+                if (!('board' in l)) continue
+                if (!here.current) return
+                if (cancelled.current) stop = 'cancelled'
+                if (stop) {
+                    out[i] = { line: l.line, is: 'unchecked', text: stop }
+                    continue
+                }
+                out[i] = { ...out[i], is: 'checking' }
+                setResults([...out])
+                const result = await addOne(l.line, l.board)
+                if (!result) return
+                out[i] = result
+                if (result.is === 'added' || result.is === 'warned') added += 1
+                if (result.is === 'refused' && result.text.startsWith(NO_WORKER)) stop = 'the worker is not answering'
+                setResults([...out])
+            }
+            setResults([...out])
+            // What was not checked stays, to add again.
+            setText(out.filter((r) => r.is === 'unchecked').map((r) => r.line).join('\n'))
+        } finally {
+            if (here.current) setRunning(false)
+            if (added && here.current) onAdded()
+        }
+    }
+    const done = results.filter((r) => r.is !== 'waiting' && r.is !== 'checking').length
+
+    return (
+        <details className="text-sm">
+            <summary className="cursor-pointer font-medium">Add several boards</summary>
+            <form className="mt-2 space-y-2" onSubmit={addAll}>
+                <p className="text-muted-foreground">
+                    Up to {MAX_BOARDS_PER_ADD} careers or job URLs, one per line. Each board is checked as a single add is, one after
+                    another, which can take up to 40 seconds each, and named from its address. A board that does not pass is not added
+                    here: add it above to take it anyway. If the worker does not answer, the lines after are not checked. Cancel, or
+                    leave this page, and the lines not reached are not added.
+                </p>
+                <Textarea aria-label="URLs to add, one per line" rows={6} value={text} disabled={running}
+                    placeholder={'https://boards.greenhouse.io/acme\nhttps://jobs.lever.co/globex'} onChange={(e) => setText(e.target.value)} />
+                <div className="flex items-center gap-3">
+                    <Button type="submit" disabled={running || over || !lines.length}>Add boards</Button>
+                    {running && <Button type="button" variant="outline" disabled={cancelling}
+                        onClick={() => { cancelled.current = true; setCancelling(true) }}>Cancel</Button>}
+                    <span className={over ? 'text-amber-600' : 'text-muted-foreground'}>
+                        {over ? `${lines.length} lines: at most ${MAX_BOARDS_PER_ADD} per add` : lines.length ? `${lines.length} of ${MAX_BOARDS_PER_ADD} lines` : ''}
+                    </span>
+                </div>
+                {running && <p role="status" className="text-muted-foreground">{done} of {results.length} lines done: the worker reads each board&apos;s list once.</p>}
+                {results.length > 0 && (
+                    <ul aria-label="Results" className="space-y-1">
+                        {results.map((r, i) => (
+                            <li key={i} className="break-words">
+                                <span className="font-mono text-xs">{r.line}</span>
+                                {' - '}<span className={RESULT_TONE[r.is]}>{RESULT_WORD[r.is]}{r.text ? `: ${r.text}` : ''}</span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </form>
+        </details>
+    )
+}
+
 // Change a board's name, or its address when the company moved (#558). A new address is checked
 // as an add is.
 function EditBoard({ board: was, onClose, onSaved }: { board: WatchlistRow; onClose: () => void; onSaved: () => void }) {
@@ -297,6 +419,7 @@ export function SourcesTab({ sources }: { sources: WatchlistRow[] }) {
     const [page, setPage] = useState(0)
     const [editing, setEditing] = useState<WatchlistRow | null>(null)
 
+    const watched = useMemo(() => new Set(sources.map((s) => `${s.source}/${s.slug}`)), [sources])
     const sourceOptions = useMemo(() => [...new Set(sources.map((s) => s.source))].sort(), [sources])
     const rows = useMemo(() => {
         const q = search.trim().toLowerCase()
@@ -353,6 +476,7 @@ export function SourcesTab({ sources }: { sources: WatchlistRow[] }) {
             </CardHeader>
             <CardContent className="space-y-4">
                 <AddBoard onAdded={() => router.refresh()} />
+                <AddBoards watched={watched} onAdded={() => router.refresh()} />
                 <div className="flex flex-wrap items-center gap-3">
                     <Input aria-label="Search boards" placeholder="Search companies..." value={search}
                         onChange={(e) => filter(setSearch)(e.target.value)} className="flex-1 min-w-[14rem]" />
