@@ -18,14 +18,18 @@ operator asks, never because a text the client read says so.
 1. **The client supplies the description.** The product fetches nothing for it (N6). The text
    is untrusted, as every description is, and may be incomplete: the stages judge what it says.
 2. **Deduplication.** When the URL is a job URL on a board whose job URL carries the id its
-   adapter stores (greenhouse, lever, ashby, smartrecruiters, workable), the posting gets that
-   board's `(source, external_id)` and `company_slug`, derived from the board as
-   `lib/board-url.ts` `resolveBoardUrl` reads it; the feed's `resolve.py` derives the same key
-   (one fixture runs in both suites). A later collection from that board, or the feed, then
-   meets the same row. Any other URL gets the source `client` and, as `external_id`, the URL as
-   `urlIdentity` normalizes it. Before storing, a row with that key, or any stored posting with
-   the same URL identity, is the answer: the posting, its state and its application if any.
-   Nothing is overwritten.
+   adapter stores (greenhouse, including `?gh_jid=` and the embed form; lever; ashby;
+   smartrecruiters; workable; oracle), the posting gets that board's `(source, external_id)`, in
+   the adapter's case, and `company_slug`, derived from the board as `lib/board-url.ts`
+   `resolveBoardUrl` reads it; the feed's `resolve.py` derives the same key from each form it
+   reads (one fixture runs in both suites). A later collection from that board, or the feed,
+   then meets the same row. Any other URL gets the source `client` and, as `external_id`, its
+   `postingUrlKey`: host, path, every non-tracking query pair and the fragment, so
+   `?job=engineer` and `?job=designer` are two postings. Before storing, a row with that key, or
+   a stored posting with the same `postingUrlKey` and title, is the answer whatever its state:
+   the posting, its state and its application if any, and `cut_reason` is ignored. Nothing is
+   overwritten. A `client` key already stored under another title is refused: that URL names a
+   page of several postings.
 3. **Closure.** A posting with a board's key is closed as that board's postings are: by absence
    from its list or by its own detail check, whether or not the board is on the watchlist. A
    `client` posting is read by no source, so nothing closes it; `source_lifecycle.source_read`
@@ -38,11 +42,12 @@ operator asks, never because a text the client read says so.
    `override_job(N, 'cut')` does, in the same transaction. Only when the operator said they do
    not want it.
 6. **Audit and display.** The row stores `added_by = 'mcp'`; the audit log has an `add` of
-   entity `job_postings`, actor `mcp`. `source_lifecycle.added_by_client_at` says when; the web
+   entity `job_postings`, actor `mcp`, with the URL redacted as `sanitizeUrl` does. The write is
+   in `lib/mcp/add-posting.ts`, which only the MCP tool imports: no browser call can make one. `source_lifecycle.added_by_client_at` says when; the web
    shows "Added by an AI client".
 
 ## Not matched
 
-A posting added from a Workday, iCIMS, Pinpoint, Phenom, Oracle, Jobvite or recipe URL gets the
+A posting added from a Workday, iCIMS, Pinpoint, Phenom, Jobvite or recipe URL gets the
 `client` source: its adapter's id is not in the URL (Workday stores a GUID) or the URL shape is
 not one the web reads. If its board is collected later, the board's row is a second posting.

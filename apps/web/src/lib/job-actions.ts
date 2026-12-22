@@ -8,9 +8,8 @@ import { Refusal, refused } from '@/lib/refusal'
 import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { checkedActor, likeLiteral } from '@/lib/action-helpers'
 import { checkedDate, createApplication, duplicateError, findDuplicate, unlinkedApplications, CATEGORY_FALLBACK } from '@/lib/application-rules'
-import { bestApplication, urlIdentity } from '@/lib/application-match'
-import { postingKey } from '@/lib/posting-url'
-import { CLIENT_SOURCE } from '@/lib/sources'
+import { bestApplication } from '@/lib/application-match'
+import { MAX_OVERRIDE_REASON, postingState, writeOverride, type OverrideRow, type OverrideValue } from '@/lib/override-write'
 import { POSTING_STATES, STATE_SQL } from '@/lib/posting-state.mjs'
 import { postingReason } from '@/lib/posting-reason'
 
@@ -278,35 +277,6 @@ export async function markJobApplied(id: number, category: string | undefined, a
 // place whatever its override says (null: it has an application). `change` is the write's
 // audit row, which undoOverride takes back.
 
-const MAX_OVERRIDE_REASON = 500
-
-async function postingState(tx: Prisma.TransactionClient, jobId: number): Promise<PostingState | null> {
-    const [row] = await tx.$queryRaw<Array<{ state: PostingState | null }>>(Prisma.sql`
-        SELECT (${Prisma.raw(STATE_SQL)}) AS state ${Prisma.raw(FROM_SQL)} WHERE p.id = ${jobId}
-    `)
-    return row?.state ?? null
-}
-
-type OverrideRow = Prisma.overridesGetPayload<{}>
-type OverrideValue = Pick<OverrideRow, 'decision' | 'reason' | 'actor'> & { created_at?: string }
-
-// Put `next` (null: no override) in the place of `before`, audited as written by `actor`.
-async function writeOverride(tx: Prisma.TransactionClient, jobId: number, before: OverrideRow | null,
-    next: OverrideValue | null, actor: Actor) {
-    const at = new Date().toISOString()
-    const where = { job_posting_id: jobId }
-    const fields = next && { decision: next.decision, reason: next.reason ?? null, actor: next.actor, created_at: next.created_at ?? at }
-    const row = fields
-        ? await tx.overrides.upsert({ where, create: { ...where, ...fields }, update: fields })
-        : await tx.overrides.delete({ where })
-    const { id: change } = await tx.audit_log.create({ data: {
-        at, actor, action: !fields ? 'remove' : before ? 'update' : 'add',
-        entity: 'overrides', entity_id: jobId,
-        payload: JSON.stringify(fields && before ? { before, after: row } : row),
-    } })
-    return { success: true as const, data: row, state: await postingState(tx, jobId), change }
-}
-
 export async function setOverride(jobId: number, decision: string, reason: string | undefined, actor: Actor = 'web') {
     if (decision !== 'kept' && decision !== 'cut') return { success: false as const, error: 'decision must be kept or cut' }
     const why = reason?.trim() || null
@@ -394,88 +364,4 @@ export async function undoOverride(jobId: number, change: number) {
         const now = await tx.overrides.findUnique({ where: { job_posting_id: jobId } })
         return writeOverride(tx, jobId, now, earlier, 'web')
     })
-}
-
-// --- A posting an AI client found (#570, docs/specs/2026-12-22-add-posting.md) ------------------
-// One posting from the client's own text: nothing is fetched for it. A job URL that carries its
-// board adapter's id gets that board's key (lib/posting-url.ts), so a later list of the board, or
-// the feed, meets the same row; any other URL is a `client` posting keyed by its URL identity. A
-// stored posting with that key, or with the same URL identity, is the answer, and nothing is
-// written. The title lists and the maximum age do not apply: they choose what a pass collects.
-// Both stages do: it is stored in progress, as every new posting is. `cut_reason` stores the
-// human's cut with it, in the same transaction, as setOverride does.
-
-export interface NewPosting {
-    url: string
-    company_name: string
-    job_title: string
-    description: string
-    location?: string
-    posted_at?: string
-    cut_reason?: string
-}
-
-const MAX_POSTING_DESCRIPTION = 100_000
-const MAX_POSTING_FIELD = 300
-
-function postingField(value: unknown, name: string, max = MAX_POSTING_FIELD): string {
-    const text = typeof value === 'string' ? value.trim() : ''
-    if (!text) throw new Refusal(`${name} is required`)
-    if (text.length > max) throw new Refusal(`${name} is over ${max} characters`)
-    return text
-}
-
-async function findStoredPosting(tx: Prisma.TransactionClient, key: { source: string; external_id: string }, identity: string) {
-    const byKey = await tx.job_postings.findUnique({ where: { source_external_id: key }, select: { id: true } })
-    if (byKey) return { id: byKey.id, matched_by: 'key' as const }
-    // The same page stored under another key: a board's row of a Workday posting, say.
-    const rows = await tx.job_postings.findMany({ select: { id: true, job_url: true }, orderBy: { id: 'asc' } })
-    const byUrl = rows.find((r) => urlIdentity(r.job_url) === identity)
-    return byUrl ? { id: byUrl.id, matched_by: 'url' as const } : null
-}
-
-export async function addPosting(input: NewPosting, actor: Actor = 'mcp') {
-    try {
-        checkedActor(actor)
-        const url = postingField(input?.url, 'url', 2000)
-        const identity = urlIdentity(url)
-        if (!identity) throw new Refusal('url must be an http(s) URL')
-        const fields = {
-            company_name: postingField(input.company_name, 'company_name'),
-            job_title: postingField(input.job_title, 'job_title'),
-            description: postingField(input.description, 'description', MAX_POSTING_DESCRIPTION),
-            location: input.location?.trim() ? postingField(input.location, 'location') : null,
-            posted_at: input.posted_at === undefined ? null : checkedDate(input.posted_at),
-        }
-        const cut = input.cut_reason?.trim() || null
-        if (cut && cut.length > MAX_OVERRIDE_REASON) throw new Refusal(`cut_reason is over ${MAX_OVERRIDE_REASON} characters`)
-        const board = postingKey(url)
-        const key = board ? { source: board.source, external_id: board.external_id } : { source: CLIENT_SOURCE, external_id: identity }
-
-        type Answer = { success: true; data: { added: boolean; id: number; matched_by: 'key' | 'url' | null } }
-        const write = () => prisma.$transaction(async (tx): Promise<Answer> => {
-            const stored = await findStoredPosting(tx, key, identity)
-            if (stored) return { success: true as const, data: { added: false, ...stored } }
-            const at = new Date().toISOString()
-            const row = await tx.job_postings.create({ data: {
-                ...key, company_slug: board?.slug ?? null, job_url: url, ...fields, created_at: at, added_by: actor,
-            } })
-            const { description, ...shown } = row
-            await tx.audit_log.create({ data: {
-                at, actor, action: 'add', entity: 'job_postings', entity_id: row.id,
-                payload: JSON.stringify({ ...shown, description_chars: Array.from(description).length }),
-            } })
-            if (cut) await writeOverride(tx, row.id, null, { decision: 'cut', reason: cut, actor }, actor)
-            return { success: true as const, data: { added: true, id: row.id, matched_by: null } }
-        })
-        try {
-            return await write()
-        } catch (error) {
-            // A pass stored the same key since the read: that row is the answer.
-            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return await write()
-            throw error
-        }
-    } catch (error) {
-        return refused(error)
-    }
 }

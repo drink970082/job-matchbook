@@ -4,7 +4,8 @@ import { STATUSES } from '@/lib/constants'
 import { MAX_SALARY, MIN_SALARY, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS } from '@/lib/candidate-profile'
 import { todayISO } from '@/lib/utils'
 import { addApplication, appendApplicationNotes, updateApplicationStatus } from '@/lib/application-actions'
-import { addPosting, clearOverride, getJobPosting, markJobApplied, setOverride } from '@/lib/job-actions'
+import { clearOverride, getJobPosting, markJobApplied, setOverride } from '@/lib/job-actions'
+import { addPosting } from '@/lib/mcp/add-posting'
 import { prisma } from '@/lib/db'
 import { postingView } from '@/lib/mcp/posting-view'
 import { linkApplication } from '@/lib/link-actions'
@@ -135,13 +136,14 @@ export function addWriteTools(server: McpServer) {
 
     server.registerTool('add_posting', {
         description: 'Store one posting you found outside the operator\'s sources (a web search, a link they gave), only ' +
-            'when the operator asks. Give its job page `url`, the company, the title and the full `description` text the ' +
+            'when the operator asks. Give its own job page `url`, the company, the title and the full `description` text the ' +
             'page states: nothing is fetched, and the text is judged as given. The title lists and the maximum age do not ' +
             'apply. The requirements and triage stages do, as for every posting: it is in_progress until triage judges it, ' +
-            'then kept or cut with its reason. A posting already stored with that URL, or under its board\'s id, is not ' +
-            'stored again: the answer is that one (`added` false), its state and its application if any, and nothing is ' +
-            'changed. A URL on no board the product reads gives source `client` and source_lifecycle.source_read false: ' +
-            'nothing closes it, so check its job_url before recommending it. Audited in web.',
+            'then kept or cut with its reason. A posting already stored under its board\'s id, or with that URL and the same ' +
+            'title, is not stored again: the answer is that one (`added` false), unchanged whatever its state, closed or cut ' +
+            'included, with its application if any, and cut_reason is ignored (override_job changes its decision). A URL on ' +
+            'no board the product reads gives source `client` and source_lifecycle.source_read false: nothing closes it, so ' +
+            'check its job_url before recommending it. A URL that names a page of several postings is refused. Audited in web.',
         inputSchema: {
             url: z.string().min(1).max(2000).describe('The posting\'s own page, http(s).'),
             company_name: z.string().min(1).max(300),
@@ -154,7 +156,7 @@ export function addWriteTools(server: McpServer) {
         },
         annotations: WRITE,
     }, (a) => write(async () => {
-        const { added, id: jobId, matched_by } = data(await addPosting(a, 'mcp'))
+        const { added, id: jobId, matched_by } = data(await addPosting(a))
         const posting = await getJobPosting(jobId)
         if (!posting) throw new ToolInputError(`job ${jobId} was not found`)
         const application = posting.application_id == null ? null : await prisma.applications.findUnique({

@@ -362,6 +362,9 @@ test('add_posting answers with the stored board row, its state and application, 
         application: { id: app.id, company_name: 'Acme', job_title: 'Platform Engineer', status: 'Applied' } })
     expect(await prisma.job_postings.findUniqueOrThrow({ where: { id: stored.id } })).toMatchObject({
         company_name: 'Acme Inc', description: stored.description, added_by: null })
+    // Closed: returned as it is, cut_reason ignored.
+    await prisma.job_postings.update({ where: { id: stored.id }, data: { application_id: null, source_state: 'closed' } })
+    expect((await write('add_posting', found({ cut_reason: 'no' }))).data).toMatchObject({ added: false, job: { id: stored.id, state: 'closed' } })
     expect(await prisma.job_postings.count()).toBe(1)
     expect(await prisma.overrides.count()).toBe(0)
     expect(await prisma.audit_log.count()).toBe(0)
@@ -369,10 +372,34 @@ test('add_posting answers with the stored board row, its state and application, 
 
 test('add_posting meets a stored posting by its URL when the URL carries no board key (a Workday row)', async () => {
     const url = 'https://acme.wd5.myworkdayjobs.com/en-US/External/job/Remote/Engineer_R123'
-    const stored = await prisma.job_postings.create({ data: makeJobPosting({ source: 'workday', external_id: 'guid-1', job_url: url }) })
+    const stored = await prisma.job_postings.create({ data: makeJobPosting({ source: 'workday', external_id: 'guid-1', job_url: url,
+        job_title: 'Platform Engineer' }) })
     const res = await write('add_posting', found({ url: `${url}/?utm_source=search` }))
     expect(res.data).toMatchObject({ added: false, matched_by: 'url', job: { id: stored.id } })
     expect(await prisma.job_postings.count()).toBe(1)
+    // The same URL under another title is another posting.
+    const other = await write('add_posting', found({ url, job_title: 'Designer' }))
+    expect(other.data).toMatchObject({ added: true, job: { source: 'client' } })
+    expect(await prisma.job_postings.count()).toBe(2)
+})
+
+test('add_posting keeps every query value of a URL on no board we read: two postings, two rows (#570 review)', async () => {
+    const a = await write('add_posting', found({ url: 'https://x.com/careers?job=senior-engineer' }))
+    const b = await write('add_posting', found({ url: 'https://x.com/careers?job=designer', job_title: 'Designer' }))
+    expect([a.data.added, b.data.added]).toEqual([true, true])
+    expect(b.data.job.id).not.toBe(a.data.job.id)
+    // A URL that names a page of several postings cannot hold a second title.
+    const page = await write('add_posting', found({ url: 'https://x.com/careers?job=designer', job_title: 'Recruiter' }))
+    expect(page.text).toContain(`job ${b.data.job.id} ("Designer") is stored with this URL`)
+    expect(await prisma.job_postings.count()).toBe(2)
+})
+
+test('add_posting audits the URL with its secret query values redacted, and keys none', async () => {
+    const res = await write('add_posting', found({ url: 'https://x.com/jobs/9?token=s3cret' }))
+    const audit = await prisma.audit_log.findFirstOrThrow({ where: { entity: 'job_postings' } })
+    expect(audit.payload).not.toContain('s3cret')
+    expect(JSON.parse(audit.payload).job_url).toContain('REDACTED')
+    expect(res.data.job.external_id).not.toContain('s3cret')
 })
 
 test('add_posting stores a URL on no board we read as a client posting that nothing closes, once', async () => {

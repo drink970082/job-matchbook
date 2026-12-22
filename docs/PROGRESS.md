@@ -63,8 +63,8 @@ import) is.
   MCP does not add custom boards.
 - Fetch applies candidate/title gates before the agent sees the data. Existing dedup
   ignores repeated source/external IDs rather than generally refreshing their JDs.
-- A posting an AI client added (`add_posting`) from a Workday, iCIMS, Pinpoint, Phenom, Oracle,
-  Jobvite or recipe URL is a `client` posting: nothing closes it, and a later collection of its
+- A posting an AI client added (`add_posting`) from a Workday, iCIMS, Pinpoint, Phenom, Jobvite
+  or recipe URL is a `client` posting: nothing closes it, and a later collection of its
   board stores it a second time.
 - Closure (SPEC §7.1) never closes browser or icims boards, a custom board whose recipe does not
   set `complete_list`, a Workday posting behind the bot wall, or a legacy row with no

@@ -1717,22 +1717,28 @@ to other adapters.
   - The web gives each of these writes 10 seconds and reads the list again whatever the
     answer; one with no answer says that it may have been stored ("A failed write says what
     is known").
-- **A posting an AI client found** (`addPosting`, MCP `add_posting`, #570,
+- **A posting an AI client found** (`lib/mcp/add-posting.ts`, MCP `add_posting` only, actor always `mcp`; #570,
   [design](specs/2026-12-22-add-posting.md)): one posting per call, with the text the client
   read; nothing is fetched (N6), and the text is untrusted like every description. A job URL that
-  carries its board adapter's id (greenhouse, lever, ashby, smartrecruiters, workable;
-  `lib/posting-url.ts`, the key the feed's `resolve_url` derives, one fixture for both) is stored
+  carries its board adapter's id, in the adapter's case (greenhouse `/jobs/{id}`, `?gh_jid=` and
+  `embed/job_app?for=&token=`; lever and ashby uuids; smartrecruiters; workable; oracle
+  `.../job/{id}`; `lib/posting-url.ts` `postingKey`, the key the feed's `resolve_url` derives from
+  each form it reads, one fixture for both) is stored
   under that board's `(source, external_id)` and `company_slug`, so the board's later list or the
   feed meets the same row and closure treats it as that board's posting. Any other URL is stored
-  under the source `client` with its `urlIdentity` as `external_id`: no source reads it, nothing
-  closes it, and `source_lifecycle.source_read` is false. A stored posting with that key, or with
-  the same URL identity, is the answer (`added` false, `matched_by` `key` or `url`, its state and
-  application), and nothing is written. A new one is stored in progress with `added_by` `mcp` and
-  an `add` audit row of entity `job_postings` (the description only counted); the title lists and
+  under the source `client` with its `postingUrlKey` as `external_id` (host, path, every
+  non-tracking query pair sorted, the fragment; secret values redacted; stricter than
+  `urlIdentity`, which application matching keeps): no source reads it, nothing closes it, and
+  `source_lifecycle.source_read` is false. A stored posting with that key, or with the same
+  `postingUrlKey` and the same title, is the answer whatever its state (`added` false,
+  `matched_by` `key` or `url`, its state and application; `cut_reason` ignored), and nothing is
+  written. A `client` key stored under another title is refused: the URL names a page of several
+  postings. A new one is stored in progress with `added_by` `mcp` and
+  an `add` audit row of entity `job_postings` (the URL through `sanitizeUrl`, the description only counted); the title lists and
   the maximum age do not apply, both stages do. `cut_reason` stores a `cut` override with it, in
   the same transaction. `source_lifecycle.added_by_client_at` dates it; the Jobs row and the
-  posting say "Added by an AI client". A Workday, iCIMS, Pinpoint, Phenom, Oracle, Jobvite or
-  recipe URL is a `client` posting, and a later collection of its board stores a second row.
+  posting say "Added by an AI client". A Workday, iCIMS, Pinpoint, Phenom, Jobvite or recipe URL
+  is a `client` posting, and a later collection of its board stores a second row.
 - **`markJobApplied(id, category, actor?, { date?, createNew? })`** takes a posting in any state or
   none, so one that closed, was cut or got its verdict after the list loaded can still be marked:
   that the user applied is a fact. It refuses a missing posting, one that has an application
@@ -2545,8 +2551,11 @@ changes it.
 | A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
 | MCP `add_posting` stores a board posting under its board key, in progress, added by a client and audited; the title lists and age do not apply | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting stores a board posting under its board key, in progress, added by a client and audited` |
 | MCP `add_posting` returns the stored posting with that key, its state and application, and writes nothing | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting answers with the stored board row, its state and application, and changes nothing` |
-| MCP `add_posting` meets a stored posting by URL identity | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting meets a stored posting by its URL when the URL carries no board key (a Workday row)` |
+| MCP `add_posting` meets a stored posting by its URL and title; another title is another posting | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting meets a stored posting by its URL when the URL carries no board key (a Workday row)` |
 | A URL on no board we read is a `client` posting, stored once | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting stores a URL on no board we read as a client posting that nothing closes, once` |
+| Every non-tracking query value names a `client` posting's page; a second title at one is refused | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting keeps every query value of a URL on no board we read: two postings, two rows (#570 review)` |
+| The audit of an added posting redacts the URL's secret values | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting audits the URL with its secret query values redacted, and keys none` |
+| A form the feed does not read still names the board the feed would | `apps/worker/tests/test_posting_url_cases.py::test_a_form_the_feed_does_not_read_names_the_same_board` |
 | MCP `add_posting` with `cut_reason` stores the human cut | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting with cut_reason stores the human cut with it` |
 | A read key does not list `add_posting`, and its call writes nothing | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
 | The web and the feed derive one key from a job URL | `apps/worker/tests/test_posting_url_cases.py::test_the_feed_derives_the_key_add_posting_stores` |
