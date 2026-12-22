@@ -24,8 +24,9 @@ None.
    hosts answer and it is measured again (F); Workday by absence on browser-read lists (I) and
    its S22 403 (J), after a week of passes.
 2. [#421](https://github.com/drink970082/job-matchbook/issues/421): OAuth sign-in for hosted
-   AI clients, [approved design](specs/2026-12-18-mcp-oauth.md), after #329. First step: check
-   that the hosted clients accept a port other than 443.
+   AI clients, [approved design](specs/2026-12-18-mcp-oauth.md). Hosted clients reach port 443
+   only, on an own hostname or a path prefix (design 5.1); claude.ai connects today with a key
+   as a request header. Next: stage 1, the resource side.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229).
 

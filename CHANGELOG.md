@@ -7,6 +7,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **claude.ai can connect through a public URL (#421, stage 0)**: SETUP Path D, "Hosted clients: a
+  public URL", exposes the MCP port through a tunnel, with Tailscale Funnel as the example: a hostname
+  of its own, or a path prefix with three routes on a hostname another app owns. A new template,
+  `claude-ai.txt`, adds claude.ai as a custom connector with the key as a request header. Hosted
+  clients reach port 443 only; the OAuth design records the check that showed it.
 - **"Run a pass now" (#551)**: a button on Activity, and in the setup checklist at the first fetch and
   once the profile is confirmed, asks the worker daemon to run a pass. The worker decides: one pass at a
   time, none within 15 minutes of the last start unless one is due anyway or the last one failed
