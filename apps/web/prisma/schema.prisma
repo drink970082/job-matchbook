@@ -196,7 +196,8 @@ model audit_log {
 // 'evaluate_once_migrated_at') is ignored. The web writes 'categories', whose `value` is a JSON string
 // array: the user-chosen application category vocabulary (src/lib/category-actions.ts
 // getCategories/setCategories); MCP returns that value only. It also writes 'ai_client_connected_at',
-// the time of the first authorized MCP request (src/lib/client-keys.ts). The worker keeps one key of its
+// the time of the first authorized MCP request (src/lib/client-keys.ts), and 'public_url', the https URL
+// at which a tunnel exposes MCP (src/lib/mcp/oauth/public-url.ts): OAuth is off without it. The worker keeps one key of its
 // own, 'requirements_lead', which group of the requirements queue goes first; it is no setting.
 model app_settings {
   key        String  @id
@@ -303,6 +304,52 @@ model api_keys {
   created_at   String
   last_used_at String? // written at most once a minute
   revoked_at   String?
+}
+
+// OAuth sign-in for hosted AI clients (#421, docs/specs/2026-12-18-mcp-oauth.md section 5.3). The web
+// only: the worker never reads these tables. Every token, code and secret is stored as its SHA-256
+// alone. OAuth is on only while `app_settings` holds a public URL (src/lib/mcp/oauth/public-url.ts).
+// A client registered by DCR (a random id) or named by its metadata document URL (CIMD).
+model oauth_clients {
+  client_id     String  @id
+  registration  String // dcr | cimd
+  client_name   String // display only, never trusted
+  redirect_uris String // JSON array of exact strings
+  secret_hash   String? // a DCR client that asked for client_secret_* only
+  created_at    String
+  fetched_at    String? // cimd: when the document was last read
+}
+
+// One approval: a row of "Connected clients" in Settings, revoked there. `resource` is the
+// canonical resource it was approved for; a token works only while it equals the current one.
+model oauth_grants {
+  id           Int     @id @default(autoincrement())
+  client_id    String
+  redirect_uri String
+  scope        String // read | read_write
+  resource     String
+  created_at   String
+  last_used_at String? // written at most once a minute; a grant unused for 90 days is dead
+  revoked_at   String?
+}
+
+model oauth_tokens {
+  token_hash     String  @id // sha256 hex of the token
+  grant_id       Int
+  kind           String // code | access | refresh
+  expires_at     String
+  used_at        String? // a code redeemed, a refresh token rotated
+  code_challenge String? // kind = code
+
+  @@index([grant_id])
+}
+
+// The one-time code Settings shows for approving a hosted client: at most one unused row.
+model connect_codes {
+  code_hash       String  @id
+  expires_at      String
+  used_at         String?
+  failed_attempts Int     @default(0)
 }
 
 // "Run a pass now" requests (#551): the web inserts a row, the worker daemon's poll claims it within

@@ -61,6 +61,13 @@ function hostName(host: string): string | null {
     }
 }
 
+// Whether a request comes from a page opened at loopback or a WEB_HOSTS name: its Host and every
+// X-Forwarded-Host (a proxy that rewrites Host names the browser's address there; without one Next
+// copies Host into it). Guards what must not be done from a page that rebinds its own DNS name.
+export function atTrustedHost(h: { get(name: string): string | null }): boolean {
+    return [h.get('host'), ...(h.get('x-forwarded-host')?.split(',') ?? [])].every((v) => mayCreateKeyAt(v && v.trim()))
+}
+
 // Whether a key may be made by a page opened at this Host: loopback, or a name in WEB_HOSTS (the
 // root `.env`). The web has no login, and a page elsewhere that rebinds its own DNS name to
 // 127.0.0.1 is same-origin with itself, so it passes the Origin check and could read the new key.

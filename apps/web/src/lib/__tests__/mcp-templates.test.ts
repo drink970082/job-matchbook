@@ -13,6 +13,11 @@ test('the client templates point at the web MCP endpoint and carry no real key',
         // The one place the key goes: Settings puts a new key there (ConnectionTemplates.tsx).
         expect(t[name].split('<key>')).toHaveLength(2)
     }
+    // claude.ai calls from its cloud: the public URL, never loopback, with the key as a request header.
+    expect(t['claude-ai.txt']).toContain('Server URL: <public URL>/mcp')
+    expect(t['claude-ai.txt']).not.toContain('127.0.0.1')
+    expect(t['claude-ai.txt'].split('<key>')).toHaveLength(2)
+    expect(t['claude-ai.txt']).toContain('Bearer <key>')
     for (const text of Object.values(t)) expect(text).not.toMatch(/(ATS_API_KEY\w*=|Bearer )[A-Za-z0-9]{16,}/)
 })
 

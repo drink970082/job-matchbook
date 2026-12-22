@@ -3,7 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod'
 import packageJson from '../../../package.json'
 import { prisma } from '@/lib/db'
-import { keyScope, type Scope } from '@/lib/api-v1'
+import { bearerOf, keyScope, type Scope } from '@/lib/api-v1'
 import { noteAiClient } from '@/lib/client-keys'
 import { getJobPosting, getJobPostings, getStateCounts } from '@/lib/job-actions'
 import { POSTING_STATES } from '@/lib/posting-state.mjs'
@@ -19,6 +19,9 @@ import { sanitizeUrl } from '@/lib/sanitize-url'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
 import { sourceSettingsView } from '@/lib/mcp/source-settings-view'
 import { addWriteTools } from '@/lib/mcp/write-tools'
+import { authorizationServerMetadata, bearerChallenge, protectedResourceMetadata } from '@/lib/mcp/oauth/metadata'
+import { readPublicUrl, type PublicUrl } from '@/lib/mcp/oauth/public-url'
+import { accessTokenScope } from '@/lib/mcp/oauth/tokens'
 
 // The MCP server inside the web app (#257, SPEC §7.2): streamable HTTP on its own loopback
 // port (lib/mcp/listen.ts), bearer keys read exactly as /api/v1/watchlist reads them. Every tool calls
@@ -396,17 +399,58 @@ export function createMcpServer(scope: Scope): McpServer {
 
 const json = (status: number, error: string, headers: Record<string, string> = {}) =>
     Response.json({ error }, { status, headers })
+const FAILED = 'ATS web failed; see the web server log'
 
-// One stateless request: auth, then a server built for the key's scope. POST only; there is
-// no session and no server-sent stream to resume, so a revoked key fails its next request.
+// The MCP listener's one entry (lib/mcp/listen.ts). POST /mcp always answers, for local clients.
+// Every other path exists only while a public URL is set (#421, lib/mcp/oauth/): <prefix>/mcp, the
+// protected resource metadata and the authorization server metadata. Without one, any other path is
+// a 404, exactly as before. Only the path is read from the request URL, never its host.
 export async function handleMcpRequest(req: Request): Promise<Response> {
-    if (new URL(req.url).pathname !== '/mcp') return json(404, 'Not found: the MCP endpoint is /mcp')
+    const path = new URL(req.url).pathname
+    if (path === '/mcp') return handleMcp(req, undefined)
+    // A path no public URL could open is answered with no database read: a probe costs nothing.
+    if (!path.startsWith('/.well-known/oauth-') && !path.endsWith('/mcp')) return json(404, 'Not found: the MCP endpoint is /mcp')
+    let pub: PublicUrl | null
+    try {
+        pub = await readPublicUrl()
+    } catch (e) {
+        console.error('MCP: the public URL could not be read:', e)
+        return json(500, FAILED)
+    }
+    if (!pub) return json(404, 'Not found: the MCP endpoint is /mcp')
+    if (path === pub.mcpPath) return handleMcp(req, pub)
+    const doc = path === pub.prmPath || path === pub.prmRootPath ? protectedResourceMetadata(pub)
+        : path === pub.asmPath ? authorizationServerMetadata(pub) : null
+    if (!doc) return json(404, 'Not found')
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json(405, 'Method not allowed', { Allow: 'GET, HEAD' })
+    return Response.json(doc, { headers: { 'Cache-Control': 'no-store' } })
+}
+
+// One stateless request: auth, then a server built for the caller's scope. POST only; there is no
+// session and no server-sent stream to resume, so a revoked key or grant fails its next request. A
+// client key is checked first, as before; an OAuth access token only while a public URL is set
+// (`pub` undefined: not read yet). Without a public URL every answer is the one of before OAuth.
+async function handleMcp(req: Request, known: PublicUrl | null | undefined): Promise<Response> {
     let scope: Awaited<ReturnType<typeof keyScope>>
+    let pub = known
     try {
         scope = await keyScope(req)
+        if (scope === null || scope === 'disabled') {
+            // A public URL that cannot be read on /mcp is none: the request is answered as before OAuth.
+            if (pub === undefined) {
+                pub = await readPublicUrl().catch((e) => {
+                    console.error('MCP: the public URL could not be read; answered as without one:', e)
+                    return null
+                })
+            }
+            if (pub) scope = (await accessTokenScope(bearerOf(req), pub.resource)) ?? null
+        }
     } catch (e) {
         console.error('MCP: the key could not be checked:', e)
-        return json(500, 'ATS web failed; see the web server log')
+        return json(500, FAILED)
+    }
+    if (!scope && pub) {
+        return json(401, 'Invalid or missing key or token', { 'WWW-Authenticate': bearerChallenge(pub, req.headers.has('authorization')) })
     }
     if (scope === 'disabled') return json(503, 'MCP disabled: no key configured')
     if (!scope) return json(401, 'Invalid or missing API key', { 'WWW-Authenticate': 'Bearer' })

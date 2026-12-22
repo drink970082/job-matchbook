@@ -7,6 +7,17 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The public URL, and OAuth's resource side on MCP (#421, stage 1)**: Settings, "Connect an AI
+  client", takes the public URL at which a tunnel exposes MCP (an own hostname, or a path such as
+  `/ats` on a hostname another app owns) and checks each route of it from the web. While it is set,
+  the MCP port also answers `<prefix>/mcp`, the protected resource metadata and the authorization
+  server metadata at their path-inserted well-known paths, and a missing or wrong credential on `/mcp`
+  gets a `401` that points at them; an OAuth access token for that URL is accepted with its grant's
+  scope, and grants are listed and revoked in "Connected clients". Nothing issues a token yet. With
+  no public URL the MCP port answers exactly as before. The claude.ai text joins the connection
+  templates in Settings. **Upgrade**: four new tables, `oauth_clients`, `oauth_grants`,
+  `oauth_tokens` and `connect_codes`. Run `prisma db push` first (the compose `schema` service
+  does), then start the new web; the worker is unchanged.
 - **claude.ai can connect through a public URL (#421, stage 0)**: SETUP Path D, "Hosted clients: a
   public URL", exposes the MCP port through a tunnel, with Tailscale Funnel as the example: a hostname
   of its own, or a path prefix with three routes on a hostname another app owns. A new template,
