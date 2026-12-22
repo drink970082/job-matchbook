@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { editProfile, readProfile, seed } from './helpers/seed.mjs'
+import { editProfile, readProfile, seed, setProvider } from './helpers/seed.mjs'
 
 // #469 in a real build: router.refresh() re-reads the checklist but keeps the profile
 // form's state, so only the form may say which version Confirm confirms.
 test.beforeEach(async ({ page }) => {
     await seed()
     await editProfile({ locations: '["Canada"]' })
+    await setProvider('codex')
     await page.goto('/settings')
     await expect(page.getByLabel('Locations (one per line)')).toHaveValue('Canada')
 })
@@ -13,12 +14,18 @@ test.beforeEach(async ({ page }) => {
 test('Confirm confirms only the profile version the form on the page shows', async ({ page }) => {
     const locations = page.getByLabel('Locations (one per line)')
     const confirm = page.getByRole('button', { name: 'Confirm profile and start evaluating' })
+    await setProvider(null)
+    await page.reload()
+    await expect(locations).toHaveValue('Canada')
+    // No provider, no confirmation (#552).
+    await expect(page.getByText('Choose the AI provider before you confirm.')).toBeVisible()
+    await expect(confirm).toBeHidden()
     // Another client edits the profile; saving the AI provider refreshes the checklist only.
     await editProfile({ locations: '["USA"]', version: 2 })
     await page.getByLabel('Default provider').selectOption('ollama')
     await page.getByRole('button', { name: 'Save AI provider' }).click()
     await expect(page.getByText(/AI provider saved/)).toBeVisible()
-    await expect(page.getByText(/Until it is set, a pass/)).toBeHidden() // the checklist was re-read
+    await expect(confirm).toBeVisible() // the checklist was re-read
     await expect(locations).toHaveValue('Canada')
 
     await confirm.click()

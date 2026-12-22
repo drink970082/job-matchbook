@@ -62,8 +62,8 @@ it, or list it under "Not yet renamed" with the issue that will.
   own cut held it there, it returns to the product's verdict.
 - **override**: the human's stored decision over the product's verdict: `kept` or `cut`. A cut
   the human makes stores one; a rescue stores one, or removes the human's own cut.
-- **confirmation**: the user accepting the candidate profile. Before it nothing is cut and no
-  model stage runs.
+- **confirmation**: the user accepting the candidate profile. It needs a default provider. Before
+  it nothing is cut and no model stage runs.
 
 ## State
 

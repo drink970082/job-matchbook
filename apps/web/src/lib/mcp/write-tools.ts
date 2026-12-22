@@ -7,10 +7,13 @@ import { addApplication, appendApplicationNotes, updateApplicationStatus } from 
 import { clearOverride, markJobApplied, setOverride } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
 import { setCandidateProfile } from '@/lib/profile-actions'
+import { saveSourceSettings } from '@/lib/source-settings-actions'
+import { MAX_FEED_CATEGORIES, MAX_FEED_CATEGORY_CHARS, PASS_INTERVALS } from '@/lib/source-settings'
 import { addToWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
 import { checkBoard, lastBoardCheck } from '@/lib/board-check'
 import { guessRefused } from '@/lib/board-url'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
+import { sourceSettingsView } from '@/lib/mcp/source-settings-view'
 
 // The write tools of a read_write key's session (#257). Each tool calls the action the web writes with,
 // stamped actor 'mcp', so every write rule has one implementation. Registered only for
@@ -177,11 +180,37 @@ export function addWriteTools(server: McpServer) {
         return { candidate_profile: data(await setCandidateProfile(body, 'mcp')) }
     }))
 
+    server.registerTool('set_source_settings', {
+        description: 'Change the source settings, only as the operator asks. Omitted settings keep their value; ' +
+            'feed_categories replaces the whole list. A change applies from the next pass, with no restart; the ' +
+            'worker checks the interval every hour. The answer has the settings now stored, `unchanged`, and ' +
+            '`operator_steps`: what the operator still has to do on the worker\'s machine, so tell them each one. The AI ' +
+            'provider, its keys and its caps cannot be set here: the operator sets them in the web, Settings.',
+        // Strict: a provider key or a misspelled setting is refused by name, not dropped.
+        inputSchema: z.strictObject({
+            feeds_enabled: z.boolean().optional().describe('The Simplify feed: a public listing stream; each listing is ' +
+                'fetched from its own board.'),
+            feed_categories: z.array(z.string()).optional().describe('Keep a feed listing only in one of these Simplify ' +
+                "categories, each the exact name (the default is ['Software', 'AI/ML/Data', 'Quant']). At least one while the feed is on; at most " +
+                `${MAX_FEED_CATEGORIES}, each at most ${MAX_FEED_CATEGORY_CHARS} characters.`),
+            browser_sources: z.boolean().optional().describe('Fetch the boards whose source is browser, and read a Workday ' +
+                'board behind a bot wall, in a headless Chromium. The worker needs Playwright for it. Off, the browser boards are skipped.'),
+            pass_interval_hours: z.number().int().refine((n) => (PASS_INTERVALS as readonly number[]).includes(n),
+                `must be one of ${PASS_INTERVALS.join(', ')}`).optional().describe(`Hours between passes: one of ${PASS_INTERVALS.join(', ')}.`),
+        }),
+        annotations: WRITE,
+    }, (a) => write(async () => {
+        if (!Object.values(a).some((v) => v !== undefined)) throw new ToolInputError('Give at least one source setting')
+        const { unchanged } = data(await saveSourceSettings(a, 'mcp'))
+        return { ...await sourceSettingsView(), unchanged }
+    }))
+
     server.registerTool('add_source', {
         description: 'Add a company board to the watchlist; the worker fetches it from its next pass. ' +
             'Give the careers/job `url` (preferred: the web resolves it with the same resolver as the ' +
             'Sources tab) or `source` + `slug`, not both. Known-ATS boards only; a site that needs a custom ' +
-            'recipe fails with that message (use the onboard-board skill). A careers page that may be a Phenom ' +
+            'recipe fails with that message (the onboard-board skill sets one up: it needs a coding agent and a ' +
+            "checkout of the repository on the operator's machine, so a hosted client cannot). A careers page that may be a Phenom " +
             "board is tried as one. Fails with the web UI's message on " +
             "an unknown source, an invalid slug, or a duplicate. The worker reads the board's list once before " +
             'it is added (this call waits up to 40 seconds for it): a 404, a board that lists no postings, a ' +

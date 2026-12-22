@@ -13,6 +13,6 @@ unless list_sources already has them. Adding a board needs the worker running: i
 no worker answers, tell me to start it, and try again after that.
 End by calling get_setup_status again, and tell me in plain words what is left. Two steps
 are mine, in the web, and you cannot do them for me: choosing the AI provider in Settings
-(without one, every pass fails before it fetches anything), and confirming the profile in
+(the worker fetches without one, but I cannot confirm), and confirming the profile in
 the setup checklist (until then nothing is evaluated). After the first fetch, walk me
 through the intake from get_setup_status, so that I know what I confirm.

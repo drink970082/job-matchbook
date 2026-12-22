@@ -651,6 +651,12 @@ test('after the first fetch the checklist shows the intake summary and confirms 
     expect(screen.getByText('Set at least one requirement before you confirm.')).toBeInTheDocument()
     expect(screen.getByText(/fails one of your requirements/)).toBeInTheDocument()
     unmount()
+    // Nor without a provider (#552): fetching needs none, the confirmation does.
+    const noProvider = render(<Onboarding intake={intake} profileVersion={3} steps={{ ...steps, provider: false }} />)
+    expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
+    expect(screen.getByText('Choose the AI provider before you confirm.')).toBeInTheDocument()
+    expect(screen.getByText(/The worker fetches without one/)).toBeInTheDocument()
+    noProvider.unmount()
     render(<Onboarding intake={intake} wouldCut={3} profileVersion={3} steps={steps} />,
         { wrapper: ShownProfileProvider })
     // The latest pass has the drops by the title lists; the 7 days start after them.

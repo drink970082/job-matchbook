@@ -10,7 +10,7 @@ import { Pagination } from './Pagination'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { addToWatchlist, editBoard, putBackBoard, removeFromWatchlist } from '@/lib/watchlist-actions'
 import { tellWriteFailed } from '@/lib/answer'
-import { guessRefused, nameFromSlug, NEEDS_RECIPE, readAddress } from '@/lib/board-url'
+import { guessRefused, nameFromSlug, NEEDS_RECIPE, readAddress, RECIPE_SETUP } from '@/lib/board-url'
 import { useBoardCheck } from '@/lib/use-board-check'
 import { toast } from 'sonner'
 import { Pencil, Trash2 } from 'lucide-react'
@@ -71,7 +71,7 @@ function LastFetch({ s }: { s: WatchlistRow }) {
                 : 'A 404 is usually a wrong slug, or the company moved platforms: Edit changes the address')}`],
         stopped_listing: ['Listed nothing, and has stored postings', 'text-red-600',
             `${at}. Postings of a board with the same slug are stored, so it listed some before. The site may have changed so that the recipe matches nothing, the page may not have loaded, ` +
-            'or no job is open now. If its careers page shows jobs, remove the board and set it up again with the same slug from your AI client, with the onboard-board skill'],
+            `or no job is open now. If its careers page shows jobs, remove the board and set it up again with the same slug, with ${RECIPE_SETUP}`],
         empty: ['Board listed nothing', 'text-amber-600', `${at}. ${(RECIPE_SOURCES as readonly string[]).includes(s.source)
             ? 'No posting of this board is stored either: its recipe may match nothing, or no job is open now'
             : 'Usually a wrong slug, or the company moved platforms'}`],
@@ -91,7 +91,7 @@ function LastFetch({ s }: { s: WatchlistRow }) {
 const addressText = (board: ReturnType<typeof readAddress>) => (!board ? NEEDS_RECIPE
     : !board.guessed ? `${board.source} board "${board.slug}"`
         : `This may be a Phenom board (${board.slug}): it is stored only if the worker's check finds one. ` +
-            'If it is on something else, it needs a custom recipe - set it up from your AI client with the onboard-board skill.')
+            `If it is on something else, it needs a custom recipe - set it up with ${RECIPE_SETUP}.`)
 
 // Why a board was not stored, and the user's way to store it all the same; a guessed one has none (#558).
 function Refused({ reason, guessed, verb, busy, onAnyway }: { reason: string; guessed: boolean; verb: string; busy: boolean; onAnyway: () => void }) {
@@ -228,7 +228,7 @@ function EditBoard({ board: was, onClose, onSaved }: { board: WatchlistRow; onCl
                     </label>
                     {recipe ? (
                         <p className="text-sm text-muted-foreground">
-                            The address of this board is in its recipe. If the company moved, set it up again from your AI client with the onboard-board skill.
+                            The address of this board is in its recipe. If the company moved, set it up again with {RECIPE_SETUP}.
                         </p>
                     ) : (
                         <div className="space-y-1 text-sm">
