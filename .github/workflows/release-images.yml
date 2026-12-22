@@ -1,16 +1,19 @@
 name: Release
 
 # A version tag (v*) on main publishes a release:
-#   1. guard    refuses a tag whose commit is not on main, or that is not the web's package version
+#   1. guard    refuses a tag whose commit is not on main, or that is not the version of
+#               apps/web/package.json and apps/worker/pyproject.toml
 #   2. images   pushes each image under the version tag only (linux/amd64 and linux/arm64):
 #                 ghcr.io/<owner>/job-matchbook-web             web, and the Prisma CLI `schema` runs
 #                 ghcr.io/<owner>/job-matchbook-worker          the worker
 #                 ghcr.io/<owner>/job-matchbook-worker-browser  the worker with Playwright and Chromium
 #   3. latest   once all three are pushed, points `latest` at them, only when the tag is the
-#               highest release (non-prerelease) tag; a prerelease or an older tag leaves it alone
-#   4. release  creates the GitHub release with the CHANGELOG section as notes and attaches the
-#               install files, docker-compose.yml (generated: it pulls these images) and env.example,
-#               then fails unless both are attached
+#               highest release (non-prerelease) tag on main; a prerelease or an older tag
+#               leaves it alone
+#   4. release  checks that anyone can pull the three images (a new package is private until set
+#               public), creates the GitHub release with the CHANGELOG section as notes and
+#               attaches the install files, docker-compose.yml (generated: it pulls these images)
+#               and env.example, then fails unless both are attached
 # Run by hand (workflow_dispatch), it is a dry run: it builds every image for every platform,
 # generates the compose file, and pushes and creates nothing.
 on:
@@ -22,8 +25,10 @@ on:
 permissions:
   contents: read
 
+# One group for every run: two tags pushed together release one after the other, so each
+# run's "highest release tag" sees the other's finished state and `latest` cannot go back.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-images
   cancel-in-progress: false
 
 jobs:
@@ -41,21 +46,26 @@ jobs:
       - id: v
         run: |
           pkg=$(node -p "require('./apps/web/package.json').version")
+          py=$(python3 -c "import tomllib; print(tomllib.load(open('apps/worker/pyproject.toml', 'rb'))['project']['version'])")
           if [ "$GITHUB_EVENT_NAME" != push ]; then
             echo "dry run of $pkg: builds, pushes nothing"
             printf 'version=%s\npush=false\nprerelease=false\nlatest=false\n' "$pkg" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           v="${GITHUB_REF_NAME#v}"
-          if [ "$pkg" != "$v" ]; then
-            echo "tag $GITHUB_REF_NAME, apps/web/package.json is $pkg: bump them together (CONTRIBUTING, releases)"; exit 1
+          if [ "$pkg" != "$v" ] || [ "$py" != "$v" ]; then
+            echo "tag $GITHUB_REF_NAME, apps/web/package.json is $pkg, apps/worker/pyproject.toml is $py: bump them together (CONTRIBUTING, releases)"; exit 1
           fi
           git fetch --quiet origin main
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "tag $GITHUB_REF_NAME is on a commit that is not on main: a release is cut from main only"; exit 1
           fi
           case "$v" in *-*) pre=true ;; *) pre=false ;; esac
-          highest=$(git tag -l 'v*' | grep -Ev -- '-' | sed 's/^v//' | sort -V | tail -1)
+          # The highest release tag among those this guard would pass: not a prerelease, and on
+          # main. A tag it refused never counts.
+          highest=$(for t in $(git tag -l 'v*' | grep -v -- '-'); do
+            git merge-base --is-ancestor "$t^{commit}" origin/main && echo "${t#v}"
+          done | sort -V | tail -1)
           latest=false
           if [ "$pre" = false ] && [ "$highest" = "$v" ]; then latest=true; fi
           echo "version $v, prerelease $pre, highest release tag v$highest, latest $latest"
@@ -176,7 +186,9 @@ jobs:
   release:
     needs: [guard, images, latest]
     # `latest` is skipped for a prerelease or an older tag; the release still follows the images.
-    if: always() && needs.images.result == 'success' && needs.latest.result != 'failure'
+    if: >-
+      always() && needs.images.result == 'success'
+      && (needs.latest.result == 'success' || needs.latest.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -200,6 +212,26 @@ jobs:
           ' CHANGELOG.md > notes.md
           if [ "$GITHUB_EVENT_NAME" = push ] && ! grep -q '[^[:space:]]' notes.md; then
             echo "CHANGELOG.md has no section '## [$V]': move the Unreleased entries into it (CONTRIBUTING, releases)"; exit 1
+          fi
+      # A new package under a personal account is private on its first push: the release's
+      # compose file would name images nobody else can pull. Pull each one's manifest with no
+      # credentials before the release exists.
+      - name: Anyone can pull the images
+        if: needs.guard.outputs.push == 'true'
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          failed=0
+          for i in web worker worker-browser; do
+            ref="ghcr.io/$OWNER/job-matchbook-$i:$V"
+            if docker manifest inspect "$ref" >/dev/null 2>&1; then echo "$ref: public"
+            else echo "$ref: cannot be pulled without credentials"; failed=1; fi
+          done
+          if [ "$failed" = 1 ]; then
+            echo "Set each package above public (GitHub, Packages, the package, Package settings,"
+            echo "Change visibility), then re-run this job: the images are pushed, nothing is rebuilt."
+            exit 1
           fi
       - name: Create the release and attach the install files
         if: needs.guard.outputs.push == 'true'

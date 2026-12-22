@@ -110,6 +110,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      # A clone installs with the repository's file, which builds: it must stay valid and build
+      # every service (the dry run resolves each build and writes no image).
+      - name: The repository's compose file builds from a clone
+        env:
+          COMPOSE_PROFILES: worker
+        run: |
+          docker compose config --quiet
+          docker compose --dry-run build 2>&1 | tee build.log
+          for s in web schema worker; do grep -q "Image $s Built" build.log || { echo "no build for $s"; exit 1; }; done
       # Every kind of private file, in every build context, so the privacy check below proves
       # the .dockerignore files keep them out rather than finding a clean checkout clean.
       - name: Plant private files in the build contexts
@@ -176,9 +185,18 @@ jobs:
           if docker compose up -d --pull never; then echo "up succeeded on a failed schema push"; exit 1; fi
           docker compose logs schema
           [ "$(docker compose ps -a schema --format '{{.ExitCode}}')" != 0 ]
-          # The schema step names the cause: the database folder's owner.
-          docker compose logs schema | grep -q 'HOST_UID/HOST_GID'
           [ -z "$(docker compose ps -q web worker)" ]
+          # The schema step names the cause. Owned by the containers' user, but read-only:
+          docker compose logs schema | grep -q "the containers' user, but is not writable"
+          # Owned by another user than HOST_UID:
+          docker compose down && chmod 755 db
+          if HOST_UID=4242 HOST_GID=4242 docker compose up -d --pull never; then echo "up succeeded as another UID"; exit 1; fi
+          docker compose logs schema | grep -q 'HOST_UID/HOST_GID'
+          # No db/ at all: Docker creates it as root, and the hint says to chown it.
+          docker compose down
+          rm -rf db
+          if docker compose up -d --pull never; then echo "up succeeded on a root-owned db/"; exit 1; fi
+          docker compose logs schema | grep -q 'owned by root'
       - name: Logs
         if: failure()
         working-directory: ${{ env.INSTALL_DIR }}

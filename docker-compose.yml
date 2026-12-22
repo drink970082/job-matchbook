@@ -156,7 +156,8 @@ services:
   #
   # The entrypoint runs `prisma db push --skip-generate` with any arguments given
   # (`docker compose run --rm schema --accept-data-loss`); when the push fails and ./db is
-  # not writable by the container's user, it says so and names HOST_UID/HOST_GID.
+  # not writable by the container's user, it says why: owned by root (Docker creates a
+  # missing ./db as root), chown it; else set HOST_UID/HOST_GID to its owner.
   schema:
     build: *web-build
     image: ats-web:local
@@ -165,11 +166,21 @@ services:
       - sh
       - -c
       - >-
-        prisma db push --skip-generate "$$@" && exit 0; rc=$$?;
-        if [ ! -w /data ] || { [ -e /data/applications.db ] && [ ! -w /data/applications.db ]; }; then
+        prisma db push --skip-generate "$$@" && exit 0; rc=$$?; f=/data;
+        [ -w /data ] && [ -e /data/applications.db ] && [ ! -w /data/applications.db ] && f=/data/applications.db;
+        if [ ! -w "$$f" ]; then owner=$$(stat -c %u "$$f");
+        if [ "$$owner" = 0 ]; then
+        echo "schema: ./db is owned by root, so UID $$(id -u) cannot write it. On the host, run
+        sudo chown -R \"\$$(id -u):\$$(id -g)\" db (or create db with mkdir -p db before the
+        first up), then up again." >&2;
+        elif [ "$$owner" = "$$(id -u)" ]; then
+        echo "schema: ./db is owned by UID $$owner, the containers' user, but is not writable. On
+        the host, run chmod -R u+rwX db, then up again." >&2;
+        else
         echo "schema: ./db is not writable by UID $$(id -u), GID $$(id -g), the HOST_UID/HOST_GID
-        of .env (1000 when unset). Set them to the owner of db/ (ls -ln db), then up again." >&2;
-        fi; exit $$rc
+        of .env (1000 when unset). Set them to the owner of db/ (UID $$owner; ls -ln db), then up
+        again." >&2;
+        fi; fi; exit $$rc
       - schema
     environment:
       DATABASE_URL: "file:/data/applications.db"

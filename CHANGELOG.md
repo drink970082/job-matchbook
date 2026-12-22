@@ -18,7 +18,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   which carries the Prisma CLI, and has no profile: it runs before web and the worker on every
   `up`, and a refused push now also keeps the web from being recreated (`docker compose logs
   schema`; containers started before keep running). When it fails on a `db/` its user cannot
-  write, its log names `HOST_UID`/`HOST_GID`. The containers run as `HOST_UID`/`HOST_GID` at
+  write, its log says why (owned by root: chown it; another UID: set `HOST_UID`/`HOST_GID`). The containers run as `HOST_UID`/`HOST_GID` at
   run time (`user:`). CI's new `Install` job plants every private file in the build contexts,
   checks that no image holds one, starts the stack from the generated compose file and an `.env`
   alone, and reaches the web and an MCP reply. **Upgrade**: nothing to do; `docker compose up

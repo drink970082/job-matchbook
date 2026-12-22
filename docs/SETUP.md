@@ -55,8 +55,10 @@ linux/amd64 and linux/arm64 (Apple silicon, Raspberry Pi); only amd64 is tested.
 
 Either way the containers run as `HOST_UID`/`HOST_GID` (1000 when unset), which must own
 `db/`. If not, the `schema` service fails and its log (`docker compose logs schema`) says
-`./db is not writable` with the UID it ran as: set the two in `.env` to the owner that
-`ls -ln db` shows, then `docker compose up -d` again.
+why. `./db is owned by root`: Docker created it because it was missing at the first `up`;
+run `sudo chown -R "$(id -u):$(id -g)" db` (never set `HOST_UID=0`). `./db is not writable
+by UID ...`: set the two in `.env` to the owner that `ls -ln db` shows. Then `docker compose
+up -d` again.
 
 The `schema` service creates the database in `db/` and exits; the web and the worker
 start after it, and only if it succeeded. The containers are named `ats-web`, `ats-worker` and `ats-autoheal`, and

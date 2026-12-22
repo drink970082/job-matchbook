@@ -9,7 +9,7 @@ pnpm-debug.log*
 
 # Private files never enter an image (published on GHCR): environment files (Path A writes
 # apps/web/.env), a resume, a config file, a database and its WAL sidecars. CI plants each
-# in the context and fails if a built image holds one (tools/check_image_privacy.sh).
+# in the context and fails if a built image holds one (tools/check_image_privacy.mjs).
 **/.env
 **/.env.*
 **/resume
