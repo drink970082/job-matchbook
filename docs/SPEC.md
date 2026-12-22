@@ -890,47 +890,59 @@ through Prisma and writes only through Server Actions.
   - **Connect code** (`connect-codes.ts`): `createConnectCode`, from loopback or a `WEB_HOSTS` name
     and only while a public URL is set, makes 8 characters of Crockford base32 (shown `XXXX-XXXX`,
     read case-free with I/L as 1 and O as 0), valid 10 minutes, stored as its SHA-256; it deletes
-    every other row, so one code is live. A consent spends it once; each wrong code counts, and the
-    fifth burns it.
-  - **`/register`** (DCR, RFC 7591; JSON, 16 KB, 10 a minute globally): every redirect URI is in
-    canonical form with no user name, query or fragment, and is https on `claude.ai`,
-    `chatgpt.com`, `antigravity.google` or `antigravity.google.com` with no port, https on
-    `oauth-redirect{,-sandbox,-test}.googleusercontent.com` under `/r/` or `/a/`, or http on
-    `localhost`, `127.0.0.1` or `[::1]`; else `invalid_redirect_uri`. Grants `authorization_code`
+    every other row, so one code is live. A consent spends it once. A wrong code burns nothing, and
+    it and no live code get one answer; guessing is bounded by the global budget of 60 wrong codes
+    a minute (600 over a code's life, against 2^40).
+  - **`/register`** (DCR, RFC 7591; JSON, 16 KB; 60 registrations that write a row a minute,
+    globally): every redirect URI is in canonical form with no user name, query, fragment or port,
+    and is one of the vendors' callbacks, `https://claude.ai/api/mcp/auth_callback`,
+    `https://chatgpt.com/connector_platform_oauth_redirect`,
+    `https://chatgpt.com/connector/oauth/<one segment of A-Za-z0-9_->`,
+    `https://antigravity.google/oauth-callback`, `https://antigravity.google.com/oauth/callback`,
+    or `https://oauth-redirect{,-sandbox,-test}.googleusercontent.com` under `/r/<project>` or
+    `/a/<project>`, or http on `localhost`, `127.0.0.1` or `[::1]` (any path); else
+    `invalid_redirect_uri`. Grants `authorization_code`
     (with `refresh_token` or not), response type `code`, `token_endpoint_auth_method` `none` (the
     default), `client_secret_post` or `client_secret_basic` (a secret is returned once and stored
     as its SHA-256). `client_name` is one line with no bidi or control character, not naming this
     app, cut to 60 characters. Each registration first drops clients with no grant registered over
-    24 hours ago, then the oldest grantless ones beyond 500 rows.
-  - **`/authorize`** (`GET` 60 and `POST` 20 a minute globally): an unknown `client_id`, a
-    `redirect_uri` that is not registered (exact match; on loopback any port, never `localhost` for
-    `127.0.0.1`) or a repeated parameter is an HTML error page, never a redirect. After that every
-    error goes to the redirect URI with `state` and `iss`: `response_type` not `code`, PKCE missing or
+    24 hours ago, then the oldest grantless ones beyond 5000 rows.
+  - **`/authorize`** (600 requests that wait for consent a minute, globally, and memory for 6000 of
+    them, so the store never fills): an unknown `client_id`, a `redirect_uri` that is not registered
+    (exact match; on loopback any port, never `localhost` for `127.0.0.1`) or a repeated parameter is
+    an HTML error page, never a redirect. After that an error goes to a vendor client's redirect URI
+    with `state` and `iss`, and is an error page for a loopback client, whose URI may be any port and
+    path on the user's machine (RFC 9700 section 4.11.2): `response_type` not `code`, PKCE missing or
     not S256, a `resource` other than the canonical one (`invalid_target`; absent means the
-    canonical one), a scope other than `read`, `read_write` and `offline_access`, or 100 requests
-    already waiting. A valid request waits in memory 10 minutes under a random id, and the consent
-    page shows the redirect host first, the client's name as its claim, a warning to enter a code
+    canonical one), a scope other than `read`, `read_write` and `offline_access`, or the minute's
+    budget spent. A valid request waits in memory 10 minutes under a random id, and the consent
+    page shows the redirect host first and then the whole redirect URI (Google's `/r/<project>` names
+    any project, so the host alone does not identify the client), the client's name as its claim, a warning to enter a code
     only for a connection started minutes ago (and, when every redirect URI is loopback, that the
     client runs on a computer), the scope (the request's preselected: `read` only when it asks for
     `read` without `read_write`) and a code field. The page sends `Content-Security-Policy:
     default-src 'none'; style-src 'unsafe-inline'; form-action 'self' <redirect origin>;
-    frame-ancestors 'none'; base-uri 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`
+    frame-ancestors 'none'; base-uri 'none'` (browsers apply `form-action` to the redirect that
+    follows the POST, so `'self'` alone would block the way back to the client), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`
     and `no-store`. The POST carries the request id, the code, the scope and the decision: deny
     redirects (`303`) with `access_denied`; approve with the live code creates the grant (audited,
     actor `web`) and a code (60 s, its PKCE challenge kept) and redirects with `code`, `state` and
-    `iss`; a missing, expired, used or wrong code re-renders the page and approves nothing. A request
-    is answered once, and one waiting while the public URL changed is dead.
-  - **`/token`** (form-urlencoded, 8 KB, each parameter once, 60 a minute globally): the client
+    `iss`; a missing, expired, used or wrong code re-renders the page with one message and approves
+    nothing; while the minute's 60 wrong codes are spent no code is checked (`429`). The POST has no
+    other limit. A request is answered once, and one waiting while the public URL changed is dead.
+  - **`/token`** (form-urlencoded, 8 KB, each parameter once; past 600 failed requests a minute,
+    globally, a failure answers `429`, and a valid request is never limited): the client
     authenticates by `client_id` alone if public, else by its secret once, HTTP Basic or in the body
     (`invalid_client`, `401`). `authorization_code`: the first try spends the code whatever it
     brings; a second revokes its grant; it works only unexpired, for the client and the exact
     `redirect_uri` it was issued to, with the verifier whose S256 is the challenge, on a live grant
     for the current resource. `refresh_token`: rotated on every use; a rotated one presented again
-    revokes the grant. Both answer `access_token` (1 hour), a new `refresh_token` (dead with the
+    by the same client within 30 s of its rotation is rotated again (a retry whose answer was lost,
+    or a race), and later revokes the grant. Both answer `access_token` (1 hour), a new `refresh_token` (dead with the
     grant's 90 idle days), `token_type` `Bearer`, `expires_in` and the grant's `scope`; the scope
     parameter of a refresh is not read, so it never widens. A `resource` other than the grant's is
     `invalid_target`; every other failure `invalid_grant`. Rows dead for a day are deleted.
-  - **`/revoke`** (RFC 7009, same client authentication, 60 a minute): a token of the calling
+  - **`/revoke`** (RFC 7009, same client authentication, failures limited like `/token`): a token of the calling
     client revokes its whole grant (audited, actor `mcp`); an unknown token or another client's is a
     `200` that changes nothing.
   - Answers carry fixed text and `no-store`; no log line holds a body, a token, a code, a secret or
@@ -2385,13 +2397,16 @@ changes it.
 | A spec-following client connects end to end through DCR, a connect code, PKCE and refresh, in both URL forms | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::connects end to end: challenge, discovery, DCR, consent with a connect code, PKCE exchange, MCP calls, refresh` |
 | With no public URL every authorization server path is the old 404 | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::every authorization server path is the old 404, whatever is in the database` |
 | A connect code is made only from loopback or a `WEB_HOSTS` name, stored hashed, one live | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::are made only from loopback or a WEB_HOSTS name, shown once, stored hashed, and a new one burns the old` |
-| Five wrong connect codes burn the live one | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::five wrong codes burn the live one; the request stays answerable` |
-| DCR takes allowlisted vendor and loopback redirect URIs only | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::takes the vendors of the matrix and loopback only` |
+| A wrong connect code burns nothing and tells nothing; 60 wrong codes a minute bound guessing | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::no code live and a wrong code are one answer; wrong codes burn nothing; past 60 a minute no code is checked` |
+| Junk at `/token` never blocks a valid refresh | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::refuses other grant types, bodies and repeated parameters; counts only failures, so junk never blocks a valid refresh` |
+| A refresh token retried within 30 s keeps working | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::within 30 s of its rotation, the same refresh token by the same client is rotated again: a retry or a race keeps working` |
+| A loopback client's errors before consent are an error page, not a redirect | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a loopback client gets an error page, not a redirect, for an error before consent; the decision still goes back` |
+| DCR takes the vendors' callback paths and loopback redirect URIs only | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::takes the vendors of the matrix and loopback only` |
 | A bad client or redirect URI at `/authorize` is an error page, never a redirect | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a bad client_id or redirect_uri is an error page, never a redirect` |
 | The consent page forbids framing and scripts and escapes the client name | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::the consent page forbids framing and scripts, escapes the client name, and preselects the asked scope` |
 | A code is spent by its first try; a wrong verifier, client or redirect URI is `invalid_grant` | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a wrong verifier, another redirect_uri, another client or an expired code is invalid_grant, and the code is spent` |
 | A code used twice revokes its grant | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a code used twice revokes its grant and the tokens it minted` |
-| A rotated refresh token used again revokes the grant | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a rotated refresh token used again revokes the whole grant` |
+| A rotated refresh token used again revokes the grant | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a rotated refresh token used again after 30 s revokes the whole grant` |
 | A `resource` other than this server is `invalid_target` | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a resource other than this server is invalid_target, on the code and on refresh` |
 | A `read` grant reaches no write tool, and a refresh never widens it | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a read grant cannot write: no write tool listed, a write call refused, a refresh asking for more still read` |
 | No log line holds a token, code or secret | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::no log line holds a token, code, secret or connect code; a failure is a fixed 500` |

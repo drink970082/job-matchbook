@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { OAuthClientMetadataSchema } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { prisma } from '@/lib/db'
-import { allow, retryAfter } from '@/lib/mcp/oauth/limits'
+import { count, retryAfter, spent } from '@/lib/mcp/oauth/limits'
 import { methodNotAllowed, NO_STORE, oauthError, readJson, tooMany } from '@/lib/mcp/oauth/http'
 import { hashToken, newToken } from '@/lib/mcp/oauth/tokens'
 
@@ -10,10 +10,21 @@ import { hashToken, newToken } from '@/lib/mcp/oauth/tokens'
 // loopback only, the code grant only, a public client unless it asks for a secret. The allowlist lives
 // here and changes with a release; no setting opens it (decision 2).
 
-// https, no port, any path: the hosts of the clients in the design's matrix.
-const VENDOR_HOSTS = ['claude.ai', 'chatgpt.com', 'antigravity.google', 'antigravity.google.com']
-// Google's redirect hosts, under /r/ or /a/ only.
+// https, no port: the callback paths of the clients in the design's matrix (section 3), pinned, since
+// anyone can make a page of their own elsewhere on a vendor's host (a custom GPT's action callback on
+// chatgpt.com, for one). ChatGPT's per-connection form is one path segment; its documentation does
+// not define the id's characters, so letters, digits, - and _ are allowed.
+const VENDOR_PATHS: Record<string, RegExp> = {
+    'claude.ai': /^\/api\/mcp\/auth_callback$/,
+    'chatgpt.com': /^\/(connector_platform_oauth_redirect|connector\/oauth\/[A-Za-z0-9_-]{1,100})$/,
+    'antigravity.google': /^\/oauth-callback$/,
+    'antigravity.google.com': /^\/oauth\/callback$/,
+}
+// Google's redirect hosts, under /r/ or /a/ and a project of the caller's choosing (Google documents
+// the paths as /r/* and /a/*): this part cannot be narrowed, so the consent page shows the whole
+// redirect URI for every client.
 const GOOGLE_HOSTS = ['oauth-redirect.googleusercontent.com', 'oauth-redirect-sandbox.googleusercontent.com', 'oauth-redirect-test.googleusercontent.com']
+const GOOGLE_PATH = /^\/[ra]\/[^/]+/
 // http, any port: a client on the user's own machine (RFC 8252).
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]']
 
@@ -23,7 +34,7 @@ const MAX_NAME = 60
 const AUTH_METHODS = ['none', 'client_secret_post', 'client_secret_basic'] as const
 export type AuthMethod = (typeof AUTH_METHODS)[number]
 const UNGRANTED_TTL_MS = 24 * 3600_000
-const MAX_CLIENTS = 500
+const MAX_CLIENTS = 5000 // over an hour of registrations at the limit: a client mid-sign-in is not evicted
 
 const parse = (raw: string) => {
     try {
@@ -41,8 +52,9 @@ export function allowedRedirect(raw: unknown): raw is string {
     if (!u || u.href !== raw || u.username || u.password || u.search) return false
     if (u.protocol === 'http:') return LOOPBACK.includes(u.hostname)
     if (u.protocol !== 'https:' || u.port) return false
-    if (VENDOR_HOSTS.includes(u.hostname)) return true
-    return GOOGLE_HOSTS.includes(u.hostname) && (u.pathname.startsWith('/r/') || u.pathname.startsWith('/a/'))
+    const pinned = Object.prototype.hasOwnProperty.call(VENDOR_PATHS, u.hostname) ? VENDOR_PATHS[u.hostname] : null
+    if (pinned) return pinned.test(u.pathname)
+    return GOOGLE_HOSTS.includes(u.hostname) && GOOGLE_PATH.test(u.pathname)
 }
 
 export const isLoopback = (raw: string) => {
@@ -72,7 +84,7 @@ function clientName(v: unknown): string | null {
     return [...name].slice(0, MAX_NAME).join('')
 }
 
-// Clients with no grant 24 hours after registering are dropped, and at most 500 rows stay: the
+// Clients with no grant 24 hours after registering are dropped, and at most 5000 rows stay: the
 // oldest clients with no grant go first. A client with a grant is never dropped here.
 async function prune(now: number): Promise<void> {
     const granted = (await prisma.oauth_grants.findMany({ select: { client_id: true }, distinct: ['client_id'] })).map((g) => g.client_id)
@@ -89,7 +101,6 @@ const invalid = (description: string) => oauthError(400, 'invalid_client_metadat
 
 export async function handleRegister(req: Request): Promise<Response> {
     if (req.method !== 'POST') return methodNotAllowed('POST')
-    if (!allow('register')) return tooMany(retryAfter('register'))
     const body = await readJson(req)
     if (!body) return invalid('The body is a JSON object of client metadata, at most 16 KB')
     const meta = OAuthClientMetadataSchema.safeParse(body)
@@ -109,6 +120,9 @@ export async function handleRegister(req: Request): Promise<Response> {
     if (!responseTypes.every((r) => r === 'code')) return invalid('response_types is code')
     const name = clientName(m.client_name)
     if (name === null) return invalid('client_name is one line of plain text that does not name this app')
+    // Only a registration that writes a row counts: a refused one costs a parse.
+    if (spent('register')) return tooMany(retryAfter('register'))
+    count('register')
     const now = Date.now()
     await prune(now)
     const client_id = randomBytes(16).toString('base64url')

@@ -385,8 +385,7 @@ public URL saved:
    the server URL, the public URL followed by `/mcp`, and no client ID or secret. It opens a
    Job Matchbook sign-in page, on any device.
 2. On your computer, in Settings, "Connect a hosted AI client", click **Make a connect
-   code**. The code works once, for 10 minutes; making another replaces it, and five wrong
-   tries burn it.
+   code**. The code works once, for 10 minutes; making another replaces it.
 3. On the sign-in page, check the address it names ("Sign-in goes back to: claude.ai", or
    `chatgpt.com`, or a `googleusercontent.com` host), choose read only or read and write,
    enter the code and approve. Enter a code only for a connection you started yourself a

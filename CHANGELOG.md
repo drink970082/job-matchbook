@@ -9,12 +9,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 - **Hosted AI clients sign in with OAuth (#421, stage 2)**: while a public URL is set, the MCP port
   is also an OAuth authorization server, so claude.ai, ChatGPT and the Gemini app connect with no
-  key: dynamic registration (`<prefix>/register`) for the redirect addresses of those vendors and
-  of loopback only, `/authorize` with PKCE and a consent page, `/token` with one-use codes and
-  refresh tokens rotated on every use (one used twice revokes its grant), hour-long access tokens
-  bound to the public URL, `/revoke`, and `iss` on every answer to the client. There is no login:
+  key: dynamic registration (`<prefix>/register`) for those vendors' documented callback addresses
+  and loopback only, `/authorize` with PKCE and a consent page, `/token` with one-use codes and
+  refresh tokens rotated on every use (one used again more than 30 s later revokes its grant),
+  hour-long access tokens bound to the public URL, `/revoke`, and `iss` on every redirect to the
+  client. Every limit is global and counts only what an attacker gains from, so a flood of junk
+  never blocks a valid refresh. There is no login:
   the consent page asks for a connect code, made in Settings, "Connect a hosted AI client" (one
-  at a time, 10 minutes, one use, five wrong tries burn it). Approvals and revocations show in
+  at a time, 10 minutes, one use). Approvals and revocations show in
   Activity. SETUP Path D says how to connect. PRINCIPLES 13 now names OAuth grants beside the
   keys. With no public URL the MCP port answers exactly as before. **Upgrade**: no schema change.
 - **The public URL, and OAuth's resource side on MCP (#421, stage 1)**: Settings, "Connect an AI

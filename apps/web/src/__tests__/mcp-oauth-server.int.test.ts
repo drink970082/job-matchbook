@@ -267,23 +267,32 @@ describe('connect codes', () => {
         const grants = await prisma.oauth_grants.count()
         const r = await submit(OWN, { request: id!, code: 'ABCD-EFGH', scope: 'read_write', decision: 'approve' })
         expect([r.res.status, r.location]).toEqual([400, null])
-        expect(await r.res.text()).toContain('No connect code is live')
+        expect(await r.res.text()).toContain('This is not a live connect code')
         expect(await prisma.oauth_grants.count()).toBe(grants)
     })
 
-    test('five wrong codes burn the live one; the request stays answerable', async () => {
+    test('no code live and a wrong code are one answer; wrong codes burn nothing; past 60 a minute no code is checked', async () => {
         const reg = await (await register(OWN, { redirect_uris: [CLAUDE] })).json()
         const { id } = await consent(`${OWN}/authorize?${new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: CLAUDE,
             code_challenge: challengeOf(VERIFIER), code_challenge_method: 'S256' })}`)
-        const code = await makeCode()
-        for (let i = 0; i < 5; i++) {
-            const r = await submit(OWN, { request: id!, code: i % 2 ? 'nonsense' : '0000-0000', scope: 'read', decision: 'approve' })
-            expect(await r.res.text()).toContain('That is not the live connect code')
+        const answer = async (code: string) => {
+            const r = await submit(OWN, { request: id!, code, scope: 'read', decision: 'approve' })
+            return [r.res.status, (await r.res.text()).replace(/name="request" value="[^"]+"/, '')]
         }
-        const late = await submit(OWN, { request: id!, code, scope: 'read', decision: 'approve' })
-        expect(await late.res.text()).toContain('No connect code is live')
-        const fresh = await submit(OWN, { request: id!, code: await makeCode(), scope: 'read', decision: 'approve' })
-        expect([fresh.res.status, fresh.params?.get('iss')]).toEqual([303, OWN])
+        const none = await answer('0000-0000')
+        const code = await makeCode()
+        const wrong = await answer('0000-0000')
+        expect(wrong).toEqual(none) // the oracle is gone: same status, same page
+        for (let i = 0; i < 57; i++) await answer(i % 2 ? 'nonsense' : '1111-1111')
+        expect(await prisma.connect_codes.count({ where: { used_at: null } })).toBe(1) // 59 wrong codes burned nothing
+        const blocked = await submit(OWN, { request: id!, code: '2222-2222', scope: 'read', decision: 'approve' })
+        expect(blocked.res.status).toBe(400)
+        const held = await submit(OWN, { request: id!, code, scope: 'read', decision: 'approve' })
+        expect([held.res.status, held.location]).toEqual([429, null]) // the 60th wrong code spent the minute: the right one is not checked
+        expect(await held.res.text()).toContain('your code still works')
+        resetLimits()
+        const ok = await submit(OWN, { request: id!, code, scope: 'read', decision: 'approve' })
+        expect([ok.res.status, ok.params?.get('iss')]).toEqual([303, OWN])
     })
 })
 
@@ -295,14 +304,21 @@ describe('registration', () => {
             'https://oauth-redirect.googleusercontent.com/r/my-project', 'https://oauth-redirect-sandbox.googleusercontent.com/a/x',
             'https://oauth-redirect-test.googleusercontent.com/r/x', 'https://antigravity.google/oauth-callback', 'https://antigravity.google.com/oauth/callback',
             'http://localhost/callback', 'http://127.0.0.1:8080/callback', 'http://[::1]/oauth/callback', 'http://localhost:7777/oauth/callback']
-        const bad = ['https://evil.example/cb', 'https://claude.ai.evil.example/cb', 'https://evilclaude.ai/cb', 'http://claude.ai/api/mcp/auth_callback',
-            'https://claude.ai:8443/cb', 'https://user@claude.ai/cb', 'https://claude.ai/cb#x', 'https://claude.ai/cb?next=https://evil.example',
-            'https://oauth-redirect.googleusercontent.com/x/y', 'https://googleusercontent.com/r/x', 'https://CLAUDE.ai/cb', 'https://claude.ai/a/../cb',
+        const bad = ['https://evil.example/cb', 'https://claude.ai.evil.example/api/mcp/auth_callback', 'https://evilclaude.ai/api/mcp/auth_callback',
+            'http://claude.ai/api/mcp/auth_callback', 'https://claude.ai:8443/api/mcp/auth_callback', 'https://user@claude.ai/api/mcp/auth_callback',
+            'https://claude.ai/api/mcp/auth_callback#x', 'https://claude.ai/api/mcp/auth_callback?next=https://evil.example',
+            'https://oauth-redirect.googleusercontent.com/x/y', 'https://googleusercontent.com/r/x', 'https://CLAUDE.ai/api/mcp/auth_callback',
+            'https://claude.ai/api/x/../mcp/auth_callback',
+            // A page anyone can make on a vendor's host: only the documented callback paths pass.
+            'https://chatgpt.com/aip/g-attacker/oauth/callback', 'https://claude.ai/anything', 'https://claude.ai/api/mcp/auth_callback/x',
+            'https://claude.ai/api/mcp/auth_callback/', 'https://chatgpt.com/connector/oauth/a/b', 'https://chatgpt.com/connector/oauth/',
+            'https://chatgpt.com/connector_platform_oauth_redirect/x', 'https://antigravity.google/other', 'https://antigravity.google.com/oauth-callback',
+            'https://antigravity.google/oauth/callback', 'https://oauth-redirect.googleusercontent.com/r/', 'https://oauth-redirect.googleusercontent.com/r',
             'https://claude.ai/a\\b', 'http://localhost.evil.example/cb', 'http://127.0.0.2/cb', 'http://0x7f.1/cb', 'https://localhost/cb',
             'com.example.app:/cb', 'javascript:alert(1)', 'file:///etc/passwd', 'https://claude.ai/c b', '', 7]
         for (const u of ok) expect([u, allowedRedirect(u)]).toEqual([u, true])
         for (const u of bad) expect([u, allowedRedirect(u)]).toEqual([u, false])
-        for (const u of bad.slice(0, 12)) {
+        for (const u of bad.slice(0, 23)) {
             resetLimits()
             const res = await register(OWN, { redirect_uris: [u] })
             expect([u, res.status, (await res.json()).error]).toEqual([u, 400, 'invalid_redirect_uri'])
@@ -330,21 +346,22 @@ describe('registration', () => {
         expect((await fetchFn(`${OWN}/register`)).status).toBe(405)
     })
 
-    test('is limited to 10 a minute, globally', async () => {
-        for (let i = 0; i < 10; i++) expect((await register(OWN, { redirect_uris: [CLAUDE] })).status).toBe(201)
+    test('counts only registrations that write a row, 60 a minute, globally', async () => {
+        for (let i = 0; i < 200; i++) expect((await register(OWN, { redirect_uris: ['https://evil.example/cb'] })).status).toBe(400)
+        for (let i = 0; i < 60; i++) expect((await register(OWN, { redirect_uris: [CLAUDE] })).status).toBe(201)
         const res = await register(OWN, { redirect_uris: [CLAUDE] })
         expect([res.status, Number(res.headers.get('retry-after')) > 0]).toEqual([429, true])
     })
 
-    test('drops clients with no grant after 24 hours, and keeps at most 500, never one with a grant', async () => {
+    test('drops clients with no grant after 24 hours, and keeps at most 5000, never one with a grant', async () => {
         const kept = await codeFor(OWN)
         const old = new Date(Date.now() - 25 * 3600_000).toISOString()
         await prisma.oauth_clients.updateMany({ data: { created_at: old } })
-        await prisma.oauth_clients.createMany({ data: Array.from({ length: 499 }, (_, i) => ({ client_id: `c${i}`, registration: 'dcr', client_name: '',
-            redirect_uris: '[]', created_at: new Date(Date.now() - (600 - i) * 1000).toISOString() })) })
+        await prisma.oauth_clients.createMany({ data: Array.from({ length: 4999 }, (_, i) => ({ client_id: `c${i}`, registration: 'dcr', client_name: '',
+            redirect_uris: '[]', created_at: new Date(Date.now() - (6000 - i) * 1000).toISOString() })) })
         await prisma.oauth_clients.create({ data: { client_id: 'stale', registration: 'dcr', client_name: '', redirect_uris: '[]', created_at: old } })
         expect((await register(OWN, { redirect_uris: [CLAUDE] })).status).toBe(201)
-        expect(await prisma.oauth_clients.count()).toBe(500)
+        expect(await prisma.oauth_clients.count()).toBe(5000)
         expect(await prisma.oauth_clients.count({ where: { client_id: { in: [kept.client_id] } } })).toBe(1)
         expect(await prisma.oauth_clients.count({ where: { client_id: { in: ['stale', 'c0'] } } })).toBe(0)
     })
@@ -407,6 +424,7 @@ describe('authorize', () => {
             .toBe("default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://claude.ai; frame-ancestors 'none'; base-uri 'none'")
         expect([page.res.headers.get('x-frame-options'), page.res.headers.get('referrer-policy'), page.res.headers.get('cache-control')])
             .toEqual(['DENY', 'no-referrer', 'no-store'])
+        expect(page.html).toContain(`The full address: <code>${CLAUDE}</code>`)
         expect(page.html).not.toContain('<b>Claude</b>')
         expect(page.html).toContain('&#60;b&#62;Claude&#60;/b&#62;')
         expect(page.html).not.toMatch(/<script|<a /)
@@ -439,16 +457,31 @@ describe('authorize', () => {
         expect((await submit(PREFIXED, { request: page.id!, code: await makeCode(), scope: 'read', decision: 'approve' })).location).toBeNull()
     })
 
-    test('at most 100 requests wait; POST is limited to 20 a minute', async () => {
+    test('GET counts only requests that wait for consent, 600 a minute; POST has no global limit but wrong codes', async () => {
         const id = await client()
-        for (let i = 0; i < 100; i++) {
-            if (i % 50 === 0) resetLimits()
-            expect((await fetchFn(query(id))).status).toBe(200)
-        }
+        for (let i = 0; i < 700; i++) expect((await fetchFn(query('nope'))).status).toBe(400)
+        for (let i = 0; i < 600; i++) expect((await fetchFn(query(id))).status).toBe(200)
+        const full = await fetchFn(query(id))
+        expect(new URL(full.headers.get('location')!).searchParams.get('error')).toBe('temporarily_unavailable')
+        for (let i = 0; i < 100; i++) await submit(OWN, { request: 'x', decision: 'deny' })
         resetLimits()
-        expect(new URL((await fetchFn(query(id))).headers.get('location')!).searchParams.get('error')).toBe('temporarily_unavailable')
-        for (let i = 0; i < 20; i++) await submit(OWN, { request: 'x', decision: 'deny' })
-        expect((await submit(OWN, { request: 'x', decision: 'deny' })).res.status).toBe(429)
+        const page = await consent(query(id))
+        const done = await submit(OWN, { request: page.id!, code: await makeCode(), scope: 'read', decision: 'approve' })
+        expect(done.res.status).toBe(303)
+    })
+
+    test('a loopback client gets an error page, not a redirect, for an error before consent; the decision still goes back', async () => {
+        // Any path on any port of the user's machine: an error redirect would be an open redirector.
+        const id = await client('http://127.0.0.1/api/whatever')
+        const target = 'http://127.0.0.1:3000/api/whatever'
+        for (const over of [{ response_type: 'token' }, { scope: 'admin' }, { code_challenge: null }, { resource: 'https://evil.example/mcp' }] as Record<string, string | null>[]) {
+            const res = await fetchFn(query(id, { redirect_uri: target, state: '<payload>', ...over }))
+            expect([over, res.status, res.headers.get('location')]).toEqual([over, 400, null])
+            expect(await res.text()).not.toContain('<payload>')
+        }
+        const page = await consent(query(id, { redirect_uri: target }))
+        const denied = await submit(OWN, { request: page.id!, decision: 'deny' })
+        expect(denied.location!.startsWith(`${target}?error=access_denied`)).toBe(true)
     })
 })
 
@@ -481,19 +514,43 @@ describe('token', () => {
         expect((await getActivityTimeline()).items[0].text).toBe('Revoked the grant of Claude (claude.ai): its sign-in code was used twice')
     })
 
-    test('a rotated refresh token used again revokes the whole grant', async () => {
+    test('a rotated refresh token used again after 30 s revokes the whole grant', async () => {
         const c = await codeFor(OWN)
         const first = await (await exchange(OWN, c)).json()
         const refresh = (t: string) => tokenRequest(OWN, { grant_type: 'refresh_token', client_id: c.client_id, refresh_token: t })
         const second = await (await refresh(first.refresh_token)).json()
         expect(second).toMatchObject({ token_type: 'Bearer', expires_in: 3600, scope: 'read_write' })
         expect(await toolNames(OWN, second.access_token)).toContain('add_source')
-        const reuse = await refresh(first.refresh_token)
+        const now = Date.now()
+        const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 31_000)
+        let reuse: Response
+        try {
+            reuse = await refresh(first.refresh_token)
+        } finally {
+            clock.mockRestore()
+        }
         expect([reuse.status, (await reuse.json()).error]).toEqual([400, 'invalid_grant'])
         expect(await toolNames(OWN, second.access_token)).toBe(401)
         expect((await refresh(second.refresh_token)).status).toBe(400)
         expect((await prisma.oauth_grants.findFirstOrThrow()).revoked_at).not.toBeNull()
         expect((await getActivityTimeline()).items[0].text).toContain('a refresh token was used twice')
+    })
+
+    test('within 30 s of its rotation, the same refresh token by the same client is rotated again: a retry or a race keeps working', async () => {
+        const c = await codeFor(OWN)
+        const first = await (await exchange(OWN, c)).json()
+        const refresh = (t: string, client_id = c.client_id) => tokenRequest(OWN, { grant_type: 'refresh_token', client_id, refresh_token: t })
+        const raced = await Promise.all([refresh(first.refresh_token), refresh(first.refresh_token)])
+        expect(raced.map((r) => r.status)).toEqual([200, 200])
+        const retried = await refresh(first.refresh_token) // the answer was lost: the client tries again
+        expect(retried.status).toBe(200)
+        const pair = await retried.json()
+        expect(await toolNames(OWN, pair.access_token)).toContain('add_source')
+        expect((await refresh(pair.refresh_token)).status).toBe(200)
+        // Another client presenting it is refused and revokes nothing.
+        const other = (await (await register(OWN, { redirect_uris: [CLAUDE] })).json()).client_id
+        expect((await refresh(first.refresh_token, other)).status).toBe(400)
+        expect((await prisma.oauth_grants.findFirstOrThrow()).revoked_at).toBeNull()
     })
 
     test('a resource other than this server is invalid_target, on the code and on refresh', async () => {
@@ -555,7 +612,7 @@ describe('token', () => {
         expect((await tokenRequest(OWN, { ...fields, client_id: pub.client_id, client_secret: 'x' })).status).toBe(401)
     })
 
-    test('refuses other grant types, bodies and repeated parameters; is limited to 60 a minute', async () => {
+    test('refuses other grant types, bodies and repeated parameters; counts only failures, so junk never blocks a valid refresh', async () => {
         const pub = await (await register(OWN, { redirect_uris: [CLAUDE] })).json()
         expect((await (await tokenRequest(OWN, { grant_type: 'client_credentials', client_id: pub.client_id })).json()).error).toBe('unsupported_grant_type')
         const json = await fetchFn(`${OWN}/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
@@ -564,8 +621,12 @@ describe('token', () => {
             body: `grant_type=refresh_token&client_id=${pub.client_id}&refresh_token=a&refresh_token=b` })
         expect((await twice.json()).error).toBe('invalid_request')
         resetLimits()
-        for (let i = 0; i < 60; i++) await tokenRequest(OWN, { grant_type: 'x' })
+        const c = await codeFor(OWN)
+        const t = await (await exchange(OWN, c)).json()
+        for (let i = 0; i < 600; i++) await tokenRequest(OWN, { grant_type: 'refresh_token', client_id: 'nope', refresh_token: 'junk' })
         expect((await tokenRequest(OWN, { grant_type: 'x' })).status).toBe(429)
+        const ok = await tokenRequest(OWN, { grant_type: 'refresh_token', client_id: c.client_id, refresh_token: t.refresh_token })
+        expect(ok.status).toBe(200)
     })
 })
 

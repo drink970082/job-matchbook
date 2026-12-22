@@ -1,21 +1,24 @@
 import { prisma } from '@/lib/db'
 import type { KeyScope } from '@/lib/client-keys'
 import type { PublicUrl } from '@/lib/mcp/oauth/public-url'
-import { allow, retryAfter } from '@/lib/mcp/oauth/limits'
+import { count, LIMITS, retryAfter, spent } from '@/lib/mcp/oauth/limits'
 import { methodNotAllowed, readForm } from '@/lib/mcp/oauth/http'
 import { findClient, isLoopback, redirectMatches, type Client } from '@/lib/mcp/oauth/register'
-import { MAX_FAILED, spendConnectCode } from '@/lib/mcp/oauth/connect-codes'
+import { spendConnectCode } from '@/lib/mcp/oauth/connect-codes'
 import { CODE_TTL_MS, hashToken, newToken } from '@/lib/mcp/oauth/tokens'
 
 // The authorization endpoint and its consent page (#421, design sections 5.2, 5.5 and 6). There is no
 // login: the operator proves control of this install with a connect code from Settings. GET validates
 // the request and keeps it in memory under a random id; the page posts back only that id, the code,
 // the scope and the decision, so nothing shown can be swapped before approval. A bad client_id or
-// redirect_uri is an error page, never a redirect; after both are valid every answer goes to the
-// redirect URI with `state` and `iss` (RFC 9207).
+// redirect_uri is an error page, never a redirect. After both are valid, an error of a vendor client
+// goes to its redirect URI with `state` and `iss` (RFC 9207); one of a loopback client is an error page
+// too, since its URI may be any port and path on the user's machine (RFC 9700 section 4.11.2). The
+// operator's decision always goes back to the redirect URI.
 
 const PENDING_TTL_MS = 10 * 60_000
-const MAX_PENDING = 100
+// The pending requests a full minute of the limit opens, kept 10 minutes: the store never fills.
+const MAX_PENDING = LIMITS.authorize_get * 10
 const MAX_STATE = 1000
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/ // base64url of a SHA-256, unpadded
 const ALLOWED_SCOPES = new Set(['read', 'read_write', 'offline_access'])
@@ -85,6 +88,7 @@ function consentPage(id: string, p: Pending, problem: string | null, status = 20
     const local = p.client.redirect_uris.every(isLoopback)
     const checked = (s: KeyScope) => (p.scope === s ? ' checked' : '')
     const body = `<p class="host">Sign-in goes back to: ${esc(host)}</p>`
+        + `<p>The full address: <code>${esc(p.redirect_uri)}</code></p>`
         + `<p>The client calls itself <q>${esc(name)}</q>. That name is its own claim; the address above is where the approval goes.</p>`
         + (local ? '<p class="warn">This client runs on a computer, not at an AI vendor. Approve it only if it runs on yours.</p>' : '')
         + '<p class="warn">Enter a code only for a connection you started yourself in the last few minutes. If someone sent you this '
@@ -116,7 +120,6 @@ export async function handleAuthorize(req: Request, pub: PublicUrl): Promise<Res
 }
 
 async function authorizeGet(req: Request, pub: PublicUrl): Promise<Response> {
-    if (!allow('authorize_get')) return errorPage(429, `Too many sign-in requests reached this server; try again in ${retryAfter('authorize_get')} s.`)
     const q = new URL(req.url).searchParams
     const names = [...q.keys()]
     if (new Set(names).size !== names.length) return errorPage(400, 'The request repeats a parameter.')
@@ -127,7 +130,9 @@ async function authorizeGet(req: Request, pub: PublicUrl): Promise<Response> {
     if (!redirect) return errorPage(400, 'The redirect address is not one this client registered.')
     const sent = q.get('state')
     const state = sent !== null && sent.length <= MAX_STATE ? sent : null
-    const fail = (error: string, description: string) => redirectTo(redirect, { error, error_description: description, state }, pub.url)
+    const fail = (error: string, description: string) => (isLoopback(redirect)
+        ? errorPage(400, `The client's request is not valid: ${description}.`)
+        : redirectTo(redirect, { error, error_description: description, state }, pub.url))
     if (sent !== state) return fail('invalid_request', 'state is too long')
     if (q.get('response_type') !== 'code') return fail('unsupported_response_type', 'response_type is code')
     const challenge = q.get('code_challenge')
@@ -139,7 +144,11 @@ async function authorizeGet(req: Request, pub: PublicUrl): Promise<Response> {
     const scope = requestedScope(q.get('scope'))
     if (!scope) return fail('invalid_scope', 'scope is read or read_write')
     const now = Date.now()
-    if (livePending(now) >= MAX_PENDING) return fail('temporarily_unavailable', 'Too many sign-ins are waiting; try again in a few minutes')
+    // Only a request that will wait for consent counts: it holds memory for 10 minutes.
+    if (spent('authorize_get', now) || livePending(now) >= MAX_PENDING) {
+        return fail('temporarily_unavailable', `Too many sign-ins are waiting; try again in ${retryAfter('authorize_get', now)} s`)
+    }
+    count('authorize_get', now)
     const id = newToken()
     const p: Pending = { client, redirect_uri: redirect, code_challenge: challenge, state, scope, issuer: pub.url, resource: pub.resource,
         expires: now + PENDING_TTL_MS }
@@ -148,7 +157,6 @@ async function authorizeGet(req: Request, pub: PublicUrl): Promise<Response> {
 }
 
 async function authorizePost(req: Request, pub: PublicUrl): Promise<Response> {
-    if (!allow('authorize_post')) return errorPage(429, `Too many attempts reached this server; try again in ${retryAfter('authorize_post')} s.`)
     const form = await readForm(req)
     if (!form) return errorPage(400, 'The form did not arrive as sent.')
     const id = form.get('request') ?? ''
@@ -168,14 +176,16 @@ async function authorizePost(req: Request, pub: PublicUrl): Promise<Response> {
     if (decision !== 'approve' || (scope !== 'read' && scope !== 'read_write')) {
         return consentPage(id, p, 'Choose what it may do, then Approve or Deny.', 400)
     }
-    const spent = await spendConnectCode(form.get('code'), now)
-    if (spent === 'none') {
-        return consentPage(id, { ...p, scope }, 'No connect code is live. In Job Matchbook on your computer, open Settings, Connect an AI '
-            + 'client, make a connect code, and enter it here within 10 minutes.', 400)
+    // A global budget of wrong codes bounds guessing; while it is spent no code is checked.
+    if (spent('wrong_code', now)) {
+        return consentPage(id, { ...p, scope }, `Too many wrong connect codes reached this server in the last minute. Try again in ${
+            retryAfter('wrong_code', now)} s; your code still works until it expires.`, 429)
     }
-    if (spent === 'wrong') {
-        return consentPage(id, { ...p, scope }, `That is not the live connect code. After ${MAX_FAILED} wrong codes it stops working, and `
-            + 'Settings makes a new one.', 400)
+    if (!(await spendConnectCode(form.get('code'), now))) {
+        count('wrong_code', now)
+        // One answer whether no code is live or this one is wrong: a guess learns nothing.
+        return consentPage(id, { ...p, scope }, 'This is not a live connect code. In Job Matchbook on your computer, open Settings, '
+            + 'Connect an AI client, make a connect code, and enter it here within 10 minutes.', 400)
     }
     pending.delete(id)
     // The client may have been dropped since the page was shown; then there is nothing to approve.

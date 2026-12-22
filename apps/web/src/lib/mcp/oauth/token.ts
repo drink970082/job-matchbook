@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/db'
 import type { PublicUrl } from '@/lib/mcp/oauth/public-url'
-import { allow, retryAfter } from '@/lib/mcp/oauth/limits'
+import { count as countFailure, retryAfter, spent, type Limited } from '@/lib/mcp/oauth/limits'
 import { methodNotAllowed, NO_STORE, oauthError, readForm, tooMany } from '@/lib/mcp/oauth/http'
 import { findClient, secretMatches, type Client } from '@/lib/mcp/oauth/register'
 import { ACCESS_TTL_MS, GRANT_IDLE_MS, grantIsLive, hashToken, newToken, revokeGrantFor } from '@/lib/mcp/oauth/tokens'
@@ -9,11 +9,23 @@ import { ACCESS_TTL_MS, GRANT_IDLE_MS, grantIsLive, hashToken, newToken, revokeG
 // The token endpoint and revocation (#421, design sections 5.2 and 5.3; RFC 6749, RFC 7009, OAuth 2.1).
 // A code is redeemed once, with its PKCE verifier, by the client and redirect URI it was issued to; a
 // second try revokes its grant. A refresh token is rotated on every use, and presenting a rotated one
-// revokes the whole grant. Access tokens live an hour and work only for the canonical resource. Every
+// revokes the whole grant, except by the same client within 30 s of its rotation: that is a retry whose
+// answer was lost, or two requests that raced, and it is rotated again. Access tokens live an hour and work only for the canonical resource. Every
 // failure is a fixed RFC 6749 code, and nothing logs a token, a code or a body.
 
 const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/ // RFC 7636 section 4.1
 const KEEP_DEAD_MS = 24 * 3600_000 // a dead code or access token is kept a day, so a replay is still known
+export const REFRESH_GRACE_MS = 30_000
+
+// Only failures count against the endpoint's limit: a success needs a 256-bit token, code or secret,
+// so a flood of junk never delays a valid request. Past the limit a failure answers 429.
+async function failuresLimited(counter: Limited, answer: () => Promise<Response>): Promise<Response> {
+    const res = await answer()
+    if (res.ok) return res
+    if (spent(counter)) return tooMany(retryAfter(counter))
+    countFailure(counter)
+    return res
+}
 
 type Authenticated = { client: Client } | { error: Response }
 
@@ -74,7 +86,10 @@ async function issue(grant: { id: number; scope: string }, now: number): Promise
 
 export async function handleToken(req: Request, pub: PublicUrl): Promise<Response> {
     if (req.method !== 'POST') return methodNotAllowed('POST')
-    if (!allow('token')) return tooMany(retryAfter('token'))
+    return failuresLimited('token_failed', () => token(req, pub))
+}
+
+async function token(req: Request, pub: PublicUrl): Promise<Response> {
     const form = await readForm(req)
     if (!form) return oauthError(400, 'invalid_request', 'The body is form-urlencoded, at most 8 KB, each parameter once')
     const auth = await authenticate(req, form)
@@ -126,9 +141,14 @@ async function rotateRefresh(form: URLSearchParams, client: Client, pub: PublicU
         ? await prisma.oauth_tokens.updateMany({ where: { token_hash: hash, used_at: null }, data: { used_at: new Date(now).toISOString() } })
         : { count: 0 }
     if (!count) {
-        // A rotated refresh token came back: someone holds a copy. The whole grant dies.
-        await revokeGrantFor(grant.id, 'refresh_replayed')
-        return invalidGrant()
+        // Rotated already (by now, if two requests raced). Within the grace window the same client gets a
+        // new pair, since the pair of the first rotation may never have reached it, and no plaintext is
+        // kept to send that pair again. Later, someone holds a copy: the whole grant dies.
+        const rotatedAt = Date.parse((await prisma.oauth_tokens.findUnique({ where: { token_hash: hash } }))?.used_at ?? '')
+        if (!(now - rotatedAt < REFRESH_GRACE_MS)) {
+            await revokeGrantFor(grant.id, 'refresh_replayed')
+            return invalidGrant()
+        }
     }
     if (!(Date.parse(row.expires_at) > now) || !grantIsLive(grant, pub.resource, now)) return invalidGrant()
     if (resource !== null && resource !== grant.resource) return invalidTarget()
@@ -139,7 +159,10 @@ async function rotateRefresh(form: URLSearchParams, client: Client, pub: PublicU
 // vendor's "disconnect"). An unknown token, or another client's, is a 200 that changes nothing.
 export async function handleRevoke(req: Request): Promise<Response> {
     if (req.method !== 'POST') return methodNotAllowed('POST')
-    if (!allow('revoke')) return tooMany(retryAfter('revoke'))
+    return failuresLimited('revoke_failed', () => revoke(req))
+}
+
+async function revoke(req: Request): Promise<Response> {
     const form = await readForm(req)
     if (!form) return oauthError(400, 'invalid_request', 'The body is form-urlencoded, at most 8 KB, each parameter once')
     const auth = await authenticate(req, form)
