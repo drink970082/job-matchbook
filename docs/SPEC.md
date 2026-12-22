@@ -269,14 +269,14 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     3. The newest row is `failed` `settings_invalid` or `profile_invalid` and the settings
        and profile would fail the same way (`_no_work_failure_recorded`): no pass. The
        failure stays the newest row, recorded once, until it is fixed.
-    4. No counted pass has started: a pass runs (a new Docker install's launch pass fails
-       `settings_invalid` before a provider is set).
+    4. No counted pass has started: a pass runs (a new Docker install's launch pass, with no
+       board and no provider yet).
     5. The profile was confirmed after the last counted pass started, and not in the
        future: a pass runs (the catch-up), so postings are judged within an hour of
        confirming (the confirmation gate below).
     6. No posting is stored and a watchlist board added since the last counted pass started
-       has no fetch record (`first_fetch_owed`: the setup checklist sets the provider
-       before the board, so the first counted pass can find an empty watchlist): a pass
+       has no fetch record (`first_fetch_owed`: a new install's launch pass finds an
+       empty watchlist): a pass
        runs. A fetch writes the board's `last_fetch_status` whether it succeeds or fails,
        and a pass killed before reaching a board still had it on its watchlist, so each
        board added is owed one pass.
@@ -325,8 +325,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     A provider slot (the default provider, which serves both stages, or a stage's own)
     resolves as one unit: a stored backend brings its own stored model, effort and base URL,
     and a NULL one is that backend's default. There is no default provider and no default
-    cap: a NULL cap is no cap (the workers default to 1). When a stage that runs has neither a provider
-    of its own nor a default provider (the web saves no row without a default one), or on an
+    cap: a NULL cap is no cap (the workers default to 1). Until the profile is confirmed a pass
+    calls no model, so a row with no provider fails nothing (#552; `provider_required`), and the
+    config records null for both stages. Every stored value is still checked, and so is what the
+    web refuses to save: a stage's own provider with no default one, and a spend cap with triage
+    not on `openrouter-native`. When, on a confirmed
+    profile, a stage has neither a provider
+    of its own nor a default provider (the web saves no provider row without a default one), or on an
     invalid combination (an `api` provider without a model, a cap
     below 1, a triage spend cap on a provider other than `openrouter-native`, the provider
     `none`, an interval that is not a whole divisor of 24), the pass fails `settings_invalid` naming
@@ -972,12 +977,13 @@ through Prisma and writes only through Server Actions.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
     `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`, which the worker's
     `requirements_candidate()` and `triage_texts()` also run):
-    a default provider stored, a requirement set, triage set up (a target role), a board watched, a posting fetched, the profile confirmed. The
+    a requirement set, a board watched, triage set up (a target role), a posting fetched, a default provider stored, the profile confirmed. The
     AI client step is the one optional step. Between the first fetch and the confirmation its last
     step shows the funnel of the latest pass, with the drops by title and age to judge the
     title lists by, and how many postings are in progress (`intake`, with `in_progress`).
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
-    without a requirement, is refused when a version other than the one it sends is
+    without a requirement or a default provider (the checklist then shows what is missing in place of
+    the button), is refused when a version other than the one it sends is
     stored, and sets `confirmed_at` once. On Settings it sends the version the profile form
     shows (`ShownProfileProvider` in `AppShell` carries it across), and it is disabled while
     the form holds unsaved edits or shows no stored profile; the second case offers "Show
@@ -1832,7 +1838,7 @@ an old key is left out of the lines, never shown as 0.
 Every page shows one line above its content, with a link to Activity, when the user has to act:
 the pass record's `problem`, and each subscription the worker found logged out (`auth_required`,
 §7.1 `usage.py`). Otherwise there is no line. While setup is incomplete it leaves out what the
-checklist says: no pass yet; `settings_invalid` while no provider is stored; a triage skipped for
+checklist says: no pass yet; `settings_invalid` on a confirmed profile while no provider is stored; a triage skipped for
 want of a target role while that step is open. An answer saved after that pass started also ends
 those two: the profile for the target role, and, during setup, the settings for
 `settings_invalid`. The worker starts no pass while its settings are invalid, so the age of that
@@ -2271,7 +2277,12 @@ changes it.
 | `make doctor` says when a stored provider has no key | `apps/worker/tests/test_doctor.py::test_the_settings_row_says_when_a_needed_key_is_missing` |
 | `make doctor` names a missing browser extra while browser sources are on | `apps/worker/tests/test_doctor.py::test_the_browser_extra_row_names_what_is_missing` |
 | A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
-| No provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
+| On a confirmed profile, no provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
+| Before the confirmation a pass fetches without a provider | `apps/worker/tests/test_runtime_settings_pass.py::test_a_pass_before_the_confirmation_fetches_without_a_provider` |
+| Before the confirmation a malformed stored value still fails the pass | `apps/worker/tests/test_runtime_settings_pass.py::test_before_the_confirmation_a_malformed_stored_value_still_fails_the_pass` |
+| A failure recorded for want of a provider holds no pass back before the confirmation | `apps/worker/tests/test_runtime_settings_pass.py::test_a_failure_recorded_for_want_of_a_provider_holds_no_pass_back_before_the_confirmation` |
+| A profile the pass cannot read fails it `profile_invalid`; the daemon logs it and stays up, a hand `--once` exits non-zero | `apps/worker/tests/test_runtime_settings_pass.py::test_a_malformed_profile_fails_the_pass_and_the_daemon_stays_up` |
+| The confirmation is refused without a default provider | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |
 | A stored provider key appears in no pass record or audit row | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_key_appears_in_no_pass_or_audit_row` |
 | A stored provider key appears in no web read, MCP read or audit row | `apps/web/src/__tests__/provider-settings.int.test.ts::a stored key appears in no web read, MCP read or audit row` |

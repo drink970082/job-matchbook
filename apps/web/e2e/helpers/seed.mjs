@@ -191,6 +191,16 @@ export async function editProfile(data, url = DATABASE_URL) {
     }
 }
 
+// Store the default provider, as Settings does; null is an install without one.
+export async function setProvider(provider_backend, url = DATABASE_URL) {
+    const prisma = client(url)
+    try {
+        await prisma.runtime_settings.upsert({ where: { id: 1 }, create: { id: 1, provider_backend }, update: { provider_backend } })
+    } finally {
+        await prisma.$disconnect()
+    }
+}
+
 export async function readProfile(url = DATABASE_URL) {
     const prisma = client(url)
     try {
