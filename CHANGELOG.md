@@ -7,6 +7,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **"Run a pass now" fixes (#551)**: a launch pass that `--run-now` forces is no longer dropped when
+  a request holds the pass lock at launch; it runs once that request ends. A request the worker
+  answers too late is stored `expired`, and the page says the worker did not answer, not that its log
+  says why. A failed write of the "started" answer is logged and no longer fails the pass.
 - **"Run a pass now" (#551)**: a button on Activity, and in the setup checklist at the first fetch and
   once the profile is confirmed, asks the worker daemon to run a pass. The worker decides: one pass at a
   time, none within 15 minutes of the last start unless one is due anyway or the last one failed

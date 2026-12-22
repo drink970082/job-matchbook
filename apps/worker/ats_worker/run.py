@@ -125,7 +125,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
     anything is fetched.
     `settings` replaces the row: only tests pass it, for the provider `none`. `trigger` is
     recorded on the pass record: `requested` for "Run a pass now". `on_start(run_id)` is called
-    once the pass's `running` row exists.
+    once the pass's `running` row exists; one that raises is logged and the pass goes on.
 
     Each posting is evaluated once (#225), whatever its age: the stages take only pending
     postings, each result records the profile version, and a profile edit re-queues
@@ -147,7 +147,10 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
         run_id = db.start_pass(conn, now=now, trigger=trigger,
                                config=_pass_config(None, requirements=None, triage=None))
         if on_start is not None:
-            on_start(run_id)
+            try:
+                on_start(run_id)
+            except Exception:  # noqa: BLE001 - an answer to the web is not the pass
+                logging.exception("could not record that the pass started")
         # The profile first: whether it is confirmed says whether a provider is needed.
         prof = profile.load(conn)
         st = settings or _resolve_settings(conn, prof)
@@ -643,7 +646,7 @@ def main(argv=None) -> None:
             raise SystemExit(1)
         return
 
-    def once(foreground: bool = False, requests: list[int] | None = None):
+    def once(foreground: bool = False, requests: list[int] | None = None, launch: bool = False):
         # The predicate is "does a refused pass kill the caller", and it is passed
         # EXPLICITLY rather than inferred from `args.once`, because `--run-now` is neither
         # a hand run nor a scheduled firing and inference gets it wrong in the expensive
@@ -662,9 +665,10 @@ def main(argv=None) -> None:
         # A tick and a requested pass of this daemon take the lock under `tick_mutex`, and the
         # requested pass gives it back under it too. So a tick that is skipped because a requested
         # pass holds the lock is known to that pass, which then has the tick decide again once it
-        # is over: the scheduled pass runs then, and the daily hour stays where it was.
+        # is over: the scheduled pass runs then, and the daily hour stays where it was. The owed
+        # tick is the launch one when that was skipped, so `--run-now` still forces its pass.
         stack = contextlib.ExitStack()
-        owed = False
+        owed = None
         try:
             with stack:
                 if foreground:
@@ -675,7 +679,7 @@ def main(argv=None) -> None:
                             stack.enter_context(pass_lock(db_path=args.db))
                         except PassInProgress:
                             if requests is None and requested_running[0]:
-                                tick_owed[0] = True
+                                tick_owed[0] = launch or bool(tick_owed[0])
                             raise
                         if requests is not None:
                             requested_running[0] = True
@@ -690,7 +694,7 @@ def main(argv=None) -> None:
                 finally:
                     if requests is not None:
                         with tick_mutex:
-                            owed, tick_owed[0], requested_running[0] = tick_owed[0], False, False
+                            owed, tick_owed[0], requested_running[0] = tick_owed[0], None, False
                             stack.close()
         except settings_mod.SettingsInvalid as exc:
             # The pass record already says `failed / settings_invalid`. A hand run exits
@@ -722,14 +726,14 @@ def main(argv=None) -> None:
             # so calling this outside the daemon falls to `logging.lastResort`.
             logging.warning("skipping this pass: %s", exc)
         finally:
-            if owed:
+            if owed is not None:
                 print("[schedule] a tick was skipped while the requested pass ran: deciding again",
                       flush=True)
-                tick()
+                tick(launch=owed)
 
     tick_mutex = threading.Lock()
     requested_running = [False]
-    tick_owed = [False]
+    tick_owed: list[bool | None] = [None]       # None: no tick owed; else whether it was the launch's
 
     def answer_request(requests: list[int], outcome: str) -> None:
         conn = db.connect(args.db)
@@ -834,7 +838,7 @@ def main(argv=None) -> None:
             return
         if due:
             print(f"[schedule] running a pass {when}: {why}", flush=True)
-            once()
+            once(launch=launch)
         elif launch or state["recorded_failure"]:
             print(f"[schedule] no pass {when}: {why}", flush=True)
 
