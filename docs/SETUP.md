@@ -358,15 +358,24 @@ Funnel relays the encrypted connection.
    The public URL is then `https://box.example.ts.net/ats`, and the server URL
    `https://box.example.ts.net/ats/mcp`. The two `.well-known` routes are where a client
    that signs in looks for this server's sign-in documents; the root ones stay the other
-   app's. The MCP port answers a path prefix only once Settings names the public URL
-   (#421); until then it answers `/mcp` alone, so use the first form.
+   app's. The MCP port answers the prefix only while Settings names the public URL
+   (below).
+
+3. **Save the public URL** in Settings, "Connect an AI client", "Public URL, for hosted
+   clients": `https://box.example.ts.net`, or `https://box.example.ts.net/ats` in the second
+   form. Saving checks it at once from the web, route by route, and says what answered: a
+   route that another app answers, or that answers nothing, is named. While it is set the MCP
+   port also answers the sign-in documents a hosted client looks for; sign-in itself is not
+   built yet (#421), so a hosted client connects with a key. Clear it and the port answers
+   `/mcp` alone again. Changing it later breaks every connector made with the old one.
 
 **claude.ai with a key.** In claude.ai, Customize, Connectors, Add, "Add custom connector":
 the server URL is the public URL followed by `/mcp`, the sign-in "No sign-in", and a request
 header `authorization` whose value is `Bearer ` and the key, as
 [`claude-ai.txt`](../apps/web/templates/mcp/claude-ai.txt) shows. Make a key for this
 connector alone, and read-only if it needs no writes: Anthropic stores it, and anyone who
-has it reaches MCP from anywhere until you revoke it in Settings.
+has it reaches MCP from anywhere until you revoke it in Settings. A key made in Settings
+comes with this text filled in, the public URL included once it is saved.
 
 **3. Verify.** Ask the assistant to call `get_ats_overview`, then `get_job` on a posting
 and read its description to the last chunk with `get_job_description`. A connection
@@ -387,7 +396,8 @@ but not the AI provider, its keys or its caps, and it cannot confirm the profile
 | Watchlist | DB | The web Sources page (paste a careers URL, edit, remove, put back), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes: in a coding agent (such as Claude Code or Codex) on this machine, with the checkout and Python; a hosted AI client cannot run it |
 | AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next pass, no restart |
 | Client keys (MCP, `/api/v1/watchlist`) | DB (hashes only) | Settings, "Connect an AI client"; a revocation holds from the next request. The two `ATS_API_KEY_` lines of the root `.env`, if set, apply after a restart of the web |
-| `WEB_HOSTS`, the addresses besides localhost at which a client key can be created | root `.env` | `docker compose up -d` |
+| Public URL (hosted clients through a tunnel) | DB (`app_settings`) | Settings, "Connect an AI client"; applies from the next request. Unset, MCP answers `/mcp` alone |
+| `WEB_HOSTS`, the addresses besides localhost at which a client key can be created or the public URL set | root `.env` | `docker compose up -d` |
 | Database path (`DB_PATH`) | `apps/worker/.env`, native worker; compose sets it in the container | Required. Restart the worker; `--db` beats `DB_PATH` |
 | Downstream analysis rubric (optional) | ChatGPT/Claude task, project or accessible user-controlled document | Keep current and available to each run; memory is not a versioned config |
 | Application history and job evidence | Shared SQLite directory | Back up with SQLite-aware tools; preserve WAL sidecars |

@@ -116,6 +116,11 @@ function describe(r: { entity: string; action: string; entity_id: number; payloa
         // The payload names the client key and its scope, never the key or its hash (#550).
         case 'api_keys': return line(`${r.action === 'revoke' ? 'Revoked' : 'Created'} the client key ${text(p.name) ?? r.entity_id}${
             r.action === 'revoke' ? '' : p.scope === 'read_write' ? ' (read and write)' : ' (read only)'}`)
+        // The public URL (#421): the one app_settings key the web audits.
+        case 'app_settings': return line(p.key !== 'public_url' ? `Other change: ${r.action} ${r.entity}`
+            : text(p.after) ? `Set the public URL to ${p.after}` : 'Cleared the public URL')
+        // The payload names the client and its redirect host, never a token or its hash (#421).
+        case 'oauth_grants': return line(`Revoked the grant of ${text(p.client_name) ?? r.entity_id}${text(p.redirect_host) ? ` (${p.redirect_host})` : ''}`)
         default: return line(`Other change: ${r.action} ${r.entity}`)
     }
 }

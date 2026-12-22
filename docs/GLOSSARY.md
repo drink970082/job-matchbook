@@ -119,7 +119,13 @@ application is in no state.
 - **client key**: the secret an AI client sends to connect, with the scope `read` or
   `read_write`. Made and revoked in Settings, or a line of `.env`. The key of a provider is a
   **provider key**.
-- **connected client**: one row of the list in Settings of what can connect: a client key.
+- **grant**: one approval of an AI client that signs in with OAuth instead of sending a client key,
+  with the scope `read` or `read_write`, for one public URL. Listed and revoked in Settings.
+- **public URL**: the https address at which a tunnel the user runs exposes MCP to clients that call
+  from their vendor's cloud: an origin of its own, or a path prefix on a hostname another app owns.
+  Unset, OAuth is off.
+- **connected client**: one row of the list in Settings of what can connect: a client key or a
+  grant.
 - **AI client**: the user's assistant (Claude, ChatGPT). It reads the remaining set over
   MCP and analyzes it. It does not own elimination.
 

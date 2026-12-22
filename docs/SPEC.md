@@ -861,14 +861,36 @@ through Prisma and writes only through Server Actions.
   key. `last_used_at` is written at most once a minute. The first authorized MCP request, with any
   key, stores its time in `app_settings` (`ai_client_connected_at`). MCP and `/api/v1` cannot
   create, list or revoke a key.
+- **OAuth, resource side (#421 stage 1)** (`lib/mcp/oauth/`, `lib/public-url-actions.ts`;
+  [design](specs/2026-12-18-mcp-oauth.md)). The **public URL** (`app_settings` `public_url`, set in
+  Settings from loopback or a `WEB_HOSTS` name only, audited) is an https URL on 443 with no query:
+  an origin (`https://box.example.ts.net`) or a path prefix (`https://box.example.ts.net/ats`), kept
+  in one canonical form; a stored value that is not canonical counts as none. It is the issuer, and it
+  plus `/mcp` the resource; neither is ever read from `Host` or `X-Forwarded-*`. While it is set the
+  MCP listener also answers `<prefix>/mcp`, the protected resource metadata at
+  `/.well-known/oauth-protected-resource<prefix>/mcp` (and, with no prefix, at
+  `/.well-known/oauth-protected-resource`) and the authorization server metadata at
+  `/.well-known/oauth-authorization-server<prefix>` (`GET`/`HEAD`, `no-store`). The metadata names
+  `<pub>/authorize`, `/token`, `/register` and `/revoke`, which answer `404`: nothing issues a token
+  yet, and `client_id_metadata_document_supported` is left out until the CIMD fetch exists. On `/mcp`
+  a key is checked first; failing that, a bearer that is a live OAuth access token (looked up by
+  its SHA-256 in `oauth_tokens`, kind `access`, unexpired, unused) of a live grant (not revoked, used
+  within 90 days, scope `read` or `read_write`) whose `resource` equals the current canonical
+  resource gets that scope; `last_used_at` is written at most once a minute. Anything else is `401`
+  with `WWW-Authenticate: Bearer [error="invalid_token", ]resource_metadata="<origin>/.well-known/oauth-protected-resource<prefix>/mcp",
+  scope="read_write"`, never `503`. Settings' check (`lib/mcp/oauth/check.ts`) fetches the two
+  documents and posts to `<pub>/mcp` from the web, no redirect followed, 5 s and 64 KB each, and says
+  per route what answered. The four OAuth tables (§8) are written only by tests and revocation until
+  the authorization server lands.
 - **`lib/mcp/` — the MCP server inside the web (#257).** Streamable HTTP,
   stateless, `POST /mcp` only (any other path `404`, another method `405`), on its own
   listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
   default `127.0.0.1`; it logs `MCP listening on host:port`, and a bind failure exits the
   process so the container restarts). The image sets `MCP_PORT=3001` and `MCP_HOST=0.0.0.0`; compose
   publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
-  other web route. It takes the client keys above: none anywhere `503`, a
-  missing, wrong or revoked key `401`. Each request builds a server for its key's scope (§9 "MCP
+  other web route. With no public URL set it takes the client keys above: none anywhere `503`, a
+  missing, wrong or revoked key `401`; with one, it also takes OAuth access tokens and answers the
+  paths of "OAuth, resource side" above. Each request builds a server for its key's scope (§9 "MCP
   key scope"). Both scopes list thirteen read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
@@ -1045,13 +1067,16 @@ through Prisma and writes only through Server Actions.
   - **Connect an AI client** (`AiClientSettings`, the first section of Settings, at
     `/settings#ai-client`, whether or not setup is complete): `ConnectedClients` makes a client key
     from a name and a scope, and shows it once, inside each client's text; it is in the component's
-    state alone, so leaving the page loses it. "Connected clients" lists every key (name, kind,
-    scope, created, last used): one from `.env` as that, with nothing to revoke, and a revoked one
-    last. Below are the copy-paste texts of
+    state alone, so leaving the page loses it. "Connected clients" lists every key and OAuth grant
+    (name, kind, scope, created, last used): one from `.env` as that, with nothing to revoke; a grant
+    by its client's name and redirect host, marked when it was approved for another public URL, and
+    revoked with its tokens; a revoked row last. "Public URL, for hosted clients" (`PublicUrlSettings`)
+    saves or clears the public URL, checks it on save and on request, and fills it into the claude.ai
+    text. Below are the copy-paste texts of
     `apps/web/templates/mcp/` (`lib/mcp/templates.ts`). The connection templates each point at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, Claude Code, the Codex CLI and Gemini CLI by a one-time terminal
-    command) and show `<key>` where the key goes. The texts to give a client ("Set me up", "Fill in my profile", "Log an application", "Update
+    command), except claude.ai's, which points at `<public URL>/mcp` with the key as a request header and show `<key>` where the key goes. The texts to give a client ("Set me up", "Fill in my profile", "Log an application", "Update
     statuses from my email", "Catch up from older email") carry the rules of the server instructions in the user's words, since a
     client may not show those. "Set me up" ends with `get_setup_status` and names the two
     steps only the user can do, in the web: the AI provider and the confirmation. "Fill in my profile" also
@@ -1071,10 +1096,12 @@ through Prisma and writes only through Server Actions.
 
 *Class: **Snapshot** — mirrors `schema.prisma` (the real source of truth); if they disagree, update this spec.*
 
-Seventeen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
+Twenty-one tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
 `status_history`, `job_postings`, `watchlist`, `audit_log`, `app_settings`,
 `requirements_verdicts`, `triage_verdicts`, `overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
-`api_keys`, `connection_tests`, `board_checks`, `pass_requests`, `pass_records`). Dates are stored as **ISO-8601 strings** for sortability and
+`api_keys`, `oauth_clients`, `oauth_grants`, `oauth_tokens`, `connect_codes`, `connection_tests`, `board_checks`,
+`pass_requests`, `pass_records`). The four OAuth tables (#421) hold hashes, client names and redirect URIs
+only; the worker never reads them. Dates are stored as **ISO-8601 strings** for sortability and
 timezone-independence (`date_applied` as `YYYY-MM-DD`; timestamps as full ISO with
 millisecond precision to match Prisma / the worker's `_now()`).
 
@@ -1747,6 +1774,12 @@ to other adapters.
 registers no write tool, so a write tool name is unknown to it and a call writes nothing; a `read_write` key's session lists the write tools. The guarantee is
 code, not the connection: both scopes use the web's read-write Prisma client.
 
+**OAuth on MCP** (§7.2 "OAuth, resource side"): with no public URL the MCP listener answers
+`/mcp` alone, exactly as with keys only, and an access token is never looked at. With one, the
+issuer and resource come from the setting whatever the request's headers say; an access token works
+only for the current canonical resource, from a live grant, with that grant's scope; a revoked grant's
+tokens fail their next request; no token, code or hash reaches a log, a read or the audit log.
+
 **Cross-service data invariant:** the schema is owned solely by Prisma; the worker
 reads/writes rows but issues **no DDL**. The worker's test fixture
 (`apps/worker/tests/fixtures/schema.sql`) is kept in sync with `schema.prisma` by a
@@ -2269,6 +2302,17 @@ changes it.
 | "Set me up" and "Fill in my profile" ask for every profile field | `apps/web/src/lib/__tests__/mcp-templates.test.ts::both profile texts ask for every profile field, the fill-in text by its name in the form (#555)` |
 | The fill-in text guesses nothing and saves only after the user agrees | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the fill-in text guesses nothing, says what a title word drops, and saves only once the user agrees (#555)` |
 | A pasted block adds one entry per line to a preference list | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::a pasted block adds one entry per line to each preference list, commas and all (#555)` |
+| With no public URL nothing new answers, and /mcp answers as before | `apps/web/src/__tests__/mcp-oauth.int.test.ts::nothing new answers: every other path is the old 404, and /mcp answers as before` |
+| The public URL is an https origin or prefix on 443, in one canonical form | `apps/web/src/__tests__/mcp-oauth.int.test.ts::is an https origin or a path prefix on 443, kept in one canonical form` |
+| The public URL is set only from loopback or a `WEB_HOSTS` name, and audited | `apps/web/src/__tests__/mcp-oauth.int.test.ts::is set and cleared only from loopback or a WEB_HOSTS name, audited, and refused when malformed` |
+| The OAuth documents sit at the path-inserted paths and name the setting, whatever the request's Host | `apps/web/src/__tests__/mcp-oauth.int.test.ts::serves the two documents at the path-inserted paths only, from the setting whatever the request says` |
+| A spec-following client finds both documents, at the path-inserted URLs only | `apps/web/src/__tests__/mcp-oauth.int.test.ts::the SDK client finds both documents from the challenge, asking nothing at the root when there is a prefix` |
+| With a public URL, /mcp challenges with `resource_metadata` and `scope`, never `503` | `apps/web/src/__tests__/mcp-oauth.int.test.ts::/mcp challenges a missing or wrong credential, with no key anywhere too, and a key still works on both paths` |
+| An access token works only as itself, and only for the current resource | `apps/web/src/__tests__/mcp-oauth.int.test.ts::only the token itself works: not its hash, another case, or a token of the moment the public URL changes` |
+| An access token carries its grant's scope | `apps/web/src/__tests__/mcp-oauth.int.test.ts::a live token of a live grant for this resource works, with its scope, when no key exists at all` |
+| No token or hash reaches a log; a failed lookup is a fixed 500 | `apps/web/src/__tests__/mcp-oauth.int.test.ts::a token that cannot be checked is a 500 with the fixed text; no log line holds the token or its hash` |
+| A revoked grant's tokens fail their next request; grants are listed by client and host | `apps/web/src/__tests__/mcp-oauth.int.test.ts::are listed with the client name and redirect host, marked when for another public URL, and revoked with their tokens` |
+| The Settings check proves each tunnel route and follows no redirect | `apps/web/src/__tests__/mcp-oauth.int.test.ts::names what fails: another app at the root, a 404, a redirect, a non-JSON or oversized answer, no answer` |
 | A key made in the web has its scope on MCP and `/api/v1`, and no MCP tool concerns keys | `apps/web/src/__tests__/client-keys.int.test.ts::a key made in the web works with no .env key; a read key lists no write tool and may not write` |
 | A revoked key fails its next request | `apps/web/src/__tests__/client-keys.int.test.ts::a revoked key fails its next request on MCP and /api/v1, also for a client that is connected` |
 | The `.env` keys work beside stored ones, with no database read | `apps/web/src/__tests__/client-keys.int.test.ts::both .env keys work beside stored ones, need no database, and show as from .env with no way to revoke` |

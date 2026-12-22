@@ -7,15 +7,19 @@ const CLIENTS = [
     ['codex.txt', 'Codex CLI'],
     ['gemini-cli.txt', 'Gemini CLI'],
     ['chatgpt.txt', 'ChatGPT (Secure MCP Tunnel)'],
+    ['claude-ai.txt', 'claude.ai (custom connector, through the public URL below)'],
 ] as const
 
-// The text that connects each client, with `clientKey` in place of <key> when there is one to show.
-export function ConnectionTemplates({ templates, clientKey }: { templates: McpTemplates; clientKey?: string }) {
+// The text that connects each client, with `clientKey` in place of <key> when there is one to show,
+// and the public URL in place of <public URL> once one is set.
+export function ConnectionTemplates({ templates, clientKey, publicUrl }: { templates: McpTemplates; clientKey?: string; publicUrl?: string | null }) {
+    const fill = (text: string) => {
+        const keyed = clientKey ? text.replaceAll('<key>', clientKey) : text
+        return publicUrl ? keyed.replaceAll('<public URL>/mcp', `${publicUrl}/mcp`) : keyed
+    }
     return (
         <>
-            {CLIENTS.map(([file, label]) => (
-                <CopyBlock key={file} label={label} text={clientKey ? templates[file].replaceAll('<key>', clientKey) : templates[file]} />
-            ))}
+            {CLIENTS.map(([file, label]) => <CopyBlock key={file} label={label} text={fill(templates[file])} />)}
         </>
     )
 }
