@@ -57,3 +57,16 @@ def test_compose_publishes_on_ports_the_root_env_can_change():
     template = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
     for line in ("# WEB_PUBLISH_PORT=3000", "# MCP_PUBLISH_PORT=3001"):
         assert line in template, line
+
+
+def test_the_demo_stack_stays_clear_of_a_real_install():
+    text = (ROOT / "docker-compose.demo.yml").read_text(encoding="utf-8")
+    services = _services(text)
+    assert set(services) == {"schema", "seed", "web"}
+    assert "name: matchbook-demo" in text.splitlines()
+    # Its data is a volume of its own: no ./db, no fixed container name, no image tag of an install.
+    assert "./db" not in "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    assert "container_name" not in text and "image: ats-" not in text
+    # Loopback only, on ports no install uses by default.
+    assert re.findall(r'- "(\S+:\d+)"', text) == [
+        "127.0.0.1:${DEMO_WEB_PORT:-3200}:3000", "127.0.0.1:${DEMO_MCP_PORT:-3201}:3001"]

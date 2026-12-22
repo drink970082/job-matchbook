@@ -69,6 +69,8 @@ COPY --from=builder --chown=${UID}:${GID} /app/templates       ./templates
 # Prisma schema only — the .db file is bind-mounted at runtime (see compose / run cmd).
 # .dockerignore already excludes prisma/*.db and db/*.db from the build context.
 COPY --from=builder --chown=${UID}:${GID} /app/prisma/schema.prisma ./prisma/schema.prisma
+# The demo's data and its script (docker-compose.demo.yml); a real install never runs it.
+COPY --from=builder --chown=${UID}:${GID} /app/prisma/demo-seed.mjs /app/prisma/demo-data.json ./prisma/
 
 # Run as numeric UID/GID directly — no need to create a named user.
 # Docker accepts UID:GID even when the IDs don't exist in /etc/passwd.

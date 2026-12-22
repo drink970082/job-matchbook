@@ -22,6 +22,19 @@ describes the deployment topology.
 A local GPU/Ollama and a résumé are not prerequisites. Subscription inference consumes allowance; metered APIs can incur separate
 bills.
 
+## Demo with invented data
+
+`make demo` builds the web and starts it over invented postings and applications
+(`apps/web/prisma/demo-data.json`), at `http://127.0.0.1:3200`, with MCP at
+`http://127.0.0.1:3201/mcp`, key `matchbook-demo`. It needs Docker with Compose and no key, job
+board or model. There is no worker, so "Run a pass now" waits and nothing new arrives; the
+verdicts and pass records are part of the data. It shares nothing with an install and can run
+beside one. The dates are written at the first start and grow old. `make demo-down` deletes the
+demo with its data; `DEMO_WEB_PORT` and `DEMO_MCP_PORT` move the ports.
+
+Without `make`: `docker compose -f docker-compose.demo.yml up --build -d --wait web`, and
+`docker compose -f docker-compose.demo.yml down --volumes`.
+
 ## Docker install (default)
 
 There is no published image: compose builds the images from a checkout. You need git and

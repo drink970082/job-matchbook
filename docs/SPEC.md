@@ -222,6 +222,10 @@ The probe cannot see a break that happens after connect (reads go through the op
   and `restart: unless-stopped` restarts it, while a PID-1 wrapper would outlive a dead
   autoheal loop and report healthy. The comments in `docker-compose.yml` hold the details.
 
+**The demo stack** (`docker-compose.demo.yml`, `make demo`) is a project of its own: `schema`,
+`seed` (`apps/web/prisma/demo-seed.mjs`, invented data, writes only to an empty database) and
+`web`, on a named volume and loopback ports 3200-3201. It has no worker and reaches no board or model.
+
 **`make health`** (invoked by `make up`) polls both containers for `healthy`, treats a
 missing healthcheck as failure, and waits out web's 40s `start_period`.
 
@@ -2303,6 +2307,9 @@ changes it.
 | The log of a refused database argument holds none of the call's values | `apps/web/src/__tests__/mcp.int.test.ts::the log of a refused database argument says what is wrong, without the values it was called with (#480)` |
 | MCP lists every cut with its reason in one call | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs(state=cut) is every cut with its reason, in one call` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_lock.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
+| The demo stack shares no name, volume or port with an install | `apps/worker/tests/test_compose.py::test_the_demo_stack_stays_clear_of_a_real_install` |
+| The demo's verdicts are those the requirements stage gives | `apps/worker/tests/test_demo_data.py::test_the_rules_that_need_no_model_agree` |
+| The demo seed leaves a database that holds data alone | `apps/web/src/__tests__/demo-seed.int.test.ts::a database that holds data is left alone` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
 | The pass lock is keyed on the resolved database path | `apps/worker/tests/test_lock.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |
 | An old environment name starts the worker and changes no setting | `apps/worker/tests/test_runtime_settings_pass.py::test_an_old_environment_name_starts_the_worker_and_changes_no_setting` |

@@ -7,7 +7,7 @@ WORKER := apps/worker
 PY     := python3   # the host ships python3, not a bare `python`
 
 .PHONY: help install setup doctor dev build check check-scripts prisma-client lint typecheck test test-web test-worker \
-        test-integration test-e2e test-coverage check-schema check-privacy check-vocabulary check-traceability up down health db-push \
+        test-integration test-e2e test-coverage check-schema check-privacy check-vocabulary check-traceability up demo demo-down down health db-push \
         eval-requirements
 
 help: ## Show this help
@@ -129,6 +129,16 @@ health: ## Wait for ats-web + ats-autoheal to report healthy (polls; treats a mi
 			exit 1; fi; \
 	done
 	@echo "stack healthy"
+
+DEMO := docker compose -f docker-compose.demo.yml
+
+demo: ## Try it with invented data: no key, no job board, no model (web on 3200, MCP on 3201)
+	$(DEMO) up --build -d --wait web
+	@echo "demo ready: http://127.0.0.1:$${DEMO_WEB_PORT:-3200}  (stop it and delete its data: make demo-down)"
+	@echo "connect Claude Code: claude mcp add --transport http matchbook-demo http://127.0.0.1:$${DEMO_MCP_PORT:-3201}/mcp --header \"Authorization: Bearer matchbook-demo\""
+
+demo-down: ## Stop the demo and delete its data
+	$(DEMO) down --volumes
 
 down: ## Stop the Docker Compose stack
 	docker compose down
