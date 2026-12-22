@@ -231,7 +231,8 @@ CREATE TABLE "oauth_clients" (
     "redirect_uris" TEXT NOT NULL,
     "secret_hash" TEXT,
     "created_at" TEXT NOT NULL,
-    "fetched_at" TEXT
+    "fetched_at" TEXT,
+    "expires_at" TEXT
 );
 
 CREATE TABLE "oauth_grants" (

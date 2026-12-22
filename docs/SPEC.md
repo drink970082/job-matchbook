@@ -878,8 +878,9 @@ through Prisma and writes only through Server Actions.
   server's `<prefix>/register`, `/authorize`, `/token` and `/revoke`. A path that neither starts with
   `/.well-known/oauth-`, nor ends with `/mcp`, `/register`, `/authorize`, `/token` or `/revoke`, is a
   `404` with no database read, and on `/mcp` a public URL that cannot be read counts as none.
-  `client_id_metadata_document_supported` is left out until the CIMD fetch exists, so every client
-  registers by DCR.
+  The authorization server metadata lists `client_id_metadata_document_supported: true`: a client
+  whose vendor publishes a metadata document names its URL as `client_id` (CIMD, below), and any
+  other registers by DCR.
   - **`/mcp`:** a key is checked first (the `Bearer` scheme in any case, for keys and tokens);
     failing that, a bearer that is a live OAuth access token (looked up by its SHA-256 in
     `oauth_tokens`, kind `access`, unexpired, unused) of a live grant (not revoked, used within 90
@@ -906,9 +907,39 @@ through Prisma and writes only through Server Actions.
     default), `client_secret_post` or `client_secret_basic` (a secret is returned once and stored
     as its SHA-256). `client_name` is one line with no bidi or control character, not naming this
     app, cut to 60 characters. Each registration first drops clients with no grant registered over
-    24 hours ago, then the oldest grantless ones beyond 5000 rows.
+    24 hours ago (a CIMD client: its document last read over 24 hours ago), then the oldest
+    grantless ones beyond 5000 rows.
+  - **CIMD** (`cimd.ts`, `public-address.ts`): a `client_id` that starts `https:` is a client metadata
+    document URL. Only the vendors' published ones are fetched:
+    `https://claude.ai/oauth/mcp-oauth-client-metadata`, `https://claude.ai/oauth/claude-code-client-metadata`,
+    `https://chatgpt.com/oauth/client.json`, `https://chatgpt.com/oauth/<one segment of A-Za-z0-9_->/client.json`,
+    `https://chatgpt.com/oauth/codex/client.json` and `https://antigravity.google/oauth/client-metadata.json`,
+    each as an exact string; any other is the `/authorize` error page, never fetched. The fetch
+    resolves the host itself and connects only if every address is globally reachable (IPv4 outside
+    every non-global special-purpose range, CGNAT included; IPv6 in `2000::/3` outside Teredo, 6to4
+    and documentation, so no loopback, private, link-local, unique-local, multicast, IPv4-mapped,
+    -compatible or NAT64 address; only canonical address text parses), and then to them in order,
+    each pinned, the first that connects, so the name is not resolved again. It is https with the certificate checked for the
+    name, no redirect followed (any status but `200` fails), at most 5 KB, within 5 s, with no
+    credential or cookie and the User-Agent `oauth-client-metadata-fetch/1`. The document must be a
+    JSON object whose `client_id` is the URL exactly, with no client secret, `none` as its
+    `token_endpoint_auth_method` or in `token_endpoint_auth_methods_supported` (ChatGPT's states
+    `private_key_jwt` and lists `none`), `authorization_code` in `grant_types` and `code` in
+    `response_types` when present (other grant types are ignored), 1 to 10 redirect URIs each one
+    `/register` would take, and a `client_name` by `/register`'s rule. It is stored in `oauth_clients`
+    (`registration` `cimd`, `fetched_at`, `expires_at`; pruned and capped like a registration) and
+    used without a fetch for 24 hours, or a shorter `Cache-Control` `max-age`, never under 60 s
+    (`no-store` and `no-cache` get the 60 s). A failed fetch changes no row: the error page is `502`
+    (unreadable) or `400` (invalid), and the URL and reason are logged. Fetches are limited to 30 a
+    minute for the five fixed URLs and 30 for ChatGPT's per-connection form, globally, failed or
+    not (`429` page past it), and one runs per URL at a time. While the budget is spent or the
+    document is unreadable, a stored one read within the last 24 hours is used; an invalid one is
+    never overridden. A per-connection URL whose fetch was refused is answered `502` from memory
+    for 5 minutes, at most 1000 remembered. `/token` and `/revoke` use the stored row, fresh or not,
+    and never fetch.
   - **`/authorize`** (600 requests that wait for consent a minute, globally, and memory for 6000 of
-    them, so the store never fills): an unknown `client_id`, a `redirect_uri` that is not registered
+    them, so the store never fills): a CIMD `client_id` is resolved first (above); an unknown
+    `client_id`, a `redirect_uri` that is not registered
     (exact match; on loopback any port, never `localhost` for `127.0.0.1`) or a repeated parameter is
     an HTML error page, never a redirect. After that an error goes to a vendor client's redirect URI
     with `state` and `iss`, and is an error page for a loopback client, whose URI may be any port and
@@ -1856,7 +1887,11 @@ grant exists only by a consent that spent the live connect code, which only a pa
 `WEB_HOSTS` name can make; codes go only to an allowlisted vendor or loopback redirect URI, and a bad
 client or redirect URI never redirects; a code is redeemed once with its PKCE verifier, and a second
 try revokes its grant; a refresh token works once, and a second use revokes its grant; a `read` grant
-reaches no write tool.
+reaches no write tool. A client metadata document is fetched only from a vendor URL on the allowlist,
+only from a globally reachable address that the connection is pinned to, with no redirect, 5 KB and
+5 s at most, and 30 fetches a minute; its `client_id` must be its URL and every redirect URI one DCR
+would take. A flood of made-up connection ids or of sign-ins never blocks a fixed vendor's client
+with a document stored in the last day.
 
 **Cross-service data invariant:** the schema is owned solely by Prisma; the worker
 reads/writes rows but issues **no DDL**. The worker's test fixture
@@ -2412,6 +2447,24 @@ changes it.
 | A `resource` other than this server is `invalid_target` | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a resource other than this server is invalid_target, on the code and on refresh` |
 | A `read` grant reaches no write tool, and a refresh never widens it | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a read grant cannot write: no write tool listed, a write call refused, a refresh asking for more still read` |
 | No log line holds a token, code or secret | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::no log line holds a token, code, secret or connect code; a failure is a fixed 500` |
+| A client metadata document is fetched only from the vendors' URLs | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::any other URL client_id is the error page and is never fetched` |
+| The CIMD fetch refuses every address that is not globally reachable, in any notation | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::refuses every address that is not globally reachable, in any notation` |
+| The CIMD fetch resolves once and connects to the checked address (no DNS rebinding) | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::rebinding: the name is resolved once, and the connection goes to the address checked, not a later answer` |
+| The real CIMD fetch is TLS to the pinned address, naming the host | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the real fetch connects to the pinned address, over TLS, naming the host, with no DNS lookup of its own` |
+| The CIMD fetch follows no redirect and takes `200` only | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a resolver failure, a failed request and a status other than 200 are refusals; a redirect is never followed` |
+| The CIMD fetch reads at most 5 KB within 5 s | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a body over 5 KB is refused: by its Content-Length unread, or as it streams in` |
+| A CIMD document's `client_id` is its URL exactly | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::client_id must be the URL exactly` |
+| A CIMD redirect URI must be in the document and on the DCR allowlist | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a redirect URI not in the document is the error page; one in it but off the allowlist refuses the whole document` |
+| A CIMD document is kept 24 hours or its shorter `max-age`, never under a minute | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the cache: kept until it expires, then fetched again; max-age shortens it; no-store keeps it a minute` |
+| A failed CIMD fetch changes no stored row; one read within a day stands in; grants keep working | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a failed fetch leaves a stored document as it was; one read within a day stands in for an unreadable one; grants keep working` |
+| Made-up ChatGPT connection ids do not block the fixed vendor URLs | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the review repro: 30 made-up ChatGPT connection ids do not shut out claude.ai` |
+| `max-age=0` cannot force a fetch per sign-in; a spent budget falls back on a stored document | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the review repro: a document with max-age=0 is fetched once a minute, and a spent budget falls back on a stored document` |
+| A refused per-connection URL is not fetched again for 5 minutes, at most 1000 remembered | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a refused per-connection URL is not fetched again for 5 minutes; at most 1000 are remembered` |
+| A CIMD fetch prunes and caps `oauth_clients` like a registration | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a fetch prunes like a registration: a day-old grantless client goes, and at most 5000 rows stay` |
+| The CIMD fetch tries the checked addresses in order within one deadline | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the checked addresses are tried in order: an IPv6 address that cannot connect falls through to the next, within one deadline` |
+| CIMD fetches are limited to 30 a minute | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::fetches are limited: 30 a minute, failed or not; a stored document needs none; one fetch per URL at a time` |
+| A spec-following client signs in by CIMD end to end, in both URL forms, and Connected clients lists it | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::signs in end to end with no registration, and Connected clients shows it` |
+| With no public URL a CIMD `client_id` fetches nothing | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::with no public URL, a CIMD client_id is the old 404 and nothing is fetched` |
 | A key made in the web has its scope on MCP and `/api/v1`, and no MCP tool concerns keys | `apps/web/src/__tests__/client-keys.int.test.ts::a key made in the web works with no .env key; a read key lists no write tool and may not write` |
 | A revoked key fails its next request | `apps/web/src/__tests__/client-keys.int.test.ts::a revoked key fails its next request on MCP and /api/v1, also for a client that is connected` |
 | The `.env` keys work beside stored ones, with no database read | `apps/web/src/__tests__/client-keys.int.test.ts::both .env keys work beside stored ones, need no database, and show as from .env with no way to revoke` |

@@ -131,6 +131,9 @@ application is in no state.
   once.
 - **connected client**: one row of the list in Settings of what can connect: a client key or a
   grant.
+- **client metadata document**: the JSON an AI vendor publishes to describe its OAuth client; the
+  client signs in with the document's URL as its client id (CIMD) instead of registering. Read only
+  from the vendors' own URLs, and kept a day.
 - **AI client**: the user's assistant (Claude, ChatGPT). It reads the remaining set over
   MCP and analyzes it. It does not own elimination.
 

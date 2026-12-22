@@ -5,6 +5,7 @@ import { count, LIMITS, retryAfter, spent } from '@/lib/mcp/oauth/limits'
 import { methodNotAllowed, readForm } from '@/lib/mcp/oauth/http'
 import { findClient, isLoopback, redirectMatches, type Client } from '@/lib/mcp/oauth/register'
 import { spendConnectCode } from '@/lib/mcp/oauth/connect-codes'
+import { cimdClient, isCimdId, realCimdDeps, type CimdDeps } from '@/lib/mcp/oauth/cimd'
 import { CODE_TTL_MS, hashToken, newToken } from '@/lib/mcp/oauth/tokens'
 
 // The authorization endpoint and its consent page (#421, design sections 5.2, 5.5 and 6). There is no
@@ -113,17 +114,26 @@ function requestedScope(raw: string | null): KeyScope | null {
     return parts.includes('read') && !parts.includes('read_write') ? 'read' : 'read_write'
 }
 
-export async function handleAuthorize(req: Request, pub: PublicUrl): Promise<Response> {
-    if (req.method === 'GET') return authorizeGet(req, pub)
+export async function handleAuthorize(req: Request, pub: PublicUrl, cimd: CimdDeps = realCimdDeps): Promise<Response> {
+    if (req.method === 'GET') return authorizeGet(req, pub, cimd)
     if (req.method === 'POST') return authorizePost(req, pub)
     return methodNotAllowed('GET, POST')
 }
 
-async function authorizeGet(req: Request, pub: PublicUrl): Promise<Response> {
+async function authorizeGet(req: Request, pub: PublicUrl, cimd: CimdDeps): Promise<Response> {
     const q = new URL(req.url).searchParams
     const names = [...q.keys()]
     if (new Set(names).size !== names.length) return errorPage(400, 'The request repeats a parameter.')
-    const client = await findClient(q.get('client_id'))
+    // A URL client_id is a CIMD client: its document is read (or the stored one used) before anything else.
+    const clientId = q.get('client_id')
+    let client: Client | null
+    if (isCimdId(clientId)) {
+        const found = await cimdClient(clientId, cimd)
+        if ('text' in found) return errorPage(found.status, found.text)
+        client = found.client
+    } else {
+        client = await findClient(clientId)
+    }
     if (!client) return errorPage(400, 'This client is not registered here.')
     const requested = q.get('redirect_uri')
     const redirect = requested && client.redirect_uris.some((r) => redirectMatches(requested, r)) ? requested : null

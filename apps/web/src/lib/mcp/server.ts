@@ -24,6 +24,7 @@ import { readPublicUrl, type PublicUrl } from '@/lib/mcp/oauth/public-url'
 import { accessTokenScope } from '@/lib/mcp/oauth/tokens'
 import { handleRegister } from '@/lib/mcp/oauth/register'
 import { handleAuthorize } from '@/lib/mcp/oauth/authorize'
+import { realCimdDeps, type CimdDeps } from '@/lib/mcp/oauth/cimd'
 import { handleRevoke, handleToken } from '@/lib/mcp/oauth/token'
 
 // The MCP server inside the web app (#257, SPEC §7.2): streamable HTTP on its own loopback
@@ -411,7 +412,8 @@ const FAILED = 'ATS web failed; see the web server log'
 // before. Only the path is read from the request URL, never its host.
 const AS_PATH = /\/(register|authorize|token|revoke)$/
 
-export async function handleMcpRequest(req: Request): Promise<Response> {
+// `cimd` is how a client metadata document is fetched: injected by tests, which make no network call.
+export async function handleMcpRequest(req: Request, cimd: CimdDeps = realCimdDeps): Promise<Response> {
     const path = new URL(req.url).pathname
     if (path === '/mcp') return handleMcp(req, undefined)
     // A path no public URL could open is answered with no database read: a probe costs nothing.
@@ -430,7 +432,7 @@ export async function handleMcpRequest(req: Request): Promise<Response> {
     try {
         switch (path) {
             case `${pub.prefix}/register`: return await handleRegister(req)
-            case `${pub.prefix}/authorize`: return await handleAuthorize(req, pub)
+            case `${pub.prefix}/authorize`: return await handleAuthorize(req, pub, cimd)
             case `${pub.prefix}/token`: return await handleToken(req, pub)
             case `${pub.prefix}/revoke`: return await handleRevoke(req)
         }

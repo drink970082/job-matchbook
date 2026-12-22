@@ -394,8 +394,11 @@ public URL saved:
 
 The client then appears under "Connected clients" with the host its sign-in returned to;
 revoke it there. It signs in again on its own every hour, without the code; a grant unused for
-90 days stops working. Sign-in accepts only these vendors' addresses and clients on your own
-computer (`localhost`); another client cannot register. Untested as of this release: the
+90 days stops working. claude.ai, Claude Code, ChatGPT, Codex and Antigravity (App, CLI and IDE)
+name themselves by a client metadata document their vendor publishes, which Job Matchbook reads
+from the vendor at sign-in and keeps for a day; the Gemini app, Gemini CLI and Antigravity's
+Remote Agents register instead. Sign-in accepts only these vendors' addresses and documents and
+clients on your own computer (`localhost`); another client cannot register. Untested as of this release: the
 Gemini app (it may not survive the refresh rotation every client gets) and ChatGPT's choice of
 sign-in method; the vendor sees what its client reads, as with a key.
 
