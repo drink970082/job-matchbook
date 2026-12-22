@@ -250,7 +250,7 @@ def test_a_malformed_profile_fails_the_pass_and_the_daemon_stays_up(
     monkeypatch.setattr(run, "_run_scheduler", ticks.append)
     monkeypatch.setattr(run, "_start_check_loop", polls.append)
     run.main(["--env", str(tmp_path / "none.env"), "--db", dbfile])
-    assert len(ticks) == 1 and len(polls) == 2
+    assert len(ticks) == 1 and len(polls) == 3
     assert "[profile] the pass did not run: " in capsys.readouterr().out
     ticks[0]()
     assert [(r["status"], r["error_category"]) for r in _runs(dbfile)] == [
