@@ -87,7 +87,7 @@ await go(`${WEB}/activity`)
 await page.getByText('Intake funnel').evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 40 }))
 await hold(9.5)
 
-shown = 'What is left, newest first. No match score.'
+shown = 'What is left, newest first. The choice is yours.'
 await go(`${WEB}/jobs`)
 await hold(9.5)
 
