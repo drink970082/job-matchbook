@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from ..profile_vocabulary import NEEDS_SPONSORSHIP
+
 _DIR = Path(__file__).resolve().parents[1] / "prompts"
 _SECTION = re.compile(r"^@@ +(\w+)\s*$", re.MULTILINE)
 
@@ -17,14 +19,21 @@ def _sections(filename: str) -> dict[str, str]:
     return out
 
 _prompt = _sections("requirements_stage.txt")
-# The example answer names `salary` only when the candidate has a minimum: without one the
-# prompt and the schema ask nothing about pay (#491).
+# The example answer names `salary` only when the candidate has a minimum (#491), and
+# `citizenship` only when the posting names one (#572): without them the prompt and the schema
+# ask nothing about either. The local model copies the example, and leaves out a key it lacks.
 _HEADER = _prompt["requirements_header"] + "\n"
-REQUIREMENTS_HEADER: str = _HEADER.replace("{salary_example}", "")
-REQUIREMENTS_HEADER_WITH_SALARY: str = _HEADER.replace("{salary_example}", _prompt["salary_example"])
+
+def _header(*, salary: bool = False, citizenship: bool = False) -> str:
+    return (_HEADER.replace("{salary_example}", _prompt["salary_example"] if salary else "")
+            .replace("{citizenship_example}", _prompt["citizenship_example"] if citizenship else ""))
+
+REQUIREMENTS_HEADER: str = _header()
+REQUIREMENTS_HEADER_WITH_SALARY: str = _header(salary=True)
 REQUIREMENTS_LIST_HEADER: str = _prompt["requirements_list_header"]
 REQUIREMENTS_C_DEGREE: str = _prompt["c_degree"]
 REQUIREMENTS_C_AUTHORIZATION: str = _prompt["c_authorization"]
+REQUIREMENTS_C_CITIZENSHIP: str = _prompt["c_citizenship"]
 REQUIREMENTS_C_CLEARANCE: str = _prompt["c_clearance"]
 REQUIREMENTS_C_SALARY: str = _prompt["c_salary"]
 REQUIREMENTS_FOOTER: str = _prompt["requirements_footer"]
@@ -50,7 +59,10 @@ def job_block(posting: dict) -> str:
     location = str(posting.get("location") or "").strip() or "(not specified)"
     return f"{header}Location: {location}\n{description}\n"
 
-def candidate_block(candidate, sponsorship_snippets=()) -> str:
+def _numbered(snippets) -> str:
+    return "\n".join(f"  {n}. {s}" for n, s in enumerate(snippets, 1))
+
+def candidate_block(candidate, sponsorship_snippets=(), citizenship_snippets=()) -> str:
     """Render the requirements checklist for the requirements call, or '' if nothing
     is configured. Each configured structured field becomes one clause keyed to a
     "requirements" key the model returns a fact under (prose lives in prompts/requirements_stage.txt).
@@ -60,7 +72,9 @@ def candidate_block(candidate, sponsorship_snippets=()) -> str:
     JD. They are rendered numbered under the authorization clause, and the model labels
     them — it is never asked to find them. With **no snippets the clause is omitted
     entirely**: there is nothing to classify, so asking would only invite an answer
-    about text that is not there.
+    about text that is not there. `citizenship_snippets` are the sentences naming U.S.
+    citizenship, permanent residence or a U.S. person, with one question over all of them in a
+    clause of their own.
     """
     if not candidate:
         return ""
@@ -74,9 +88,9 @@ def candidate_block(candidate, sponsorship_snippets=()) -> str:
     if degree:
         clauses.append(REQUIREMENTS_C_DEGREE)
     if auth and sponsorship_snippets:
-        numbered = "\n".join(f"  {n}. {s}"
-                             for n, s in enumerate(sponsorship_snippets, 1))
-        clauses.append(REQUIREMENTS_C_AUTHORIZATION + "\n" + numbered)
+        clauses.append(REQUIREMENTS_C_AUTHORIZATION + "\n" + _numbered(sponsorship_snippets))
+    if auth == NEEDS_SPONSORSHIP and citizenship_snippets:
+        clauses.append(REQUIREMENTS_C_CITIZENSHIP + "\n" + _numbered(citizenship_snippets))
     if clearance:
         clauses.append(REQUIREMENTS_C_CLEARANCE)
     if candidate.get("min_base_salary") is not None:
@@ -146,13 +160,29 @@ _SALARY_FACTS = {
     "required": ["minimum", "maximum", "period", "currency", "pay"],
     "additionalProperties": False,
 }
-_facts = REQUIREMENTS_SCHEMA["properties"]["requirements"]
-REQUIREMENTS_SCHEMA_WITH_SALARY = {**REQUIREMENTS_SCHEMA, "properties": {"requirements": {
-    **_facts, "properties": {**_facts["properties"], "salary": _SALARY_FACTS},
-    "required": [*_facts["required"], "salary"]}}}
+_CITIZENSHIP_FACTS = {
+    "type": "object",
+    "properties": {"citizens_only": {"type": ["boolean", "null"]}},
+    "required": ["citizens_only"],
+    "additionalProperties": False,
+}
 
-def header_and_schema(candidate) -> tuple[str, dict]:
-    """The prompt header and the response schema for this candidate."""
-    if (candidate or {}).get("min_base_salary") is None:
-        return REQUIREMENTS_HEADER, REQUIREMENTS_SCHEMA
-    return REQUIREMENTS_HEADER_WITH_SALARY, REQUIREMENTS_SCHEMA_WITH_SALARY
+def _with_facts(schema: dict, **extra) -> dict:
+    """`schema` with more required keys under "requirements"."""
+    facts = schema["properties"]["requirements"]
+    return {**schema, "properties": {"requirements": {
+        **facts, "properties": {**facts["properties"], **extra},
+        "required": [*facts["required"], *extra]}}}
+
+REQUIREMENTS_SCHEMA_WITH_SALARY = _with_facts(REQUIREMENTS_SCHEMA, salary=_SALARY_FACTS)
+
+def header_and_schema(candidate, citizenship_snippets=()) -> tuple[str, dict]:
+    """The prompt header and the response schema for this candidate and posting. A posting
+    that names no citizenship gets the same schema as before there was such a question."""
+    candidate = candidate or {}
+    salary = candidate.get("min_base_salary") is not None
+    citizenship = bool(citizenship_snippets) and candidate.get("work_authorization") == NEEDS_SPONSORSHIP
+    schema = REQUIREMENTS_SCHEMA_WITH_SALARY if salary else REQUIREMENTS_SCHEMA
+    if citizenship:
+        schema = _with_facts(schema, citizenship=_CITIZENSHIP_FACTS)
+    return _header(salary=salary, citizenship=citizenship), schema

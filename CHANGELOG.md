@@ -7,6 +7,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A posting open to U.S. citizens only is cut for a person who needs sponsorship (#572)**: the
+  authorization check read only sentences with "sponsor", so "US citizens only", "U.S. citizenship
+  required" and "must be a U.S. person" were kept. They are now retrieved and put to the
+  model in a question of their own, and the cut says "open to U.S. citizens or permanent residents only". A preference, a
+  "may be required", an export-control line that also takes a person who can get an authorization, and
+  equal-opportunity text do not cut, and neither does a posting that may offer sponsorship. A posting
+  that names no such status is not asked. New results carry the evaluator version `requirements-v3`; stored ones are not checked
+  again.
 - **Hosted AI clients sign in with OAuth (#421, stage 2)**: while a public URL is set, the MCP port
   is also an OAuth authorization server, so claude.ai, ChatGPT and the Gemini app connect with no
   key: dynamic registration (`<prefix>/register`) for those vendors' documented callback addresses
