@@ -280,6 +280,10 @@ test('set_candidate_profile writes only the given fields', async () => {
     expect(ok.data.candidate_profile).toMatchObject({ locations: ['remote'], title_include: ['engineer'], version: 1 })
     expect((await write('set_candidate_profile', { work_authorization: 'F-1 OPT' })).isError).toBe(true)
     expect((await write('set_candidate_profile', {})).text).toContain('Give at least one profile field')
+    // A city is refused by name and changes nothing (#569).
+    const city = await write('set_candidate_profile', { locations: ['Boston', 'MA'] })
+    expect([city.isError, city.text]).toEqual([true, expect.stringContaining('"Boston" is neither a country nor a US state')])
+    expect((await prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })).locations).toBe('["remote"]')
 
     // The clearance: a word of the list or '' (unset); anything else is refused and changes nothing.
     for (const security_clearance of ['none', 'confidential', 'secret', 'top secret', 'ts/sci', '']) {

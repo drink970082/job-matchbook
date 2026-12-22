@@ -5,6 +5,7 @@
 // worker/tests/fixtures/candidate-profile-cases.json.
 
 import { Refusal } from '@/lib/refusal'
+import LOCATION_ENTRIES from './location-entries.json'
 
 // candidate.work_authorization's closed vocabulary; must match the worker's
 // profile_vocabulary.VALID_WORK_AUTHORIZATION (the requirements stage compares the exact value).
@@ -71,6 +72,19 @@ export const FIELD_LABELS: Record<ProfileField, string> = {
     target_roles: 'Target roles', open_to: 'Open to', not_interested: 'Not interested',
 }
 
+// A location entry is a country (name, ISO code or alias), a region of countries, a US state
+// (name or two-letter code) or remote (#569). location-entries.json holds them folded as the
+// worker's location._fold folds; the worker generates it from location.location_entries().
+const PLACES = new Set(LOCATION_ENTRIES.entries)
+export const foldPlace = (s: string) => s.normalize('NFKD').replace(/\p{Mn}/gu, '').replace(/\./g, '')
+    .toLowerCase().split(/\s+/).filter(Boolean).join(' ')
+// The entries that are none of those (a city, an area): refused on save. One stored before
+// #569 is read by the worker as before, and Settings and MCP name it until it is replaced.
+export const locationsToReplace = (locations: readonly string[]) =>
+    locations.filter((l) => l.trim() && foldPlace(l) !== 'remote' && !PLACES.has(foldPlace(l)))
+export const refusedLocations = (places: readonly string[]) =>
+    `${places.map((l) => `"${l}"`).join(', ')} ${places.length > 1 ? 'are neither countries nor US states' : 'is neither a country nor a US state'}`
+
 const text = (v: unknown, what: string, max: number) => {
     if (typeof v !== 'string') throw new Refusal(`${what} must be a string`)
     const t = v.trim()
@@ -134,6 +148,11 @@ export function validateProfilePatch(input: unknown): Partial<ProfileFields> {
         if (o[key] === undefined) continue
         const clean = list(o[key], key, maxItems).map((x) => text(x, `an entry of ${key}`, maxText)).filter(Boolean)
         out[key] = clean
+    }
+    const places = locationsToReplace(out.locations ?? [])
+    if (places.length) {
+        throw new Refusal(`locations: ${refusedLocations(places)}. Enter each place as a country (for example ` +
+            '"United States") or a US state (for example "Massachusetts" or "MA"); a city or an area is not matched.')
     }
     if (o.max_age_days !== undefined) {
         const n = o.max_age_days

@@ -16,7 +16,8 @@ before changing them. No older research authorization schedules new provider cal
 
 - [#421](https://github.com/drink970082/job-matchbook/issues/421) OAuth sign-in for hosted AI
   clients: `feat/421-oauth-stage3` (stage 3, client metadata documents), draft PR #579 awaiting review.
-
+- [#569](https://github.com/drink970082/job-matchbook/issues/569) A location entry is a country or
+  a US state: `fix/569-location-entries`, draft PR in review.
 
 ## Do next — the pick order
 

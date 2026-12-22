@@ -481,12 +481,17 @@ country only when another part corroborates it; and stripping a trailing facilit
 (`San Francisco HQ`).
 
 Only the places the user lists count; no country is assumed (`["remote"]` alone cuts
-on-site US postings). Each listed entry contributes the countries it names on strong
-evidence (`_allowed_entry_codes`: a country, a US state or state code, a region's
-members, a city or area naming exactly one country, a country inside a phrase like `US
-Remote`), so listing a state never cuts a posting in it. An ambiguous area (`Bay Area`,
-`Ontario`) adds no country and matches only postings that name it. A posting region
-(`North America`) keeps when it contains a listed country. A `locations`-only candidate
+on-site US postings). A country entry, or a region's members, keeps postings in that country
+(`_country_verdict`). A US state entry (`location_entry`) keeps only postings in that state
+(#569): once the US would keep a posting, `_posting_states` reads the states it names, a state
+token first and else a US city's state (`Boston` is Massachusetts, `Cambridge` is England's).
+A posting in another state is cut, noted "located in Texas", unless its first place is outside
+the US. One that names no state (`United States`, `Remote - US`) gives no evidence: no
+verdict, or a keep noted "remote" when `remote` is listed. `Georgia` names the state and the
+country. An entry stored before #569 that is neither a country nor a US state is read as before
+(`_allowed_entry_codes`): the countries it names on strong evidence, a city or area naming
+exactly one country, and `Bay Area` none, so it matches only postings that name it. A posting
+region (`North America`) keeps when it contains a listed country. A `locations`-only candidate
 makes no model call.
 
 #### 3.7.5 Internship and contract titles: no model

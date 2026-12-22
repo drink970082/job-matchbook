@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { DEGREES, SECURITY_CLEARANCES, highestDegree, profileView, requirementsConfigured, setupSteps, toColumn, validateProfilePatch } from '@/lib/candidate-profile'
+import { DEGREES, SECURITY_CLEARANCES, highestDegree, locationsToReplace, profileView, requirementsConfigured, setupSteps, toColumn, validateProfilePatch } from '@/lib/candidate-profile'
 
 // Shared with the worker (tests/test_profile.py): the derived degree and what both refuse.
 const CASES = JSON.parse(readFileSync(
@@ -28,6 +28,18 @@ test.each<[string, any]>(CASES.setup.map((c: any) => [c.name, c]))('setup steps:
 
 test.each<[string, any]>(CASES.invalid.map((c: any) => [c.name, c]))('refused like the worker: %s', (_name, c: any) => {
     expect(() => validateProfilePatch({ [c.field]: c.value })).toThrow(c.error)
+})
+
+test.each<[string, any]>(CASES.locations.map((c: any) => [c.given, c]))('location entry %j is taken like the worker reads it', (given, c: any) => {
+    if (c.accepted) expect(validateProfilePatch({ locations: [given] })).toEqual({ locations: [given.trim()] })
+    else expect(() => validateProfilePatch({ locations: [given] })).toThrow(`locations: "${given.trim()}" is neither a country nor a US state`)
+    expect(locationsToReplace([given])).toEqual(c.accepted ? [] : [given])
+})
+
+test('every entry that is no country or US state is named, and nothing else (#569)', () => {
+    expect(() => validateProfilePatch({ locations: ['Boston', 'USA', 'Bay Area', 'remote'] }))
+        .toThrow('locations: "Boston", "Bay Area" are neither countries nor US states. Enter each place as a country')
+    expect(locationsToReplace(['Zürich', 'Ma', 'Côte d\u2019Ivoire', 'C\u00f4te d\'Ivoire'])).toEqual(['Zürich', 'Côte d\u2019Ivoire'])
 })
 
 test('a patch is normalized: trimmed, blank entries dropped, degree case folded', () => {

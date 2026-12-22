@@ -13,7 +13,7 @@ jest.mock('@/lib/profile-actions', () => ({
 
 const PROFILE = {
     title_include: ['engineer'], title_exclude: [], max_age_days: 0,
-    locations: ['remote', 'Boston'], work_authorization: 'citizen', security_clearance: '',
+    locations: ['remote', 'Massachusetts'], work_authorization: 'citizen', security_clearance: '',
     exclude_internships: true, exclude_contract: false, min_base_salary: null as number | null,
     education: [{ degree: "master's", field: 'CS' }], experience: [{ title: 'SWE', company: 'Acme', years: 2 }],
     target_roles: ['Backend'], open_to: [], not_interested: [],
@@ -42,16 +42,16 @@ describe('CandidateProfileForm', () => {
         const confirm = jest.spyOn(window, 'confirm')
         render(<CandidateProfileForm />, { wrapper: ShownProfileProvider })
         expect(await screen.findByLabelText('Title must contain one of (one per line)')).toHaveValue('engineer')
-        expect(screen.getByLabelText('Locations (one per line)')).toHaveValue('Boston')
+        expect(screen.getByLabelText('Locations (one per line)')).toHaveValue('Massachusetts')
         expect(screen.getByLabelText('Include remote-eligible postings')).toBeChecked()
         expect(screen.getByLabelText('Degree 1')).toHaveValue("master's")
         expect(screen.getByText(/Highest degree: Master's/)).toBeInTheDocument()
-        fireEvent.change(screen.getByLabelText('Locations (one per line)'), { target: { value: 'Boston\nAustin' } })
+        fireEvent.change(screen.getByLabelText('Locations (one per line)'), { target: { value: 'Massachusetts\nTX' } })
         fireEvent.change(screen.getByLabelText('Security clearance'), { target: { value: 'none' } })
         fireEvent.change(screen.getByLabelText('Drop postings older than (days)'), { target: { value: '30' } })
         fireEvent.click(screen.getByLabelText('Exclude contract / part-time / temporary'))
         save()
-        await sent({ max_age_days: 30, locations: ['Boston', 'Austin', 'remote'], security_clearance: 'none',
+        await sent({ max_age_days: 30, locations: ['Massachusetts', 'TX', 'remote'], security_clearance: 'none',
             exclude_contract: true })
         expect(confirm).not.toHaveBeenCalled()
         confirm.mockRestore()
@@ -260,6 +260,25 @@ describe('CandidateProfileForm', () => {
         fireEvent.change(select, { target: { value: 'none' } })
         save()
         await sent({ security_clearance: 'none', max_required_years: 4 }, { ...PROFILE, security_clearance: 'noen' })
+    })
+
+    it('a stored city is flagged on load and refused by name until it is replaced (#569)', async () => {
+        jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, locations: ['Boston', 'USA'] } } as any)
+        render(<CandidateProfileForm />, { wrapper: ShownProfileProvider })
+        expect(await screen.findByRole('alert')).toHaveTextContent('"Boston" is neither a country nor a US state: replace it '
+            + 'with a country or a US state to save. Until then, passes read "Boston" as before: each as the country it names, '
+            + 'or as only the postings that name it.')
+        fireEvent.change(screen.getByLabelText(YEARS), { target: { value: '4' } })
+        save()
+        expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^"Locations": "Boston" is neither a country nor a US state\. /))
+        expect(setCandidateProfile).not.toHaveBeenCalled()
+        const locations = screen.getByLabelText('Locations (one per line)')
+        fireEvent.change(locations, { target: { value: 'USA\nBay Area' } })
+        expect(screen.getByRole('alert')).toHaveTextContent(/^"Bay Area" is neither a country nor a US state: replace it with a country or a US state to save\.$/)
+        fireEvent.change(locations, { target: { value: 'USA\nMA' } })
+        expect(screen.queryByRole('alert')).toBeNull()
+        save()
+        await sent({ locations: ['USA', 'MA'], max_required_years: 4 }, { ...PROFILE, locations: ['Boston', 'USA'] })
     })
 
     it('a stored 0 shows as 0', async () => {

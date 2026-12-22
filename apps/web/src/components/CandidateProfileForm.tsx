@@ -9,7 +9,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { getCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import {
     BLANK_PROFILE, DEGREES, FIELD_LABELS, MAX_PREFERENCES, PROFILE_FIELDS, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS, type Education, type Experience,
-    type ProfileField, type ProfileFields, type ProfileView, highestDegree, sameValue, validateProfilePatch,
+    type ProfileField, type ProfileFields, type ProfileView, highestDegree, locationsToReplace, refusedLocations, sameValue,
+    validateProfilePatch,
 } from '@/lib/candidate-profile'
 import { Help, ListEditor } from './ProfileEditors'
 import { answer, failedOnServer } from '@/lib/answer'
@@ -173,6 +174,10 @@ export function CandidateProfileForm() {
     }, [setForm, version, dirty, news, reload])
 
     const placeList = lines(d.locations)
+    // Entries that are no country or US state (#569): Save refuses them. One stored before
+    // that is still read by the passes as it was, until it is replaced.
+    const toReplace = locationsToReplace(placeList)
+    const storedToReplace = toReplace.filter((l) => stored?.locations.some((s) => s.trim() === l))
 
     const save = () => {
         const was: ProfileFields = stored ?? BLANK_PROFILE
@@ -288,12 +293,21 @@ export function CandidateProfileForm() {
                     <div className="space-y-1">
                         <Label htmlFor="s-locations">Locations (one per line)</Label>
                         <Textarea id="s-locations" rows={3} value={d.locations} onChange={(e) => set('locations', e.target.value)}
-                            placeholder={'USA\nToronto'} />
+                            placeholder={'USA\nMassachusetts'} />
                         <Help>
                             {placeList.length === 0 && !d.remote
                                 ? 'Open to anywhere (no location check).'
-                                : 'List every country or state you will work in; on-site postings anywhere else are cut.'}
+                                : 'Each line is a country (United States, Canada) or a US state (Massachusetts or MA); a two-letter '
+                                    + 'code is a US state. A country keeps postings anywhere in it, a state only postings in that state, '
+                                    + 'and a US posting that names no state is kept. Postings anywhere else are cut.'}
                         </Help>
+                        {toReplace.length > 0 && (
+                            <p role="alert" className="text-sm text-destructive">
+                                {refusedLocations(toReplace)}: replace {toReplace.length > 1 ? 'them' : 'it'} with a country or a US state to save.
+                                {storedToReplace.length > 0 && ` Until then, passes read ${storedToReplace.map((l) => `"${l}"`).join(', ')} `
+                                    + 'as before: each as the country it names, or as only the postings that name it.'}
+                            </p>
+                        )}
                         <label className="flex items-center gap-2 text-sm">
                             <input type="checkbox" checked={d.remote} disabled={placeList.length === 0 && !d.remote}
                                 onChange={(e) => set('remote', e.target.checked)} />

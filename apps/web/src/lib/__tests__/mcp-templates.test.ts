@@ -43,7 +43,7 @@ test('the texts to copy carry the rules of the server instructions (#477)', () =
 // A field missing here fails the type check, so a new profile field reaches both texts.
 const SET_ME_UP_WORDS: Record<ProfileField, string> = {
     title_include: 'words a job title must contain', title_exclude: 'words it must not', max_age_days: 'how old a posting may be',
-    locations: 'every country I will work in (the check works by country', work_authorization: 'work authorization',
+    locations: 'every country or US state I will work in (a city or an area is refused)', work_authorization: 'work authorization',
     security_clearance: 'security clearance', exclude_internships: 'internships',
     exclude_contract: 'contract, part-time and temporary work', min_base_salary: 'my minimum annual base salary in USD',
     education: 'my education', experience: 'and experience', max_required_years: 'the most years of experience a posting may require',
@@ -68,9 +68,10 @@ test('the fill-in text guesses nothing, says what a title word drops, and saves 
         'A title with none is dropped and I never see it', 'also dropped unseen', 'only what I said I refuse',
         'save it once I agree', 'save one I want empty as empty', 'If you do not have the tool, print each field', 'one entry per line',
         'Do not put my name or contact details in the profile', 'Left empty, it keeps every title: offer me that choice',
-        'The check works by country, so list countries', 'a state or city counts as its whole country',
+        'Each entry is a country', 'a city or an area such as "Bay Area" is refused',
+        'keeps postings in that state only', 'a two-letter code is a US state',
         'No rule cuts on it; triage reads it as context',
         'nothing is evaluated until I confirm the profile in the web, in the setup checklist',
     ]) expect(t['prompt-fill-in-profile.txt']).toContain(rule)
-    expect(t['prompt-fill-in-profile.txt']).not.toMatch(/state or city I will work in|it cuts nothing/)
+    expect(t['prompt-fill-in-profile.txt']).not.toMatch(/state or city I will work in|it cuts nothing|works by country|its whole country/)
 })
