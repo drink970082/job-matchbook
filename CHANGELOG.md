@@ -7,6 +7,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A Workday board walled past its first page is read on in the browser (#580)**: with browser
+  sources on, a bot wall on a later list page or on a detail call no longer ends the board after
+  the postings plain HTTP read. The rest is read through the career page from that request on.
 - **Approving a sign-in reaches the Gemini app (#421)**: the consent POST is answered by a page that
   goes back to the client by a meta refresh and a link, not a 303. Browsers apply `form-action` to
   every hop of a redirect that follows a form, so the Gemini app's callback, which redirects on, was

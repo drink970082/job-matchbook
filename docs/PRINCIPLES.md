@@ -121,8 +121,8 @@ not circumvent.
   the same identity that honors `Retry-After`, and a `Retry-After` longer than the cap
   stops the board instead of being retried sooner (`fetch/_pacing.py`, for Workday and
   phenom). A bot wall gets no retry at all over plain HTTP, and board health names it.
-  The one carve-out, approved in #401: a Workday board whose plain list meets a passive
-  challenge may be read once per pass through its own career page in Chromium, at the same
+  The one carve-out, approved in #401: a Workday board whose plain list or detail calls
+  meet a passive challenge may be read on once per pass through its own career page in Chromium, at the same
   per-host pacing; a real 429 (rate limit) never switches client, and nothing answers an
   interactive challenge.
 - *Smell:* CAPTCHA solving, logging in, proxies or IP rotation, retrying a 403/429

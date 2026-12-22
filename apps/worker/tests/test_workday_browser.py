@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import sys
+from contextlib import contextmanager
 
 import pytest
 import requests
@@ -208,14 +209,83 @@ def test_a_detail_endpoint_that_is_down_trips_the_board_breaker(clock, monkeypat
     assert [observation_error_category(e) for e in stopped] == ["detail_breaker"]
 
 
-def test_a_wall_met_after_a_plain_page_was_read_is_not_read_again(clock, monkeypatch):
-    # Without `stopped`, a later page's wall raises; the gate has seen the first page's stubs.
+def test_a_wall_past_the_first_plain_page_is_read_on_through_the_browser(clock, monkeypatch):
+    # From the walled page on: no page is asked for twice, and the gate sees each stub once.
     plain = Hosts(acme=_board(45, wall_page=20))
     page = CareerPage(Hosts(acme=_board(45)))
     _install_fake_playwright(monkeypatch, page)
-    with pytest.raises(BotWall):
-        workday.fetch(ACME, "Acme", session=plain, browser=True)
-    assert page.gone_to == []
+    keep, seen = _gate()
+    stopped: list = []
+    out = workday.fetch(ACME, "Acme", session=plain, keep=keep, browser=True, stopped=stopped)
+    assert len(out) == len({p["external_id"] for p in out}) == 45 and stopped == []
+    assert len(seen) == len(set(seen)) == 45
+    assert page.gone_to == [PAGE_URL]
+    assert len([1 for m, _, _ in page.evaluated if m == "POST"]) == 2      # offsets 20 and 40
+
+
+def test_a_wall_on_a_detail_call_is_read_on_through_the_browser(clock, monkeypatch):
+    calls = []
+
+    def answer(method, path, body):
+        calls.append(method)
+        return challenge() if len(calls) > 5 else _board(45)(method, path, body)
+    page = CareerPage(Hosts(acme=_board(45)))
+    _install_fake_playwright(monkeypatch, page)
+    stopped: list = []
+    out = workday.fetch(ACME, "Acme", session=Hosts(acme=answer), browser=True, stopped=stopped)
+    assert len(out) == len({p["external_id"] for p in out}) == 45 and stopped == []
+    assert page.gone_to == [PAGE_URL]
+
+
+@pytest.mark.parametrize("page", [
+    dict(calls_list=False), dict(calls_list=False, served=challenge(403)),
+    dict(lands="http://169.254.169.254/latest/meta-data/")])
+def test_a_page_that_does_not_open_keeps_what_plain_http_read(clock, monkeypatch, page):
+    page = CareerPage(Hosts(acme=_board(45)), **page)
+    _install_fake_playwright(monkeypatch, page)
+    stopped: list = []
+    out = workday.fetch(ACME, "Acme", session=Hosts(acme=_board(45, wall_page=20)), browser=True,
+                        stopped=stopped)
+    assert len(out) == 20 and [observation_error_category(e) for e in stopped] == ["bot_wall"]
+    assert len(page.gone_to) == 1 and page.evaluated == []
+
+
+@pytest.mark.parametrize("failure", [{"error": "AbortError"}, {"error": "TypeError"},
+                                     {"status": 500, "headers": {}, "text": ""},
+                                     {"status": 200, "headers": {}, "text": "not json"}])
+def test_a_list_page_that_fails_in_the_browser_keeps_what_plain_http_read(clock, monkeypatch, failure):
+    page = CareerPage(Hosts(acme=_board(45)))
+    page.evaluate = lambda script, args: failure
+    _install_fake_playwright(monkeypatch, page)
+    stopped: list = []
+    out = workday.fetch(ACME, "Acme", session=Hosts(acme=_board(45, wall_page=20)), browser=True,
+                        stopped=stopped)
+    assert len(out) == 20 and [observation_error_category(e) for e in stopped] == ["bot_wall"]
+
+
+@pytest.mark.parametrize("answers", [_board(45), _board(45, wall_page=20)])
+def test_the_browser_is_opened_and_closed_once_a_board(clock, monkeypatch, answers):
+    opened, real = [], browser._chromium_page
+
+    @contextmanager
+    def counted():
+        opened.append("open")
+        with real() as page:
+            yield page
+        opened.append("closed")
+    monkeypatch.setattr(browser, "_chromium_page", counted)
+    plain, hosts = _walled_then(answers)
+    _install_fake_playwright(monkeypatch, CareerPage(hosts))
+    workday.fetch(ACME, "Acme", session=plain, browser=True, stopped=[])
+    assert opened == ["open", "closed"]
+
+
+def test_a_wall_past_the_first_page_with_browser_sources_off_stops_the_board(clock, monkeypatch):
+    page = CareerPage(Hosts(acme=_board(45)))
+    _install_fake_playwright(monkeypatch, page)
+    stopped: list = []
+    out = workday.fetch(ACME, "Acme", session=Hosts(acme=_board(45, wall_page=20)), stopped=stopped)
+    assert len(out) == 20 and len(stopped) == 1 and page.gone_to == []
 
 
 def test_the_board_total_is_read_off_the_first_page(clock):
