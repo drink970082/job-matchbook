@@ -64,12 +64,13 @@ export async function setCandidateProfile(
 ) {
     try {
         checkedActor(actor)
-        const patch = validateProfilePatch(input)
-        const columns = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, toColumn(k as ProfileField, v)]))
         const result = await prisma.$transaction(async (tx) => {
             const before = await tx.candidate_profile.findUnique({ where: { id: 1 } })
             const profile = before ? profileView(before) : null
             const stored: ProfileFields = profile ?? BLANK_PROFILE
+            // A city stored before #569 may stay; a new one is refused (a throw rolls back).
+            const patch = validateProfilePatch(input, stored.locations)
+            const columns = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, toColumn(k as ProfileField, v)]))
             const changed = base ? (Object.keys(patch) as ProfileField[]).filter((k) =>
                 !sameValue(stored[k], base[k]) && !sameValue(stored[k], patch[k])) : []
             if (changed.length) return { changed, profile }

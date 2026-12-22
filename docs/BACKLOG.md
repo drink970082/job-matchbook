@@ -157,6 +157,10 @@ data before selecting it.
 
 ## Requirements stage work
 
+- **A Canadian province code gives no location verdict:** `Vancouver, BC` or `Richmond, BC`
+  resolves no country, since 2-letter subdivision codes are left out of the index (`ON` alone is
+  ambiguous), so the posting keeps with no `location` entry under a US-state or country entry
+  alike. Reading `BC`, `QC` and the like only beside a Canadian city would cut them.
 - **Location gate: country aliases and regions.** `Russia`, `Turkey`/`Türkiye`, `Korea`
   and `Ivory Coast` resolve to no country (alias gaps in `_country_code`), and only North
   America / Americas are regions (`Europe`, `EMEA` name no members), so a user who lists

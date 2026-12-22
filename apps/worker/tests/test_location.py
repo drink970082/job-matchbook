@@ -227,7 +227,8 @@ def test_a_discard_always_names_a_country_the_string_actually_mentions():
     # #206: no country is assumed - only listed places count.
     ("New York, NY", ["Canada"], False, "located in United States"),
     ("New York, NY", ["remote"], False, "located in United States"),
-    # A listed state or city resolves to its country (#206 review): never a false discard.
+    # A listed state keeps a posting in it (#569: and only there, see the state cases below).
+    # A stored city or area entry, which the web refuses now, reads as before (#206 review).
     ("San Francisco, CA", ["California"], True, ""),
     ("Austin, TX", ["Texas"], True, ""),
     ("Brooklyn, NY", ["New York"], True, ""),
@@ -323,3 +324,96 @@ def test_folding_is_the_same_function_everywhere():
     assert loc._fold("Montréal") == loc._fold("Montreal") == "montreal"
     assert loc._fold("  ZÜRICH  ") == "zurich"
     assert loc._fold("U.S.A.") == "usa"
+
+
+# --- #569: a US state entry is matched at state level ---------------------------
+
+@pytest.mark.parametrize("location,allowed,want", [
+    ("Boston, MA", ["MA"], (True, "")),
+    ("Boston, MA", ["Massachusetts"], (True, "")),
+    ("Cambridge, MA", ["massachusetts"], (True, "")),
+    ("Boston", ["MA"], (True, "")),                          # a US city reads as its state
+    ("San Francisco Bay Area", ["CA"], (True, "")),
+    ("NYC", ["New York"], (True, "")),
+    ("Washington, D.C.", ["DC"], (True, "")),
+    ("Austin, TX", ["MA"], (False, "located in Texas")),     # not the whole US
+    ("Austin, TX", ["Massachusetts"], (False, "located in Texas")),
+    ("Portland, ME", ["OR"], (False, "located in Maine")),   # the named state beats the city
+    ("Cambridge", ["MA"], (False, "located in United Kingdom")),
+    ("London, UK; Austin, TX", ["MA"], (False, "located in United Kingdom")),
+    ("Austin, TX; Boston, MA", ["MA"], (True, "")),          # any, never all
+    ("Toronto, Canada", ["CA"], (False, "located in Canada")),  # CA is California
+    # A posting in the US that names no state: no evidence, the #428 rule.
+    ("United States", ["MA"], None),
+    ("Remote - US", ["MA"], None),
+    ("Remote - US", ["MA", "remote"], (True, "remote")),
+    ("Remote - India", ["MA", "remote"], (False, "located in India")),
+    ("Remote", ["MA", "remote"], (True, "remote")),
+    ("EMEA", ["MA"], None),
+    # Beside a country entry, the country matches as before.
+    ("Austin, TX", ["MA", "USA"], (True, "")),
+    ("Toronto", ["Texas", "Canada"], (True, "")),
+    ("Austin, TX", ["Texas", "Canada"], (True, "")),
+    ("Denver, CO", ["Texas", "Canada"], (False, "located in Colorado")),
+    # Georgia is a state and a country: it names both, and no other state.
+    ("Atlanta, GA", ["Georgia"], (True, "")),
+    ("Tbilisi, Georgia", ["Georgia"], (True, "")),
+    ("Austin, TX", ["Georgia"], (False, "located in Texas")),
+    # A US city reading never outvotes a foreign country named beside it (#589 review)...
+    ("San Jose, Costa Rica", ["CA"], (False, "located in Costa Rica")),
+    ("San Jose, Costa Rica", ["TX"], (False, "located in Costa Rica")),
+    ("Toledo, Spain", ["OH"], (False, "located in Spain")),
+    ("Richmond, BC", ["VA"], None),                          # uncorroborated, as at country level
+    ("Vancouver, BC", ["WA"], None),
+    # ...while a state token keeps beside one: any listed place keeps.
+    ("London, UK; Boston, MA", ["MA"], (True, "")),
+    ("San Jose, CA", ["CA"], (True, "")),
+    # Washington is the state or the District.
+    ("Washington, DC", ["WA"], (False, "located in District of Columbia")),
+    ("Washington, D.C.", ["Washington"], (False, "located in District of Columbia")),
+    ("Washington, District of Columbia", ["WA"], (False, "located in District of Columbia")),
+    ("Washington, DC", ["DC"], (True, "")),
+    ("Washington", ["WA"], None),
+    ("Seattle, Washington", ["WA"], (True, "")),
+    # A name that is a country's too is a state only beside another US sign.
+    ("Tbilisi, Georgia", ["GA"], (False, "located in Georgia")),
+    ("Georgia", ["GA"], None),
+    ("Atlanta, Georgia", ["GA"], (True, "")),
+    # A city whose US namesakes are in several states names none.
+    ("Springfield", ["IL"], None),
+    ("Kansas City", ["KS"], None),
+    ("Kansas City, MO", ["KS"], (False, "located in Missouri")),
+    ("Kansas City, MO", ["MO"], (True, "")),
+])
+def test_a_state_entry_keeps_the_postings_in_that_state(location, allowed, want):
+    assert loc.location_verdict(location, allowed) == want, (location, allowed)
+
+
+@pytest.mark.parametrize("entry,read", [
+    ("MA", (set(), {"MA"})), ("massachusetts", (set(), {"MA"})), ("CA", (set(), {"CA"})),
+    ("IN", (set(), {"IN"})), ("Georgia", ({"GE"}, {"GA"})), ("Washington D.C.", (set(), {"DC"})),
+    ("USA", ({"US"}, set())), ("United Kingdom", ({"GB"}, set())), ("Deutschland", None),
+    ("Iran", ({"IR"}, set())), ("Russia", ({"RU"}, set())), ("North America", ({"US", "CA", "MX"}, set())),
+    ("NAM", ({"US", "CA", "MX"}, set())),  # the region, as a posting token reads it, not Namibia
+    ("remote", (set(), set())), ("Boston", None), ("Bay Area", None), ("Europe", None),
+    ("Boston, MA", None), ("840", None),
+])
+def test_an_entry_names_countries_or_us_states(entry, read):
+    got = loc.location_entry(entry)
+    assert (got if got is None else (set(got[0]), set(got[1]))) == read, entry
+
+
+def test_a_stored_city_entry_still_reads_as_before():
+    """The web and MCP refuse a city or an area now; one stored before #569 is flagged in
+    Settings and reads as it did: its country, or only postings that name it."""
+    assert loc.location_entry("Boston") is None
+    assert loc.location_verdict("Austin, TX", ["Boston"]) == (True, "")
+    assert loc.location_verdict("San Francisco, CA", ["Bay Area"]) == (False, "located in United States")
+    assert loc.location_verdict("Bay Area", ["Bay Area"]) == (True, "")
+
+
+def test_the_web_validates_against_the_same_entries():
+    web = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "location-entries.json"
+    assert web.read_text(encoding="utf-8") == loc.location_entries_json(), (
+        "regenerate: cd apps/worker && PYTHONPATH=. python3 -m ats_worker.requirements.location "
+        "> ../web/src/lib/location-entries.json")

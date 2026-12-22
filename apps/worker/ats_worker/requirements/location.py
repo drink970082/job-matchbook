@@ -25,6 +25,7 @@ subdivisions, and region acronyms resolving to same-named villages.
 """
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections import defaultdict
@@ -439,13 +440,13 @@ def _expand_unresolved(classified: list) -> list:
 
 
 def _allowed_entry_codes(entry) -> set[str]:
-    """The countries an allowed entry names, classified exactly as a posting's tokens are
-    (`_classify_token`: a US state wins over the country sharing its code, so "Boston, MA"
-    is the US, not Morocco): countries, US states, a region's members, a country inside a
-    phrase ("US Remote"), and "Georgia" as both state and country. A city/area reading
-    counts only when it names exactly one country ("Washington D.C."); an ambiguous one
-    ("Bay Area", "Ontario") adds nothing, so a wrong guess cannot widen the user's list,
-    and such an entry still keeps postings that name it through the direct match."""
+    """The countries a STORED entry that is not a country or a US state names (#569: the web
+    and MCP refuse such an entry now, and Settings flags one stored before): read as before,
+    classified exactly as a posting's tokens are (`_classify_token`: a US state wins over the
+    country sharing its code, so "Boston, MA" is the US, not Morocco): countries, US states,
+    a region's members, a country inside a phrase ("US Remote"). A city/area reading counts
+    only when it names exactly one country; an ambiguous one ("Bay Area") adds nothing, and
+    such an entry still keeps postings that name it through the direct match."""
     text = str(entry)
     codes: set[str] = set()
     weak: list[set[str]] = []
@@ -464,6 +465,137 @@ def _allowed_entry_codes(entry) -> set[str]:
     if not codes:  # last resort: a country named inside a phrase ("US Remote")
         codes |= {c for _, c in _phrase_countries(text)}
     return codes
+
+
+# Country spellings an ENTRY may use beyond pycountry's names and `_COUNTRY_ALIASES`. Read
+# only for the candidate's list, never for a posting's tokens, so they move no posting verdict
+# the corpus tests pin.
+_ENTRY_COUNTRY_ALIASES = {
+    "russia": "RU", "turkey": "TR", "brunei": "BN", "ivory coast": "CI", "cape verde": "CV",
+    "macau": "MO", "vatican": "VA", "vatican city": "VA", "burma": "MM", "holland": "NL",
+    "the netherlands": "NL", "swaziland": "SZ",
+}
+_ENTRY_STATE_ALIASES = {"washington dc": "DC"}
+
+
+@lru_cache(maxsize=None)
+def _entry_index() -> dict[str, tuple[frozenset, frozenset]]:
+    """Folded entry -> (the countries it names, the US states it names) (#569). The only
+    entries a profile takes, besides `remote`: a country's name, ISO code or alias, a
+    region of countries (`North America`), a US state's name or two-letter code. A state
+    code wins over the country sharing it, as in `_classify_token` (`CA` is California,
+    `IN` Indiana); a name that is both, such as `Georgia`, names both. The web validates
+    against the keys (apps/web/src/lib/location-entries.json, checked by test_location)."""
+    countries: dict[str, set] = defaultdict(set)
+    states: dict[str, set] = defaultdict(set)
+    prefixes: dict[str, set] = defaultdict(set)
+    for c in pycountry.countries:
+        for attr in ("alpha_2", "alpha_3", "name", "official_name", "common_name"):
+            value = getattr(c, attr, None)
+            if value:
+                countries[_fold(value)].add(c.alpha_2)
+                if ", " in value:  # "Iran, Islamic Republic of" -> "Iran", when only one has it
+                    prefixes[_fold(value.split(",")[0])].add(c.alpha_2)
+    for name, codes in prefixes.items():
+        if len(codes) == 1 and name not in countries:
+            countries[name] |= codes
+    for table in (_COUNTRY_ALIASES, _ENTRY_COUNTRY_ALIASES):
+        for name, code in table.items():
+            countries[name].add(code)
+    for name, members in _REGION_MEMBERS.items():  # "NAM" is North America, as a token reads it
+        countries[name] = set(members)
+    for sub in pycountry.subdivisions:
+        if sub.country_code == "US":
+            code = sub.code.split("-")[1]
+            states[_fold(sub.name)].add(code)
+            countries.pop(code.lower(), None)
+            states[code.lower()].add(code)
+    for name, code in _ENTRY_STATE_ALIASES.items():
+        states[name].add(code)
+    return {k: (frozenset(countries.get(k, ())), frozenset(states.get(k, ())))
+            for k in set(countries) | set(states) if k}
+
+
+def location_entries() -> list[str]:
+    """Every folded entry a profile takes, sorted: the content of location-entries.json."""
+    return sorted(_entry_index())
+
+
+def location_entry(entry) -> tuple[frozenset, frozenset] | None:
+    """(countries, US states) an allowed entry names, or None when it is neither a country
+    nor a US state (a city, an area, `Europe`). `remote` is a work arrangement: ((), ())."""
+    folded = _fold(entry)
+    if folded == "remote":
+        return frozenset(), frozenset()
+    return _entry_index().get(folded)
+
+
+_US_STATE_BY_NAME = {_fold(s.name): s.code.split("-")[1]
+                     for s in pycountry.subdivisions if s.country_code == "US"}
+
+
+def _state_code(token) -> str | None:
+    """'Texas', 'TX' or 'D.C.' -> the state's code."""
+    folded = _fold(token)
+    return _US_STATE_BY_NAME.get(folded) or (folded.upper() if folded.upper() in _US_STATE_CODES else None)
+
+
+@lru_cache(maxsize=None)
+def _us_city_states() -> dict[str, str]:
+    """Folded city name or alias -> its US state, for the names whose reading in
+    `_city_index`/`_alias_index` is a US city and whose every US namesake is in one state:
+    'Boston' is Massachusetts, 'Cambridge' (England's) is none, and 'Springfield' and 'Kansas
+    City', in several states, are none."""
+    import geonamescache
+    primary: dict[str, set] = defaultdict(set)
+    alias: dict[str, set] = defaultdict(set)
+    for c in geonamescache.GeonamesCache().get_cities().values():
+        if c["countrycode"] != "US":
+            continue
+        primary[_fold(c["name"])].add(c["admin1code"])
+        for name in map(_fold, c.get("alternatenames") or []):
+            alias[name].add(c["admin1code"])
+    cities, aliases = _city_index(), _alias_index()
+    one = lambda table, keep: {n: next(iter(s)) for n, s in table.items() if len(s) == 1 and keep(n)}
+    return (one(alias, lambda n: n not in cities and aliases.get(n) == "US")
+            | one(primary, lambda n: cities.get(n) == "US"))
+
+
+def _us_evidence(location_str) -> tuple[list[str], list[str], bool]:
+    """What a posting's location string says of US states (#569): (the states its tokens name,
+    in order; the states its US cities are in; whether a token names the US itself or a state).
+    A state token ('TX', 'Texas', 'D.C.') names its state, with two exceptions:
+    'Washington' is the state or the District, so it names a state only beside nothing, as
+    'Washington, DC' is DC alone; and a name that is a country's too ('Georgia') counts only
+    beside another US sign, so 'Tbilisi, Georgia' names no state. A city counts only when
+    every US namesake is in one state (`_us_city_states`)."""
+    classified = _expand_unresolved([(t, *_classify_token(t)) for t in _tokenize(location_str)])
+    codes = [(_state_code(t) if kind in ("us_state", "unknown") else None) for t, kind, _c in classified]
+    dual = [kind == "us_state" and len(t.strip()) > 2 and bool(_country_code(t))
+            for t, kind, _c in classified]
+    us_city = [kind == "city" and code == "US" for _t, kind, code in classified]
+    us_country = any(kind == "country" and code == "US" for _t, kind, code in classified)
+    states = []
+    for i, (token, _kind, _code) in enumerate(classified):
+        code = codes[i]
+        if not code:
+            continue
+        if _fold(token) == "washington":
+            continue  # WA or DC: a 'D.C.' beside it names DC; a city beside it names WA
+        if dual[i] and not (us_country or any(us_city)
+                            or any(c and not dual[j] for j, c in enumerate(codes) if j != i)):
+            continue
+        states.append(code)
+    cities = [_us_city_states().get(_fold(t)) or _us_city_states().get(_strip_site_suffix(_fold(t)))
+              for (t, _k, _c), is_city in zip(classified, us_city) if is_city]
+    named_us = us_country or any(c and not d for c, d in zip(codes, dual)) or any(
+        _fold(t) == "washington" for t, _k, _c in classified)
+    return list(dict.fromkeys(states)), list(dict.fromkeys(c for c in cities if c)), named_us or bool(states)
+
+
+def _state_name(code: str) -> str:
+    sub = pycountry.subdivisions.get(code=f"US-{code}")
+    return sub.name if sub else code
 
 
 @lru_cache(maxsize=None)
@@ -540,6 +672,49 @@ def names_a_place_outside_the_us(location_str) -> bool:
 
 
 def location_verdict(location_str, allowed_locations) -> tuple[bool, str] | None:
+    """Keep/cut a posting by its board `location` string against the candidate's
+    `allowed_locations` (#569): countries and regions at country level (`_country_verdict`),
+    a US state at state level. A state-only entry does not allow the whole US: a posting the
+    US would keep is matched on the states it names (`_us_evidence`). One that names none
+    ('United States', 'Remote - US') gives no evidence either way: no verdict, or a keep
+    noted "remote" when the user takes remote work and the string says remote. A cut names
+    the state ("located in Texas") unless the first place is outside the US."""
+    if not location_str or not str(location_str).strip():
+        return True, ""
+    entries = [a for a in allowed_locations if str(a).strip()]
+    states: set[str] = set()
+    by_country = []
+    for a in entries:
+        read = location_entry(a)
+        if read is not None:
+            states |= read[1]
+        if read is None or read[0] or not read[1]:
+            by_country.append(a)
+    verdict = _country_verdict(location_str, by_country)
+    if not states or (verdict is not None and verdict[0]):
+        return verdict
+    in_us = _country_verdict(location_str, [*by_country, "US"])
+    if in_us is None or not in_us[0]:
+        return verdict
+    named, city_states, names_us = _us_evidence(location_str)
+    us_cut = verdict == (False, f"located in {_country_name('US')}")
+    # A US city counts only where the country reading is a corroborated US one: 'San Jose,
+    # Costa Rica' and 'Richmond, BC' are not California or Virginia. A state token keeps
+    # beside a foreign place too ('London, UK; Boston, MA'): any listed place keeps.
+    if not named and us_cut:
+        named = city_states
+    if states.intersection(named):
+        return in_us
+    if not named:
+        if verdict is not None and not us_cut and not names_us:
+            return verdict
+        return in_us if in_us[1] == "remote" else None
+    if verdict is not None and not us_cut:
+        return verdict
+    return False, f"located in {_state_name(named[0])}"
+
+
+def _country_verdict(location_str, allowed_locations) -> tuple[bool, str] | None:
     """Decide keep/discard for a posting's board `location` string against the candidate's
     `allowed_locations`, in CODE (no LLM). Returns `(keep, note)`, the note being "remote",
     or "located in <Country>" on a discard: where the first place named is (`_cut_country`).
@@ -577,8 +752,9 @@ def location_verdict(location_str, allowed_locations) -> tuple[bool, str] | None
 
     allowed_norm = {_norm_loc(a) for a in allowed_locations if str(a).strip()}
     remote_allowed = any(_fold(a) == "remote" for a in allowed_locations)
-    allowed_codes = set().union(*(_allowed_entry_codes(a) for a in allowed_locations
-                                  if str(a).strip() and _fold(a) != "remote"))
+    allowed_codes = set().union(*(
+        read[0] if (read := location_entry(a)) is not None else _allowed_entry_codes(a)
+        for a in allowed_locations if str(a).strip() and _fold(a) != "remote"))
     # Only the places the user listed count (#206): no country is assumed, so a user who
     # will work in the US must list it.
     keep_codes = allowed_codes
@@ -653,3 +829,16 @@ def location_verdict(location_str, allowed_locations) -> tuple[bool, str] | None
 
     # (F) no evidence at all.
     return None
+
+
+def location_entries_json() -> str:
+    """apps/web/src/lib/location-entries.json, as `python3 -m ats_worker.requirements.location`
+    prints it (test_location fails when the file differs)."""
+    return json.dumps({"_comment": "Generated: cd apps/worker && PYTHONPATH=. python3 -m "
+                       "ats_worker.requirements.location > ../web/src/lib/location-entries.json. "
+                       "Every location entry a profile takes besides remote, folded (#569).",
+                       "entries": location_entries()}, indent=0) + "\n"
+
+
+if __name__ == "__main__":
+    print(location_entries_json(), end="")
