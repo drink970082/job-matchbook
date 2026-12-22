@@ -16,8 +16,6 @@ before changing them. No older research authorization schedules new provider cal
 
 - [#421](https://github.com/drink970082/job-matchbook/issues/421) OAuth sign-in for hosted AI
   clients: `feat/421-oauth-stage3` (stage 3, client metadata documents), draft PR #579 awaiting review.
-- [#580](https://github.com/drink970082/job-matchbook/issues/580) A walled Workday board read on
-  through the browser: `fix/workday-later-page-wall`, awaiting the pre-merge review.
 
 
 ## Do next — the pick order

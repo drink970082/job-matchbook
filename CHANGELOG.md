@@ -10,6 +10,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **A Workday board walled past its first page is read on in the browser (#580)**: with browser
   sources on, a bot wall on a later list page or on a detail call no longer ends the board after
   the postings plain HTTP read. The rest is read through the career page from that request on.
+- **The Gemini app signs in (#421)**: `/authorize` keeps a `state` of up to 8192 characters
+  (Google's runs past the old 1000), and one longer gets the error page instead of an error sent
+  back without the `state` the client needs to read it. The consent page names the button that
+  makes a connect code. SETUP records which hosted clients signed in, and that the Gemini app
+  keeps one custom app per hostname.
 - **Hosted AI clients sign in by client metadata document (#421, stage 3)**: the authorization
   server metadata now lists `client_id_metadata_document_supported`, so claude.ai, Claude Code,
   ChatGPT, Codex and Antigravity name their vendor's published document as `client_id` instead of

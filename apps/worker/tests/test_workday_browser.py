@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import sys
+from contextlib import contextmanager
 
 import pytest
 import requests
@@ -247,6 +248,36 @@ def test_a_page_that_does_not_open_keeps_what_plain_http_read(clock, monkeypatch
                         stopped=stopped)
     assert len(out) == 20 and [observation_error_category(e) for e in stopped] == ["bot_wall"]
     assert len(page.gone_to) == 1 and page.evaluated == []
+
+
+@pytest.mark.parametrize("failure", [{"error": "AbortError"}, {"error": "TypeError"},
+                                     {"status": 500, "headers": {}, "text": ""},
+                                     {"status": 200, "headers": {}, "text": "not json"}])
+def test_a_list_page_that_fails_in_the_browser_keeps_what_plain_http_read(clock, monkeypatch, failure):
+    page = CareerPage(Hosts(acme=_board(45)))
+    page.evaluate = lambda script, args: failure
+    _install_fake_playwright(monkeypatch, page)
+    stopped: list = []
+    out = workday.fetch(ACME, "Acme", session=Hosts(acme=_board(45, wall_page=20)), browser=True,
+                        stopped=stopped)
+    assert len(out) == 20 and [observation_error_category(e) for e in stopped] == ["bot_wall"]
+
+
+@pytest.mark.parametrize("answers", [_board(45), _board(45, wall_page=20)])
+def test_the_browser_is_opened_and_closed_once_a_board(clock, monkeypatch, answers):
+    opened, real = [], browser._chromium_page
+
+    @contextmanager
+    def counted():
+        opened.append("open")
+        with real() as page:
+            yield page
+        opened.append("closed")
+    monkeypatch.setattr(browser, "_chromium_page", counted)
+    plain, hosts = _walled_then(answers)
+    _install_fake_playwright(monkeypatch, CareerPage(hosts))
+    workday.fetch(ACME, "Acme", session=plain, browser=True, stopped=[])
+    assert opened == ["open", "closed"]
 
 
 def test_a_wall_past_the_first_page_with_browser_sources_off_stops_the_board(clock, monkeypatch):

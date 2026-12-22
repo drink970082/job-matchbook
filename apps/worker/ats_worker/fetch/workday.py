@@ -213,13 +213,23 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
 
         def _page(_http, offset):
             nonlocal total
-            resp = client.request(
-                "post", cxs + "/jobs",
-                json={"appliedFacets": {}, "limit": PAGE, "offset": offset, "searchText": ""},
-                headers=_JSON, timeout=timeout,
-            )
-            resp.raise_for_status()
-            data = resp.json()
+            try:
+                resp = client.request(
+                    "post", cxs + "/jobs",
+                    json={"appliedFacets": {}, "limit": PAGE, "offset": offset, "searchText": ""},
+                    headers=_JSON, timeout=timeout,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+            except BotWall:
+                raise
+            except Exception as exc:
+                if client.wall is None:
+                    raise
+                # Plain HTTP read postings before the wall. A list page the browser cannot
+                # read ends the board on that wall, which keeps them.
+                print(f"[fetch] {SOURCE}/{slug}: a list page failed in the browser: {exc}")
+                raise client.wall from exc
             # The board's total is on the first page alone: the later ones say 0.
             if offset == 0:
                 total = data.get("total")
@@ -254,6 +264,7 @@ class _Client:
         self._slug, self._http, self._timeout, self._browser = slug, http, timeout, browser
         self._name = ""       # the pacer's name for the client
         self._answered = False
+        self.wall = None      # the wall that ended plain HTTP after it had answered
         self._open = ExitStack()
 
     def __enter__(self):
@@ -271,6 +282,7 @@ class _Client:
             if not self._browser:
                 raise
             self._browser = False     # opened once a board
+            self.wall = wall if self._answered else None
             self._to_browser(wall)
         return self.request(method, url, **kwargs)
 
@@ -283,7 +295,7 @@ class _Client:
         try:
             self._http = self._open.enter_context(page)
         except Exception as exc:
-            if not self._answered:
+            if self.wall is None:
                 raise
             # Postings were read already: end the board on the wall, which keeps them.
             print(f"[fetch] {SOURCE}/{self._slug}: the career page did not open: {exc}")

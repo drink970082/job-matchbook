@@ -66,8 +66,8 @@ class Capabilities:
     # early, returning the postings it had walked instead of raising. The caller records
     # that error as the board's health and counts no absence from the short list.
     reports_stop: bool = False
-    # `fetch` accepts `browser`: with browser sources on, a board whose list answers plain HTTP
-    # with the bot wall is read through its own page in Chromium instead.
+    # `fetch` accepts `browser`: with browser sources on, a board that answers plain HTTP with
+    # the bot wall is read on through its own page in Chromium.
     walled_by_browser: bool = False
     # What an id listed by two boards proves (`fetch.same_posting`), one of ID_SCOPES. None: not
     # known, and it is taken for one posting, which can only keep a posting open.

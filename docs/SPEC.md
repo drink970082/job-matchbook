@@ -485,13 +485,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     phenom the pacer raises `BotWall` at once, with no wait and no retry, and sends that host
     nothing more over plain HTTP for the rest of the pass, in the board fetch, the feed and
     the re-check. The wall is remembered per client: with browser sources on, a Workday board
-    whose first list page is walled is read once through its career page, and a wall the
+    that meets the wall is read on once through its career page, and a wall the
     browser meets ends that host's browser reads for the pass too, so both clients are then
     stopped. Spacing and a 429's cooldown are per host, whichever client met them. The
     next pass asks again (`run_fetch` starts that period and `run_expire` ends it, or
     `run_once` when the pass dies first). A phenom,
-    workday or smartrecruiters board that meets the wall past its first list page stops
-    there, as the next item says. The detail pages icims, `custom` and `browser` read over
+    workday or smartrecruiters board that meets the wall past its first list page, a Workday one
+    with browser sources on only when the browser meets it too, stops there, as the next item says. The detail pages icims, `custom` and `browser` read over
     plain HTTP go through the pacer for this rule alone (neither spaced nor retried). On those
     three the first walled detail ends the board's detail calls, the postings keep what the
     list gave, and the wall goes through `stopped` to the board's health. A challenge with no
@@ -537,7 +537,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     a rate limit per host, whoever met it. Nothing answers a challenge: when the page's list
     call is itself the wall, or the page is served a challenge and never lists, the board
     stays `bot_wall`; a page that neither lists nor is walled fails as `timeout`. When plain HTTP had read
-    postings before the wall, a career page that does not open for any reason ends the board as
+    postings before the wall, a career page that does not open, or a later list page that fails in it, ends the board as
     `bot_wall` and they are kept. Each pass
     asks over plain HTTP first. The feed, the re-check and the add-a-board check still ask
     over plain HTTP, so a walled board's postings are still not re-checked.
