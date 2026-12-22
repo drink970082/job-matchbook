@@ -101,6 +101,11 @@ function describe(r: { entity: string; action: string; entity_id: number; payloa
                 default: return line(`Edited ${app}`)
             }
         }
+        // A posting an AI client added (add_posting, #570); its description is only counted.
+        case 'job_postings': {
+            const names = [text(row.company_name), text(row.job_title)].filter(Boolean).join(' - ')
+            return line(`Added the posting ${names || r.entity_id}`)
+        }
         case 'candidate_profile': return line(r.action === 'confirm' ? 'Confirmed the candidate profile' : 'Updated the candidate profile')
         // The two tables the candidate profile replaced.
         case 'candidate_preferences':

@@ -164,3 +164,10 @@ test('each row shows the profile version its verdict was judged under', () => {
   expect(screen.getByText('Judged under profile v2')).toBeInTheDocument()
   expect(screen.getAllByText(/Judged under profile/)).toHaveLength(1)
 })
+
+// #570: a posting an AI client added says so on its row; a collected one does not.
+test('a posting an AI client added says so', () => {
+  const added = { ...mockJobs[0], source_lifecycle: { ...mockJobs[0].source_lifecycle, added_by_client_at: '2026-12-22T10:00:00Z' } }
+  renderTable({ data: [added, mockJobs[1]] })
+  expect(screen.getAllByText('Added by an AI client')).toHaveLength(1)
+})

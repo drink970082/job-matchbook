@@ -4,7 +4,10 @@ import { STATUSES } from '@/lib/constants'
 import { MAX_SALARY, MIN_SALARY, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS } from '@/lib/candidate-profile'
 import { todayISO } from '@/lib/utils'
 import { addApplication, appendApplicationNotes, updateApplicationStatus } from '@/lib/application-actions'
-import { clearOverride, markJobApplied, setOverride } from '@/lib/job-actions'
+import { clearOverride, getJobPosting, markJobApplied, setOverride } from '@/lib/job-actions'
+import { addPosting } from '@/lib/mcp/add-posting'
+import { prisma } from '@/lib/db'
+import { postingView } from '@/lib/mcp/posting-view'
 import { linkApplication } from '@/lib/link-actions'
 import { setCandidateProfile } from '@/lib/profile-actions'
 import { saveSourceSettings } from '@/lib/source-settings-actions'
@@ -129,6 +132,38 @@ export function addWriteTools(server: McpServer) {
             : await setOverride(job_id, decision, reason, 'mcp')
         const row = data(result)
         return { job_id, [decision === 'clear' ? 'cleared' : 'override']: row, state: result.success ? result.state : null }
+    }))
+
+    server.registerTool('add_posting', {
+        description: 'Store one posting you found outside the operator\'s sources (a web search, a link they gave), only ' +
+            'when the operator asks. Give its own job page `url`, the company, the title and the full `description` text the ' +
+            'page states: nothing is fetched, and the text is judged as given. The title lists and the maximum age do not ' +
+            'apply. The requirements and triage stages do, as for every posting: it is in_progress until triage judges it, ' +
+            'then kept or cut with its reason. A posting already stored under its board\'s id, or with that URL and the same ' +
+            'title, is not stored again: the answer is that one (`added` false), unchanged whatever its state, closed or cut ' +
+            'included, with its application if any, and cut_reason is ignored (override_job changes its decision). A URL on ' +
+            'no board the product reads gives source `client` and source_lifecycle.source_read false: nothing closes it, so ' +
+            'check its job_url before recommending it. A URL that names a page of several postings is refused. Audited in web.',
+        inputSchema: {
+            url: z.string().min(1).max(2000).describe('The posting\'s own page, http(s).'),
+            company_name: z.string().min(1).max(300),
+            job_title: z.string().min(1).max(300),
+            description: z.string().min(1).max(100_000).describe('The full posting text, as the page states it.'),
+            location: z.string().max(300).optional(),
+            posted_at: date.optional().describe('The date the page gives for the posting, if it gives one.'),
+            cut_reason: z.string().max(500).optional().describe('Only when the operator said they do not want it: ' +
+                "stores their cut with this reason, as override_job(N, 'cut'). Ignored for a posting already stored."),
+        },
+        annotations: WRITE,
+    }, (a) => write(async () => {
+        const { added, id: jobId, matched_by } = data(await addPosting(a))
+        const posting = await getJobPosting(jobId)
+        if (!posting) throw new ToolInputError(`job ${jobId} was not found`)
+        const application = posting.application_id == null ? null : await prisma.applications.findUnique({
+            where: { id: posting.application_id },
+            select: { id: true, company_name: true, job_title: true, status: true, date_applied: true },
+        })
+        return { added, matched_by, job: postingView(posting), application }
     }))
 
     server.registerTool('set_candidate_profile', {

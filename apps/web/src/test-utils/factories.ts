@@ -75,6 +75,7 @@ export function makeInventoryPosting(over: Partial<InventoryPosting> = {}): Inve
         application_id: null,
         created_at: '2026-01-01T00:00:00.000Z',
         posted_at: null,
+        added_by: null,
         source_state: 'unknown',
         source_last_seen_at: null,
         source_absent_count: 0,

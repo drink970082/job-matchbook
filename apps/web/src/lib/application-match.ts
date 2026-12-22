@@ -68,7 +68,7 @@ export function duplicateKey(a: { company_name: string; job_title: string }): st
     return JSON.stringify([normalizeCompany(a.company_name) || a.company_name.trim(), normalizeTitle(a.job_title) || a.job_title.trim()])
 }
 
-const TRACKING = /^(utm_.*|gh_src|src|source|ref|referrer|lever-source.*|lever-origin)$/i
+export const TRACKING = /^(utm_.*|gh_src|src|source|ref|referrer|lever-source.*|lever-origin)$/i
 
 // The page a URL names: scheme, trailing slash and tracking parameters dropped. Query
 // values and a fragment holding a digit are kept: many boards carry the posting id there

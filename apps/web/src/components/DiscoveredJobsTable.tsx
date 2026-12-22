@@ -176,6 +176,9 @@ export function DiscoveredJobsTable({
                                             Last seen {unseenDays(job, now)}d ago
                                         </div>
                                     )}
+                                    {job.source_lifecycle.added_by_client_at && (
+                                        <div className="text-xs text-muted-foreground">Added by an AI client</div>
+                                    )}
                                     {job.profile_version != null && (
                                         <div className="text-xs text-muted-foreground">Judged under profile v{job.profile_version}</div>
                                     )}
