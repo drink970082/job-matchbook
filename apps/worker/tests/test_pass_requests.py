@@ -463,10 +463,11 @@ def test_a_launch_tick_skipped_by_a_request_forces_its_run_now_pass_only_if_none
     monkeypatch.setattr(run, "run_once", lambda *, db_path, trigger=None, on_start=None, **_: (
         passes.append(trigger), _fake_pass(db_path, trigger, on_start)))
     monkeypatch.setattr(run, "_clock", lambda: NOW)
-    launch_tried, threads = threading.Event(), []
+    has_lock, launch_tried, threads = threading.Event(), threading.Event(), []
     waits = run.requested_pass_waits
 
     def held(*a, **k):                                  # the request holds the lock till then
+        has_lock.set()
         assert launch_tried.wait(10)
         return waits(*a, **k)
     monkeypatch.setattr(run, "requested_pass_waits", held)
@@ -476,6 +477,7 @@ def test_a_launch_tick_skipped_by_a_request_forces_its_run_now_pass_only_if_none
         def start(self):
             threads.append(self)
             super().start()
+            assert has_lock.wait(10)                    # the launch tick comes after it
     monkeypatch.setattr(run.threading, "Thread", _Thread)
     monkeypatch.setattr(run, "_start_check_loop", lambda tick: tick())   # each poll fires at once
     run.main(["--db", dbfile, "--env", str(tmp_path / "none.env"), "--run-now"])
