@@ -32,6 +32,15 @@ test('a request is one row; its answer reads as the worker wrote it, and silence
     expect((await getRunState(999)).request).toBeNull()
 })
 
+test('a request the worker expired reads as no answer, not as a pass its log explains', async () => {
+    // A clock ahead of the worker's is expired at once; a late worker expires it after 40 s.
+    const { id } = await requestPass()
+    await prisma.pass_requests.update({ where: { id }, data: { claimed_at: new Date().toISOString(), outcome: 'expired' } })
+    expect((await getRunState(id)).request).toBe('no_answer')
+    await prisma.pass_requests.update({ where: { id }, data: { requested_at: ago(60_000) } })
+    expect((await getRunState(id)).request).toBe('no_answer')
+})
+
 test('running is the newest pass running within its interval; its spend shows only when metered', async () => {
     expect(await getRunState()).toEqual({ request: null, lastStarted: null, running: false, spentUsd: null, container: false })
     await pass({ status: 'running', started_at: ago(60_000), config_json: '{"schedule_hours":4,"container":true}' })

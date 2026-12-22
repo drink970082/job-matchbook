@@ -6,7 +6,8 @@ import { latestPass } from '@/lib/latest-pass'
 // "Run a pass now" (#551): the web asks, the worker daemon decides. A `pass_requests` row; the
 // daemon's poll claims it within 5 s and answers under the pass lock: `started`, `already_running`,
 // or `too_soon` (15 minutes after the last pass started, schedule.py `requested_pass_waits`). A
-// request older than 40 s is never run (polls.PASS_REQUEST_WINDOW_S). No MCP tool asks for one.
+// request older than 40 s is never run (polls.PASS_REQUEST_WINDOW_S): the worker answers it
+// `expired`, which reads as no answer. No MCP tool asks for one.
 
 const WAIT_MS = 40_000
 const HOUR = 3_600_000
@@ -42,7 +43,8 @@ export async function getRunState(requestId?: number): Promise<RunState> {
     const waited = row ? now - Date.parse(row.requested_at) >= WAIT_MS : false
     const request: RequestState | null = !row ? null
         : row.outcome === 'started' || row.outcome === 'already_running' || row.outcome === 'too_soon' ? row.outcome
-            : !waited ? 'asked' : row.claimed_at ? 'not_started' : 'no_answer'
+            : row.outcome === 'expired' ? 'no_answer'
+                : !waited ? 'asked' : row.claimed_at ? 'not_started' : 'no_answer'
     const spent = pass?.counts.triage?.spent_usd
     return {
         request,

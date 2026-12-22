@@ -85,7 +85,7 @@ def answer_pass_requests(db_path, *, start, now=None) -> int:
     which makes one attempt for all of them on a thread of its own, under the pass lock, and gives
     each the same outcome), so this poll goes on answering while the pass runs: at most one
     attempt per poll, however many requests came. Every unclaimed request outside the window is
-    claimed with no pass, so none runs later. Returns how many were handed on; requests older
+    claimed as `expired` with no pass, so none runs later. Returns how many were handed on; requests older
     than a day are deleted."""
     clock = time.time if now is None else lambda: now
     conn = db.connect(db_path)

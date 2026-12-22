@@ -311,7 +311,7 @@ model pass_requests {
   id           Int     @id @default(autoincrement())
   requested_at String
   claimed_at   String?
-  outcome      String? // started | already_running | too_soon; null on a claimed row: the worker log says why no pass started
+  outcome      String? // started | already_running | too_soon | expired (no answer within 40 s); null on a claimed row: the worker log says why no pass started
 }
 
 // "Test connection" requests (#253): the web inserts a row, the worker answers it with
