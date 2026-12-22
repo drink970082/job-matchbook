@@ -3,6 +3,8 @@ career site's paged list as a watchlist board (#581). Synthetic responses in the
 endpoints answer with; no network."""
 from __future__ import annotations
 
+import re
+
 import pytest
 import requests
 
@@ -10,7 +12,7 @@ from ats_worker import db, pipeline
 from ats_worker.fetch import board_has_listings, fetch_company, oracle
 from ats_worker.util import POSTING_FIELDS
 from tests._helpers import FakeSession, insert_boards
-from tests._walls import Resp
+from tests._walls import Resp, challenge
 
 # The detail body's internal RequisitionId DIFFERS from the URL req id on purpose:
 # the adapter must key on the URL id (what the resolver surfaced), not the body's.
@@ -101,8 +103,8 @@ def _finder(params):
 class Site:
     """`ids` listed newest first; `total` the TotalJobsCount each page states (default: len)."""
 
-    def __init__(self, ids, *, total=None, details=None, then=None):
-        self.ids, self.total, self.then = list(ids), total, then
+    def __init__(self, ids, *, total=len, details=None, then=None, page_answer=None):
+        self.ids, self.total, self.then, self.page_answer = list(ids), total, then, page_answer
         self.details_of = details or {}
         self.lists, self.details = [], []
 
@@ -110,9 +112,12 @@ class Site:
         if url == LIST:
             f = _finder(params)
             self.lists.append(f)
+            refused = self.page_answer and self.page_answer(int(f["offset"]))
+            if refused:
+                return refused
             at, size = int(f["offset"]), min(int(f["limit"]), 200)
             ids = self.ids[at:at + size]
-            total = len(self.ids) if self.total is None else self.total
+            total = len(self.ids) if self.total is len else self.total
             if self.then:                # the site changes after this page
                 self.ids, self.then = self.then, None
             return Resp(data={"items": [{"TotalJobsCount": total, "requisitionList": [
@@ -147,8 +152,7 @@ def test_the_list_is_read_to_its_total_newest_first_without_facets():
     # The same, and the total is read before the change only: still one short.
     Site([str(n) for n in range(150)], then=["new"] + [str(n) for n in range(150)], total=151),
     Site([str(n) for n in range(150)], total=151),     # the total says one more than was listed
-    Site([str(n) for n in range(150)], total="150"),   # not a number
-], ids=["shifted", "shifted-one-total", "short", "untyped"])
+], ids=["shifted", "shifted-one-total", "short"])
 def test_a_list_that_does_not_add_up_proves_no_absence(site):
     complete: set = set()
     oracle.fetch(SLUG, "Acme", session=site, complete=complete)
@@ -243,3 +247,61 @@ def test_a_posting_the_feed_stored_is_the_same_row_from_the_board(db_path):
     _pass(conn, Site(["7"]), PASSES[0])
     rows = conn.execute("SELECT external_id, company_slug, job_url FROM job_postings").fetchall()
     assert [tuple(r) for r in rows] == [("7", SLUG, feed_row["job_url"])]
+
+
+@pytest.mark.parametrize("total", ["150", None, 150.0, True])
+def test_a_list_without_a_whole_number_total_is_malformed(total):
+    site = Site([str(n) for n in range(150)], total=total)
+    with pytest.raises(ValueError, match="whole-number total"):
+        oracle.fetch(SLUG, "Acme", session=site)
+    assert len(site.lists) == 1 and site.details == []
+
+
+def test_a_host_that_ignores_the_offset_stops_at_the_first_repeated_page():
+    site = Site([str(n) for n in range(300)])
+
+    class Stuck:
+        def get(self, url, params=None, **kw):
+            if url == LIST:
+                params = {**params, "finder": re.sub(r"offset=\d+", "offset=0", params["finder"])}
+            return site.get(url, params=params, **kw)
+    with pytest.raises(ValueError, match="no new posting"):
+        oracle.fetch(SLUG, "Acme", session=Stuck())
+    assert len(site.lists) == 2 and len(site.details) == 100   # the first page's, once
+
+
+def _stored(conn, ids):
+    _pass(conn, Site(ids), PASSES[0])
+    assert _open(conn) == set(ids)
+
+
+@pytest.mark.parametrize("answer", [lambda: Resp(503), lambda: challenge(403)], ids=["503", "bot wall"])
+def test_a_list_that_fails_after_its_first_page_closes_nothing(db_path, answer):
+    conn = db.connect(db_path)
+    insert_boards(conn, [{"source": "oracle", "slug": SLUG, "name": "Acme"}])
+    ids = [str(n) for n in range(150)]
+    _stored(conn, ids)
+    for now in PASSES[1:]:       # page 2 fails on every later pass; the second half is unread
+        _pass(conn, Site(ids[:100] + ["new"], page_answer=lambda at: at and answer()), now)
+    assert _open(conn) >= set(ids)
+    # The adapter itself: a 503 raises (the board failed); the wall ends the walk through
+    # `stopped`. Neither fills `complete`.
+    complete, stopped = set(), []
+    site = Site(ids, page_answer=lambda at: at and answer())
+    try:
+        oracle.fetch(SLUG, "Acme", session=site, complete=complete, stopped=stopped)
+    except requests.HTTPError:
+        assert answer().status_code == 503
+    else:
+        assert len(stopped) == 1
+    assert complete == set()
+
+
+@pytest.mark.parametrize("answer", [Resp(404), Resp(data={"items": [], "count": 0})], ids=["404", "no item"])
+def test_a_removed_requisition_raises_the_404_the_re_check_closes(answer):
+    class Removed:
+        def get(self, url, **kw):
+            return answer
+    with pytest.raises(requests.HTTPError) as exc:
+        oracle.fetch_one(SLUG, "7", "Acme", session=Removed())
+    assert exc.value.response.status_code == 404

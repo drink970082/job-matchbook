@@ -603,6 +603,15 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   | Jobvite | `jobs.jobvite.com` | detail (JSON-LD) | yes | no (feed-only) |
   | Embedded Greenhouse | custom domains `?gh_jid=` | via greenhouse | yes, enriching (I/O token scrape) | no (feed-only) |
 
+  A board whose list carries no description (workday, smartrecruiters, phenom, oracle, icims)
+  costs one detail call per posting the stub gate keeps, on every pass, stored ones included:
+  on a large oracle or smartrecruiters board (thousands of postings) the title and age filters
+  set that number. An oracle list page whose `TotalJobsCount` is not a whole number, or that
+  lists no posting the earlier pages did not, is a malformed response and fails the board, so a
+  host that ignores the offset is not walked again and again. A requisition no longer posted
+  answers its detail call with a 404 (one with no item is taken for one), which the re-check
+  closes.
+
 - **`scope.py` — the scope filter.** `prefilter_postings` runs on both ingestion paths before
   anything is stored: keep a title containing a `title_include` key (substring), drop
   one carrying a `title_exclude` key (whole word), drop a parsed `posted_at` older than

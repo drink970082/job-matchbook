@@ -28,7 +28,7 @@ import requests
 
 from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._paged import paged_details, whole_list
-from ats_worker.util import get_redirect_safe, html_to_text, slug_url, to_iso_date
+from ats_worker.util import get_redirect_safe, gone, html_to_text, slug_url, to_iso_date
 
 SOURCE = "oracle"
 CAPABILITIES = Capabilities(
@@ -109,7 +109,9 @@ def tenant(slug: str) -> str:
 def fetch_one(slug: str, external_id: str, company_name: str,
               session: requests.Session | None = None,
               timeout: int = 20) -> dict | None:
-    """Fetch ONE Oracle requisition by id. Returns a canonical posting or None."""
+    """Fetch ONE Oracle requisition by id. Returns a canonical posting or None. A requisition
+    no longer posted answers 404 (seen 2026-12-22); one that answers with no item raises as
+    the 404 it amounts to, so the re-check closes it."""
     http = session or requests
     host, _ = _split_slug(slug)
     if not host or not external_id:
@@ -117,7 +119,14 @@ def fetch_one(slug: str, external_id: str, company_name: str,
     resp = get_redirect_safe(http, slug_url(API, host=host, req_id=external_id),
                              timeout=timeout)
     resp.raise_for_status()
-    return parse_job(resp.json(), slug, external_id, company_name)
+    payload = resp.json()
+    if _no_requisition(payload):
+        raise gone("oracle requisition answered with no item")
+    return parse_job(payload, slug, external_id, company_name)
+
+
+def _no_requisition(payload) -> bool:
+    return isinstance(payload, dict) and payload.get("items") == []
 
 
 def _list_url(slug: str) -> tuple[str, str]:
@@ -129,8 +138,8 @@ def _list_url(slug: str) -> tuple[str, str]:
 
 
 def _list_page(http, url: str, site: str, offset: int, limit: int, timeout: int):
-    """(postings, TotalJobsCount) of one list page. A response without the search item is
-    malformed, not an empty board."""
+    """(postings, TotalJobsCount) of one list page. A response without the search item, or
+    without a whole-number total, is malformed, not an empty board."""
     finder = (f"findReqs;siteNumber={site},facetsList=NONE,limit={limit},offset={offset},"
               "sortBy=POSTING_DATES_DESC")
     resp = get_redirect_safe(http, url, timeout=timeout, params={
@@ -140,7 +149,10 @@ def _list_page(http, url: str, site: str, offset: int, limit: int, timeout: int)
     items = data.get("items") if isinstance(data, dict) else None
     if not isinstance(items, list) or not items or not isinstance(items[0], dict):
         raise ValueError("oracle list answered without its search item")
-    return items[0].get("requisitionList") or [], items[0].get("TotalJobsCount")
+    total = items[0].get("TotalJobsCount")
+    if type(total) is not int:
+        raise ValueError(f"oracle list answered without a whole-number total: {total!r}")
+    return items[0].get("requisitionList") or [], total
 
 
 def has_listings(slug: str, session: requests.Session | None = None,
@@ -179,7 +191,11 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
     def _page(http, offset):
         stubs, total = _list_page(http, url, site, offset, PAGE, timeout)
         if stubs:                # a page past the end states nothing
-            listed.update(str(s["Id"]) for s in stubs if s.get("Id"))
+            ids = {str(s["Id"]) for s in stubs if s.get("Id")}
+            if not ids - listed:
+                # A host that ignores the offset would be walked, and its details asked, forever.
+                raise ValueError(f"oracle list page at offset {offset} lists no new posting")
+            listed.update(ids)
             totals.append(total)
         return stubs, total
 
@@ -194,7 +210,7 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
             resp = get_redirect_safe(http, slug_url(API, host=host, req_id=pid), timeout=timeout)
             resp.raise_for_status()
             payload = resp.json()
-            if isinstance(payload, dict) and payload.get("items") == []:
+            if _no_requisition(payload):
                 return None      # answered: no such requisition now
             return parse_job(payload, slug, pid, company_name)
         return detail(job)   # None skips one bad posting
