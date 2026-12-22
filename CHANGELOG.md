@@ -7,6 +7,13 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Setup texts send the user to the right place (#553)**: a site that needs a custom recipe names what
+  the onboard-board skill needs (a coding agent, a checkout and Python on that machine) and that a
+  hosted AI client cannot run it, on the Sources page and over MCP. Settings gives a container worker
+  the `worker-browser` image and the rebuild command for browser sources, and the container command
+  when "Test connection" gets no answer; the worker's own messages about the missing browser extra
+  (a pass, a browser board, `make doctor`) say the same in its container. `.env.example` and SETUP document `WEB_BIND`: a private mesh
+  address only, never `0.0.0.0`.
 - **A pass that only fetches needs no AI provider (#552)**: until the profile is confirmed, a
   missing provider no longer fails the pass `settings_invalid`, so a new install sees postings
   before it chooses and pays for one. A malformed stored value still fails it, as does what the web

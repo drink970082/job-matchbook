@@ -1,7 +1,7 @@
 'use server'
 
 import { prisma } from '@/lib/db'
-import { latestPass } from '@/lib/latest-pass'
+import { latestPass, workerInContainer } from '@/lib/latest-pass'
 import {
     keyBaseUrls, OPENROUTER_BASE_URL, PROVIDER_COLUMNS, type ProviderRow, validateProviderRow,
 } from '@/lib/provider-settings'
@@ -34,12 +34,8 @@ export async function getProviderSettings() {
         lastPass: pass ? {
             started_at: pass.startedAt,
             requirements: pass.config.requirements ?? null, triage: pass.config.triage ?? null,
-            // null when the row predates the key: unknown, so the compose profile decides.
-            container: typeof pass.config.container === 'boolean' ? pass.config.container : null,
         } : null,
-        // Before the first pass: `COMPOSE_PROFILES` (passed through by compose) names the
-        // `worker` profile when the worker runs in its container.
-        composeWorker: (process.env.COMPOSE_PROFILES ?? '').split(',').includes('worker'),
+        container: workerInContainer(pass),
     }
 }
 

@@ -450,7 +450,7 @@ test('add_source tries a careers page as a Phenom board, and a guess is never ad
     expect(await prisma.watchlist.count()).toBe(0)
     const yes = await withWorker(() => null, () => write('add_source', { url, name: 'Acme' }))
     expect(yes.result.data.source).toMatchObject({ source: 'phenom', slug: 'careers.acme.com/acme.com' })
-    expect((await write('add_source', { url: 'https://www.acme.com/about', name: 'Acme' })).text).toContain('needs a custom recipe')
+    expect((await write('add_source', { url: 'https://www.acme.com/about', name: 'Acme' })).text).toMatch(/needs a custom recipe .*coding agent .*a hosted AI client cannot do it/)
 })
 
 // --- failures ---------------------------------------------------------------------------------

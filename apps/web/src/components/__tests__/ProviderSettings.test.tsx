@@ -16,7 +16,7 @@ const NULL_ROW = Object.fromEntries(['provider', 'requirements', 'triage'].flatM
     ['backend', 'base_url', 'model', 'effort'].map((f) => [`${p}_${f}`, null])))
 const STORED = { ...NULL_ROW, requirements_call_cap: null, requirements_workers: null, triage_limit: 50, triage_spend_cap_usd: null,
     provider_backend: 'api', provider_model: 'm-1', provider_base_url: 'https://llm.example/v1', triage_backend: 'openrouter-native' }
-const loaded = (over: object = {}) => ({ settings: null, keys: [], lastPass: null, ...over })
+const loaded = (over: object = {}) => ({ settings: null, keys: [], lastPass: null, container: false, ...over })
 const options = (label: string) => Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map((o) => o.value)
 
 beforeEach(() => {
@@ -84,7 +84,7 @@ it('a key is written, never read back: set sends the typed value once, then the 
 })
 
 it('a container worker is not offered the subscription CLIs', async () => {
-    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, lastPass: { started_at: 'x', container: true,
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, container: true, lastPass: { started_at: 'x',
         requirements: { backend: 'api', model: 'm-1' }, triage: { backend: 'openrouter-native' } } }) as any)
     render(<ProviderSettings />)
     await screen.findByLabelText('Default provider')
@@ -92,30 +92,14 @@ it('a container worker is not offered the subscription CLIs', async () => {
     expect(screen.getByText(/http:\/\/host\.docker\.internal:11434/)).toBeInTheDocument()
 })
 
-it('before the first pass the compose worker profile hides them; a saved one stays, marked', async () => {
+it('a saved subscription CLI stays for a container worker, marked', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'codex' },
-        composeWorker: true }) as any)
+        container: true }) as any)
     render(<ProviderSettings />)
     const select = await screen.findByLabelText('Default provider')
     expect(options('Default provider')).toEqual(['', 'ollama', 'codex', 'api'])
     expect(within(select).getByRole('option', { name: 'codex (native deploy only)' })).toBeInTheDocument()
     expect(options('Requirements stage provider')).toEqual(['', 'ollama', 'api'])
-})
-
-it('a pass row without the container key is unknown, so the compose profile decides', async () => {
-    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, composeWorker: true,
-        lastPass: { started_at: 'x', container: null, requirements: null, triage: null } }) as any)
-    render(<ProviderSettings />)
-    await screen.findByLabelText('Default provider')
-    expect(options('Default provider')).toEqual(['', 'ollama', 'api'])
-})
-
-it('a native pass outranks the compose profile', async () => {
-    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, composeWorker: true,
-        lastPass: { started_at: 'x', container: false, requirements: null, triage: null } }) as any)
-    render(<ProviderSettings />)
-    await screen.findByLabelText('Default provider')
-    expect(options('Default provider')).toEqual(['', 'ollama', 'codex', 'claude-code', 'api'])
 })
 
 it('test connection asks the worker and shows each stage, a wrong key as provider_auth', async () => {
@@ -145,12 +129,13 @@ it('test connection asks the worker and shows each stage, a wrong key as provide
 })
 
 it.each([
-    ['claimed but never answered reads as lost', true, /recorded no result within two minutes/, /No answer from the worker/],
-    ['never claimed reads as no answer', false, /No answer from the worker within two minutes/, /recorded no result/],
-])('a test %s, after the two-minute wait and not before', async (_name, claimed, shown, absent) => {
+    ['claimed but never answered reads as lost', true, /recorded no result within two minutes/, /No answer from the worker/, false],
+    ['never claimed reads as no answer', false, /No answer from the worker within two minutes/, /recorded no result|docker/, false],
+    ['never claimed by a container worker gives its command', false, /No answer from the worker within two minutes/, /python3/, true],
+])('a test %s, after the two-minute wait and not before', async (_name, claimed, shown, absent, container) => {
     jest.useFakeTimers()
     try {
-        jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED }) as any)
+        jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, container }) as any)
         jest.mocked(requestConnectionTest).mockResolvedValue({ id: 3 })
         jest.mocked(getConnectionTest).mockResolvedValue({ finished: false, claimed, results: null })
         render(<ProviderSettings />)
@@ -161,6 +146,8 @@ it.each([
         await act(async () => { await jest.advanceTimersByTimeAsync(2000) })
         expect(screen.getByText(shown)).toBeInTheDocument()
         expect(screen.queryByText(absent)).toBeNull()
+        if (!claimed) expect(screen.getByText(container ? 'docker compose run --rm worker --test-connection'
+            : 'python3 -m ats_worker.run --test-connection')).toBeInTheDocument()
         expect(screen.getByRole('button', { name: 'Test connection' })).toBeEnabled()
     } finally {
         jest.useRealTimers()

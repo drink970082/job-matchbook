@@ -526,7 +526,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
     under-patches and is not used. Without the extra the context is not patched, and the
     executor says so once in a pass that renders a browser board. It and `make doctor` look
-    for the extra the same way (`stealth.py`): one too old to have `Stealth` is missing.
+    for the extra the same way (`stealth.py`): one too old to have `Stealth` is missing. Every message about
+    the missing extra (a pass, a browser board, `make doctor`) names how this worker gets it
+    (`stealth.install_hint`): the `worker-browser` image and the rebuild in its container, else
+    the pip install.
     A browser list page is read once its cards held still for 2s (at most 15 reads), since a
     client can replace the server's cards after they match (Citadel's `?page=N` shows page 1's
     cards first, for up to 1.3s). A page that adds no posting is asked for once more after a 5s pause before the
@@ -962,12 +965,13 @@ through Prisma and writes only through Server Actions.
     worker (§6), and a saved one reads "native deploy only". "Test connection" inserts a
     `connection_tests` row and polls it for two minutes; the worker answers it (§7.1
     `run.py`), so the web never holds a key. A claimed row with no result is still running
-    until that wait ends; only then does the form report the result as lost.
+    until that wait ends; only then does the form report the result as lost. With no
+    answer it gives the `--test-connection` command of the deploy, the container's or the native one.
   - **Sources** (`SourceSettings`, `lib/source-settings-actions.ts`, the rules in
     `lib/source-settings.ts`): the web is the only writer of `runtime_settings`' source
     columns: the Simplify feed on or off with its category keep-list (a JSON array; the
-    feed on with none is refused), browser sources on or off (with the Playwright install
-    line), and the pass interval (a divisor of 24). A save writes only these four
+    feed on with none is refused), browser sources on or off (with how the worker
+    gets Playwright: the `worker-browser` image for a container worker, §6, else the install line), and the pass interval (a divisor of 24). A save writes only these four
     columns, is audited as `runtime_settings` ("Updated the source settings"), and is
     validated by the `sources_*` cases of `runtime-settings-cases.json`, which the worker
     runs through `settings.resolve`. When the last pass recorded browser sources on and
@@ -2276,6 +2280,7 @@ changes it.
 | With no database named, the worker stops before it opens or creates one | `apps/worker/tests/test_run.py::test_without_a_database_the_worker_stops_before_it_opens_or_creates_one` |
 | `make doctor` says when a stored provider has no key | `apps/worker/tests/test_doctor.py::test_the_settings_row_says_when_a_needed_key_is_missing` |
 | `make doctor` names a missing browser extra while browser sources are on | `apps/worker/tests/test_doctor.py::test_the_browser_extra_row_names_what_is_missing` |
+| A container worker is told to use the browser image, not pip | `apps/worker/tests/test_doctor.py::test_a_container_worker_is_told_to_use_the_browser_image` |
 | A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
 | On a confirmed profile, no provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
 | Before the confirmation a pass fetches without a provider | `apps/worker/tests/test_runtime_settings_pass.py::test_a_pass_before_the_confirmation_fetches_without_a_provider` |

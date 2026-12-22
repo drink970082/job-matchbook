@@ -21,7 +21,7 @@ from decimal import Decimal
 
 import requests
 
-from . import db, triage, pipeline, profile, provider_check
+from . import db, triage, pipeline, profile, provider_check, stealth
 from . import settings as settings_mod
 from .fetch import WALLED_BY_BROWSER_SOURCES, fetch_company, fetch_one_company, pass_boundary
 from .feed import embedded_gh, simplify
@@ -200,7 +200,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None) -> None:
                   for c in companies) and not playwright_available()):
             print("[browser] browser sources are on, but this worker has no Playwright: "
                   "every browser-source board fails this pass, and a board behind the bot "
-                  "wall stays there (install requirements-browser.txt)")
+                  f"wall stays there ({stealth.install_hint()})")
         # With browser sources on, a board that walls plain HTTP is read through its own page
         # in Chromium (`fetch.WALLED_BY_BROWSER_SOURCES`), where Playwright is installed.
         walled_by_browser = st.browser_sources and playwright_available()
@@ -529,7 +529,7 @@ def playwright_available() -> bool:
 def in_container() -> bool:
     """Whether this worker runs in a container, recorded with each pass: the web marks
     the subscription CLI providers (codex, claude-code) "native deploy only" then."""
-    return os.path.exists("/.dockerenv")
+    return stealth.in_container()
 
 
 def check_providers(db_path, *, http=requests, build=None) -> list[dict]:

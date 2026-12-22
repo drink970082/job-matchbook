@@ -4,7 +4,7 @@
  * save touches the other's columns.
  */
 import { getActivityTimeline } from '@/lib/audit-actions'
-import { saveProviderSettings } from '@/lib/provider-actions'
+import { getProviderSettings, saveProviderSettings } from '@/lib/provider-actions'
 import { getSourceSettings, saveSourceSettings } from '@/lib/source-settings-actions'
 import { prisma, resetDb } from '@/test-utils/db'
 
@@ -36,6 +36,29 @@ test('a save is audited, a repeat is a no-op, and a refused row writes nothing',
     const audits = await prisma.audit_log.findMany({ where: { entity: 'runtime_settings' } })
     expect(audits.map((a) => a.action)).toEqual(['add'])
     expect((await getActivityTimeline()).items.map((i) => i.text)).toContain('Updated the source settings')
+})
+
+test('the last pass says whether the worker runs in a container; before one says it, the compose profile does', async () => {
+    const before = process.env.COMPOSE_PROFILES
+    const both = async () => [(await getSourceSettings()).container, (await getProviderSettings()).container]
+    const pass = (day: number, config: object) => prisma.pass_records.create({ data: { started_at: `2026-12-0${day}T00:00:00.000Z`,
+        status: 'ok', config_json: JSON.stringify(config), counts_json: '{}' } })
+    try {
+        delete process.env.COMPOSE_PROFILES
+        expect(await both()).toEqual([false, false])
+        process.env.COMPOSE_PROFILES = 'other,worker'
+        expect(await both()).toEqual([true, true])
+        await pass(1, {}) // a record of before the key
+        expect(await both()).toEqual([true, true])
+        await pass(2, { container: false })
+        expect(await both()).toEqual([false, false])
+        delete process.env.COMPOSE_PROFILES
+        await pass(3, { container: true })
+        expect(await both()).toEqual([true, true])
+    } finally {
+        if (before === undefined) delete process.env.COMPOSE_PROFILES
+        else process.env.COMPOSE_PROFILES = before
+    }
 })
 
 test('the last pass tells the form whether the worker has Playwright', async () => {

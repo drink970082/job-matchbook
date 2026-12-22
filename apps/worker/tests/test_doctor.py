@@ -184,6 +184,25 @@ def test_the_browser_extra_row_names_what_is_missing(tmp_path, absent, stealth, 
     assert ("requirements-browser.txt" in row.detail) is not ok
 
 
+def test_a_container_worker_is_told_to_use_the_browser_image(tmp_path, monkeypatch, capsys):
+    # #553: pip installs nothing in the image; WORKER_TARGET picks the one with the extra.
+    from ats_worker import run, stealth
+    from ats_worker.fetch import browser
+    monkeypatch.setattr(stealth, "in_container", lambda: True)
+    path = tmp_path / "applications.db"
+    _make_db(str(path), browser_sources=1)
+    row = _by_label(_run(db_path=str(path), stealth=lambda: None,
+                         find_spec=lambda n: None if n == "playwright" else object()))["browser extra"]
+    assert run.in_container() is True
+    for text in (row.detail, stealth.install_hint()):
+        assert "WORKER_TARGET=worker-browser" in text and "docker compose up -d --build worker" in text
+        assert "pip" not in text
+    monkeypatch.setattr(browser, "stealth_class", lambda: None)
+    monkeypatch.setattr(browser, "_unpatched_said", False)
+    browser._stealth_context(lambda: None)
+    assert "WORKER_TARGET=worker-browser" in capsys.readouterr().out
+
+
 def test_doctor_and_a_pass_agree_on_an_old_stealth_extra(tmp_path, monkeypatch, capsys):
     # 1.x is found by find_spec and has no `Stealth`, so a pass renders without it.
     monkeypatch.setitem(sys.modules, "playwright_stealth", types.ModuleType("playwright_stealth"))

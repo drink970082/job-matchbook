@@ -80,7 +80,10 @@ export function SourceSettings() {
                 </label>
                 <Help>
                     Fetch the watchlist boards whose source is <code>browser</code>. They drive a headless Chromium, so the
-                    worker needs Playwright: <code>pip install -r requirements-browser.txt &amp;&amp; playwright install chromium</code>.
+                    worker needs Playwright: {loaded.container
+                        ? <>set <code>WORKER_TARGET=worker-browser</code> in <code>.env</code> beside <code>docker-compose.yml</code>, then
+                            run <code>docker compose up -d --build worker</code> there.</>
+                        : <><code>pip install -r requirements-browser.txt &amp;&amp; playwright install chromium</code> in <code>apps/worker</code>.</>}{' '}
                     Off, those boards are skipped and shown as disabled. On, a Workday board that answers the worker
                     with a bot wall is also read through its own career page in Chromium.
                 </Help>

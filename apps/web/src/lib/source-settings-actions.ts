@@ -1,7 +1,7 @@
 'use server'
 
 import { prisma } from '@/lib/db'
-import { latestPass } from '@/lib/latest-pass'
+import { latestPass, workerInContainer } from '@/lib/latest-pass'
 import { SOURCE_COLUMNS, type SourceRow, validateSourcesRow } from '@/lib/source-settings'
 
 // --- Settings, sources (#254): the web is the only writer -----------------------------
@@ -25,6 +25,7 @@ export async function getSourceSettings() {
             // null: the pass did not check (browser sources were off, or a pass from before #254)
             playwright: typeof pass.config.playwright === 'boolean' ? pass.config.playwright : null,
         } : null,
+        container: workerInContainer(pass),
     }
 }
 
