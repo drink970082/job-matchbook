@@ -93,10 +93,17 @@ async function makeCode(): Promise<string> {
     }
 }
 
-// Submits the consent form; the answer and, for a redirect, its parameters.
+// Submits the consent form; the answer and, for the page that goes back to the client, the address it
+// goes to (its meta refresh, which must equal its link) and that address's parameters.
 async function submit(issuer: string, fields: Record<string, string>) {
     const res = await fetchFn(`${issuer}/authorize`, form(fields))
-    const location = res.headers.get('location')
+    const html = await res.clone().text()
+    const unesc = (v: string) => v.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    const refresh = /<meta http-equiv="refresh" content="0;url=([^"]*)">/.exec(html)?.[1]
+    const link = /<a href="([^"]*)">continue<\/a>/.exec(html)?.[1]
+    if (refresh !== link) throw new Error('the meta refresh and the link differ')
+    const location = refresh === undefined ? null : unesc(refresh)
+    expect(res.headers.get('location')).toBeNull()
     return { res, location, params: location ? new URL(location).searchParams : null }
 }
 
@@ -155,7 +162,7 @@ describe.each([['an own origin', OWN, ''], ['a path prefix', PREFIXED, '/ats']])
         expect(page.html).toContain('Enter a code only for a connection you started yourself')
         expect(page.html).toContain(`action="${url}/authorize"`)
         const done = await submit(url, { request: page.id!, code: (await makeCode()).toLowerCase(), scope: 'read_write', decision: 'approve' })
-        expect(done.res.status).toBe(303)
+        expect(done.res.status).toBe(200)
         expect(done.location!.startsWith(`${CLAUDE}?`)).toBe(true)
         expect([done.params!.get('state'), done.params!.get('iss')]).toEqual(['state-123', url])
 
@@ -189,7 +196,7 @@ describe.each([['an own origin', OWN, ''], ['a path prefix', PREFIXED, '/ats']])
         authUrl.searchParams.set('redirect_uri', 'http://127.0.0.1:43123/callback')
         const page = await consent(authUrl)
         expect(page.html).toContain('This client runs on a computer, not at an AI vendor')
-        expect(page.res.headers.get('content-security-policy')).toContain("form-action 'self' http://127.0.0.1:43123;")
+        expect(page.res.headers.get('content-security-policy')).toContain("form-action 'self';")
         const done = await submit(url, { request: page.id!, code: await makeCode(), scope: 'read', decision: 'approve' })
         expect(done.location!.startsWith('http://127.0.0.1:43123/callback?')).toBe(true)
         const res = await tokenRequest(url, { grant_type: 'authorization_code', code: done.params!.get('code')!, redirect_uri: 'http://127.0.0.1:43123/callback',
@@ -292,7 +299,7 @@ describe('connect codes', () => {
         expect(await held.res.text()).toContain('your code still works')
         resetLimits()
         const ok = await submit(OWN, { request: id!, code, scope: 'read', decision: 'approve' })
-        expect([ok.res.status, ok.params?.get('iss')]).toEqual([303, OWN])
+        expect([ok.res.status, ok.params?.get('iss')]).toEqual([200, OWN])
     })
 })
 
@@ -428,11 +435,21 @@ describe('authorize', () => {
         expect([bad.get('error'), bad.get('state')]).toEqual(['unsupported_response_type', long])
     })
 
+    test('the answer to the consent goes back by a page of its own, never a redirect of the form', async () => {
+        const id = await client()
+        const page = await consent(query(id, { state: 'a&b"<c>' }))
+        const done = await submit(OWN, { request: page.id!, code: await makeCode(), scope: 'read_write', decision: 'approve' })
+        expect([done.res.status, done.res.headers.get('location'), done.res.headers.get('referrer-policy')]).toEqual([200, null, 'no-referrer'])
+        expect(done.res.headers.get('content-security-policy')).toContain("form-action 'none'")
+        expect([done.params!.get('state'), done.params!.get('iss'), done.location!.startsWith(`${CLAUDE}?`)]).toEqual(['a&b"<c>', OWN, true])
+        expect(await done.res.text()).toContain('Going back to claude.ai')
+    })
+
     test('the consent page forbids framing and scripts, escapes the client name, and preselects the asked scope', async () => {
         const id = await client()
         const page = await consent(query(id, { scope: 'read offline_access', resource: `${OWN}/mcp` }))
         expect(page.res.headers.get('content-security-policy'))
-            .toBe("default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://claude.ai; frame-ancestors 'none'; base-uri 'none'")
+            .toBe("default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
         expect([page.res.headers.get('x-frame-options'), page.res.headers.get('referrer-policy'), page.res.headers.get('cache-control')])
             .toEqual(['DENY', 'no-referrer', 'no-store'])
         expect(page.html).toContain(`The full address: <code>${CLAUDE}</code>`)
@@ -447,7 +464,7 @@ describe('authorize', () => {
         const id = await client()
         const page = await consent(query(id))
         const denied = await submit(OWN, { request: page.id!, decision: 'deny' })
-        expect([denied.res.status, denied.params!.get('error'), denied.params!.get('state'), denied.params!.get('iss')]).toEqual([303, 'access_denied', 'st', OWN])
+        expect([denied.res.status, denied.params!.get('error'), denied.params!.get('state'), denied.params!.get('iss')]).toEqual([200, 'access_denied', 'st', OWN])
         const again = await submit(OWN, { request: page.id!, code: await makeCode(), scope: 'read', decision: 'approve' })
         expect([again.res.status, again.location]).toEqual([400, null])
         expect((await submit(OWN, { request: 'forged', code: await makeCode(), scope: 'read', decision: 'approve' })).res.status).toBe(400)
@@ -478,7 +495,7 @@ describe('authorize', () => {
         resetLimits()
         const page = await consent(query(id))
         const done = await submit(OWN, { request: page.id!, code: await makeCode(), scope: 'read', decision: 'approve' })
-        expect(done.res.status).toBe(303)
+        expect(done.res.status).toBe(200)
     })
 
     test('a loopback client gets an error page, not a redirect, for an error before consent; the decision still goes back', async () => {
