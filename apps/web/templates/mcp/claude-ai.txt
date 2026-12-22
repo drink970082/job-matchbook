@@ -1,0 +1,16 @@
+# claude.ai (web, Desktop and mobile), as a custom connector. claude.ai calls from Anthropic's
+# cloud, so the MCP port must be on a public https URL, on port 443 (no other port is reached):
+# docs/SETUP.md, Path D, "Hosted clients: a public URL". <public URL> is that URL, such as
+# https://box.example.ts.net, or https://box.example.ts.net/ats with a path prefix.
+# The key is one made in Settings, "Connect an AI client"; make one for this connector alone.
+# Anthropic stores it, and anyone who has it can use MCP at that URL until you revoke it.
+#
+# In claude.ai: Customize -> Connectors -> Add -> Add custom connector.
+#   Name:             Job Matchbook
+#   Server URL:       <public URL>/mcp
+#   Sign-in:          No sign-in
+#   Request headers:  authorization, Required, with this value ("Bearer", a space, the key):
+Bearer <key>
+# If the dialog asks for a sign-in method with "Send as" instead, choose API key, send it as
+# "Authorization: Bearer" and enter the key alone, without "Bearer ".
+# Then Add, and in a chat ask it to call get_ats_overview.

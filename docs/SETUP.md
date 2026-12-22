@@ -16,7 +16,8 @@ describes the deployment topology.
 | Configured public job sources/network access | Discovery |
 | A default provider (Settings, AI provider) | Confirming the profile, and both stages, which run on every pass after it. Fetching needs none |
 | Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep or cut); without it, postings that passed the requirements stage wait in progress |
-| An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
+| An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node; claude.ai through a public URL) | An AI assistant reading local ATS data |
+| A tunnel with a stable hostname on port 443 (Tailscale Funnel, for example) | claude.ai and other clients that call from their vendor's cloud |
 | A client key, made in Settings, "Connect an AI client" | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs a read-and-write key (both off without a key) |
 
 A local GPU/Ollama and a résumé are not prerequisites. Subscription inference consumes allowance; metered APIs can incur separate
@@ -321,6 +322,53 @@ the tunnel, configure authentication, accept the risk warning, then create and i
 the plugin. If your tunnel client release differs, start from its `help quickstart`. Keep
 the runtime key out of logs and the repo; for unattended use, run the tunnel client
 under a service manager.
+
+**Hosted clients: a public URL.** claude.ai (web, Desktop and mobile) calls from its
+vendor's cloud, not from your machine, so it needs the MCP port on a public https URL. A
+tunnel you run provides one. It must keep its hostname (a client stores the URL) and use
+port 443: claude.ai does not reach another port. The examples use Tailscale Funnel (free,
+a stable `<device>.<tailnet>.ts.net` name, TLS ends on your machine); a Cloudflare named
+tunnel on your own domain, ngrok's free static domain or your own reverse proxy work the
+same way, and a tunnel whose hostname changes on each run (a Cloudflare quick tunnel) does
+not. **Who sees the traffic:** the AI vendor sees what its client reads, and a tunnel vendor
+that ends TLS on its own servers (Cloudflare, ngrok) sees every request, key included;
+Funnel relays the encrypted connection.
+
+1. **A hostname of its own (the normal case).** Send the whole origin to the MCP port:
+
+   ```bash
+   tailscale funnel --bg http://127.0.0.1:3001
+   ```
+
+   The public URL is then `https://box.example.ts.net` (yours is in `tailscale funnel
+   status`), and the server URL to give a client is `https://box.example.ts.net/mcp`. Only
+   the MCP port is exposed: every other path answers `404`, and the web stays on loopback.
+2. **A path on a hostname another app owns.** If the root of the hostname already serves
+   another app on 443, give Job Matchbook a path, such as `/ats`, and route three prefixes
+   to the MCP port, each with the prefix kept:
+
+   ```bash
+   tailscale funnel --bg --set-path /ats http://127.0.0.1:3001/ats
+   tailscale funnel --bg --set-path /.well-known/oauth-protected-resource/ats \
+     http://127.0.0.1:3001/.well-known/oauth-protected-resource/ats
+   tailscale funnel --bg --set-path /.well-known/oauth-authorization-server/ats \
+     http://127.0.0.1:3001/.well-known/oauth-authorization-server/ats
+   ```
+
+   The public URL is then `https://box.example.ts.net/ats`, and the server URL
+   `https://box.example.ts.net/ats/mcp`. The two `.well-known` routes are where a client
+   that signs in looks for this server's sign-in documents; the root ones stay the other
+   app's. The MCP port does not answer a path prefix yet: it answers `/mcp` alone, so this
+   form needs the public URL setting that #421 adds next. Until then, use the first form.
+
+**claude.ai with a key.** In claude.ai, Customize, Connectors, Add, "Add custom connector":
+the server URL is the public URL followed by `/mcp`, the sign-in "No sign-in", and a request
+header `authorization` whose value is `Bearer ` and the key, as
+[`claude-ai.txt`](../apps/web/templates/mcp/claude-ai.txt) shows. Make a key for this
+connector alone, and read-only if it needs no writes: Anthropic stores it, and anyone who
+has it reaches MCP from anywhere until you revoke it in Settings. Once the port is public,
+every key is accepted from the internet, the two `ATS_API_KEY_` lines of `.env` included:
+make those long random values (`openssl rand -base64 32`), or remove them.
 
 **3. Verify.** Ask the assistant to call `get_ats_overview`, then `get_job` on a posting
 and read its description to the last chunk with `get_job_description`. A connection
