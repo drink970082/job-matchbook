@@ -665,10 +665,12 @@ def main(argv=None) -> None:
         # A tick and a requested pass of this daemon take the lock under `tick_mutex`, and the
         # requested pass gives it back under it too. So a tick that is skipped because a requested
         # pass holds the lock is known to that pass, which then has the tick decide again once it
-        # is over: the scheduled pass runs then, and the daily hour stays where it was. The owed
-        # tick is the launch one when that was skipped, so `--run-now` still forces its pass.
+        # is over: the scheduled pass runs then, and the daily hour stays where it was. A skipped
+        # launch tick is owed as the launch one (`--run-now` forces its pass) only when the
+        # requested attempt started no pass; after one that did, it decides as any tick.
         stack = contextlib.ExitStack()
         owed = None
+        ran = []                        # the requested attempt started a pass: its row exists
         try:
             with stack:
                 if foreground:
@@ -690,7 +692,8 @@ def main(argv=None) -> None:
                         trigger = requested_trigger(requests)
                         if trigger is not False:
                             run_once(db_path=args.db, trigger=trigger,
-                                     on_start=lambda _run_id: answer_request(requests, "started"))
+                                     on_start=lambda _run_id: (ran.append(True),
+                                                               answer_request(requests, "started")))
                 finally:
                     if requests is not None:
                         with tick_mutex:
@@ -729,7 +732,7 @@ def main(argv=None) -> None:
             if owed is not None:
                 print("[schedule] a tick was skipped while the requested pass ran: deciding again",
                       flush=True)
-                tick(launch=owed)
+                tick(launch=owed and not ran)
 
     tick_mutex = threading.Lock()
     requested_running = [False]

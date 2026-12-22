@@ -443,11 +443,19 @@ def test_a_tick_skipped_by_a_hand_run_owes_nothing(daemon):
     assert passes == [None]                             # the click is that pass, still due
 
 
-def test_a_launch_tick_skipped_by_a_request_still_forces_its_run_now_pass(monkeypatch, tmp_path):
-    # A pass 5 minutes before launch, so only --run-now makes one due; a request takes the lock
-    # first. The owed tick is the launch one: the forced pass runs once the request lets go.
+@pytest.mark.parametrize("last,outcome,want", [
+    # 5 minutes before launch: the request is refused, so the forced launch pass runs after it.
+    (10 - 5 / 60, "too_soon", [None]),
+    # 30 h before: the request is the scheduled pass, due anyway; the launch forces no second one.
+    (10 - 30, "started", [None]),
+    # 1 h before: the request runs its pass; the launch forces no second one.
+    (10 - 1, "started", ["requested"]),
+])
+def test_a_launch_tick_skipped_by_a_request_forces_its_run_now_pass_only_if_none_ran(
+        monkeypatch, tmp_path, last, outcome, want):
+    # --run-now, and a request that takes the lock before the launch tick.
     import threading
-    dbfile = _db(tmp_path, [(10 - 5 / 60, None)])
+    dbfile = _db(tmp_path, [(last, None)])
     with sqlite3.connect(dbfile) as conn:
         conn.execute("INSERT INTO runtime_settings (id, provider_backend) VALUES (1, 'ollama')")
     _request(dbfile, _stamp(time.time()))
@@ -472,7 +480,7 @@ def test_a_launch_tick_skipped_by_a_request_still_forces_its_run_now_pass(monkey
     monkeypatch.setattr(run, "_start_check_loop", lambda tick: tick())   # each poll fires at once
     run.main(["--db", dbfile, "--env", str(tmp_path / "none.env"), "--run-now"])
     threads[0].join(10)
-    assert _outcomes(dbfile) == ["too_soon"] and passes == [None]
+    assert _outcomes(dbfile) == [outcome] and passes == want
 
 
 def test_a_failed_started_answer_is_logged_and_the_pass_goes_on(monkeypatch, tmp_path, caplog):

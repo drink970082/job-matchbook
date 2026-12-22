@@ -384,8 +384,9 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     has no trigger, so the next tick does not run a second one. A tick skipped because this
     daemon's requested pass holds the lock is decided again when that pass ends (a mutex orders the
     tick's lock attempt against the end of the requested pass), so the scheduled pass runs then and
-    the daily hour stays; a skipped launch tick is decided again as the launch one, so `--run-now`
-    still runs its pass. A stored time that cannot be used leaves the request claimed with no
+    the daily hour stays. A skipped launch tick is decided again as the launch one (`--run-now`
+    forces its pass) only when the requested attempt started no pass (refused, or failed before its
+    pass row); after one that started a pass it decides as an ordinary tick. A stored time that cannot be used leaves the request claimed with no
     answer, and the log says why. A requested
     pass that fails is handled as a scheduled one: recorded, logged, and the daemon and its polls
     go on (a `SystemExit` included). MCP has no way to ask for a pass.
@@ -2362,7 +2363,7 @@ changes it.
 | A request is never run later, and a flood of them is one attempt | `apps/worker/tests/test_pass_requests.py::test_a_flood_of_requests_is_one_attempt` |
 | A request when a pass is due is the scheduled pass | `apps/worker/tests/test_pass_requests.py::test_a_request_when_a_pass_is_due_anyway_is_the_scheduled_pass` |
 | A tick skipped by a requested pass runs when it ends; the daily hour stays | `apps/worker/tests/test_pass_requests.py::test_a_tick_skipped_by_a_requested_pass_runs_once_it_is_over_and_keeps_the_hour` |
-| A skipped launch tick is decided again as the launch one: `--run-now` still runs | `apps/worker/tests/test_pass_requests.py::test_a_launch_tick_skipped_by_a_request_still_forces_its_run_now_pass` |
+| A skipped launch tick forces the `--run-now` pass only when the request started none | `apps/worker/tests/test_pass_requests.py::test_a_launch_tick_skipped_by_a_request_forces_its_run_now_pass_only_if_none_ran` |
 | A failed write of `started` is logged and the pass goes on | `apps/worker/tests/test_pass_requests.py::test_a_failed_started_answer_is_logged_and_the_pass_goes_on` |
 | A request the worker expired reads as no answer | `apps/web/src/__tests__/pass-requests.int.test.ts::a request the worker expired reads as no answer, not as a pass its log explains` |
 | No MCP tool starts a pass | `apps/web/src/__tests__/pass-requests.int.test.ts::no MCP tool starts a pass` |
