@@ -7,3 +7,11 @@
 **/__pycache__
 # The custom triage texts the upgrade saves beside the database (CHANGELOG, #433).
 **/custom-triage-texts.txt*
+# Private files never enter an image, even inside an allowed directory (see the web's
+# .dockerignore; CI checks the built image).
+**/.env
+**/.env.*
+**/resume
+**/config.yaml
+**/*.db
+**/*.db-*
