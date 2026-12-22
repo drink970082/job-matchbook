@@ -262,7 +262,7 @@ export const loginProblem = (loggedOut: string[]): string | null => loggedOut.le
     : null
 
 // The setup checklist's answer, as far as the rule below needs it (lib/setup-actions.ts).
-export interface SetupState { complete: boolean; steps: { provider: boolean; triage: boolean } }
+export interface SetupState { complete: boolean; steps: { provider: boolean; triage: boolean; confirmed: boolean } }
 
 // Whether the user has to act, in one line for the top of every page; null is nothing to do. It
 // is `describePass`'s problem, less what the setup checklist on the same page already says or
@@ -277,7 +277,8 @@ export function needsAction(health: PassHealth, loggedOut: string[], setup: Setu
     // The worker starts no pass while its settings are invalid, so the age of that record says
     // nothing about the worker until they are saved.
     if (cause?.code === 'settings_invalid' && !setup.complete) {
-        if (!setup.steps.provider) line = null
+        // Before the confirmation a missing provider fails no pass, so another setting did.
+        if (!setup.steps.provider && setup.steps.confirmed) line = null
         else if (answeredAt(health.settingsSavedAt)) line = notStartedSince(health, now)
     }
     return [line, loginProblem(loggedOut)].filter(Boolean).join(' ') || null

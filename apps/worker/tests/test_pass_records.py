@@ -322,13 +322,14 @@ def _daemon(monkeypatch, dbfile, tmp_path, clock):
 
 
 def test_a_tick_runs_a_pass_until_the_first_counted_one(monkeypatch, tmp_path, offline):
-    # A Docker install starts the worker before the provider is set, so its launch pass
-    # fails settings_invalid. The ticks after it add no row and fetch nothing; the first
+    # The profile is confirmed and no provider is stored, so the launch pass fails
+    # settings_invalid. The ticks after it add no row and fetch nothing; the first
     # tick after the provider is set fetches, and once that pass is counted a tick within
     # the interval runs none.
-    dbfile = _boot(tmp_path / "a.db", profile=False)
+    dbfile = _boot(tmp_path / "a.db")
     fetched = []
     monkeypatch.setattr(run, "fetch_company", lambda *a, **_k: fetched.append(a) or [])
+    monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
     monkeypatch.setattr(run, "make_extractor", _dead_backend)
     tick = _daemon(monkeypatch, dbfile, tmp_path, {"now": _NOW_EPOCH})
     tick()
@@ -354,11 +355,10 @@ def _provider_set(dbfile) -> None:
 
 def test_a_board_added_after_the_first_pass_is_fetched_at_the_next_tick(
         monkeypatch, tmp_path):
-    # The setup checklist sets the provider before the board: the first counted pass can
-    # run on an empty watchlist. With no posting stored, the next tick fetches the board
-    # once; the tick after runs none.
+    # A new install, nothing set up and no provider (#552): the launch pass counts, on an
+    # empty watchlist. With no posting stored, the next tick fetches the board once; the
+    # tick after runs none.
     dbfile = bootstrap_db(tmp_path / "a.db")
-    _provider_set(dbfile)
     fetched = []
     monkeypatch.setattr(run, "fetch_company", lambda *a, **_k: fetched.append(a) or [])
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)

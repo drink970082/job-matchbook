@@ -5,7 +5,7 @@ import path from 'node:path'
 import { pageProblem } from '@/lib/page-problem'
 import { prisma, resetDb } from '@/test-utils/db'
 
-const DONE = { complete: true, steps: { provider: true, triage: true } }
+const DONE = { complete: true, steps: { provider: true, triage: true, confirmed: true } }
 const HOUR = 3_600_000
 const pass = (hoursAgo: number, status: string, counts: object = {}, error_category: string | null = null) =>
     prisma.pass_records.create({ data: { started_at: new Date(Date.now() - hoursAgo * HOUR).toISOString(), status,
@@ -43,7 +43,7 @@ test('an answer stored after the pass ends the line: the target role, and the se
 
     await prisma.pass_records.deleteMany()
     await pass(72, 'failed', {}, 'settings_invalid')
-    const setup = { complete: false, steps: { provider: true, triage: true } }
+    const setup = { complete: false, steps: { provider: true, triage: true, confirmed: true } }
     expect(await pageProblem(setup)).toMatch(/settings_invalid/)
     await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'codex', updated_at } })
     expect(await pageProblem(setup)).toBeNull()
