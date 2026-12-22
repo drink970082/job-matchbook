@@ -13,7 +13,7 @@ beforeEach(() => {
     jest.mocked(saveSourceSettings).mockResolvedValue({ success: true, data: { unchanged: false } } as any)
 })
 
-it('shows the stored feed, browser sources and interval, and saves the whole form', async () => {
+it('shows the stored feed, browser sources and interval, and saves only what was changed (#554)', async () => {
     jest.mocked(getSourceSettings).mockResolvedValue(loaded({ settings: {
         feeds_enabled: true, feed_categories: '["Software","Quant"]', browser_sources: false, pass_interval_hours: 6 } }) as any)
     render(<SourceSettings />)
@@ -25,7 +25,7 @@ it('shows the stored feed, browser sources and interval, and saves the whole for
     fireEvent.change(screen.getByLabelText('Pass interval'), { target: { value: '12' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save sources' }))
     await waitFor(() => expect(saveSourceSettings).toHaveBeenCalledWith({
-        feeds_enabled: false, feed_categories: ['Software', 'Quant'], browser_sources: false, pass_interval_hours: 12 }))
+        feeds_enabled: false, pass_interval_hours: 12 }))
     expect(toast.success).toHaveBeenCalledWith('Sources saved; they apply from the next pass')
 })
 
@@ -55,7 +55,17 @@ it('an untouched form keeps a stored null interval (no change is audited the use
     render(<SourceSettings />)
     expect((await screen.findByLabelText('Pass interval') as HTMLSelectElement).value).toBe('24')
     fireEvent.click(screen.getByRole('button', { name: 'Save sources' }))
-    await waitFor(() => expect(saveSourceSettings).toHaveBeenCalledWith(expect.objectContaining({ pass_interval_hours: null })))
+    await waitFor(() => expect(saveSourceSettings).toHaveBeenCalledWith({}))
+})
+
+it('a save that threw says so and opens the form again', async () => {
+    jest.mocked(getSourceSettings).mockResolvedValue(loaded() as any)
+    jest.mocked(saveSourceSettings).mockRejectedValue(Object.assign(new Error('x'), { digest: '1' }))
+    render(<SourceSettings />)
+    fireEvent.click(await screen.findByLabelText('Simplify feed'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save sources' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('The change could not be saved'))
+    expect(screen.getByRole('button', { name: 'Save sources' })).toBeEnabled()
 })
 
 it('browser sources on where the last pass found no Playwright says so', async () => {

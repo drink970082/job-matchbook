@@ -5,6 +5,7 @@
  */
 import { updateApplicationStatus } from '@/lib/application-actions'
 import { boardCheckTiming } from '@/lib/board-check'
+import { getActivityTimeline } from '@/lib/audit-actions'
 import { clearOverride, setOverride } from '@/lib/job-actions'
 import { todayISO } from '@/lib/utils'
 import { prisma, resetDb } from '@/test-utils/db'
@@ -13,7 +14,7 @@ import { makeApplication, makeJobPosting, makeStatusHistory, makeWatchlistRow } 
 
 const WRITE_TOOLS = [
     'add_source', 'link_application', 'mark_job_applied', 'override_job', 'record_application',
-    'remove_source', 'set_candidate_profile', 'update_application_notes', 'update_application_status',
+    'remove_source', 'set_candidate_profile', 'set_source_settings', 'update_application_notes', 'update_application_status',
 ]
 
 beforeEach(async () => {
@@ -41,6 +42,7 @@ test('a read_write key lists the write tools; a read key lists none and its writ
         ['update_application_status', { application_id: app.id, status: 'Offer' }],
         ['override_job', { job_id: job.id, decision: 'cut' }],
         ['set_candidate_profile', { locations: [] }],
+        ['set_source_settings', { feeds_enabled: true }],
     ] as const) {
         expect((await call(name, args, READ)).isError).toBe(true)
     }
@@ -48,6 +50,7 @@ test('a read_write key lists the write tools; a read key lists none and its writ
     expect(await prisma.status_history.count()).toBe(0)
     expect(await prisma.overrides.count()).toBe(0)
     expect(await prisma.candidate_profile.count()).toBe(0)
+    expect(await prisma.runtime_settings.count()).toBe(0)
     expect(await prisma.audit_log.count()).toBe(0)
 })
 
@@ -341,6 +344,62 @@ async function withWorker<T>(reason: (row: { source: string; slug: string }) => 
     }
 }
 
+test('set_source_settings changes the given settings only, and is audited as mcp (#554)', async () => {
+    await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'api', requirements_call_cap: 7, feeds_enabled: true,
+        feed_categories: '["Quant"]', browser_sources: false, pass_interval_hours: 6, updated_at: 'x' } })
+    const set = await write('set_source_settings', { pass_interval_hours: 12 })
+    expect(set.data).toEqual({ unchanged: false, operator_steps: [], source_settings: {
+        feeds_enabled: true, feed_categories: ['Quant'], browser_sources: false, pass_interval_hours: 12 } })
+    expect(await prisma.runtime_settings.findUnique({ where: { id: 1 } })).toMatchObject({ provider_backend: 'api',
+        requirements_call_cap: 7, feeds_enabled: true, feed_categories: '["Quant"]', browser_sources: false, pass_interval_hours: 12 })
+    const audits = await prisma.audit_log.findMany()
+    expect(audits).toMatchObject([{ actor: 'mcp', action: 'update', entity: 'runtime_settings', entity_id: 1 }])
+    expect(audits[0].payload).not.toContain('provider_backend')
+    expect((await getActivityTimeline()).items.map((i) => i.text)).toContain('Updated the source settings')
+
+    expect((await write('set_source_settings', { pass_interval_hours: 12 })).data.unchanged).toBe(true)
+    expect(await prisma.audit_log.count()).toBe(1)
+})
+
+test('set_source_settings refuses a provider setting by name, a bad value and an empty call, and writes nothing (#554)', async () => {
+    for (const [args, said] of [
+        [{ pass_interval_hours: 6, provider_backend: 'codex' }, 'provider_backend'],
+        [{ triage_spend_cap_usd: 1 }, 'triage_spend_cap_usd'],
+        [{ pass_interval_hours: 5 }, 'must be one of 1, 2, 3, 4, 6, 8, 12, 24'],
+        [{ feeds_enabled: true, feed_categories: [] }, 'needs at least one category'],
+        [{ feed_categories: ['x'.repeat(101)] }, 'a category name is at most 100 characters'],
+        [{}, 'Give at least one source setting'],
+    ] as const) {
+        const refused = await write('set_source_settings', args)
+        expect([refused.isError, refused.text]).toEqual([true, expect.stringContaining(said)])
+    }
+    expect(await prisma.runtime_settings.count()).toBe(0)
+    expect(await prisma.audit_log.count()).toBe(0)
+})
+
+test('set_source_settings names the browser worker image until a pass found it there (#554)', async () => {
+    const pass = (started_at: string, config: object) => prisma.pass_records.create({ data: {
+        started_at, status: 'ok', config_json: JSON.stringify(config), counts_json: '{}' } })
+    const first = (await write('set_source_settings', { browser_sources: true })).data
+    expect(first.operator_steps).toEqual([expect.stringMatching(/no pass has checked.*WORKER_TARGET=worker-browser/)])
+    await pass('2026-12-04T00:00:00.000Z', { browser_sources: true, playwright: false })
+    expect((await call('get_source_settings')).data.operator_steps)
+        .toEqual([expect.stringMatching(/no Playwright at the last pass that looked \(2026-12-04.*WORKER_TARGET=worker-browser/)])
+    await pass('2026-12-05T00:00:00.000Z', { browser_sources: true, playwright: true })
+    expect((await call('get_source_settings')).data.operator_steps).toEqual([])
+    expect((await write('set_source_settings', { browser_sources: false })).data.operator_steps).toEqual([])
+    // A pass with browser sources off, and one that failed before it looked, say nothing of Playwright:
+    // the newest pass that looked still decides.
+    await pass('2026-12-06T00:00:00.000Z', { browser_sources: false, playwright: null })
+    await prisma.pass_records.create({ data: { started_at: '2026-12-07T00:00:00.000Z', status: 'failed',
+        error_category: 'settings_invalid', config_json: '{}', counts_json: '{}' } })
+    expect((await write('set_source_settings', { browser_sources: true })).data.operator_steps).toEqual([])
+    await pass('2026-12-08T00:00:00.000Z', { browser_sources: true, playwright: false })
+    await pass('2026-12-09T00:00:00.000Z', { browser_sources: false, playwright: null })
+    expect((await call('get_source_settings')).data.operator_steps)
+        .toEqual([expect.stringMatching(/at the last pass that looked \(2026-12-08/)])
+})
+
 test('add_source adds a board only after the worker verified it; remove_source returns the row', async () => {
     const { result: added, seen } = await withWorker(() => null,
         () => write('add_source', { source: 'lever', slug: 'gamma', name: 'Gamma' }))
@@ -469,6 +528,7 @@ test('a database failure inside any write tool reaches the caller as the fixed m
         ['override_job', { job_id: job.id, decision: 'cut' }],
         ['override_job', { job_id: job.id, decision: 'clear' }],
         ['set_candidate_profile', { locations: ['remote'] }],
+        ['set_source_settings', { pass_interval_hours: 6 }],
         ['add_source', { source: 'lever', slug: 'beta', name: 'Beta' }],
         ['remove_source', { source_id: 1 }],
     ]

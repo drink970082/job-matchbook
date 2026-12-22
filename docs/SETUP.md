@@ -234,7 +234,7 @@ The web app serves MCP over streamable HTTP at `http://127.0.0.1:3001/mcp`: its 
 published on the host's loopback only, so a tunnel pointed there reaches no other web
 route. A `read_write` key gets the read tools plus the write tools (log applications,
 update statuses and notes, override a verdict, manage the watchlist, set the candidate
-profile); a `read` key gets the read tools only. There is no user authentication beyond
+profile and the source settings); a `read` key gets the read tools only. There is no user authentication beyond
 the key: connect it only to a client or workspace you trust, and it exposes whatever its
 tools return to that chat. MCP has no stdio server; a client that cannot speak HTTP needs
 a bridge (Claude Desktop below).
@@ -321,10 +321,14 @@ remaining set; `list_jobs` with `state` `cut` lists every cut with its reason.
 
 ## Where settings live
 
+The command line installs, upgrades and picks the worker image. The web makes every setting.
+MCP makes the everyday ones: the candidate profile, the watchlist and the source settings,
+but not the AI provider, its keys or its caps, and it cannot confirm the profile.
+
 | Setting | Location | Lifecycle |
 |---|---|---|
 | Candidate profile (title filters, max age, requirements, background, preferences) | DB | Settings, or MCP `set_candidate_profile` |
-| Pass interval, Simplify feed, browser sources | DB | Settings, Sources; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium`. Both include `playwright-stealth`; without it a site behind a bot wall may not answer. A pass that renders a browser board without it says so, and `make doctor` names it. Without Playwright itself every browser board fails with the install command. With browser sources on, a Workday board behind a bot wall is also read through its career page in Chromium |
+| Pass interval, Simplify feed, browser sources | DB | Settings, Sources, or MCP `set_source_settings`; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium`. Both include `playwright-stealth`; without it a site behind a bot wall may not answer. A pass that renders a browser board without it says so, and `make doctor` names it. Without Playwright itself every browser board fails with the install command. With browser sources on, a Workday board behind a bot wall is also read through its career page in Chromium |
 | Watchlist | DB | The web Sources page (paste a careers URL, edit, remove, put back), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes: in a coding agent (such as Claude Code or Codex) on this machine, with the checkout and Python; a hosted AI client cannot run it |
 | AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next pass, no restart |
 | Database path (`DB_PATH`) | `apps/worker/.env`, native worker; compose sets it in the container | Required. Restart the worker; `--db` beats `DB_PATH` |

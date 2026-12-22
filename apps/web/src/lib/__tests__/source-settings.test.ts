@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { PASS_INTERVALS, validateSourcesRow } from '@/lib/source-settings'
+import { MAX_FEED_CATEGORIES, MAX_FEED_CATEGORY_CHARS, PASS_INTERVALS, validateSourcesRow } from '@/lib/source-settings'
 
 // Shared with the worker (tests/test_settings.py): the writer refuses what the reader would.
 const CASES = JSON.parse(readFileSync(
@@ -30,4 +30,12 @@ test('a saved row is normalized: categories trimmed and deduplicated, the feed o
     expect(() => validateSourcesRow({ pass_interval_hours: '6' })).toThrow(/^pass_interval_hours:/)
     expect(() => validateSourcesRow({ pass_interval_hours: true })).toThrow(/^pass_interval_hours:/)
     expect(validateSourcesRow({ feeds_enabled: true }).feed_categories).toBe('["Software","AI/ML/Data","Quant"]')
+})
+
+test('one cap on the feed categories for both writers: their number and the length of a name (#554)', () => {
+    const many = Array.from({ length: MAX_FEED_CATEGORIES }, (_, i) => `c${i}`)
+    expect(JSON.parse(validateSourcesRow({ feed_categories: many }).feed_categories!)).toHaveLength(MAX_FEED_CATEGORIES)
+    expect(() => validateSourcesRow({ feed_categories: [...many, 'one more'] })).toThrow(/^feed_categories: at most 50/)
+    expect(() => validateSourcesRow({ feed_categories: ['x'.repeat(MAX_FEED_CATEGORY_CHARS + 1)] })).toThrow(/^feed_categories: a category name/)
+    expect(validateSourcesRow({ feed_categories: ['x'.repeat(MAX_FEED_CATEGORY_CHARS)] }).feed_categories).toContain('x')
 })

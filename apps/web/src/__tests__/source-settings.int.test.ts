@@ -61,6 +61,17 @@ test('the last pass says whether the worker runs in a container; before one says
     }
 })
 
+test('a setting left out keeps its stored value; a database failure is thrown, never answered with its text (#554)', async () => {
+    await saveSourceSettings({ feeds_enabled: true, feed_categories: ['Quant'], browser_sources: true, pass_interval_hours: 6 })
+    await saveSourceSettings({ browser_sources: false })
+    expect(await row()).toMatchObject({ feeds_enabled: true, feed_categories: '["Quant"]', browser_sources: false, pass_interval_hours: 6 })
+    expect(await saveSourceSettings({ feed_categories: [] })).toEqual({ success: false, error: expect.stringMatching(/^feed_categories:/) })
+
+    const failing = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('/data/applications.db'))
+    await expect(saveSourceSettings({ browser_sources: true })).rejects.toThrow('/data/applications.db')
+    failing.mockRestore()
+})
+
 test('the last pass tells the form whether the worker has Playwright', async () => {
     await prisma.pass_records.create({ data: { started_at: '2026-12-04T00:00:00.000Z', status: 'ok',
         config_json: JSON.stringify({ browser_sources: true, playwright: false }), counts_json: '{}' } })

@@ -7,6 +7,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **An AI client can read and change the source settings (#554)**: MCP `get_source_settings` and
+  `set_source_settings` cover the Simplify feed, its categories, browser sources and the pass
+  interval. A setting left out keeps its value, and the answer names what is still yours to do, such as
+  installing the browser worker image. The AI provider, its keys and its caps stay in the web. The
+  Sources form in Settings now saves only what you changed.
 - **Setup texts send the user to the right place (#553)**: a site that needs a custom recipe names what
   the onboard-board skill needs (a coding agent, a checkout and Python on that machine) and that a
   hosted AI client cannot run it, on the Sources page and over MCP. Settings gives a container worker

@@ -6,24 +6,19 @@ import { Label } from '@/components/ui/label'
 import { Help, ListEditor } from './ProfileEditors'
 import { getSourceSettings, saveSourceSettings } from '@/lib/source-settings-actions'
 import {
-    DEFAULT_FEED_CATEGORIES, DEFAULT_PASS_INTERVAL, PASS_INTERVALS, type SourceRow, validateSourcesRow,
+    DEFAULT_FEED_CATEGORIES, DEFAULT_PASS_INTERVAL, PASS_INTERVALS, SOURCE_COLUMNS, sourceFields, type SourceFields, type SourceRow,
+    validateSourcesRow,
 } from '@/lib/source-settings'
+import { tellWriteFailed } from '@/lib/answer'
+import { sameValue } from '@/lib/candidate-profile'
 import { toast } from 'sonner'
 
 type Loaded = Awaited<ReturnType<typeof getSourceSettings>>
-type Draft = { feeds_enabled: boolean; feed_categories: string[]; browser_sources: boolean; pass_interval_hours: number | null }
+type Draft = SourceFields & { feed_categories: string[] }
 
 function draftFrom(row: SourceRow | null): Draft {
-    let categories: unknown = null
-    try { categories = row?.feed_categories ? JSON.parse(row.feed_categories) : null } catch { categories = null }
-    return {
-        feeds_enabled: !!row?.feeds_enabled,
-        feed_categories: Array.isArray(categories) ? categories.map(String) : [...DEFAULT_FEED_CATEGORIES],
-        browser_sources: !!row?.browser_sources,
-        // A stored null stays null until the user picks an interval, so saving an untouched
-        // form records no interval change it did not make.
-        pass_interval_hours: row?.pass_interval_hours ?? null,
-    }
+    const fields = sourceFields(row)
+    return { ...fields, feed_categories: fields.feed_categories ?? [...DEFAULT_FEED_CATEGORIES] }
 }
 
 // Settings, sources (#254): the Simplify feed, browser sources and the pass interval. The
@@ -41,12 +36,17 @@ export function SourceSettings() {
 
     const save = async () => {
         try { validateSourcesRow(d) } catch (e: any) { return toast.error(e.message) }
+        // Only what the user changed, so a save on an old page does not undo what an AI client set.
+        const shown = draftFrom(loaded.settings)
+        const edits = Object.fromEntries(SOURCE_COLUMNS.filter((c) => !sameValue(d[c], shown[c])).map((c) => [c, d[c]]))
         setSaving(true)
         try {
-            const r = await saveSourceSettings(d)
+            const r = await saveSourceSettings(edits)
             if (!r.success) return toast.error(r.error)
             toast.success(r.data?.unchanged ? 'Sources: nothing changed' : 'Sources saved; they apply from the next pass')
             await load()
+        } catch (error) {
+            tellWriteFailed(error)
         } finally {
             setSaving(false)
         }
