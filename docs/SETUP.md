@@ -358,15 +358,17 @@ Funnel relays the encrypted connection.
    The public URL is then `https://box.example.ts.net/ats`, and the server URL
    `https://box.example.ts.net/ats/mcp`. The two `.well-known` routes are where a client
    that signs in looks for this server's sign-in documents; the root ones stay the other
-   app's. The MCP port answers a path prefix only once Settings names the public URL
-   (#421); until then it answers `/mcp` alone, so use the first form.
+   app's. The MCP port does not answer a path prefix yet: it answers `/mcp` alone, so this
+   form needs the public URL setting that #421 adds next. Until then, use the first form.
 
 **claude.ai with a key.** In claude.ai, Customize, Connectors, Add, "Add custom connector":
 the server URL is the public URL followed by `/mcp`, the sign-in "No sign-in", and a request
 header `authorization` whose value is `Bearer ` and the key, as
 [`claude-ai.txt`](../apps/web/templates/mcp/claude-ai.txt) shows. Make a key for this
 connector alone, and read-only if it needs no writes: Anthropic stores it, and anyone who
-has it reaches MCP from anywhere until you revoke it in Settings.
+has it reaches MCP from anywhere until you revoke it in Settings. Once the port is public,
+every key is accepted from the internet, the two `ATS_API_KEY_` lines of `.env` included:
+make those long random values (`openssl rand -base64 32`), or remove them.
 
 **3. Verify.** Ask the assistant to call `get_ats_overview`, then `get_job` on a posting
 and read its description to the last chunk with `get_job_description`. A connection
