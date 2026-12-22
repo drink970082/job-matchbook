@@ -391,18 +391,19 @@ def claim_pass_request(conn: sqlite3.Connection, request_id: int, *, now: str) -
 
 
 def answer_pass_request(conn: sqlite3.Connection, request_id: int, outcome: str) -> None:
-    """`started`, `already_running` or `too_soon`."""
+    """`started`, `already_running` or `too_soon` (`expired`: expire_pass_requests)."""
     conn.execute("UPDATE pass_requests SET outcome=? WHERE id=?", (outcome, request_id))
     conn.commit()
 
 
 def expire_pass_requests(conn: sqlite3.Connection, *, since: str, until: str, now: str) -> int:
-    """Claim, with no outcome and no pass, every unclaimed request made before `since` or after
+    """Claim, as `expired` and with no pass, every unclaimed request made before `since` or after
     `until`: nobody waits for it, now or once the clock reaches it."""
     if not has_table(conn, "pass_requests"):
         return 0
-    count = conn.execute("UPDATE pass_requests SET claimed_at=? WHERE claimed_at IS NULL "
-                         "AND (requested_at < ? OR requested_at > ?)", (now, since, until)).rowcount
+    count = conn.execute("UPDATE pass_requests SET claimed_at=?, outcome='expired' "
+                         "WHERE claimed_at IS NULL AND (requested_at < ? OR requested_at > ?)",
+                         (now, since, until)).rowcount
     conn.commit()
     return count
 
