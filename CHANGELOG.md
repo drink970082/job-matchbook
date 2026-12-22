@@ -7,6 +7,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A text that suggests companies to watch, and several boards in one add (#585)**: Settings has
+  "Suggest companies to watch", which has the AI client propose companies from the profile with their
+  careers pages, claim sponsorship only from a public record, guess no address, and add the ones the
+  user keeps. Sources takes up to 40 careers URLs at once, one per line: each is checked and added as
+  a single add, in turn, and every line gets its result. A check no worker answers, or Cancel, stops
+  the run and leaves the remaining lines in the form.
 - **A Workday board walled past its first page is read on in the browser (#580)**: with browser
   sources on, a bot wall on a later list page or on a detail call no longer ends the board after
   the postings plain HTTP read. The rest is read through the career page from that request on.
