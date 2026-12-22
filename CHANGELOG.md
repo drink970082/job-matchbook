@@ -7,6 +7,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **smartrecruiters, workable and oracle postings get their posted date (#557)**: `releasedDate`,
+  `published_on` and `ExternalPostedStartDate`. The maximum posting age now applies to them, so their
+  boards' old postings are dropped on the next pass; what is stored stays, with no posted date.
+  No pass makes more requests for it, and a smartrecruiters board makes one less for each old posting
+  it has not stored: one already stored and open still gets its detail call, so the list keeps it seen
+  and a paused one still closes.
+  icims, pinpoint and a recipe that maps no `posted_at` still give none, and the Sources tab
+  says so: "No posted dates: the age limit does not apply" (`posted_dates` in MCP `list_sources`).
 - **Board health says when a failing board was last fetched well, and why nothing was stored (#556)**: the worker stores on each watchlist
   row when a pass last fetched the board well, how many postings its last pass dropped by title and by age,
   cut by a requirement or found already closed, and whether the board has ever listed one. The Sources tab

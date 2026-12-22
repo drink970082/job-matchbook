@@ -8,7 +8,7 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
 jest.mock('@/lib/watchlist-actions')
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), warning: jest.fn(), error: jest.fn() } }))
 
-const OK = { health: 'ok', last_fetched_at: '2026-11-21T08:00:00.000Z', last_fetch_status: 'ok',
+const OK = { health: 'ok', posted_dates: true, last_fetched_at: '2026-11-21T08:00:00.000Z', last_fetch_status: 'ok',
     last_fetched: 30, last_stored: 6, last_new: 2, last_bodyless: 0, last_detail_failed: 0, last_desc_median: 2100,
     last_dropped_title: 0, last_dropped_age: 0, last_cut: 0, last_inactive: 0, last_ok_at: '2026-11-21T08:00:00.000Z', ever_listed: 1 } as const
 const row = (id: number, over: Partial<WatchlistRow> = {}): WatchlistRow =>
@@ -137,6 +137,13 @@ test('says when a failing board was last fetched well, why nothing was stored, a
     expect(cell('Quiet Co').textContent).toBe('Board listed nothing')
     expect(cell('Quiet Co')).not.toHaveAttribute('title', expect.stringContaining('wrong slug'))
     expect(cell('Fine Co')).toHaveAttribute('title', expect.stringContaining('The rest: 24 dropped by title'))
+})
+
+test('a board with no posted dates says that the age limit does not apply (#557)', () => {
+    render(<SourcesTab sources={[row(1, { name: 'Undated Co', posted_dates: false }), row(2, { name: 'Dated Co' })]} />)
+    const cell = (name: string) => screen.getByText(name).closest('tr')!
+    expect(cell('Undated Co')).toHaveTextContent('No posted dates: the age limit does not apply')
+    expect(cell('Dated Co')).not.toHaveTextContent('No posted dates')
 })
 
 test('a board the worker stopped reading says so', () => {

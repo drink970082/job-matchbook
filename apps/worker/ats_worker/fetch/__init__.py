@@ -44,6 +44,7 @@ REPORTS_TEXTLESS_SOURCES = _sources(lambda c: c.reports_textless)  # takes `text
 ABSENCE_CLOSURE_SOURCES = _sources(lambda c: c.absence_closes)
 REPORTS_COMPLETE_SOURCES = _sources(lambda c: c.reports_complete)  # takes `complete`
 WALLED_BY_BROWSER_SOURCES = _sources(lambda c: c.walled_by_browser)  # takes `browser`
+UNDATED_SOURCES = _sources(lambda c: not c.posted_dates)
 
 # Sources fetched ONE job at a time (no public board-list endpoint), via
 # adapter.fetch_one. The feed's detail-fetch path routes these.
@@ -171,7 +172,7 @@ __all__ = [
     "REPORTS_INACTIVE_SOURCES",
     "RECIPE_SOURCES", "REPORTS_STOP_SOURCES", "REPORTS_TEXTLESS_SOURCES",
     "STUB_GATE_SOURCES", "STUB_GATE_NOW_SOURCES", "STUB_OBSERVES_SOURCES",
-    "WALLED_BY_BROWSER_SOURCES",
+    "UNDATED_SOURCES", "WALLED_BY_BROWSER_SOURCES",
     "board_has_listings", "detail_host", "fetch_company", "fetch_one_company", "pass_boundary",
     "recheck_id",
     "ashby", "greenhouse", "lever", "workday", "pinpoint", "smartrecruiters",

@@ -198,6 +198,13 @@ def postings_of(conn: sqlite3.Connection, source: str) -> list[sqlite3.Row]:
                         "FROM job_postings WHERE source=?", (source,)).fetchall()
 
 
+def open_external_ids(conn: sqlite3.Connection, source: str, slug: str) -> set[str]:
+    """The external ids of the board's stored postings that are not closed."""
+    return {r[0] for r in conn.execute(
+        "SELECT external_id FROM job_postings WHERE source=? AND company_slug=? "
+        "AND source_state<>'closed'", (source, slug))}
+
+
 def record_seen(conn: sqlite3.Connection, ids, *, now: str) -> None:
     """A list names these postings: available, and seen now."""
     conn.executemany("UPDATE job_postings SET source_state='available',source_last_seen_at=? WHERE id=?",

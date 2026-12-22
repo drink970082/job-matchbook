@@ -395,9 +395,15 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     postings, an early stop, a detail with no text or a list it knows to be whole, and whether absence from its list closes a posting. The
     `fetch.*_SOURCES` sets below are derived from it (`DETAIL_SOURCES` from `fetch_one`), and
     the pipeline selects by set, never by a board's name.
-  - **Postings without a date.** icims, smartrecruiters, pinpoint, workable and oracle
-    return no posting date, and `custom` and `browser` return one only when the recipe
-    maps `posted_at`. Every other board date, a recipe's included, and the feed's are read by
+  - **Postings without a date.** icims and pinpoint return no posted date
+    (`fetch.UNDATED_SOURCES`, from the `posted_dates` capability; the reason is in the adapter), and
+    `custom` and `browser` return one only when the recipe maps `posted_at`. The Sources tab says of
+    such a board "No posted dates: the age limit does not apply", and MCP `list_sources` returns
+    `posted_dates: false` (`lib/sources.ts` `givesPostedDates`). A last-updated or a closing date is
+    never used as one, nor workable's draft date. smartrecruiters dates the list stub, so its age
+    drop costs no detail call, except for a stored posting that is not closed: only a posting that
+    came back is seen on its list, so that one is still hydrated, and a detail that says it is
+    closed closes it; oracle's date is in the one detail response the feed asks for. Every other board date, a recipe's included, and the feed's are read by
     `util.to_iso_date`: a real ISO date at the start of the text, "July 17, 2026",
     "Jul 17, 2026", or an epoch number in seconds or milliseconds. Anything else is no
     date, and so is any date before 2000-01-01: a placeholder (`0`, `0001-01-01`) or a
@@ -1988,6 +1994,11 @@ changes it.
 | Where the stub carries what its detail would, a stub-gated board stores the verdicts an ungated one would | `apps/worker/tests/test_pipeline.py::test_run_fetch_gated_batch_matches_the_ungated_statuses` |
 | workday honors only `drop`: a `discard` hydrates rather than storing a stub | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_hydrates_a_discard_instead_of_storing_it` |
 | A stub-gate verdict outside the three hydrates | `apps/worker/tests/test_phenom.py::test_stub_gate_fails_open_on_an_unknown_verdict` |
+| A smartrecruiters posting past the maximum age is dropped from the list, with no detail call | `apps/worker/tests/test_smartrecruiters.py::test_the_list_dates_a_posting_so_an_old_one_costs_no_detail_get` |
+| A stored smartrecruiters posting past the maximum age stays seen and still closes; a closed one is not asked for | `apps/worker/tests/test_smartrecruiters.py::test_a_stored_posting_the_age_limit_drops_stays_seen_and_still_closes` |
+| Oracle's posted date is the start of the posting, never its end | `apps/worker/tests/test_oracle.py::test_the_posted_date_is_the_start_never_the_end` |
+| Workable's posted date is the publication, not the draft | `apps/worker/tests/test_workable.py::test_the_posted_date_is_the_publication_not_the_draft` |
+| A board whose postings carry no posted date says so, a recipe board by its recipe | `apps/web/src/__tests__/watchlist.int.test.ts::a board says whether its postings can carry a posted date, a recipe board by its recipe (#557)` |
 | A posting with no date is stored with `posted_at` NULL | `apps/worker/tests/test_db.py::test_upsert_stores_no_posted_at_when_the_source_gives_none` |
 | A placeholder date in a recipe's detail does not age out a fresh posting | `apps/worker/tests/test_custom.py::test_a_placeholder_detail_date_does_not_drop_a_fresh_posting` |
 | Board text that is not a date is read as no date | `apps/worker/tests/test_fetch.py::test_every_reader_stores_a_real_date_or_none` |

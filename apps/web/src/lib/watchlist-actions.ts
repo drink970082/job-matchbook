@@ -2,7 +2,7 @@
 
 import { prisma } from '@/lib/db'
 import { type Actor } from '@/lib/constants'
-import { VALID_SOURCES, RECIPE_SOURCES } from '@/lib/sources'
+import { givesPostedDates, VALID_SOURCES, RECIPE_SOURCES } from '@/lib/sources'
 import { checkedActor } from '@/lib/action-helpers'
 import { Refusal, refused } from '@/lib/refusal'
 import { NEEDS_RECIPE, readAddress, RECIPE_SETUP, SLUG_OK } from '@/lib/board-url'
@@ -29,7 +29,8 @@ function watchlistAudit(actor: Actor, action: 'add' | 'remove' | 'update', row: 
 
 // The watchlist with each board's postings fetched in the last 30 days (the MCP
 // list_sources figure: same source + company_slug, by created_at) and its last-pass
-// record and whether it has any stored posting as one `health` state (lib/board-health.ts, the rule MCP applies too). A string
+// record and whether it has any stored posting as one `health` state (lib/board-health.ts, the rule MCP applies too),
+// and whether its postings can carry a posted date. A string
 // compare against toISOString(): it agrees with MCP's ats_instant_cmp because the worker
 // writes created_at as canonical UTC `...T..:..:..sssZ`; a hand-made non-UTC value could differ.
 export async function getWatchlist() {
@@ -44,6 +45,7 @@ export async function getWatchlist() {
     const stored = new Set(recipeBoards.map((c) => `${c.source}/${c.company_slug}`))
     return { data: rows.map((r) => ({
         ...r, postings_30d: n.get(`${r.source}/${r.slug}`) ?? 0, health: boardHealth(r, stored.has(`${r.source}/${r.slug}`)),
+        posted_dates: givesPostedDates(r.source, r.recipe),
     })), total }
 }
 
