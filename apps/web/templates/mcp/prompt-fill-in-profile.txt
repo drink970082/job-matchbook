@@ -11,11 +11,11 @@ and what you already know about me, and say which of the two each fact comes fro
    - Work authorization: citizen, permanent resident, authorized-no-sponsorship, or needs
      visa sponsorship
    - Security clearance I hold: none, confidential, secret, top secret or ts/sci
-   - Locations: every country I will work in, and whether remote postings count. The check
-     works by country, so list countries: a state or city counts as its whole country
-     ("Boston" also keeps Austin, TX), a city name can be read as another country
-     ("Cambridge" as the UK), and an area such as "Bay Area" counts as no country, so it cuts
-     the rest of its country. A remote posting in a country I did not list is cut.
+   - Locations: every country or US state I will work in, and whether remote postings
+     count. Each entry is a country ("United States", "Canada") or a US state
+     ("Massachusetts" or "MA"); a city or an area such as "Bay Area" is refused. A state
+     keeps postings in that state only, and a two-letter code is a US state, so name other
+     countries in full. A remote posting in a country I did not list is cut.
    - Whether to exclude internships and co-ops, and contract, part-time and temporary work
    - Minimum annual base salary, in USD
    - Most years of experience a posting may require (0 cuts every posting that requires any)

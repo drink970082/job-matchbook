@@ -178,9 +178,13 @@ export function addWriteTools(server: McpServer) {
                 'one of these (case-insensitive); [] keeps every title. Applies to postings fetched from now on.'),
             title_exclude: words(100, 100).optional().describe('Drop a posting whose title has one of these words.'),
             max_age_days: z.number().int().min(0).max(3650).optional().describe('Drop postings older than this at fetch; 0 = off.'),
-            locations: words(50, 100).optional().describe("Where the operator can work, e.g. ['USA', 'remote']. " +
-                'The check works by country: a state or city counts as its whole country, or as none when it is ' +
-                'ambiguous. Replaces the whole list; [] stops checking location.'),
+            locations: words(50, 100).optional().describe("Where the operator can work, e.g. ['USA', 'Massachusetts', " +
+                "'remote']. Each entry is a country (its name, ISO code or a common alias such as 'UK'), a region of " +
+                "countries ('North America', 'Americas') or a US state (its name or two-letter code; a two-letter code is " +
+                "always a US state, so 'CA' is California). A country keeps postings anywhere in it, a state only postings " +
+                "in that state; a US posting that names no state is kept. 'remote' also keeps a remote posting that names " +
+                "no place outside the list. A city or an area ('Boston', 'Bay Area') is refused, by name: ask the " +
+                'operator for the state or country. Replaces the whole list; [] stops checking location.'),
             work_authorization: z.enum(['', ...WORK_AUTHORIZATIONS]).optional(),
             security_clearance: z.enum(['', ...SECURITY_CLEARANCES]).optional()
                 .describe("The highest clearance the operator holds. 'none' cuts postings that require one; " +

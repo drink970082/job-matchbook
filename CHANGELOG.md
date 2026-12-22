@@ -7,6 +7,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A location entry is a country or a US state, matched as typed (#569)**: a US state (`Massachusetts`,
+  `MA`) keeps only postings in that state, not the whole US; a US posting that names no state is
+  kept with no verdict. The web and MCP `set_candidate_profile` refuse a city or an area (`Boston`,
+  `Bay Area`), naming it. One stored before is still read as before and may stay while other fields
+  are saved; Settings and `get_candidate_profile` (`locations_to_replace`) name it until it is
+  replaced. A posting already evaluated keeps its verdict.
 - **An AI client can store one posting it found (#570, X5)**: the MCP write tool `add_posting`
   takes a posting's URL, company, title and the text the client read (nothing is fetched) and
   stores it in progress, so both stages judge it like any other; `cut_reason` records the

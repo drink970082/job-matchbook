@@ -685,6 +685,14 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   cuts, and only a posting that requires a clearance; any other value counts as enough, since
   levels are not compared. A typo of `none` would switch the check off. Settings shows a stored
   value outside either list marked as not accepted, and saves nothing until another is chosen.
+  `locations` takes a country (a name, ISO code or alias), a region of countries (`North America`,
+  `Americas`), a US state (a name or two-letter code; a two-letter code is always a state, so `CA`
+  is California) or `remote` (#569). The web and MCP refuse any other entry, a city or an area,
+  naming it; the entries are `location.location_entries()`, which the web reads as
+  `apps/web/src/lib/location-entries.json` (a worker test fails when the file differs). An entry
+  stored before that rule is read as before (`_allowed_entry_codes`) and may stay while other
+  fields are saved; only a new one is refused. Settings and `get_candidate_profile`
+  (`locations_to_replace`) name it until it is replaced.
   `min_base_salary`, the minimum salary, is the lowest annual base salary in USD the user accepts: a
   whole number from 15,000 to 10,000,000, NULL = no salary check and no question about pay. Both
   sides refuse any other value, so "100" for 100,000 is an error, not a check that never cuts.
@@ -2618,6 +2626,12 @@ changes it.
 | Location: a cut's note names the country its first place is in | `apps/worker/tests/test_location.py::test_a_cut_names_the_country_the_first_place_is_in` |
 | Location: an entry present or absent makes no recheck and stops no triage | `apps/worker/tests/test_recheck_waiting.py::test_a_location_entry_present_or_absent_makes_no_recheck_and_stops_no_triage` |
 | Location: the residual leak set is pinned exactly | `apps/worker/tests/test_location.py::test_the_leak_set_is_pinned_exactly` |
+| Location: a US state entry keeps only postings in that state | `apps/worker/tests/test_location.py::test_a_state_entry_keeps_the_postings_in_that_state` |
+| Location: an entry is a country or a US state, as the worker reads it; a stored city still loads | `apps/worker/tests/test_profile.py::test_a_location_entry_is_a_country_or_a_us_state` |
+| Location: the web refuses every entry that is no country or US state, by name | `apps/web/src/lib/__tests__/candidate-profile.test.ts::every entry that is no country or US state is named, and nothing else (#569)` |
+| Location: Settings flags a stored city on load and saves other fields beside it | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::a stored city is flagged on load and stays while other fields are saved (#569)` |
+| Location: a new city is refused by name, a stored one beside it is not | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::a new city is refused by name; a stored one beside it is not (#569)` |
+| Location: the web validates against the worker's entries | `apps/worker/tests/test_location.py::test_the_web_validates_against_the_same_entries` |
 | A requested pass leaves the interval where it was and counts for the one-time rules | `apps/worker/tests/test_pass_requests.py::test_a_requested_pass_leaves_the_interval_where_it_was` |
 | A request older than 40 s is never run | `apps/worker/tests/test_pass_requests.py::test_a_request_older_than_40_s_or_from_ahead_of_the_clock_is_never_run` |
 | A repeat waits 15 minutes, except after a failure before any work or when a pass is due | `apps/worker/tests/test_pass_requests.py::test_a_repeat_waits_fifteen_minutes_except_twice` |

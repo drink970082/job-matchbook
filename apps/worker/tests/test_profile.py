@@ -25,6 +25,15 @@ def test_from_row_refuses_what_the_web_refuses(case):
         profile.from_row({case["field"]: value})
 
 
+@pytest.mark.parametrize("case", CASES["locations"], ids=lambda c: repr(c["given"]))
+def test_a_location_entry_is_a_country_or_a_us_state(case):
+    """The entries the web and MCP accept (#569). One they refuse, stored before, still loads:
+    the worker reads it as before and Settings flags it."""
+    assert (requirements.location.location_entry(case["given"]) is not None) is case["accepted"]
+    stored = profile.from_row({"locations": json.dumps([case["given"]])})
+    assert stored.locations == (case["given"].strip(),)
+
+
 def test_degree_vocabulary_is_the_requirements_ranking():
     # The derived degree is compared by the requirements stage's own matcher, so every DEGREES value
     # must rank at its position; the web offers the same list (candidate-profile.ts DEGREES).
