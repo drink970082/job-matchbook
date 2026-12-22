@@ -369,19 +369,44 @@ Funnel relays the encrypted connection.
    answer, not that the internet reaches them: to be sure, open
    `<public URL>/.well-known/oauth-protected-resource<prefix>/mcp` from a device off the
    tailnet, such as a phone on mobile data. While it is set the MCP port also answers the
-   sign-in documents a hosted client looks for; sign-in itself is not built yet (#421), so a
-   hosted client connects with a key. Clear it and the port answers `/mcp` alone again.
+   sign-in documents and the sign-in itself (OAuth, below). Clear it and the port answers
+   `/mcp` alone again.
    Changing it later breaks every connector made with the old one. Clearing or changing it
    revokes nothing: a grant is only inactive while the public URL differs from the one it was
    approved for, and works again if that URL comes back. To cut a client off, revoke it under
    "Connected clients".
+
+**claude.ai, ChatGPT and the Gemini app with a connect code.** These sign in with OAuth: no
+key leaves your machine, and each connection is a grant you can revoke on its own. With the
+public URL saved:
+
+1. In the AI client, add a custom connector (claude.ai: Customize, Connectors, Add, "Add
+   custom connector"; ChatGPT: a custom app or connector; the Gemini app: a custom app) with
+   the server URL, the public URL followed by `/mcp`, and no client ID or secret. It opens a
+   Job Matchbook sign-in page, on any device.
+2. On your computer, in Settings, "Connect a hosted AI client", click **Make a connect
+   code**. The code works once, for 10 minutes; making another replaces it, and five wrong
+   tries burn it.
+3. On the sign-in page, check the address it names ("Sign-in goes back to: claude.ai", or
+   `chatgpt.com`, or a `googleusercontent.com` host), choose read only or read and write,
+   enter the code and approve. Enter a code only for a connection you started yourself a
+   minute ago: someone who sends you a sign-in page started it from their account, and
+   approving it connects them.
+
+The client then appears under "Connected clients" with the host its sign-in returned to;
+revoke it there. It signs in again on its own every hour, without the code; a grant unused for
+90 days stops working. Sign-in accepts only these vendors' addresses and clients on your own
+computer (`localhost`); another client cannot register. Untested as of this release: the
+Gemini app (it may not survive the refresh rotation every client gets) and ChatGPT's choice of
+sign-in method; the vendor sees what its client reads, as with a key.
 
 **claude.ai with a key.** In claude.ai, Customize, Connectors, Add, "Add custom connector":
 the server URL is the public URL followed by `/mcp`, the sign-in "No sign-in", and a request
 header `authorization` whose value is `Bearer ` and the key, as
 [`claude-ai.txt`](../apps/web/templates/mcp/claude-ai.txt) shows. Make a key for this
 connector alone, and read-only if it needs no writes: Anthropic stores it, and anyone who
-has it reaches MCP from anywhere until you revoke it in Settings. Once the port is public,
+has it reaches MCP from anywhere until you revoke it in Settings. Prefer the connect code
+above: a grant is limited to one client, refreshed hourly, and revoked alone. Once the port is public,
 every key is accepted from the internet, the two `ATS_API_KEY_` lines of `.env` included:
 make those long random values (`openssl rand -base64 32`), or remove them. A key made in
 Settings comes with this text filled in, the public URL included once it is saved.

@@ -1,9 +1,8 @@
 import type { PublicUrl } from '@/lib/mcp/oauth/public-url'
 
 // The two discovery documents (#421, design section 5.2), built from the public URL alone.
-// Stage 1 serves them while nothing issues a token: the endpoints they name answer 404 until the
-// authorization server lands. `client_id_metadata_document_supported` waits for the CIMD fetch,
-// since claude.ai tries CIMD first whenever it is advertised.
+// `client_id_metadata_document_supported` waits for the CIMD fetch (stage 3): claude.ai tries CIMD
+// first whenever it is advertised, so until then every client registers by DCR.
 
 export const SCOPES = ['read', 'read_write'] as const
 

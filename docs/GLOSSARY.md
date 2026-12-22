@@ -126,6 +126,9 @@ application is in no state.
 - **public URL**: the https address at which a tunnel the user runs exposes MCP to clients that call
   from their vendor's cloud: an origin of its own, or a path prefix on a hostname another app owns.
   Unset, OAuth is off.
+- **connect code**: the one-time code Settings makes for approving a grant: the sign-in page of a
+  hosted AI client asks for it in place of a login. One is live at a time, for 10 minutes, and works
+  once.
 - **connected client**: one row of the list in Settings of what can connect: a client key or a
   grant.
 - **AI client**: the user's assistant (Claude, ChatGPT). It reads the remaining set over
