@@ -482,7 +482,8 @@ test('get_source_settings gives the four source settings, with the defaults, and
 })
 
 test('sources, profile, setup status and link suggestions read through the web actions', async () => {
-    await prisma.watchlist.create({ data: makeWatchlistRow() })
+    const health = { last_dropped_title: 30, last_dropped_age: 5, last_cut: 4, last_inactive: 1, last_ok_at: '2026-10-02T08:00:00.000Z', ever_listed: 1 }
+    await prisma.watchlist.create({ data: makeWatchlistRow({ ...health }) })
     await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'custom', slug: 'beta', name: 'Beta',
         recipe: JSON.stringify({ url: 'https://beta.test/jobs?token=s3cret' }) }) })
     const sources = (await call('list_sources')).data
@@ -492,6 +493,8 @@ test('sources, profile, setup status and link suggestions read through the web a
     expect(sources.sources[0]).toHaveProperty('health')
     const about = (await listTools(READ)).find((t) => t.name === 'list_sources')!.description!
     expect(BOARD_HEALTH.filter((h) => !new RegExp(`\\b${h}\\b`).test(about))).toEqual([])
+    expect(sources.sources[0]).toMatchObject(health)
+    expect(Object.keys(health).filter((k) => !about.includes(k))).toEqual([])
 
     expect((await call('get_candidate_profile')).data).toEqual({ candidate_profile: null })
     await prisma.candidate_profile.create({ data: { id: 1, max_required_years: 0, actor: 'web', updated_at: 'x' } })

@@ -220,7 +220,8 @@ export async function putBackBoard(change: number): Promise<BoardResult> {
 }
 
 const NEVER_FETCHED = { last_fetched_at: null, last_fetch_status: null, last_fetched: null, last_stored: null,
-    last_new: null, last_bodyless: null, last_detail_failed: null, last_desc_median: null }
+    last_new: null, last_bodyless: null, last_detail_failed: null, last_desc_median: null,
+    last_dropped_title: null, last_dropped_age: null, last_cut: null, last_inactive: null, last_ok_at: null, ever_listed: null }
 
 // Change a board's name, or its address when the company moved (#558). Each is sent only when the
 // user edited it, the address with the one it replaces: a page opened before another change can

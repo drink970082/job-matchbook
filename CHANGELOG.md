@@ -7,6 +7,15 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Board health says when a failing board was last fetched well, and why nothing was stored (#556)**: the worker stores on each watchlist
+  row when a pass last fetched the board well, how many postings its last pass dropped by title and by age,
+  cut by a requirement or found already closed, and whether the board has ever listed one. The Sources tab
+  shows "last fetched well <date>" on a failed board, "40 listed, 0 stored: 30 dropped by title, ..." and "Listed nothing since it was added: check its
+  address"; MCP `list_sources` returns the columns. A board that already failed before the upgrade
+  says "last fetched well: not known yet" until its next good fetch. **Upgrade steps, in this order:** stop the worker;
+  `make db-push` (the compose `schema` service does it), which adds six nullable columns to
+  `watchlist` and changes no stored data; then start the new worker and the new web. The new web cannot
+  read the watchlist without the columns; the new worker on the old schema records only the columns it had.
 - **An AI client can read and change the source settings (#554)**: MCP `get_source_settings` and
   `set_source_settings` cover the Simplify feed, its categories, browser sources and the pass
   interval. A setting left out keeps its value, and the answer names what is still yours to do, such as

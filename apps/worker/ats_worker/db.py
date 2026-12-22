@@ -234,7 +234,8 @@ def get_watchlist(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
-BOARD_HEALTH_FIGURES = ("fetched", "stored", "new", "bodyless", "detail_failed", "desc_median")
+BOARD_HEALTH_FIGURES = ("fetched", "stored", "new", "bodyless", "detail_failed", "desc_median",
+                        "dropped_title", "dropped_age", "cut", "inactive")
 
 # A stored median description SHORTER than this is a teaser, not a job description. Not a
 # gate (nothing is dropped on it), only the threshold of the health line and of
@@ -250,13 +251,32 @@ def record_board_health(conn: sqlite3.Connection, source: str, slug: str, *, now
     """Overwrite a watchlist row's last-pass record (#231): `status` is `ok`, `disabled` or a closed
     error category; `figures` (BOARD_HEALTH_FIGURES) is None for a failed fetch, so a
     failure never shows the previous pass's counts. A board no longer on the
-    watchlist (removed while the pass ran) updates nothing."""
+    watchlist (removed while the pass ran) updates nothing.
+
+    `last_ok_at` and `ever_listed` outlive a pass (#556). The previous record fills them on a row
+    written before they existed; what it does not say stays NULL, not known. A database not yet
+    pushed to them gets the record without them. In an UPDATE a
+    column read on the right is the value before it."""
     f = figures or {}
+    if not has_column(conn, "watchlist", "last_ok_at"):
+        # The database before #556's `make db-push`: the columns it has, until the push.
+        conn.execute(
+            "UPDATE watchlist SET last_fetched_at=?, last_fetch_status=?, "
+            + ", ".join(f"last_{k}=?" for k in BOARD_HEALTH_FIGURES[:6])
+            + " WHERE source=? AND slug=?",
+            (now, status, *(f.get(k) for k in BOARD_HEALTH_FIGURES[:6]), source, slug))
+        conn.commit()
+        return
     conn.execute(
-        "UPDATE watchlist SET last_fetched_at=?, last_fetch_status=?, "
+        "UPDATE watchlist SET "
+        "last_ok_at = CASE WHEN ?='ok' THEN ? WHEN last_fetch_status='ok' THEN last_fetched_at "
+        "ELSE last_ok_at END, "
+        "ever_listed = CASE WHEN ?>0 OR last_fetched>0 THEN 1 WHEN last_fetch_status IS NULL THEN 0 "
+        "ELSE ever_listed END, last_fetched_at=?, last_fetch_status=?, "
         + ", ".join(f"last_{k}=?" for k in BOARD_HEALTH_FIGURES)
         + " WHERE source=? AND slug=?",
-        (now, status, *(f.get(k) for k in BOARD_HEALTH_FIGURES), source, slug))
+        (status, now, f.get("fetched"), now, status,
+         *(f.get(k) for k in BOARD_HEALTH_FIGURES), source, slug))
     conn.commit()
 
 

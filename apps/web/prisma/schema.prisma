@@ -161,6 +161,17 @@ model watchlist {
   last_detail_failed Int? // passed the stub gate, but the detail call returned nothing (failed or throttled)
   last_desc_median  Int? // median description chars of the stored postings (< 1500 = teaser); NULL if none
 
+  // Why the rest of last_fetched was not counted as stored (#556): the pass's own tallies. Together
+  // last_fetched = last_stored + last_bodyless + last_detail_failed + these four.
+  last_dropped_title Int? // dropped by the title lists
+  last_dropped_age   Int? // dropped by the maximum posting age
+  last_cut           Int? // cut by a requirement at fetch (stored, as cuts)
+  last_inactive      Int? // listed, but their detail says they are closed
+
+  // Kept across passes (#556). NULL on a row fetched before these columns came: not known.
+  last_ok_at  String? // when a pass last fetched the board well (last_fetch_status ok)
+  ever_listed Int? // 1: a pass saw it list a posting; 0: none has since it was added
+
   @@unique([source, slug]) // dedup key
 }
 
