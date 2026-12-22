@@ -7,6 +7,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A Workday board walled past its first page is read on in the browser (#580)**: with browser
+  sources on, a bot wall on a later list page or on a detail call no longer ends the board after
+  the postings plain HTTP read. The rest is read through the career page from that request on.
 - **Hosted AI clients sign in by client metadata document (#421, stage 3)**: the authorization
   server metadata now lists `client_id_metadata_document_supported`, so claude.ai, Claude Code,
   ChatGPT, Codex and Antigravity name their vendor's published document as `client_id` instead of

@@ -524,18 +524,21 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     Workday states a board's total on its first list page only (the later ones say 0), so that
     one is the total.
   - **A walled Workday board through the browser (#401).** With browser sources on and
-    Playwright installed, a Workday board whose first list page is the bot wall
-    (`fetch.WALLED_BY_BROWSER_SOURCES`) is read again through Chromium, not failed. The worker
+    Playwright installed, a Workday board that meets the bot wall, on any list page or detail
+    call (`fetch.WALLED_BY_BROWSER_SOURCES`), is read on through Chromium from that request, so no
+    page is read twice and the stub gate sees each stub once. The worker
     opens the board's career page (`{host}/{site}`) in the stealth-patched context with the
     SSRF route guard and the redirect backstop (`browser.page_client`, the same page set-up
-    as the `browser` executor), and waits for the page's own list call. The list pages and
-    the detail calls then go out as the page's own `fetch()`, to the page's origin only and
+    as the `browser` executor), and waits for the page's own list call. The remaining list pages and
+    detail calls then go out as the page's own `fetch()`, to the page's origin only and
     following no redirect, through the same pacer: the same spacing, the same 429 retries,
     and the stub gate before every detail call, under the rules of a paged board above. The
     pacer remembers a wall per client, so plain HTTP's wall does not stop the browser, and
     a rate limit per host, whoever met it. Nothing answers a challenge: when the page's list
     call is itself the wall, or the page is served a challenge and never lists, the board
-    stays `bot_wall`; a page that neither lists nor is walled fails as `timeout`. Each pass
+    stays `bot_wall`; a page that neither lists nor is walled fails as `timeout`. When plain HTTP had read
+    postings before the wall, a career page that does not open for any reason ends the board as
+    `bot_wall` and they are kept. Each pass
     asks over plain HTTP first. The feed, the re-check and the add-a-board check still ask
     over plain HTTP, so a walled board's postings are still not re-checked.
   - **Recipes.** `custom` (plain HTTP, `json` or `next-data`) and `browser` (headless
