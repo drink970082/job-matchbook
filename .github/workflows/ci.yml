@@ -144,7 +144,9 @@ jobs:
           cp docker-compose.yml "$dir/" && cp .env.example "$dir/.env"
           key=$(openssl rand -hex 24) && echo "::add-mask::$key" && echo "MCP_KEY=$key" >> "$GITHUB_ENV"
           printf 'HOST_UID=%s\nHOST_GID=%s\nATS_API_KEY_READ=%s\n' "$(id -u)" "$(id -g)" "$key" >> "$dir/.env"
-          cd "$dir" && mkdir db && docker compose up -d --pull never
+          # `--pull never`: our images can only be the ones built above. autoheal is a third-party
+          # image, so it is pulled first.
+          cd "$dir" && mkdir db && docker compose pull autoheal && docker compose up -d --pull never
       - run: make health
       - name: The schema ran, the worker runs, the web answers, MCP replies
         working-directory: ${{ env.INSTALL_DIR }}
