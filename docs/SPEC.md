@@ -955,10 +955,9 @@ through Prisma and writes only through Server Actions.
     only for a connection started minutes ago (and, when every redirect URI is loopback, that the
     client runs on a computer), the scope (the request's preselected: `read` only when it asks for
     `read` without `read_write`) and a code field. The page sends `Content-Security-Policy:
-    default-src 'none'; style-src 'unsafe-inline'; form-action 'self' <redirect origin>;
-    frame-ancestors 'none'; base-uri 'none'` (browsers apply `form-action` to the redirect that
-    follows the POST, so `'self'` alone would block the way back to the client), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`
-    and `no-store`. The POST carries the request id, the code, the scope and the decision: deny
+    default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none';
+    base-uri 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`
+    and `no-store`. The answer to the POST is a page that goes back to the client by a meta refresh and a link, not a redirect: browsers apply `form-action` to every hop of a redirect that follows a form, and the Gemini app's callback redirects on. The POST carries the request id, the code, the scope and the decision: deny
     redirects (`303`) with `access_denied`; approve with the live code creates the grant (audited,
     actor `web`) and a code (60 s, its PKCE challenge kept) and redirects with `code`, `state` and
     `iss`; a missing, expired, used or wrong code re-renders the page with one message and approves

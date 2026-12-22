@@ -141,7 +141,8 @@ async function authorize(issuer: string, clientId: string, redirect = CLAUDE_CB)
 
 async function approve(issuer: string, id: string) {
     const res = await fetchFn(`${issuer}/authorize`, form({ request: id, code: await makeCode(), scope: 'read_write', decision: 'approve' }))
-    return new URL(res.headers.get('location')!).searchParams
+    const href = /<meta http-equiv="refresh" content="0;url=([^"]*)">/.exec(await res.text())![1]
+    return new URL(href.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))).searchParams
 }
 
 const tokenRequest = (issuer: string, fields: Record<string, string>) => fetchFn(`${issuer}/token`, form(fields))
