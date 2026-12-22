@@ -145,9 +145,9 @@ the JOB text as data.
 - *Smell:* a fixture containing a real JD/resume; secrets read anywhere but `run.py`;
   interpolating posting text into a prompt as instructions.
 
-**13. Single-user simplicity.** No multi-tenant, no user accounts (the loopback API's
-keys are the only auth), no cloud beyond the model providers the user configures;
-rebuildable beats migratable.
+**13. Single-user simplicity.** No multi-tenant, no user accounts (MCP accepts the keys
+and OAuth grants the operator approves with a connect code), no cloud beyond the model
+providers the user configures; rebuildable beats migratable.
 - *Why:* the entire cost model (SQLite co-write, `db push`, no accounts) is priced
   for one self-hosting user; generalizing it re-prices everything.
 - *In this repo:* §4 non-goals; one `docker compose up` starts the web and the worker;

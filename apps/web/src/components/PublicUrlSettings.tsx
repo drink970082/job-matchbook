@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { tellWriteFailed } from '@/lib/answer'
-import { checkPublicUrl, setPublicUrl } from '@/lib/public-url-actions'
+import { checkPublicUrl, createConnectCode, setPublicUrl } from '@/lib/public-url-actions'
 import type { CheckResult } from '@/lib/mcp/oauth/check'
 import { toast } from 'sonner'
 
@@ -51,9 +51,8 @@ export function PublicUrlSettings({ url, onSaved }: { url: string | null; onSave
             <p className="text-sm text-muted-foreground">
                 claude.ai calls from its vendor&apos;s cloud, so it needs the MCP port at a public https address on port 443,
                 which a tunnel you run provides (docs/SETUP.md, Path D). Give its own hostname, or a path such as{' '}
-                <code>/ats</code> on a hostname whose root another app owns. While it is set, this address serves the documents
-                with which a client finds where to sign in; sign-in itself is not built yet, so connect with a key as a request
-                header.
+                <code>/ats</code> on a hostname whose root another app owns. While it is set, a hosted client signs in at this
+                address with OAuth: you approve it with a connect code from here, and it appears under Connected clients.
             </p>
             <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); save(typed) }}>
                 <div className="space-y-1">
@@ -66,6 +65,7 @@ export function PublicUrlSettings({ url, onSaved }: { url: string | null; onSave
                 {url && <Button type="button" variant="outline" disabled={busy} onClick={() => save('')}>Clear</Button>}
             </form>
             {url && <p className="text-sm">Server URL for a client: <code>{url}/mcp</code></p>}
+            {url && <ConnectCode />}
             {check && (
                 <>
                     <ul aria-label="Check of the public URL" className="space-y-1 text-sm">
@@ -77,5 +77,40 @@ export function PublicUrlSettings({ url, onSaved }: { url: string | null; onSave
                 </>
             )}
         </div>
+    )
+}
+
+// "Connect a hosted AI client" (#421): one connect code at a time, shown here once. The operator adds
+// the server URL in the AI client, on any device, and types the code on the sign-in page it opens.
+function ConnectCode() {
+    const [made, setMade] = useState<{ code: string; expires_at: string; server_url: string } | null>(null)
+    const [busy, setBusy] = useState(false)
+    const make = async () => {
+        setBusy(true)
+        try {
+            const r = await createConnectCode()
+            if (!r.success) toast.error(r.error)
+            else setMade(r)
+        } catch (e) {
+            tellWriteFailed(e)
+        }
+        setBusy(false)
+    }
+    return (
+        <section aria-label="Connect a hosted AI client" className="space-y-2">
+            <h4 className="text-sm font-medium">Connect a hosted AI client</h4>
+            <p className="text-sm text-muted-foreground">
+                In claude.ai, ChatGPT or the Gemini app, add a custom connector with the server URL above. Its sign-in page asks
+                for a connect code: make one here when you are about to approve, and enter a code only for a connection you
+                started yourself. A code works once, for 10 minutes; a new one replaces it.
+            </p>
+            <Button type="button" variant="outline" disabled={busy} onClick={make}>Make a connect code</Button>
+            {made && (
+                <p className="text-sm">
+                    Connect code: <code className="text-base font-semibold tracking-widest">{made.code}</code>, valid until{' '}
+                    {new Date(made.expires_at).toLocaleTimeString()}, for <code>{made.server_url}</code>
+                </p>
+            )}
+        </section>
     )
 }

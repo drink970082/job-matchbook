@@ -120,7 +120,13 @@ function describe(r: { entity: string; action: string; entity_id: number; payloa
         case 'app_settings': return line(p.key !== 'public_url' ? `Other change: ${r.action} ${r.entity}`
             : text(p.after) ? `Set the public URL to ${p.after}` : 'Cleared the public URL')
         // The payload names the client and its redirect host, never a token or its hash (#421).
-        case 'oauth_grants': return line(`Revoked the grant of ${text(p.client_name) ?? r.entity_id}${text(p.redirect_host) ? ` (${p.redirect_host})` : ''}`)
+        case 'oauth_grants': {
+            const who = `${text(p.client_name) ?? r.entity_id}${text(p.redirect_host) ? ` (${p.redirect_host})` : ''}`
+            if (r.action === 'add') return line(`Approved ${who} to sign in, ${p.scope === 'read' ? 'read only' : 'read and write'}`)
+            const why = ({ code_replayed: ': its sign-in code was used twice', refresh_replayed: ': a refresh token was used twice',
+                client_revoked: ': the client disconnected' } as Record<string, string>)[text(p.reason) ?? ''] ?? ''
+            return line(`Revoked the grant of ${who}${why}`)
+        }
         default: return line(`Other change: ${r.action} ${r.entity}`)
     }
 }

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AiClientSettings } from '@/components/AiClientSettings'
 import { createClientKey, getConnectedClients, revokeClientKey, revokeGrant, type ConnectedClient } from '@/lib/client-key-actions'
-import { checkPublicUrl, getPublicUrl, setPublicUrl } from '@/lib/public-url-actions'
+import { checkPublicUrl, createConnectCode, getPublicUrl, setPublicUrl } from '@/lib/public-url-actions'
 import { getMcpTemplates } from '@/lib/mcp/templates'
 import { toast } from 'sonner'
 
@@ -136,4 +136,24 @@ it('a refused public URL says why and keeps what was typed', async () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Hosted AI clients reach port 443 only: leave the port out'))
     expect(checkPublicUrl).not.toHaveBeenCalled()
     expect(screen.getByLabelText('Public URL')).toHaveValue('https://box.example.ts.net:8443')
+})
+
+it('with a public URL, makes a connect code and shows it once with the server URL; a refusal says why', async () => {
+    jest.mocked(getPublicUrl).mockResolvedValue('https://box.example.ts.net')
+    jest.mocked(createConnectCode).mockResolvedValueOnce({ success: false, error: 'A connect code is made only from a page opened at localhost' })
+        .mockResolvedValueOnce({ success: true, code: 'AB12-CD34', expires_at: '2026-12-22T10:10:00.000Z', server_url: 'https://box.example.ts.net/mcp' })
+    render(<AiClientSettings templates={getMcpTemplates()} />)
+    const section = await screen.findByRole('region', { name: 'Connect a hosted AI client' })
+    fireEvent.click(within(section).getByRole('button', { name: 'Make a connect code' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('A connect code is made only from a page opened at localhost'))
+    expect(within(section).queryByText('AB12-CD34')).toBeNull()
+    fireEvent.click(within(section).getByRole('button', { name: 'Make a connect code' }))
+    expect(await within(section).findByText('AB12-CD34')).toBeInTheDocument()
+    expect(section).toHaveTextContent('for https://box.example.ts.net/mcp')
+})
+
+it('with no public URL there is no connect code to make', async () => {
+    render(<AiClientSettings templates={getMcpTemplates()} />)
+    await screen.findByLabelText('Public URL')
+    expect(screen.queryByRole('region', { name: 'Connect a hosted AI client' })).toBeNull()
 })
