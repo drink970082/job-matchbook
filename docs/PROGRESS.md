@@ -15,7 +15,7 @@ executing or establish merge readiness. Inspect actual refs/worktrees and coordi
 before changing them. No older research authorization schedules new provider calls.
 
 - [#421](https://github.com/drink970082/job-matchbook/issues/421) OAuth sign-in for hosted AI
-  clients: `feat/421-oauth-stage2` (stage 2, the authorization server), a draft PR awaiting
+  clients: `feat/421-oauth-stage2` (stage 2, the authorization server), draft PR #577 awaiting
   review.
 
 
