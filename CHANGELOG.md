@@ -27,6 +27,43 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   `prisma db push` first (the compose `schema` service does), then start the new worker and web. To
   create keys from another address than the machine itself, set `WEB_HOSTS` in the root `.env`
   before `docker compose up -d`.
+- **smartrecruiters, workable and oracle postings get their posted date (#557)**: `releasedDate`,
+  `published_on` and `ExternalPostedStartDate`. The maximum posting age now applies to them, so their
+  boards' old postings are dropped on the next pass; what is stored stays, with no posted date.
+  No pass makes more requests for it, and a smartrecruiters board makes one less for each old posting
+  it has not stored: one already stored and open still gets its detail call, so the list keeps it seen
+  and a paused one still closes.
+  icims, pinpoint and a recipe that maps no `posted_at` still give none, and the Sources tab
+  says so: "No posted dates: the age limit does not apply" (`posted_dates` in MCP `list_sources`).
+- **Board health says when a failing board was last fetched well, and why nothing was stored (#556)**: the worker stores on each watchlist
+  row when a pass last fetched the board well, how many postings its last pass dropped by title and by age,
+  cut by a requirement or found already closed, and whether the board has ever listed one. The Sources tab
+  shows "last fetched well <date>" on a failed board, "40 listed, 0 stored: 30 dropped by title, ..." and "Listed nothing since it was added: check its
+  address"; MCP `list_sources` returns the columns. A board that already failed before the upgrade
+  says "last fetched well: not known yet" until its next good fetch. **Upgrade steps, in this order:** stop the worker;
+  `make db-push` (the compose `schema` service does it), which adds six nullable columns to
+  `watchlist` and changes no stored data; then start the new worker and the new web. The new web cannot
+  read the watchlist without the columns; the new worker on the old schema records only the columns it had.
+- **An AI client can read and change the source settings (#554)**: MCP `get_source_settings` and
+  `set_source_settings` cover the Simplify feed, its categories, browser sources and the pass
+  interval. A setting left out keeps its value, and the answer names what is still yours to do, such as
+  installing the browser worker image. The AI provider, its keys and its caps stay in the web. The
+  Sources form in Settings now saves only what you changed.
+- **Setup texts send the user to the right place (#553)**: a site that needs a custom recipe names what
+  the onboard-board skill needs (a coding agent, a checkout and Python on that machine) and that a
+  hosted AI client cannot run it, on the Sources page and over MCP. Settings gives a container worker
+  the `worker-browser` image and the rebuild command for browser sources, and the container command
+  when "Test connection" gets no answer; the worker's own messages about the missing browser extra
+  (a pass, a browser board, `make doctor`) say the same in its container. `.env.example` and SETUP document `WEB_BIND`: a private mesh
+  address only, never `0.0.0.0`.
+- **A pass that only fetches needs no AI provider (#552)**: until the profile is confirmed, a
+  missing provider no longer fails the pass `settings_invalid`, so a new install sees postings
+  before it chooses and pays for one. A malformed stored value still fails it, as does what the web
+  refuses to save (a stage's own provider with no default one, a spend cap with triage not on
+  `openrouter-native`). A profile the pass cannot read no longer stops the daemon: it is recorded
+  `profile_invalid` and logged, as `settings_invalid` is. The confirmation now
+  refuses without a default provider, in the server action too, and the setup checklist asks for
+  the provider after the first fetch. On a confirmed profile nothing changes.
 - **Boards can be put back and moved, and are checked before they are added (#558)**: a removed board
   has "Put back" in the removal message and on its Activity line, recipe included. The Sources tab
   edits a board's name and address; on the same platform, a stored posting stays open while the new
@@ -53,6 +90,13 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   listed in the same pass, and holds a company's other addresses while one of its boards was not
   read; Activity counts those. A phenom board still throttled past its
   first list page now shows the rate limit as its health instead of `ok`.
+- **A text that fills in your profile from your resumes (#555)**: Settings, "Texts to give your
+  client", has one to paste into an AI client, with your resumes attached there. The client says which
+  work fits and why, asks what a resume cannot say, shows the whole profile, then saves it over MCP
+  once you agree, or prints each field for you to paste. Job Matchbook never gets the resume. "Set me
+  up" now also asks for the title words to leave out, the minimum salary and the maximum posting age. Target
+  roles, Open to and Not interested take a pasted block, one entry per line, without leading bullets or
+  numbers, up to 30 entries. Both texts say that the location check works by country.
 - **`apscheduler` is held below 3.11.4**: that release moved an hourly tick across a half-hour
   clock change, and the worker tests failed on every branch.
 - **The two one-shot upgrade scripts leave the tree**: `rename-tables-389.mjs` and

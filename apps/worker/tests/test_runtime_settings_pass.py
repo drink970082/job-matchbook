@@ -1,6 +1,6 @@
 """The runtime settings store in a real pass (#252, #417): read at every pass start, the
-only source of the provider, caps and keys; an invalid or missing provider fails the pass as
-`settings_invalid` before anything is fetched, and a stored key reaches only its provider."""
+only source of the provider, caps and keys; an invalid provider, or a missing one once the
+profile is confirmed, fails the pass as `settings_invalid` before anything is fetched, and a stored key reaches only its provider."""
 from __future__ import annotations
 
 import json
@@ -170,8 +170,100 @@ def test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call(
     assert offline == [] and extractor == []
 
 
+def _unconfirmed_profile(dbfile):
+    _confirm_profile(dbfile)
+    _exec(dbfile, "UPDATE candidate_profile SET confirmed_at=NULL")
+
+
+@pytest.mark.parametrize("profile_row", [None, _unconfirmed_profile])
+@pytest.mark.parametrize("stored", [{}, {"pass_interval_hours": 6}, {"feeds_enabled": 0}])
+def test_a_pass_before_the_confirmation_fetches_without_a_provider(
+        tmp_path, offline, extractor, stored, profile_row):
+    # #552: that pass calls no model, so it asks for no provider.
+    dbfile = _boot(tmp_path / "a.db")
+    if profile_row:
+        profile_row(dbfile)
+    _store(dbfile, **stored)
+    run.run_once(db_path=dbfile)
+    [row] = _runs(dbfile)
+    assert (row["status"], row["error_category"]) == ("ok", None)
+    assert offline == ["a"] and extractor == []
+    config = json.loads(row["config_json"])
+    assert config["requirements"] is None and config["triage"] is None
+    assert json.loads(row["counts_json"])["triage"] == {"skipped": "profile not confirmed"}
+
+
+@pytest.mark.parametrize("stored,setting", [
+    ({"provider_backend": "api"}, "provider.model"),
+    ({"provider_backend": "none"}, "provider.backend"),
+    ({"triage_backend": "bogus"}, "triage_provider.backend"),
+    ({"requirements_call_cap": 0}, "requirements_call_cap"),
+    ({"triage_limit": -1}, "triage_limit"),
+    ({"triage_spend_cap_usd": -1}, "triage_spend_cap_usd"),
+    ({"pass_interval_hours": 5}, "pass_interval_hours"),
+    # What the web refuses to save: a stage's own provider without a default one, and a
+    # spend cap with triage not on openrouter-native.
+    ({"requirements_backend": "codex"}, "provider"),
+    ({"triage_backend": "claude-code"}, "provider"),
+    ({"triage_backend": "openrouter-native"}, "provider"),
+    ({"triage_spend_cap_usd": 0.5}, "triage_spend_cap_usd")])
+def test_before_the_confirmation_a_malformed_stored_value_still_fails_the_pass(
+        tmp_path, offline, stored, setting):
+    dbfile = _boot(tmp_path / "a.db")
+    _store(dbfile, **stored)
+    with pytest.raises(settings.SettingsInvalid) as err:
+        run.run_once(db_path=dbfile)
+    assert err.value.setting == setting
+    assert _runs(dbfile)[0]["error_category"] == "settings_invalid" and offline == []
+
+
+@pytest.mark.parametrize("profile_row,runs", [
+    (None, True), (_unconfirmed_profile, True), (_confirm_profile, False)])
+def test_a_failure_recorded_for_want_of_a_provider_holds_no_pass_back_before_the_confirmation(
+        tmp_path, monkeypatch, offline, extractor, profile_row, runs):
+    dbfile = _boot(tmp_path / "a.db")
+    if profile_row:
+        profile_row(dbfile)
+    conn = db.connect(dbfile)
+    db.fail_pass(conn, db.start_pass(conn, now=run._now(), config={}), now=run._now(),
+                 category="settings_invalid")
+    conn.close()
+    ticks = []
+    monkeypatch.setattr(run, "_run_scheduler", ticks.append)
+    run.main(["--env", str(tmp_path / "none.env"), "--db", dbfile])
+    assert offline == (["a"] if runs else [])
+    ticks[0]()                      # the pass that ran counts for the interval
+    assert offline == (["a"] if runs else [])
+    assert [r["status"] for r in _runs(dbfile)] == ["failed"] + (["ok"] if runs else [])
+
+
+@pytest.mark.parametrize("stored", [{}, {"provider_backend": "ollama"}])
+def test_a_malformed_profile_fails_the_pass_and_the_daemon_stays_up(
+        tmp_path, monkeypatch, offline, extractor, capsys, stored):
+    # A profile the pass cannot read is `profile_invalid` with or without a provider: the
+    # daemon records it once, logs it, starts its scheduler and polls, and waits for a fix.
+    dbfile = _boot(tmp_path / "a.db")
+    _exec(dbfile, "INSERT INTO candidate_profile (id, work_authorization, actor, updated_at) "
+                  "VALUES (1, 'not-a-status', 'web', 'x')")
+    _store(dbfile, **stored)
+    ticks, polls = [], []
+    monkeypatch.setattr(run, "_run_scheduler", ticks.append)
+    monkeypatch.setattr(run, "_start_check_loop", polls.append)
+    run.main(["--env", str(tmp_path / "none.env"), "--db", dbfile])
+    assert len(ticks) == 1 and len(polls) == 2
+    assert "[profile] the pass did not run: " in capsys.readouterr().out
+    ticks[0]()
+    assert [(r["status"], r["error_category"]) for r in _runs(dbfile)] == [
+        ("failed", "profile_invalid")]
+    assert offline == [] and extractor == []
+    with pytest.raises(SystemExit, match="profile"):
+        run.main(["--once", "--env", str(tmp_path / "none.env"), "--db", dbfile])
+    assert len(_runs(dbfile)) == 2
+
+
 def test_a_hand_run_without_a_provider_exits_naming_the_setting(tmp_path, monkeypatch, offline):
     dbfile = _boot(tmp_path / "a.db")
+    _confirm_profile(dbfile)
     env_file = tmp_path / ".env"
     env_file.write_text("")
     with pytest.raises(SystemExit, match="provider: no default provider"):

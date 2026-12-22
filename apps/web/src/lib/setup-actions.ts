@@ -6,6 +6,7 @@ import { setupSteps } from '@/lib/candidate-profile'
 import { getIntakeFunnel } from '@/lib/activity-actions'
 import { getStateCounts } from '@/lib/job-actions'
 import { latestPass } from '@/lib/latest-pass'
+import { hasDefaultProvider } from '@/lib/default-provider'
 
 // Web counterpart of MCP get_setup_status: what a fresh install still needs, by the one
 // shared rule (candidate-profile.ts setupSteps). Until the profile is confirmed, the
@@ -20,12 +21,12 @@ export async function getSetupStatus() {
         Promise.all([prisma.app_settings.findUnique({ where: { key: AI_CLIENT_CONNECTED }, select: { key: true } }),
             ...[prisma.audit_log, prisma.applications, prisma.status_history].map((t: any) =>
                 t.findFirst({ where: { actor: 'mcp' }, select: { id: true } }))]).then((rows) => rows.some(Boolean)),
-        // The default provider (#253): set in Settings, AI provider; no pass runs without it.
-        prisma.runtime_settings.findFirst({ where: { id: 1, provider_backend: { not: null } }, select: { id: true } }),
+        // The default provider (#253): set in Settings, AI provider; the confirmation needs it.
+        hasDefaultProvider(prisma),
     ])
     // The AI client step is optional: a web-only user still finishes. Triage is not:
     // a posting it has not judged waits in progress (#317).
-    const { complete, ...shared } = setupSteps(row, { sources, hasPosting: !!firstPosting, provider: !!provider })
+    const { complete, ...shared } = setupSteps(row, { sources, hasPosting: !!firstPosting, provider })
     const steps = { aiClient, ...shared }
     // `in_progress`: every posting let through so far, which the confirmation sends to evaluation.
     const intake = !steps.confirmed && steps.first_fetch

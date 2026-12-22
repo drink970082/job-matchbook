@@ -49,6 +49,10 @@ def test_recipe_sources_match_web():
     assert list(config.RECIPE_SOURCES) == _ts_array("RECIPE_SOURCES")
 
 
+def test_undated_sources_match_web():
+    assert fetch.UNDATED_SOURCES == set(_ts_array("UNDATED_SOURCES"))
+
+
 def test_the_profile_words_match_web():
     # The degrees are compared through candidate-profile-cases.json, on both sides.
     assert list(profile_vocabulary.VALID_WORK_AUTHORIZATION) == _ts_array(

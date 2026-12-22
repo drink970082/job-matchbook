@@ -62,8 +62,8 @@ it, or list it under "Not yet renamed" with the issue that will.
   own cut held it there, it returns to the product's verdict.
 - **override**: the human's stored decision over the product's verdict: `kept` or `cut`. A cut
   the human makes stores one; a rescue stores one, or removes the human's own cut.
-- **confirmation**: the user accepting the candidate profile. Before it nothing is cut and no
-  model stage runs.
+- **confirmation**: the user accepting the candidate profile. It needs a default provider. Before
+  it nothing is cut and no model stage runs.
 
 ## State
 
@@ -110,7 +110,8 @@ application is in no state.
   that needs a new login. A failed board is none: it is board health.
 - **intake funnel**: listed, dropped, cut by reason, kept. The web shows it on the Activity page
   and, before the confirmation, in the setup checklist.
-- **board health**: what each board returned on its last pass.
+- **board health**: what each board returned on its last pass, what became of the postings it
+  listed, and when a pass last fetched it well.
   - **stopped listing**: a recipe board that listed no posting and has stored ones. Its recipe
     may match nothing any more, so it may not be an empty board. The health `stopped_listing`.
 - **board check**: one read of a board's list outside a pass, to see whether it lists a posting:

@@ -115,7 +115,13 @@ CREATE TABLE "watchlist" (
     "last_new" INTEGER,
     "last_bodyless" INTEGER,
     "last_detail_failed" INTEGER,
-    "last_desc_median" INTEGER
+    "last_desc_median" INTEGER,
+    "last_dropped_title" INTEGER,
+    "last_dropped_age" INTEGER,
+    "last_cut" INTEGER,
+    "last_inactive" INTEGER,
+    "last_ok_at" TEXT,
+    "ever_listed" INTEGER
 );
 
 CREATE TABLE "audit_log" (

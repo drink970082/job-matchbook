@@ -22,7 +22,7 @@ from decimal import Decimal
 
 import requests
 
-from . import db, triage, pipeline, profile, provider_check
+from . import db, triage, pipeline, profile, provider_check, stealth
 from . import settings as settings_mod
 from .fetch import WALLED_BY_BROWSER_SOURCES, fetch_company, fetch_one_company, pass_boundary
 from .feed import embedded_gh, simplify
@@ -120,8 +120,9 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
     triage through `extract` sends the triage profile and the highest degree to its provider.
 
     The runtime settings are the stored `runtime_settings` row, read at the start of this
-    pass, else the defaults (settings.resolve). No stored provider, or an invalid
-    combination, fails the pass as `settings_invalid` before anything is fetched.
+    pass, else the defaults (settings.resolve). An invalid combination, or no stored
+    provider once the profile is confirmed, fails the pass as `settings_invalid` before
+    anything is fetched.
     `settings` replaces the row: only tests pass it, for the provider `none`. `trigger` is
     recorded on the pass record: `requested` for "Run a pass now". `on_start(run_id)` is called
     once the pass's `running` row exists.
@@ -147,13 +148,14 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
                                config=_pass_config(None, requirements=None, triage=None))
         if on_start is not None:
             on_start(run_id)
-        st = settings or settings_mod.resolve(
-            db.get_runtime_settings(conn), requirements=True, triage=True)
+        # The profile first: whether it is confirmed says whether a provider is needed.
+        prof = profile.load(conn)
+        st = settings or _resolve_settings(conn, prof)
         for name in st.uncapped:
             print(f"[settings] WARNING {name} is unset: a metered provider runs with no "
                   "cap this pass (set the cap in the web)")
         req = st.requirements
-        requirements_cfg = {
+        requirements_cfg = None if req is None else {
             "backend": req.backend, "model": req.model, "effort": req.effort,
             "limit": st.requirements_call_cap, "workers": st.requirements_workers}
         tri = st.triage
@@ -163,18 +165,17 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
             **({} if native else {"provider": tri.backend, "model": tri.model}),
             "limit": st.triage_limit,
             "max_usd": None if st.triage_spend_cap_usd is None else str(st.triage_spend_cap_usd)}
-        # The candidate profile, read once up front: its search scope filters fetch, its
+        # The candidate profile, read once above: its search scope filters fetch, its
         # requirements drive the deterministic gate before the requirements stage and
         # that stage itself, and triage reads it below. No row or no requirement => no gate,
         # no requirements call. A malformed row raises here and fails the pass as `profile_invalid`.
         # Read only: the web and MCP write the row, the worker never creates it. With no
         # row the pass fetches unfiltered and the confirmation gate below stops it before
         # any model stage.
-        prof = profile.load(conn)
         candidate = prof.requirements_candidate() if prof else None
         scope = prof or profile.CandidateProfile()
         version = prof.version if prof else None
-        confirmed = prof is not None and prof.confirmed_at is not None
+        confirmed = _confirmed(prof)
         # Nothing is cut before the profile is confirmed (#446): until then the fetch-time
         # gate and the stub gate get no candidate, so a posting in scope is stored in
         # progress whatever the requirements say. The scope above always applies.
@@ -206,7 +207,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
                   for c in companies) and not playwright_available()):
             print("[browser] browser sources are on, but this worker has no Playwright: "
                   "every browser-source board fails this pass, and a board behind the bot "
-                  "wall stays there (install requirements-browser.txt)")
+                  f"wall stays there ({stealth.install_hint()})")
         # With browser sources on, a board that walls plain HTTP is read through its own page
         # in Chromium (`fetch.WALLED_BY_BROWSER_SOURCES`), where Playwright is installed.
         walled_by_browser = st.browser_sources and playwright_available()
@@ -351,6 +352,18 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
 
 GATE_SKIPPED = "profile not confirmed"
 
+
+def _confirmed(prof) -> bool:
+    return prof is not None and prof.confirmed_at is not None
+
+
+def _resolve_settings(conn, prof) -> settings_mod.Settings:
+    """The stored settings a pass under the profile `prof` runs on. Until the profile is
+    confirmed the pass calls no model, so it needs no provider (#552)."""
+    return settings_mod.resolve(db.get_runtime_settings(conn), requirements=True, triage=True,
+                                provider_required=_confirmed(prof))
+
+
 def _pass_failure_category(exc: BaseException) -> str:
     """The pass record's category for a pass that raised (db.PASS_FAILURE_CATEGORIES):
     the two failures the operator fixes without a traceback are named; any other raise
@@ -470,8 +483,7 @@ def _no_work_failure_recorded(conn) -> str | None:
     if latest not in NO_WORK_FAILURES:
         return None
     try:
-        settings_mod.resolve(db.get_runtime_settings(conn), requirements=True, triage=True)
-        profile.load(conn)
+        _resolve_settings(conn, profile.load(conn))
     except (settings_mod.SettingsInvalid, profile.ProfileError) as exc:
         category = _pass_failure_category(exc)
         return category if category == latest else None
@@ -524,7 +536,7 @@ def playwright_available() -> bool:
 def in_container() -> bool:
     """Whether this worker runs in a container, recorded with each pass: the web marks
     the subscription CLI providers (codex, claude-code) "native deploy only" then."""
-    return os.path.exists("/.dockerenv")
+    return stealth.in_container()
 
 
 def check_providers(db_path, *, http=requests, build=None) -> list[dict]:
@@ -685,6 +697,13 @@ def main(argv=None) -> None:
             # non-zero with the setting named; the daemon logs it and checks every hour
             # whether the web has fixed it.
             message = f"[settings] the pass did not run: {exc}"
+            if foreground:
+                raise SystemExit(message) from None
+            print(message, flush=True)
+        except profile.ProfileError as exc:
+            # The same for a stored profile the pass cannot read (`profile_invalid`): read
+            # before the settings, it can fail a new install's launch pass (#552).
+            message = f"[profile] the pass did not run: {exc}"
             if foreground:
                 raise SystemExit(message) from None
             print(message, flush=True)
