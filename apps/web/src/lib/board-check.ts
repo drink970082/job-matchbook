@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { NO_WORKER } from '@/lib/board-list'
 
 // The board check (#231): the web cannot fetch a board (the adapters are the worker's), so it
 // asks the worker daemon, as "Test connection" does. One `board_checks` row; the daemon's poll
@@ -31,7 +32,7 @@ export async function boardCheckAnswer(id: number): Promise<{ reason: string | n
     if (row && Date.now() - Date.parse(row.requested_at) < waitMs) return null
     return { reason: row?.claimed_at
         ? `the worker did not finish the board check within ${waitMs / 1000} seconds; try again later`
-        : `the worker did not answer the board check within ${waitMs / 1000} seconds: its daemon may not be running` }
+        : `${NO_WORKER} within ${waitMs / 1000} seconds: its daemon may not be running` }
 }
 
 export async function checkBoard(board: { source: string; slug: string; name: string }): Promise<string | null> {
