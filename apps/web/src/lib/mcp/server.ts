@@ -10,6 +10,7 @@ import { POSTING_STATES } from '@/lib/posting-state.mjs'
 import { getApplication, getApplicationHistory, getApplications } from '@/lib/application-actions'
 import { getLinkSuggestions } from '@/lib/link-actions'
 import { getCandidateProfile } from '@/lib/profile-actions'
+import { locationsToReplace } from '@/lib/candidate-profile'
 import { getSetupStatus } from '@/lib/setup-actions'
 import { getWatchlist } from '@/lib/watchlist-actions'
 import { getActivityStatus } from '@/lib/activity-actions'
@@ -371,9 +372,14 @@ function addReadTools(server: McpServer) {
             'security_clearance, exclude_internships, exclude_contract, min_base_salary, education, experience, ' +
             'max_required_years; highest_degree derived) and preferences (target_roles, open_to, ' +
             'not_interested). Null until set. An edit ' +
-            'applies to postings that have no verdict yet.',
+            'applies to postings that have no verdict yet. locations_to_replace: stored locations that are neither a ' +
+            'country nor a US state, saved before such an entry was refused. Passes still read one as before (as the ' +
+            'country it names, or as only the postings that name it) until it is replaced: tell the operator.',
         annotations: READ_ONLY,
-    }, () => run(async () => ({ candidate_profile: (await getCandidateProfile()).profile })))
+    }, () => run(async () => {
+        const profile = (await getCandidateProfile()).profile
+        return { candidate_profile: profile, locations_to_replace: locationsToReplace(profile?.locations ?? []) }
+    }))
 
     server.registerTool('get_source_settings', {
         description: 'Where a pass collects beyond the watchlist boards, and how often a pass runs: feeds_enabled (the ' +

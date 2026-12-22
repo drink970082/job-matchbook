@@ -21,6 +21,8 @@ before changing them. No older research authorization schedules new provider cal
 - [#575](https://github.com/drink970082/job-matchbook/issues/575) Published images on GHCR:
   `feat/575-published-images`, draft PR awaiting review; no image exists until a release tag runs
   the release workflow.
+- [#569](https://github.com/drink970082/job-matchbook/issues/569) A location entry is a country or
+  a US state: `fix/569-location-entries`, draft PR in review.
 - [#585](https://github.com/drink970082/job-matchbook/issues/585) A text that suggests companies
   to watch, and several boards in one add: `feat/585-suggest-companies`, draft PR awaiting review.
 

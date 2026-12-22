@@ -23,6 +23,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   checks that no image holds one, starts the stack from the generated compose file and an `.env`
   alone, and reaches the web and an MCP reply. **Upgrade**: nothing to do; `docker compose up
   -d --build` from a clone works as before.
+- **A location entry is a country or a US state, matched as typed (#569)**: a US state (`Massachusetts`,
+  `MA`) keeps only postings in that state, not the whole US; a US posting that names no state is
+  kept with no verdict. The web and MCP `set_candidate_profile` refuse a city or an area (`Boston`,
+  `Bay Area`), naming it. One stored before is still read as before and may stay while other fields
+  are saved; Settings and `get_candidate_profile` (`locations_to_replace`) name it until it is
+  replaced. A posting already evaluated keeps its verdict.
 - **Follow a company on Oracle Recruiting Cloud (#581)**: `oracle` is a watchlist source. Paste a
   career site's address (`{host}/hcmUI/CandidateExperience/{lang}/sites/{site}`, any page of it) in
   the web or give it to MCP `add_source`; the board check reads one entry of its list. Each pass
