@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { act, render, screen, fireEvent, within } from '@testing-library/react'
 import { SourcesTab, type WatchlistRow } from '@/components/SourcesTab'
 import { addToWatchlist, editBoard, getBoardCheck, putBackBoard, removeFromWatchlist, requestBoardCheck } from '@/lib/watchlist-actions'
@@ -331,6 +332,64 @@ describe('adding several boards at once (#585)', () => {
         expect(screen.queryByRole('status')).toBeNull()
         expect(screen.getByLabelText(LIST)).toHaveValue('')
         expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
+    test('runs under StrictMode, whose effects mount twice (next dev)', async () => {
+        render(<StrictMode><SourcesTab sources={[]} /></StrictMode>)
+        paste('https://jobs.lever.co/one\nhttps://jobs.lever.co/two', LIST)
+        await press('Add boards')
+        await turn()
+        await turn()
+        expect(addToWatchlist).toHaveBeenCalledTimes(2)
+        expect(results()).toEqual(['https://jobs.lever.co/one - Added: One: fetched on the next worker pass',
+            'https://jobs.lever.co/two - Added: Two: fetched on the next worker pass'])
+        expect(screen.getByRole('button', { name: 'Add boards' })).toBeDisabled()     // the list is empty again
+        expect(screen.getByLabelText(LIST)).toHaveValue('')
+    })
+
+    test('a check no worker took leaves the remaining lines not checked, and in the list', async () => {
+        worker({ reason: 'the worker did not answer the board check within 40 seconds: its daemon may not be running' })
+        render(<SourcesTab sources={[]} />)
+        paste('https://jobs.lever.co/one\nnot a url\nhttps://jobs.lever.co/two\nhttps://jobs.lever.co/three', LIST)
+        await press('Add boards')
+        await turn()
+        expect(requestBoardCheck).toHaveBeenCalledTimes(1)
+        expect(addToWatchlist).not.toHaveBeenCalled()
+        expect(results()).toEqual([
+            'https://jobs.lever.co/one - Not added: the worker did not answer the board check within 40 seconds: its daemon may not be running',
+            'not a url - Not added: not a URL: give a careers or job address that starts with https://',
+            'https://jobs.lever.co/two - Not checked: the worker is not answering',
+            'https://jobs.lever.co/three - Not checked: the worker is not answering',
+        ])
+        expect(screen.getByLabelText(LIST)).toHaveValue('https://jobs.lever.co/two\nhttps://jobs.lever.co/three')
+        expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+    })
+
+    test('Cancel stops before the next line', async () => {
+        worker(null)
+        render(<SourcesTab sources={[]} />)
+        paste('https://jobs.lever.co/one\nhttps://jobs.lever.co/two', LIST)
+        await press('Add boards')
+        await turn()
+        await press('Cancel')
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+        worker({ reason: null })
+        await turn()
+        expect(requestBoardCheck).toHaveBeenCalledTimes(1)
+        expect(results()).toEqual(['https://jobs.lever.co/one - Added: One: fetched on the next worker pass',
+            'https://jobs.lever.co/two - Not checked: cancelled'])
+        expect(screen.getByLabelText(LIST)).toHaveValue('https://jobs.lever.co/two')
+        expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
+    test('an add with a warning shows it as one (#233)', async () => {
+        ;(addToWatchlist as jest.Mock).mockResolvedValue({ success: true, data: { warning: 'Browser sources were off.' } })
+        render(<SourcesTab sources={[]} />)
+        paste('https://jobs.lever.co/one', LIST)
+        await press('Add boards')
+        await turn()
+        expect(results()).toEqual(['https://jobs.lever.co/one - Added: One: Browser sources were off.'])
+        expect(screen.getByText('Added: One: Browser sources were off.')).toHaveClass('text-amber-600')
     })
 
     test('a guessed board that did not pass says it was tried as Phenom', async () => {

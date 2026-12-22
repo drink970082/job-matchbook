@@ -1088,7 +1088,8 @@ through Prisma and writes only through Server Actions.
     a confirm; the removal message puts the board back. An address is checked before it is
     stored (§9 "Watchlist"): the form asks for the answer every second, only while it is on screen.
     "Add several boards" takes up to 40 URLs, one per line (`lib/board-list.ts`), and runs the
-    same check and add for each board in turn, named from its address; it reports every line.
+    same check and add for each board in turn, named from its address; it reports every line,
+    and stops at a check no worker took or at Cancel.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and the
     timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed. "Run a pass now"
@@ -1654,14 +1655,16 @@ to other adapters.
   The server takes `add_anyway` only when the latest check of that board in the last hour was refused or got
   no answer, and says in its answer that the board was added without a passing check; else it runs the check.
   A duplicate, one added at the same moment included, or a malformed slug can never be forced.
+  `/api/v1/watchlist` checks nothing: its caller has.
 - **Several boards at once are single adds in turn (#585).** The Sources tab's "Add several boards"
   takes up to 40 non-empty lines per submit. A line that is not an http(s) URL, a site no rule
-  names, a board already watched and a second line naming the same board are reported without a
-  check. Each other line is checked and added as one add, one after another: the daemon answers
-  board checks one at a time and drops a request older than 40 s, so checks sent together would
-  expire. A board that did not pass is reported with its reason and not added; only the single
-  add takes it anyway. Leaving the page adds no line after the one being checked.
-  `/api/v1/watchlist` checks nothing: its caller has.
+  names, a board already watched and a second line naming the same board (source and slug compared
+  exactly, as the server does) are reported without a check. Each other line is checked and added
+  as one add, one after another: the daemon answers board checks one at a time and drops a request
+  older than 40 s, so checks sent together would expire. A board that did not pass is reported with
+  its reason and not added; only the single add takes it anyway. A check that no worker took stops
+  the run, and Cancel stops it before the next line: the lines left are "Not checked" and stay in
+  the form. Leaving the page adds no line after the one being checked.
 - **A browser board added while browser sources are off is warned about, not refused
   (#233).** `addToWatchlist` (Sources tab, `/api/v1/watchlist`, dry run included) reads
   the flag from the latest pass record (`pass_records.config_json.browser_sources`) and
@@ -2357,6 +2360,7 @@ changes it.
 | The Sources tab adds a board that did not pass its check only with "Add anyway" | `apps/web/src/components/__tests__/SourcesTab.test.tsx::is not added, says why, and is added only with "Add anyway"` |
 | Leaving the Sources page during a check adds nothing | `apps/web/src/components/__tests__/SourcesTab.test.tsx::leaving the page stops the check, and nothing is added` |
 | The Sources tab adds several boards one check at a time and reports every line | `apps/web/src/components/__tests__/SourcesTab.test.tsx::checks and adds one line after another, and reports every line` |
+| The Sources tab's several-board add stops when no worker takes a check | `apps/web/src/components/__tests__/SourcesTab.test.tsx::a check no worker took leaves the remaining lines not checked, and in the list` |
 | MCP `add_anyway` works only after a refused or unanswered check of that board | `apps/web/src/__tests__/mcp-write.int.test.ts::add_anyway with no recent refusal of that board runs the check first (#558)` |
 | A guessed Phenom board is stored only after a passing check, whoever calls | `apps/web/src/__tests__/watchlist.int.test.ts::an add without one is refused: none, a refused one, one of another board, an old one, or one a refusal followed` |
 | A removed board is put back with its recipe | `apps/web/src/__tests__/watchlist.int.test.ts::restores it as it was, recipe included, and audits the add` |

@@ -7,6 +7,10 @@ import { NEEDS_RECIPE, readAddress } from '@/lib/board-url'
 // 40 s, so 40 lines can take minutes; a suggested list is 20 to 40 companies.
 export const MAX_BOARDS_PER_ADD = 40
 
+// How a board check that no worker took begins (lib/board-check.ts): then no later line gets an
+// answer either, so the rest are not checked.
+export const NO_WORKER = 'the worker did not answer the board check'
+
 export type ListLine =
     | { line: string; board: NonNullable<ReturnType<typeof readAddress>> }
     | { line: string; watched: string }
