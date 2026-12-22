@@ -177,7 +177,8 @@ describe.each([['an own origin', OWN, ''], ['a path prefix', PREFIXED, '/ats']])
             issuer: url, authorization_endpoint: `${url}/authorize`, token_endpoint: `${url}/token`, registration_endpoint: `${url}/register`,
             revocation_endpoint: `${url}/revoke`, response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
             code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
-            authorization_response_iss_parameter_supported: true, scopes_supported: ['read', 'read_write', 'offline_access'] })
+            client_id_metadata_document_supported: true, authorization_response_iss_parameter_supported: true,
+            scopes_supported: ['read', 'read_write', 'offline_access'] })
         expect(OAuthProtectedResourceMetadataSchema.parse(docs[0])).toEqual(docs[0])
         expect(OAuthMetadataSchema.parse(docs[1])).toMatchObject(docs[1])
         expect([(await at(prm, { method: 'POST' })).status, (await at(asm, { method: 'DELETE' })).headers.get('allow')]).toEqual([405, 'GET, HEAD'])

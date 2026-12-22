@@ -318,6 +318,7 @@ model oauth_clients {
   secret_hash   String? // a DCR client that asked for client_secret_* only
   created_at    String
   fetched_at    String? // cimd: when the document was last read
+  expires_at    String? // cimd: until when the stored document is used without a new fetch
 }
 
 // One approval: a row of "Connected clients" in Settings, revoked there. `resource` is the

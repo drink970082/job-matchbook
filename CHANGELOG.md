@@ -7,6 +7,15 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Hosted AI clients sign in by client metadata document (#421, stage 3)**: the authorization
+  server metadata now lists `client_id_metadata_document_supported`, so claude.ai, Claude Code,
+  ChatGPT, Codex and Antigravity name their vendor's published document as `client_id` instead of
+  registering. Only those vendors' document URLs are fetched, from a public address the connection is
+  pinned to (no private, loopback, CGNAT or IPv4-mapped address; no second DNS answer), with no
+  redirect, 5 KB and 5 s at most, and 30 fetches a minute; the document is kept a day or its shorter
+  `max-age`, and a failed fetch never touches the stored one. Registration stays for the other
+  clients. **Upgrade**: one new nullable column, `oauth_clients.expires_at`; run `prisma db push`
+  first (the compose `schema` service does).
 - **Hosted AI clients sign in with OAuth (#421, stage 2)**: while a public URL is set, the MCP port
   is also an OAuth authorization server, so claude.ai, ChatGPT and the Gemini app connect with no
   key: dynamic registration (`<prefix>/register`) for those vendors' documented callback addresses

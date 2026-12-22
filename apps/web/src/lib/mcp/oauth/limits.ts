@@ -8,7 +8,9 @@
 // - wrong_code: wrong connect codes, the one guess at a short secret. It bounds guessing at 60 a
 //   minute, 600 over a code's 10 minutes, against 2^40 codes;
 // - token_failed, revoke_failed: failed requests only. A token, code or secret is 256 bits, so a
-//   success needs no throttle, and a flood of junk never delays a valid refresh.
+//   success needs no throttle, and a flood of junk never delays a valid refresh;
+// - cimd_fetch: fetches of a client metadata document, failed or not: what a flood of sign-ins can
+//   make this server cost a vendor. A fresh stored document is no fetch.
 // A fixed one-minute window per counter, in this process's memory; a restart clears it.
 
 const WINDOW_MS = 60_000
@@ -19,6 +21,7 @@ export const LIMITS = {
     wrong_code: 60,
     token_failed: 600,
     revoke_failed: 600,
+    cimd_fetch: 30,
 } as const
 
 export type Limited = keyof typeof LIMITS

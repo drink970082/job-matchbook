@@ -1,8 +1,7 @@
 import type { PublicUrl } from '@/lib/mcp/oauth/public-url'
 
-// The two discovery documents (#421, design section 5.2), built from the public URL alone.
-// `client_id_metadata_document_supported` waits for the CIMD fetch (stage 3): claude.ai tries CIMD
-// first whenever it is advertised, so until then every client registers by DCR.
+// The two discovery documents (#421, design section 5.2), built from the public URL alone. A client
+// with a published metadata document (cimd.ts) names it as its client_id; any other registers by DCR.
 
 export const SCOPES = ['read', 'read_write'] as const
 
@@ -28,6 +27,7 @@ export function authorizationServerMetadata(pub: PublicUrl) {
         grant_types_supported: ['authorization_code', 'refresh_token'],
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
+        client_id_metadata_document_supported: true,
         authorization_response_iss_parameter_supported: true,
         // offline_access is accepted and ignored: listed, because Claude asks for it only then.
         scopes_supported: [...SCOPES, 'offline_access'],

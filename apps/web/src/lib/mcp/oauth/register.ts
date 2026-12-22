@@ -28,7 +28,7 @@ const GOOGLE_PATH = /^\/[ra]\/[^/]+/
 // http, any port: a client on the user's own machine (RFC 8252).
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]']
 
-const MAX_URIS = 10
+export const MAX_URIS = 10
 const MAX_URI_CHARS = 500
 const MAX_NAME = 60
 const AUTH_METHODS = ['none', 'client_secret_post', 'client_secret_basic'] as const
@@ -75,7 +75,7 @@ export function redirectMatches(requested: string, registered: string): boolean 
 
 // A client name is display text, never identity: one line, no bidi control, at most 60 characters,
 // and not posing as this app.
-function clientName(v: unknown): string | null {
+export function clientName(v: unknown): string | null {
     if (v === undefined) return ''
     if (typeof v !== 'string') return null
     const name = v.normalize('NFKC').trim()
@@ -84,11 +84,14 @@ function clientName(v: unknown): string | null {
     return [...name].slice(0, MAX_NAME).join('')
 }
 
-// Clients with no grant 24 hours after registering are dropped, and at most 5000 rows stay: the
-// oldest clients with no grant go first. A client with a grant is never dropped here.
+// Clients with no grant 24 hours after registering, or after their metadata document was last read,
+// are dropped, and at most 5000 rows stay: the oldest clients with no grant go first. A client with a
+// grant is never dropped here.
 async function prune(now: number): Promise<void> {
     const granted = (await prisma.oauth_grants.findMany({ select: { client_id: true }, distinct: ['client_id'] })).map((g) => g.client_id)
-    await prisma.oauth_clients.deleteMany({ where: { client_id: { notIn: granted }, created_at: { lt: new Date(now - UNGRANTED_TTL_MS).toISOString() } } })
+    const before = new Date(now - UNGRANTED_TTL_MS).toISOString()
+    await prisma.oauth_clients.deleteMany({ where: { client_id: { notIn: granted },
+        OR: [{ registration: { not: 'cimd' }, created_at: { lt: before } }, { registration: 'cimd', fetched_at: { lt: before } }] } })
     const over = (await prisma.oauth_clients.count()) - (MAX_CLIENTS - 1)
     if (over > 0) {
         const oldest = await prisma.oauth_clients.findMany({ where: { client_id: { notIn: granted } }, orderBy: { created_at: 'asc' },
