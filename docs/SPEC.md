@@ -1087,6 +1087,8 @@ through Prisma and writes only through Server Actions.
     careers URL (resolved by `lib/board-url.ts`), edit the name or the address, remove after
     a confirm; the removal message puts the board back. An address is checked before it is
     stored (§9 "Watchlist"): the form asks for the answer every second, only while it is on screen.
+    "Add several boards" takes up to 40 URLs, one per line (`lib/board-list.ts`), and runs the
+    same check and add for each board in turn, named from its address; it reports every line.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and the
     timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed. "Run a pass now"
@@ -1182,7 +1184,7 @@ through Prisma and writes only through Server Actions.
     `apps/web/templates/mcp/` (`lib/mcp/templates.ts`). The connection templates each point at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, Claude Code, the Codex CLI and Gemini CLI by a one-time terminal
-    command), except claude.ai's, which points at `<public URL>/mcp` with the key as a request header and show `<key>` where the key goes. The texts to give a client ("Set me up", "Fill in my profile", "Log an application", "Update
+    command), except claude.ai's, which points at `<public URL>/mcp` with the key as a request header and show `<key>` where the key goes. The texts to give a client ("Set me up", "Fill in my profile", "Suggest companies to watch", "Log an application", "Update
     statuses from my email", "Catch up from older email") carry the rules of the server instructions in the user's words, since a
     client may not show those. "Set me up" ends with `get_setup_status` and names the two
     steps only the user can do, in the web: the AI provider and the confirmation. "Fill in my profile" also
@@ -1191,6 +1193,10 @@ through Prisma and writes only through Server Actions.
     the product. Both texts ask for every profile field. The catch-up is
     for a first connection: every application still at Applied, each searched from its date
     applied onwards in the client's own mail (the product reads none), proposed in batches.
+    "Suggest companies to watch" has the client propose 20 to 40 companies from the profile in
+    three groups, each with a reason and the careers page it found, leaving out the watched boards;
+    it marks sponsorship only by a public record with its source, guesses no address, and adds the
+    companies the user keeps with `add_source`, or prints their URLs one per line for Sources.
 - **The fixed word lists**, each in its owner's module: §8, "Enums".
 - **`lib/db.ts`** — the process-singleton Prisma client. It sets no pragma: Prisma 6's
   SQLite connector already defaults `busy_timeout` to 5000 ms, the worker's value
@@ -1648,6 +1654,13 @@ to other adapters.
   The server takes `add_anyway` only when the latest check of that board in the last hour was refused or got
   no answer, and says in its answer that the board was added without a passing check; else it runs the check.
   A duplicate, one added at the same moment included, or a malformed slug can never be forced.
+- **Several boards at once are single adds in turn (#585).** The Sources tab's "Add several boards"
+  takes up to 40 non-empty lines per submit. A line that is not an http(s) URL, a site no rule
+  names, a board already watched and a second line naming the same board are reported without a
+  check. Each other line is checked and added as one add, one after another: the daemon answers
+  board checks one at a time and drops a request older than 40 s, so checks sent together would
+  expire. A board that did not pass is reported with its reason and not added; only the single
+  add takes it anyway. Leaving the page adds no line after the one being checked.
   `/api/v1/watchlist` checks nothing: its caller has.
 - **A browser board added while browser sources are off is warned about, not refused
   (#233).** `addToWatchlist` (Sources tab, `/api/v1/watchlist`, dry run included) reads
@@ -2343,6 +2356,7 @@ changes it.
 | The recipe check measures a `detail` block on the saved detail responses | `apps/worker/tests/test_check_recipe.py::test_a_detail_block_is_measured_on_the_saved_detail_responses` |
 | The Sources tab adds a board that did not pass its check only with "Add anyway" | `apps/web/src/components/__tests__/SourcesTab.test.tsx::is not added, says why, and is added only with "Add anyway"` |
 | Leaving the Sources page during a check adds nothing | `apps/web/src/components/__tests__/SourcesTab.test.tsx::leaving the page stops the check, and nothing is added` |
+| The Sources tab adds several boards one check at a time and reports every line | `apps/web/src/components/__tests__/SourcesTab.test.tsx::checks and adds one line after another, and reports every line` |
 | MCP `add_anyway` works only after a refused or unanswered check of that board | `apps/web/src/__tests__/mcp-write.int.test.ts::add_anyway with no recent refusal of that board runs the check first (#558)` |
 | A guessed Phenom board is stored only after a passing check, whoever calls | `apps/web/src/__tests__/watchlist.int.test.ts::an add without one is refused: none, a refused one, one of another board, an old one, or one a refusal followed` |
 | A removed board is put back with its recipe | `apps/web/src/__tests__/watchlist.int.test.ts::restores it as it was, recipe included, and audits the add` |

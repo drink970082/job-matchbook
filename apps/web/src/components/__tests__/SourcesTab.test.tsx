@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent } from '@testing-library/react'
+import { act, render, screen, fireEvent, within } from '@testing-library/react'
 import { SourcesTab, type WatchlistRow } from '@/components/SourcesTab'
 import { addToWatchlist, editBoard, getBoardCheck, putBackBoard, removeFromWatchlist, requestBoardCheck } from '@/lib/watchlist-actions'
 import { toast } from 'sonner'
@@ -284,6 +284,85 @@ test('a site that may be a Phenom board is tried as one, and never added anyway 
     await press('Add board')
     await turn()
     expect(addToWatchlist).toHaveBeenCalledWith({ url: 'https://careers.acme.com/jobs', name: 'Acme' })
+})
+
+describe('adding several boards at once (#585)', () => {
+    const LIST = 'URLs to add, one per line'
+    const results = () => within(screen.getByRole('list', { name: 'Results' })).getAllByRole('listitem').map((li) => li.textContent)
+
+    test('checks and adds one line after another, and reports every line', async () => {
+        render(<SourcesTab sources={[row(1, { source: 'lever', slug: 'watched-co' })]} />)
+        paste(['https://jobs.lever.co/acme-robotics', 'Globex Corp', 'https://www.example.com/about', '',
+            'https://jobs.lever.co/watched-co', 'https://jobs.lever.co/acme-robotics/123', 'https://jobs.lever.co/gone',
+            'https://jobs.lever.co/late'].join('\n'), LIST)
+        expect(screen.getByText('7 of 40 lines')).toBeInTheDocument()
+        ;(requestBoardCheck as jest.Mock)
+            .mockResolvedValueOnce({ success: true, data: { check: 1 } })
+            .mockResolvedValueOnce({ success: true, data: { check: 2 } })
+            .mockResolvedValueOnce({ success: true, data: { check: 3 } })
+        ;(addToWatchlist as jest.Mock).mockResolvedValueOnce({ success: true, data: {} })
+            .mockResolvedValueOnce({ success: false, error: 'lever/late is already on the watchlist' })
+        worker(null)
+        await press('Add boards')
+        // One check at a time: the next is asked only once the worker answered this one.
+        expect(requestBoardCheck).toHaveBeenCalledTimes(1)
+        expect(requestBoardCheck).toHaveBeenCalledWith({ url: 'https://jobs.lever.co/acme-robotics', name: 'Acme Robotics' })
+        await turn(3000)
+        expect(requestBoardCheck).toHaveBeenCalledTimes(1)
+        expect(screen.getByRole('status')).toHaveTextContent('4 of 7 lines done')      // the four refused before any check
+        expect(screen.getByRole('button', { name: 'Add boards' })).toBeDisabled()
+        ;(getBoardCheck as jest.Mock).mockImplementation(async (check: number) => (check === 2 ? { reason: 'board not found (HTTP 404)' } : { reason: null }))
+        await turn()
+        await turn()
+        await turn()
+        expect(requestBoardCheck).toHaveBeenCalledTimes(3)
+        expect(addToWatchlist).toHaveBeenCalledTimes(2)
+        expect(addToWatchlist).toHaveBeenNthCalledWith(1, { url: 'https://jobs.lever.co/acme-robotics', name: 'Acme Robotics' })
+        expect(results()).toEqual([
+            'https://jobs.lever.co/acme-robotics - Added: Acme Robotics: fetched on the next worker pass',
+            'Globex Corp - Not added: not a URL: give a careers or job address that starts with https://',
+            expect.stringMatching(/^https:\/\/www.example.com\/about - Not added: This site needs a custom recipe/),
+            'https://jobs.lever.co/watched-co - Already watched: lever/watched-co',
+            'https://jobs.lever.co/acme-robotics/123 - Same board as an earlier line: https://jobs.lever.co/acme-robotics',
+            'https://jobs.lever.co/gone - Not added: board not found (HTTP 404)',
+            'https://jobs.lever.co/late - Not added: lever/late is already on the watchlist',
+        ])
+        expect(screen.queryByRole('button', { name: 'Add anyway' })).toBeNull()
+        expect(screen.queryByRole('status')).toBeNull()
+        expect(screen.getByLabelText(LIST)).toHaveValue('')
+        expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
+    test('a guessed board that did not pass says it was tried as Phenom', async () => {
+        worker({ reason: 'board not found (HTTP 404)' })
+        render(<SourcesTab sources={[]} />)
+        paste('https://careers.acme.com/jobs', LIST)
+        await press('Add boards')
+        await turn()
+        expect(results()[0]).toMatch(/Not added: the address does not say what the site runs on, so it was tried as a Phenom board/)
+        expect(addToWatchlist).not.toHaveBeenCalled()
+        expect(refresh).not.toHaveBeenCalled()
+    })
+
+    test(`takes at most 40 lines per add`, () => {
+        render(<SourcesTab sources={[]} />)
+        paste(Array.from({ length: 41 }, (_, i) => `https://jobs.lever.co/co${i}`).join('\n'), LIST)
+        expect(screen.getByText('41 lines: at most 40 per add')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Add boards' })).toBeDisabled()
+    })
+
+    test('leaving the page stops at the line being checked, and adds none after it', async () => {
+        worker(null)
+        const { unmount } = render(<SourcesTab sources={[]} />)
+        paste('https://jobs.lever.co/one\nhttps://jobs.lever.co/two', LIST)
+        await press('Add boards')
+        await turn()
+        unmount()
+        worker({ reason: null })
+        await turn(120_000)
+        expect(requestBoardCheck).toHaveBeenCalledTimes(1)
+        expect(addToWatchlist).not.toHaveBeenCalled()
+    })
 })
 
 describe('editing a board (#558)', () => {
