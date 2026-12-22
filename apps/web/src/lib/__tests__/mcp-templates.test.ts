@@ -75,3 +75,18 @@ test('the fill-in text guesses nothing, says what a title word drops, and saves 
     ]) expect(t['prompt-fill-in-profile.txt']).toContain(rule)
     expect(t['prompt-fill-in-profile.txt']).not.toMatch(/state or city I will work in|it cuts nothing|works by country|its whole country/)
 })
+
+test('the companies text reads what is watched, claims no sponsorship, guesses no address and says what an add costs (#585)', () => {
+    const text = t['prompt-suggest-companies.txt']
+    for (const rule of ['get_candidate_profile', 'list_sources', 'If you do not, ask me for my target roles',
+        'whether I need visa sponsorship', 'Propose 20 to 40 companies in three groups: close fit, worth a look, long shot',
+        'one line on why, and the careers page you found', 'Leave out the boards already watched',
+        'mark only a company with a public record of sponsoring, and name that source', 'Never say that a company sponsors',
+        'Never guess a board address', 'Say when you are not sure that a company or its page is real',
+        'Wait for me to edit the list', 'add_source', 'up to 40 seconds', 'added, already watched, or refused with the reason',
+        'List the sites that need a custom recipe', 'print the careers URLs one per line', '"Add several boards" in Sources',
+        'Each board adds requests to every pass',
+    ]) expect(text).toContain(rule)
+    // The client judges which companies to propose; the text names no order or figure for them (direction N1).
+    expect(text).not.toMatch(/\b(rank\w*|scor\w*|rating|top \d+)\b/i)
+})

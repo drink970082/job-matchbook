@@ -23,7 +23,15 @@ test('nameFromSlug', () => {
     expect(nameFromSlug('acme-robotics')).toBe('Acme Robotics')
     expect(nameFromSlug('nvidia/wd5/site')).toBe('Nvidia')
     expect(nameFromSlug('apply.careers.acme.com/acme.com', 'phenom')).toBe('Acme')
+    expect(nameFromSlug('acme.fa.em3.oraclecloud.com/CX_1', 'oracle')).toBe('Acme')
 })
+
+// #581: an Oracle address that is no career site is refused, and not guessed to be a Phenom board.
+test.each(['https://acme.fa.oraclecloud.com/careers', 'https://acme.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX%2C1'])(
+    '%s', (url) => {
+        expect(resolveBoardUrl(url)).toBeNull()
+        expect(maybePhenom(url)).toBeNull()
+    })
 
 // #558: Phenom runs on the company's own host. Only its own list request with a domain in it says
 // so; anything else is a guess for the check to settle.

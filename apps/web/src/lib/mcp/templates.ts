@@ -7,7 +7,7 @@ import path from 'node:path'
 // request time; the Docker image copies the directory.
 const TEMPLATE_FILES = ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'gemini-cli.txt', 'chatgpt.txt', 'claude-ai.txt',
     'prompt-set-me-up.txt', 'prompt-fill-in-profile.txt', 'prompt-log-application.txt',
-    'prompt-update-from-email.txt', 'prompt-catch-up-from-email.txt'] as const
+    'prompt-update-from-email.txt', 'prompt-catch-up-from-email.txt', 'prompt-suggest-companies.txt'] as const
 
 export type McpTemplates = Record<(typeof TEMPLATE_FILES)[number], string>
 

@@ -14,10 +14,15 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- [#581](https://github.com/drink970082/job-matchbook/issues/581) Oracle Recruiting Cloud as a
+  watchlist source: `feat/581-oracle-watchlist`, draft PR #588.
 - [#421](https://github.com/drink970082/job-matchbook/issues/421) OAuth sign-in for hosted AI
   clients: `feat/421-oauth-stage3` (stage 3, client metadata documents), draft PR #579 awaiting review.
 - [#569](https://github.com/drink970082/job-matchbook/issues/569) A location entry is a country or
   a US state: `fix/569-location-entries`, draft PR in review.
+- [#585](https://github.com/drink970082/job-matchbook/issues/585) A text that suggests companies
+  to watch, and several boards in one add: `feat/585-suggest-companies`, draft PR awaiting review.
+
 
 ## Do next — the pick order
 

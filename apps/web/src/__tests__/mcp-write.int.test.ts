@@ -442,6 +442,13 @@ test('add_source by url checks the board the web resolved; url and slug together
     expect(await prisma.board_checks.count()).toBe(1)
 })
 
+test('add_source by an Oracle career site checks its host and site (#581)', async () => {
+    const { result, seen } = await withWorker(() => null, () => write('add_source', {
+        url: 'https://acme.fa.em3.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/requisitions', name: 'Acme' }))
+    expect(result.isError).toBe(false)
+    expect(seen.map((r) => [r.source, r.slug])).toEqual([['oracle', 'acme.fa.em3.oraclecloud.com/CX_1']])
+})
+
 test("the web's own refusal comes before any board check", async () => {
     const bad = await write('add_source', { source: 'greenhouse', slug: 'a@b', name: 'X' })
     expect(bad.isError).toBe(true)
