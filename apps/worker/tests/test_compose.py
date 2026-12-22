@@ -57,23 +57,16 @@ def test_compose_starts_web_and_the_worker_only_after_a_schema_push_that_succeed
         assert "required: false" not in lines, name
 
 
-def test_compose_pulls_the_published_images_and_the_override_builds():
-    """An install builds nothing; docker-compose.build.yml builds under local tags only (#575)."""
+def test_compose_builds_from_the_checkout_and_runs_as_the_host_user():
+    """A clone builds with no release; tools/release_compose.mjs turns each `build:` and local
+    image into the published one for a release's file (#575)."""
     services = _services(COMPOSE.read_text(encoding="utf-8"))
-    version = "${ATS_VERSION:-"
-    web = f"image: ghcr.io/drink970082/job-matchbook-web:{version}"
-    assert any(line.startswith(web) for line in services["web"])
-    assert any(line.startswith(web) for line in services["schema"])
-    assert any(line.startswith("image: ghcr.io/drink970082/job-matchbook-${WORKER_TARGET:-worker}:" + version)
-               for line in services["worker"])
-    for name in ("web", "schema", "worker"):
-        assert not any(line.startswith("build:") for line in services[name]), name
-        assert 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"' in services[name], name
-    # One pinned version, so the file and the images it names always match.
-    pins = set(re.findall(r"\$\{ATS_VERSION:-([^}]*)\}", COMPOSE.read_text(encoding="utf-8")))
-    assert len(pins) == 1, pins
-    build = _services((ROOT / "docker-compose.build.yml").read_text(encoding="utf-8"))
-    assert set(build) == {"web", "schema", "worker"}
-    for name, lines in build.items():
-        assert "build:" in lines, name
-        assert any(re.match(r"image: ats-[a-z]+:local$", line) for line in lines), name
+    for name, image in (("web", "ats-web:local"), ("schema", "ats-web:local"), ("worker", "ats-worker:local")):
+        lines = services[name]
+        assert any(line.startswith("build:") for line in lines), name
+        assert f"image: {image}" in lines, name
+        assert 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"' in lines, name
+    # The schema push forwards its arguments (`run --rm schema --accept-data-loss`).
+    schema = "\n".join(services["schema"])
+    assert 'prisma db push --skip-generate "$$@"' in schema
+    assert "HOST_UID/HOST_GID" in schema

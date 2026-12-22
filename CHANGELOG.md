@@ -7,20 +7,22 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
-- **Published images on GHCR; an install needs no build (#575)**: this supersedes v2.0.0's "the
-  release target is a clone, not a published image". A version tag pushes
-  `ghcr.io/drink970082/job-matchbook-web`, `-worker` and `-worker-browser` (linux/amd64 and
-  linux/arm64; arm64 is built, not tested) under the version and `latest`, with the workflow's
-  own token. `docker-compose.yml` pulls them at `ATS_VERSION`, whose default is the release the
-  file belongs to, so an install is that file and an `.env` from the release's assets.
-  `WORKER_TARGET=worker-browser` now picks the browser image's package. The `schema` service runs
-  the web image, which now carries the Prisma CLI, and has no profile: it runs before web and the
-  worker on every `up`, and a refused push now keeps the web down too (`docker compose logs
-  schema`). The containers run as `HOST_UID`/`HOST_GID` at run time (`user:`), not as a UID built
-  into the image. CI's new `Install` job plants every private file in the build contexts, checks
-  that no image holds one, starts the stack from the compose file and an `.env` alone and reaches
-  the web and an MCP reply. **Upgrade**: on a checkout, `make up` builds as before
-  (`docker-compose.build.yml`); a bare `docker compose up` now pulls the published images.
+- **A release publishes images on GHCR; an install from one needs no build (#575)**: this
+  supersedes v2.0.0's "the release target is a clone, not a published image". A version tag on
+  `main` pushes `ghcr.io/drink970082/job-matchbook-web`, `-worker` and `-worker-browser`
+  (linux/amd64 and linux/arm64; arm64 is built, not tested) under the version, moves `latest`
+  only for the highest release tag, and creates the release with two assets: a
+  `docker-compose.yml` generated from the repository's that pulls those images and builds
+  nothing, and `env.example`. Only the workflow's own token is used. In a clone,
+  `docker-compose.yml` still builds, as before. The `schema` service now runs the web image,
+  which carries the Prisma CLI, and has no profile: it runs before web and the worker on every
+  `up`, and a refused push now also keeps the web from being recreated (`docker compose logs
+  schema`; containers started before keep running). When it fails on a `db/` its user cannot
+  write, its log names `HOST_UID`/`HOST_GID`. The containers run as `HOST_UID`/`HOST_GID` at
+  run time (`user:`). CI's new `Install` job plants every private file in the build contexts,
+  checks that no image holds one, starts the stack from the generated compose file and an `.env`
+  alone, and reaches the web and an MCP reply. **Upgrade**: nothing to do; `docker compose up
+  -d --build` from a clone works as before.
 - **A Workday board walled past its first page is read on in the browser (#580)**: with browser
   sources on, a bot wall on a later list page or on a detail call no longer ends the board after
   the postings plain HTTP read. The rest is read through the career page from that request on.

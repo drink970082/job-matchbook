@@ -120,13 +120,14 @@ jobs:
             echo planted > "$d/config.yaml"; echo planted > "$d/db/applications.db"
             echo planted > "$d/applications.db-wal"
           done
-      # The names and the version the compose file pulls: this checks the published-image
-      # path itself, only with images built here instead of pulled from GHCR.
-      - name: Build the images under the names the compose file pulls
+      # The release's install file, generated as the release workflow does, and the images
+      # under the names it pulls: this checks the published-image path itself, only with
+      # images built here instead of pulled from GHCR.
+      - name: Generate the release compose file and build the images it pulls
         run: |
-          v=$(grep -o 'ATS_VERSION:-[^}]*' docker-compose.yml | sort -u | sed 's/.*:-//')
-          [ "$(echo "$v" | wc -l)" = 1 ] || { echo "docker-compose.yml pins more than one version: $v"; exit 1; }
+          v=$(node -p "require('./apps/web/package.json').version")
           echo "ATS_VERSION=$v" >> "$GITHUB_ENV"
+          node tools/release_compose.mjs "$v" > "$RUNNER_TEMP/docker-compose.yml"
           docker build -t "ghcr.io/drink970082/job-matchbook-web:$v" apps/web
           docker build -t "ghcr.io/drink970082/job-matchbook-worker:$v" -f apps/worker/Dockerfile --target worker apps
           docker build -t "ghcr.io/drink970082/job-matchbook-worker-browser:$v" -f apps/worker/Dockerfile --target worker-browser apps
@@ -136,12 +137,13 @@ jobs:
             "ghcr.io/drink970082/job-matchbook-web:$ATS_VERSION" \
             "ghcr.io/drink970082/job-matchbook-worker:$ATS_VERSION" \
             "ghcr.io/drink970082/job-matchbook-worker-browser:$ATS_VERSION"
-      # The documented install: a directory with docker-compose.yml and a .env, nothing else.
+      # The documented install: a directory with the release's docker-compose.yml and a .env,
+      # nothing else.
       # The runner's UID is not 1000, so this also runs the images as another user.
       - name: Start the stack from the compose file and an .env alone
         run: |
           dir=$(mktemp -d) && echo "INSTALL_DIR=$dir" >> "$GITHUB_ENV"
-          cp docker-compose.yml "$dir/" && cp .env.example "$dir/.env"
+          cp "$RUNNER_TEMP/docker-compose.yml" "$dir/" && cp .env.example "$dir/.env"
           key=$(openssl rand -hex 24) && echo "::add-mask::$key" && echo "MCP_KEY=$key" >> "$GITHUB_ENV"
           printf 'HOST_UID=%s\nHOST_GID=%s\nATS_API_KEY_READ=%s\n' "$(id -u)" "$(id -g)" "$key" >> "$dir/.env"
           # `--pull never`: our images can only be the ones built above. autoheal is a third-party
@@ -174,6 +176,8 @@ jobs:
           if docker compose up -d --pull never; then echo "up succeeded on a failed schema push"; exit 1; fi
           docker compose logs schema
           [ "$(docker compose ps -a schema --format '{{.ExitCode}}')" != 0 ]
+          # The schema step names the cause: the database folder's owner.
+          docker compose logs schema | grep -q 'HOST_UID/HOST_GID'
           [ -z "$(docker compose ps -q web worker)" ]
       - name: Logs
         if: failure()

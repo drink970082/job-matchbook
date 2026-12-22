@@ -91,9 +91,9 @@ check-traceability: ## Fail if SPEC's invariant -> test table names a test that 
 db-push: ## Sync the Prisma schema into the SQLite db
 	cd $(WEB) && npx prisma db push
 
-up: ## Build the images from this checkout and start the stack (docker-compose.build.yml): schema + web + autoheal, plus the worker when the root .env sets COMPOSE_PROFILES=worker (docs/SETUP.md)
+up: ## Build the images from this checkout and start the stack : schema + web + autoheal, plus the worker when the root .env sets COMPOSE_PROFILES=worker (docs/SETUP.md)
 	mkdir -p db
-	HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose -f docker-compose.yml -f docker-compose.build.yml up --build -d
+	HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose up --build -d
 	$(MAKE) health
 
 health: ## Wait for ats-web + ats-autoheal to report healthy (polls; treats a missing healthcheck as failure)

@@ -1,23 +1,27 @@
-# The install: this file and a root `.env` (copied from `.env.example`) beside it. The
-# services run the images published on GHCR (ghcr.io/drink970082/job-matchbook-*), so an
-# install builds nothing. ATS_VERSION picks the release; its default is the release this
-# file belongs to, so a file and the images it names always match.
+# Two ways to run this file:
 #
-# Two ways to run it:
+# - Docker install (SETUP): the root `.env` copied from `.env.example` sets
+#   COMPOSE_PROFILES=worker, so `docker compose up` also starts `worker` (the pass loop).
+# - Native worker (advanced): without that profile, `docker compose up` starts `schema`, the
+#   web and autoheal only, and the worker runs on the host (docs/SETUP.md Path B). A host
+#   whose root `.env` predates the profile stays on this path: no second worker writes its
+#   database.
 #
-# - Docker install (SETUP): the `.env` sets COMPOSE_PROFILES=worker, so `docker compose up`
-#   also starts `worker` (the pass loop).
-# - Native worker (advanced): without that profile, `docker compose up` starts `schema`,
-#   the web and autoheal only, and the worker runs on the host (docs/SETUP.md Path B). A
-#   host whose root `.env` predates the profile stays on this path: no second worker writes
-#   its database.
-#
-# Development builds the images from the checkout instead: add docker-compose.build.yml
-# (`make up` does).
+# In a checkout this file builds the images (`docker compose up -d --build`). A release
+# publishes them on GHCR and attaches a docker-compose.yml generated from this one
+# (tools/release_compose.mjs): each `build:` and local `image:` becomes the published image
+# at the release's version, so that file pulls and builds nothing.
 
 services:
   web:
-    image: ghcr.io/drink970082/job-matchbook-web:${ATS_VERSION:-2.0.0}
+    build: &web-build
+      context: ./apps/web
+      dockerfile: Dockerfile
+      args:
+        # The image's default user; the container runs as `user:` below either way.
+        UID: ${HOST_UID:-1000}
+        GID: ${HOST_GID:-1000}
+    image: ats-web:local
     container_name: ats-web
     # Run as the host user that owns ./db, so bind-mount writes work without chmod 777.
     # HOST_UID, not UID: bash's UID is read-only, so a `UID=$(id -u)` prefix never reaches
@@ -149,10 +153,24 @@ services:
   # `--accept-data-loss`: to the push a renamed table is one to drop. On a database that still
   # has `watched_companies` or `worker_runs` the flag empties the watchlist and the pass records,
   # and on one from before v2.0.0 it drops every stored verdict.
+  #
+  # The entrypoint runs `prisma db push --skip-generate` with any arguments given
+  # (`docker compose run --rm schema --accept-data-loss`); when the push fails and ./db is
+  # not writable by the container's user, it says so and names HOST_UID/HOST_GID.
   schema:
-    image: ghcr.io/drink970082/job-matchbook-web:${ATS_VERSION:-2.0.0}
+    build: *web-build
+    image: ats-web:local
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
-    entrypoint: ["prisma", "db", "push", "--skip-generate"]
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        prisma db push --skip-generate "$$@" && exit 0; rc=$$?;
+        if [ ! -w /data ] || { [ -e /data/applications.db ] && [ ! -w /data/applications.db ]; }; then
+        echo "schema: ./db is not writable by UID $$(id -u), GID $$(id -g), the HOST_UID/HOST_GID
+        of .env (1000 when unset). Set them to the owner of db/ (ls -ln db), then up again." >&2;
+        fi; exit $$rc
+      - schema
     environment:
       DATABASE_URL: "file:/data/applications.db"
     volumes:
@@ -172,7 +190,14 @@ services:
   # WORKER_TARGET=worker-browser in the root `.env`.
   worker:
     profiles: ["worker"]
-    image: ghcr.io/drink970082/job-matchbook-${WORKER_TARGET:-worker}:${ATS_VERSION:-2.0.0}
+    build:
+      context: ./apps
+      dockerfile: worker/Dockerfile
+      target: ${WORKER_TARGET:-worker}
+      args:
+        UID: ${HOST_UID:-1000}
+        GID: ${HOST_GID:-1000}
+    image: ats-worker:local
     container_name: ats-worker
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     environment:

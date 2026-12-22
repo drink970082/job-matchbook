@@ -25,8 +25,20 @@ bills.
 
 ## Docker install (default)
 
-The images are published on GHCR, so an install is the compose file and an `.env` beside
-it: no build, no checkout. You need Docker with Compose; no git, Node or Python.
+From a clone, compose builds the images. You need git and Docker with Compose; no host
+Node or Python.
+
+```bash
+git clone https://github.com/drink970082/job-matchbook.git
+cd job-matchbook
+cp .env.example .env     # sets COMPOSE_PROFILES=worker; set HOST_UID/HOST_GID if `id -u` is not 1000
+mkdir -p db
+docker compose up -d --build     # the first build takes several minutes
+```
+
+**From a release** (no checkout, no build): this applies from the first release that publishes
+images on GHCR, whose assets list `docker-compose.yml` and `env.example`; until one exists,
+install from a clone as above. You need Docker with Compose only.
 
 ```bash
 mkdir job-matchbook && cd job-matchbook
@@ -36,12 +48,15 @@ mkdir -p db              # set HOST_UID/HOST_GID in .env if `id -u` is not 1000
 docker compose up -d     # pulls the images of that release
 ```
 
-The images (`ghcr.io/drink970082/job-matchbook-web`, `-worker` and `-worker-browser`) are
-built for linux/amd64 and linux/arm64 (Apple silicon, Raspberry Pi); only amd64 is tested.
-The compose file pulls the release it came from (`ATS_VERSION` in `.env` picks another).
-The containers run as `HOST_UID`/`HOST_GID` (1000 when unset), which must own `db/`.
-To build the images from a checkout instead, see [CONTRIBUTING](../CONTRIBUTING.md)
-(`make up`).
+That `docker-compose.yml` is generated from the repository's: it pulls
+`ghcr.io/drink970082/job-matchbook-web`, `-worker` and `-worker-browser` at the release's
+version (`ATS_VERSION` in `.env` picks another) and builds nothing. The images are built for
+linux/amd64 and linux/arm64 (Apple silicon, Raspberry Pi); only amd64 is tested.
+
+Either way the containers run as `HOST_UID`/`HOST_GID` (1000 when unset), which must own
+`db/`. If not, the `schema` service fails and its log (`docker compose logs schema`) says
+`./db is not writable` with the UID it ran as: set the two in `.env` to the owner that
+`ls -ln db` shows, then `docker compose up -d` again.
 
 The `schema` service creates the database in `db/` and exits; the web and the worker
 start after it, and only if it succeeded. The containers are named `ats-web`, `ats-worker` and `ats-autoheal`, and
@@ -88,8 +103,8 @@ hour when the clocks change.
   unvalidated, no spend cap (only the triage limit), and its keep or cut verdicts are final
   (nothing re-evaluates them).
 - **Browser sources** need the Playwright image: set `WORKER_TARGET=worker-browser` in
-  `.env`, then `docker compose up -d worker`, which pulls `job-matchbook-worker-browser`, a
-  much larger image. It includes `playwright-stealth`.
+  `.env`, then `docker compose up -d --build worker` (from a release, this pulls
+  `job-matchbook-worker-browser`, a much larger image). It includes `playwright-stealth`.
 - **Other machines**: the web has no login, so it listens on `127.0.0.1` only. To open it from
   your own other machines, set `WEB_BIND` in `.env` to this host's address on a private mesh
   (Tailscale, WireGuard) whose machines are all yours, then `docker compose up -d`. **Never
@@ -105,11 +120,15 @@ hour when the clocks change.
 - **Test connection** is answered by the worker container.
 - **Upgrading**: before anything else, read the upgrade notes of the new version in the
   [CHANGELOG](../CHANGELOG.md); a list of steps there replaces the two commands that
-  follow. Without one, download the new release's `docker-compose.yml` over the old one (the
-  first `curl` above; it pins the new version), then `docker compose up -d`, which pulls its
-  images. The `schema` service brings the schema up to date before anything else starts, and
-  refuses a change that would lose data: then `docker compose up` fails, neither the web nor
-  the worker starts, and `docker compose logs schema` names the change. **A refusal almost always means that a step of the upgrade
+  follow. Without one: from a clone, `git pull`, then `docker compose up -d --build`; from a
+  release, download the new release's `docker-compose.yml` over the old one (the first `curl`
+  above; it pins the new version), then `docker compose up -d`, which pulls its images. The
+  `schema` service brings the schema up to date before web and the worker are recreated, and
+  refuses a change that would lose data: then `docker compose up` stops with an error naming
+  `schema`, and `docker compose logs schema` names the change. Containers started before the
+  upgrade are not replaced: the web and the worker go on running the old version on the old
+  schema, and come back after a restart of Docker or the host (`restart: unless-stopped`).
+  To keep them down until the upgrade is done, `docker compose stop web worker`. **A refusal almost always means that a step of the upgrade
   notes is not done**: to the push, a renamed table or column is one to drop, with
   everything in it, and an empty new one.
   - **A database from before v2.0.0** (it still has the tables `job_screenings`,

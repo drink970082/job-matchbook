@@ -13,17 +13,22 @@ const RULES = [
     [/(^|\/)\.env($|\.)/, 'an environment file'],
     [/(^|\/)resume(\/|$)/i, 'a resume folder'],
     [/(^|\/)config\.ya?ml$/, 'a config file'],
-    // A database and its sidecars, outside the OS's own files (Debian ships
-    // /usr/lib/.../avahi/service-types.db). Not `*.sqlite.js`: Prisma's engine modules.
-    [/^(?!usr\/).*\.(db|sqlite3?)(-(wal|shm|journal))?$/i, 'a SQLite database'],
+    // A database and its sidecars. Not `*.sqlite.js`: Prisma's engine modules.
+    [/\.(db|sqlite3?)(-(wal|shm|journal))?$/i, 'a SQLite database'],
     // The ./db folder of a checkout copied into the app (not a library's `db` package).
     [/^(app|app\/worker|app\/web)\/db(\/|$)/, 'a database folder'],
 ]
 const ALLOW = /\.example$/
+// The operating system's own files that the rules above match, each by its full path: the
+// worker-browser image's Debian packages ship avahi's service-type table (a gdbm file).
+const SYSTEM_FILES = new Set([
+    'usr/lib/x86_64-linux-gnu/avahi/service-types.db',
+    'usr/lib/aarch64-linux-gnu/avahi/service-types.db',
+])
 
 const offenders = (paths) => paths.flatMap((p) => {
     const hit = RULES.find(([re]) => re.test(p))
-    return hit && !ALLOW.test(p) ? [[p, hit[1]]] : []
+    return hit && !ALLOW.test(p) && !SYSTEM_FILES.has(p) ? [[p, hit[1]]] : []
 })
 
 if (process.argv.includes('--self-test')) {
@@ -32,6 +37,9 @@ if (process.argv.includes('--self-test')) {
         'app/config.yaml', 'app/worker/config.yml', 'app/db/applications.db',
         'data/applications.db-wal', 'app/applications.db', 'app/web/db/',
         'app/prisma/dev.sqlite', 'data/applications.db-shm', 'opt/x/applications.db',
+        // Under usr/ only the named system files pass.
+        'usr/local/applications.db', 'usr/lib/x86_64-linux-gnu/avahi/applications.db',
+        'usr/src/app/.env', 'usr/app/db/applications.db-wal',
     ]
     const good = [
         'app/server.js', 'app/.environment.js', 'usr/local/lib/python3.11/site-packages/x/db/__init__.py',
@@ -39,6 +47,7 @@ if (process.argv.includes('--self-test')) {
         'opt/prisma-cli/node_modules/prisma/build/index.js',
         'opt/prisma-cli/node_modules/prisma/build/query_engine_bg.sqlite.wasm',
         'usr/lib/x86_64-linux-gnu/avahi/service-types.db',
+        'usr/lib/aarch64-linux-gnu/avahi/service-types.db',
     ]
     const missed = bad.filter((p) => offenders([p]).length === 0)
     const wrong = good.filter((p) => offenders([p]).length > 0)
