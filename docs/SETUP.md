@@ -14,7 +14,7 @@ describes the deployment topology.
 | Node 24+ | Web development/tests or running web without Docker |
 | Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
-| A default provider (Settings, AI provider) | Both stages, which run on every pass once the profile is confirmed; a pass with no provider for a stage fails `settings_invalid` |
+| A default provider (Settings, AI provider) | Confirming the profile, and both stages, which run on every pass after it. Fetching needs none |
 | Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep or cut); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
 | `ATS_API_KEY_READ_WRITE` / `ATS_API_KEY_READ` in the root `.env` | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs the read-write key (both off without a key) |
@@ -38,23 +38,23 @@ docker compose up -d --build     # the first build takes several minutes
 The `schema` service creates the database in `db/` and exits; the web and the worker
 start after it. The containers are named `ats-web`, `ats-worker` and `ats-autoheal`, and
 the web publishes `127.0.0.1:3000` and `127.0.0.1:3001`, so one host runs one install.
-The worker runs a pass at launch; on a new install it fails `settings_invalid`, because
-no provider is set yet (`docker compose logs worker`).
+The worker runs a pass at launch; on a new install it has no board to fetch yet
+(`docker compose logs worker`).
 
 Open `http://127.0.0.1:3000` and work through the setup checklist:
 
-1. **AI provider** (Settings): see the providers below; a provider that needs a key asks
-   for it under Keys.
-2. **Candidate profile** (Settings): the title filters, the maximum posting age, at least
+1. **Candidate profile** (Settings): the title filters, the maximum posting age, at least
    one requirement, and at least one target role for triage. Put all other work you would
    accept in "Open to": triage can cut work that is in neither list.
-3. **A board** (Sources): paste a careers URL, such as `https://boards.greenhouse.io/acme`.
+2. **A board** (Sources): paste a careers URL, such as `https://boards.greenhouse.io/acme`.
    The worker reads the board's list once, which takes seconds, and the board is added if it lists
    postings. If not, or if no worker daemon answers within 40 seconds, the page says why;
    "Add anyway" adds it all the same.
-4. **The first fetch**: comes at the next hourly tick once the provider and a board are
-   set (or run one now: `docker compose run --rm worker --once`). It fetches and applies
-   your filters; no model reads a posting before you confirm.
+3. **The first fetch**: comes at the next hourly tick once a board is set (or run one now:
+   `docker compose run --rm worker --once`). It fetches and applies your filters; no model
+   reads a posting before you confirm, so it needs no provider.
+4. **AI provider** (Settings): see the providers below; a provider that needs a key asks
+   for it under Keys. You cannot confirm without one.
 5. **Confirm**: the checklist shows what your profile let through. Confirm it, and the
    daemon evaluates the waiting postings at the next hourly tick (or run
    `docker compose run --rm worker --once` again).
@@ -186,7 +186,8 @@ the environment overrides it.
 
 ## The AI provider
 
-Every pass needs a provider for both stages, else it fails
+Until you confirm the profile a pass only fetches and needs no provider. The confirmation
+needs the default one, and every pass after it needs one for both stages, else it fails
 `settings_invalid`. Set the default one in the web under Settings, AI provider: the default provider
 serves both stages, either stage may use its own, and the caps live there too (empty is
 no cap). The worker reads them from the database only: no flag and no `.env` value sets one,

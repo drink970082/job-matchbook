@@ -145,8 +145,8 @@ def _backend_row() -> Check:
     choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items()
                         if n != "none")
     return Check("provider backend", True,
-                 f"chosen in the web (Settings, AI provider); no default, a pass with none "
-                 f"fails settings_invalid. Choices: {choices}", core=False)
+                 f"chosen in the web (Settings, AI provider); no default, and once the "
+                 f"profile is confirmed a pass with none fails settings_invalid. Choices: {choices}", core=False)
 
 
 def _settings_row(db_path: str | None, connect) -> tuple[Check, tuple, bool]:
