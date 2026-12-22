@@ -433,8 +433,8 @@ _CITIZENSHIP = re.compile(
 # By case: "work with us" is not the country.
 _US = re.compile(r"\bU\.?S\b|\bUSA\b|(?i:united states|american|green[\s-]?card)")
 _OTHER_COUNTRY = re.compile(
-    r"\b(?:Canad\w+|Singapore\w*|Australia\w*|New Zealand|U\.?K\b|Ireland|Europe\w*|EU\b|Hong Kong"
-    r"|Japan|India|Germany|Malaysia|Switzerland|Swiss|German|Thai|Dutch|French|Greek|Filipino|Israeli"
+    r"\b(?:(?i:Canad\w+|Singapore\w*|Australia\w*|New Zealand|U\.?K\b|Ireland|Europe\w*|EU\b|Hong Kong"
+    r"|Japan|India|Germany|Malaysia|Switzerland|Swiss|German|Thai|Dutch|French|Greek|Filipino|Israeli)"
     r"|[A-Z][a-z]+(?:ese|ish|ian|ean|ani|shi))\b")
 _EQUAL_OPPORTUNITY = re.compile(
     r"regard to|regardless of|discriminat|equal[\s-](?:employment\s+)?opportunity|national origin",
@@ -453,12 +453,14 @@ _CITIZENSHIP_CONDITIONAL = re.compile(
 # list open: headings are free text, and an open list can only keep a posting.
 _OPTIONAL_HEADING = re.compile(
     r"prefer|(?:nice|good|great)[ -]to[ -]have|\bbonus|\bplus(?:es)?\b|desir(?:ed|able)|optional"
-    r"|sets? you apart|stand out|advantage", re.IGNORECASE)
+    r"|sets? you apart|stand out|advantage|great if|extra credit|\bideal", re.IGNORECASE)
+# "Python preferred" is an item of the list it stands in, not a heading.
+_OPTIONAL_ITEM = re.compile(
+    r"(?!.*(?:qualif|skill|experience|requirement)).+ (?:preferred|desired|(?:a|is a) plus)", re.IGNORECASE)
 _REQUIRED_HEADING = re.compile(
     r"(?:(?:basic|minimum|required|key|job|additional|other|general|position|security|citizenship|"
     r"clearance|eligibility|legal|export|control|itar|work|authorization|and|&) )*"
-    r"(?:requirements?|qualifications?|required|must[ -]haves?|eligibility|citizenship|clearance"
-    r"|export control|work authorization)(?: requirements?)?", re.IGNORECASE)
+    r"(?:requirements?|qualifications?|required|must[ -]haves?)", re.IGNORECASE)
 _STATED_AS_REQUIRED = re.compile(r"\bmust\b|\brequir|\bonly\b|restricted|limited to", re.IGNORECASE)
 
 def _sentences(text) -> list[str]:
@@ -499,10 +501,14 @@ def citizenship_snippets(description) -> list[str]:
     sents, optional, in_optional = [], [], False
     for line in str(description or "").splitlines():
         head = line.strip(" \t*#-\u2022\u00b7:")
-        if len(head.split()) <= 6 and not re.search("[,;]", head) and not _CITIZENSHIP.search(head):
-            if _OPTIONAL_HEADING.search(head):
+        # A line with a colon at its end is a heading at any length; another must look like one.
+        colon = line.rstrip(" \t*").endswith(":")
+        if ((colon or (len(head.split()) <= 6 and not re.search("[,;]", head)))
+                and not _CITIZENSHIP.search(head)):
+            if _OPTIONAL_HEADING.search(head) and (colon or not _OPTIONAL_ITEM.fullmatch(head)):
                 in_optional = True
-            elif _REQUIRED_HEADING.fullmatch(head):
+            elif (_REQUIRED_HEADING.fullmatch(head)
+                  or colon and re.search(r"(?:requirement|qualification)s?$", head, re.IGNORECASE)):
                 in_optional = False
         for s in _sentences(line):
             sents.append(s)
@@ -526,8 +532,9 @@ def _no_citizenship_bar(sentence: str, following: str) -> bool:
         return True
     clauses = [c for c in sentence.split(";") if _CITIZENSHIP.search(c)]
     clauses.append(sentence.partition(":")[0] if ":" in sentence else "")
+    wrapped = f"{sentence} {following}" if following[:1].islower() and sentence[-1:] not in ".!?" else ""
     return any(_CITIZENSHIP_ONLY_PREFERRED.search(c) or _CITIZENSHIP_NOT_REQUIRED.search(c)
-               for c in clauses)
+               for c in clauses) or bool(_CITIZENSHIP_NOT_REQUIRED.search(wrapped))
 
 def _may_offer_sponsorship(entry: dict, snippets: list[str] | None) -> bool:
     """Does the posting offer sponsorship, or did the model leave that open?

@@ -839,13 +839,14 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   from before the 2026-07-25 relevance gate; the genuine ones among them are foreign
   on-site roles the location check cuts independently.
 - **A named national status retrieves cleanly where bare `citizen` does not** (section 3.7.2). On 54
-  public postings, one draw each, 2026-12-22: `gpt-5.6-luna` cut 37 of the 41 that take only citizens,
-  permanent residents or U.S. persons, and `qwen3.5:4b` cut 23. Neither cut any of the 7 that state
-  no such bar or the 6 that are unclear. For those 7 the retrieval decides: none reaches the model,
-  so how often a model answers `true` on a harmless sentence is not measured. Three of the four
-  `luna` misses offer sponsorship elsewhere in the text, which keeps by rule. "A permanent resident
-  in one of the following states" was cut in an earlier run on the same postings, and the pattern was
-  changed after it. The labels are one AI reader's.
+  public postings, one draw each, 2026-12-22: `gpt-5.6-luna` cut 36 of the 41 that take only citizens,
+  permanent residents or U.S. persons, and `qwen3.5:4b` cut 23. One of the five `luna` misses is
+  noise: five more draws all cut it. Three offer sponsorship elsewhere in the text, which keeps by
+  rule. Neither model cut any of the 7 that state no such bar or the 6 that are unclear, but those 7
+  never reach the model. Harmless text that does reach it is rare and hardly measured: of 14 more
+  postings drawn for naming a status without "must" or "required", one was harmless, and both models
+  kept it. `qwen3.5:4b` cut the 2 of the 14 that only define "U.S. person", and `luna` kept them. The
+  labels are one AI reader's.
 - **Speculative vocabulary collides.** A round of added terms (`opt `, `cpt `, `e-3`, `us
   person`) each matched common boilerplate and was reverted. Add a term to a retrieval,
   floor or veto list only with a must-flag sentence that needs it and must-keep still

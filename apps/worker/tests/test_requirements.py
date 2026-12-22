@@ -1494,12 +1494,23 @@ def test_a_miscounted_sponsorship_answer_drops_the_citizenship_bar():
 
 @pytest.mark.parametrize("heading", [
     "Nice to have", "What would set you apart", "Preferred Skills and Experience", "Good to have:",
-    "Nice-to-have skills", "Pluses", "**Nice to have**", "- Preferred Qualifications", "Bonus points:"])
+    "Nice-to-have skills", "Pluses", "**Nice to have**", "- Preferred Qualifications", "Bonus points:",
+    "Preferred Skills, Experience and Education:", "Preferred Qualifications (not required, but helpful):",
+    "Preferred qualifications for this role include the following:", "Extra credit:"])
 def test_a_status_in_a_list_of_optional_items_is_not_asked_about(heading):
     snippets = requirements_engine.citizenship_snippets
     assert snippets(f"Requirements:\nRust\n{heading}\nTranslate business requirements\nGo\nUS citizenship") == []
     assert len(snippets(f"{heading}\nRust\nMinimum Qualifications\nGo\nUS citizenship")) == 1
     assert len(snippets(f"{heading}\nRust\nOther information\nGo\nMust be a US citizen")) == 1
+
+
+def test_an_ordinary_item_neither_ends_nor_starts_a_list_of_optional_items():
+    snippets = requirements_engine.citizenship_snippets
+    for item in ("Security clearance", "- Clearance", "Work authorization"):
+        assert snippets(f"Nice to have\nRust\n{item}\nPython\nUS citizenship") == []
+    assert len(snippets("Nice to have\nRust\nSpecial Requirements:\nUS citizenship")) == 1
+    for item in ("Python preferred", "Master's degree a plus"):
+        assert len(snippets(f"Requirements\n{item}\nUS citizenship")) == 1
 
 
 @pytest.mark.parametrize("text", [
@@ -1521,6 +1532,8 @@ def test_a_status_in_a_list_of_optional_items_is_not_asked_about(heading):
     "Must be a Thai national or permanent resident.",
     "U.S. citizenship isn\u2019t required.",
     "No U.S. citizenship requirement.",
+    "U.S. citizenship is generally\nnot required for this role",
+    "CANADIAN CITIZENS OR PERMANENT RESIDENTS ONLY",
     "U.S. citizens or permanent residents are\npreferred.",
 ])
 def test_more_text_that_is_no_us_citizenship_bar_is_not_asked_about(text):
